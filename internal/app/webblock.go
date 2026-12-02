@@ -44,6 +44,9 @@ type webBlockHost struct {
 	store  *mygo.Session
 	closed bool
 
+	// stageShown keeps the BLOCK_WEB_STAGE hook to a single block.
+	stageShown bool
+
 	// favicons are fetched off the note's goroutine and handed back to the
 	// editor through OnWebIcon, which reads these under mu.
 	nonce      string
@@ -354,6 +357,12 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 	}
 	h.views[id] = v
 	h.mu.Unlock()
+	// Debug hook for visual checks: open the first block at window size so the
+	// expanded bar can be photographed without a keyboard or a mouse.
+	if os.Getenv("BLOCK_WEB_STAGE") == "1" && !h.stageShown {
+		h.stageShown = true
+		h.ws.openWebBlockStage(h.sess, id)
+	}
 	return wv, true
 }
 

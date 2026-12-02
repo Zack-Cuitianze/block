@@ -1,6 +1,7 @@
 package app
 
 import (
+	"block/internal/theme"
 	"encoding/binary"
 	"image"
 	"os"
@@ -116,8 +117,13 @@ func TestWebBlockStageOpensAndCloses(t *testing.T) {
 		t.Fatal("stage has no way back to the note")
 	}
 	bar, ok := blockui.TargetBounds("web-stage-bar")
-	if !ok || bar.H != TitlebarHeight {
-		t.Fatalf("stage bar = %+v, %v; want the window's title bar height (%v)", bar, ok, TitlebarHeight)
+	if !ok || bar.H != theme.GlassTitlebarHeight {
+		t.Fatalf("stage bar = %+v, %v; want the window's title bar band (%v)", bar, ok, theme.GlassTitlebarHeight)
+	}
+	// The bar's content has to sit on the traffic lights' centre line, not in
+	// the middle of a short row: macOS draws them lower than the app's own row.
+	if title, _ := blockui.TargetBounds("web-stage-title"); title.Y+title.H/2 < webStageBarCentre-2 {
+		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", title.Y+title.H/2, webStageBarCentre)
 	}
 	// The window buttons take the left corner; the page actions hug the right edge.
 	if title, _ := blockui.TargetBounds("web-stage-title"); title.X < 80 {

@@ -39,6 +39,15 @@ func (w *Workspace) CloseWebBlockStage() {
 // WebBlockStageOpen reports whether a block is expanded to the window.
 func (w *Workspace) WebBlockStageOpen() bool { return w.webStage != nil }
 
+// webStageBarCentre is where macOS centres the window buttons inside a glass
+// shell window, measured from the top of the window. The expanded stage draws
+// its own bar and has to put its content on that same line; webStageBarTopPad
+// is the row padding that lands a GlassTitlebarHeight bar on it.
+const (
+	webStageBarCentre float32 = 34
+	webStageBarTopPad float32 = 16
+)
+
 func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 	pal := theme.Ocean()
 	stage := w.webStage
@@ -64,8 +73,17 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 		if runtime.GOOS == "darwin" {
 			lead = 84
 		}
-		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(TitlebarHeight).Shrink(0).
-			Padding(0, theme.Space8, 0, lead).AlignItems(ui.Center).Gap(theme.Space6).
+		// The window keeps macOS's own titlebar band, and the traffic lights sit
+		// on a line that is lower than the 36pt row the app draws elsewhere. Give
+		// the bar that band's height and centre its content on the same line, so
+		// the buttons and the page's own controls read as one row.
+		barH, barTop := TitlebarHeight, float32(0)
+		if blockui.MacTrafficLightClear() {
+			barH = theme.GlassTitlebarHeight
+			barTop = webStageBarTopPad
+		}
+		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(barH).Shrink(0).
+			Padding(barTop, theme.Space8, 0, lead).AlignItems(ui.Center).Gap(theme.Space6).
 			Background(pal.Shell)
 		blockui.Probe(bar, "web-stage-bar")
 		bar.Children(func() {
