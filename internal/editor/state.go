@@ -83,6 +83,8 @@ const (
 	cmdEmbedToggle
 	cmdEmbedTab
 	cmdExtension
+	cmdCodeWeb
+	cmdWebEditURL
 )
 
 type blockMenuItem struct {
@@ -433,16 +435,16 @@ type Session struct {
 	fileEmbeds map[model.BlockID]*fileEmbed
 
 	// MindMap block UI
-	mindMapStates            map[model.BlockID]*mindmap.BlockState
-	mindMapHistoryTarget     model.BlockID // hovered or fullscreen in the last rendered frame
-	mindMapCfg               mindmap.Config
-	mindMapCfgSet            bool
-	mindMapTutorialAutoShown bool
+	mindMapStates              map[model.BlockID]*mindmap.BlockState
+	mindMapHistoryTarget       model.BlockID // hovered or fullscreen in the last rendered frame
+	mindMapCfg                 mindmap.Config
+	mindMapCfgSet              bool
+	mindMapTutorialAutoShown   bool
 	onMindMapTutorialSeen      func()
 	onMindMapShortcutsSeen     func()
 	onMindMapExportThemeChange func(string)
 	mindMapAIHost              MindMapAIHost
-	onNotify                 func(msg, tone string)
+	onNotify                   func(msg, tone string)
 
 	// Callout block UI
 	calloutMenuBlock model.BlockID
@@ -541,18 +543,18 @@ type Session struct {
 	lastScrollPersistAt     time.Time
 	viewportWidth           float32
 	fullBodyW               float32 // full-width body for this frame; 0 keeps the standard column
-	viewportHeight       float32
-	editorRect           ui.Rect
-	scrollRect           ui.Rect
-	rootHandle           ui.Handle
-	detachedFocus        ui.Handle
-	frameRoot            ui.Element
-	frameTabChildFocused bool
-	toolbarRect          ui.Rect
-	overlayBtnRects      map[string]ui.Rect
-	overlayPanelRects    map[string]ui.Rect
-	annotRowHeights      map[string]float32
-	frameAnnotations     annotationFrame
+	viewportHeight          float32
+	editorRect              ui.Rect
+	scrollRect              ui.Rect
+	rootHandle              ui.Handle
+	detachedFocus           ui.Handle
+	frameRoot               ui.Element
+	frameTabChildFocused    bool
+	toolbarRect             ui.Rect
+	overlayBtnRects         map[string]ui.Rect
+	overlayPanelRects       map[string]ui.Rect
+	annotRowHeights         map[string]float32
+	frameAnnotations        annotationFrame
 	// Inline path link async probe cache, per-frame hover tooltip & context menu lock
 	pathProbeMu          sync.Mutex
 	pathProbeCache       map[pathProbeKey]pathProbeEntry
@@ -620,6 +622,41 @@ type Session struct {
 	inlineTitleMouseIgnored bool
 	inlineTitleWasFocused   bool
 	inlineTitleFocusEntered bool
+	// Web blocks (```web) ask the host for a native web view instead of
+	// drawing the page themselves.
+	OnWebView        func(blockID model.BlockID, spec WebSpec) (ui.NativeWebView, bool)
+	OnWebAction      func(blockID model.BlockID, action WebAction)
+	OnWebViewDrop    func(blockID model.BlockID)
+	OnWebBlockPicker func(idx int)
+	OnWebBlockEditor func(idx int, spec WebSpec)
+	OnWebExpand      func(blockID model.BlockID)
+	webViews         map[model.BlockID]ui.NativeWebView
+	webAsked         map[model.BlockID]bool
+	webRetryAt       map[model.BlockID]uint64
+	webStarted       map[model.BlockID]bool
+	webForced        map[model.BlockID]bool
+	webEditing       map[model.BlockID]bool
+	webAllowed       map[model.BlockID]string
+	// frame counts renders so a failed view request can back off.
+	frame uint64
+
+	// The favicon of a web block comes from the host (it owns the network);
+	// OnWebIcon is asked during render and the result is cached in webIcons.
+	OnWebIcon   func(blockID model.BlockID) ui.ImageSource
+	webIcons    map[model.BlockID]ui.ImageSource
+	webIconMu   sync.Mutex
+	webLoc      map[model.BlockID]string
+	webRailRect map[model.BlockID]ui.Rect
+	webHeights  map[model.BlockID]float32
+	webWidths   map[model.BlockID]float32
+	webResize   map[model.BlockID]*webResizeState
+	webCardRect map[model.BlockID]ui.Rect
+	webWrapRect map[model.BlockID]ui.Rect
+
+	// The page reports "the wheel kept going past my last pixel" through its
+	// title; the host queues the distance here and the next frame spends it.
+	webScrollMu      sync.Mutex
+	webScrollPending float32
 }
 
 // ContextMenuExtra describes an extra item appended to the editor canvas context menu.
@@ -680,6 +717,21 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		overlayPanelRects:        make(map[string]ui.Rect),
 		annotRowHeights:          make(map[string]float32),
 		renderMarkdownCodeBlocks: DefaultRenderMarkdownCodeBlocks(),
+		webViews:                 make(map[model.BlockID]ui.NativeWebView),
+		webAsked:                 make(map[model.BlockID]bool),
+		webRetryAt:               make(map[model.BlockID]uint64),
+		webStarted:               make(map[model.BlockID]bool),
+		webForced:                make(map[model.BlockID]bool),
+		webLoc:                   make(map[model.BlockID]string),
+		webEditing:               make(map[model.BlockID]bool),
+		webAllowed:               make(map[model.BlockID]string),
+		webIcons:                 make(map[model.BlockID]ui.ImageSource),
+		webRailRect:              make(map[model.BlockID]ui.Rect),
+		webHeights:               make(map[model.BlockID]float32),
+		webWidths:                make(map[model.BlockID]float32),
+		webResize:                make(map[model.BlockID]*webResizeState),
+		webCardRect:              make(map[model.BlockID]ui.Rect),
+		webWrapRect:              make(map[model.BlockID]ui.Rect),
 	}
 	s.docRevAtomic.Store(s.docRev)
 	s.savedMarkdown = s.initialSavedMarkdown()

@@ -136,6 +136,9 @@ type Workspace struct {
 	searchWin           *modals.SearchWindowController
 	collab              *workspaceCollab
 
+	webStage            *webBlockStage
+	webPickerSmokeShown bool
+
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
 	OnAppMenuOrHotkeysChanged func(st model.AppState)
@@ -149,16 +152,16 @@ type Workspace struct {
 	// OnQuitApp requests full application exit (used by non-macOS Ctrl+Q fallback).
 	OnQuitApp func()
 
-	externalSync        externalSyncState
-	pluginDevWatch      pluginDevWatchState
-	rootTracker         *files.DirTracker // guarded by externalSync.trackerMu
-	persistWindowBounds bool
-	mainBoundsTimer     *time.Timer
-	autoSaveTimer       *time.Timer
-	autoSaveDirtySig    uint64
-	lastRenderedMu      sync.Mutex
-	lastRenderedSess    *editor.Session
-	deferredCloseSess   []*editor.Session
+	externalSync         externalSyncState
+	pluginDevWatch       pluginDevWatchState
+	rootTracker          *files.DirTracker // guarded by externalSync.trackerMu
+	persistWindowBounds  bool
+	mainBoundsTimer      *time.Timer
+	autoSaveTimer        *time.Timer
+	autoSaveDirtySig     uint64
+	lastRenderedMu       sync.Mutex
+	lastRenderedSess     *editor.Session
+	deferredCloseSess    []*editor.Session
 	sidebarWidthTimer    *time.Timer
 	pendingSidebarWidth  float32
 	hasPendingSidebarW   bool
@@ -172,13 +175,13 @@ type Workspace struct {
 	pendingFeedbackWidth float32
 	hasPendingFeedbackW  bool
 	lastSnapAt           map[string]time.Time
-	bgSaveMu            sync.Mutex
-	saveGeneration      uint64
-	selfWriteUntil      time.Time
-	stateSaveMu         sync.Mutex
-	stateSavePending    []func(*model.AppState)
-	stateSaveRunning    bool
-	stateSaveDone       chan struct{}
+	bgSaveMu             sync.Mutex
+	saveGeneration       uint64
+	selfWriteUntil       time.Time
+	stateSaveMu          sync.Mutex
+	stateSavePending     []func(*model.AppState)
+	stateSaveRunning     bool
+	stateSaveDone        chan struct{}
 
 	aiSelKey         aiSelectionSyncKey
 	hasAISelKey      bool
@@ -810,6 +813,45 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
+	w.installWebBlocks(sess)
+	sess.OnWebBlockPicker = func(idx int) {
+		w.modals.OpenWebBlockPicker(w.pickHTMLFile, func(res modals.WebBlockResult) {
+			draft := editor.WebBlockDraft{Name: res.Name, Links: res.Links}
+			switch res.Kind {
+			case modals.WebBlockLocalFile:
+				draft.URL = fileURLForPath(res.Path)
+			default:
+				draft.URL = res.URL
+			}
+			sess.InsertWebBlock(idx, draft)
+			w.RequestRedraw()
+		})
+		w.RequestRedraw()
+	}
+	sess.OnWebBlockEditor = func(idx int, spec editor.WebSpec) {
+		current := webBlockResultFromSpec(spec)
+		w.modals.OpenWebBlockEditor(current, w.pickHTMLFile, func(res modals.WebBlockResult) {
+			draft := editor.WebBlockDraft{Name: res.Name, Links: res.Links, Height: res.Height}
+			switch res.Kind {
+			case modals.WebBlockLocalFile:
+				draft.URL = fileURLForPath(res.Path)
+			default:
+				draft.URL = res.URL
+			}
+			sess.UpdateWebBlock(idx, draft)
+			w.RequestRedraw()
+		})
+		w.RequestRedraw()
+	}
+	sess.OnWebExpand = func(blockID model.BlockID) {
+		w.openWebBlockStage(sess, blockID)
+	}
+	// Smoke hook: BLOCK_WEB_PICKER=1 opens the insert dialog on the first note,
+	// so the dialog can be photographed and looked at without a keyboard.
+	if os.Getenv("BLOCK_WEB_PICKER") == "1" && !w.webPickerSmokeShown {
+		w.webPickerSmokeShown = true
+		sess.OnWebBlockPicker(0)
+	}
 	sess.ExtraContextItems = func() []editor.ContextMenuExtra {
 		sup := w.Plugins()
 		if sup == nil {
@@ -876,6 +918,38 @@ func (w *Workspace) pickImagesForSession(sess *editor.Session, blockID model.Blo
 			}
 		})
 	}()
+}
+
+// pickHTMLFile asks for a local .html file and hands its path back.
+func (w *Workspace) pickHTMLFile(onPicked func(string)) {
+	if !mygo.App.IsReady() || onPicked == nil {
+		return
+	}
+	win := w.Window()
+	go func() {
+		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
+			Title: theme.Tr("选择 HTML 文件", "Choose an HTML File"),
+			Filters: []mygo.FileFilter{
+				{Name: theme.Tr("网页", "Web Pages"), Extensions: []string{"html", "htm"}},
+			},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		mygo.RunOnMain(func() {
+			onPicked(paths[0])
+			w.RequestRedraw()
+		})
+	}()
+}
+
+// fileURLForPath turns an absolute path into the file:// URL a web block
+// stores in its fence.
+func fileURLForPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	return "file://" + strings.ReplaceAll(path, " ", "%20")
 }
 
 func (w *Workspace) pickAIAttachments() {
@@ -6414,6 +6488,7 @@ func (w *Workspace) CloseTab(path string) {
 	w.mu.Unlock()
 
 	if closedSess != nil {
+		w.releaseWebBlocks(closedSess)
 		if !isVirtual {
 			w.parkOrCacheCleanSession(clean, closedSess, closedBind)
 		} else {
@@ -8746,6 +8821,11 @@ func (w *Workspace) Render(c *ui.Context) {
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
+		if w.webStage != nil {
+			w.renderWebBlockStage(c)
+			w.modals.RenderModals(c)
+			return
+		}
 		w.renderWorkspaceChrome(c)
 		bui.EndWindowChrome(c)
 		syncTrafficLights(appZoom)

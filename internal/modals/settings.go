@@ -259,6 +259,20 @@ type Manager struct {
 	searchDialogResizing bool
 	searchDialogDirty    bool
 
+	// Web block insert dialog state.
+	webBlockOpen    bool
+	webBlockKind    WebBlockKind
+	webBlockPath    string
+	webBlockHost    string
+	webBlockURL     string
+	webBlockName    string
+	webBlockLinks   bool
+	webBlockEditing bool
+	webBlockHeight  float32
+	webBlockErr     string
+	webBlockSubmit  func(WebBlockResult)
+	webBlockPick    func(func(string))
+
 	// About modal state.
 	aboutOpen     bool
 	aboutCopiedAt time.Time

@@ -108,6 +108,7 @@ const (
 	TbChevron        Icon = "tb-chevron"
 	TbChevronRight   Icon = "tb-chevron-right"
 	LinkOpen         Icon = "link-open"
+	Globe            Icon = "globe"
 	LinkCopy         Icon = "link-copy"
 	LinkEdit         Icon = "link-edit"
 	LinkOff          Icon = "link-off"
