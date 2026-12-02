@@ -73,15 +73,18 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 		if runtime.GOOS == "darwin" {
 			lead = 84
 		}
-		// macOS centres the window buttons 34pt below the window top, so the
-		// bar is twice that tall: the buttons and our own row both land in the
-		// middle of the band instead of hanging in its lower half.
-		barH := TitlebarHeight
+		// Keep the window's own titlebar band, but put our controls on the line
+		// macOS uses for the window buttons instead of the middle of the row:
+		// the band stays as thin as the rest of the app's chrome, everything on
+		// it shares one baseline, and the strip below is given up to padding.
+		barH, barTop := TitlebarHeight, float32(0)
 		if blockui.MacTrafficLightClear() {
-			barH = 2 * webStageBarCentre
+			barH = theme.GlassTitlebarHeight
+			barTop = 2*webStageBarCentre - barH
 		}
 		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(barH).Shrink(0).
-			AlignItems(ui.Center).Background(pal.Shell).DragWindow()
+			Padding(barTop, 0, 0, 0).AlignItems(ui.Center).
+			Background(pal.Shell).DragWindow()
 		blockui.Probe(bar, "web-stage-bar")
 		bar.Children(func() {
 			// Three cells: equal sides keep the title in the window's centre,
@@ -152,7 +155,6 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 			})
 		})
 
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Hairline)
 		body := ui.Column(c.Key("web-stage-body")).Fill().
 			Padding(theme.Space12, theme.Space12, 0, theme.Space12)
 		blockui.Probe(body, "web-stage-body")

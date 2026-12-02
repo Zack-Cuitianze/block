@@ -1,6 +1,7 @@
 package app
 
 import (
+	"block/internal/theme"
 	"encoding/binary"
 	"image"
 	"os"
@@ -116,8 +117,8 @@ func TestWebBlockStageOpensAndCloses(t *testing.T) {
 		t.Fatal("stage has no way back to the note")
 	}
 	bar, ok := blockui.TargetBounds("web-stage-bar")
-	if want := 2 * webStageBarCentre; !ok || bar.H != want {
-		t.Fatalf("stage bar = %+v, %v; want twice the window buttons' line (%v)", bar, ok, want)
+	if want := theme.GlassTitlebarHeight; !ok || bar.H != want {
+		t.Fatalf("stage bar = %+v, %v; want the window's titlebar band (%v)", bar, ok, want)
 	}
 	// The band is centred on the traffic lights, and the page's name sits in
 	// the middle of the window rather than right after the back button.
