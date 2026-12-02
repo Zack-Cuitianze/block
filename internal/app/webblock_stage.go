@@ -66,37 +66,40 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 	}
 	root := ui.Column(c.Key("web-stage")).Fill().Background(pal.Shell)
 	root.Children(func() {
-		// The expanded view is a reading window, so it gets its own chrome: the
-		// same 40pt bar Block uses everywhere, with the window buttons' corner
-		// left empty, a way back, and the page's own actions on the right.
+		// The expanded view is a reading window, so it gets its own chrome:
+		// the window buttons' corner stays clear, then a way back, the page's
+		// name in the middle of the window, and its actions at the right end.
 		lead := float32(theme.Space12)
 		if runtime.GOOS == "darwin" {
 			lead = 84
 		}
-		// The window keeps macOS's own titlebar band, and the traffic lights sit
-		// on a line that is lower than the 36pt row the app draws elsewhere. Give
-		// the bar that band's height and centre its content on the same line, so
-		// the buttons and the page's own controls read as one row.
-		barH, barTop := TitlebarHeight, float32(0)
+		// macOS centres the window buttons 34pt below the window top, so the
+		// bar is twice that tall: the buttons and our own row both land in the
+		// middle of the band instead of hanging in its lower half.
+		barH := TitlebarHeight
 		if blockui.MacTrafficLightClear() {
-			barH = theme.GlassTitlebarHeight
-			barTop = webStageBarTopPad
+			barH = 2 * webStageBarCentre
 		}
 		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(barH).Shrink(0).
-			Padding(barTop, theme.Space8, 0, lead).AlignItems(ui.Center).Gap(theme.Space6).
-			Background(pal.Shell)
+			AlignItems(ui.Center).Background(pal.Shell).DragWindow()
 		blockui.Probe(bar, "web-stage-bar")
 		bar.Children(func() {
-			if blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
-				ID:          "web-stage-back",
-				Label:       theme.Tr("回到笔记", "Back to note"),
-				Size:        theme.HeightCompact,
-				IconSize:    theme.IconRow,
-				ChromeHover: true,
-			}).Clicked() {
-				w.CloseWebBlockStage()
-			}
-			ui.Box(c).Width(theme.Space4)
+			// Three cells: equal sides keep the title in the window's centre,
+			// and every cell is a drag handle for the whole band.
+			sideW := lead + theme.HeightCompact + theme.Space24
+			left := ui.Row(c).Width(sideW).Shrink(0).FillHeight().
+				AlignItems(ui.Center).Justify(ui.Start).Padding(0, 0, 0, lead).DragWindow()
+			left.Children(func() {
+				if blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+					ID:          "web-stage-back",
+					Label:       theme.Tr("回到笔记", "Back to note"),
+					Size:        theme.HeightCompact,
+					IconSize:    theme.IconRow,
+					ChromeHover: true,
+				}).Clicked() {
+					w.CloseWebBlockStage()
+				}
+			})
 			title := spec.Name
 			hostLabel := ""
 			if title == "" {
@@ -105,41 +108,48 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 			} else {
 				_, hostLabel = editor.SplitWebHostPath(spec.URL)
 			}
-			blockui.Probe(ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…"),
-				"web-stage-title")
-			if hostLabel != "" {
-				ui.Text(c, hostLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-			}
-			ui.Box(c).Grow(1)
-			if blockui.IconButton(c, icons.Refresh, blockui.IconButtonOptions{
-				ID:          "web-stage-reload",
-				Label:       theme.Tr("刷新", "Reload"),
-				Size:        26,
-				IconSize:    16,
-				ChromeHover: true,
-			}).Clicked() {
-				host.perform(editor.WebActionReload, stage.id)
-			}
-			if blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
-				ID:          "web-stage-external",
-				Label:       theme.Tr("在浏览器打开", "Open in browser"),
-				Size:        26,
-				IconSize:    16,
-				ChromeHover: true,
-			}).Clicked() {
-				openWebBlockExternally(spec.URL)
-			}
-			if blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-				ID:          "web-stage-close",
-				Label:       theme.Tr("关闭", "Close"),
-				Size:        26,
-				IconSize:    16,
-				ChromeHover: true,
-			}).Clicked() {
-				w.CloseWebBlockStage()
-			}
+			mid := ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Justify(ui.Center).
+				Gap(theme.Space8).DragWindow()
+			mid.Children(func() {
+				blockui.Probe(ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…"),
+					"web-stage-title")
+				if hostLabel != "" {
+					ui.Text(c, hostLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+				}
+			})
+			right := ui.Row(c).Width(sideW).Shrink(0).FillHeight().AlignItems(ui.Center).
+				Justify(ui.End).Gap(theme.Space6).Padding(0, theme.Space8, 0, 0).DragWindow()
+			right.Children(func() {
+				if blockui.IconButton(c, icons.Refresh, blockui.IconButtonOptions{
+					ID:          "web-stage-reload",
+					Label:       theme.Tr("刷新", "Reload"),
+					Size:        26,
+					IconSize:    16,
+					ChromeHover: true,
+				}).Clicked() {
+					host.perform(editor.WebActionReload, stage.id)
+				}
+				if blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+					ID:          "web-stage-external",
+					Label:       theme.Tr("在浏览器打开", "Open in browser"),
+					Size:        26,
+					IconSize:    16,
+					ChromeHover: true,
+				}).Clicked() {
+					openWebBlockExternally(spec.URL)
+				}
+				if blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+					ID:          "web-stage-close",
+					Label:       theme.Tr("关闭", "Close"),
+					Size:        26,
+					IconSize:    16,
+					ChromeHover: true,
+				}).Clicked() {
+					w.CloseWebBlockStage()
+				}
+			})
 		})
 
 		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Hairline)

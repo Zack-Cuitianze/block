@@ -1,7 +1,6 @@
 package app
 
 import (
-	"block/internal/theme"
 	"encoding/binary"
 	"image"
 	"os"
@@ -117,13 +116,17 @@ func TestWebBlockStageOpensAndCloses(t *testing.T) {
 		t.Fatal("stage has no way back to the note")
 	}
 	bar, ok := blockui.TargetBounds("web-stage-bar")
-	if !ok || bar.H != theme.GlassTitlebarHeight {
-		t.Fatalf("stage bar = %+v, %v; want the window's title bar band (%v)", bar, ok, theme.GlassTitlebarHeight)
+	if want := 2 * webStageBarCentre; !ok || bar.H != want {
+		t.Fatalf("stage bar = %+v, %v; want twice the window buttons' line (%v)", bar, ok, want)
 	}
-	// The bar's content has to sit on the traffic lights' centre line, not in
-	// the middle of a short row: macOS draws them lower than the app's own row.
-	if title, _ := blockui.TargetBounds("web-stage-title"); title.Y+title.H/2 < webStageBarCentre-2 {
-		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", title.Y+title.H/2, webStageBarCentre)
+	// The band is centred on the traffic lights, and the page's name sits in
+	// the middle of the window rather than right after the back button.
+	title, _ := blockui.TargetBounds("web-stage-title")
+	if centre := title.Y + title.H/2; centre < webStageBarCentre-2 || centre > webStageBarCentre+2 {
+		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", centre, webStageBarCentre)
+	}
+	if centre := title.X + title.W/2; centre < bar.W/2-2 || centre > bar.W/2+2 {
+		t.Fatalf("stage title x centre = %v; want it centred in the bar (%v)", centre, bar.W/2)
 	}
 	// The window buttons take the left corner; the page actions hug the right edge.
 	if title, _ := blockui.TargetBounds("web-stage-title"); title.X < 80 {
