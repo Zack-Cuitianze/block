@@ -131,42 +131,46 @@ func firstWebBlockID(t *testing.T, sess *editor.Session) model.BlockID {
 	return 0
 }
 
-func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
+func TestWebBlockStagePillFloatsOverThePage(t *testing.T) {
 	ws := stageForTest(t)
 	tt := ui.NewTester(ws.Render, 1000, 700)
 	tt.Frame()
 	openStage(t, ws)
 	tt.Frame()
 
-	bar, ok := blockui.TargetBounds("web-stage-bar")
-	if !ok || bar.H != TitlebarHeight {
-		t.Fatalf("stage bar = %+v, %v; want the app's own titlebar height (%v)", bar, ok, TitlebarHeight)
-	}
-	if _, ok := blockui.TargetBounds("web-stage-back"); !ok {
-		t.Fatal("stage has no way back to the note")
-	}
-	// The band is the window's titlebar, so its row is on the window buttons'
-	// line instead of hanging half a row lower.
-	title, ok := blockui.TargetBounds("web-stage-title")
+	pill, ok := blockui.TargetBounds("web-stage-pill")
 	if !ok {
-		t.Fatal("stage has no title")
+		t.Fatal("stage has no pill")
 	}
-	if centre := title.Y + title.H/2; centre < bar.H/2-2 || centre > bar.H/2+2 {
-		t.Fatalf("stage title centre = %v; want it on the bar's middle line (%v)", centre, bar.H/2)
+	// The pill is a floating control, not a bar: it keeps to the window
+	// buttons' strip and leaves the page below it.
+	if pill.H > 30 {
+		t.Fatalf("pill height = %v; want a slim control, not a bar", pill.H)
 	}
-	// Equal side cells keep the page's name in the middle of the window.
-	if centre := title.X + title.W/2; centre < bar.W/2-2 || centre > bar.W/2+2 {
-		t.Fatalf("stage title x centre = %v; want it centred in the bar (%v)", centre, bar.W/2)
+	if pill.Y < 0 || pill.Y+pill.H > webStageBand+8 {
+		t.Fatalf("pill = %+v; want it on the window buttons' line in the %vpt strip", pill, webStageBand)
 	}
-	// The window buttons take the left corner; the actions hug the right edge.
-	if title.X < 80 {
-		t.Fatalf("stage title X = %v; want it clear of the window buttons", title.X)
+	if centre := pill.Y + pill.H/2; centre < 30 || centre > 38 {
+		t.Fatalf("pill centre = %v; want it on the window buttons' line (34)", centre)
 	}
-	if closeBtn, ok := blockui.TargetBounds("web-stage-close"); !ok || closeBtn.X+closeBtn.W > 1000-8 {
-		t.Fatalf("stage close = %+v, %v; want it within 8pt of the right edge", closeBtn, ok)
+	if pill.X < 80 {
+		t.Fatalf("pill X = %v; want it clear of the window buttons", pill.X)
 	}
-	if body, ok := blockui.TargetBounds("web-stage-body"); !ok || body.Y < bar.H {
-		t.Fatalf("stage body should start under the bar (%v), got %+v, %v", bar.H, body, ok)
+	for _, id := range []string{"web-stage-back", "web-stage-forward", "web-stage-reload", "web-stage-external", "web-stage-close"} {
+		if _, ok := blockui.TargetBounds(id); !ok {
+			t.Fatalf("stage pill is missing %q", id)
+		}
+	}
+	// The address says where the page is, not just which block it is.
+	if _, ok := blockui.TargetBounds("web-stage-host"); !ok {
+		t.Fatal("stage pill shows no host")
+	}
+	body, ok := blockui.TargetBounds("web-stage-body")
+	if !ok || body.Y != webStageBand {
+		t.Fatalf("stage body = %+v, %v; want it to start under the window buttons (%v)", body, ok, webStageBand)
+	}
+	if body.W < 1000-1 || body.H < 700-webStageBand-1 {
+		t.Fatalf("stage body = %+v; want the page to own the window", body)
 	}
 }
 
