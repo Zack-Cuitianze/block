@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"block/internal/editor"
 	"block/internal/icons"
@@ -55,6 +56,15 @@ func (w *Workspace) openWebBlockStage(sess *editor.Session, id model.BlockID) {
 	if spec.URL == "" {
 		return
 	}
+	// macOS keeps a window made inside a full screen space inside that
+	// space, where a fresh page never paints. Leave full screen first and
+	// open the stage once the space has settled.
+	if main := w.Window(); main != nil && !main.IsDestroyed() && main.IsFullScreen() {
+		w.stagePendingSess, w.stagePendingID, w.stagePendingAt = sess, id, time.Now()
+		main.SetFullScreen(false)
+		w.RequestRedraw()
+		return
+	}
 	w.CloseWebBlockStage()
 	st := &webBlockStage{ws: w, sess: sess, id: id, spec: spec, url: spec.URL}
 	w.webStage = st
@@ -64,6 +74,22 @@ func (w *Workspace) openWebBlockStage(sess *editor.Session, id model.BlockID) {
 	} else {
 		mygo.App.WhenReady(create)
 	}
+}
+
+// flushPendingWebStage opens a stage that had to wait for full screen to end.
+func (w *Workspace) flushPendingWebStage() {
+	sess, id := w.stagePendingSess, w.stagePendingID
+	if sess == nil || id == 0 {
+		return
+	}
+	if time.Since(w.stagePendingAt) < 300*time.Millisecond {
+		return
+	}
+	if main := w.Window(); main != nil && !main.IsDestroyed() && main.IsFullScreen() {
+		return
+	}
+	w.stagePendingSess, w.stagePendingID = nil, 0
+	w.openWebBlockStage(sess, id)
 }
 
 // CloseWebBlockStage closes the expanded window, if any.

@@ -135,6 +135,11 @@ type Workspace struct {
 	quick               *modals.QuickNoteController
 	searchWin           *modals.SearchWindowController
 	collab              *workspaceCollab
+	// A stage asked for while the window was full screen waits for the
+	// space to settle, then opens as a normal window of its own.
+	stagePendingSess *editor.Session
+	stagePendingID   model.BlockID
+	stagePendingAt   time.Time
 
 	webStage            *webBlockStage
 	webPickerSmokeShown bool
@@ -8804,6 +8809,7 @@ func (w *Workspace) Render(c *ui.Context) {
 	defer func() { mainStallWatch.observe(time.Since(start)) }()
 	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
 	bui.ClearTargets()
+	w.flushPendingWebStage()
 
 	shell := w.isStartupEmptyShell()
 	if !shell {
