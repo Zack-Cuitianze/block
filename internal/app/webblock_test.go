@@ -78,10 +78,9 @@ func TestHTMLAttrAndIconURL(t *testing.T) {
 	}
 }
 
-// stageForTest builds a stage view for a note with one web block, without a
-// real window: the expanded view is its own window, so its view is rendered
-// straight into a tester.
-func stageForTest(t *testing.T) (*Workspace, *webBlockStage) {
+// stageForTest opens a note with one web block and returns its workspace; the
+// expanded view is drawn by the workspace, straight into a tester.
+func stageForTest(t *testing.T) *Workspace {
 	t.Helper()
 	dataDir := t.TempDir()
 	files.SetDataDirOverride(dataDir)
@@ -103,14 +102,17 @@ func stageForTest(t *testing.T) (*Workspace, *webBlockStage) {
 	if err := ws.OpenNote(notePath, 0); err != nil {
 		t.Fatal(err)
 	}
-	st := &webBlockStage{
-		ws:   ws,
-		sess: ws.SessionFor(notePath),
-		id:   firstWebBlockID(t, ws.SessionFor(notePath)),
-		spec: editor.WebSpec{URL: "https://example.com", Name: "Example", Height: 300},
-		url:  "https://example.com",
+	return ws
+}
+
+// openStage expands the note's only web block.
+func openStage(t *testing.T, ws *Workspace) {
+	t.Helper()
+	sess := ws.ActiveSession()
+	if sess == nil {
+		t.Fatal("no session for the note")
 	}
-	return ws, st
+	ws.openWebBlockStage(sess, firstWebBlockID(t, sess))
 }
 
 // firstWebBlockID returns the id of the note's only web fence.
@@ -130,8 +132,10 @@ func firstWebBlockID(t *testing.T, sess *editor.Session) model.BlockID {
 }
 
 func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
-	_, st := stageForTest(t)
-	tt := ui.NewTester(st.render, 1000, 700)
+	ws := stageForTest(t)
+	tt := ui.NewTester(ws.Render, 1000, 700)
+	tt.Frame()
+	openStage(t, ws)
 	tt.Frame()
 
 	bar, ok := blockui.TargetBounds("web-stage-bar")
@@ -167,9 +171,10 @@ func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
 }
 
 func TestWebBlockStageBackArrowDoesNotCloseTheWindow(t *testing.T) {
-	ws, st := stageForTest(t)
-	ws.webStage = st
-	tt := ui.NewTester(st.render, 1000, 700)
+	ws := stageForTest(t)
+	tt := ui.NewTester(ws.Render, 1000, 700)
+	tt.Frame()
+	openStage(t, ws)
 	tt.Frame()
 
 	back, ok := blockui.TargetBounds("web-stage-back")
@@ -181,19 +186,21 @@ func TestWebBlockStageBackArrowDoesNotCloseTheWindow(t *testing.T) {
 	tt.Frame()
 
 	// The arrow walks the page's history now; the cross is what closes.
-	if st.closeCount != 0 {
-		t.Fatalf("the back arrow asked to close the window %d time(s); it should step the page back", st.closeCount)
+	if !ws.WebBlockStageOpen() {
+		t.Fatal("the back arrow closed the expanded view; it should step the page back")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if st.closeCount != 1 {
-		t.Fatalf("escape asked to close %d time(s); want 1", st.closeCount)
+	if ws.WebBlockStageOpen() {
+		t.Fatal("escape did not leave the expanded view")
 	}
 }
 
 func TestWebBlockStageButtonsLightUpOnHover(t *testing.T) {
-	_, st := stageForTest(t)
-	tt := ui.NewTester(st.render, 1000, 700)
+	ws := stageForTest(t)
+	tt := ui.NewTester(ws.Render, 1000, 700)
+	tt.Frame()
+	openStage(t, ws)
 	tt.Frame()
 
 	btn, ok := blockui.TargetBounds("web-stage-close")

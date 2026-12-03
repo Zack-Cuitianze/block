@@ -887,6 +887,9 @@ func (s *Session) SetWebLocation(id model.BlockID, raw string) {
 	s.webLoc[id] = raw
 }
 
+// WebBlockLocation is where the block's page is now, empty before it moves.
+func (s *Session) WebBlockLocation(id model.BlockID) string { return s.webLocation(id) }
+
 func (s *Session) webLocation(id model.BlockID) string {
 	s.webIconMu.Lock()
 	defer s.webIconMu.Unlock()
