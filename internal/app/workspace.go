@@ -8821,11 +8821,6 @@ func (w *Workspace) Render(c *ui.Context) {
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
-		if w.webStage != nil {
-			w.renderWebBlockStage(c)
-			w.modals.RenderModals(c)
-			return
-		}
 		w.renderWorkspaceChrome(c)
 		bui.EndWindowChrome(c)
 		syncTrafficLights(appZoom)

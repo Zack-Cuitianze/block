@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"runtime"
 
 	"block/internal/editor"
@@ -8,83 +9,167 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
-// webBlockStage is one web block blown up to the whole window, so a page laid
-// out for a desktop viewport gets a desktop viewport.
+// webBlockStageBarCentre is where the window buttons sit in the stage window:
+// TrafficLightPosition puts their top edge at 12, so their middle is at 18,
+// and the band is the app's own titlebar height so the row lands on it.
+const (
+	webBlockStageBarCentre float32 = 18
+	webBlockStageLead      float32 = 84
+)
+
+// webBlockStage is one web block opened in a window of its own, so a page laid
+// out for a desktop viewport gets a desktop viewport, with the app's own
+// window buttons where every other window leaves them.
 type webBlockStage struct {
+	ws   *Workspace
 	sess *editor.Session
 	id   model.BlockID
+	spec editor.WebSpec
+
+	win  *mygo.Window
+	view *mygo.WebView
+	url  string
 }
 
-// openWebBlockStage shows the block at window size.
+// openWebBlockStage shows the block in its own window.
 func (w *Workspace) openWebBlockStage(sess *editor.Session, id model.BlockID) {
 	if sess == nil {
 		return
 	}
-	w.webStage = &webBlockStage{sess: sess, id: id}
-	w.RequestRedraw()
+	_, spec := w.webBlocksFor(sess).stageView(id)
+	if spec.URL == "" {
+		if fromFence, ok := sess.WebBlockSpecFor(id); ok {
+			spec = fromFence
+		}
+	}
+	if spec.URL == "" {
+		return
+	}
+	w.CloseWebBlockStage()
+	st := &webBlockStage{ws: w, sess: sess, id: id, spec: spec, url: spec.URL}
+	w.webStage = st
+	create := func() { st.create() }
+	if mygo.App.IsReady() {
+		create()
+	} else {
+		mygo.App.WhenReady(create)
+	}
 }
 
-// CloseWebBlockStage leaves the expanded view.
+// CloseWebBlockStage closes the expanded window, if any.
 func (w *Workspace) CloseWebBlockStage() {
-	if w.webStage == nil {
+	st := w.webStage
+	if st == nil {
 		return
 	}
 	w.webStage = nil
-	w.RequestRedraw()
+	if st.win != nil && !st.win.IsDestroyed() {
+		st.win.Close()
+	}
 }
 
-// WebBlockStageOpen reports whether a block is expanded to the window.
+// WebBlockStageOpen reports whether a block is open in its own window.
 func (w *Workspace) WebBlockStageOpen() bool { return w.webStage != nil }
 
-// webStageBarCentre is where macOS centres the window buttons inside a glass
-// shell window, measured from the top of the window. The expanded stage draws
-// its own bar and has to put its content on that same line; webStageBarTopPad
-// is the row padding that lands a GlassTitlebarHeight bar on it.
-const (
-	webStageBarCentre float32 = 34
-	webStageBarTopPad float32 = 16
-)
+func (s *webBlockStage) create() {
+	if s.ws.webStage != s {
+		return
+	}
+	title := s.spec.Name
+	if title == "" {
+		title, _ = editor.SplitWebHostPath(s.spec.URL)
+	}
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:                title,
+		Width:                1180,
+		Height:               820,
+		MinWidth:             720,
+		MinHeight:            520,
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TrafficLightPosition: &mygo.Point{X: 20, Y: 12},
+		BackgroundColor:      stagePaletteHex(theme.Ocean().Paper),
+		Content:              ui.View(s.render),
+		Page:                 mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
+	})
+	win.OnClosed(func() {
+		if s.ws.webStage == s {
+			s.ws.webStage = nil
+		}
+		if s.view != nil {
+			s.view.Destroy()
+			s.view = nil
+		}
+		s.ws.RequestRedraw()
+	})
+	s.win = win
+	view, err := win.NewWebView(mygo.WebViewOptions{
+		BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
+		Page: mygo.PageOptions{
+			Session:    webBlockStore(),
+			Untrusted:  true,
+			DevTools:   mygo.DevToolsDisabled,
+			ZoomFactor: 1,
+		},
+	})
+	if err != nil {
+		view = nil
+	}
+	s.view = view
+	s.load()
+	win.Show()
+}
 
-func (w *Workspace) renderWebBlockStage(c *ui.Context) {
+// load points the stage's own page at the block's address.
+func (s *webBlockStage) load() {
+	if s.view == nil {
+		return
+	}
+	page := s.view.Page()
+	if policy, local := editor.WebURLPolicyOf(s.spec.URL); policy == editor.WebURLAskLocal && local != "" {
+		if err := page.LoadFile(filepath.FromSlash(local)); err != nil {
+			s.url = s.spec.URL
+		}
+		return
+	}
+	if err := page.LoadURL(s.spec.URL); err != nil {
+		s.url = s.spec.URL
+		return
+	}
+	s.url = s.spec.URL
+}
+
+func (s *webBlockStage) close() {
+	if s.win != nil && !s.win.IsDestroyed() {
+		s.win.Close()
+	}
+}
+
+func (s *webBlockStage) reload() {
+	if s.view == nil || s.view.Page() == nil {
+		return
+	}
+	s.view.Page().Reload()
+}
+
+func (s *webBlockStage) render(c *ui.Context) {
 	pal := theme.Ocean()
-	stage := w.webStage
-	host := w.webBlocksFor(stage.sess)
-	view, spec := host.stageView(stage.id)
-	if view != nil && view.IsDestroyed() {
-		// The page went away while the window was open: fall back to the note
-		// instead of showing an empty staged frame.
-		w.CloseWebBlockStage()
+	if c.Shortcut(0, ui.KeyEscape) {
+		s.close()
 		return
 	}
-
-	if !w.modals.HasActiveModal() && c.Shortcut(0, ui.KeyEscape) {
-		w.CloseWebBlockStage()
-		return
-	}
-	root := ui.Column(c.Key("web-stage")).Fill().Background(pal.Shell)
+	root := ui.Column(c.Key("web-stage")).Fill().Background(pal.Paper)
 	root.Children(func() {
-		// The expanded view is a reading window, so it gets its own chrome:
-		// the window buttons' corner stays clear, then a way back, the page's
-		// name in the middle of the window, and its actions at the right end.
 		lead := float32(theme.Space12)
 		if runtime.GOOS == "darwin" {
-			lead = 84
+			lead = webBlockStageLead
 		}
-		// Keep the window's own titlebar band, but put our controls on the line
-		// macOS uses for the window buttons instead of the middle of the row:
-		// the band stays as thin as the rest of the app's chrome, everything on
-		// it shares one baseline, and the strip below is given up to padding.
-		barH, barTop := TitlebarHeight, float32(0)
-		if blockui.MacTrafficLightClear() {
-			barH = theme.GlassTitlebarHeight
-			barTop = 2*webStageBarCentre - barH
-		}
-		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(barH).Shrink(0).
-			Padding(barTop, 0, 0, 0).AlignItems(ui.Center).
-			Background(pal.Shell).DragWindow()
+		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(TitlebarHeight).Shrink(0).
+			Padding(theme.Space4, 0, 0, 0).AlignItems(ui.Center).
+			Background(pal.Paper).DragWindow()
 		blockui.Probe(bar, "web-stage-bar")
 		bar.Children(func() {
 			// Three cells: equal sides keep the title in the window's centre,
@@ -100,16 +185,16 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 					IconSize:    theme.IconRow,
 					ChromeHover: true,
 				}).Clicked() {
-					w.CloseWebBlockStage()
+					s.close()
 				}
 			})
-			title := spec.Name
+			title := s.spec.Name
 			hostLabel := ""
 			if title == "" {
-				title, hostLabel = editor.SplitWebHostPath(spec.URL)
+				title, hostLabel = editor.SplitWebHostPath(s.url)
 				hostLabel = ""
 			} else {
-				_, hostLabel = editor.SplitWebHostPath(spec.URL)
+				_, hostLabel = editor.SplitWebHostPath(s.url)
 			}
 			mid := ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).Justify(ui.Center).
 				Gap(theme.Space8).DragWindow()
@@ -132,7 +217,7 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 					IconSize:    16,
 					ChromeHover: true,
 				}).Clicked() {
-					host.perform(editor.WebActionReload, stage.id)
+					s.reload()
 				}
 				if blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
 					ID:          "web-stage-external",
@@ -141,7 +226,7 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 					IconSize:    16,
 					ChromeHover: true,
 				}).Clicked() {
-					openWebBlockExternally(spec.URL)
+					openWebBlockExternally(s.url)
 				}
 				if blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 					ID:          "web-stage-close",
@@ -150,17 +235,17 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 					IconSize:    16,
 					ChromeHover: true,
 				}).Clicked() {
-					w.CloseWebBlockStage()
+					s.close()
 				}
 			})
 		})
 
 		body := ui.Column(c.Key("web-stage-body")).Fill().
-			Padding(theme.Space12, theme.Space12, 0, theme.Space12)
+			Padding(theme.Space8, theme.Space12, theme.Space12, theme.Space12)
 		blockui.Probe(body, "web-stage-body")
 		body.Children(func() {
-			if view == nil {
-				ui.Column(c).Fill().Center().Gap(theme.Space8).Children(func() {
+			if s.view == nil {
+				ui.Column(c).Fill().Center().Children(func() {
 					ui.Text(c, theme.Tr("这个网页块还没有准备好", "This web block is not ready yet")).
 						FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 				})
@@ -169,7 +254,7 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 			holder := ui.Column(c.Key("web-stage-holder")).Fill().Radius(theme.RadiusLG).
 				Clip().Border(1, pal.Hairline).Background(pal.Paper)
 			holder.Children(func() {
-				ui.WebView(c.Key("web-stage-view"), view).Fill()
+				ui.WebView(c.Key("web-stage-view"), s.view).Fill()
 			})
 		})
 	})

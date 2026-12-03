@@ -1,7 +1,6 @@
 package app
 
 import (
-	"block/internal/theme"
 	"encoding/binary"
 	"image"
 	"os"
@@ -79,7 +78,11 @@ func TestHTMLAttrAndIconURL(t *testing.T) {
 	}
 }
 
-func TestWebBlockStageOpensAndCloses(t *testing.T) {
+// stageForTest builds a stage view for a note with one web block, without a
+// real window: the expanded view is its own window, so its view is rendered
+// straight into a tester.
+func stageForTest(t *testing.T) (*Workspace, *webBlockStage) {
+	t.Helper()
 	dataDir := t.TempDir()
 	files.SetDataDirOverride(dataDir)
 	t.Cleanup(func() { files.SetDataDirOverride("") })
@@ -89,10 +92,10 @@ func TestWebBlockStageOpensAndCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	notePath := filepath.Join(nb, "Note.md")
-	if err := os.WriteFile(notePath, []byte("# Title\n\n```web height=300\nhttps://example.com\n```\n"), 0o644); err != nil {
+	src := "# Title\n\n```web height=300 name=\"Example\"\nhttps://example.com\n```\n"
+	if err := os.WriteFile(notePath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
 	ws := NewWorkspace(dataDir)
 	if err := ws.SetNotebook(nb); err != nil {
 		t.Fatal(err)
@@ -100,96 +103,72 @@ func TestWebBlockStageOpensAndCloses(t *testing.T) {
 	if err := ws.OpenNote(notePath, 0); err != nil {
 		t.Fatal(err)
 	}
-
-	tt := ui.NewTester(ws.Render, 1200, 760)
-	tt.Frame()
-
-	sess := ws.SessionFor(notePath)
-	if sess == nil {
-		t.Fatal("no session for the note")
+	st := &webBlockStage{
+		ws:   ws,
+		sess: ws.SessionFor(notePath),
+		id:   firstWebBlockID(t, ws.SessionFor(notePath)),
+		spec: editor.WebSpec{URL: "https://example.com", Name: "Example", Height: 300},
+		url:  "https://example.com",
 	}
-	ws.openWebBlockStage(sess, model.BlockID(1))
+	return ws, st
+}
+
+// firstWebBlockID returns the id of the note's only web fence.
+func firstWebBlockID(t *testing.T, sess *editor.Session) model.BlockID {
+	t.Helper()
+	doc := sess.Doc()
+	if doc == nil {
+		t.Fatal("no document")
+	}
+	for i := range doc.Blocks {
+		if _, ok := editor.ParseWebSpec(&doc.Blocks[i]); ok {
+			return doc.Blocks[i].ID
+		}
+	}
+	t.Fatal("note has no web block")
+	return 0
+}
+
+func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
+	_, st := stageForTest(t)
+	tt := ui.NewTester(st.render, 1000, 700)
 	tt.Frame()
-	if _, ok := blockui.TargetBounds("web-stage-close"); !ok {
-		t.Fatal("stage has no close button")
+
+	bar, ok := blockui.TargetBounds("web-stage-bar")
+	if !ok || bar.H != TitlebarHeight {
+		t.Fatalf("stage bar = %+v, %v; want the app's own titlebar height (%v)", bar, ok, TitlebarHeight)
 	}
 	if _, ok := blockui.TargetBounds("web-stage-back"); !ok {
 		t.Fatal("stage has no way back to the note")
 	}
-	bar, ok := blockui.TargetBounds("web-stage-bar")
-	if want := theme.GlassTitlebarHeight; !ok || bar.H != want {
-		t.Fatalf("stage bar = %+v, %v; want the window's titlebar band (%v)", bar, ok, want)
+	// The band is the window's titlebar, so its row is on the window buttons'
+	// line instead of hanging half a row lower.
+	title, ok := blockui.TargetBounds("web-stage-title")
+	if !ok {
+		t.Fatal("stage has no title")
 	}
-	// The band is centred on the traffic lights, and the page's name sits in
-	// the middle of the window rather than right after the back button.
-	title, _ := blockui.TargetBounds("web-stage-title")
-	if centre := title.Y + title.H/2; centre < webStageBarCentre-2 || centre > webStageBarCentre+2 {
-		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", centre, webStageBarCentre)
+	if centre := title.Y + title.H/2; centre < webBlockStageBarCentre-2 || centre > webBlockStageBarCentre+2 {
+		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", centre, webBlockStageBarCentre)
 	}
+	// Equal side cells keep the page's name in the middle of the window.
 	if centre := title.X + title.W/2; centre < bar.W/2-2 || centre > bar.W/2+2 {
 		t.Fatalf("stage title x centre = %v; want it centred in the bar (%v)", centre, bar.W/2)
 	}
-	// The window buttons take the left corner; the page actions hug the right edge.
-	if title, _ := blockui.TargetBounds("web-stage-title"); title.X < 80 {
+	// The window buttons take the left corner; the actions hug the right edge.
+	if title.X < 80 {
 		t.Fatalf("stage title X = %v; want it clear of the window buttons", title.X)
 	}
-	if close, ok := blockui.TargetBounds("web-stage-close"); !ok || close.X+close.W > 1200-8 {
-		t.Fatalf("stage close = %+v, %v; want it within 8pt of the right edge", close, ok)
+	if closeBtn, ok := blockui.TargetBounds("web-stage-close"); !ok || closeBtn.X+closeBtn.W > 1000-8 {
+		t.Fatalf("stage close = %+v, %v; want it within 8pt of the right edge", closeBtn, ok)
 	}
-	// The page starts below the bar, never under the window buttons.
-	if bodyRect, ok := blockui.TargetBounds("web-stage-body"); !ok || bodyRect.Y < bar.H {
-		t.Fatalf("stage body should start under the bar (%v), got %+v, %v", bar.H, bodyRect, ok)
-	}
-	// Escape leaves the stage even when no page exists for the block.
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if ws.WebBlockStageOpen() {
-		t.Fatal("escape did not leave the expanded stage")
-	}
-}
-
-func TestSameSite(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want bool
-	}{
-		{"desmos.com", "www.desmos.com", true},
-		{"www.desmos.com", "desmos.com", true},
-		{"desmos.com:443", "www.desmos.com", true},
-		{"example.com", "example.org", false},
-		{"", "example.com", false},
-	}
-	for _, tc := range cases {
-		if got := sameSite(tc.a, tc.b); got != tc.want {
-			t.Errorf("sameSite(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
-		}
+	if body, ok := blockui.TargetBounds("web-stage-body"); !ok || body.Y < bar.H {
+		t.Fatalf("stage body should start under the bar (%v), got %+v, %v", bar.H, body, ok)
 	}
 }
 
 func TestWebBlockStageButtonsLightUpOnHover(t *testing.T) {
-	dataDir := t.TempDir()
-	files.SetDataDirOverride(dataDir)
-	t.Cleanup(func() { files.SetDataDirOverride("") })
-
-	nb := filepath.Join(t.TempDir(), "nb")
-	if err := os.MkdirAll(nb, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	notePath := filepath.Join(nb, "Note.md")
-	if err := os.WriteFile(notePath, []byte("# Title\n\n```web height=300\nhttps://example.com\n```\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ws := NewWorkspace(dataDir)
-	if err := ws.SetNotebook(nb); err != nil {
-		t.Fatal(err)
-	}
-	if err := ws.OpenNote(notePath, 0); err != nil {
-		t.Fatal(err)
-	}
-	tt := ui.NewTester(ws.Render, 1200, 760)
-	tt.Frame()
-
-	ws.openWebBlockStage(ws.SessionFor(notePath), model.BlockID(1))
+	_, st := stageForTest(t)
+	tt := ui.NewTester(st.render, 1000, 700)
 	tt.Frame()
 
 	btn, ok := blockui.TargetBounds("web-stage-close")
@@ -203,8 +182,7 @@ func TestWebBlockStageButtonsLightUpOnHover(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		tt.Frame()
 	}
-	hot := tt.Image().RGBAAt(x, y)
-	if rest == hot {
+	if hot := tt.Image().RGBAAt(x, y); rest == hot {
 		t.Fatalf("stage button did not light up on hover: both %v", rest)
 	}
 }
@@ -332,7 +310,7 @@ func TestClosingANoteClosesItsStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := ws.SessionFor(notePath)
-	ws.openWebBlockStage(sess, model.BlockID(1))
+	ws.openWebBlockStage(sess, firstWebBlockID(t, sess))
 	if !ws.WebBlockStageOpen() {
 		t.Fatal("stage should be open")
 	}

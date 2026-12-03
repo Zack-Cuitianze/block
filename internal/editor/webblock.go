@@ -359,6 +359,24 @@ func (s *Session) webViewFor(b *model.Block, spec WebSpec) ui.NativeWebView {
 	return wv
 }
 
+// WebBlockSpecFor reports the fence settings of one web block, whether or not
+// it has a page loaded yet, so the expanded window can open before the block
+// itself has rendered.
+func (s *Session) WebBlockSpecFor(id model.BlockID) (WebSpec, bool) {
+	doc := s.Doc()
+	if doc == nil {
+		return WebSpec{}, false
+	}
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		if b.ID != id {
+			continue
+		}
+		return ParseWebSpec(b)
+	}
+	return WebSpec{}, false
+}
+
 // RetryWebBlock forgets the failed attempt for a block so the next frame asks
 // the host again; the notice under the toolbar is the button for this.
 func (s *Session) RetryWebBlock(id model.BlockID) {
