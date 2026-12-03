@@ -89,7 +89,7 @@ func (s *webBlockStage) create() {
 		MinWidth:             720,
 		MinHeight:            520,
 		TitleBarStyle:        mygo.TitleBarHidden,
-		TrafficLightPosition: &mygo.Point{X: 20, Y: 11},
+		TrafficLightPosition: &mygo.Point{X: 20, Y: 13},
 		BackgroundColor:      stagePaletteHex(theme.Ocean().Paper),
 		Content:              ui.View(s.render),
 		Page:                 mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
@@ -183,6 +183,9 @@ func (s *webBlockStage) render(c *ui.Context) {
 		lead := float32(theme.Space12)
 		if runtime.GOOS == "darwin" {
 			lead = webBlockStageLead
+			if tb := c.TitleBar(); tb.Left > 0 {
+				lead = float32(tb.Left) + theme.Space8
+			}
 		}
 		// The band is exactly the titlebar this window reports, so its row is
 		// centred on the same line macOS draws the window buttons on.
@@ -262,8 +265,10 @@ func (s *webBlockStage) render(c *ui.Context) {
 			})
 		})
 
+		// The page starts right under the band, so the band is exactly the
+		// titlebar the window reports and the row is centred in it.
 		body := ui.Column(c.Key("web-stage-body")).Fill().
-			Padding(theme.Space8, theme.Space12, theme.Space12, theme.Space12)
+			Padding(0, theme.Space12, theme.Space12, theme.Space12)
 		blockui.Probe(body, "web-stage-body")
 		body.Children(func() {
 			if s.view == nil {
