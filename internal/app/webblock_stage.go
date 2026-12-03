@@ -32,6 +32,13 @@ type webBlockStage struct {
 	win  *mygo.Window
 	view *mygo.WebView
 	url  string
+
+	// canBack reports whether the page has somewhere to go back to, so the
+	// arrow can stand for the page's history rather than for closing.
+	canBack bool
+
+	// closeCount counts close requests, which the headless tester can watch.
+	closeCount int
 }
 
 // openWebBlockStage shows the block in its own window.
@@ -131,11 +138,39 @@ func (s *webBlockStage) ensureView() {
 	s.view = view
 	s.load()
 	if page := view.Page(); page != nil {
+		page.OnDidNavigate(func(string) { s.trackHistory(page) })
 		page.OnDidFinishLoad(func() {
-			if s.win != nil && !s.win.IsDestroyed() {
-				s.win.Invalidate()
-			}
+			s.trackHistory(page)
+			s.invalidate()
 		})
+		s.trackHistory(page)
+	}
+}
+
+// trackHistory refreshes the back arrow's state and repaints the bar.
+func (s *webBlockStage) trackHistory(page *mygo.Page) {
+	canBack := page != nil && page.CanGoBack()
+	if canBack == s.canBack {
+		return
+	}
+	s.canBack = canBack
+	s.invalidate()
+}
+
+// invalidate repaints the stage window, if it still exists.
+func (s *webBlockStage) invalidate() {
+	if s.win != nil && !s.win.IsDestroyed() {
+		s.win.Invalidate()
+	}
+}
+
+// goBack steps the page back through its own history.
+func (s *webBlockStage) goBack() {
+	if s.view == nil {
+		return
+	}
+	if page := s.view.Page(); page != nil && page.CanGoBack() {
+		page.GoBack()
 	}
 }
 
@@ -159,6 +194,7 @@ func (s *webBlockStage) load() {
 }
 
 func (s *webBlockStage) close() {
+	s.closeCount++
 	if s.win != nil && !s.win.IsDestroyed() {
 		s.win.Close()
 	}
@@ -203,14 +239,19 @@ func (s *webBlockStage) render(c *ui.Context) {
 			left := ui.Row(c).Width(sideW).Shrink(0).FillHeight().
 				AlignItems(ui.Center).Justify(ui.Start).Padding(0, 0, 0, lead).DragWindow()
 			left.Children(func() {
-				if blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+				// The arrow walks the page's history; closing is the cross's job.
+				back := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
 					ID:          "web-stage-back",
-					Label:       theme.Tr("回到笔记", "Back to note"),
+					Label:       theme.Tr("后退", "Back"),
 					Size:        theme.HeightCompact,
 					IconSize:    theme.IconRow,
 					ChromeHover: true,
-				}).Clicked() {
-					s.close()
+				})
+				if !s.canBack {
+					back.Opacity(theme.DisabledOpacity).Cursor(ui.CursorDefault)
+				}
+				if back.Clicked() && s.canBack {
+					s.goBack()
 				}
 			})
 			title := s.spec.Name

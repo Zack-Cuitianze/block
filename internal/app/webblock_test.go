@@ -166,6 +166,31 @@ func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
 	}
 }
 
+func TestWebBlockStageBackArrowDoesNotCloseTheWindow(t *testing.T) {
+	ws, st := stageForTest(t)
+	ws.webStage = st
+	tt := ui.NewTester(st.render, 1000, 700)
+	tt.Frame()
+
+	back, ok := blockui.TargetBounds("web-stage-back")
+	if !ok {
+		t.Fatal("stage has no back arrow")
+	}
+	tt.Press(back.X+back.W/2, back.Y+back.H/2)
+	tt.Release(back.X+back.W/2, back.Y+back.H/2)
+	tt.Frame()
+
+	// The arrow walks the page's history now; the cross is what closes.
+	if st.closeCount != 0 {
+		t.Fatalf("the back arrow asked to close the window %d time(s); it should step the page back", st.closeCount)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if st.closeCount != 1 {
+		t.Fatalf("escape asked to close %d time(s); want 1", st.closeCount)
+	}
+}
+
 func TestWebBlockStageButtonsLightUpOnHover(t *testing.T) {
 	_, st := stageForTest(t)
 	tt := ui.NewTester(st.render, 1000, 700)
