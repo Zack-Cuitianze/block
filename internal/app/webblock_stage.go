@@ -100,7 +100,9 @@ func (s *webBlockStage) create() {
 			s.ws.webStage = nil
 		}
 		if s.view != nil {
-			s.view.Destroy()
+			if !s.view.IsDestroyed() {
+				s.view.Destroy()
+			}
 			s.view = nil
 		}
 		s.ws.RequestRedraw()
