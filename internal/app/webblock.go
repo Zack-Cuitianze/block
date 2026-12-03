@@ -110,6 +110,41 @@ func (w *Workspace) webBlocksFor(sess *editor.Session) *webBlockHost {
 	return h
 }
 
+// resetWebBlocks drops every cached view, for a window that went full screen,
+// was hidden, or was rebuilt: macOS throws native views away across those
+// transitions, and a stale view paints nothing.
+func (w *Workspace) resetWebBlocks() {
+	webBlockHostsMu.Lock()
+	hosts := make([]*webBlockHost, 0, len(webBlockHosts))
+	for _, h := range webBlockHosts {
+		hosts = append(hosts, h)
+	}
+	webBlockHostsMu.Unlock()
+	for _, h := range hosts {
+		h.reset()
+	}
+}
+
+// reset throws the host's views away and lets the editor ask for new ones.
+func (h *webBlockHost) reset() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	for _, v := range h.views {
+		if v != nil && v.wv != nil && !v.wv.IsDestroyed() {
+			v.wv.Destroy()
+		}
+	}
+	h.views = map[model.BlockID]*webBlockView{}
+	sess := h.sess
+	h.mu.Unlock()
+	webLogf("reset web views")
+	if sess != nil {
+		sess.ForgetWebViews()
+	}
+}
+
 // releaseWebBlocks destroys every web view of sess's note and forgets it.
 func (w *Workspace) releaseWebBlocks(sess *editor.Session) {
 	if w.webStage != nil && w.webStage.sess == sess {

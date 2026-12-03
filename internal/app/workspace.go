@@ -1698,10 +1698,12 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 		win.OnUnmaximize(func() { w.scheduleSaveMainBounds() })
 		win.OnEnterFullScreen(func() {
 			w.scheduleSaveMainBounds()
+			w.resetWebBlocks()
 			w.RequestRedraw()
 		})
 		win.OnLeaveFullScreen(func() {
 			w.scheduleSaveMainBounds()
+			w.resetWebBlocks()
 			w.RequestRedraw()
 		})
 		win.OnHide(func() {

@@ -313,7 +313,15 @@ func (s *Session) webViewFor(b *model.Block, spec WebSpec) ui.NativeWebView {
 		s.webViews = make(map[model.BlockID]ui.NativeWebView)
 	}
 	if wv, ok := s.webViews[b.ID]; ok && wv != nil {
-		return wv
+		// A window that goes full screen (or is hidden and shown again) can
+		// throw its native views away. Hand back a live one or ask the host
+		// for a new one, never a destroyed view: it would paint nothing.
+		if d, ok := wv.(interface{ IsDestroyed() bool }); ok && d.IsDestroyed() {
+			delete(s.webViews, b.ID)
+			delete(s.webAsked, b.ID)
+		} else {
+			return wv
+		}
 	}
 	if s.OnWebView == nil {
 		return nil
@@ -357,6 +365,19 @@ func (s *Session) webViewFor(b *model.Block, spec WebSpec) ui.NativeWebView {
 	delete(s.webForced, b.ID)
 	s.webViews[b.ID] = wv
 	return wv
+}
+
+// ForgetWebViews drops every cached native view, so the next frame asks the
+// host for fresh ones; call it when the window threw its views away.
+func (s *Session) ForgetWebViews() {
+	for id := range s.webViews {
+		if s.OnWebViewDrop != nil {
+			s.OnWebViewDrop(id)
+		}
+	}
+	s.webViews = nil
+	s.webAsked = nil
+	s.webStarted = nil
 }
 
 // WebBlockSpecFor reports the fence settings of one web block, whether or not
