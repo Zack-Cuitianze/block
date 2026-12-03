@@ -17,8 +17,7 @@ import (
 // TrafficLightPosition puts their top edge at 12, so their middle is at 18,
 // and the band is the app's own titlebar height so the row lands on it.
 const (
-	webBlockStageBarCentre float32 = 18
-	webBlockStageLead      float32 = 84
+	webBlockStageLead float32 = 84
 )
 
 // webBlockStage is one web block opened in a window of its own, so a page laid
@@ -90,7 +89,7 @@ func (s *webBlockStage) create() {
 		MinWidth:             720,
 		MinHeight:            520,
 		TitleBarStyle:        mygo.TitleBarHidden,
-		TrafficLightPosition: &mygo.Point{X: 20, Y: 12},
+		TrafficLightPosition: &mygo.Point{X: 20, Y: 11},
 		BackgroundColor:      stagePaletteHex(theme.Ocean().Paper),
 		Content:              ui.View(s.render),
 		Page:                 mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
@@ -108,21 +107,36 @@ func (s *webBlockStage) create() {
 		s.ws.RequestRedraw()
 	})
 	s.win = win
-	view, err := win.NewWebView(mygo.WebViewOptions{
+	win.Show()
+	win.Invalidate()
+}
+
+// ensureView makes the stage's own page the first time the window paints, so
+// the page is part of the tree from the frame that shows it.
+func (s *webBlockStage) ensureView() {
+	if s.view != nil || s.win == nil || s.win.IsDestroyed() {
+		return
+	}
+	view, err := s.win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(theme.Ocean().Paper),
 		Page: mygo.PageOptions{
-			Session:    webBlockStore(),
-			Untrusted:  true,
-			DevTools:   mygo.DevToolsDisabled,
-			ZoomFactor: 1,
+			Session:   webBlockStore(),
+			Untrusted: true,
+			DevTools:  mygo.DevToolsDisabled,
 		},
 	})
-	if err != nil {
-		view = nil
+	if err != nil || view == nil {
+		return
 	}
 	s.view = view
 	s.load()
-	win.Show()
+	if page := view.Page(); page != nil {
+		page.OnDidFinishLoad(func() {
+			if s.win != nil && !s.win.IsDestroyed() {
+				s.win.Invalidate()
+			}
+		})
+	}
 }
 
 // load points the stage's own page at the block's address.
@@ -159,6 +173,7 @@ func (s *webBlockStage) reload() {
 
 func (s *webBlockStage) render(c *ui.Context) {
 	pal := theme.Ocean()
+	s.ensureView()
 	if c.Shortcut(0, ui.KeyEscape) {
 		s.close()
 		return
@@ -169,9 +184,14 @@ func (s *webBlockStage) render(c *ui.Context) {
 		if runtime.GOOS == "darwin" {
 			lead = webBlockStageLead
 		}
-		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(TitlebarHeight).Shrink(0).
-			Padding(theme.Space4, 0, 0, 0).AlignItems(ui.Center).
-			Background(pal.Paper).DragWindow()
+		// The band is exactly the titlebar this window reports, so its row is
+		// centred on the same line macOS draws the window buttons on.
+		barH := TitlebarHeight
+		if tb := c.TitleBar(); tb.Height > 0 {
+			barH = float32(tb.Height)
+		}
+		bar := ui.Row(c.Key("web-stage-bar")).FillWidth().Height(barH).Shrink(0).
+			AlignItems(ui.Center).Background(pal.Paper).DragWindow()
 		blockui.Probe(bar, "web-stage-bar")
 		bar.Children(func() {
 			// Three cells: equal sides keep the title in the window's centre,

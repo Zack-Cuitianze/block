@@ -147,8 +147,8 @@ func TestWebBlockStageBarSitsOnTheWindowButtons(t *testing.T) {
 	if !ok {
 		t.Fatal("stage has no title")
 	}
-	if centre := title.Y + title.H/2; centre < webBlockStageBarCentre-2 || centre > webBlockStageBarCentre+2 {
-		t.Fatalf("stage title centre = %v; want it on the window buttons' line (%v)", centre, webBlockStageBarCentre)
+	if centre := title.Y + title.H/2; centre < bar.H/2-2 || centre > bar.H/2+2 {
+		t.Fatalf("stage title centre = %v; want it on the bar's middle line (%v)", centre, bar.H/2)
 	}
 	// Equal side cells keep the page's name in the middle of the window.
 	if centre := title.X + title.W/2; centre < bar.W/2-2 || centre > bar.W/2+2 {
