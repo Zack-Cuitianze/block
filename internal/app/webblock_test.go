@@ -144,10 +144,10 @@ func TestWebBlockStagePillFloatsOverThePage(t *testing.T) {
 	}
 	// The pill is a floating control, not a bar: it keeps to the window
 	// buttons' strip and leaves the page below it.
-	if pill.H > 30 {
-		t.Fatalf("pill height = %v; want a slim control, not a bar", pill.H)
+	if pill.H != webStagePillH {
+		t.Fatalf("pill height = %v; want the frosted capsule (%v)", pill.H, webStagePillH)
 	}
-	if pill.Y < 0 || pill.Y+pill.H > webStageBand+8 {
+	if pill.Y < 0 || pill.Y+pill.H > 60 {
 		t.Fatalf("pill = %+v; want it on the window buttons' line in the %vpt strip", pill, webStageBand)
 	}
 	if centre := pill.Y + pill.H/2; centre < 30 || centre > 38 {
@@ -167,9 +167,9 @@ func TestWebBlockStagePillFloatsOverThePage(t *testing.T) {
 	}
 	body, ok := blockui.TargetBounds("web-stage-body")
 	if !ok || body.Y != webStageBand {
-		t.Fatalf("stage body = %+v, %v; want it to start under the window buttons (%v)", body, ok, webStageBand)
+		t.Fatalf("stage body = %+v, %v; want the page to run under the pill", body, ok)
 	}
-	if body.W < 1000-1 || body.H < 700-webStageBand-1 {
+	if body.W < 1000-1 || body.H < 700-1 {
 		t.Fatalf("stage body = %+v; want the page to own the window", body)
 	}
 }

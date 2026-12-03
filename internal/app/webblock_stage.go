@@ -23,15 +23,16 @@ type webBlockStage struct {
 }
 
 const (
-	// webStageBand is the strip the window's buttons live in. macOS puts them at
-	// 34pt and they are 14pt tall, so the page starts under 42pt and never has a
-	// page's own header covered by them.
-	webStageBand float32 = 42
-	// webStagePillH and webStagePillTop put the floating pill on the window
+	// webStageBand is the strip the window's buttons live in. The page runs under
+	// it: the controls float over the page in a glass pill, the way the window
+	// buttons themselves do.
+	webStageBand float32 = 0
+	// webStagePillH is the height of the frosted capsule.
+	webStagePillH float32 = 28
+	// webStagePillTop puts the capsule on the window
 	// buttons' line, so it reads as part of the window chrome instead of
 	// hanging above it.
-	webStagePillH   float32 = 26
-	webStagePillTop float32 = 21
+	webStagePillTop float32 = 20
 	// webStageLead keeps the pill clear of the window buttons on macOS.
 	webStageLead float32 = 84
 	// webStageTitleMax caps the host and path shown in the pill.
@@ -116,18 +117,24 @@ func (w *Workspace) renderWebBlockStage(c *ui.Context) {
 			})
 		})
 
-		// The strip over the page is a drag handle, so the window still moves
-		// by its top edge like every other window.
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(webStageBand).DragWindow()
+		// A thin strip at the very top still drags the window without taking
+		// clicks away from the page.
+		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(8).DragWindow()
 
 		lead := webStageLead
 		if tb := c.TitleBar(); tb.Left > 0 {
 			lead = float32(tb.Left) + theme.Space8
 		}
 		pill := ui.Row(c.Key("web-stage-pill")).Absolute().Left(lead).Top(webStagePillTop).
-			Height(webStagePillH).Radius(theme.RadiusPill).Background(pal.Menu).
-			Border(1, pal.Hairline).PaddingX(theme.Space4).Gap(theme.Space2).
-			AlignItems(ui.Center)
+			Height(webStagePillH).PaddingX(theme.Space4).Gap(theme.Space2).
+			AlignItems(ui.Center).DragWindow()
+		// A translucent capsule over the page. The renderer's backdrop blur can
+		// only sample our own layer, not the page's native view, so the capsule
+		// is tinted rather than blurred: the page still shows through it.
+		cap := pal.Menu
+		cap.A = 236
+		pill.Radius(theme.RadiusPill).Clip().Background(cap).Border(0.5, pal.MenuBorder)
+		blockui.Elevate(pill, theme.ElevationPopover)
 		blockui.Probe(pill, "web-stage-pill")
 		pill.Children(func() {
 			back := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
