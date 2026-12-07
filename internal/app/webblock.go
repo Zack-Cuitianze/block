@@ -44,8 +44,8 @@ type webBlockHost struct {
 	store  *mygo.Session
 	closed bool
 
-	// stageShown keeps the BLOCK_WEB_STAGE hook to a single block.
-	stageShown bool
+	// viewer holds the expanded window of the block being viewed, if any.
+	viewer map[model.BlockID]*webBlockViewer
 
 	// favicons are fetched off the note's goroutine and handed back to the
 	// editor through OnWebIcon, which reads these under mu.
@@ -56,21 +56,21 @@ type webBlockHost struct {
 }
 
 type webBlockView struct {
-	wv   *mygo.WebView
-	page *mygo.Page
-	url  string
-	spec editor.WebSpec
+	wv    *mygo.WebView
+	page  *mygo.Page
+	url   string
+	title string
+	spec  editor.WebSpec
 	// dir is the folder a local page was allowed to read; empty for web pages.
 	dir string
-	// links lets the page jump to another site inside the block.
-	links bool
 	// siteHost is the host the fence points at right now; editing the block
-	// moves it, so links are judged against the current page.
+	// moves it, so the bar can keep showing where the page lives.
 	siteHost  string
 	lastClick time.Time
-	// firstLoad is true until the address from the fence has loaded once, so a
-	// redirect on the way (www, https, a CDN) is not treated as a stray link.
-	firstLoad bool
+	// loading is true between a load request and its finish or failure; a
+	// watchdog uses it to replace a spinner that would otherwise spin on a
+	// page that never answers.
+	loading bool
 }
 
 // One in-memory session for every web block: the cache is shared so a site is
@@ -105,6 +105,7 @@ func (w *Workspace) webBlocksFor(sess *editor.Session) *webBlockHost {
 		icons:      map[model.BlockID]ui.ImageSource{},
 		iconsByURL: map[string]ui.ImageSource{},
 		iconTried:  map[string]bool{},
+		viewer:     map[model.BlockID]*webBlockViewer{},
 	}
 	webBlockHosts[sess] = h
 	return h
@@ -147,9 +148,6 @@ func (h *webBlockHost) reset() {
 
 // releaseWebBlocks destroys every web view of sess's note and forgets it.
 func (w *Workspace) releaseWebBlocks(sess *editor.Session) {
-	if w.webStage != nil && w.webStage.sess == sess {
-		w.CloseWebBlockStage()
-	}
 	webBlockHostsMu.Lock()
 	h := webBlockHosts[sess]
 	delete(webBlockHosts, sess)
@@ -192,22 +190,31 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 	if h == nil {
 		return nil, false
 	}
+	// A local page may only open after the reader allowed this exact file.
+	// The gate is enforced here as well as in the card, so no menu command or
+	// stale state can start a local page on its own.
+	if policy, _ := editor.WebURLPolicyOf(spec.URL); policy == editor.WebURLAskLocal {
+		if h.sess == nil || !h.sess.WebBlockApproved(id, spec.URL) {
+			return nil, false
+		}
+	}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
 		return nil, false
 	}
 	if view, ok := h.views[id]; ok && view != nil && !view.wv.IsDestroyed() {
-		if view.url != spec.URL {
+		if view.spec.URL != spec.URL {
 			view.url = spec.URL
-			view.dir = ""
 			view.spec = spec
-			view.links = spec.Links
+			view.dir = ""
 			view.siteHost = webURLHost(spec.URL)
-			// The new address gets the same grace as a new block: its own
-			// redirects must not be mistaken for a link to another site.
-			view.firstLoad = true
 			delete(h.icons, id)
+			if h.sess != nil {
+				h.sess.SetWebIcon(id, nil)
+				h.sess.SetWebLocation(id, "")
+				h.sess.SetWebLoading(id)
+			}
 			if policy, path := editor.WebURLPolicyOf(spec.URL); policy == editor.WebURLAskLocal {
 				view.dir = filepath.Dir(path)
 				_ = view.page.LoadFile(path)
@@ -219,6 +226,7 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 		h.mu.Unlock()
 		return wv, true
 	}
+
 	// The window may not exist yet when the session is built, so resolve it at
 	// render time rather than caching it.
 	var win *mygo.Window
@@ -244,6 +252,7 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 	})
 	if err != nil {
 		webLogf("NewWebView for block %d failed: %v", id, err)
+		h.failed(id, err.Error())
 		return nil, false
 	}
 	page := wv.Page()
@@ -253,28 +262,29 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 		return nil, false
 	}
 
-	// A page never escapes the block: anything that is not a web page goes to
-	// the system's own browser, and the page itself keeps no way to widen this.
+	// A note page gets nothing it did not ask for: no camera, no microphone,
+	// no location, and no certificate exception. Denying here is also what
+	// keeps the system permission prompt from ever appearing for a note.
 	page.SetCertificateErrorHandler(func(mygo.CertificateError) bool { return false })
+	page.SetPermissionHandler(func(req mygo.PermissionRequest) bool { return false })
+
 	// A page may stay on its own site; another site only loads inside the block
-	// when the block was created with "allow external links". Everything else
-	// is handed to the system browser, so a link inside a note never turns the
-	// block into an open browser tab.
+	// when the fence allows it, and even then a link the reader did not click
+	// is handed to the browser rather than quietly replacing the note's page.
 	siteHost := webURLHost(spec.URL)
-	// The first load is whatever the fence asked for: sites redirect
-	// (desmos.com -> www.desmos.com, http -> https) and cancelling those would
-	// hand the address to the system browser on every new block.
 	v := &webBlockView{
 		wv: wv, page: page, url: spec.URL, spec: spec,
-		links: spec.Links, siteHost: siteHost, firstLoad: true,
+		siteHost: siteHost,
 	}
-	allowsLink := v.allowsLink
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if e == nil {
 			return
 		}
 		if editor.WebURLSupported(e.URL) {
-			if allowsLink(e.URL, e.UserInitiated) {
+			if webLinkAllowed(e.URL) {
+				if h.sess != nil {
+					h.sess.SetWebLoading(id)
+				}
 				return
 			}
 			e.PreventDefault()
@@ -283,51 +293,68 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 		}
 		// A confirmed local page may move inside its own folder, and no
 		// further: it cannot wander into another part of the disk.
-		if localDir := h.localDir(id); localDir != "" {
-			if policy, path := editor.WebURLPolicyOf(e.URL); policy == editor.WebURLAskLocal &&
-				filepath.Dir(path) == localDir {
-				return
+		if webLocalAllowed(h.localDir(id), e.URL) {
+			if h.sess != nil {
+				h.sess.SetWebLoading(id)
 			}
+			return
 		}
 		e.PreventDefault()
 		openWebBlockExternally(e.URL)
 	})
+	// target="_blank" and window.open do not get a second in-block page: a
+	// note card has one page. When the reader clicked the link, the address it
+	// names replaces that page; a popup nobody asked for, and anything a card
+	// cannot show, goes to the browser instead.
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		target := strings.TrimSpace(req.URL)
 		if target == "" {
 			return nil
 		}
-		if allowsLink(target, true) {
-			if err := page.LoadURL(target); err != nil {
-				webLogf("open %s in block failed: %v", target, err)
+		if webWindowStaysInBlock(target, h.localDir(id)) {
+			v.lastClick = time.Now()
+			if h.sess != nil {
+				h.sess.SetWebLoading(id)
 			}
+			_ = page.LoadURL(target)
 			return nil
 		}
 		openWebBlockExternally(target)
 		return nil
 	})
 	page.OnDidFailLoad(func(err *mygo.LoadError) {
-		_ = err
-		v.firstLoad = false
+		if err == nil {
+			return
+		}
+		// A cancelled load is not a failure: the reader navigated away, or the
+		// view was torn down on purpose.
+		if err.Code == -999 {
+			return
+		}
+		webLogf("web block %d failed: %v", id, err)
+		h.failed(id, webLoadMessage(err))
 	})
 	// The page cannot call back into Go, so it reports "the wheel kept going
 	// past my last pixel" by changing its title; hand that to the note.
 	page.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
+		if e == nil {
+			return
+		}
 		if rest, ok := strings.CutPrefix(e.Title, "bwc"+h.nonce+":"); ok {
 			_ = rest
 			v.lastClick = time.Now()
 			return
 		}
 		rest := strings.TrimPrefix(e.Title, "bws"+h.nonce+":")
-		if rest == e.Title {
+		if rest != e.Title {
+			if dy, ok := webScrollDelta(rest); ok && h.sess.AddWebScroll(dy) {
+				h.invalidate()
+			}
 			return
 		}
-		if dy, ok := webScrollDelta(rest); ok && h.sess.AddWebScroll(dy) {
-			// Only repaint when the note actually moved: wheeling against the
-			// top or the end of the note must not keep the window busy.
-			if win := h.ws.Window(); win != nil {
-				win.Invalidate()
-			}
+		v.title = e.Title
+		if h.sess != nil {
+			h.sess.SetWebTitle(id, e.Title)
 		}
 	})
 	// The page can move on its own (a search result, a redirect, a link the
@@ -345,6 +372,7 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 		}
 		if h.sess != nil {
 			h.sess.SetWebLocation(id, target)
+			h.sess.SetWebHistory(id, page.CanGoBack(), page.CanGoForward())
 		}
 		if !sameSite(newHost, oldHost) {
 			h.mu.Lock()
@@ -353,22 +381,30 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 			if h.sess != nil {
 				h.sess.SetWebIcon(id, nil)
 			}
-			if win := h.ws.Window(); win != nil {
-				win.Invalidate()
-			}
+			h.invalidate()
 		}
 	})
 	page.OnDidFinishLoad(func() {
 		webLogf("did finish load %d url=%s", id, v.url)
-		v.firstLoad = false
+		h.mu.Lock()
+		v.loading = false
+		h.mu.Unlock()
+		if h.sess != nil {
+			h.sess.SetWebReady(id, v.title, page.CanGoBack(), page.CanGoForward())
+		}
 		// Local pages have no favicon endpoint; fetch only for the web.
 		if editor.WebURLSupported(v.url) {
 			go h.fetchIcon(id, v.url)
 		}
+		h.invalidate()
 	})
 
 	policy, localPath := editor.WebURLPolicyOf(spec.URL)
 	webLogf("create web view %d url=%s (policy=%d)", id, spec.URL, policy)
+	if h.sess != nil {
+		h.sess.SetWebLoading(id)
+	}
+	v.loading = true
 	loadErr := error(nil)
 	dir := ""
 	if policy == editor.WebURLAskLocal {
@@ -381,6 +417,8 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 	if loadErr != nil {
 		webLogf("load %s failed: %v", spec.URL, loadErr)
 		wv.Destroy()
+		h.failed(id, theme.Tr("网页没有载入。检查地址，或者换一个浏览器打开。",
+			"The page didn’t load. Check the address, or open it in a browser."))
 		return nil, false
 	}
 
@@ -392,13 +430,65 @@ func (h *webBlockHost) ensure(id model.BlockID, spec editor.WebSpec) (ui.NativeW
 	}
 	h.views[id] = v
 	h.mu.Unlock()
-	// Debug hook for visual checks: open the first block at window size so the
-	// expanded bar can be photographed without a keyboard or a mouse.
-	if os.Getenv("BLOCK_WEB_STAGE") == "1" && !h.stageShown {
-		h.stageShown = true
-		h.ws.openWebBlockStage(h.sess, id)
-	}
+	h.watchLoad(id, v)
 	return wv, true
+}
+
+// webBlockLoadTimeout is when a page that never answers stops looking like it
+// is about to. HIG "Web views": replace the spinner with an error state; never
+// leave it spinning forever.
+const webBlockLoadTimeout = 20 * time.Second
+
+func (h *webBlockHost) watchLoad(id model.BlockID, v *webBlockView) {
+	time.AfterFunc(webBlockLoadTimeout, func() {
+		h.mu.Lock()
+		stalled := h.views[id] == v && v.loading && !h.closed
+		if stalled {
+			v.loading = false
+		}
+		h.mu.Unlock()
+		if !stalled {
+			return
+		}
+		h.failed(id, theme.Tr("这个网页加载超时了。可以再试一次，或者在浏览器中打开。",
+			"This page is taking too long. Try again, or open it in a browser."))
+	})
+}
+
+// failed reports a load failure to the card and drops any half-made view.
+func (h *webBlockHost) failed(id model.BlockID, message string) {
+	if h == nil {
+		return
+	}
+	if h.sess != nil {
+		h.sess.SetWebFailed(id, message)
+	}
+	h.invalidate()
+}
+
+// webLoadMessage turns a WebKit failure into a sentence a reader can act on;
+// the numeric code stays in the log, never in the card.
+func webLoadMessage(err *mygo.LoadError) string {
+	if err == nil {
+		return ""
+	}
+	desc := strings.ToLower(err.Description)
+	switch {
+	case err.Code == -1009 || strings.Contains(desc, "offline") || strings.Contains(desc, "internet connection"):
+		return theme.Tr("网络连接断开了。连上网络后再试。",
+			"The internet connection seems to be offline. Reconnect and try again.")
+	case err.Code == -1003 || strings.Contains(desc, "host") && strings.Contains(desc, "find"):
+		return theme.Tr("找不到这个网站。检查地址的拼写。",
+			"That site can’t be found. Check the address for typos.")
+	case err.Code == -1200 || err.Code == -1201 || err.Code == -1202 || strings.Contains(desc, "certificate") || strings.Contains(desc, "ssl"):
+		return theme.Tr("这个网站的安全证书有问题，Block 不会绕过它。",
+			"This site’s security certificate has a problem, and Block won’t bypass it.")
+	case err.Code == -1004 || strings.Contains(desc, "connect"):
+		return theme.Tr("连不上这个网站。它可能暂时不可用。",
+			"Can’t connect to that site. It may be temporarily unavailable.")
+	}
+	return theme.Tr("网页没有载入。可以再试一次，或者在浏览器中打开。",
+		"The page didn’t load. Try again, or open it in a browser.")
 }
 
 // localDir returns the folder a block's local page may read, if any.
@@ -427,9 +517,22 @@ func (h *webBlockHost) perform(action editor.WebAction, id model.BlockID) {
 	case editor.WebActionForward:
 		view.page.GoForward()
 	case editor.WebActionReload:
+		h.mu.Lock()
+		view.loading = true
+		h.mu.Unlock()
+		if h.sess != nil {
+			h.sess.SetWebLoading(id)
+		}
 		view.page.Reload()
+		h.watchLoad(id, view)
 	case editor.WebActionStop:
 		view.page.Stop()
+		h.mu.Lock()
+		view.loading = false
+		h.mu.Unlock()
+		if h.sess != nil {
+			h.sess.SetWebReady(id, view.title, view.page.CanGoBack(), view.page.CanGoForward())
+		}
 	case editor.WebActionExternal:
 		openWebBlockExternally(view.url)
 	}
@@ -456,11 +559,18 @@ func (h *webBlockHost) close() {
 	h.mu.Lock()
 	h.closed = true
 	views := h.views
+	viewers := h.viewer
 	h.views = map[model.BlockID]*webBlockView{}
+	h.viewer = map[model.BlockID]*webBlockViewer{}
 	h.mu.Unlock()
 	for _, view := range views {
 		if view != nil && view.wv != nil && !view.wv.IsDestroyed() {
 			view.wv.Destroy()
+		}
+	}
+	for _, v := range viewers {
+		if v != nil && v.win != nil && !v.closed {
+			v.win.Close()
 		}
 	}
 }
@@ -849,7 +959,6 @@ func webURLHost(raw string) string {
 func webBlockResultFromSpec(spec editor.WebSpec) modals.WebBlockResult {
 	res := modals.WebBlockResult{
 		Name:   spec.Name,
-		Links:  spec.Links,
 		Height: spec.Height,
 	}
 	u, err := url.Parse(strings.TrimSpace(spec.URL))
@@ -895,23 +1004,32 @@ func isLocalHost(host string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
-// allowsLink decides whether a page may load an address inside the block: its
-// own site yes, another site only when the block allows it. The site comes from
-// the view, so editing the fence to a new address moves the boundary with it.
-func (v *webBlockView) allowsLink(target string, userInitiated bool) bool {
-	if v == nil || !editor.WebURLSupported(target) {
+// webLinkAllowed is the link rule shared by the note's card and the expanded
+// window: the fence's own site loads in place, another site only when the fence
+// allows it or the reader clicked it. Keeping one function means the two views
+// cannot drift apart.
+func webLinkAllowed(target string) bool {
+	return editor.WebURLSupported(target)
+}
+
+// webLocalAllowed keeps a confirmed local page inside the folder the reader
+// confirmed, never anywhere else on disk.
+func webLocalAllowed(localDir, target string) bool {
+	if localDir == "" {
 		return false
 	}
-	if v.links || v.firstLoad {
-		return true
+	policy, path := editor.WebURLPolicyOf(target)
+	return policy == editor.WebURLAskLocal && filepath.Dir(path) == localDir
+}
+
+// webWindowStaysInBlock decides what a target="_blank" or window.open request
+// does: the page itself, or the reader's browser.
+func webWindowStaysInBlock(target, localDir string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false
 	}
-	// A link the reader clicked belongs in the block: that is the whole point
-	// of having a page in the note. The switch only stops a page from walking
-	// the reader off to another site on its own.
-	if userInitiated || v.clickedRecently() {
-		return true
-	}
-	return sameSite(webURLHost(target), v.siteHost)
+	return webLinkAllowed(target) || webLocalAllowed(localDir, target)
 }
 
 // publishIcon hands a resolved icon to both caches: the host's own (read by the

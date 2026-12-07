@@ -136,9 +136,6 @@ type Workspace struct {
 	searchWin           *modals.SearchWindowController
 	collab              *workspaceCollab
 
-	webStage            *webBlockStage
-	webPickerSmokeShown bool
-
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
 	OnAppMenuOrHotkeysChanged func(st model.AppState)
@@ -816,7 +813,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	w.installWebBlocks(sess)
 	sess.OnWebBlockPicker = func(idx int) {
 		w.modals.OpenWebBlockPicker(w.pickHTMLFile, func(res modals.WebBlockResult) {
-			draft := editor.WebBlockDraft{Name: res.Name, Links: res.Links}
+			draft := editor.WebBlockDraft{Name: res.Name}
 			switch res.Kind {
 			case modals.WebBlockLocalFile:
 				draft.URL = fileURLForPath(res.Path)
@@ -831,7 +828,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnWebBlockEditor = func(idx int, spec editor.WebSpec) {
 		current := webBlockResultFromSpec(spec)
 		w.modals.OpenWebBlockEditor(current, w.pickHTMLFile, func(res modals.WebBlockResult) {
-			draft := editor.WebBlockDraft{Name: res.Name, Links: res.Links, Height: res.Height}
+			draft := editor.WebBlockDraft{Name: res.Name, Height: res.Height}
 			switch res.Kind {
 			case modals.WebBlockLocalFile:
 				draft.URL = fileURLForPath(res.Path)
@@ -844,13 +841,12 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 		w.RequestRedraw()
 	}
 	sess.OnWebExpand = func(blockID model.BlockID) {
-		w.openWebBlockStage(sess, blockID)
+		if host := w.webBlocksFor(sess); host != nil {
+			host.openViewer(blockID)
+		}
 	}
-	// Smoke hook: BLOCK_WEB_PICKER=1 opens the insert dialog on the first note,
-	// so the dialog can be photographed and looked at without a keyboard.
-	if os.Getenv("BLOCK_WEB_PICKER") == "1" && !w.webPickerSmokeShown {
-		w.webPickerSmokeShown = true
-		sess.OnWebBlockPicker(0)
+	sess.WebViewsCovered = func() bool {
+		return w.modals != nil && w.modals.HasActiveModal()
 	}
 	sess.ExtraContextItems = func() []editor.ContextMenuExtra {
 		sup := w.Plugins()
@@ -8823,11 +8819,6 @@ func (w *Workspace) Render(c *ui.Context) {
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
-		if w.webStage != nil {
-			w.renderWebBlockStage(c)
-			w.modals.RenderModals(c)
-			return
-		}
 		w.renderWorkspaceChrome(c)
 		bui.EndWindowChrome(c)
 		syncTrafficLights(appZoom)

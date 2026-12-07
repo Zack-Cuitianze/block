@@ -5731,6 +5731,7 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			if strings.EqualFold(strings.TrimSpace(strings.Fields(b.Language)[0]), "web") {
 				items := []blockMenuItem{
 					{Kind: cmdWebEditURL, Label: theme.Tr("编辑网址", "Edit URL")},
+					{Kind: cmdWebRename, Label: theme.Tr("重命名", "Rename")},
 					{Separator: true},
 				}
 				return appendCommonHandleItems(items, idx, count, hasFrontmatter)
@@ -6084,6 +6085,14 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 	case cmdMindMapExport:
 		if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap" {
 			s.mindMapState(b.ID).OpenExportMenu()
+		}
+		return
+	case cmdWebRename:
+		if b.Kind == model.BlockCode {
+			if _, ok := ParseWebSpec(b); ok {
+				s.BeginWebRename(b.ID)
+				s.FocusBlock(idx)
+			}
 		}
 		return
 	case cmdWebEditURL:

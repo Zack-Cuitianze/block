@@ -5,14 +5,14 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-	"time"
 
 	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/modals"
 	"block/internal/model"
-	blockui "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,43 +78,6 @@ func TestHTMLAttrAndIconURL(t *testing.T) {
 	}
 }
 
-// stageForTest opens a note with one web block and returns its workspace; the
-// expanded view is drawn by the workspace, straight into a tester.
-func stageForTest(t *testing.T) *Workspace {
-	t.Helper()
-	dataDir := t.TempDir()
-	files.SetDataDirOverride(dataDir)
-	t.Cleanup(func() { files.SetDataDirOverride("") })
-
-	nb := filepath.Join(t.TempDir(), "nb")
-	if err := os.MkdirAll(nb, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	notePath := filepath.Join(nb, "Note.md")
-	src := "# Title\n\n```web height=300 name=\"Example\"\nhttps://example.com\n```\n"
-	if err := os.WriteFile(notePath, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ws := NewWorkspace(dataDir)
-	if err := ws.SetNotebook(nb); err != nil {
-		t.Fatal(err)
-	}
-	if err := ws.OpenNote(notePath, 0); err != nil {
-		t.Fatal(err)
-	}
-	return ws
-}
-
-// openStage expands the note's only web block.
-func openStage(t *testing.T, ws *Workspace) {
-	t.Helper()
-	sess := ws.ActiveSession()
-	if sess == nil {
-		t.Fatal("no session for the note")
-	}
-	ws.openWebBlockStage(sess, firstWebBlockID(t, sess))
-}
-
 // firstWebBlockID returns the id of the note's only web fence.
 func firstWebBlockID(t *testing.T, sess *editor.Session) model.BlockID {
 	t.Helper()
@@ -129,98 +92,6 @@ func firstWebBlockID(t *testing.T, sess *editor.Session) model.BlockID {
 	}
 	t.Fatal("note has no web block")
 	return 0
-}
-
-func TestWebBlockStagePillFloatsOverThePage(t *testing.T) {
-	ws := stageForTest(t)
-	tt := ui.NewTester(ws.Render, 1000, 700)
-	tt.Frame()
-	openStage(t, ws)
-	tt.Frame()
-
-	pill, ok := blockui.TargetBounds("web-stage-pill")
-	if !ok {
-		t.Fatal("stage has no pill")
-	}
-	// The pill is a floating control, not a bar: it keeps to the window
-	// buttons' strip and leaves the page below it.
-	if pill.H != webStagePillH {
-		t.Fatalf("pill height = %v; want the frosted capsule (%v)", pill.H, webStagePillH)
-	}
-	if pill.Y < 0 || pill.Y+pill.H > 60 {
-		t.Fatalf("pill = %+v; want it on the window buttons' line in the %vpt strip", pill, webStageBand)
-	}
-	if centre := pill.Y + pill.H/2; centre < 30 || centre > 38 {
-		t.Fatalf("pill centre = %v; want it on the window buttons' line (34)", centre)
-	}
-	if pill.X < 80 {
-		t.Fatalf("pill X = %v; want it clear of the window buttons", pill.X)
-	}
-	for _, id := range []string{"web-stage-back", "web-stage-forward", "web-stage-reload", "web-stage-external", "web-stage-close"} {
-		if _, ok := blockui.TargetBounds(id); !ok {
-			t.Fatalf("stage pill is missing %q", id)
-		}
-	}
-	// The address says where the page is, not just which block it is.
-	if _, ok := blockui.TargetBounds("web-stage-host"); !ok {
-		t.Fatal("stage pill shows no host")
-	}
-	body, ok := blockui.TargetBounds("web-stage-body")
-	if !ok || body.Y != webStageBand {
-		t.Fatalf("stage body = %+v, %v; want the page to run under the pill", body, ok)
-	}
-	if body.W < 1000-1 || body.H < 700-1 {
-		t.Fatalf("stage body = %+v; want the page to own the window", body)
-	}
-}
-
-func TestWebBlockStageBackArrowDoesNotCloseTheWindow(t *testing.T) {
-	ws := stageForTest(t)
-	tt := ui.NewTester(ws.Render, 1000, 700)
-	tt.Frame()
-	openStage(t, ws)
-	tt.Frame()
-
-	back, ok := blockui.TargetBounds("web-stage-back")
-	if !ok {
-		t.Fatal("stage has no back arrow")
-	}
-	tt.Press(back.X+back.W/2, back.Y+back.H/2)
-	tt.Release(back.X+back.W/2, back.Y+back.H/2)
-	tt.Frame()
-
-	// The arrow walks the page's history now; the cross is what closes.
-	if !ws.WebBlockStageOpen() {
-		t.Fatal("the back arrow closed the expanded view; it should step the page back")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if ws.WebBlockStageOpen() {
-		t.Fatal("escape did not leave the expanded view")
-	}
-}
-
-func TestWebBlockStageButtonsLightUpOnHover(t *testing.T) {
-	ws := stageForTest(t)
-	tt := ui.NewTester(ws.Render, 1000, 700)
-	tt.Frame()
-	openStage(t, ws)
-	tt.Frame()
-
-	btn, ok := blockui.TargetBounds("web-stage-close")
-	if !ok {
-		t.Fatal("no close button to hover")
-	}
-	x, y := int(btn.X+btn.W/2), int(btn.Y+3)
-	rest := tt.Image().RGBAAt(x, y)
-
-	tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
-	for i := 0; i < 30; i++ {
-		tt.Frame()
-	}
-	if hot := tt.Image().RGBAAt(x, y); rest == hot {
-		t.Fatalf("stage button did not light up on hover: both %v", rest)
-	}
 }
 
 func TestWebBlockResultFromSpec(t *testing.T) {
@@ -258,40 +129,25 @@ func TestWebBlockResultFromSpec(t *testing.T) {
 	}
 }
 
-func TestWebBlockLinkPolicyFollowsTheFence(t *testing.T) {
-	v := &webBlockView{siteHost: "desmos.com"}
-	if !v.allowsLink("https://www.desmos.com/calculator", false) {
-		t.Fatal("same site with www should stay in the block")
+func TestEveryPageStaysInTheBlock(t *testing.T) {
+	if !webLinkAllowed("https://apple.com/") {
+		t.Fatal("an http page should load inside the block")
 	}
-	if v.allowsLink("https://www.bing.com/", false) {
-		t.Fatal("another site should leave the block")
+	if !webWindowStaysInBlock("https://apple.com/", "") {
+		t.Fatal("a new-window link should take over the same block")
 	}
-
-	// Editing the fence to bing.com moves the boundary with it.
-	v.spec.URL = "https://bing.com"
-	v.siteHost = webURLHost(v.spec.URL)
-	v.firstLoad = false
-	if !v.allowsLink("https://www.bing.com/search?q=x", false) {
-		t.Fatal("the edited address should load inside the block")
-	}
-	if v.allowsLink("https://desmos.com/", false) {
-		t.Fatal("the old site should no longer be allowed")
+	if webLinkAllowed("javascript:alert(1)") || webWindowStaysInBlock("javascript:alert(1)", "") {
+		t.Fatal("a non-web scheme should never load in the block")
 	}
 
-	// A brand-new load gets one grace navigation for the site's own redirect.
-	v.firstLoad = true
-	if !v.allowsLink("https://cn.bing.com/", false) {
-		t.Fatal("the first navigation should be allowed")
+	dir := t.TempDir()
+	inside := "file://" + filepath.Join(dir, "next.html")
+	outside := "file://" + filepath.Join(t.TempDir(), "next.html")
+	if !webWindowStaysInBlock(inside, dir) {
+		t.Fatal("a local page may open another page in its own folder")
 	}
-
-	// A link the reader clicked stays in the block even when the switch is off,
-	// while a jump the page starts on its own still goes to the browser.
-	v.firstLoad = false
-	if !v.allowsLink("https://apple.com/", true) {
-		t.Fatal("a clicked link should stay in the block")
-	}
-	if v.allowsLink("https://apple.com/", false) {
-		t.Fatal("a jump the page starts itself should leave the block")
+	if webWindowStaysInBlock(outside, dir) {
+		t.Fatal("a local page may not open a page outside its folder")
 	}
 }
 
@@ -325,7 +181,7 @@ func TestWebBlockFaviconCacheIsShared(t *testing.T) {
 	}
 }
 
-func TestClosingANoteClosesItsStage(t *testing.T) {
+func TestClosingANoteDropsItsWebHost(t *testing.T) {
 	dataDir := t.TempDir()
 	files.SetDataDirOverride(dataDir)
 	t.Cleanup(func() { files.SetDataDirOverride("") })
@@ -346,27 +202,36 @@ func TestClosingANoteClosesItsStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := ws.SessionFor(notePath)
-	ws.openWebBlockStage(sess, firstWebBlockID(t, sess))
-	if !ws.WebBlockStageOpen() {
-		t.Fatal("stage should be open")
+	host := ws.webBlocksFor(sess)
+	if host == nil {
+		t.Fatal("no host for the note")
 	}
 	ws.releaseWebBlocks(sess)
-	if ws.WebBlockStageOpen() {
-		t.Fatal("closing the note should close its expanded view")
+	webBlockHostsMu.Lock()
+	_, still := webBlockHosts[sess]
+	webBlockHostsMu.Unlock()
+	if still {
+		t.Fatal("closing the note should drop its web host and pages")
 	}
 }
 
-func TestARepeatedClickKeepsLinksInsideTheBlock(t *testing.T) {
-	v := &webBlockView{siteHost: "google.com"}
-	if v.allowsLink("https://www.apple.com/", false) {
-		t.Fatal("without a click a jump to another site leaves the block")
+func TestWebLoadMessagesAreSpecific(t *testing.T) {
+	cases := []struct {
+		err  *mygo.LoadError
+		want string
+	}{
+		{&mygo.LoadError{Code: -1009, Description: "The Internet connection appears to be offline."}, "offline"},
+		{&mygo.LoadError{Code: -1003, Description: "A server with the specified hostname could not be found."}, "typos"},
+		{&mygo.LoadError{Code: -1200, Description: "The certificate for this server is invalid."}, "certificate"},
+		{&mygo.LoadError{Code: -1004, Description: "Could not connect to the server."}, "Can’t connect"},
+		{&mygo.LoadError{Code: -1, Description: "Something else"}, "Try again"},
 	}
-	v.lastClick = time.Now()
-	if !v.allowsLink("https://www.apple.com/", false) {
-		t.Fatal("a navigation right after a click stays in the block")
+	for _, tc := range cases {
+		if got := webLoadMessage(tc.err); !strings.Contains(got, tc.want) {
+			t.Fatalf("webLoadMessage(%d) = %q, want it to mention %q", tc.err.Code, got, tc.want)
+		}
 	}
-	v.lastClick = time.Now().Add(-5 * time.Second)
-	if v.allowsLink("https://www.apple.com/", false) {
-		t.Fatal("a stale click should not count")
+	if webLoadMessage(nil) != "" {
+		t.Fatal("no error should produce no message")
 	}
 }

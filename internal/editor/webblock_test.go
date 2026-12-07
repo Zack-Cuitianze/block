@@ -88,6 +88,32 @@ func TestParseWebSpec(t *testing.T) {
 	}
 }
 
+func TestWebBlockNameOutlivesThePageTitle(t *testing.T) {
+	spec := WebSpec{Name: "我的 资料页", URL: "https://example.com/a"}
+	title, detail := WebBlockHeading(spec, "https://example.com/b")
+	if title != "我的 资料页" || detail != "example.com" {
+		t.Fatalf("after navigating: heading = (%q, %q)", title, detail)
+	}
+
+	ready := WebStatus{Kind: WebStatusReady, Title: "Example Domain"}
+	title, _ = webBarHeading(spec, ready, "https://example.com/a")
+	if title != "我的 资料页" {
+		t.Fatalf("a reader-given name must beat the page title, got %q", title)
+	}
+
+	spec.Name = ""
+	title, _ = webBarHeading(spec, ready, "https://example.com/a")
+	if title != "Example Domain" {
+		t.Fatalf("without a name the page title should show, got %q", title)
+	}
+
+	local := WebSpec{Name: "本地资料", URL: "file:///tmp/site/index.html"}
+	title, detail = WebBlockHeading(local, "")
+	if title != "本地资料" || detail != themeLocalFileLabel() {
+		t.Fatalf("local heading = (%q, %q)", title, detail)
+	}
+}
+
 func TestWebURLSupported(t *testing.T) {
 	cases := map[string]bool{
 		"https://example.com":       true,
@@ -99,7 +125,7 @@ func TestWebURLSupported(t *testing.T) {
 		"https://":                  false,
 		"":                          false,
 		"HTTPS://Example.COM/path":  true,
-		"https://user:pw@example.c": true,
+		"https://user:pw@example.c": false,
 	}
 	for raw, want := range cases {
 		if got := WebURLSupported(raw); got != want {
@@ -118,9 +144,6 @@ func TestWebHostPath(t *testing.T) {
 	}
 	if host, path := webHostPath("https://example.com/"); host != "example.com" || path != "" {
 		t.Errorf("root url = %q %q", host, path)
-	}
-	if got := webHostInitial("www.example.com"); got != "E" {
-		t.Errorf("initial = %q", got)
 	}
 }
 
@@ -184,11 +207,10 @@ func TestWebBlockLanguageRoundTrip(t *testing.T) {
 	lang := WebBlockLanguage(WebBlockDraft{
 		URL:    "https://example.com/a",
 		Name:   "我的 资料页",
-		Links:  true,
 		Height: 480,
 	})
-	if !strings.Contains(lang, "links=allow") {
-		t.Fatalf("links attribute missing from %q", lang)
+	if strings.Contains(lang, "links=allow") {
+		t.Fatalf("links attribute should no longer be written: %q", lang)
 	}
 	b := &model.Block{Kind: model.BlockCode, Language: lang, Code: "https://example.com/a"}
 	spec, ok := ParseWebSpec(b)
@@ -198,8 +220,8 @@ func TestWebBlockLanguageRoundTrip(t *testing.T) {
 	if spec.Name != "我的 资料页" {
 		t.Fatalf("name = %q, want %q", spec.Name, "我的 资料页")
 	}
-	if !spec.Links {
-		t.Fatal("links should survive the round trip")
+	if spec.Links {
+		t.Fatal("links should no longer be part of a new fence")
 	}
 	if spec.Height != 480 {
 		t.Fatalf("height = %v, want 480", spec.Height)
@@ -258,9 +280,9 @@ func TestWebBlockEditMenuOpensTheEditor(t *testing.T) {
 
 func TestUpdateWebBlockRewritesFenceAndKeepsHeight(t *testing.T) {
 	s := newWebBlockTestSession(t, "# Notes\n\n```web height=380\nhttps://example.com\n```\n")
-	s.UpdateWebBlock(1, WebBlockDraft{URL: "https://example.org/docs", Name: "资料", Links: true})
+	s.UpdateWebBlock(1, WebBlockDraft{URL: "https://example.org/docs", Name: "资料"})
 	lang := s.doc.Blocks[1].Language
-	for _, want := range []string{"web", "height=380", "links=allow", `name="资料"`} {
+	for _, want := range []string{"web", "height=380", `name="资料"`} {
 		if !strings.Contains(lang, want) {
 			t.Fatalf("Language %q missing %q", lang, want)
 		}
@@ -380,4 +402,31 @@ func mustSpec(t *testing.T, b *model.Block) WebSpec {
 		t.Fatal("not a web block")
 	}
 	return spec
+}
+
+func TestDismissedLocalGateComesBackOnLoad(t *testing.T) {
+	doc := "# N\n\n```web\nfile:///tmp/site/index.html\n```\n"
+	s := newWebBlockTestSession(t, doc)
+	var block *model.Block
+	for i := range s.doc.Blocks {
+		if _, ok := ParseWebSpec(&s.doc.Blocks[i]); ok {
+			block = &s.doc.Blocks[i]
+		}
+	}
+	if block == nil {
+		t.Fatal("no web block")
+	}
+	spec, _ := ParseWebSpec(block)
+	s.webGateDismissed[block.ID] = true
+	s.LoadWebBlock(block.ID)
+	if s.webGateDismissed[block.ID] {
+		t.Fatal("Load should bring the local-file prompt back instead of loading the file")
+	}
+	s.ApproveWebBlock(block.ID, spec.URL)
+	if !s.WebBlockApproved(block.ID, spec.URL) {
+		t.Fatal("approval should stick to the exact address")
+	}
+	if s.WebBlockApproved(block.ID, spec.URL+"?x") {
+		t.Fatal("approval must not carry over to another address")
+	}
 }

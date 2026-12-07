@@ -2814,11 +2814,6 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		if s.webEditing[b.ID] && !isFocused {
 			delete(s.webEditing, b.ID)
 		}
-		if policy, _ := WebURLPolicyOf(spec.URL); policy == WebURLBlocked {
-			// No usable address yet: keep the fence editable so the URL can be
-			// typed in place instead of trapping the reader in a blocked card.
-			s.webEditing[b.ID] = true
-		}
 		if !s.webEditing[b.ID] {
 			s.renderWebBlock(c, idx, b, spec, isFocused, isHovered, readOnly)
 			return

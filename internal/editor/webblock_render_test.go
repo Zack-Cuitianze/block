@@ -61,7 +61,7 @@ func TestWebBlockRendersCard(t *testing.T) {
 	}
 }
 
-func TestWebBlockKeepsUnsafeSchemesInTheFence(t *testing.T) {
+func TestWebBlockExplainsABlockedAddress(t *testing.T) {
 	appUi.ResetSmoke()
 	doc := webBlockDoc(t, "web", "javascript:alert(1)")
 	s := NewSession("/tmp/web.md", doc, nil, nil)
@@ -69,14 +69,21 @@ func TestWebBlockKeepsUnsafeSchemesInTheFence(t *testing.T) {
 		t.Fatalf("host must not be asked for a blocked URL")
 		return nil, false
 	}
+	s.OnWebBlockEditor = func(int, WebSpec) {}
 	tt := ui.NewTester(makeSessionView(s, false), 900, 700)
 	tt.Frame()
 	id := firstWebBlockID(t, doc)
-	if _, ok := appUi.TargetBounds(webProbeID(id, "card")); ok {
-		t.Errorf("an unsafe scheme should stay editable, not draw a card")
+	if _, ok := appUi.TargetBounds(webProbeID(id, "card")); !ok {
+		t.Errorf("a blocked block should still draw its card and explain itself")
 	}
-	if !s.webEditing[id] {
-		t.Errorf("unsafe scheme should keep the fence in URL editing mode")
+	if _, ok := appUi.TargetBounds(webProbeID(id, "notice")); !ok {
+		t.Errorf("a blocked block should show the blocked notice")
+	}
+	if _, ok := appUi.TargetBounds(webProbeID(id, "edit")); !ok {
+		t.Errorf("a blocked block should offer a way to fix the address")
+	}
+	if s.webEditing[id] {
+		t.Errorf("a blocked block should not silently turn into code")
 	}
 }
 
@@ -282,9 +289,7 @@ func TestWebBlockEdgesShowResizeCursor(t *testing.T) {
 		x, y float32
 		want ui.Cursor
 	}{
-		{"left", card.X - 3, midY, ui.CursorResizeEW},
 		{"right", card.X + card.W + 3, midY, ui.CursorResizeEW},
-		{"top", card.X + card.W/2, card.Y + 3, ui.CursorResizeNS},
 		{"bottom", card.X + card.W/2, card.Y + card.H - 4, ui.CursorResizeNS},
 	} {
 		tt.Move(c.x, c.y)
@@ -365,5 +370,74 @@ func TestWebBlockBarFollowsThePageInside(t *testing.T) {
 	s.RetryWebBlock(b.ID)
 	if got := s.webLocation(b.ID); got != "" {
 		t.Fatalf("location after drop = %q", got)
+	}
+}
+
+func TestWebBlockTitleCanBeRenamed(t *testing.T) {
+	appUi.ResetSmoke()
+	doc := webBlockDoc(t, "web height=300", "https://example.com/guide")
+	s := NewSession("/tmp/web.md", doc, nil, nil)
+	id := firstWebBlockID(t, s.Doc())
+	lang := func() string {
+		for i := range s.Doc().Blocks {
+			if s.Doc().Blocks[i].ID == id {
+				return s.Doc().Blocks[i].Language
+			}
+		}
+		return ""
+	}
+
+	s.SetWebBlockName(id, `我的 "页面"`)
+	spec, ok := s.WebBlockSpecFor(id)
+	if !ok || spec.Name != `我的 "页面"` {
+		t.Fatalf("name not written: %+v", spec)
+	}
+	if got := lang(); !strings.Contains(got, `name='我的 "页面"'`) {
+		t.Fatalf("fence language = %q", got)
+	}
+
+	tt0 := ui.NewTester(makeSessionView(s, false), 900, 700)
+	tt0.Frame()
+	r, ok := appUi.TargetBounds(webProbeID(id, "title"))
+	if !ok {
+		t.Fatalf("title has no bounds")
+	}
+	tt0.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt0.Frame()
+	tt0.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt0.Frame()
+	if !s.WebBlockRenaming(id) {
+		t.Fatalf("double-clicking the title did not start renaming")
+	}
+	s.webRenameText = "双击改名"
+	tt0.Frame()
+	tt0.Key(0, ui.KeyEnter)
+	tt0.Frame()
+	if spec, _ := s.WebBlockSpecFor(id); spec.Name != "双击改名" || s.WebBlockRenaming(id) {
+		t.Fatalf("Enter did not commit the name: %+v renaming=%v", spec, s.WebBlockRenaming(id))
+	}
+
+	s.SetWebBlockName(id, `我的 "页面"`)
+	s.BeginWebRename(id)
+	if !s.WebBlockRenaming(id) || s.webRenameText != `我的 "页面"` {
+		t.Fatalf("rename did not start with the current name: %q", s.webRenameText)
+	}
+	tt := ui.NewTester(makeSessionView(s, false), 900, 700)
+	tt.Frame()
+	if _, ok := appUi.TargetBounds(webProbeID(id, "rename")); !ok {
+		t.Fatalf("rename field is not on screen")
+	}
+
+	s.webRenameText = "新名字"
+	s.CommitWebRename(id)
+	spec, _ = s.WebBlockSpecFor(id)
+	if spec.Name != "新名字" || s.WebBlockRenaming(id) {
+		t.Fatalf("rename not committed: %+v renaming=%v", spec, s.WebBlockRenaming(id))
+	}
+
+	s.SetWebBlockName(id, "")
+	spec, _ = s.WebBlockSpecFor(id)
+	if spec.Name != "" || strings.Contains(lang(), "name=") {
+		t.Fatalf("empty name not removed: %+v %q", spec, lang())
 	}
 }

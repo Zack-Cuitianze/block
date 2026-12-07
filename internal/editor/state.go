@@ -85,6 +85,7 @@ const (
 	cmdExtension
 	cmdCodeWeb
 	cmdWebEditURL
+	cmdWebRename
 )
 
 type blockMenuItem struct {
@@ -630,13 +631,30 @@ type Session struct {
 	OnWebBlockPicker func(idx int)
 	OnWebBlockEditor func(idx int, spec WebSpec)
 	OnWebExpand      func(blockID model.BlockID)
-	webViews         map[model.BlockID]ui.NativeWebView
-	webAsked         map[model.BlockID]bool
-	webRetryAt       map[model.BlockID]uint64
-	webStarted       map[model.BlockID]bool
-	webForced        map[model.BlockID]bool
-	webEditing       map[model.BlockID]bool
-	webAllowed       map[model.BlockID]string
+	// WebViewsCovered reports that a modal is up over the note. Native web
+	// views paint above the app's own drawing, so the editor stops mounting
+	// them for as long as something covers the document.
+	WebViewsCovered func() bool
+	webViews        map[model.BlockID]ui.NativeWebView
+	webAsked        map[model.BlockID]bool
+	webRetryAt      map[model.BlockID]uint64
+	webStarted      map[model.BlockID]bool
+	webForced       map[model.BlockID]bool
+	webEditing      map[model.BlockID]bool
+	webAllowed      map[model.BlockID]string
+	// webGateDismissed remembers a local-file prompt the reader waved off;
+	// the card falls back to its explicit Load button until asked again.
+	webGateDismissed map[model.BlockID]bool
+	// Inline rename of the block's own name: which block, the text being
+	// typed, and whether the field has had focus yet (so a first frame before
+	// AutoFocus applies does not count as clicking away).
+	webRename     map[model.BlockID]bool
+	webRenameText string
+	webRenameSeen map[model.BlockID]bool
+	// The host pushes each page's load state; the card reads it instead of
+	// asking a native view, which may have been recreated since last frame.
+	webStatusMu sync.Mutex
+	webStatus   map[model.BlockID]WebStatus
 	// frame counts renders so a failed view request can back off.
 	frame uint64
 
@@ -725,14 +743,17 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		webLoc:                   make(map[model.BlockID]string),
 		webEditing:               make(map[model.BlockID]bool),
 		webAllowed:               make(map[model.BlockID]string),
+		webGateDismissed:         make(map[model.BlockID]bool),
+		webRename:                make(map[model.BlockID]bool),
+		webRenameSeen:            make(map[model.BlockID]bool),
+		webStatus:                make(map[model.BlockID]WebStatus),
 		webIcons:                 make(map[model.BlockID]ui.ImageSource),
 		webRailRect:              make(map[model.BlockID]ui.Rect),
 		webHeights:               make(map[model.BlockID]float32),
 		webWidths:                make(map[model.BlockID]float32),
 		webResize:                make(map[model.BlockID]*webResizeState),
 		webCardRect:              make(map[model.BlockID]ui.Rect),
-		webWrapRect:              make(map[model.BlockID]ui.Rect),
-	}
+		webWrapRect:              make(map[model.BlockID]ui.Rect)}
 	s.docRevAtomic.Store(s.docRev)
 	s.savedMarkdown = s.initialSavedMarkdown()
 	s.initDefaultPathScope()

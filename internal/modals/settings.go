@@ -266,7 +266,6 @@ type Manager struct {
 	webBlockHost    string
 	webBlockURL     string
 	webBlockName    string
-	webBlockLinks   bool
 	webBlockEditing bool
 	webBlockHeight  float32
 	webBlockErr     string

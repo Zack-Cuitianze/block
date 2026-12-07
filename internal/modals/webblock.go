@@ -1,6 +1,8 @@
 package modals
 
 import (
+	"net/url"
+	"path/filepath"
 	"strings"
 
 	"block/internal/icons"
@@ -8,6 +10,11 @@ import (
 	internalui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
+
+// A web block is created and edited in one dialog. Three sources — a file, a
+// site running on this Mac, or a page on the web — share a URL field, a name,
+// and one switch. The dialog validates on submit, so a half-typed address is
+// not scolded at while it is still being typed.
 
 // WebBlockKind is the sort of page a new web block will show.
 type WebBlockKind int
@@ -28,12 +35,11 @@ type WebBlockResult struct {
 	Host   string
 	URL    string
 	Name   string
-	Links  bool
 	Height float32
 }
 
-// OpenWebBlockPicker asks what kind of website the new block should show.
-// pick opens the native file dialog; submit receives the finished answer.
+// OpenWebBlockPicker opens the dialog for a new block. pick opens the native
+// file dialog; submit receives the finished answer.
 func (m *Manager) OpenWebBlockPicker(pick func(func(string)), submit func(WebBlockResult)) {
 	m.webBlockEditing = false
 	m.webBlockHeight = 0
@@ -43,7 +49,6 @@ func (m *Manager) OpenWebBlockPicker(pick func(func(string)), submit func(WebBlo
 	m.webBlockHost = "127.0.0.1:3000"
 	m.webBlockURL = ""
 	m.webBlockName = ""
-	m.webBlockLinks = false
 	m.webBlockErr = ""
 	m.webBlockSubmit = submit
 	m.webBlockPick = pick
@@ -57,7 +62,6 @@ func (m *Manager) OpenWebBlockEditor(current WebBlockResult, pick func(func(stri
 	m.webBlockHeight = current.Height
 	m.webBlockURL = current.URL
 	m.webBlockName = current.Name
-	m.webBlockLinks = current.Links
 	switch {
 	case current.Kind == WebBlockLocalFile:
 		m.webBlockKind = WebBlockLocalFile
@@ -67,7 +71,6 @@ func (m *Manager) OpenWebBlockEditor(current WebBlockResult, pick func(func(stri
 		m.webBlockHost = current.Host
 	default:
 		m.webBlockKind = WebBlockInternet
-		// A file or local page edited as a URL: show what it points at.
 		if strings.TrimSpace(m.webBlockURL) == "" {
 			m.webBlockURL = current.URL
 		}
@@ -87,23 +90,27 @@ func (m *Manager) IsWebBlockPickerOpen() bool { return m.webBlockOpen }
 func (m *Manager) renderWebBlockModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
-	title := theme.Tr("你想展示什么类型的网站？", "What kind of website do you want to display?")
+	title := theme.Tr("添加网页块", "Add a Web Block")
+	submitLabel := theme.Tr("添加", "Add")
 	if m.webBlockEditing {
-		title = theme.Tr("编辑这个网页块", "Edit this web block")
+		title = theme.Tr("编辑网页块", "Edit Web Block")
+		submitLabel = theme.Tr("保存", "Save")
 	}
-	internalui.ModalCard(c, "web-block-modal", title, &open, 460, 0, func() {
-		ui.Column(c).FillWidth().Padding(theme.Space20).Gap(theme.Space12).Children(func() {
-			ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
-			m.webBlockOptionRow(c, pal, WebBlockLocalFile, icons.Code,
-				theme.Tr("本地 HTML 文件", "Local HTML file"),
-				theme.Tr("选一个 .html 文件，它只能读到同目录里的文件。", "Pick an .html file; it can only reach files beside it."))
-			m.webBlockOptionRow(c, pal, WebBlockLocalSite, icons.WindowMax,
-				theme.Tr("本地已部署网站", "Local hosted site"),
-				theme.Tr("这台电脑上跑着的站点，比如 127.0.0.1:3000。", "A site running on this machine, e.g. 127.0.0.1:3000."))
-			m.webBlockOptionRow(c, pal, WebBlockInternet, icons.Globe,
-				theme.Tr("互联网网站", "Internet"),
-				theme.Tr("网上的任何页面。", "Any page on the web."))
+	internalui.ModalCard(c, "web-block-modal", title, &open, 480, 0, func() {
+		internalui.ModalBody(c, func() {
+			internalui.ModalTitle(c, title)
+			internalui.ModalDescription(c, theme.Tr("网页块把真实网页放进笔记里，和笔记本身互不相通。",
+				"A web block shows a real page inside the note, separate from the note itself."))
+
+			m.renderWebBlockKindRow(c, pal, WebBlockLocalFile, icons.Code,
+				theme.Tr("本地 HTML 文件", "Local HTML File"),
+				theme.Tr("只能读到同目录里的文件。", "It can only read files beside it."))
+			m.renderWebBlockKindRow(c, pal, WebBlockLocalSite, icons.WindowMax,
+				theme.Tr("本机上的网站", "Site on This Mac"),
+				theme.Tr("比如 127.0.0.1:3000。", "For example 127.0.0.1:3000."))
+			m.renderWebBlockKindRow(c, pal, WebBlockInternet, icons.Globe,
+				theme.Tr("互联网网页", "Page on the Web"),
+				theme.Tr("任何公开页面。", "Any public page."))
 
 			switch m.webBlockKind {
 			case WebBlockLocalFile:
@@ -111,28 +118,25 @@ func (m *Manager) renderWebBlockModal(c *ui.Context) {
 			case WebBlockLocalSite:
 				m.renderWebBlockHostField(c, pal)
 			default:
-				m.renderWebBlockInternetFields(c, pal)
+				m.renderWebBlockURLField(c, pal)
 			}
+
+			m.renderWebBlockNameField(c, pal)
 
 			if m.webBlockErr != "" {
-				ui.Text(c, m.webBlockErr).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(pal.Danger).SingleLine()
+				ui.Text(c, m.webBlockErr).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.Danger).SingleLine().Ellipsis("…")
 			}
+		})
 
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(func() {
-				if internalui.ActionButton(c, "web-block-cancel", theme.Tr("取消", "Cancel"), nil, internalui.ButtonGhost, false).Clicked() {
-					m.CloseWebBlockPicker()
-					return
-				}
-				label := theme.Tr("添加", "Add")
-				if m.webBlockEditing {
-					label = theme.Tr("保存", "Save")
-				}
-				add := internalui.ActionButton(c, "web-block-add", label, nil, internalui.ButtonPrimary, false)
-				if add.Clicked() {
-					m.submitWebBlock()
-				}
-			})
+		internalui.ModalFooter(c, func() {
+			if internalui.ActionButton(c, "web-block-cancel", theme.Tr("取消", "Cancel"), nil, internalui.ButtonGhost, false).Clicked() {
+				m.CloseWebBlockPicker()
+				return
+			}
+			if internalui.ActionButton(c, "web-block-add", submitLabel, nil, internalui.ButtonPrimary, false).Clicked() {
+				m.submitWebBlock()
+			}
 		})
 	})
 	if !open {
@@ -140,33 +144,41 @@ func (m *Manager) renderWebBlockModal(c *ui.Context) {
 	}
 }
 
-func (m *Manager) webBlockOptionRow(c *ui.Context, pal theme.Palette, kind WebBlockKind, glyph icons.Icon, label, detail string) {
+// renderWebBlockKindRow is one choice: a radio dot, a name, and one line that
+// says what picking it means. Rows, not a segmented control: the choice has
+// consequences, and each choice needs its sentence.
+func (m *Manager) renderWebBlockKindRow(c *ui.Context, pal theme.Palette, kind WebBlockKind, glyph icons.Icon, label, detail string) {
 	selected := m.webBlockKind == kind
 	bg := ui.Transparent
 	border := ui.Transparent
 	if selected {
 		bg = pal.Selected
-		border = pal.Accent
+		border = pal.SelectedBorder
 	}
-	row := ui.ButtonBase(c.Key("web-block-kind-"+kindID(kind))).FillWidth().Padding(theme.Space10, theme.Space12).
-		Radius(theme.RadiusMD).AlignItems(ui.Center).Gap(theme.Space10).
+	row := ui.ButtonBase(c.Key("web-block-kind-"+kindID(kind))).FillWidth().
+		Padding(theme.Space10, theme.Space12).Radius(theme.RadiusMD).
+		AlignItems(ui.Center).Gap(theme.Space10).
 		Border(1, border).Cursor(ui.CursorPointer).Background(bg)
-	hovered := row.Hovered()
-	if hovered && !selected {
-		internalui.AnimateSurfaceColors(row, pal.Hover, ui.Transparent, false)
-	} else {
-		internalui.AnimateSurfaceColors(row, bg, border, selected)
+	if row.Hovered() && !selected {
+		row.Background(pal.Hover)
 	}
 	internalui.Probe(row, "web-block-kind-"+kindID(kind))
 	row.Children(func() {
-		iconBox := ui.Box(c).Size(theme.FontPage, theme.FontPage).Shrink(0).Center()
+		dot := ui.Box(c).Size(16, 16).Shrink(0).Center().Radius(8).Border(1, pal.BtnBorder)
+		if selected {
+			dot.Border(1.5, pal.Accent)
+			dot.Children(func() {
+				ui.Box(c).Size(8, 8).Radius(4).Background(pal.Accent)
+			})
+		}
+		iconBox := ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
 		iconBox.Children(func() {
 			icons.Draw(c, glyph, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 		})
 		ui.Column(c).MinWidth(0).Grow(1).Gap(theme.Space2).Children(func() {
 			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
-			ui.Text(c, detail).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			ui.Text(c, detail).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 		})
 	})
@@ -176,15 +188,36 @@ func (m *Manager) webBlockOptionRow(c *ui.Context, pal theme.Palette, kind WebBl
 	}
 }
 
+func (m *Manager) renderWebBlockURLField(c *ui.Context, pal theme.Palette) {
+	ui.Text(c, theme.Tr("网页地址", "Web address")).FontSize(theme.FontSmall).
+		FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
+		TextColor(pal.TextSecondary).SingleLine()
+	frame, in := internalui.TextInput(c, &m.webBlockURL, internalui.TextInputOptions{
+		ID:          "web-block-url",
+		Placeholder: "https://example.com",
+		Label:       theme.Tr("网页地址", "Web address"),
+		AutoFocus:   true,
+	})
+	frame.FillWidth()
+	if in.Changed() {
+		m.webBlockErr = ""
+	}
+	if in.Submitted() {
+		m.submitWebBlock()
+	}
+}
+
 func (m *Manager) renderWebBlockFileField(c *ui.Context, pal theme.Palette) {
-	label := m.webBlockPath
-	if label == "" {
+	label := filepath.Base(m.webBlockPath)
+	if strings.TrimSpace(m.webBlockPath) == "" {
 		label = theme.Tr("还没有选择文件", "No file chosen")
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+	ui.Row(c).FillWidth().Height(theme.HeightControl).AlignItems(ui.Center).
+		Gap(theme.Space8).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
-		if internalui.ActionButton(c, "web-block-pick-file", theme.Tr("选择文件…", "Choose file…"), nil, internalui.ButtonSecondary, false).Clicked() {
+		if internalui.ActionButton(c, "web-block-pick-file",
+			theme.Tr("选择文件…", "Choose File…"), nil, internalui.ButtonSecondary, false).Clicked() {
 			if m.webBlockPick != nil {
 				m.webBlockPick(func(path string) {
 					if strings.TrimSpace(path) == "" {
@@ -199,99 +232,109 @@ func (m *Manager) renderWebBlockFileField(c *ui.Context, pal theme.Palette) {
 }
 
 func (m *Manager) renderWebBlockHostField(c *ui.Context, pal theme.Palette) {
-	ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
-		ui.Text(c, theme.Tr("站点地址", "Address")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
-			ui.Text(c, "http://").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				TextColor(pal.TextSecondary).SingleLine()
-			in := ui.TextInput(c.Key("web-block-host"), &m.webBlockHost).
-				Placeholder("127.0.0.1:3000").PlaceholderColor(pal.Placeholder).
-				Label(theme.Tr("站点地址", "Address")).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-				Height(theme.HeightControl).Grow(1).Radius(theme.RadiusMD).
-				Background(pal.Shell).Border(1, pal.Hairline)
-			internalui.Probe(in, "web-block-host")
-			if in.Changed() {
-				m.webBlockErr = ""
-			}
+	ui.Text(c, theme.Tr("站点地址", "Site address")).FontSize(theme.FontSmall).
+		FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
+		TextColor(pal.TextSecondary).SingleLine()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+		ui.Text(c, "http://").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			TextColor(pal.TextSecondary).Shrink(0)
+		frame, in := internalui.TextInput(c, &m.webBlockHost, internalui.TextInputOptions{
+			ID:          "web-block-host",
+			Placeholder: "127.0.0.1:3000",
+			Label:       theme.Tr("站点地址", "Site address"),
+			AutoFocus:   true,
 		})
-	})
-}
-
-func (m *Manager) renderWebBlockInternetFields(c *ui.Context, pal theme.Palette) {
-	ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
-		ui.Text(c, theme.Tr("网址", "URL")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-		in := ui.TextInput(c.Key("web-block-url"), &m.webBlockURL).
-			Placeholder("https://example.com").PlaceholderColor(pal.Placeholder).
-			Label(theme.Tr("网址", "URL")).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-			Height(theme.HeightControl).Radius(theme.RadiusMD).
-			Background(pal.Shell).Border(1, pal.Hairline)
-		internalui.Probe(in, "web-block-url")
-		if in.Changed() || in.Submitted() {
+		frame.Grow(1)
+		if in.Changed() {
 			m.webBlockErr = ""
 		}
-	})
-	ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
-		ui.Text(c, theme.Tr("网页块名称", "Block name")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-		nameIn := ui.TextInput(c.Key("web-block-name"), &m.webBlockName).
-			Placeholder(theme.Tr("可选，显示在块顶部", "Optional, shown on the block")).PlaceholderColor(pal.Placeholder).
-			Label(theme.Tr("网页块名称", "Block name")).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-			Height(theme.HeightControl).Radius(theme.RadiusMD).
-			Background(pal.Shell).Border(1, pal.Hairline)
-		internalui.Probe(nameIn, "web-block-name")
-	})
-	internalui.SettingsRow(c, theme.Tr("允许网页自己跳去外站", "Let the page jump to other sites"), func() {
-		links := m.webBlockLinks
-		if internalui.Switch(c, "web-block-links", theme.Tr("允许网页自己跳去外站", "Let the page jump to other sites"), &links) {
-			m.webBlockLinks = links
+		if in.Submitted() {
+			m.submitWebBlock()
 		}
 	})
 }
 
+func (m *Manager) renderWebBlockNameField(c *ui.Context, pal theme.Palette) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+		frame, _ := internalui.TextInput(c, &m.webBlockName, internalui.TextInputOptions{
+			ID:          "web-block-name",
+			Placeholder: theme.Tr("名称（可选）", "Name (optional)"),
+			Label:       theme.Tr("网页块名称", "Block name"),
+		})
+		frame.Grow(1)
+		ui.Text(c, theme.Tr("显示在块顶部的名称", "Shown at the top of the block")).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(pal.Placeholder).SingleLine().Shrink(0)
+	})
+}
+
+// submitWebBlock validates and hands the answer to the workspace. One message
+// per problem, next to the field that caused it, and the dialog stays open.
 func (m *Manager) submitWebBlock() {
 	var result WebBlockResult
 	switch m.webBlockKind {
 	case WebBlockLocalFile:
 		path := strings.TrimSpace(m.webBlockPath)
 		if path == "" {
-			m.webBlockErr = theme.Tr("先选一个 HTML 文件", "Choose an HTML file first")
+			m.webBlockErr = theme.Tr("先选一个 HTML 文件。", "Choose an HTML file first.")
+			return
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".html", ".htm":
+		default:
+			m.webBlockErr = theme.Tr("选一个 .html 或 .htm 文件。", "Choose an .html or .htm file.")
 			return
 		}
 		result.Kind = WebBlockLocalFile
 		result.Path = path
+		result.URL = fileURL(path)
 	case WebBlockLocalSite:
 		host := strings.TrimSpace(m.webBlockHost)
-		host = strings.TrimPrefix(host, "http://")
-		host = strings.TrimPrefix(host, "https://")
+		host = strings.TrimPrefix(strings.TrimPrefix(host, "http://"), "https://")
 		host = strings.TrimRight(host, "/")
-		if host == "" {
-			m.webBlockErr = theme.Tr("填一个地址，比如 127.0.0.1:3000", "Enter an address such as 127.0.0.1:3000")
+		if host == "" || host != "localhost" && !strings.Contains(host, ".") && !strings.Contains(host, ":") {
+			m.webBlockErr = theme.Tr("填一个本机地址，比如 127.0.0.1:3000。",
+				"Enter an address on this Mac, such as 127.0.0.1:3000.")
 			return
 		}
 		result.Kind = WebBlockLocalSite
 		result.Host = host
 		result.URL = "http://" + host
 	default:
-		url := strings.TrimSpace(m.webBlockURL)
-		if url == "" {
-			m.webBlockErr = theme.Tr("填一个网址", "Enter a URL")
+		raw := strings.TrimSpace(m.webBlockURL)
+		if raw == "" {
+			m.webBlockErr = theme.Tr("填一个网页地址。", "Enter a web address.")
+			return
+		}
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			m.webBlockErr = theme.Tr("这个地址不完整。试试 https://example.com 这样的写法。",
+				"That address isn’t complete. Try something like https://example.com.")
+			return
+		}
+		if u.User != nil {
+			m.webBlockErr = theme.Tr("地址里不能带用户名或密码。", "Addresses with a username or password aren’t allowed here.")
 			return
 		}
 		result.Kind = WebBlockInternet
-		result.URL = url
-		result.Name = strings.TrimSpace(m.webBlockName)
-		result.Links = m.webBlockLinks
+		result.URL = raw
 	}
+	// The name belongs to the block, not to one kind of address: local files
+	// and local sites get one too.
+	result.Name = strings.TrimSpace(m.webBlockName)
 	result.Height = m.webBlockHeight
 	if m.webBlockSubmit != nil {
 		m.webBlockSubmit(result)
 	}
 	m.CloseWebBlockPicker()
+}
+
+func fileURL(path string) string {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	return u.String()
 }
 
 func kindID(kind WebBlockKind) string {
