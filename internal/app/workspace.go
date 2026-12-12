@@ -6005,25 +6005,12 @@ func (w *Workspace) CloseTab(path string) {
 	w.RequestRedraw()
 }
 
-// CloseActiveTab dismisses the right dock first, then closes one tab per
-// invocation. Only the empty workspace can close the main window.
+// CloseActiveTab closes the active tab, or the main window if no tab is open.
 func (w *Workspace) CloseActiveTab() {
 	if w.modals != nil && (w.modals.IsSettingsOpen() || w.modals.HasActiveModal()) {
 		return
 	}
 	if w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
-		return
-	}
-	if w.ai != nil && w.ai.IsOpen() {
-		w.ai.SetOpen(false)
-		return
-	}
-	if w.pluginUI != nil && w.pluginUI.hasOpenPanel() {
-		w.pluginUI.closePanelLocal("", "")
-		return
-	}
-	if w.modals != nil && w.modals.IsFeedbackOpen() {
-		w.modals.CloseFeedback()
 		return
 	}
 	active := w.ActiveNotePath()
