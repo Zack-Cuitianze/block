@@ -1224,9 +1224,13 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	if fullscreen {
 		trigFont = theme.FontBody
 	}
+	brandSize, brandGap := theme.IconMicro, theme.Space4
+	if kind == model.BackendBuiltin {
+		brandSize, brandGap = 18, theme.Space6
+	}
 	btn.Children(func() {
-		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-			icons.Brand(cUI, kind, theme.IconMicro, pal.TextSecondary)
+		ui.Row(cUI).Gap(brandGap).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			icons.Brand(cUI, kind, brandSize, pal.TextSecondary)
 			ui.Text(cUI, label).FontSize(trigFont).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {

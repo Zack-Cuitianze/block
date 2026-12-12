@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Block</title><g fill="black" fill-rule="evenodd" stroke="none"><path d="M3.25 19.75Q2.2 17.8 3.3 15.7L4.8 13.65L4.1 13.75L6.9 11.1L6.1 11.2Q7.9 8.05 11.1 6.95L14.85 3Q15.55 2.3 15.8 3.45L16 7.2Q18.65 8.1 18.8 11.55L20.75 13.85Q21.35 14.55 20.35 15.75L19.1 17.05Q18.55 17.65 16.5 17.55L15.4 17.6Q15 19 16.2 20.95H5.75Q4 20.95 3.25 19.75ZM10.15 9.75L14.4 5.75V10.25ZM15.88 11.95a1.12 1.12 0 1 0 2.24 0a1.12 1.12 0 1 0 -2.24 0Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-linejoin="round" stroke-linecap="round">
+  <title>Block</title>
+  <path stroke-width="1.85" d="M3 12.4 3.6 4.4l5.6 3a13 13 0 0 1 5.6 0l5.6-3 .6 8c1 5-2.4 8.5-9 8.5s-10-3.5-9-8.5Z"/>
+  <path stroke-width="2.5" d="M8.5 13.4v1.5m7-1.5v1.5"/>
+</svg>
