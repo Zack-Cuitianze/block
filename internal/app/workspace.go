@@ -3432,7 +3432,19 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 		}
 		targets = append(targets, paths)
 	}
-	if err := ai.ApplyPlanFiles(w, plan, undo); err != nil {
+	beforeLabel := theme.Tr("AI 修改前", "Before AI edit")
+	afterLabel := theme.Tr("AI 修改", "AI edit")
+	if undo {
+		beforeLabel = theme.Tr("撤回 AI 修改前", "Before undoing AI edit")
+		afterLabel = theme.Tr("撤回 AI 修改", "Undo AI edit")
+	}
+	saveOriginal := func(i int, content string) error {
+		if _, err := files.RecordHistorySnapshot(targets[i][0], content, beforeLabel); err != nil {
+			return fmt.Errorf("%s: %w", theme.Tr("无法保存修改前的历史记录，已取消写入", "Could not save the original version. Write cancelled"), err)
+		}
+		return nil
+	}
+	if err := ai.ApplyPlanFiles(w, plan, undo, saveOriginal); err != nil {
 		w.setNotice(err.Error())
 		return err
 	}
@@ -3454,7 +3466,9 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 		if undo {
 			content = op.Old
 		}
-		_, _ = files.RecordHistorySnapshot(paths[0], content, "AI BatchPlan")
+		if op.Kind == model.PlanOpCreateNote || op.Old != op.New {
+			_, _ = files.RecordHistorySnapshot(paths[0], content, afterLabel)
+		}
 		for _, target := range paths {
 			doc := w.codec.Parse(content)
 			w.mu.Lock()

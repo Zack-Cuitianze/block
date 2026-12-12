@@ -85,7 +85,7 @@ func (c planFileChange) write(dir *os.Root) error {
 }
 
 // ApplyPlanFiles validates every page before writing and conditionally rolls back a partial batch.
-func ApplyPlanFiles(host model.WorkspaceHost, plan *model.BatchPlan, undo bool) error {
+func ApplyPlanFiles(host model.WorkspaceHost, plan *model.BatchPlan, undo bool, saveOriginal func(index int, content string) error) error {
 	changes, err := planFileChanges(plan, undo)
 	if err != nil {
 		return err
@@ -102,6 +102,14 @@ func ApplyPlanFiles(host model.WorkspaceHost, plan *model.BatchPlan, undo bool) 
 	for _, change := range changes {
 		if err := change.check(dir); err != nil {
 			return err
+		}
+	}
+	// Secure every original before the first write, even for multi-note plans.
+	for i, change := range changes {
+		if change.existed && change.exists && change.before != change.after {
+			if err := saveOriginal(i, change.before); err != nil {
+				return fmt.Errorf("%s: %w", displayPageID(change.name), err)
+			}
 		}
 	}
 	for i, change := range changes {
