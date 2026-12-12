@@ -144,22 +144,22 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 		badgeCol = pal.Danger
 	}
 
-	ais := pal.AISurface()
 	card.Children(func() {
 		topBtn := ui.ButtonBase(cUI.Key("plan-open-"+cardID)).FillWidth().Padding(theme.Space2, 0).Gap(theme.Space6).
-			Radius(theme.RadiusSM).
 			Column().AlignItems(ui.Start).Cursor(ui.CursorPointer).Label(title)
-		topBG := ui.Transparent
-		if topBtn.Pressed() {
-			topBG = ais.SelectedBG
-		} else if topBtn.Hovered() {
-			topBG = ais.HoverBG
+		titleCol, arrowCol := pal.Text, ui.Transparent
+		if (pending || plan.Status == "applied") && (topBtn.Hovered() || topBtn.Pressed()) {
+			titleCol, arrowCol = pal.Link, pal.Link
 		}
-		bui.AnimateSurfaceColors(topBtn, topBG, ui.Transparent, false)
 		bui.Probe(topBtn, cardID)
 		topBtn.Children(func() {
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+					ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if pending || plan.Status == "applied" {
+						ui.Text(cUI, "↗").FontSize(m.font).TextColor(arrowCol).Shrink(0)
+					}
+				})
 				if isCreate && pending {
 					ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
 				}
