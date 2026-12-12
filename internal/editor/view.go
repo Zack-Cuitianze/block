@@ -619,7 +619,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			s.hoveredAnnotID = s.frameAnnotations.hovered
 			c.Invalidate()
 		}
-		s.renderPlanReviewBar(c)
+		if pr := s.planReview; pr != nil && pr.action != nil {
+			action := pr.action
+			pr.action = nil
+			action()
+		}
 		s.renderMediaLightbox(c)
 		s.renderMindMapFullscreen(c, readOnly)
 		s.renderMindMapTutorialOverlay(c, readOnly)
