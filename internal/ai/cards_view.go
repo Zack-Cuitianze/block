@@ -171,18 +171,20 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 		})
 		if topBtn.Clicked() {
 			var linkedPlan *model.BatchPlan
-			var host model.WorkspaceHost
 			c.mu.Lock()
+			host := c.host
 			if pending {
 				linkedPlan = c.linkPlanLocked(convID, msgIdx)
-			} else if plan.Status == "applied" && len(plan.Ops) > 0 && c.host != nil {
-				host = c.host
 			}
 			c.mu.Unlock()
-			c.previewPlanInEditor(linkedPlan)
-			if host != nil {
-				if path, exists, err := LocatePlanNote(host, plan.Root, plan.Ops[0].Page); err == nil && exists {
-					_ = host.OpenNote(path, 0)
+			// Only explicit navigation should reveal the editor. Background previews keep chat fullscreen.
+			if host != nil && linkedPlan != nil {
+				if host.PreviewPlanInEditor(linkedPlan) == nil {
+					c.SetFullscreen(false)
+				}
+			} else if host != nil && plan.Status == "applied" && len(plan.Ops) > 0 {
+				if path, exists, err := LocatePlanNote(host, plan.Root, plan.Ops[0].Page); err == nil && exists && host.OpenNote(path, 0) == nil {
+					c.SetFullscreen(false)
 				}
 			}
 		}
