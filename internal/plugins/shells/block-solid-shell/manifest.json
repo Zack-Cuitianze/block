@@ -7,12 +7,12 @@
     "zh": "素笺",
     "en": "Vellum"
   },
-  "version": "1.0.12",
+  "version": "1.0.16",
   "author": "Block Community",
   "repo": "blockmd-plugins/block-solid-shell",
   "summary": {
-    "zh": "去除玻璃效果，用不透明的侧栏、面板和菜单专注书写。可选柔和与高对比两种风格。",
-    "en": "A classic opaque theme with a full-width title bar, solid panels and menus. Choose Soft or High Contrast."
+    "zh": "在柔和的实心界面和透明模式之间切换，浅色与深色可分别设置。",
+    "en": "Choose soft, solid panels or a translucent window for each light and dark appearance."
   },
   "entry": {
     "js": "main.js"
@@ -22,8 +22,8 @@
   ],
   "permission_reasons": {
     "ui:appearance": {
-      "zh": "关闭玻璃效果，并在柔和与高对比两种界面风格之间切换。",
-      "en": "Remove glass effects and switch between Soft and High Contrast."
+      "zh": "切换柔和与透明模式，调整侧栏和面板的外观。",
+      "en": "Switch between Soft and Transparent Mode for the sidebar and panels."
     }
   },
   "surfaces": [
@@ -42,8 +42,8 @@
       {
         "id": "classic-solid-contrast",
         "title": {
-          "zh": "高对比",
-          "en": "High Contrast"
+          "zh": "透明模式",
+          "en": "Transparent Mode"
         },
         "file": "themes/classic-solid-contrast.json"
       }

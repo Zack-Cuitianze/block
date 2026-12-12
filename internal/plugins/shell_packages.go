@@ -6,6 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"golang.org/x/mod/semver"
 
 	"block/internal/files"
 	"block/internal/theme"
@@ -14,14 +17,12 @@ import (
 // Use package metadata for identity so updates and saved presets follow
 // the original store package even if its display name changes.
 var solidShellID, glassShellID string
+var solidShellSeed builtinSeed
 
 //go:embed shells/*
 var shellPackages embed.FS
 
 func init() {
-	if !theme.SolidShellDefault() {
-		return
-	}
 	dirs, err := shellPackages.ReadDir("shells")
 	if err != nil {
 		panic(err)
@@ -42,14 +43,20 @@ func init() {
 		if err != nil || parseErr != nil {
 			panic("invalid embedded theme skin: " + dir)
 		}
+		entry.DownloadURL = "builtin://" + entry.ID
+		entry.Verified = true
+		if skin.ShellStyle == "solid" {
+			solidShellSeed = builtinSeed{Entry: entry, FS: shellPackages, Sub: dir}
+		}
+		if !theme.SolidShellDefault() {
+			continue
+		}
 		switch skin.ShellStyle {
 		case "solid":
 			solidShellID = entry.ID
 		case "glass":
 			glassShellID = entry.ID
 		}
-		entry.DownloadURL = "builtin://" + entry.ID
-		entry.Verified = true
 		RegisterBuiltinCatalogApp(entry, shellPackages, dir)
 	}
 }
@@ -63,6 +70,28 @@ func IsDefaultShell(id string) bool {
 // cache and package directories so clearing the cache or uninstalling a
 // theme never reinstalls it. A profile with a chosen theme keeps it.
 func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp {
+	// The same preset ID used to select opaque colors. Update verified copies
+	// before resolving saved light/dark choices, including store installs on macOS.
+	entry := solidShellSeed.Entry
+	for i, app := range installed {
+		m := app.Manifest
+		if m.ID != entry.ID || app.Dev || app.NeedsUpdate || !strings.EqualFold(m.Repo, entry.Repo) || semver.Compare("v"+m.Version, "v"+entry.Version) >= 0 {
+			continue
+		}
+		source := "catalog-github:" + entry.Repo
+		if sourceMatchesInstalled(app.InstallDir, "builtin:"+m.ID, nil) {
+			source = "builtin:" + m.ID
+		}
+		if !sourceMatchesInstalled(app.InstallDir, source, nil) {
+			continue
+		}
+		updated, err := s.installSeed(solidShellSeed, source, &entry, installPolicy{allowReplace: true, enforceSourceMatch: true, forbidEscalation: true})
+		if err != nil {
+			files.LogErrorf("update bundled shell: %v", err)
+		} else {
+			installed[i] = *updated
+		}
+	}
 	if !theme.SolidShellDefault() {
 		return installed
 	}

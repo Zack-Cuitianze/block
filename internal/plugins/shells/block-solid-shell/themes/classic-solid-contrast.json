@@ -1,23 +1,4 @@
 {
   "id": "classic-solid-contrast",
-  "shell_style": "solid",
-  "light": {
-    "Shell": "#eaecf0",
-    "Sidebar": "#f2f4f7",
-    "Paper": "#ffffff",
-    "Hairline": "#d6d9e0",
-    "SidebarBorder": "#d0d4dc",
-    "BtnBorder": "#c5cad4",
-    "MenuBorder": "#d0d4dc"
-  },
-  "dark": {
-    "Shell": "#1a1b1f",
-    "Sidebar": "#1e2025",
-    "Paper": "#141518",
-    "Card": "#202227",
-    "Hairline": "#343740",
-    "SidebarBorder": "#32353e",
-    "BtnBorder": "#434754",
-    "MenuBorder": "#3b3f4a"
-  }
+  "shell_style": "glass"
 }

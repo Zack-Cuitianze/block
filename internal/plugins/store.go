@@ -2103,6 +2103,10 @@ func (s *StoreManager) installBuiltin(id string, entry *StoreAppEntry, policy in
 	if !ok {
 		return nil, fmt.Errorf("builtin plugin %q not registered", id)
 	}
+	return s.installSeed(seed, "builtin:"+id, entry, policy)
+}
+
+func (s *StoreManager) installSeed(seed builtinSeed, source string, entry *StoreAppEntry, policy installPolicy) (*InstalledApp, error) {
 	if err := s.EnsureDirs(); err != nil {
 		return nil, err
 	}
@@ -2140,7 +2144,7 @@ func (s *StoreManager) installBuiltin(id string, entry *StoreAppEntry, policy in
 	if err != nil {
 		return nil, err
 	}
-	return s.installDirectory(tmpExtract, "builtin:"+id, entry, policy)
+	return s.installDirectory(tmpExtract, source, entry, policy)
 }
 
 func (s *StoreManager) InstallFromDirectory(srcDir string) (*InstalledApp, error) {
