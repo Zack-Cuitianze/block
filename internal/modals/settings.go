@@ -1376,7 +1376,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			showGlass := theme.GlassShellEnabled() && theme.WindowGlassSupported()
+			showGlass := theme.WindowGlassSupported()
 			if picked, changed := appearanceModePicker(c, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
@@ -1400,7 +1400,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c, st.BrandDeco.Mode != model.BrandDecoOff, theme.WindowGlassSupported() && st.WindowGlassOn(), width)
+			m.appearanceThemes(c, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width)
 
 			language := func() {
 				lang := string(theme.Language())

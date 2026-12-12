@@ -23,7 +23,7 @@ var mainGlassApply sync.Mutex
 
 // MainWindowVibrancy returns the material the main window should show for st.
 func MainWindowVibrancy(st model.AppState) mygo.Vibrancy {
-	if !theme.GlassShellEnabled() || !theme.WindowGlassSupported() || !st.WindowGlassOn() {
+	if !theme.WindowGlassSupported() || !st.WindowGlassOn() {
 		return mygo.VibrancyNone
 	}
 	if runtime.GOOS == "darwin" {

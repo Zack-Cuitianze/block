@@ -99,6 +99,14 @@ func (s *Supervisor) loadThemesLocked(next *displayPreferences, strict bool) err
 				continue
 			}
 			base, ok := a.Manifest.Contributes.themeByID(preset)
+			// Vellum retired its second preset. Keep the chosen theme and
+			// leave the independent window translucency preference alone.
+			if !ok && id == solidShellSeed.Entry.ID && preset == "classic-solid-contrast" {
+				base, ok = a.Manifest.Contributes.themeByID("classic-solid")
+				if ok {
+					*key = id + "/" + base.ID
+				}
+			}
 			if !ok {
 				break
 			}

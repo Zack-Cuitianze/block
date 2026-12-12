@@ -40,10 +40,6 @@ func (m *Manager) appearanceThemes(c *ui.Context, decor, glass bool, width float
 	}
 	ui.Row(c.Key("settings-theme-previews")).FillWidth().Gap(gap).Children(func() {
 		for i, id := range []string{"settings-theme-light-choice", "settings-theme-dark-choice"} {
-			shellGlass := !theme.SolidShellDefault()
-			if skin := skins[i]; skin != nil && skin.ShellStyle != "" {
-				shellGlass = skin.ShellStyle == "glass"
-			}
 			colors := theme.PreviewSkin(i == 1, skins[i])
 			label := theme.Tr("浅色主题", "Light theme")
 			if i == 1 {
@@ -51,7 +47,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, decor, glass bool, width float
 			}
 			ui.Column(c.Key(id + "-column")).Basis(0).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
 				ui.Box(c).FillWidth().Height(height).DrawOver(func(p *ui.Painter, r ui.Rect) {
-					p.Clip(r, theme.RadiusLG, func() { drawModePreview(p, r, colors, decor, glass && shellGlass) })
+					p.Clip(r, theme.RadiusLG, func() { drawModePreview(p, r, colors, decor, glass) })
 				})
 				var fields ui.Element
 				if width > 0 && width < 660 {

@@ -70,8 +70,8 @@ func IsDefaultShell(id string) bool {
 // cache and package directories so clearing the cache or uninstalling a
 // theme never reinstalls it. A profile with a chosen theme keeps it.
 func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp {
-	// The same preset ID used to select opaque colors. Update verified copies
-	// before resolving saved light/dark choices, including store installs on macOS.
+	// Update verified copies before resolving saved light/dark choices,
+	// including store installs on macOS.
 	entry := solidShellSeed.Entry
 	for i, app := range installed {
 		m := app.Manifest

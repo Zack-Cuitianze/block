@@ -37,10 +37,10 @@ func GlassUsesOpaqueSurface(prefs ui.Preferences) bool {
 }
 
 // WindowGlassActive reports whether window translucency is enabled in user
-// preferences, backed by a live OS material, and allowed by the current skin
-// and desktop accessibility settings.
+// preferences, backed by a live OS material, and allowed by desktop
+// accessibility settings. Both shell layouts support this material.
 func WindowGlassActive(c *ui.Context, prefOn bool) bool {
-	return GlassShellEnabled() && WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !GlassUsesOpaqueSurface(c.Preferences())
+	return WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !GlassUsesOpaqueSurface(c.Preferences())
 }
 
 // GlassTextColor keeps semantic text readable over a glass control tint. The
