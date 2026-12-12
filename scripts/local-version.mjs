@@ -20,12 +20,12 @@ function compare(left, right) {
   return 0;
 }
 
-function resolve(root, baseVersion) {
+function resolve(root, baseVersion, fetchTags) {
   const base = parse(baseVersion);
   if (!base || process.env.CI || process.env.GITHUB_ACTIONS) return { version: baseVersion };
   if (git(root, ["rev-parse", "--is-inside-work-tree"]) !== "true") return { version: baseVersion };
 
-  git(root, ["fetch", "--quiet", "--tags", "origin"], 10000);
+  if (fetchTags) git(root, ["fetch", "--quiet", "--tags", "origin"], 10000);
   let highestTag = null;
   let highest = null;
   for (const tag of (git(root, ["tag", "--list", "v*"]) || "").split("\n")) {
@@ -47,10 +47,10 @@ function resolve(root, baseVersion) {
 // resolveLocalBuildVersion predicts the version CI will publish for the current HEAD so a local
 // install never reports an older version than the latest release. It only injects the value at
 // build time and never rewrites package.json / mygo.json; CI builds keep the synced file version.
-export function resolveLocalBuildVersion(root, baseVersion) {
-  const key = `${root}\0${baseVersion}`;
+export function resolveLocalBuildVersion(root, baseVersion, { fetchTags = true } = {}) {
+  const key = `${root}\0${baseVersion}\0${fetchTags}`;
   if (!cache.has(key)) {
-    const info = resolve(root, baseVersion);
+    const info = resolve(root, baseVersion, fetchTags);
     if (info.version !== baseVersion) {
       process.stderr.write(
         `build version ${info.version} (package.json ${baseVersion}, latest ${info.highestTag} + ${info.pending} unreleased commits)\n`,

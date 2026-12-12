@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { accessSync, appendFileSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -171,8 +172,8 @@ export function readAppVersion(root = repoRoot) {
   return "1.0.0";
 }
 
-export function buildVersion(root = repoRoot) {
-  return resolveLocalBuildVersion(root, readAppVersion(root));
+export function buildVersion(root = repoRoot, profile = "release") {
+  return resolveLocalBuildVersion(root, readAppVersion(root), { fetchTags: profile !== "fast" });
 }
 
 export function resolveBuildChannel(root = repoRoot) {
@@ -332,12 +333,18 @@ export function feedbackBuildHash(root = repoRoot) {
   return createHash("sha256").update(`${endpoint}\0${clientToken}`).digest("hex").slice(0, 16);
 }
 
-export function goBuild({ root = repoRoot, goos, goarch, outFile, profile = "fast", useMygo = false, tempDir } = {}) {
+export async function goBuild({ root = repoRoot, goos, goarch, outFile, profile = "fast", useMygo = false, tempDir } = {}) {
   mkdirSync(dirname(outFile), { recursive: true });
   const env = { ...process.env, CGO_ENABLED: "0" };
-  const web = spawnSync("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
-  if (web.error) throw web.error;
-  if (web.status !== 0) throw new Error("Could not build the collaboration editor for browsers");
+  const web = spawn("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
+  const finished = once(web, "close");
+  try {
+    // The plist helper is independent of the embedded web editor. Warm its in-process cache.
+    if (goos === "darwin" && profile === "fast") loadFileAssociations();
+  } finally {
+    const [status] = await finished;
+    if (status !== 0) throw new Error("Could not build the collaboration editor for browsers");
+  }
   if (tempDir) env.TMPDIR = tempDir;
   if (useMygo) {
     const result = spawnSync(
@@ -358,7 +365,7 @@ export function goBuild({ root = repoRoot, goos, goarch, outFile, profile = "fas
   }
   const feedbackCfg = resolveFeedbackBuildConfig(root);
   const ldflags = [
-    `-X block/internal/updater.BuildVersion=${buildVersion(root)}`,
+    `-X block/internal/updater.BuildVersion=${buildVersion(root, profile)}`,
     `-X block/internal/updater.BuildChannel=${resolveBuildChannel(root)}`,
     ...feedbackLdflags(root),
     "-s",
@@ -500,7 +507,7 @@ function isConfirmedStaleMacBundlePath(rawPath, canonicalReal, explicitStaleSet)
   return true;
 }
 
-export function pruneLaunchServicesRegistrations(canonicalPath = installPath, explicitStalePaths = []) {
+export function pruneLaunchServicesRegistrations(canonicalPath = installPath, explicitStalePaths = [], { scan = true } = {}) {
   if (process.platform !== "darwin") return;
   const canonical = tryRealpath(canonicalPath);
   const explicitStaleSet = new Set();
@@ -519,7 +526,7 @@ export function pruneLaunchServicesRegistrations(canonicalPath = installPath, ex
       }
     }
   }
-  const res = spawnSync(lsregisterPath, ["-dump"], {
+  const res = scan && spawnSync(lsregisterPath, ["-dump"], {
     encoding: "utf8",
     maxBuffer: 128 * 1024 * 1024,
   });

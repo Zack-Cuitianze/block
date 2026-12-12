@@ -40,7 +40,7 @@ export function prepareInstall(bundle) {
   return { staging, staged, backup: join(staging, "previous-bundle"), present, hadDocumentIcon, keep: false };
 }
 
-export function commitInstall(plan) {
+export function commitInstall(plan, { scanRegistrations = true } = {}) {
   // Never kill or stop any running Block process; atomically replace on disk so the
   // running process stays undisturbed and the next launch opens the new build.
   if (plan.present) {
@@ -77,7 +77,8 @@ export function commitInstall(plan) {
     const now = new Date();
     utimesSync(installPath, now, now);
   } catch {}
-  pruneLaunchServicesRegistrations(installPath, replacedPaths);
+  // Fast installs still unregister replaced paths and register the new app.
+  pruneLaunchServicesRegistrations(installPath, replacedPaths, { scan: scanRegistrations });
   spawnSync("open", ["-n", "-g", "-j", installPath, "--args", "--version"], {
     stdio: "ignore",
     env: detachedLaunchEnv(),

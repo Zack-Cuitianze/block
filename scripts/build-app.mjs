@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   appName,
   assertSystemLibraries,
+  buildVersion,
   goBuild,
   installPath,
   isProcessAlive,
@@ -107,7 +108,7 @@ export async function buildApp({
       }
       job.staging = timer.measure("workspace_temp", () => workspaceTemp());
       const stageBin = join(job.staging, "block");
-      timer.measure("go_build", () =>
+      await timer.measure("go_build", () =>
         goBuild({ root, goos: "darwin", goarch: targetArch, outFile: stageBin, profile, useMygo, tempDir: job.staging }),
       );
       if (profile === "release") {
@@ -128,7 +129,7 @@ export async function buildApp({
       const distRootApp = join(root, "dist", `${appName}.app`);
       if (canInstall) {
         timer.measure("dist_publish", () => pruneLocalDistBundles());
-        const installedPath = timer.measure("install_commit", () => commitInstall(job.plan));
+        const installedPath = timer.measure("install_commit", () => commitInstall(job.plan, { scanRegistrations: profile !== "fast" }));
         return { artifact: installedPath, archArtifact: installedPath, binary: distBin, installedPath };
       }
 
@@ -156,7 +157,7 @@ export async function buildApp({
 
     if (targetPlatform === "windows") {
       const outExe = join(root, "dist", `windows-${targetArch}`, "block.exe");
-      timer.measure("go_build", () =>
+      await timer.measure("go_build", () =>
         goBuild({ root, goos: "windows", goarch: targetArch, outFile: outExe, profile, useMygo }),
       );
       let installedPath = null;
@@ -168,7 +169,7 @@ export async function buildApp({
 
     // linux
     const outBin = join(root, "dist", `linux-${targetArch}`, "block");
-    timer.measure("go_build", () =>
+    await timer.measure("go_build", () =>
       goBuild({ root, goos: "linux", goarch: targetArch, outFile: outBin, profile, useMygo }),
     );
     chmodSync(outBin, 0o755);
@@ -196,7 +197,7 @@ export async function buildApp({
 function assembleMacBundle(bundle, executable, profile) {
   const macos = join(bundle, "Contents/MacOS");
   mkdirSync(macos, { recursive: true });
-  writeFileSync(join(bundle, "Contents/Info.plist"), plist());
+  writeFileSync(join(bundle, "Contents/Info.plist"), plist(buildVersion(root, profile)));
   const resources = join(bundle, "Contents/Resources");
   mkdirSync(resources, { recursive: true });
   cpSync(join(root, "resources/AppIcon.icns"), join(resources, "AppIcon.icns"));
