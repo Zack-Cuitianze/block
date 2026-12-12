@@ -713,7 +713,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			col.Background(pal.Sidebar)
 		}
 		col.Children(func() {
-			navRows := len(settingsTabs) + 1 // Includes the back button.
+			var navHeight float32
 			sbScroll := internalui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
 			internalui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
 			sbScroll.Children(func() {
@@ -721,7 +721,9 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				if glassShell {
 					sbPadTop, sbPadLeft = 0, theme.Space8
 				}
-				ui.Column(c).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2).Children(func() {
+				nav := ui.Column(c.Key("settings-sidebar-content")).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2)
+				navHeight = nav.Bounds().H
+				nav.Children(func() {
 					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).
 						Cursor(ui.CursorPointer).Label(theme.Tr("返回", "Back"))
@@ -786,7 +788,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if m.PluginHost != nil {
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
-							navRows += len(pluginNavs) + 1 // Plugin pages and installed header.
 							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
 							baseIdx := len(settingsTabs)
 							installedHeaderRendered := false
@@ -923,8 +924,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 				})
 			})
-			if !isDrawer {
-				internalui.SidebarScene(c, pal.SidebarArt(), m.currentState().BrandDeco, theme.HeightControl+theme.Space16, navRows, internalui.IsScrollingForHover(c, sbScroll))
+			if !isDrawer && navHeight > 0 {
+				// Measure the full column, since the scroll viewport already excludes the artwork.
+				footerH := theme.HeightControl + theme.Space16
+				available := col.Bounds().H - navHeight - footerH
+				internalui.SidebarSceneWithSpace(c, pal.SidebarArt(), m.currentState().BrandDeco, footerH, available, internalui.IsScrollingForHover(c, sbScroll))
 			}
 			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
 				Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {

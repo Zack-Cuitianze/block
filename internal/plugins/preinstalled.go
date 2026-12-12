@@ -56,7 +56,8 @@ func init() {
 func (s *StoreManager) preinstallThemes(apps []InstalledApp, legacy string, registry *contribRegistry, prefs *displayPreferences) []InstalledApp {
 	for _, def := range defaultThemes {
 		marker := filepath.Join(s.DataRoot, ".preinstalled-"+def.ID)
-		if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		_, markerErr := os.Lstat(marker)
+		if markerErr != nil && !errors.Is(markerErr, os.ErrNotExist) {
 			continue
 		}
 		id := def.ID
@@ -73,6 +74,13 @@ func (s *StoreManager) preinstallThemes(apps []InstalledApp, legacy string, regi
 			if a.Enabled && registry.themeSkins[a.Manifest.ID].Enabled && a.Manifest.ID != solidShellID && a.Manifest.ID != glassShellID {
 				migrate = false
 			}
+		}
+		// After first install, refresh only older bundled copies. Respect uninstall and store updates.
+		if markerErr == nil {
+			if index < 0 || semver.Compare("v"+apps[index].Manifest.Version, "v"+def.entry.Version) >= 0 || !sourceMatchesInstalled(apps[index].InstallDir, "builtin:"+id, nil) {
+				continue
+			}
+			migrate = false
 		}
 		previous := registry.themeSkins[id]
 		if previous.ID != "" && previous.ID != def.Previous {
@@ -103,6 +111,9 @@ func (s *StoreManager) preinstallThemes(apps []InstalledApp, legacy string, regi
 			}
 			index = len(apps)
 			apps = append(apps, *app)
+		}
+		if markerErr == nil {
+			continue
 		}
 		if migrate {
 			if _, ok := apps[index].Manifest.Contributes.themeByID(def.Preset); ok {

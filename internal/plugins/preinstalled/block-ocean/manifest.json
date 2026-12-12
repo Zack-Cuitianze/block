@@ -7,12 +7,12 @@
     "zh": "海洋",
     "en": "Ocean"
   },
-  "version": "1.0.7",
+  "version": "1.0.10",
   "author": "Block Community",
   "repo": "blockmd-plugins/block-ocean",
   "summary": {
-    "zh": "让黑猫陪你看海。昼夜插画、侧栏海浪和空白页操作可单独开关，也可选海洋蓝、青野绿或陶土橙的纯色样式。",
-    "en": "Write by the sea with a black cat. Toggle day and night art, waves and start page actions, or choose a plain Ocean, Meadow or Clay palette."
+    "zh": "让黑猫陪你看海。海盐蓝配色搭配昼夜海景，保留应用的强调色。",
+    "en": "Write by the sea with a black cat. Sea Salt Blue pairs day and night scenery with your app accent."
   },
   "entry": {
     "js": "main.js"
@@ -32,44 +32,12 @@
   "contributes": {
     "themes": [
       {
-        "id": "ocean-coast",
-        "title": {
-          "zh": "搭配海景",
-          "en": "With scenery"
-        },
-        "file": "themes/ocean-coast.json"
-      },
-      {
         "id": "ocean-salt",
         "title": {
           "zh": "海盐蓝",
           "en": "Sea Salt Blue"
         },
         "file": "themes/ocean-salt.json"
-      },
-      {
-        "id": "ocean-blue",
-        "title": {
-          "zh": "海洋蓝",
-          "en": "Ocean"
-        },
-        "file": "themes/ocean-blue.json"
-      },
-      {
-        "id": "ocean-green",
-        "title": {
-          "zh": "青野绿",
-          "en": "Meadow"
-        },
-        "file": "themes/ocean-green.json"
-      },
-      {
-        "id": "ocean-clay",
-        "title": {
-          "zh": "陶土橙",
-          "en": "Clay"
-        },
-        "file": "themes/ocean-clay.json"
       }
     ]
   },
