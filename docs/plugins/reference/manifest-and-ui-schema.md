@@ -908,7 +908,7 @@ No other fields are valid for this kind.
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
-In Settings → Plugin Controls, users can hide individual entries, reorder status items, prefer providers and revoke folder exclusions. Opening a panel, dialog, settings, stage, note or file, inserting editor content and prefilling an AI draft all require a user action. Block rejects these requests from background events, initialization, rendering and autosave with `-32007`.
+Opening a panel, dialog, settings, stage, note or file, inserting editor content and prefilling an AI draft all require a user action. Block rejects these requests from background events, initialization, rendering and autosave with `-32007`.
 
 The page, editor, file tree and tab menus each show three plugin actions inline and group the rest under More plugin actions. The status bar collects overflow items in a menu. Sidebar sections are always collapsible. For more than two file badges, `+N` summarizes the remaining badges next to the first. If the user prefers a theme, other providers receive an inactive state from `host.ui.set_theme_skin`. Users can disable a theme's quick note and AI indicator styling, in-app messages, system notifications and app icon badges independently.
 
@@ -933,7 +933,7 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
-| `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection unless the user chooses a preferred plugin in Plugin Controls) |
+| `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
 
 ### One renderer for desktop, web and mobile collaboration
@@ -998,7 +998,7 @@ Place `themes/dawn.ui.json` beside `themes/dawn.json`. Declare only `dawn.json` 
 }
 ```
 
-- Only `schema_version` is required. Omit unused groups. The host rejects unknown fields, duplicate keys and files over 512 KiB. The active theme exposes each supplied group in **Settings → Plugin Controls**. Hiding a group persists for that plugin. Disabling it restores the underlying appearance.
+- Only `schema_version` is required. Omit unused groups. The host rejects unknown fields, duplicate keys and files over 512 KiB. Disabling the theme plugin restores the underlying appearance.
 - `icons` maps up to 256 built-in glyph IDs (`assets/icons/<id>.*.svg`) or `plugin:<plugin-id>/<button-id>` slots to `DuoIconSpec`. The toolbar and drawer share the slot. The host owns visibility, pinning, tint, hit targets and commands. Explicit file icons keep their original shapes.
 - `illustrations` accepts `no-folder`, `empty-folder`, `no-note`, `read-error`, `ai-greeting` and `ai-disabled`. Prefer a wide image for `no-note` and 4∶3 for the rest. Each image needs `light`. Missing `dark` uses `light`.
 - Use regular PNG or WebP files relative to the plugin root. Each is limited to 2 MiB and 2048 pixels per side. Distinct images together can contain at most 8,388,608 pixels per preset.

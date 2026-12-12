@@ -392,7 +392,7 @@ func (m *Manager) OpenSettings(tab string) {
 		previous = m.ActiveSettingsTab()
 	}
 	switch {
-	case tab == "extensions" || tab == "ai" || tab == "appearance" || tab == "folders" || tab == "shortcuts" || tab == "about":
+	case tab == "ai" || tab == "appearance" || tab == "folders" || tab == "shortcuts" || tab == "about":
 		m.settingsTab = tab
 	case tab == TabStoreInstalled:
 		m.settingsTab = TabAppStore
@@ -537,7 +537,6 @@ var settingsTabs = []settingsTabSpec{
 	{id: "ai", icon: icons.SettingsAI, zh: "AI Agent", en: "AI Agent"},
 	{id: "folders", icon: icons.SettingsFolder, zh: "文件夹", en: "Folders"},
 	{id: "shortcuts", icon: icons.SettingsShortcuts, zh: "快捷键", en: "Shortcuts"},
-	{id: "extensions", icon: icons.Package, zh: "插件管理", en: "Plugin Controls"},
 }
 
 func (m *Manager) resolveSettingsTabTitle(tab string) string {
@@ -1245,10 +1244,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 						m.renderSettingsAITab(c)
 					case "appearance":
 						m.renderSettingsAppearanceTab(c)
-					case "extensions":
-						if m.PluginHost != nil {
-							m.PluginHost.RenderExtensionSettings(c)
-						}
 					case "folders":
 						m.renderSettingsFoldersTab(c)
 					case "shortcuts":

@@ -908,7 +908,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
-用户可在「设置 → 插件管理」单独隐藏入口、调整状态栏顺序、指定首选插件和撤销目录过滤。打开面板、弹窗、设置、工作区页面、笔记或文件，以及插入编辑器内容、预填 AI 草稿，都需要用户主动操作。后台事件、初始化、渲染和自动保存不可触发这些操作，宿主拒绝时返回 `-32007`。
+打开面板、弹窗、设置、工作区页面、笔记或文件，以及插入编辑器内容、预填 AI 草稿，都需要用户主动操作。后台事件、初始化、渲染和自动保存不可触发这些操作，宿主拒绝时返回 `-32007`。
 
 页面、编辑器、文件树、标签页菜单默认各展示前三项插件操作，其余可从「更多插件操作」展开。状态栏在空间不足时自动收纳。侧栏区块始终可以折叠。文件徽标超过两个时，首项旁的 `+N` 汇总其他徽标。用户指定首选主题后，其他主题的 `host.ui.set_theme_skin` 返回未激活状态。用户可单独关闭主题对速记窗口和 AI 状态的外观修改，以及各插件的提示、系统通知和应用图标角标。
 
@@ -933,7 +933,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `block_decorators` | `block_kind: "code"` 用 `id`、`language`、`renderer` 注册代码块，下文有示例。普通装饰用`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
-| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`，用户可在「插件管理」指定首选插件） |
+| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
 
 ### 一个渲染器适配桌面、协同网页和手机
@@ -998,7 +998,7 @@ export default function render({code, language}) {
 }
 ```
 
-- 只有 `schema_version` 必填，未用的分组可省略。文件上限 512 KiB，拒绝未知字段和重复键。当前主题提供的分组出现在「设置 → 插件管理」，每项按插件独立记忆，停用插件后恢复原有外观。
+- 只有 `schema_version` 必填，未用的分组可省略。文件上限 512 KiB，拒绝未知字段和重复键。停用主题插件后恢复原有外观。
 - `icons` 最多 256 项。用内置图标 ID（`assets/icons/<id>.*.svg`）或 `plugin:<插件ID>/<按钮ID>` 对应 `DuoIconSpec`。顶栏与抽屉共用同一个位置标识。显示、固定、配色、点击范围和命令由 Block 管理。用户指定的文件图标保持原有图形。
 - `illustrations` 支持 `no-folder`、`empty-folder`、`no-note`、`read-error`、`ai-greeting`、`ai-disabled`。`no-note` 推荐宽幅，其余推荐 4∶3。每张图必填 `light`，省略 `dark` 时复用 `light`。
 - 图片路径相对插件根目录，只接受 PNG 或 WebP 普通文件。单张最多 2 MiB，每边最多 2048 像素。每个预设的图片去重后合计最多 8,388,608 像素。

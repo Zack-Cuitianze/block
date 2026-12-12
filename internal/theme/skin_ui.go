@@ -21,7 +21,6 @@ type SidebarArt struct {
 }
 
 // AvailableSkinUI reports the active theme's contributions before user filtering.
-// This keeps hidden entries reachable in Plugin Controls.
 func AvailableSkinUI() (string, SkinUI) {
 	skinMu.RLock()
 	defer skinMu.RUnlock()

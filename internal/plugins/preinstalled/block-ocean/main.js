@@ -5,13 +5,13 @@ const copy = {
   zh: {
     title: '海洋', style: '主题样式', coast: '搭配海景',
     palette: '界面配色', salt: '海盐蓝',
-    blocked: '请在「插件管理 → 主题」中开启海洋，选择「优先使用」。',
+    blocked: '请先停用其他主题，再重新应用海洋。',
     apply: '应用海洋', failed: '无法应用海洋，请重试。',
   },
   en: {
     title: 'Ocean', style: 'Style', coast: 'With scenery',
     palette: 'Color palette', salt: 'Sea Salt Blue',
-    blocked: 'In Plugin Controls > Themes, enable Ocean and select Prefer.',
+    blocked: 'Disable other themes, then apply Ocean again.',
     apply: 'Apply Ocean', failed: 'Could not apply Ocean. Please try again.',
   },
 };

@@ -8,8 +8,8 @@ Ocean ships with Block. Existing Sea Salt Blue users keep their scenery and acce
 
 Sea Salt Blue keeps your app accent. Close the last note to see the black cat and lighthouse. Choose **Start Writing** to jump straight into the body of a draft. You can also search notes or open AI Agent. Turning off AI removes its shortcut.
 
-Under **Settings > Plugin Controls > Active theme elements**, toggle product icons, empty state illustrations, sidebar decoration and start page actions independently. Turning off start page actions brings back the title field. Ocean uses a pen nib for writing and a moon and star for Tarot. Your custom file icons stay in place.
+Ocean provides product icons, empty state illustrations, sidebar decoration and start page actions. Ocean uses a pen nib for writing and a moon and star for Tarot. Your custom file icons stay in place.
 
 Set **Appearance & Fonts > Sidebar Decoration** to **Minimal** or **Calm** to see the waves. On older clients without these theme controls, select **Color palette > Sea Salt Blue** or **Theme > Ocean**.
 
-Ocean uses the glass shell, adds a fine border and save feedback to Quick Note, and shows progress while AI writes. Ocean changes appearance without reading notes. Block uses one theme plugin at a time. If another theme is preferred, choose **Prefer** for Ocean under **Plugin Controls > Themes**.
+Ocean uses the glass shell, adds a fine border and save feedback to Quick Note, and shows progress while AI writes. Ocean changes appearance without reading notes. Block uses one theme plugin at a time. If another theme is active, disable it and click **Apply Ocean** in Ocean’s settings.

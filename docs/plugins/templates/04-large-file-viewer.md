@@ -12,7 +12,7 @@ This template shows both end-to-end patterns:
 - **Pattern A (Recommended · Zero `main.js` · Zero Permissions Read-Only)**: Declarative `contributes.file_viewers` + `window.blockView.getFileUrl()` (`/__block_file__` Range stream) + `openWithDefaultApp()` / `revealInFolder()`. File tree visibility follows the user's settings. Extensions can register for OS "Open With".
 - **Pattern B (Interactive Full-Canvas Stage)**: `contributes.stages` + `main.js` calling `host.fs.create_asset_url({ path })` → same-origin `/__asset/<token>/<filename>` Range stream.
 
-> **PDF priority note**: Block already ships a native Ocean Paper PDF viewer at `priority: 100`. For custom formats (`.csv`, `.epub`, `.cbz`, `.parquet`), omit `priority` (defaults to `85`). To override the native PDF viewer, users must prefer the plugin in Settings → Plugin Controls. Bundle offline libraries (e.g., `pdf.min.mjs` + `pdf.worker.min.mjs`) locally inside `web/` (`web/` has no 4 MiB or 128-file hard cap)—**never** load external CDN `<script src="https://...">`.
+> **PDF priority note**: Block already ships a native Ocean Paper PDF viewer at `priority: 100`. For custom formats (`.csv`, `.epub`, `.cbz`, `.parquet`), omit `priority` (defaults to `85`). Automatic selection favors the native PDF viewer. Bundle offline libraries (e.g., `pdf.min.mjs` + `pdf.worker.min.mjs`) locally inside `web/` (`web/` has no 4 MiB or 128-file hard cap)—**never** load external CDN `<script src="https://...">`.
 
 ---
 
@@ -323,5 +323,5 @@ serve((method, params) => {
 ## Part 3 · How Users Install & Invoke
 
 1. **Paste to install**: Open **Settings → App Store → Import & Develop → Paste AI Code to Install…**, paste Pattern A or Pattern B above, and click **Install**. Pattern A requires zero permissions and **enables automatically on first install** (Pattern B prompts only for filesystem & picker permissions).
-2. **Use Pattern A (tab viewer)**: Select this viewer in Plugin Controls, then click a visible `.pdf` in the file tree or drag a large PDF into Block; it opens immediately over zero-copy Range streaming with top-bar buttons to reveal or open in the OS default reader.
+2. **Use Pattern A (tab viewer)**: Click a visible `.pdf` in the file tree or drag a PDF into Block. The native viewer opens it by default.
 3. **Use Pattern B (stage streaming)**: Press `Cmd/Ctrl + Shift + P`, run **Open Streaming Media Stage**, and select any local PDF or video to stream zero-copy via `/__asset/...`.
