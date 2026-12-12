@@ -1,83 +1,77 @@
 package modals
 
 import (
-	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
-func appearanceModePicker(c *ui.Context, current model.ThemeMode, decor, glass bool, width float32) (model.ThemeMode, bool) {
-	pal := theme.Ocean()
-	light, dark := theme.OceanForMode(false), theme.OceanForMode(true)
-	picked := current
-	gap, height := theme.Space16, float32(108)
-	if width > 0 && width < 640 {
-		gap, height = theme.Space8, 80
-	}
-	row := ui.Row(c.Key("settings-theme-seg")).FillWidth().Gap(gap)
-	bui.Probe(row, "settings-theme-seg")
-	row.Children(func() {
-		for _, option := range []struct {
-			mode     model.ThemeMode
-			id, name string
-		}{
-			{model.ThemeSystem, "settings-theme-system", theme.Tr("跟随系统", "System")},
-			{model.ThemeLight, "settings-theme-light", theme.Tr("浅色", "Light")},
-			{model.ThemeDark, "settings-theme-dark", theme.Tr("深色", "Dark")},
-		} {
-			active := option.mode == current
-			btn := ui.ButtonBase(c.Key(option.id)).Basis(0).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Label(option.name)
-			bui.Probe(btn, option.id)
-			ring, fg := ui.Transparent, pal.TextSecondary
-			if active {
-				ring, fg = pal.Accent, pal.Text
-			} else if btn.Hovered() || btn.Pressed() {
-				ring, fg = pal.Accent.Alpha(.45), pal.Text
-			}
-			btn.Children(func() {
-				ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
-					ui.Box(c).FillWidth().Height(height).Radius(theme.RadiusXL).Border(theme.Space2, ring).Padding(theme.Space4).Children(func() {
-						ui.Box(c).Fill().DrawOver(func(p *ui.Painter, r ui.Rect) {
-							p.Clip(r, theme.RadiusLG, func() {
-								draw := func(colors theme.Palette) {
-									drawModePreview(p, r, colors, decor, glass)
-								}
-								switch option.mode {
-								case model.ThemeLight:
-									draw(light)
-								case model.ThemeDark:
-									draw(dark)
-								default:
-									half := r
-									half.W /= 2
-									p.Clip(half, 0, func() { draw(light) })
-									half.X += half.W
-									p.Clip(half, 0, func() { draw(dark) })
-								}
-							})
-						})
-					})
-					ui.Row(c).FillWidth().Height(theme.Space24).Center().Gap(theme.Space6).Children(func() {
-						if active {
-							ui.Box(c).Size(theme.IconRow, theme.IconRow).Radius(theme.RadiusPill).Background(pal.Accent).Center().Children(func() {
-								icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.AccentText))
-							})
-						}
-						ui.Text(c, option.name).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-					})
-				})
-			})
-			if btn.Clicked() {
-				picked = option.mode
-			}
+func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
+	modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
+	active := 0
+	for i, mode := range modes {
+		if mode == current {
+			active = i
 		}
+	}
+	changed := false
+	bui.SettingsSectionTitle(c, theme.Tr("外观模式", "Appearance"), func() {
+		changed = bui.SegmentedControl(c, "settings-theme-seg", &active, []bui.SegmentOption{
+			{ID: "settings-theme-system", Label: theme.Tr("跟随系统", "System")},
+			{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
+			{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
+		})
 	})
-	return picked, picked != current
+	return modes[active], changed
 }
 
-// Draw both halves of System in the same coordinate space so the page lines meet at the seam.
+func (m *Manager) appearanceThemes(c *ui.Context, decor, glass bool, width float32) {
+	var keys [2]string
+	var skins [2]*theme.ThemeSkinSpec
+	var choices []bui.SelectOption
+	if m.PluginHost != nil {
+		choices, keys, skins = m.PluginHost.ThemeChoices()
+	}
+	options := append([]bui.SelectOption{{ID: "theme-default", Label: theme.Tr("默认", "Default")}}, choices...)
+	gap, height := theme.Space16, float32(120)
+	if width > 0 && width < 640 {
+		gap, height = theme.Space8, 88
+	}
+	ui.Row(c.Key("settings-theme-previews")).FillWidth().Gap(gap).Children(func() {
+		for i, id := range []string{"settings-theme-light-choice", "settings-theme-dark-choice"} {
+			colors := theme.PreviewSkin(i == 1, skins[i])
+			label := theme.Tr("浅色主题", "Light theme")
+			if i == 1 {
+				label = theme.Tr("深色主题", "Dark theme")
+			}
+			ui.Column(c.Key(id + "-column")).Basis(0).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
+				ui.Box(c).FillWidth().Height(height).DrawOver(func(p *ui.Painter, r ui.Rect) {
+					p.Clip(r, theme.RadiusLG, func() { drawModePreview(p, r, colors, decor, glass) })
+				})
+				var fields ui.Element
+				if width > 0 && width < 660 {
+					fields = ui.Column(c).FillWidth().Gap(theme.Space4)
+				} else {
+					fields = ui.Row(c).FillWidth().Gap(theme.Space6).AlignItems(ui.Center)
+				}
+				fields.Children(func() {
+					ui.Text(c, label).FontSize(theme.FontBody).TextColor(theme.Ocean().Text).SingleLine().Shrink(0)
+					if width <= 0 || width >= 660 {
+						ui.Box(c).Grow(1)
+					}
+					if bui.DropdownSelect(c, id, &keys[i], options, &m.themePickers[i], "") && m.PluginHost != nil {
+						m.themePickError = m.PluginHost.SelectTheme(i == 1, keys[i]) != nil
+					}
+				})
+			})
+		}
+	})
+	if m.themePickError {
+		ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
+	}
+}
+
 func drawModePreview(p *ui.Painter, r ui.Rect, pal theme.Palette, decor, glass bool) {
 	sx, sy := r.W/244, r.H/102
 	scale := min(sx, sy)

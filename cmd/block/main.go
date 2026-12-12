@@ -782,7 +782,11 @@ func main() {
 	mygo.App.WhenReady(func() {
 		theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
 		mygo.Theme.OnUpdated(func() {
+			dark := theme.IsDark()
 			theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
+			if sup := ws.Plugins(); sup != nil && dark != theme.IsDark() {
+				sup.SyncTheme()
+			}
 			ws.NotifyPluginStageThemeChanged()
 			ws.SearchWindow().Invalidate()
 			ws.QuickNote().RefreshStyle()

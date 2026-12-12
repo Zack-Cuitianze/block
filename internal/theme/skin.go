@@ -450,6 +450,41 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 	}
 	skinMu.RUnlock()
 
+	out := resolveSkinPalette(base, normSurface, skin, cacheKey.accent)
+	skinMu.Lock()
+	if activeSkin == skin {
+		if skinPaletteCache == nil {
+			skinPaletteCache = make(map[skinPaletteCacheKey]Palette, 6)
+		}
+		skinPaletteCache[cacheKey] = out
+	}
+	skinMu.Unlock()
+	return out
+}
+
+// PreviewSkin resolves a settings thumbnail without changing the active window.
+func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
+	base := OceanLight
+	if dark {
+		base = OceanDark
+	}
+	var accent model.AccentColor
+	if pair := builtInAppearance.Load(); pair != nil {
+		accent = pair.accent
+		if skin == nil || (!skin.ChromeDark && len(skin.Light)+len(skin.Dark)+len(skin.Surfaces) == 0) {
+			if dark {
+				return pair.dark
+			}
+			return pair.light
+		}
+	}
+	if skin == nil {
+		return base
+	}
+	return resolveSkinPalette(base, "", skin, accent)
+}
+
+func resolveSkinPalette(base Palette, normSurface string, skin *ThemeSkinSpec, accent model.AccentColor) Palette {
 	out := base
 	switch normSurface {
 	case "chrome":
@@ -468,9 +503,9 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 	} else {
 		applyColorMap(&out, skin.Light, applied)
 	}
-	if inherit {
+	if skin.usesAppAccent() {
 		out.TintedControls = true
-		out.applyAccent(cacheKey.accent)
+		out.applyAccent(accent)
 	}
 	if normSurface != "" && !skipSurface {
 		if surfColors, ok := skin.Surfaces[normSurface]; ok {
@@ -497,14 +532,6 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 		base.A = 255
 		out.Menu = out.Menu.Over(base)
 	}
-	skinMu.Lock()
-	if activeSkin == skin {
-		if skinPaletteCache == nil {
-			skinPaletteCache = make(map[skinPaletteCacheKey]Palette, 6)
-		}
-		skinPaletteCache[cacheKey] = out
-	}
-	skinMu.Unlock()
 	return out
 }
 

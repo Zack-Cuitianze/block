@@ -198,6 +198,8 @@ type Manager struct {
 	folderRuleDraft        string
 	folderRuleAdding       bool
 	searchIgnorePicker     internalui.DropdownSelectState
+	themePickers           [2]internalui.DropdownSelectState
+	themePickError         bool
 	languagePicker         internalui.DropdownSelectState
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
@@ -414,6 +416,8 @@ func (m *Manager) OpenSettings(tab string) {
 	m.folderRuleError = ""
 	m.folderRuleAdding = false
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
+	m.themePickers = [2]internalui.DropdownSelectState{}
+	m.themePickError = false
 	m.languagePicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.regexRuleError = ""
 	m.settingsOpen = true
@@ -1280,6 +1284,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
+		case m.themePickers[0].Open || m.themePickers[1].Open:
+			m.themePickers[0].Open, m.themePickers[1].Open = false, false
 		case m.languagePicker.Open:
 			m.languagePicker.Open = false
 		case m.searchIgnorePicker.Open:
@@ -1310,6 +1316,7 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.shortcutConflictNotice = ""
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
+	m.themePickers[0].Open, m.themePickers[1].Open = false, false
 	m.languagePicker.Open = false
 	m.settingsTab = tab
 	m.syncStoreVisible()
@@ -1365,13 +1372,12 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 	width := body.Bounds().W
 	body.Children(func() {
 		ui.Column(c.Key("settings-theme")).FillWidth().Gap(theme.Space12).Children(func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("外观模式", "Appearance"), nil)
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
 			showGlass := theme.GlassShellEnabled() && theme.WindowGlassSupported()
-			if picked, changed := appearanceModePicker(c, curTheme, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width); changed {
+			if picked, changed := appearanceModePicker(c, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
 					sysDark = mygo.Theme.IsDark()
@@ -1387,10 +1393,14 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 						mygo.Theme.SetSource(mygo.ThemeSystem)
 					}
 				}
+				if m.PluginHost != nil {
+					m.PluginHost.SyncTheme()
+				}
 				m.mutateState(func(s *model.AppState) {
 					s.Theme = picked
 				})
 			}
+			m.appearanceThemes(c, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width)
 
 			language := func() {
 				lang := string(theme.Language())

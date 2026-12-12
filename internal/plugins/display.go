@@ -19,6 +19,7 @@ type displayPreferences struct {
 	Hidden      map[string]bool   `json:"hidden,omitempty"`
 	Preferred   map[string]string `json:"preferred,omitempty"`
 	StatusOrder []string          `json:"status_order,omitempty"`
+	Themes      *themePair        `json:"themes,omitempty"`
 	filtered    map[string]bool
 }
 
@@ -92,6 +93,7 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			e.Hidden = prefs.Hidden[e.Key()]
 			switch kind {
 			case "themes":
+				e.Preferred = strings.HasPrefix(prefs.Themes.key(theme.IsDark()), m.ID+"/")
 				e.Active = owner == m.ID
 			case "backdrops":
 				e.Active = activeBackdrop.PluginID == m.ID
@@ -317,12 +319,22 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 		next.Preferred = map[string]string{}
 	}
 	switch action {
+	case "theme-light", "theme-dark":
+		pair := themePair{Light: next.Themes.key(false), Dark: next.Themes.key(true)}
+		if action == "theme-dark" {
+			pair.Dark = e.ID
+		} else {
+			pair.Light = e.ID
+		}
+		next.Themes = &pair
+	case "theme-refresh":
+		// Reload selected presets after an upgrade or removal.
 	case "hide":
 		next.Hidden[e.Key()] = true
 	case "show":
 		delete(next.Hidden, e.Key())
 	case "prefer":
-		if next.Preferred[e.Kind] == e.PluginID {
+		if next.Preferred[e.Kind] == e.PluginID || (e.Kind == "themes" && strings.HasPrefix(next.Themes.key(theme.IsDark()), e.PluginID+"/")) {
 			delete(next.Preferred, e.Kind)
 		} else {
 			next.Preferred[e.Kind] = e.PluginID
@@ -343,6 +355,22 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 	default:
 		s.mu.Unlock()
 		return nil
+	}
+	if e.Kind == "themes" || action == "reset" {
+		if action == "prefer" {
+			key := ""
+			for _, a := range s.installed {
+				if a.Manifest.ID == next.Preferred["themes"] && a.Enabled && offersThemes(a) {
+					key = a.Manifest.ID + "/" + a.Manifest.Contributes.Themes[0].ID
+					break
+				}
+			}
+			next.Themes = &themePair{Light: key, Dark: key}
+		}
+		if err := s.loadThemesLocked(&next, action == "theme-light" || action == "theme-dark"); err != nil {
+			s.mu.Unlock()
+			return err
+		}
 	}
 	if s.cfg.AppDataDir != "" {
 		dir := filepath.Join(s.cfg.AppDataDir, "plugins")
@@ -374,9 +402,9 @@ func (s *Supervisor) SetDisplayEntry(e DisplayEntry, action string) error {
 	if e.Kind == "theme_ui" && action != "reset" {
 		theme.RefreshSkinUI(e.PluginID, func(v theme.SkinUI) theme.SkinUI { return s.visibleSkinUI(e.PluginID, v) })
 	}
-	if e.Kind == "themes" || e.Kind == "quick_note" || e.Kind == "ai_indicator" || action == "reset" {
-		theme.ClearActiveSkin("")
-		s.restoreActiveThemeSkin()
+	inactiveOnly := (action == "theme-light" && theme.IsDark()) || (action == "theme-dark" && !theme.IsDark())
+	if !inactiveOnly && (e.Kind == "themes" || e.Kind == "quick_note" || e.Kind == "ai_indicator" || action == "reset") {
+		s.SyncTheme()
 	}
 	if action == "hide" {
 		switch e.Kind {

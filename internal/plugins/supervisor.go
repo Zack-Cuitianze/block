@@ -19,6 +19,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/plugins/wasmrt"
+	"block/internal/theme"
 )
 
 // RetryKind identifies what operation a failed PluginViewState should retry.
@@ -338,7 +339,19 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	s.publishDisplayPreferences(prefs)
 	s.refreshIgnoredDirsLocked()
 	SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
-	s.restoreActiveThemeSkin()
+	if prefs.Themes == nil {
+		s.restoreActiveThemeSkin()
+		owner := theme.ActiveSkinOwner()
+		key := ""
+		if owner != "" {
+			key = owner + "/" + registry.themeSkins[owner].ID
+		}
+		prefs.Themes = &themePair{Light: key, Dark: key}
+	}
+	if listErr == nil {
+		_ = s.loadThemesLocked(prefs, false)
+		s.SyncTheme()
+	}
 	if s.wasmEngine != nil && hasJSPlugin(installed) {
 		go func() {
 			defer close(s.warmupDone)
@@ -1098,12 +1111,9 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 		}()
 	}
 	if enabled {
-		if changed {
-			s.disableOtherShell(pluginID)
-		}
 		s.warmupPluginAsync(pluginID)
 	} else {
-		s.clearPluginThemeSkin(pluginID)
+		s.refreshThemes(pluginID)
 		s.closeStageForPlugin(pluginID)
 		if changed {
 			s.clearPluginScheduler(pluginID)
@@ -1657,6 +1667,7 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			if onInstalled != nil {
 				onInstalled(inst.Manifest.ID)
 			}
+			s.refreshThemes(inst.Manifest.ID)
 			s.warmupPluginAsync(inst.Manifest.ID)
 			updated++
 			s.notifyChanged()
@@ -1938,9 +1949,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
 	}
 	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
-	if !wasUpdate && inst.Enabled {
-		s.disableOtherShell(inst.Manifest.ID)
-	}
+	s.refreshThemes(inst.Manifest.ID)
 	if onInstalled != nil {
 		onInstalled(inst.Manifest.ID)
 	}
@@ -2068,7 +2077,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.notifyIgnoredDirsChanged(ignoredDirsChanged)
 		s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 		s.contrib.forgetPlugin(pluginID)
-		s.clearPluginThemeSkin(pluginID)
+		s.refreshThemes(pluginID)
 		s.closeStageForPlugin(pluginID)
 		s.clearPluginScheduler(pluginID)
 		s.clearInactiveSystemBadge(pluginID)
@@ -3235,6 +3244,9 @@ func (s *Supervisor) refreshPreviewForSeq(pluginID, nbRoot string, surface Surfa
 	rt.SetNotebookRoot(nbRoot)
 	rt.SetActiveNote(activeNote)
 
+	if len(valsCopy) > 0 && surface == SurfaceSettingsPage {
+		ctx = context.WithValue(ctx, themeEditKey{}, true)
+	}
 	page, returnedVals, err := rt.RenderWithValuesResult(ctx, surface, valsCopy)
 	if err != nil {
 		s.mu.Lock()

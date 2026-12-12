@@ -2381,56 +2381,6 @@ func (s *Supervisor) restoreActiveThemeSkin() {
 	}
 }
 
-func (s *Supervisor) clearPluginThemeSkin(pluginID string) {
-	if s == nil || strings.TrimSpace(pluginID) == "" {
-		return
-	}
-	theme.ClearActiveSkin(pluginID)
-	if s.contrib == nil {
-		return
-	}
-	s.contrib.mu.Lock()
-	if st, ok := s.contrib.themeSkins[pluginID]; ok && st.Enabled {
-		st.Enabled = false
-		s.contrib.themeSkins[pluginID] = st
-		s.contrib.saveLocked()
-	}
-	s.contrib.mu.Unlock()
-	if theme.ActiveSkin() != nil {
-		return
-	}
-	for _, a := range s.enabledContribs() {
-		if a.Manifest.ID == pluginID || !a.Manifest.HasPermission(PermUIAppearance) || len(a.Manifest.Contributes.Themes) == 0 {
-			continue
-		}
-		s.contrib.mu.RLock()
-		st, ok := s.contrib.themeSkins[a.Manifest.ID]
-		s.contrib.mu.RUnlock()
-		base := a.Manifest.Contributes.Themes[0]
-		if ok && strings.TrimSpace(st.ID) != "" {
-			if foundTheme, found := a.Manifest.Contributes.themeByID(st.ID); found {
-				base = foundTheme
-			}
-		}
-		spec, err := loadPluginThemeSkin(a.InstallDir, base.File)
-		if err != nil {
-			continue
-		}
-		s.setDisplaySkin(a.Manifest.ID, spec)
-		s.contrib.mu.Lock()
-		s.contrib.themeSkins[a.Manifest.ID] = ThemeSkinState{ID: base.ID, Enabled: true, SkinID: spec.ID}
-		for pid, prev := range s.contrib.themeSkins {
-			if pid != a.Manifest.ID && prev.Enabled {
-				prev.Enabled = false
-				s.contrib.themeSkins[pid] = prev
-			}
-		}
-		s.contrib.saveLocked()
-		s.contrib.mu.Unlock()
-		return
-	}
-}
-
 func (s *Supervisor) clearAllThemeSkins() {
 	theme.ClearActiveSkin("")
 }
@@ -3732,6 +3682,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		if owner == m.ID && active != nil {
 			st.Enabled = true
 			st.SkinID = active.ID
+			_, st.ID, _ = strings.Cut(s.displayPrefs().Themes.key(theme.IsDark()), "/")
 			if st.ID == "" {
 				st.ID = baseID
 			}
@@ -3769,57 +3720,23 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		} else {
 			base = m.Contributes.Themes[0]
 		}
-		preferred := s.preferredTheme()
-		if s.hidden(m.ID, "themes", "*") || (preferred != "" && preferred != m.ID) {
-			// A plugin may restore its theme during initialization. Report its
-			// inactive state without preventing the rest of the plugin loading.
-			return ThemeSkinState{ID: base.ID}, nil, true
-		}
-		if !enabled && preferred == m.ID {
-			return s.dispatchContribHostMethod(rt, "host.ui.theme_skin_state", nil)
-		}
-		var next ThemeSkinState
-		if enabled {
-			spec, err := loadPluginThemeSkin(rt.cfg.PluginDir, base.File)
-			if err != nil {
-				return nil, rpcErr(-32005, fmt.Sprintf("load theme skin %q: %v", base.ID, err)), true
+		// Startup hooks may ask to apply a skin. Only a user action may
+		// replace the selected preset, and only for the current mode.
+		s.mu.RLock()
+		interactive := (s.activeActionRT[m.ID] == rt || rt.themeEdit.Load()) && s.isRuntimeActiveLocked(m.ID, rt)
+		s.mu.RUnlock()
+		if interactive && !s.hidden(m.ID, "themes", "*") {
+			key := m.ID + "/" + base.ID
+			if !enabled {
+				key = ""
 			}
-			s.mu.RLock()
-			if !s.isRuntimeActiveLocked(m.ID, rt) {
-				s.mu.RUnlock()
-				return nil, rpcErr(-32603, "plugin runtime is no longer active"), true
-			}
-			s.setDisplaySkin(m.ID, spec)
-			s.contrib.mu.Lock()
-			next = ThemeSkinState{ID: base.ID, Enabled: true, SkinID: spec.ID}
-			s.contrib.themeSkins[m.ID] = next
-			for pid, prev := range s.contrib.themeSkins {
-				if pid != m.ID && prev.Enabled {
-					prev.Enabled = false
-					s.contrib.themeSkins[pid] = prev
+			if enabled || theme.ActiveSkinOwner() == m.ID {
+				if err := s.SelectTheme(theme.IsDark(), key); err != nil {
+					return nil, rpcErr(-32005, err.Error()), true
 				}
 			}
-			s.contrib.saveLocked()
-			s.contrib.mu.Unlock()
-			s.mu.RUnlock()
-		} else {
-			s.mu.RLock()
-			if !s.isRuntimeActiveLocked(m.ID, rt) {
-				s.mu.RUnlock()
-				return nil, rpcErr(-32603, "plugin runtime is no longer active"), true
-			}
-			theme.ClearActiveSkin(m.ID)
-			s.contrib.mu.Lock()
-			next = ThemeSkinState{ID: base.ID, Enabled: false}
-			if prev, ok := s.contrib.themeSkins[m.ID]; !ok || prev != next {
-				s.contrib.themeSkins[m.ID] = next
-				s.contrib.saveLocked()
-			}
-			s.contrib.mu.Unlock()
-			s.mu.RUnlock()
 		}
-		s.notifyChanged()
-		return next, nil, true
+		return s.dispatchContribHostMethod(rt, "host.ui.theme_skin_state", nil)
 
 	case "host.stage.open", "host.stage.close", "host.stage.state", "host.stage.emit":
 		return s.dispatchStageHostMethod(rt, method, params)

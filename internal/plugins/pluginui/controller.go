@@ -234,6 +234,29 @@ func (c *Controller) InstalledCount() int {
 	return n
 }
 
+func (c *Controller) ThemeChoices() ([]bui.SelectOption, [2]string, [2]*theme.ThemeSkinSpec) {
+	if c.sup == nil {
+		return nil, [2]string{}, [2]*theme.ThemeSkinSpec{}
+	}
+	entries, keys, skins := c.sup.ThemeChoices()
+	var choices []bui.SelectOption
+	for _, e := range entries {
+		choices = append(choices, bui.SelectOption{ID: "theme-" + e.ID, Value: e.ID, Label: e.Label})
+	}
+	return choices, keys, skins
+}
+func (c *Controller) SelectTheme(dark bool, key string) error {
+	if c.sup == nil {
+		return nil
+	}
+	return c.sup.SelectTheme(dark, key)
+}
+func (c *Controller) SyncTheme() {
+	if c.sup != nil {
+		c.sup.SyncTheme()
+	}
+}
+
 // CommandShortcuts returns enabled plugin commands for shortcut customization.
 // Passing an empty pluginID returns commands from every enabled plugin.
 func (c *Controller) CommandShortcuts(pluginID string) []modals.PluginCommandShortcut {

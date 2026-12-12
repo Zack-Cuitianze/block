@@ -264,6 +264,7 @@ type Runtime struct {
 	pendingMu    sync.Mutex
 	pending      map[string]chan rpcEnvelope
 	nextID       atomic.Int64
+	themeEdit    atomic.Bool
 	systemAction atomic.Pointer[systemAction]
 
 	noteMu         sync.Mutex
@@ -1068,6 +1069,8 @@ func (rt *Runtime) exitedError(prefix string) error {
 	return errors.New(prefix)
 }
 
+type themeEditKey struct{}
+
 func (rt *Runtime) call(ctx context.Context, method string, params any, out any) error {
 	if method != "plugin.shutdown" {
 		rt.inFlightRPCs.Add(1)
@@ -1114,6 +1117,10 @@ func (rt *Runtime) call(ctx context.Context, method string, params any, out any)
 		ID:      idRaw,
 		Method:  method,
 		Params:  paramsRaw,
+	}
+	if method == "plugin.render" && ctx.Value(themeEditKey{}) == true {
+		rt.themeEdit.Store(true)
+		defer rt.themeEdit.Store(false)
 	}
 	if scope, ok := ctx.Value(systemActionKey{}).(systemAction); ok && isInteractivePluginRPC(method) {
 		scope.ctx, scope.rpcID = ctx, idKey

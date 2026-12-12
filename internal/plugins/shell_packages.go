@@ -91,23 +91,3 @@ func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp 
 	}
 	return installed
 }
-
-// Both packages apply their theme during initialization. Keep one enabled
-// so opening settings or restarting a runtime cannot undo the user's choice.
-func (s *Supervisor) disableOtherShell(id string) {
-	if !theme.SolidShellDefault() {
-		return
-	}
-	var other string
-	switch id {
-	case solidShellID:
-		other = glassShellID
-	case glassShellID:
-		other = solidShellID
-	default:
-		return
-	}
-	if s.IsPluginEnabled(other) {
-		s.SetPluginEnabled(other, false)
-	}
-}
