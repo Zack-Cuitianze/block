@@ -610,14 +610,7 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 	internalui.ApplyUIFontFeatures(standaloneRoot)
 	standaloneRoot.Children(func() {
 		if showDockedSidebar {
-			if glassShell {
-				sbSlab := internalui.GlassSlabSurface(ui.Row(c.Key("settings-standalone-sb")).FillHeight().Shrink(0), glassActive)
-				sbSlab.Children(func() {
-					m.RenderSettingsSidebar(c, false, nil)
-				})
-			} else {
-				m.RenderSettingsSidebar(c, false, nil)
-			}
+			m.RenderDockedSettingsSidebar(c, sbW, vpW, glassActive, nil)
 		}
 		if glassShell {
 			bodyCard := internalui.Elevate(
@@ -637,6 +630,37 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 				Radius(theme.RadiusLG).Clip().Background(pal.ShellChrome().Card), theme.ElevationCard).Children(func() {
 				m.renderSettingsBody(c, false, nil, true)
 			})
+		}
+	})
+}
+
+// RenderDockedSettingsSidebar keeps the full-height grip outside the clipped slab.
+func (m *Manager) RenderDockedSettingsSidebar(c *ui.Context, sbW, winW float32, glassActive bool, header func()) {
+	ui.Row(c.Key("settings-sidebar-dock")).Shrink(0).FillHeight().Children(func() {
+		if theme.GlassShellEnabled() {
+			slab := ui.Column(c.Key("settings-sidebar-slab")).Width(sbW).FillHeight().Shrink(0)
+			internalui.GlassSlabSurface(slab, glassActive).Children(func() {
+				if header != nil {
+					header()
+				}
+				ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+					m.RenderSettingsSidebar(c, false, nil)
+				})
+			})
+		} else {
+			m.RenderSettingsSidebar(c, false, nil)
+		}
+		if m.SidebarWidth == nil {
+			return
+		}
+		// Drag in screen pixels and save the unscaled preference.
+		scale := theme.SettingsSidebarScale(winW)
+		minW, maxW := theme.SettingsSidebarRange(winW)
+		if internalui.SeamlessResizeHandle(c, "settings-sidebar-resize", &sbW, minW, maxW, theme.SidebarDefaultWidth*scale) {
+			*m.SidebarWidth = min(max(sbW/scale, theme.SidebarMinWidth), theme.SidebarMaxWidth)
+			if m.OnSidebarWidthChanged != nil {
+				m.OnSidebarWidthChanged(*m.SidebarWidth)
+			}
 		}
 	})
 }
@@ -978,17 +1002,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				})
 			}
 		})
-		if !isDrawer && m.SidebarWidth != nil {
-			// The drag works on the on-screen width; the saved preference is unscaled.
-			scale := theme.SettingsSidebarScale(winW)
-			minW, maxW := theme.SettingsSidebarRange(winW)
-			if internalui.SeamlessResizeHandle(c, "settings-sidebar-resize", &sbW, minW, maxW, theme.SidebarDefaultWidth*scale) {
-				*m.SidebarWidth = min(max(sbW/scale, theme.SidebarMinWidth), theme.SidebarMaxWidth)
-				if m.OnSidebarWidthChanged != nil {
-					m.OnSidebarWidthChanged(*m.SidebarWidth)
-				}
-			}
-		}
 	})
 }
 

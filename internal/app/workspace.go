@@ -8959,19 +8959,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						if inSettings {
 							settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
 								Transition(blockui.PanelContentSwapTransition())
-							if glassShell {
-								blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
-							}
 							settingsSbWrap.Children(func() {
-								if glassShell {
+								w.modals.RenderDockedSettingsSidebar(c, layout.SidebarWidth, vpW, glassActive, func() {
 									glassBrandFn()
 									glassTopFn()
-									ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-										w.modals.RenderSettingsSidebar(c, false, nil)
-									})
-								} else {
-									w.modals.RenderSettingsSidebar(c, false, nil)
-								}
+								})
 							})
 						} else {
 							ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
