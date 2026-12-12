@@ -127,11 +127,13 @@ type Controller struct {
 
 	services ui.Services
 
-	open          bool
-	fullscreen    bool
-	panelWidth    float32
-	renderWidth   float32
-	emptyCentered bool
+	open                bool
+	fullscreen          bool
+	preferFullscreen    bool
+	onFullscreenChanged func(bool)
+	panelWidth          float32
+	renderWidth         float32
+	emptyCentered       bool
 
 	providerCfg   model.AIProviderConfig
 	providerError error
@@ -1057,6 +1059,7 @@ func (c *Controller) SetOpen(open bool) {
 		c.rotateIdleConversationLocked()
 	}
 	if !open {
+		c.fullscreen = c.preferFullscreen
 		c.historyOpen = false
 		c.deckOpen = false
 		c.modelMgrOpen = false
@@ -1091,6 +1094,7 @@ func (c *Controller) ToggleOpen() {
 		c.rotateIdleConversationLocked()
 	}
 	if !next {
+		c.fullscreen = c.preferFullscreen
 		c.historyOpen = false
 		c.deckOpen = false
 		c.modelMgrOpen = false
@@ -1116,10 +1120,19 @@ func (c *Controller) IsFullscreen() bool {
 	return c.fullscreen
 }
 
-// SetFullscreen sets the AI panel fullscreen state.
+// BindFullscreenPreference restores the last choice without opening the panel.
+func (c *Controller) BindFullscreenPreference(fullscreen bool, onChange func(bool)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fullscreen = fullscreen
+	c.preferFullscreen = fullscreen
+	c.onFullscreenChanged = onChange
+}
+
+// SetFullscreen temporarily changes the visible panel, e.g. to reveal a new note.
 func (c *Controller) SetFullscreen(fs bool) {
 	c.mu.Lock()
-	if c.fullscreen == fs || (fs && !c.providerCfg.Enabled) {
+	if !c.open || c.fullscreen == fs || (fs && !c.providerCfg.Enabled) {
 		c.mu.Unlock()
 		return
 	}
@@ -1148,8 +1161,13 @@ func (c *Controller) ToggleFullscreen() {
 	if c.fullscreen {
 		c.draftSelection = nil
 	}
+	c.preferFullscreen = c.fullscreen
+	fullscreen, onChange := c.fullscreen, c.onFullscreenChanged
 	shouldRefresh := !wasOpen && c.open && !c.mockResponder
 	c.mu.Unlock()
+	if onChange != nil {
+		onChange(fullscreen)
+	}
 	if shouldRefresh {
 		c.refreshVisibleModelsAsync()
 	}
@@ -1327,7 +1345,7 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	c.providerCfg = norm
 	if enabledChanged && !norm.Enabled {
 		c.open = false
-		c.fullscreen = false
+		c.fullscreen = c.preferFullscreen
 		c.historyOpen = false
 		c.deckOpen = false
 		c.modelMgrOpen = false

@@ -1155,7 +1155,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	thinking := c.backendThinkingLocked(kind)
 	_, effThinking := c.modelThinkingStateLocked(kind, mdl, thinking)
 	open := c.deckOpen
-	fullscreen := c.fullscreen
+	fullscreen := c.open && c.fullscreen
 	panelW := c.renderWidth
 	if panelW <= 0 {
 		panelW = c.panelWidth

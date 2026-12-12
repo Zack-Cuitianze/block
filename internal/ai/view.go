@@ -47,7 +47,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 
 	pal := theme.Ocean()
 	c.mu.RLock()
-	fullscreen := c.fullscreen
+	fullscreen := c.open && c.fullscreen
 	panelW := c.panelWidth
 	if panelW <= 0 {
 		panelW = defaultPanelWidth

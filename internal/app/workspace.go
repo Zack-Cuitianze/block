@@ -513,6 +513,14 @@ func NewWorkspace(dataDir string) *Workspace {
 	// Let history decoding overlap the initial plugin and theme setup. Bind
 	// before registering AI callbacks or restoring any editor sessions.
 	w.ai = bindAI(w, codec)
+	w.ai.BindFullscreenPreference(w.state.AIFullscreen, func(fullscreen bool) {
+		w.mu.Lock()
+		w.state.AIFullscreen = fullscreen
+		w.mu.Unlock()
+		w.updateStateAsync(func(st *model.AppState) {
+			st.AIFullscreen = fullscreen
+		})
+	})
 	w.exportCtrl.SetAIProvider(w.ai.IsLiveProviderReady, w.ai.CompletePrompt)
 	w.ai.SetOnEnabledChanged(w.onAIEnabledChanged)
 	w.ai.SetOnDismissFloating(func() {
@@ -8502,7 +8510,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		layout.SidebarDrawer = false
 	}
 	if aiImmersive && !inSettings && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && !w.ai.BlocksEscape() && c.Shortcut(0, ui.KeyEscape) {
-		w.ai.SetFullscreen(false)
+		w.ai.ToggleFullscreen()
 	}
 
 	frameBackdrop := w.activeBackdropSpec(false)
