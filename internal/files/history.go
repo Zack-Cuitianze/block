@@ -443,14 +443,24 @@ func historySnapshotName(id string) string {
 // Short or incompressible notes keep the existing plain Markdown format.
 // Reuse one small buffer under historyMu; a large paste must not pin it.
 func encodeHistorySnapshotLocked(content string) ([]byte, string) {
-	if len(content) < 8192 || len(content) > maxCompressedHistorySize {
+	// Compare rounded sizes: a 5 KiB note can shrink from two blocks to
+	// one even when the difference in payload is less than 4 KiB.
+	const block = 4 << 10
+	if len(content) <= block || len(content) > maxCompressedHistorySize {
 		return nil, "v"
 	}
-	encoded := s2.EncodeSnappy(historyCodecBuf, []byte(content))
+	var encoded []byte
+	if len(content) <= 64<<10 {
+		// Stay in the small-input encoder. Larger snapshots use the
+		// faster path to bound the time spent holding historyMu.
+		encoded = s2.EncodeSnappyBetter(historyCodecBuf, []byte(content))
+	} else {
+		encoded = s2.EncodeSnappy(historyCodecBuf, []byte(content))
+	}
 	if cap(encoded) <= 256<<10 {
 		historyCodecBuf = encoded[:cap(encoded)]
 	}
-	if len(content)-len(encoded) < max(4096, len(content)/8) {
+	if len(content)-len(encoded) < len(content)/8 || (len(content)-1)/block == (len(encoded)-1)/block {
 		return nil, "v"
 	}
 	return encoded, snappyHistoryToken

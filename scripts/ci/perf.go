@@ -376,6 +376,9 @@ func persistence(dir, text string) {
 	require(restored != nil && restored.ID == 2, "chat selection lost")
 
 	note := filepath.Join(dir, "page.md")
+	short := strings.Repeat("- [ ] 整理本周笔记\n", 240)
+	first, err := files.RecordHistorySnapshot(note, short, "small")
+	must(err)
 	snap, err := files.RecordHistorySnapshot(note, text, "perf")
 	must(err)
 	// Move the store to force a disk read independent of in-memory caches.
@@ -384,14 +387,22 @@ func persistence(dir, text string) {
 	history := filepath.Join(root, "History")
 	must(os.Rename(filepath.Join(dir, "History"), history))
 	files.SetDataDirOverride(root)
-	var size int64
+	var size, shortSize int64
 	must(filepath.Walk(history, func(_ string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() {
-			size += info.Size()
+			if strings.HasPrefix(info.Name(), first.ID+".") {
+				shortSize = info.Size()
+			} else {
+				size += info.Size()
+			}
 		}
 		return err
 	}))
-	read, err := files.ReadHistorySnapshot(note, snap.ID)
+	read, err := files.ReadHistorySnapshot(note, first.ID)
+	must(err)
+	fmt.Printf("small snapshot %d B for %d B note\n", shortSize, len(short))
+	require(read == short && shortSize > 0 && shortSize <= 4096, "small snapshot round trip or storage budget")
+	read, err = files.ReadHistorySnapshot(note, snap.ID)
 	must(err)
 	fmt.Printf("history %d B for %d B note\n", size, len(text))
 	require(read == text && size < int64(len(text))/4, "history round trip or storage budget")
