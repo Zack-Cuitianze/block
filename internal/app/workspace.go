@@ -7784,7 +7784,20 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		return true
 	}
 
+	if w.modals.IsQuickOpen() {
+		if matchAction("quick_open") {
+			w.OpenQuickOpen()
+		}
+		if matchAction("search") {
+			w.modals.OpenSearch(false)
+		}
+		return
+	}
 	if w.modals.IsSearchOpen() {
+		if matchAction("quick_open") {
+			w.OpenQuickOpen()
+			return
+		}
 		if matchRaw("cmd-w") || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
 			w.modals.CloseSearch()
 			return
@@ -7854,6 +7867,12 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		return
 	}
 	if w.palette.IsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() {
+		return
+	}
+	if matchAction("quick_open") {
+		if !c.ShortcutRepeated() {
+			w.OpenQuickOpen()
+		}
 		return
 	}
 	if matchRaw(blockui.DefaultCommandPaletteShortcut) || (!theme.IsMacOS() && c.Shortcut(0, ui.KeyF1)) {
@@ -8026,6 +8045,9 @@ func (w *Workspace) pluginCommandChord(st model.AppState, cmd plugins.ResolvedCo
 	}
 	mods, key, ok := blockui.ParseShortcut(spec)
 	if !ok || isHostReservedShortcut(mods, key) {
+		return 0, 0, false
+	}
+	if m, k, valid := blockui.ParseShortcut(modals.EffectiveShortcut(st, "quick_open")); valid && mods == m && key == k {
 		return 0, 0, false
 	}
 	return mods, key, true

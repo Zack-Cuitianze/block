@@ -71,6 +71,7 @@ type shortcutActionSpec struct {
 var shortcutActionSpecs = []shortcutActionSpec{
 	{action: "global_summon", buttonID: "settings-rec-search", def: defaultSearchShortcut, zh: "全局唤出", en: "Global Summon"},
 	{action: "quick_note", buttonID: "settings-rec-quick", def: defaultQuickShortcut, zh: "速记小窗", en: "Quick Note"},
+	{action: "quick_open", buttonID: "settings-rec-quick-open", def: "cmd-p", zh: "快速打开", en: "Quick Open"},
 	{action: "search", buttonID: "settings-rec-inapp-search", def: "cmd-k", zh: "搜索笔记", en: "Search Notes"},
 	{action: "find", buttonID: "settings-keycap-find", def: "cmd-f", zh: "页内查找", en: "Find in Page"},
 	{action: "new_note", buttonID: "settings-rec-new-note", def: "cmd-n", zh: "新建笔记", en: "New Note"},
@@ -233,6 +234,9 @@ type Manager struct {
 	perfScanErr    string
 	perfTreemap    internalui.TreemapState
 	perfState      perfExtraState
+
+	// Quick Open and full search keep separate queries and selection.
+	quickOpen quickOpenState
 
 	// Search modal state.
 	searchPalette        searchPaletteState
@@ -3203,6 +3207,9 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 			})
 
 			internalui.SettingsGroup(c, theme.Tr("应用内", "In App"), nil, func() {
+				internalui.SettingsRow(c, theme.Tr("快速打开", "Quick Open"), func() {
+					m.shortcutRecorderTray(c, "settings-keycap-quick-open", "quick_open", EffectiveShortcut(st, "quick_open"))
+				})
 				internalui.SettingsRow(c, theme.Tr("搜索笔记", "Search Notes"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
 				})

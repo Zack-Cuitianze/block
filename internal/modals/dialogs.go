@@ -33,13 +33,16 @@ func renderGlassScrollEdges(c *ui.Context, key string, scroll *ui.ScrollState, b
 
 // HasActiveModal reports whether any modal dialog is currently open.
 func (m *Manager) HasActiveModal() bool {
-	return m.searchOpen || m.aboutOpen || m.IsPerformanceOpen() ||
+	return m.quickOpen.open || m.searchOpen || m.aboutOpen || m.IsPerformanceOpen() ||
 		m.historyOpen || m.exportOpen || m.updaterOpen
 }
 
 // RenderModals draws whichever modal dialog(s) are currently open.
 func (m *Manager) RenderModals(c *ui.Context) {
 	m.pumpFeedback()
+	if m.quickOpen.open {
+		m.renderQuickOpen(c)
+	}
 	if m.searchOpen {
 		m.renderSearchModal(c)
 	}

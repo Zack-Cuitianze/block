@@ -357,6 +357,7 @@ func (m *Manager) searchState() *searchPaletteState { return &m.searchPalette }
 
 // OpenSearch opens the global search palette in the main workspace.
 func (m *Manager) OpenSearch(allNotebooks bool) {
+	m.CloseQuickOpen()
 	RecordSearchTriggered()
 	if m.settingsOpen && !m.IsRecordingShortcut() {
 		m.CloseSettings()
