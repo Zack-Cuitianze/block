@@ -392,6 +392,23 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	}
 }
 
+// A local edit may return to exactly the content a peer replaced or
+// deleted (A → Ax → A). Once an intermediate Ax has been preserved as a
+// local insertion, reusing its index for the original A would resurrect it.
+// For cell patches only the changed cell is available. Recheck the whole
+// table if the cell could bring it back to the pre-merge state.
+func (edit *textUndo) mayRestoreRemoteBase(before *model.Block) bool {
+	if before == nil {
+		return false
+	}
+	key := edit.cell
+	if key.BlockID == 0 {
+		return sameExternalBlock(&edit.block, before)
+	}
+	t := before.Table
+	return t != nil && key.Row < len(t.Rows) && key.Col < len(t.Rows[key.Row]) && slices.Equal(edit.cellSpans, t.Rows[key.Row][key.Col].Spans)
+}
+
 // Rebase newest first. A text edit is relative to the next state, so an
 // unchanged block only needs a new index. A structural edit or a conflict
 // establishes a new base for the older records.
@@ -399,11 +416,12 @@ func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew [
 	out := make([]undoSnapshot, len(stack))
 	base, current, at := prevDoc, newDoc, len(stack)
 	mapping := prevToNew
+	var conflicts map[model.BlockID]*model.Block
 	for i := len(stack) - 1; i >= 0; i-- {
 		snap := stack[i]
 		if snap.text != nil {
 			edit := *snap.text
-			if j := mapping[edit.index]; j >= 0 {
+			if j := mapping[edit.index]; j >= 0 && !edit.mayRestoreRemoteBase(conflicts[edit.block.ID]) {
 				edit.index, edit.block.ID = j, current.Blocks[j].ID
 				if edit.cell.BlockID != 0 {
 					edit.cell.BlockID = edit.block.ID
@@ -423,6 +441,17 @@ func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew [
 				stack[k].text.apply(&doc)
 			}
 			snap.text, snap.Doc = nil, &doc
+		}
+		if i > 0 && conflicts == nil {
+			// A full rebase can create new matches for locally modified blocks.
+			// The common path of unrelated edits never needs this map.
+			conflicts = make(map[model.BlockID]*model.Block)
+			for p, j := range prevToNew {
+				if j < 0 {
+					b := &prevDoc.Blocks[p]
+					conflicts[b.ID] = b
+				}
+			}
 		}
 		base, at = snap.Doc, i
 		current, mapping = rebaseSnapshotForRemote(base, prevDoc, newDoc, prevToNew)
