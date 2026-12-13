@@ -3,6 +3,7 @@ package pluginui
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"sync"
 
@@ -32,28 +33,7 @@ func DrawDuoSpec(c *ui.Context, spec plugins.DuoIconSpec, size float32, colors t
 		return
 	}
 	root := ui.Box(c).Size(size, size).Shrink(0)
-	root.Children(func() {
-		if colors.Fill.A > 0 && len(spec.FillPaths) > 0 {
-			if fill := cachedLayerSVG("fill", spec.FillPaths); fill != nil {
-				ui.Icon(c, fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
-			}
-		}
-		if colors.Line.A > 0 && len(spec.StrokePaths) > 0 {
-			if line := cachedLayerSVG("stroke", spec.StrokePaths); line != nil {
-				ui.Icon(c, line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
-			}
-		}
-		if colors.Accent.A > 0 && len(spec.AccentPaths) > 0 {
-			if acc := cachedLayerSVG("accent", spec.AccentPaths); acc != nil {
-				ui.Icon(c, acc).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
-			}
-		}
-		if colors.Accent.A > 0 && len(spec.AccentFillPaths) > 0 {
-			if af := cachedLayerSVG("fill", spec.AccentFillPaths); af != nil {
-				ui.Icon(c, af).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
-			}
-		}
-	})
+	drawDuoLayers(root, spec, colors.Fill, colors.Line, colors.Accent)
 }
 
 // DrawDuoSpecAnimated renders a plugin DuoIconSpec whose geometry stays fixed while
@@ -81,28 +61,56 @@ func DrawDuoSpecAnimated(c *ui.Context, spec plugins.DuoIconSpec, size float32, 
 	if len(spec.AccentPaths) > 0 || len(spec.AccentFillPaths) > 0 {
 		accCol = root.AnimateColor("pIcoAcc", accTarget, accAnim)
 	}
-	root.Children(func() {
-		if fillCol.A > 0 && len(spec.FillPaths) > 0 {
-			if fill := cachedLayerSVG("fill", spec.FillPaths); fill != nil {
-				ui.Icon(c, fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(fillCol)
-			}
+	drawDuoLayers(root, spec, fillCol, lineCol, accCol)
+}
+
+// A mounted icon keeps just its four current layers. A hover or palette
+// change can repaint them without reassembling SVG from the path strings.
+type duoLayer struct {
+	paths []string
+	svg   *ui.SVG
+	color ui.Color
+}
+
+type duoPaint struct {
+	layers [4]duoLayer
+	draw   func(*ui.Painter, ui.Rect)
+}
+
+func (l *duoLayer) set(kind string, paths []string, c ui.Color) {
+	if len(paths) == 0 {
+		*l = duoLayer{}
+		return
+	}
+	l.color = c
+	if c.A != 0 && !slices.Equal(paths, l.paths) {
+		l.paths = slices.Clone(paths)
+		l.svg = cachedLayerSVG(kind, paths)
+	}
+}
+
+func (v *duoPaint) paint(p *ui.Painter, r ui.Rect) {
+	for i := range v.layers {
+		l := &v.layers[i]
+		if l.svg != nil && l.color.A > 0 {
+			p.Icon(l.svg, r, l.color)
 		}
-		if lineCol.A > 0 && len(spec.StrokePaths) > 0 {
-			if line := cachedLayerSVG("stroke", spec.StrokePaths); line != nil {
-				ui.Icon(c, line).Absolute().Top(0).Left(0).Size(size, size).TextColor(lineCol)
-			}
-		}
-		if accCol.A > 0 && len(spec.AccentPaths) > 0 {
-			if acc := cachedLayerSVG("accent", spec.AccentPaths); acc != nil {
-				ui.Icon(c, acc).Absolute().Top(0).Left(0).Size(size, size).TextColor(accCol)
-			}
-		}
-		if accCol.A > 0 && len(spec.AccentFillPaths) > 0 {
-			if af := cachedLayerSVG("fill", spec.AccentFillPaths); af != nil {
-				ui.Icon(c, af).Absolute().Top(0).Left(0).Size(size, size).TextColor(accCol)
-			}
-		}
-	})
+	}
+}
+
+func drawDuoLayers(root ui.Element, spec plugins.DuoIconSpec, fill, line, accent ui.Color) {
+	v := ui.Local(root, "duoPaint", func() duoPaint { return duoPaint{} })
+	if v == nil {
+		return
+	}
+	v.layers[0].set("fill", spec.FillPaths, fill)
+	v.layers[1].set("stroke", spec.StrokePaths, line)
+	v.layers[2].set("accent", spec.AccentPaths, accent)
+	v.layers[3].set("fill", spec.AccentFillPaths, accent)
+	if v.draw == nil {
+		v.draw = v.paint
+	}
+	root.Draw(v.draw)
 }
 
 // DrawTitlebarIcon resolves the same host-owned slot in the toolbar and drawer.

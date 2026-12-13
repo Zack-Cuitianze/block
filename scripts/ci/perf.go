@@ -25,6 +25,8 @@ import (
 	"block/internal/fuzzy"
 	"block/internal/markdown"
 	"block/internal/model"
+	"block/internal/plugins"
+	"block/internal/plugins/pluginui"
 	"block/internal/textmerge"
 	"block/internal/theme"
 	"block/internal/updater"
@@ -112,6 +114,18 @@ func windowChrome() {
 		badge := svc.Indicator()
 		require(ok && icon != "" && len(g.ModalShadows) > 0 && badge.CurrentVersion != "" && theme.ResolvedCodeFont() != "", "window chrome")
 	})
+	// Repainting icons should not reassemble or parse their SVG paths.
+	spec := plugins.DefaultPluginIconSpec()
+	colors := palettes[0].DuoIconColors(palettes[0].Text)
+	view := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Children(func() {
+			for range 8 {
+				pluginui.DrawDuoSpec(c, spec, 16, colors)
+				pluginui.DrawDuoSpecAnimated(c, spec, 16, colors, false)
+			}
+		})
+	}, 320, 32)
+	bench("plugin-icons", 100, 8<<10, time.Millisecond, func(int) { view.Frame() })
 }
 
 var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)
