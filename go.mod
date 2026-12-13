@@ -7,6 +7,7 @@ require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.9.2
 	github.com/godbus/dbus/v5 v5.2.4
+	github.com/klauspost/compress v1.18.6
 	github.com/tdewolff/font v0.0.0-20261010204837-88a7f6b56918
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/ulikunitz/xz v0.5.15
@@ -26,7 +27,6 @@ require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
-	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/reearth/ygo v1.59.0 // indirect
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/tdewolff/parse/v2 v2.8.16 // indirect

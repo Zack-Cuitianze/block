@@ -16,13 +16,18 @@ import (
 	"time"
 
 	"block/internal/model"
+
+	"github.com/klauspost/compress/s2"
 )
 
 const (
-	maxHistorySnapshots   = 100
-	maxMyersDiffDepth     = 1024
-	historySnapCacheMax   = 32
-	historySnapCacheBytes = 16 << 20
+	// Limit both transient compression memory and the maximum expansion
+	// accepted from an on-disk Snappy block.
+	maxCompressedHistorySize = 8 << 20
+	maxHistorySnapshots      = 100
+	maxMyersDiffDepth        = 1024
+	historySnapCacheMax      = 32
+	historySnapCacheBytes    = 16 << 20
 )
 
 var (
@@ -34,6 +39,7 @@ var (
 	historySnapMap   map[historySnapCacheKey]int
 	historySnapBytes int
 
+	historyCodecBuf   []byte
 	historyIdxCache   historyJSONCache[historyIndex]
 	historyMetasCache historyJSONCache[[]model.HistorySnapshot]
 )
@@ -407,7 +413,35 @@ func saveHistoryMetasLocked(pageID string, metas []model.HistorySnapshot) error 
 	return historyMetasCache.save(filepath.Join(dir, "versions.json"), metas)
 }
 
-func writeSnapshotFileLocked(pageID, content string) (string, error) {
+// Version IDs are opaque and survive older clients rewriting versions.json.
+// Keep v_*.md intact and distinguish independent Snappy blocks by prefix.
+const snappyHistoryToken = "vs1"
+
+func historySnapshotName(id string) string {
+	if strings.HasPrefix(id, snappyHistoryToken+"_") {
+		return id + ".md.snappy"
+	}
+	return id + ".md"
+}
+
+// Store each version independently, with its original size and SHA-256.
+// Short or incompressible notes keep the existing plain Markdown format.
+// Reuse one small buffer under historyMu; a large paste must not pin it.
+func encodeHistorySnapshotLocked(data []byte) ([]byte, string) {
+	if len(data) < 8192 || len(data) > maxCompressedHistorySize {
+		return data, "v"
+	}
+	encoded := s2.EncodeSnappy(historyCodecBuf, data)
+	if cap(encoded) <= 256<<10 {
+		historyCodecBuf = encoded[:cap(encoded)]
+	}
+	if len(data)-len(encoded) < max(4096, len(data)/8) {
+		return data, "v"
+	}
+	return encoded, snappyHistoryToken
+}
+
+func writeSnapshotFileLocked(pageID string, data []byte) (string, error) {
 	dir, err := historyPageDir(pageID)
 	if err != nil {
 		return "", err
@@ -415,12 +449,13 @@ func writeSnapshotFileLocked(pageID, content string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	data, prefix := encodeHistorySnapshotLocked(data)
 	for range 64 {
-		id := uniqueHistoryToken("v")
+		id := uniqueHistoryToken(prefix)
 		if !safeHistoryComponent(id) {
 			continue
 		}
-		path := filepath.Join(dir, id+".md")
+		path := filepath.Join(dir, historySnapshotName(id))
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			if errors.Is(err, os.ErrExist) {
@@ -428,7 +463,7 @@ func writeSnapshotFileLocked(pageID, content string) (string, error) {
 			}
 			return "", err
 		}
-		_, writeErr := f.WriteString(content)
+		_, writeErr := f.Write(data)
 		syncErr := f.Sync()
 		closeErr := f.Close()
 		if writeErr != nil || syncErr != nil || closeErr != nil {
@@ -495,13 +530,14 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 			return &last, nil
 		}
 	}
-	hash := sha256Hex([]byte(content))
+	data := []byte(content)
+	hash := sha256Hex(data)
 	if n := len(metas); n > 0 && metas[n-1].ContentHash == hash {
 		last := metas[n-1]
 		return &last, nil
 	}
 
-	snapID, err := writeSnapshotFileLocked(pageID, content)
+	snapID, err := writeSnapshotFileLocked(pageID, data)
 	if err != nil {
 		if len(metas) == 0 {
 			removeEmptyHistoryPageLocked(idx, absKey, pageID)
@@ -528,7 +564,7 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 
 	if err := saveHistoryMetasLocked(pageID, metas); err != nil {
 		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
-			_ = os.Remove(filepath.Join(dir, snapID+".md"))
+			_ = os.Remove(filepath.Join(dir, historySnapshotName(snapID)))
 		}
 		if len(metas) <= 1 {
 			removeEmptyHistoryPageLocked(idx, absKey, pageID)
@@ -540,7 +576,7 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 		prunedIDs := make([]string, 0, len(pruned))
 		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
 			for _, old := range pruned {
-				_ = os.Remove(filepath.Join(dir, old.ID+".md"))
+				_ = os.Remove(filepath.Join(dir, historySnapshotName(old.ID)))
 				prunedIDs = append(prunedIDs, old.ID)
 			}
 		}
@@ -645,9 +681,22 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, snapshotID+".md"))
+	data, err := os.ReadFile(filepath.Join(dir, historySnapshotName(snapshotID)))
 	if err != nil {
 		return "", err
+	}
+	if strings.HasPrefix(snapshotID, snappyHistoryToken+"_") {
+		n, err := s2.DecodedLen(data)
+		if err != nil || n != targetMeta.Size || n > maxCompressedHistorySize {
+			return "", errors.New("invalid compressed snapshot size")
+		}
+		data, err = s2.Decode(historyCodecBuf, data)
+		if err != nil {
+			return "", err
+		}
+		if cap(data) <= 256<<10 {
+			historyCodecBuf = data[:cap(data)]
+		}
 	}
 	if sha256Hex(data) != targetMeta.ContentHash {
 		return "", errors.New("snapshot checksum mismatch")
