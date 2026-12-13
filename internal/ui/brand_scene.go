@@ -520,7 +520,7 @@ type compiledScene struct {
 
 	// Cached continuous terrain paths keyed by quantized width
 	terrainMu sync.Mutex
-	terrain   sceneTerrainCache
+	terrain   [2]*sceneTerrainCache
 }
 
 var (
@@ -1427,29 +1427,33 @@ func buildCurvePath(dst *ui.Path, yf func(float64) float32, x0, x1, step float32
 }
 
 func (sc *compiledScene) ensureTerrain(w float32) *sceneTerrainCache {
-	bucket := (int(w)/64 + 1) * 64
-	if bucket < int(brandDesignWidth) {
-		bucket = int(brandDesignWidth)
-	}
+	// MyGo sizes the mask atlas from the entire path, including parts
+	// clipped by the sidebar. Keep the sampling origin and the extra 24pt
+	// of curve beyond the glass feather, but skip the invisible landscape.
+	bucket := (int(max(w, BrandTileWidth)+brandSceneGlassRightFeather)/64 + 1) * 64
 	sc.terrainMu.Lock()
 	defer sc.terrainMu.Unlock()
-	if sc.terrain.widthBucket != bucket {
-		x0 := float32(-24)
-		x1 := float32(bucket) + 24
-		buildCurvePath(&sc.terrain.peakPath, sc.peak.y, x0, x1, 6, true)
-		buildCurvePath(&sc.terrain.farPath, sc.far.y, x0, x1, 12, true)
-		sc.terrain.hasMid = sc.hasMid
-		if sc.hasMid {
-			buildCurvePath(&sc.terrain.midPath, sc.mid.y, x0, x1, 12, true)
+	// Settings thumbnails and the workspace can draw the same scene at
+	// different widths. Never reset a path still used by another painter.
+	for _, tr := range sc.terrain {
+		if tr != nil && tr.widthBucket == bucket {
+			return tr
 		}
-		buildCurvePath(&sc.terrain.nearPath, sc.near.y, x0, x1, 12, true)
-		if sc.rimX1 > sc.rimX0 {
-			buildCurvePath(&sc.terrain.peakRim, sc.peak.y, sc.rimX0, sc.rimX1, 6, false)
-			buildCurvePath(&sc.terrain.farRim, sc.far.y, sc.rimX0, sc.rimX1, 12, false)
-		}
-		sc.terrain.widthBucket = bucket
 	}
-	return &sc.terrain
+	tr := &sceneTerrainCache{widthBucket: bucket, hasMid: sc.hasMid}
+	x0, x1 := float32(-24), float32(bucket)+24
+	buildCurvePath(&tr.peakPath, sc.peak.y, x0, x1, 6, true)
+	buildCurvePath(&tr.farPath, sc.far.y, x0, x1, 12, true)
+	if tr.hasMid {
+		buildCurvePath(&tr.midPath, sc.mid.y, x0, x1, 12, true)
+	}
+	buildCurvePath(&tr.nearPath, sc.near.y, x0, x1, 12, true)
+	if sc.rimX1 > sc.rimX0 {
+		buildCurvePath(&tr.peakRim, sc.peak.y, sc.rimX0, sc.rimX1, 6, false)
+		buildCurvePath(&tr.farRim, sc.far.y, sc.rimX0, sc.rimX1, 12, false)
+	}
+	sc.terrain[1], sc.terrain[0] = sc.terrain[0], tr
+	return tr
 }
 
 func clampF(v, lo, hi float32) float32 {
