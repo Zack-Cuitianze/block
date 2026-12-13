@@ -1359,7 +1359,10 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			if b.Kind.IsList() {
 				bodyMaxW = max(stdW-markerW-indentPx, s.scale(240))
 			}
-			body := ui.Column(c.Key("body")).Grow(1).Shrink(1).MinWidth(0).MaxWidth(bodyMaxW)
+			// The gutter is fixed and the body is the row's only flexible child.
+			// Start at its cap and shrink to fit. An auto width makes MyGo shape
+			// every new paragraph twice more for min/max-content measurements.
+			body := ui.Column(c.Key("body")).Width(bodyMaxW).Grow(1).Shrink(1).MinWidth(0).MaxWidth(bodyMaxW)
 			body.Children(func() {
 				if isCollapsedDrag {
 					s.renderCollapsedDragBlock(c, idx, b)
