@@ -233,7 +233,7 @@ Params:
 
 Returns: `{ text: string; model?: string }`
 
-- AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing.
+- Single-turn plain text and non-streaming only (no images, audio, tool calling, or embeddings). AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing.
 
 ```js
 const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
@@ -289,7 +289,7 @@ Params: none (`{}`)
 Returns: `{ ok: true; text: string }`
 
 - Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise).
-- Fails with -32002 if clipboard text exceeds 64 KiB or is not valid UTF-8.
+- Reads plain UTF-8 text only (copied screenshots/images return empty string; use menubar_items with input: "clipboard" for images); fails with -32002 if text exceeds 64 KiB or is invalid UTF-8.
 
 ```js
 const { text } = callHost("host.clipboard.read", {});
@@ -309,7 +309,7 @@ Params:
 
 Returns: `{ ok: true }`
 
-- Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise).
+- Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); writes plain text only (no rich text/html or image formats).
 
 ```js
 callHost("host.clipboard.write", { text: "https://example.com" });
@@ -433,6 +433,7 @@ Params:
 Returns: `{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }`
 
 - Non-zero exit codes and timeouts return normally (timed_out: true, exit_code: -1); -32005 only occurs on lookup/spawn failure.
+- exec_allowlist forbids shells and script interpreters (sh, bash, zsh, cmd, powershell, python*, node, perl, ruby, osascript); child processes inherit only host PATH/HOME/LANG/LC_ALL plus allowlisted env overrides.
 
 ```js
 const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });
@@ -573,6 +574,7 @@ Params:
 Returns: `{ path: string; entries: Array<{ exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; rel_path?: string }>; total: number; truncated: boolean; has_more: boolean; next_cursor: string }`
 
 - Sorted ascending by path; recursive: true adds slash-separated rel_path to each entry.
+- Unlike host.notes.list, this includes dot-prefixed entries (such as .git) and symlinks (is_symlink: true); filter them when scanning notebooks.
 
 ```js
 const page = callHost("host.fs.list", { path: dir, recursive: true, limit: 200 });
@@ -661,6 +663,7 @@ Params:
 Returns: `{ ok: true; from: string; to: string }`
 
 - Both paths must be inside directory grants (-32602 for file grants); cross-root moves only support regular non-symlink files (copy + remove).
+- Renaming Markdown notes inside a notebook directly bypasses host.notes.write dirty-editor guards and open-tab tracking; avoid using it on open notes.
 
 ```js
 callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });
@@ -767,8 +770,8 @@ Params:
 
 Returns: `{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }`
 
-- Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys.
-- SSRF guards always block unspecified/link-local IPs and block private/loopback DNS when network_domains is set; body_file_path and save_to_path also require system:fs.
+- Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys; buffers full responses with no SSE streaming (pass stream: false to local models).
+- SSRF guards always block unspecified/link-local IPs; with network_domains set, external hostnames resolving to private or loopback IPs are blocked, while explicitly listed localhost / *.localhost and literal IPs (e.g. 127.0.0.1:11434) are allowed for local or LAN services; body_file_path and save_to_path also require system:fs.
 
 ```js
 const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });
@@ -1954,6 +1957,7 @@ callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
 | **Lifecycle & Timeouts** | Idle eviction & rebuild | Normal idle **50s** eviction (`10s` sweep); resident (`events:workspace`) **> 256 MiB** idle **60s** rebuild/reclaim; **exempt while Stage / Dialog / panel / polling is open**—close unused Stages |
 | | Callback timeouts | `initialize` **15s**, `render` **8s** (polling **5s**), `action` **120s** (Toast **30s**), `command` **30s**, `events:workspace` **5s**, `events:note_saved` **45s** (**135s** with `network`/`system:fs`), `events:system` **15s+45s/120s**, `shutdown` **2s** + pipe reap |
 | **Sync vs `async`** | Execution boundary | `serve(async ...)` supported natively; Host→Plugin calls strictly serialized; **`callHost()` blocks synchronously** (no `await`); **`window.blockView.*` are all async Promises** (must `await`) |
+| | QuickJS WASI globals | Provides `BlockSDK` / `callHost` / `serve`, `btoa` / `atob` and host-offset local `Date`; **no `fetch`, `setTimeout`, `setInterval`, `crypto` (`getRandomValues`/`randomUUID`), `TextEncoder`, `URL` or `Intl`** (use `host.http.request`, `host.crypto.*`, `host.scheduler.register`; offline WebView stages/viewers have browser DOM APIs) |
 | **UI & Rate Limits** | High-frequency caps | `host.ui.toast` **3-6-4-1-2** (`3` visible / `6` total / `4` per plugin / `1` persistent per plugin / `2` persistent total); `notify` **5/10s** (`128` kept); `create_asset_url` **256 FIFO** pool; `secrets` **1** slot / `30s` |
 
 ---

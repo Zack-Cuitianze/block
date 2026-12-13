@@ -7,7 +7,7 @@ Use the first word of a section heading as a `get_plugin_guide` topic. These are
 1. Check `installed`, `enabled`, `needs_update`. Declarative assets can work without a runtime. Plugins may warm up or start on a command, view or event. Handle `plugin.initialize` on each new sandbox, return `{ready:true}` and check `host_version` and `ui_capabilities` before offering features.
 2. `plugin.render` returns a page. Buttons and autosave use `plugin.action`, autosave adds `trigger:"autosave"`. Match `dialog_token` to the instance. Open views or edit selections only on user interaction. Never open dialogs during rendering or background events.
 3. Notebook RPCs for one plugin queue. Other plugins can edit the same file. Save events can coalesce or repeat. Own writes do not echo, other plugins can trigger another cycle. Workspace events only reach running sandboxes. Notebook changes clear transient UI and close old dialogs. Use the event's `notebook_root` and partition storage by stable IDs from `host.notebooks.list`.
-4. Closing a page does not immediately stop a sandbox. Ordinary idle runtimes become eligible for eviction after about 50 seconds. Workspace subscriptions and memory affect eviction. Timeouts, reload and exit can lose globals. `plugin.shutdown` is best effort. Persist important changes immediately via `host.storage.set`. Migrate versioned data into new keys, keep a backup and record the new version last.
+4. Closing a page does not immediately stop a sandbox. Ordinary idle runtimes become eligible for eviction after about 50 seconds. Workspace subscriptions and memory affect eviction. Timeouts, reload and exit can lose globals. The QuickJS WASI sandbox lacks `fetch`, `setTimeout`, `setInterval`, `crypto`, `TextEncoder`, `URL` and `Intl`. `plugin.shutdown` is best effort. Persist important changes immediately via `host.storage.set`. Migrate versioned data into new keys, keep a backup and record the new version last.
 5. Disabling or uninstalling clears scheduled jobs. Normal uninstall retains private data. Restore configured jobs by ID when enabled. Jobs cannot run while Block is closed. Reconcile the last success on resume. Exact scheduling after exit requires a separate system service.
 
 ## patterns/capture Quick capture, daily templates and meetings (QuickAdd, Templater)
@@ -136,7 +136,7 @@ function locateQuote(approved, reply) {
 - Create cards from selections or let AI draft questions, answers and quotes from approved passages for review. Assign stable card IDs. Persist source revision, interval, grade and due date via `host.storage.set`. Show changed answers before updating and keep learning history. Suspend cards with missing sources.
 - Check due dates via `host.scheduler.register` and on opening the review page. Deduplicate reminders by local day and card ID. Persist grades immediately so reopening does not double count.
 
-## patterns/auto-save Incremental backup and sync
+## patterns/auto-save Incremental backup and sync (Obsidian Git, WebDAV)
 
 > Check `catalog/block-sync` for local mirrors, WebDAV and Git. Sync after exit requires a separate service.
 
@@ -209,7 +209,7 @@ Show the diff against the current note. After approval pass that proposal unchan
 - Start with approved files and revisions. Expand embeds only within this list and track visits to stop cycles. Hide titles and paths of private or unresolved targets. Approve attachments separately. Strip unapproved properties, annotations, HTML comments and local paths. Preview the actual output. AI can flag possible leaks but cannot grant consent.
 - Use `host.fs.save_download` (`system:fs`) locally and retain the returned path. Add `network` and `network_domains` for remote publication. Track acknowledged revisions by destination ID. Reconcile unconfirmed items before retrying. Never remove a remote copy just because a request failed or a local file is missing.
 
-## patterns/files Galleries, readers and search
+## patterns/files Galleries, readers and search (Omnisearch)
 
 > Build a custom viewer or index. Native tree sorting requires host changes.
 
@@ -222,6 +222,153 @@ Show the diff against the current note. After approval pass that proposal unchan
 > Call service APIs and use device authorization. Redirect-only login needs a callback receiver.
 
 Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. There is no generic OAuth callback route. Redirect-only providers require a separate approved callback endpoint or a host extension. Device authorization needs no such callback. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
+
+## patterns/calendar Calendar, periodic notes, Pomodoro and time blocking (Calendar, Periodic Notes, Day Planner, Pomodoro)
+
+> Build periodic launchers, status timers and focus stages. Second-level background chimes, native calendar widgets and per-keystroke word counts need host changes.
+
+- Derive daily or weekly note paths from host-offset local `Date` and pass `expected_revision: ""` only when creating. Render month grids or heatmaps in a `stages` WebView or a `block_decorators` static SVG; `UIPage` has no native calendar control.
+- QuickJS WASI has no `setTimeout` or `setInterval` and idles out after ~50 seconds. Persist `id`, `state`, `durationMs` and UTC millisecond `endsAt` immediately via `host.storage.set` instead of counting ticks in memory or rewriting note YAML every second. Use `UIPage.refresh_interval_ms` while a panel is open to update `host.status.set` (<= 40 chars, no Emoji), and register `host.scheduler.register` (minimum 60s, `run_on_wake: true`, `run_on_focus: true`) to post `host.system.notify` when closed.
+
+```js
+function reconcileTimer(timer, now) {
+  if (!timer || timer.state !== 'running' || !Number.isFinite(now)) return {timer, finished: false};
+  const cap = Number.isFinite(timer.durationMs) && timer.durationMs > 0 ? timer.durationMs : Infinity;
+  const remain = Math.min(cap, Math.max(0, timer.endsAt - now));
+  if (remain > 0) return {timer: {...timer, remainMs: remain}, finished: false};
+  return {timer: {...timer, state: 'done', remainMs: 0, finishedAt: timer.endsAt}, finished: true};
+}
+```
+
+Persist `state: "done"` before notifying. Before appending a session log to today's note, call `host.notes.read`, skip if `<!-- pomo:${id} -->` is already present, and write once with `expected_revision` so wake and reopen never double-log.
+
+## patterns/blocks Inline charts, Gantt, formulas and interactive cards (Charts, Advanced Tables, Tracker)
+
+> Render custom fenced blocks inline across desktop and collab guests. Cross-note queries, arbitrary inline HTML and table cell navigation need host changes.
+
+- Declare `block_kind: "code"`, `language` and `renderer` under `contributes.block_decorators` (standalone renderers need no `entry` or permissions). `language` must match `^[a-z][a-z0-9_-]{0,47}$` and avoid `mermaid`, `latex`, `csv`, `mindmap`, `plaintext`, `yaml-frontmatter*` and built-in aliases (`js`, `py`, `math`, `mmd`).
+- Each render runs in a fresh stateless QuickJS sandbox (32 MiB memory, 3s timeout, 2 MiB output cap) receiving only `{code, language}` with no `callHost`, storage, notes or theme access.
+- Silent-drop traps: `svg` allows only 13 static elements (`svg`, `g`, `rect`, `path`, `text`, etc.) and hex / `rgb()` / named paints—any `<style>`, `<defs>`, `class`, `var(--...)` or unescaped `&<>` causes the host to drop the preview silently; in `rows` (<= 256), setting `task: true` requires `lines[line-1]` to match Markdown task syntax, and a single non-matching line drops the entire view.
+
+```js
+const TASK = /^\s*(?:(?:[-*+]|[0-9]+[.)]|#{1,6})\s+)?\[([xX ])\](?:\s+(.*))?$/;
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export default function render({code}) {
+  const rows = []; let done = 0, total = 0;
+  code.split('\n').forEach((raw, idx) => {
+    const m = TASK.exec(raw.replace(/\r$/, ''));
+    if (!m || rows.length >= 256) return;
+    total++; if (m[1] !== ' ') done++;
+    rows.push({label: (m[2] || '').slice(0, 200) || `Item ${total}`, line: idx + 1, task: true});
+  });
+  const pct = total ? Math.round((done / total) * 100) : 0, w = Math.round(pct * 2.4);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 28"><rect x="0" y="10" width="240" height="8" rx="4" fill="#e2e8f0"/><rect x="0" y="10" width="${w}" height="8" rx="4" fill="#2563eb"/><text x="246" y="17" font-size="10" fill="#334155">${esc(pct + '%')}</text></svg>`;
+  return {title: `${done}/${total}`, svg, rows};
+}
+```
+
+## patterns/multimodal Screenshot OCR, handwriting, image QA and vision (Image OCR, Vision AI)
+
+> Call a local native OCR binary or external vision API. Built-in `host.ai.complete` and `host.clipboard.read` are text-only; native multimodal APIs need host changes.
+
+- `host.clipboard.read` returns an empty string for copied screenshots. Capture clipboard or dropped images via `menubar_items` with `input: "clipboard"` (staged as a 24h temporary PNG in `context.files`) or macOS `drop`, or pick files in-app with `host.system.open_dialog` / read notebook assets (`notes:read` + `system:fs`).
+- For offline OCR use `system:exec` and `exec_allowlist` with a standalone native executable (such as `tesseract`). `exec_allowlist` forbids `sh`, `python*`, `node` and `osascript`, and does not forward custom env vars (pass `--tessdata-dir` as CLI arguments instead).
+- For vision models, read bounded image bytes with `host.fs.read({encoding:"base64",max_bytes})` and post via `host.http.request` to a local server (`127.0.0.1:11434`) or a user-configured cloud endpoint (`network_domains` + `system:secrets`). Preview and disclose before uploading images off-device, and guard note insertion with `expected_selection` or `expected_revision`.
+
+## patterns/hygiene Unused attachments, broken links and safe moves (Clear Unused Images, Consistent Attachments, Auto Note Mover)
+
+> Scan and trash unused assets after full verification. Atomic note renames with automatic backlink updates need host changes.
+
+- `host.notes.list` lists only visible Markdown. Scan images and PDFs with `system:fs` and `host.fs.list({path:nb.path,recursive:true})`. Unlike `host.notes.list`, `host.fs.list` walks dot-prefixed folders (such as `.git`) and symlinks, so filter dot-segments and `is_symlink`.
+- Abort cleanup whenever a directory listing is truncated or any note fails to read. Match relative paths, percent-encoded names, `[[...]]` / `![[...]]` aliases and subpaths, HTML `src` attributes and common YAML fields, and keep ambiguous same-basename files conservatively.
+
+```js
+function findUnusedAssets(entries, notes, incomplete) {
+  if (incomplete) throw Error('incomplete_scan');
+  const norm = p => {
+    const out = [];
+    for (const seg of p.replace(/\\/g, '/').split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') out.pop(); else out.push(seg);
+    }
+    return out.join('/');
+  };
+  const decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+  const exact = new Set(), bases = new Set();
+  const addRef = (dir, raw) => {
+    const clean = decode(raw.trim().replace(/^<|>$/g, '').split(/[|#?]/)[0]);
+    if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return;
+    const rel = norm(clean.startsWith('/') ? clean.slice(1) : (dir ? dir + '/' : '') + clean);
+    exact.add(rel.toLowerCase());
+    const base = rel.split('/').pop();
+    if (base) bases.add(base.toLowerCase());
+  };
+  const re = /!?\[\[([^\]]+)\]\]|!?\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\)|<(?:img|source|audio|video)\b[^>]*\bsrc=["']([^"']+)["']|^\s*(?:cover|image|banner|thumbnail|attachment)\s*:\s*["']?([^"'\n#]+)["']?/gim;
+  for (const n of notes) {
+    const dir = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : '';
+    for (const m of n.content.matchAll(re)) addRef(dir, m[1] || m[2] || m[3] || m[4]);
+  }
+  return entries.filter(e => {
+    const p = e.rel_path || '';
+    if (!p || e.is_dir || e.is_symlink || /(^|\/)\./.test(p) || /\.md$/i.test(p)) return false;
+    const low = norm(p).toLowerCase(), base = low.split('/').pop();
+    return !exact.has(low) && !bases.has(base);
+  });
+}
+```
+
+- After user confirmation, trash files <= 16 MiB via `host.notes.trash` with SHA-256 from `host.crypto.hash({algorithm:"sha256",file_path})`, and larger files via `host.system.trash`.
+- Block has no `host.notes.rename` or `note.renamed` event. **Never rename notebook `.md` files with `host.fs.rename`**, which bypasses dirty-editor protection and open-tab tracking. Safe moves create the destination with `host.notes.write({expected_revision:""})`, rewrite verified inbound links per file with `expected_revision`, then trash the old note (not atomic across files).
+
+## patterns/export Document export, slide decks and rich formatting (Pandoc, Better Export PDF, Advanced Slides, Marp)
+
+> Export via local native tools, present slides in a full-screen stage or save standalone HTML. Rich HTML clipboard writes and a built-in headless PDF engine need host changes.
+
+- Run standalone binaries such as `pandoc` or `typst` via `system:exec` + `exec_allowlist` (interpreters like `node`, `python*` and `sh` are forbidden, so script wrappers cannot run directly). Set `cwd` to the note's directory so relative images resolve, write to a temp file in `data_dir`, verify `exit_code === 0` and `!timed_out`, then deliver via `host.fs.save_download`.
+- Present slides in `stages` (`full_window: true`). Split `---` dividers outside YAML and code fences, and mint image URLs lazily with `host.fs.create_asset_url` (256-token FIFO pool—issue per slide on large decks).
+- `host.clipboard.write` writes plain UTF-8 text only and cannot place `text/html` on the clipboard for WeChat or Word. Render inline-styled HTML in an offline stage for manual copy, or export `.html` via `host.fs.save_download` and open with `host.system.open_file`.
+
+## patterns/local-ai Local models, embeddings, local bridges and external agents (Ollama, LM Studio, Zotero BBT, Local REST API, MCP)
+
+> Call local and LAN HTTP services safely outbound. Listening on a local port, registering `blockmd://` routes or exposing note tools over MCP need host changes.
+
+- `manifest.network_domains` accepts `localhost:11434`, `127.0.0.1:11434`, `127.0.0.1:23119` and LAN IPs. With `network_domains` set, the host blocks external hostnames from DNS-rebinding to private or loopback IPs while allowing explicitly listed `localhost` / `*.localhost` and literal IPs—enabling Ollama, LM Studio, local embeddings or Zotero Better BibTeX without opening public internet access.
+- `host.http.request` buffers the full response (no SSE streaming, max 120s, max 64 MiB). Always send `stream: false` to local model APIs and run slow requests from a panel button's `plugin.action` (120s) rather than a 30s `plugin.command`.
+- The WASI sandbox cannot open listening sockets, so plugins cannot host a Local REST API or webhook receiver. `blockmd://` is host-reserved with no plugin URI handler, and Block's loopback MCP server manages plugins and guides rather than arbitrary note CRUD or plugin-defined MCP tools.
+
+## patterns/privacy Note encryption, secret redaction and leak checks (Meld Encrypt)
+
+> Redact secrets locally before AI or export. Native password encryption (AEAD, KDF, CSPRNG) requires a local native tool or host extension.
+
+- QuickJS WASI has no `crypto.getRandomValues` and `host.crypto` provides only `hash` and `hmac`. **Never roll JS encryption with `Math.random()` IVs or salts.** Use an allowlisted native binary (`age`, `gpg`) via `exec_allowlist`, keep keys in `host.secrets.*` or prompt per session, and never write secrets to logs, settings or unencrypted caches.
+- Before sending context to cloud AI, scrub tokens, emails, phone numbers or custom patterns locally into placeholders kept strictly in memory or private storage and preview the redacted text. The helper below avoids colliding with literal `[REDACTED_n]` text already present in the note so restoration never leaks a secret into an unrelated span.
+
+```js
+function redactText(text, rules) {
+  const map = new Map(), rev = new Map();
+  let out = text, n = 0;
+  for (const re of rules) {
+    out = out.replace(re, hit => {
+      if (map.has(hit)) return hit;
+      let tok = rev.get(hit);
+      if (!tok) {
+        do { tok = `[REDACTED_${++n}]`; } while (text.includes(tok));
+        map.set(tok, hit); rev.set(hit, tok);
+      }
+      return tok;
+    });
+  }
+  return {redacted: out, restore: s => s.replace(/\[REDACTED_\d+\]/g, t => map.get(t) ?? t), count: map.size};
+}
+```
+
+## patterns/agent Proactive AI triage, daily digests and writing coach (Daily Digest, Inbox Triage, Writing Coach)
+
+> Generate reviewable proposals, digests and badge alerts before writing back. Streaming output, native tool-calling loops and execution while Block is closed need host changes.
+
+- On `note.saved`, record only dirty paths and revisions in `host.storage.set`—**never call `host.ai.complete` on every save**, which burns quota and risks write loops. Run digests or triage from a user-clicked `plugin.action` or an opt-in `host.scheduler.register` batch deduplicated by local date and input revision hash.
+- Clipped and external notes can contain prompt injections. Require structured proposals referencing only allowlisted paths, tags and folders from the current scan, render diffs and checkboxes in `panels` or `stages`, and write only approved edits with `expected_revision` and `expected_root_identity`.
+- Signal unread digests with `host.sidebar.set_badges` or `host.titlebar.set_button` (`badge: "dot"` or <= 3 chars). For multi-turn coaching, check `host.ai.status` on click and hand off to Block's native AI panel via `host.ai.open_with_prompt`.
 
 ## platform/windows Windows
 

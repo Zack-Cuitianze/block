@@ -49,8 +49,9 @@ func lookupPatternGuide(doc, name string) (string, bool) {
 			continue
 		}
 		heading := strings.TrimPrefix(line, "## ")
-		id, title, ok := strings.Cut(heading, " ")
-		if !ok || (filter != nil && !filter.MatchString(title)) {
+		id, _, ok := strings.Cut(heading, " ")
+		target := strings.TrimPrefix(heading, "patterns/")
+		if !ok || (filter != nil && !filter.MatchString(target)) {
 			continue
 		}
 		topic, wantSummary = id, true

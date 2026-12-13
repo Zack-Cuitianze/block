@@ -233,7 +233,7 @@ notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", chann
 
 返回：`{ text: string; model?: string }`
 
-- 单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。
+- 仅支持单轮纯文本且非流式（不支持图片、音频、工具调用或嵌入向量）。单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。
 
 ```js
 const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
@@ -289,7 +289,7 @@ const st = callHost("host.ai.status", {});
 返回：`{ ok: true; text: string }`
 
 - 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。
-- 剪贴板文本超过 64 KiB 或非合法 UTF-8 时报 -32002。
+- 仅读取纯文本（截图或图片会返回空串；读取剪贴板图片请用 menubar_items 的 input: "clipboard"）；文本超过 64 KiB 或非合法 UTF-8 时报 -32002。
 
 ```js
 const { text } = callHost("host.clipboard.read", {});
@@ -309,7 +309,7 @@ const { text } = callHost("host.clipboard.read", {});
 
 返回：`{ ok: true }`
 
-- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；仅写入纯文本，不支持富文本 text/html 或图片格式。
 
 ```js
 callHost("host.clipboard.write", { text: "https://example.com" });
@@ -433,6 +433,7 @@ const sel = callHost("host.editor.selection", {});
 返回：`{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }`
 
 - 非零退出码或超时都会正常返回对象（超时时 timed_out: true, exit_code: -1），仅找不到程序或启动失败报 -32005。
+- exec_allowlist 禁止 Shell 与脚本解释器（sh、bash、zsh、cmd、powershell、python*、node、perl、ruby、osascript）；子进程仅继承宿主的 PATH/HOME/LANG/LC_ALL 与允许的 env 覆盖项。
 
 ```js
 const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });
@@ -573,6 +574,7 @@ callHost("host.fs.delete_data", { path: cacheDir, recursive: true });
 返回：`{ path: string; entries: Array<{ exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; rel_path?: string }>; total: number; truncated: boolean; has_more: boolean; next_cursor: string }`
 
 - 结果按 path 升序排列；recursive: true 时每项附带相对目录路径 rel_path（"/" 分隔）。
+- 与 host.notes.list 不同，本方法不会跳过 .git 等点开头目录和符号链接（is_symlink: true）；扫描笔记本附件时须自行过滤。
 
 ```js
 const page = callHost("host.fs.list", { path: dir, recursive: true, limit: 200 });
@@ -661,6 +663,7 @@ const chunk = callHost("host.fs.read", { path: absPath, encoding: "base64", offs
 返回：`{ ok: true; from: string; to: string }`
 
 - 两端都必须位于目录授权内（单文件授权报 -32602）；跨授权根移动仅支持普通非符号链接文件（流式复制后删源）。
+- 直接重命名笔记本内 .md 笔记会绕过 host.notes.write 的脏编辑器校验和打开标签追踪，请勿用于改名打开中的笔记。
 
 ```js
 callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });
@@ -767,8 +770,8 @@ callHost("host.fs.write", { path: outPath, content: "hello\n", append: true, mkd
 
 返回：`{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }`
 
-- 最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写。
-- SSRF 防线永禁未指定/链路本地 IP，配置 network_domains 时禁止域名解析到私网或回环 IP；使用 body_file_path 或 save_to_path 须额外声明 system:fs。
+- 最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写；整包缓冲返回，不支持流式 SSE（调用本地模型请传 stream: false）。
+- SSRF 防线永禁未指定/链路本地 IP；配置 network_domains 时禁止外部域名解析到私网或回环 IP，但清单显式允许的 localhost / *.localhost 与字面 IP（如 127.0.0.1:11434）可用于本地或局域网服务；使用 body_file_path 或 save_to_path 须额外声明 system:fs。
 
 ```js
 const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });
@@ -1954,6 +1957,7 @@ callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
 | **生命周期与超时** | 空闲回收与重建 | 普通空闲 **50s** 回收（10s 巡检）；常驻沙盒（`events:workspace`）堆外 **> 256 MiB** 且空闲 **60s** 重建还页；**持有活跃 Stage / Dialog / 面板 / 轮询时豁免**，请及时关闭闲置 Stage |
 | | 回调超时窗口 | `initialize` **15s**、`render` **8s**（轮询 **5s**）、`action` **120s**（Toast **30s**）、`command` **30s**、`events:workspace` **5s**、`events:note_saved` **45s**（含 `network`/`system:fs` **135s**）、`events:system` **15s+45s/120s**、`shutdown` **2s** + 管道回收 |
 | **同步 vs `async`** | 调度边界 | `serve(async ...)` 原生支持；宿主→插件严格串行；**`callHost()` 同步阻塞**（无需 `await`，`Promise.all` 仍串行）；**`window.blockView.*` 全异步 Promise**（必 `await`） |
+| | QuickJS WASI 全局环境 | 提供 `BlockSDK` / `callHost` / `serve`、`btoa` / `atob` 与按宿主时区偏移修补的本地 `Date`；**无 `fetch`、`setTimeout`、`setInterval`、`crypto`（含 `getRandomValues`/`randomUUID`）、`TextEncoder`、`URL`、`Intl`**（联网用 `host.http.request`，哈希用 `host.crypto.*`，定时用 `host.scheduler.register`；WebView 舞台/查看器拥有离线浏览器 DOM API） |
 | **UI 与流控** | 高频限流上限 | `host.ui.toast` **3-6-4-1-2**（同屏 `3` / 总队 `6` / 单插件 `4` / 单常驻 `1` / 总常驻 `2`）；`host.system.notify` **10s 最多 5 条**（运行保留 `128` 条）；`create_asset_url` **256 令牌 FIFO 池**；`host.secrets.*` 全局并发 **1** / `30s` |
 
 ---

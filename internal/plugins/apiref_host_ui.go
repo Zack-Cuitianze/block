@@ -36,7 +36,7 @@ var hostMethodSpecsUI = []HostMethodSpec{
 		Returns:    "{ ok: true; text: string }",
 		Notes: []APIText{
 			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise)."},
-			{Zh: "剪贴板文本超过 64 KiB 或非合法 UTF-8 时报 -32002。", En: "Fails with -32002 if clipboard text exceeds 64 KiB or is not valid UTF-8."},
+			{Zh: "仅读取纯文本（截图或图片会返回空串；读取剪贴板图片请用 menubar_items 的 input: \"clipboard\"）；文本超过 64 KiB 或非合法 UTF-8 时报 -32002。", En: "Reads plain UTF-8 text only (copied screenshots/images return empty string; use menubar_items with input: \"clipboard\" for images); fails with -32002 if text exceeds 64 KiB or is invalid UTF-8."},
 		},
 		Example: `const { text } = callHost("host.clipboard.read", {});`,
 	},
@@ -49,7 +49,7 @@ var hostMethodSpecsUI = []HostMethodSpec{
 		},
 		Returns: "{ ok: true }",
 		Notes: []APIText{
-			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise)."},
+			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；仅写入纯文本，不支持富文本 text/html 或图片格式。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); writes plain text only (no rich text/html or image formats)."},
 		},
 		Example: `callHost("host.clipboard.write", { text: "https://example.com" });`,
 	},

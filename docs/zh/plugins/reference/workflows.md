@@ -7,7 +7,7 @@
 1. 安装后先看 `installed`、`enabled`、`needs_update`。声明式资源可以没有运行时。带入口的插件可预热或按命令、页面和事件启动，每次新建沙盒都要重新处理 `plugin.initialize`，返回 `{ready:true}`。检查 `host_version`、`ui_capabilities`，缺能力就隐藏对应操作。
 2. `plugin.render` 读状态、返回页面。按钮用 `plugin.action`，自动保存也用它并携带 `trigger:"autosave"`。弹窗按 `dialog_token` 区分实例。用户操作才能打开页面或修改选区。渲染和后台事件不要弹窗。
 3. 同一插件的笔记本 RPC 会排队，不同插件可能同时写同一文件。保存事件可能合并、重投，自己的写入不回送自己，其他插件仍可触发新一轮。工作区事件仅送达在运行的沙盒。切本会清临时 UI、关闭旧弹窗、更新作用域。用事件的 `notebook_root` 访问目标，跨本状态按 `host.notebooks.list` 的稳定 ID 分组。
-4. 关页面不等于立即退出。普通空闲运行时默认约 50 秒后可回收，工作区订阅和内存占用影响回收。超时、重载和退出都可能丢掉 JS 全局变量。`plugin.shutdown` 仅尽力通知。重要变化立即写 `host.storage.set`。升级先读取版本，逐版迁移到新键，成功后写版本号，保留可恢复旧值。
+4. 关页面不等于立即退出。普通空闲运行时默认约 50 秒后可回收，工作区订阅和内存占用影响回收。超时、重载和退出都可能丢掉 JS 全局变量。QuickJS WASI 沙盒没有 `fetch`、`setTimeout`、`setInterval`、`crypto`、`TextEncoder`、`URL` 和 `Intl`。`plugin.shutdown` 仅尽力通知。重要变化立即写 `host.storage.set`。升级先读取版本，逐版迁移到新键，成功后写版本号，保留可恢复旧值。
 5. 禁用和卸载清除调度任务，常规卸载保留私有数据。启用后按配置用同一任务 ID 恢复。Block 退出期间任务不运行，恢复时比较最后成功时间并补做一次。需要退出后也准点执行的任务须另有系统服务。
 
 ## patterns/capture 随手记、日记模板与会议记录（QuickAdd、Templater）
@@ -136,7 +136,7 @@ function locateQuote(approved, reply) {
 - 用户从选区制卡，或让 AI 从已批准的片段生成题目、答案和原句，经用户确认入库。插件分配稳定卡片 ID，用 `host.storage.set` 保存来源版本、间隔、评分与下次日期。答案变更先展示差异，保留学习记录。源笔记消失时暂停出题。
 - 用 `host.scheduler.register` 唤起到期检查，打开复习页时补扫。按当地日期和卡片 ID 去重提醒。评分后立即持久化，重开页面不重复计分。
 
-## patterns/auto-save 增量备份与同步
+## patterns/auto-save 增量备份与同步（Obsidian Git、WebDAV）
 
 > 本地镜像、WebDAV 和 Git 可先查 `catalog/block-sync`。退出后持续同步需外部服务。
 
@@ -209,7 +209,7 @@ function undoPreview(book, edit) {
 - 用用户批准的文件和版本作清单。只沿清单内的链接展开嵌入，用访问集合阻断循环。私有或无法确定的目标连标题和路径一起隐藏。附件另行确认。移除未批准的属性、批注、HTML 注释和本地路径，再预览最终产物。AI 可指出疑似遗漏，不能代替发布许可。
 - 本地导出用 `host.fs.save_download`（`system:fs`），记录实际返回路径。联网发布再加 `network` 和 `network_domains`，按目标 ID 记录远端确认的版本。部分失败先核对未确认项再重试，网络失败或本地缺失不能触发远端删除。
 
-## patterns/files 相册、阅读器和搜索
+## patterns/files 相册、阅读器和搜索（Omnisearch）
 
 > 可自建查看器和索引。文件树原生排序需扩展宿主。
 
@@ -222,6 +222,153 @@ function undoPreview(book, edit) {
 > 可调用服务接口并做设备授权。仅支持重定向的登录需另有回调接收端。
 
 声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。没有通用 OAuth 回调入口。服务若只支持重定向，需另有服务认可的回调接收端或扩展宿主。设备授权无需该回调。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
+
+## patterns/calendar 日历、周期笔记、番茄钟与时间块（Calendar、Periodic Notes、Day Planner、Pomodoro）
+
+> 可用面板、状态栏和舞台做周期入口与倒计时。秒级后台提醒、原生月历控件和逐键字数统计需扩展宿主。
+
+- 日记和周报按本地 `Date`（已按宿主偏移修补）推导路径，新建时传 `expected_revision: ""`。月历网格和热力图用 `stages` WebView 或 `block_decorators` 静态 SVG，`UIPage` 没有原生日历控件。
+- QuickJS WASI 没有 `setTimeout` 和 `setInterval`，空闲沙盒约 50 秒回收。把 `id`、`state`、`durationMs` 和 UTC 毫秒 `endsAt` 立即存进 `host.storage.set`，不要在内存里累秒，也不要每秒改写笔记 YAML。打开面板时用 `UIPage.refresh_interval_ms` 刷新显示并更新 `host.status.set`（≤ 40 字、禁 Emoji）；关面板后用 `host.scheduler.register`（最短 60 秒、`run_on_wake: true`、`run_on_focus: true`）补发 `host.system.notify`。
+
+```js
+function reconcileTimer(timer, now) {
+  if (!timer || timer.state !== 'running' || !Number.isFinite(now)) return {timer, finished: false};
+  const cap = Number.isFinite(timer.durationMs) && timer.durationMs > 0 ? timer.durationMs : Infinity;
+  const remain = Math.min(cap, Math.max(0, timer.endsAt - now));
+  if (remain > 0) return {timer: {...timer, remainMs: remain}, finished: false};
+  return {timer: {...timer, state: 'done', remainMs: 0, finishedAt: timer.endsAt}, finished: true};
+}
+```
+
+结束时先持久化 `state: "done"` 再提醒。写入当日笔记前先 `host.notes.read` 检查是否已有 `<!-- pomo:${id} -->`，带 `expected_revision` 一次性追加，避免休眠唤醒与重开页面重复记账。
+
+## patterns/blocks 内联图表、甘特图、公式计算与交互卡片（Charts、Advanced Tables、Tracker）
+
+> 可用独立代码块渲染器把自定义围栏画进正文并同步给协同访客。跨笔记查询、正文内嵌 HTML 与表格单元格快捷键导航需扩展宿主。
+
+- 在 `contributes.block_decorators` 声明 `block_kind: "code"`、`language` 和 `renderer`（纯声明可省 `entry` 和权限）。`language` 匹配 `^[a-z][a-z0-9_-]{0,47}$`，必须避开 `mermaid`、`latex`、`csv`、`mindmap`、`plaintext`、`yaml-frontmatter*` 及内置别名（如 `js`、`py`、`math`、`mmd`）。
+- 渲染器每次在全新无状态 QuickJS 实例中运行（32 MiB 内存、3 秒超时、结果 ≤ 2 MiB），只收到 `{code, language}`，没有 `callHost`、存储、笔记或主题访问。
+- 常见静默丢弃陷阱：返回 `svg` 时只能用 13 种静态标签（`svg`、`g`、`rect`、`path`、`text` 等）和十六进制 / `rgb()` / 命名颜色，出现 `<style>`、`<defs>`、`class`、`var(--...)` 或未转义 `&<>` 都会被宿主静默丢弃；返回 `rows`（≤ 256 行）并设 `task: true` 时，`line` 指向的原文行必须匹配任务复选框格式，只要有一行不匹配就会整块丢弃。
+
+```js
+const TASK = /^\s*(?:(?:[-*+]|[0-9]+[.)]|#{1,6})\s+)?\[([xX ])\](?:\s+(.*))?$/;
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export default function render({code}) {
+  const rows = []; let done = 0, total = 0;
+  code.split('\n').forEach((raw, idx) => {
+    const m = TASK.exec(raw.replace(/\r$/, ''));
+    if (!m || rows.length >= 256) return;
+    total++; if (m[1] !== ' ') done++;
+    rows.push({label: (m[2] || '').slice(0, 200) || `Item ${total}`, line: idx + 1, task: true});
+  });
+  const pct = total ? Math.round((done / total) * 100) : 0, w = Math.round(pct * 2.4);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 28"><rect x="0" y="10" width="240" height="8" rx="4" fill="#e2e8f0"/><rect x="0" y="10" width="${w}" height="8" rx="4" fill="#2563eb"/><text x="246" y="17" font-size="10" fill="#334155">${esc(pct + '%')}</text></svg>`;
+  return {title: `${done}/${total}`, svg, rows};
+}
+```
+
+## patterns/multimodal 截图识别、白板手写 OCR、图片问答与视觉理解（Image OCR、Vision AI）
+
+> 可调用本机独立 OCR 程序或外部视觉模型。内置 `host.ai.complete` 和 `host.clipboard.read` 均仅支持纯文本，原生多模态能力需扩展宿主。
+
+- `host.clipboard.read` 遇到剪贴板截图会返回空串。读取截图或拖入图片请用 `menubar_items` 的 `input: "clipboard"`（宿主存为 24 小时临时 PNG 并经 `context.files` 传入）或 macOS 拖放 `drop`；应用内点击则用 `host.system.open_dialog` 选图，或读取笔记本内已有图片（`notes:read` + `system:fs`）。
+- 本机离线 OCR 用 `system:exec` 和 `exec_allowlist` 调用独立原生程序（如 `tesseract`）。`exec_allowlist` 禁止 `sh`、`python*`、`node`、`osascript` 等解释器，且不透传自定义环境变量（如 `TESSDATA_PREFIX` 应改用命令行参数）。
+- 视觉大模型可用 `host.fs.read({encoding:"base64",max_bytes})` 控体积后经 `host.http.request` 发往本机模型（`127.0.0.1:11434`）或用户配置的云端接口（`network_domains` + `system:secrets`）。上传图片前须先预览并说明外发目标，识别结果写入笔记前沿用 `expected_selection` 或 `expected_revision`。
+
+## patterns/hygiene 附件清理、死链修复与改名整理（Clear Unused Images、Consistent Attachments、Auto Note Mover）
+
+> 可扫描未引用附件并移入回收站。原子改名笔记并自动更新全库反链需扩展宿主。
+
+- `host.notes.list` 只返回可见 Markdown，扫描图片和 PDF 须用 `system:fs` 调 `host.fs.list({path:nb.path,recursive:true})`。`host.fs.list` 不会跳过 `.git` 等隐藏目录和符号链接，必须过滤点开头路径段和 `is_symlink`。
+- 扫描被截断或任一笔记读取失败时必须中止清理，不能推断文件未被引用。同时匹配相对路径、URL 百分号编码、`[[...]]` / `![[...]]` 别名与锚点、HTML `src` 和常见 YAML 字段，并对同名短链接保守保留。
+
+```js
+function findUnusedAssets(entries, notes, incomplete) {
+  if (incomplete) throw Error('incomplete_scan');
+  const norm = p => {
+    const out = [];
+    for (const seg of p.replace(/\\/g, '/').split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') out.pop(); else out.push(seg);
+    }
+    return out.join('/');
+  };
+  const decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+  const exact = new Set(), bases = new Set();
+  const addRef = (dir, raw) => {
+    const clean = decode(raw.trim().replace(/^<|>$/g, '').split(/[|#?]/)[0]);
+    if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return;
+    const rel = norm(clean.startsWith('/') ? clean.slice(1) : (dir ? dir + '/' : '') + clean);
+    exact.add(rel.toLowerCase());
+    const base = rel.split('/').pop();
+    if (base) bases.add(base.toLowerCase());
+  };
+  const re = /!?\[\[([^\]]+)\]\]|!?\[[^\]]*\]\((<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\)|<(?:img|source|audio|video)\b[^>]*\bsrc=["']([^"']+)["']|^\s*(?:cover|image|banner|thumbnail|attachment)\s*:\s*["']?([^"'\n#]+)["']?/gim;
+  for (const n of notes) {
+    const dir = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : '';
+    for (const m of n.content.matchAll(re)) addRef(dir, m[1] || m[2] || m[3] || m[4]);
+  }
+  return entries.filter(e => {
+    const p = e.rel_path || '';
+    if (!p || e.is_dir || e.is_symlink || /(^|\/)\./.test(p) || /\.md$/i.test(p)) return false;
+    const low = norm(p).toLowerCase(), base = low.split('/').pop();
+    return !exact.has(low) && !bases.has(base);
+  });
+}
+```
+
+- 列出待清理附件并确认后，≤ 16 MiB 用 `host.crypto.hash({algorithm:"sha256",file_path})` 取哈希传给 `host.notes.trash`，更大文件走 `host.system.trash`。
+- 宿主没有 `host.notes.rename` 和 `note.renamed` 事件。**切勿用 `host.fs.rename` 直接改名笔记本内的 `.md` 笔记**，它会绕过脏编辑器保护与打开标签追踪。迁移笔记须先用 `host.notes.write({expected_revision:""})` 新建目标、逐篇带 `expected_revision` 更新反链，再把旧笔记移入回收站（跨文件不保证原子性）。
+
+## patterns/export 文档导出、幻灯片演示与公众号排版（Pandoc、Better Export PDF、Advanced Slides、Marp）
+
+> 可调用本机独立排版工具导出、在全屏舞台演示幻灯片或导出独立 HTML。写入富文本剪贴板和内置无头 PDF 引擎需扩展宿主。
+
+- 调 `pandoc`、`typst` 等原生二进制走 `system:exec` + `exec_allowlist`（不能把 `node`、`python*`、`sh` 放进白名单，Node/Python 封装脚本无法直接启动）。将 `cwd` 设为笔记所在目录以解析相对路径图片，先输出到 `data_dir` 临时文件，核对 `exit_code === 0` 且 `!timed_out` 后用 `host.fs.save_download` 交付。
+- 演示幻灯片用 `stages`（`full_window: true`），解析 `---` 分页时跳过 YAML 和代码块；局部图片用 `host.fs.create_asset_url` 按需签发（256 令牌 FIFO 池，大演示稿按页签发，勿一次全量注册）。
+- `host.clipboard.write` 只写纯 UTF-8 文本，不能写入 `text/html` 富文本供公众号或 Word 直接粘贴。需要带样式复制时，在离线 `stages` 中渲染内联样式预览由用户选中复制，或导出 `.html` 到下载目录并用 `host.system.open_file` 打开。
+
+## patterns/local-ai 本地模型、向量服务与外部 Agent 联动（Ollama、LM Studio、Zotero BBT、Local REST API、MCP）
+
+> 插件可安全出站调用本机和局域网 HTTP 服务。让插件监听本地端口、注册 `blockmd://` 协议或向外部 MCP 暴露笔记工具需扩展宿主。
+
+- `manifest.network_domains` 支持 `localhost:11434`、`127.0.0.1:11434`、`127.0.0.1:23119` 或局域网 IP。配置 `network_domains` 时，宿主仅阻断外部域名 DNS 重绑定到回环或私网 IP，显式声明的 `localhost` / `*.localhost` 与字面 IP 均放行，可用于 Ollama、LM Studio、本地嵌入服务或 Zotero Better BibTeX，且不敞开公网访问。
+- `host.http.request` 整包缓冲响应（无 SSE 流式回调，最长 120 秒、响应 ≤ 64 MiB）。调用本机模型务必传 `stream: false`，并在面板按钮 `plugin.action`（120 秒）中发起，避免在 30 秒的 `plugin.command` 里超时。
+- WASI 沙盒无法绑定监听端口，不能在插件内搭建 Local REST API 或 Webhook 接收端；`blockmd://` 由主程序保留，无插件 URI 回调；本机 MCP 服务器目前只提供插件管理与文档工具，不提供通用笔记读写或自定义插件 MCP 工具。
+
+## patterns/privacy 笔记加密、隐私脱敏与防误发检查（Meld Encrypt）
+
+> 可在发给 AI 或导出前做本地脱敏与风险扫描。原生密码加密（AES-GCM / KDF / 安全随机数）需调用本机加密工具或扩展宿主。
+
+- QuickJS WASI 没有 `crypto.getRandomValues`，宿主 `host.crypto` 也只提供 `hash` 和 `hmac`。**严禁用 `Math.random()` 生成盐值或 IV 在 JS 里手写加密**。需要强加密时用 `exec_allowlist` 调用本机独立加密工具（如 `age`、`gpg`），密钥存 `host.secrets.*` 或由用户当场输入，绝不写入日志、配置或未加密缓存。
+- 向云端 AI 发送上下文前，先在本地把密钥、邮箱、手机号或自定义词替换为占位符，映射只保留在本次内存或受限存储中，并向用户展示脱敏后原文。下面示例会避开原文中已存在的 `[REDACTED_n]` 字面量，避免还原时把真密钥填进无关位置。
+
+```js
+function redactText(text, rules) {
+  const map = new Map(), rev = new Map();
+  let out = text, n = 0;
+  for (const re of rules) {
+    out = out.replace(re, hit => {
+      if (map.has(hit)) return hit;
+      let tok = rev.get(hit);
+      if (!tok) {
+        do { tok = `[REDACTED_${++n}]`; } while (text.includes(tok));
+        map.set(tok, hit); rev.set(hit, tok);
+      }
+      return tok;
+    });
+  }
+  return {redacted: out, restore: s => s.replace(/\[REDACTED_\d+\]/g, t => map.get(t) ?? t), count: map.size};
+}
+```
+
+## patterns/agent AI 主动整理、收件箱分拣、每日简报与写作教练（Daily Digest、Inbox Triage、Writing Coach）
+
+> 可生成待审提案、简报和角标提醒，再由人确认写回。流式输出、原生工具调用循环与退出后后台执行需扩展宿主。
+
+- 收到 `note.saved` 只在 `host.storage.set` 登记待处理路径和修订号，**不要在每次保存时直接调 `host.ai.complete`**，避免连按保存烧光额度或触发循环。改为用户点击 `plugin.action` 或按当地日期与输入哈希去重的 `host.scheduler.register` 每日批量汇总。
+- 剪藏与外部笔记可能含提示词注入。约束模型只返回结构化提案，目标路径、标签和目录必须落在本次扫描的白名单内；在 `panels` 或 `stages` 展示差异与勾选清单，只对用户批准的项带 `expected_revision` 和 `expected_root_identity` 写入。
+- 用 `host.sidebar.set_badges` 或 `host.titlebar.set_button`（`badge: "dot"` 或 ≤ 3 字符）提醒待处理简报。需要多轮追问或深度写作辅导时，用户点击后先查 `host.ai.status`，再用 `host.ai.open_with_prompt` 交接给原生 AI 面板。
 
 ## platform/windows Windows
 

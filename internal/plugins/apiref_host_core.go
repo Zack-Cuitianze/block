@@ -258,6 +258,7 @@ if (sel.text && sel.selection_token) {
 		Returns: "{ path: string; entries: Array<{ exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; rel_path?: string }>; total: number; truncated: boolean; has_more: boolean; next_cursor: string }",
 		Notes: []APIText{
 			{Zh: "结果按 path 升序排列；recursive: true 时每项附带相对目录路径 rel_path（\"/\" 分隔）。", En: "Sorted ascending by path; recursive: true adds slash-separated rel_path to each entry."},
+			{Zh: "与 host.notes.list 不同，本方法不会跳过 .git 等点开头目录和符号链接（is_symlink: true）；扫描笔记本附件时须自行过滤。", En: "Unlike host.notes.list, this includes dot-prefixed entries (such as .git) and symlinks (is_symlink: true); filter them when scanning notebooks."},
 		},
 		Example: `const page = callHost("host.fs.list", { path: dir, recursive: true, limit: 200 });`,
 	},
@@ -395,6 +396,7 @@ if (sel.text && sel.selection_token) {
 		Returns: "{ ok: true; from: string; to: string }",
 		Notes: []APIText{
 			{Zh: "两端都必须位于目录授权内（单文件授权报 -32602）；跨授权根移动仅支持普通非符号链接文件（流式复制后删源）。", En: "Both paths must be inside directory grants (-32602 for file grants); cross-root moves only support regular non-symlink files (copy + remove)."},
+			{Zh: "直接重命名笔记本内 .md 笔记会绕过 host.notes.write 的脏编辑器校验和打开标签追踪，请勿用于改名打开中的笔记。", En: "Renaming Markdown notes inside a notebook directly bypasses host.notes.write dirty-editor guards and open-tab tracking; avoid using it on open notes."},
 		},
 		Example: `callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });`,
 	},
@@ -488,8 +490,8 @@ if (sel.text && sel.selection_token) {
 		},
 		Returns: "{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }",
 		Notes: []APIText{
-			{Zh: "最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写。", En: "Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys."},
-			{Zh: "SSRF 防线永禁未指定/链路本地 IP，配置 network_domains 时禁止域名解析到私网或回环 IP；使用 body_file_path 或 save_to_path 须额外声明 system:fs。", En: "SSRF guards always block unspecified/link-local IPs and block private/loopback DNS when network_domains is set; body_file_path and save_to_path also require system:fs."},
+			{Zh: "最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写；整包缓冲返回，不支持流式 SSE（调用本地模型请传 stream: false）。", En: "Follows up to 9 redirects (10th fails), stripping Authorization/Proxy-Authorization/Cookie cross-origin; non-2xx returns normally with lowercased header keys; buffers full responses with no SSE streaming (pass stream: false to local models)."},
+			{Zh: "SSRF 防线永禁未指定/链路本地 IP；配置 network_domains 时禁止外部域名解析到私网或回环 IP，但清单显式允许的 localhost / *.localhost 与字面 IP（如 127.0.0.1:11434）可用于本地或局域网服务；使用 body_file_path 或 save_to_path 须额外声明 system:fs。", En: "SSRF guards always block unspecified/link-local IPs; with network_domains set, external hostnames resolving to private or loopback IPs are blocked, while explicitly listed localhost / *.localhost and literal IPs (e.g. 127.0.0.1:11434) are allowed for local or LAN services; body_file_path and save_to_path also require system:fs."},
 		},
 		Example: `const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });`,
 	},
@@ -512,6 +514,7 @@ if (sel.text && sel.selection_token) {
 		Returns: "{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }",
 		Notes: []APIText{
 			{Zh: "非零退出码或超时都会正常返回对象（超时时 timed_out: true, exit_code: -1），仅找不到程序或启动失败报 -32005。", En: "Non-zero exit codes and timeouts return normally (timed_out: true, exit_code: -1); -32005 only occurs on lookup/spawn failure."},
+			{Zh: "exec_allowlist 禁止 Shell 与脚本解释器（sh、bash、zsh、cmd、powershell、python*、node、perl、ruby、osascript）；子进程仅继承宿主的 PATH/HOME/LANG/LC_ALL 与允许的 env 覆盖项。", En: "exec_allowlist forbids shells and script interpreters (sh, bash, zsh, cmd, powershell, python*, node, perl, ruby, osascript); child processes inherit only host PATH/HOME/LANG/LC_ALL plus allowlisted env overrides."},
 		},
 		Example: `const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });`,
 	},
@@ -585,7 +588,7 @@ if (sel.text && sel.selection_token) {
 		},
 		Returns: "{ text: string; model?: string }",
 		Notes: []APIText{
-			{Zh: "单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。", En: "AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing."},
+			{Zh: "仅支持单轮纯文本且非流式（不支持图片、音频、工具调用或嵌入向量）。单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。", En: "Single-turn plain text and non-streaming only (no images, audio, tool calling, or embeddings). AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing."},
 		},
 		Example: `const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });`,
 	},
