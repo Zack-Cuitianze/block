@@ -74,6 +74,7 @@ func main() {
 	windowChrome()
 	typing()
 	tableFrames()
+	richTableFrame()
 	codeSelection()
 	longDocument()
 	richText()
@@ -109,7 +110,7 @@ func windowChrome() {
 		g := palettes[i&1].Glass(i&2 != 0)
 		icon, ok := files.ResolveFormatIcon("note.md")
 		badge := svc.Indicator()
-		require(ok && icon != "" && len(g.ModalShadows) > 0 && badge.CurrentVersion != "", "window chrome")
+		require(ok && icon != "" && len(g.ModalShadows) > 0 && badge.CurrentVersion != "" && theme.ResolvedCodeFont() != "", "window chrome")
 	})
 }
 
@@ -144,6 +145,22 @@ func tableFrames() {
 		s.BenchmarkInput(1, [2]string{"字", "字甲"}[i%2])
 		view.Frame()
 	})
+}
+
+// Exercise the inline code and mixed formatting used in reference tables.
+// Plain cells alone do not expose rebuilding both decoration and text spans.
+func richTableFrame() {
+	codec := markdown.NewCodec()
+	row := "| **参数** `key` | *值* `value` | 中文，`id` | 说明 `text` |\n"
+	doc := codec.Parse("首段\n\n|a|b|c|d|\n|-|-|-|-|\n" + strings.Repeat(row, 48))
+	require(len(doc.Blocks) == 2 && doc.Blocks[1].Table != nil && len(doc.Blocks[1].Table.Rows) == 49, "rich table fixture")
+	spans := doc.Blocks[1].Table.Rows[1][0].Spans
+	require(len(spans) >= 2 && spans[0].Marks&model.MarkBold != 0 && spans[len(spans)-1].Marks&model.MarkCode != 0, "styled cell lost formatting")
+	s := editor.NewSession("", doc, codec, nil)
+	view := ui.NewTester(func(c *ui.Context) { s.Render(c, 800, false) }, 800, 580)
+	view.Frame()
+	view.Advance(time.Second)
+	bench("table-styled-frame", 12, 128<<10, 30*time.Millisecond, func(int) { view.Frame() })
 }
 
 func typing() {

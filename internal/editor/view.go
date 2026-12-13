@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1608,6 +1609,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 				s.FocusBlock(idx)
 			}
 		} else {
+			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			if interactiveLinks {
 				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
@@ -1616,17 +1618,17 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
 			} else {
-				rt = ui.RichText(c.Key("rt"), s.buildRenderDisplaySpans(wrap, b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
+				rt = ui.RichText(c.Key("rt"), runs.render...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
 			bands := s.blockHighlightBands(idx, b, pal, true)
-			codeRanges := blockCodeRanges(b, fontSize)
+			codeRanges := runs.code
 			var pathLinks []appUi.RichLinkRange
 			cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
 			if len(bands) > 0 || len(codeRanges) > 0 {
 				blockID := b.ID
 				spansCopy := b.Spans
-				pureSpans := s.buildPureDisplaySpans(b, fontSize, weight)
+				pureSpans := runs.pure
 				var selRange [2]int
 				if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
 					selRange = [2]int{selLo, selHi}
@@ -2308,13 +2310,29 @@ func blockHasLink(b *model.Block) bool {
 
 type plainDisplaySpanKey struct{}
 
-func (s *Session) buildRenderDisplaySpans(owner ui.Element, b *model.Block, baseSize float32, baseWeight int) []ui.Span {
-	if b == nil || len(b.Spans) == 0 {
-		return nil
-	}
-	// Keep the same rich layout for selection and wrapping. A single
-	// unstyled span inherits the entire element style. Its immutable slice
-	// can live with the visible row or cell instead of being rebuilt per frame.
+type displaySpans struct {
+	render, pure []ui.Span
+	code         []appUi.RichCodeRange
+}
+
+type displaySpanStyle struct {
+	size                         float32
+	weight                       int
+	editorFont, codeFont         string
+	dark                         bool
+	accent, link, codeFG, codeBG ui.Color
+}
+
+type richDisplaySpanKey struct{}
+type richDisplaySpanCache struct {
+	style  displaySpanStyle
+	source []model.Span
+	runs   displaySpans
+}
+
+// Cache only immutable text and style on the visible row. Selection,
+// hover, search and annotation decorations still follow the current frame.
+func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight int, editorFont string, pal *theme.Palette) displaySpans {
 	if len(b.Spans) == 1 {
 		sp := &b.Spans[0]
 		if *sp == (model.Span{Text: sp.Text}) {
@@ -2322,19 +2340,52 @@ func (s *Session) buildRenderDisplaySpans(owner ui.Element, b *model.Block, base
 			if *cached == nil || (*cached)[0].Text != sp.Text {
 				*cached = []ui.Span{{Text: sp.Text}}
 			}
-			return *cached
+			return displaySpans{render: *cached, pure: *cached}
 		}
 	}
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
-	out := make([]ui.Span, 0, len(b.Spans))
-	for _, sp := range b.Spans {
-		u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
-		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !hasNamedBG {
+	style := displaySpanStyle{
+		size: size, weight: weight, editorFont: editorFont, codeFont: resolvedCodeFont(), dark: pal.Dark,
+		accent: pal.Accent, link: pal.Link, codeFG: pal.InlineCodeFG, codeBG: pal.InlineCodeBG,
+	}
+	cached := ui.Local(owner, richDisplaySpanKey{}, func() richDisplaySpanCache { return richDisplaySpanCache{} })
+	if style == cached.style && slices.Equal(cached.source, b.Spans) {
+		return cached.runs
+	}
+	// The editor may mutate spans in place. Compare a snapshot on the next
+	// frame, and keep slices handed to the renderer immutable.
+	cached.source = slices.Clone(b.Spans)
+	cached.style = style
+	cached.runs = makeDisplaySpans(b, size, weight, editorFont)
+	return cached.runs
+}
+
+func makeDisplaySpans(b *model.Block, size float32, weight int, editorFont string) displaySpans {
+	fg, bg, padX, padY, radius := inlineCodeStyle(size)
+	pure := make([]ui.Span, len(b.Spans))
+	var render []ui.Span
+	for i, sp := range b.Spans {
+		u, named := buildPureSpan(sp, size, weight, fg, bg, padX, padY, radius)
+		pure[i] = u
+		// Only code painted by DrawRichDecorations needs a separate run
+		// without the chip background. Most text can share the same spans.
+		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !named {
+			if render == nil {
+				render = make([]ui.Span, len(pure))
+				copy(render, pure[:i])
+			}
 			u.Background = ui.Color{}
 		}
-		out = append(out, u)
+		if render != nil {
+			render[i] = u
+		}
 	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
+	pure = stabilizeSystemUICJKPunctBeforeFontChange(pure, editorFont)
+	if render == nil {
+		render = pure
+	} else {
+		render = stabilizeSystemUICJKPunctBeforeFontChange(render, editorFont)
+	}
+	return displaySpans{render: render, pure: pure, code: blockCodeRanges(b, size)}
 }
 
 func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
@@ -3449,6 +3500,7 @@ const (
 type tableCellFrame struct {
 	pal                         *theme.Palette
 	colors                      theme.TableColors
+	editorFont                  string
 	fontSize, lineH, padY, padX float32
 	selLo, selHi                int
 	selected                    bool
@@ -3465,7 +3517,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	tblCols := pal.Table()
 	borderCol := tblCols.Border
 	fontSize, lineH, tMinRowH, tMinColW, _, padY, padX := s.tableMetrics()
-	frame := tableCellFrame{pal: &pal, colors: tblCols, fontSize: fontSize, lineH: lineH, padY: padY, padX: padX}
+	frame := tableCellFrame{pal: &pal, colors: tblCols, editorFont: resolvedEditorFont(), fontSize: fontSize, lineH: lineH, padY: padY, padX: padX}
 	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
 	showChrome := !readOnly && ((isHovered && !s.handlesSuppressedByPointer()) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
@@ -3820,7 +3872,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		textCol = pal.TextSecondary
 	}
 	lhFactor := tableCellLineHeight / tableCellFontSize
-	edFont := resolvedEditorFont()
+	edFont := frame.editorFont
 	cellAlign := tableCellTextAlign(tbl, rIdx, cIdx)
 
 	box.Children(func() {
@@ -4076,9 +4128,9 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				t = ui.Text(c.Key("cell-txt"), "").PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 			} else {
-				codeRanges := blockCodeRanges(&cellBlock, tFontSz)
-				renderSpans := s.buildRenderDisplaySpans(box, &cellBlock, tFontSz, weight)
-				t = ui.RichText(c.Key("cell-txt"), renderSpans...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
+				runs := cachedDisplaySpans(box, &cellBlock, tFontSz, weight, edFont, pal)
+				codeRanges := runs.code
+				t = ui.RichText(c.Key("cell-txt"), runs.render...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 				var cellBands []appUi.RichBand
 				var cellSelRange [2]int
@@ -4116,10 +4168,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				var cellPathLinks []appUi.RichLinkRange
 				cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
 				if len(cellBands) > 0 || len(codeRanges) > 0 {
-					spansCopy := renderSpans
-					if len(codeRanges) > 0 {
-						spansCopy = s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
-					}
+					spansCopy := runs.pure
 					effFont := edFont
 					if effFont == "" {
 						effFont = c.Theme().Font
