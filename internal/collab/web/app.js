@@ -5,10 +5,11 @@ import { PreviewStore } from './previews.js'
 
 const byId = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.hash.slice(1))
-const room = params.get('room')
-const key = params.get('key')
-const role = key?.startsWith('ro1.') || params.get('role') === 'view' ? 'view' : 'edit'
-const name = params.get('name') || '协同笔记'
+const rootRoom = params.get('room')
+const rootKey = params.get('key')
+const initialRole = rootKey?.startsWith('ro1.') || params.get('role') === 'view' ? 'view' : 'edit'
+const rootName = params.get('name') || '协同笔记'
+const isFolderMode = params.get('scope') === 'folder'
 const root = new URL('../', location.href)
 const wsURL = new URL('ws', root)
 wsURL.protocol = root.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -83,12 +84,22 @@ const identity = {
   name: device.nickname,
   colorHex: device.colorHex,
 }
-const doc = new Y.Doc()
-const text = doc.getText('md')
-const peers = new Set()
-const pending = new Map()
+
 const decoder = new TextDecoder()
 const remote = Symbol('remote')
+
+// Active note session state (used for both single-note mode and currently open file in folder mode).
+let room = rootRoom
+let key = rootKey
+let role = initialRole
+let activeTitle = rootName
+let activeRelPath = ''
+let doc = new Y.Doc()
+let text = doc.getText('md')
+let awareness = presence(doc, scheduleCursor)
+const peers = new Set()
+const pending = new Map()
+
 let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline, hintTimer
 let editorReady = false
 let online = false,
@@ -97,37 +108,82 @@ let online = false,
   epoch = 0,
   seq = 0,
   retries = 0
-const awareness = presence(doc, scheduleCursor)
-const previews = new PreviewStore((seq, key) =>
-  send('preview_request', { seq, cipherPayload: crypt.seal(`request:${peerId}:${seq}`, epoch, encode(key)) }),
+
+// Folder root session state (only active when scope=folder).
+let folderSocket, folderCrypt, folderRetry, folderDeadline
+let folderOnline = false
+let folderEpoch = 0
+let folderOpenSeq = 0
+let folderManifest = null
+let folderSidebarOpen = window.innerWidth >= 640
+const collapsedDirs = new Set()
+let pendingRelPath = ''
+
+const previews = new PreviewStore((reqSeq, reqKey) =>
+  send('preview_request', {
+    seq: reqSeq,
+    cipherPayload: crypt.seal(`request:${peerId}:${reqSeq}`, epoch, encode(reqKey)),
+  }),
 )
+
+function attachDocListener(targetDoc) {
+  targetDoc.on('update', (bytes, origin) => {
+    if (origin === remote || !writable) return
+    pending.set(++seq, bytes)
+    if (online) sendUpdate(seq, bytes)
+    connectedStatus()
+  })
+}
+attachDocListener(doc)
+
+function showHint(msg) {
+  const el = byId('hint')
+  if (!el) return
+  clearTimeout(hintTimer)
+  el.textContent = msg
+  if (msg) {
+    hintTimer = setTimeout(() => {
+      el.textContent = ''
+    }, 3200)
+  }
+}
 
 function message(status, description = '', retry = false) {
   byId('status').textContent = status
-  byId('dot').style.color = online ? 'var(--color-link)' : ''
+  byId('dot').style.color = online || folderOnline ? 'var(--color-link)' : ''
   byId('notice').hidden = !description
   byId('message').textContent = description
   byId('retry').hidden = !retry
 }
+
 function connectedStatus() {
+  if (isFolderMode && !online) {
+    if (!folderOnline) return
+    if (!folderManifest) return message('连接中…', '正在加载文件夹目录…')
+    const files = (folderManifest.entries || []).filter((e) => !e.isDir)
+    if (files.length === 0) return message('文件夹为空', '此文件夹内暂无 Markdown 笔记。')
+    return message('加载中…', '正在打开笔记…')
+  }
   if (!online) return
   if (!editorReady) return message('打开中…', '正在打开笔记…')
   const count = `${peers.size} 人在线`
   message(!writable ? `只读 · ${count}` : pending.size ? '同步中…' : count)
 }
+
 function send(type, fields = {}) {
   if (socket?.readyState === WebSocket.OPEN)
     socket.send(JSON.stringify({ type, roomId: room, peerId, keyEpoch: epoch, ...fields }))
 }
+
+function sendFolder(type, fields = {}) {
+  if (folderSocket?.readyState === WebSocket.OPEN)
+    folderSocket.send(JSON.stringify({ type, roomId: rootRoom, peerId, keyEpoch: folderEpoch, ...fields }))
+}
+
 function sendUpdate(id, bytes) {
   send('sync_update', { seq: id, cipherPayload: crypt.seal('sync', epoch, bytes) })
 }
-doc.on('update', (bytes, origin) => {
-  if (origin === remote || !writable) return
-  pending.set(++seq, bytes)
-  if (online) sendUpdate(seq, bytes)
-  connectedStatus()
-})
+
 function scheduleCursor() {
   if (cursorTimer || !online) return
   cursorTimer = setTimeout(() => {
@@ -142,35 +198,43 @@ function scheduleCursor() {
     send('awareness', { cipherPayload: crypt.seal('aware', epoch, encode(JSON.stringify(cursor))) })
   }, 65)
 }
-function pause(reason, terminal = false) {
+
+function closeNoteSocket() {
   clearTimeout(nextRetry)
   clearTimeout(deadline)
   const old = socket
   socket = null
   old?.close()
   online = false
-  finished = terminal
   previews.pause()
-  setEditable?.(false)
   peers.clear()
   awareness.remove()
+}
+
+function pause(reason, terminal = false) {
+  closeNoteSocket()
+  if (terminal && isFolderMode) {
+    clearTimeout(folderRetry)
+    clearTimeout(folderDeadline)
+    const oldFolder = folderSocket
+    folderSocket = null
+    oldFolder?.close()
+    folderOnline = false
+  }
+  finished = terminal
+  setEditable?.(false)
   if (pending.size) reason += ' 有改动尚未同步，请先保留此页面。'
   if (terminal && !pending.size) byId('editor').hidden = true
   if (terminal) byId('native').hidden = true
   message(terminal ? '无法继续协同' : '协同暂停', reason, !terminal)
-  if (!terminal) nextRetry = setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(retries++, 4)))
-}
-function showHint(text) {
-  const el = byId('hint')
-  if (!el) return
-  clearTimeout(hintTimer)
-  el.textContent = text
-  if (text) {
-    hintTimer = setTimeout(() => {
-      el.textContent = ''
-    }, 3200)
+  if (!terminal) {
+    nextRetry = setTimeout(
+      isFolderMode ? connectFolder : connect,
+      Math.min(15000, 1000 * 2 ** Math.min(retries++, 4)),
+    )
   }
 }
+
 function fail(code) {
   if (code === 'host_stopped') return pause('发起人暂时离线，恢复后会自动连接。')
   if (code === 'protocol_incompatible') return pause('请让发起人更新 Block 和协同服务。', true)
@@ -185,9 +249,11 @@ function fail(code) {
   if (code === 'guest_denied') return pause('发起人已暂停你的访问权限。', true)
   pause('邀请已失效，请向发起人索取新链接。', true)
 }
+
 function apply(payload) {
   Y.applyUpdate(doc, crypt.open('sync', payload), remote)
 }
+
 function joined(ack) {
   if (!ack?.accepted || !ack.webEditor || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
     return fail('protocol_incompatible')
@@ -217,6 +283,7 @@ function joined(ack) {
   connectedStatus()
   scheduleCursor()
 }
+
 function receive(frame) {
   if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
   if (frame.roomId && frame.roomId !== room) return
@@ -276,12 +343,14 @@ function receive(frame) {
     }
   }
 }
+
 function armDeadline() {
   clearTimeout(deadline)
   deadline = setTimeout(() => pause('连接超时，正在重新连接。'), online ? 26000 : 12000)
 }
+
 function connect() {
-  if (!launch || finished || socket) return
+  if (!launch || finished || socket || !room || !key) return
   clearTimeout(nextRetry)
   message('连接中…', '正在连接发起人的 Block…')
   const ws = (socket = new WebSocket(wsURL))
@@ -317,6 +386,267 @@ function connect() {
     if (socket !== ws) return
     if (event.code === 4101) return pause('发起人已结束协同，原链接已失效。', true)
     if (event.code === 4102) return fail('host_stopped')
+    if (isFolderMode && activeRelPath && folderOnline) {
+      socket = null
+      online = false
+      openFolderNote(activeRelPath)
+      return
+    }
+    pause('暂时连不上发起人，网络恢复后会自动重试。')
+  }
+}
+
+// --- Folder sharing mode ---
+function updateFolderSidebarVisibility() {
+  if (!isFolderMode) return
+  const sidebar = byId('folder-sidebar')
+  const backdrop = byId('folder-backdrop')
+  if (!sidebar) return
+  sidebar.hidden = !folderSidebarOpen
+  if (backdrop) backdrop.hidden = !folderSidebarOpen
+}
+
+function updateFolderBreadcrumb() {
+  if (!isFolderMode) return
+  const crumb = byId('folder-crumb')
+  const textEl = byId('folder-crumb-text')
+  if (!crumb || !textEl) return
+  crumb.hidden = false
+  const folderTitle = folderManifest?.rootName || rootName
+  textEl.textContent = activeTitle && activeTitle !== folderTitle ? `${folderTitle} / ${activeTitle}` : folderTitle
+  byId('title').textContent = activeTitle || folderTitle
+  document.title = `${activeTitle || folderTitle} · Block`
+}
+
+function isDirAncestorCollapsed(relPath) {
+  const parts = relPath.split('/')
+  let acc = ''
+  for (let i = 0; i < parts.length - 1; i++) {
+    acc = acc ? `${acc}/${parts[i]}` : parts[i]
+    if (collapsedDirs.has(acc)) return true
+  }
+  return false
+}
+
+function renderFolderTree() {
+  const tree = byId('folder-tree')
+  const rootTitleEl = byId('folder-root-title')
+  const countEl = byId('folder-count')
+  if (!tree || !folderManifest) return
+  if (rootTitleEl) rootTitleEl.textContent = folderManifest.rootName || rootName
+  const entries = folderManifest.entries || []
+  const fileCount = entries.filter((e) => !e.isDir).length
+  if (countEl) countEl.textContent = `${fileCount} 篇笔记`
+  tree.innerHTML = ''
+  if (fileCount === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'px-3 py-6 text-center text-xs text-muted'
+    empty.textContent = '此文件夹内暂无 Markdown 笔记'
+    tree.appendChild(empty)
+    return
+  }
+  for (const entry of entries) {
+    if (isDirAncestorCollapsed(entry.relPath)) continue
+    const depth = entry.relPath.split('/').length - 1
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.style.paddingLeft = `${10 + depth * 14}px`
+    const isActive = !entry.isDir && entry.relPath === activeRelPath
+    btn.className =
+      'w-full flex items-center gap-2 pr-2.5 py-1.5 rounded-lg text-left text-sm cursor-pointer transition-colors ' +
+      (isActive ? 'bg-link/12 text-link font-medium' : 'text-ink hover:bg-hair')
+    if (entry.isDir) {
+      const collapsed = collapsedDirs.has(entry.relPath)
+      const arrow = document.createElement('span')
+      arrow.className = 'text-[10px] text-muted w-3 text-center shrink-0'
+      arrow.textContent = collapsed ? '▸' : '▾'
+      const label = document.createElement('span')
+      label.className = 'truncate text-muted font-medium'
+      label.textContent = entry.name
+      btn.append(arrow, label)
+      btn.addEventListener('click', () => {
+        if (collapsedDirs.has(entry.relPath)) collapsedDirs.delete(entry.relPath)
+        else collapsedDirs.add(entry.relPath)
+        renderFolderTree()
+      })
+    } else {
+      const dot = document.createElement('span')
+      dot.className = 'size-1.5 rounded-full shrink-0 ' + (isActive ? 'bg-link' : 'bg-muted/40')
+      const label = document.createElement('span')
+      label.className = 'truncate'
+      label.textContent = entry.name
+      btn.append(dot, label)
+      btn.addEventListener('click', () => {
+        openFolderNote(entry.relPath)
+        if (window.innerWidth < 640) {
+          folderSidebarOpen = false
+          updateFolderSidebarVisibility()
+        }
+      })
+    }
+    tree.appendChild(btn)
+  }
+}
+
+function openFolderNote(relPath) {
+  if (!folderOnline || !relPath) return
+  if (relPath === activeRelPath && online) return
+  pendingRelPath = relPath
+  const reqSeq = ++folderOpenSeq
+  const payload = encode(JSON.stringify({ relPath }))
+  sendFolder('folder_open', {
+    seq: reqSeq,
+    cipherPayload: folderCrypt.seal('fopen', folderEpoch, payload),
+  })
+  if (!online) message('打开中…', '正在加载笔记内容…')
+}
+
+function switchToChildNote(resp) {
+  if (resp.error) {
+    showHint(resp.error)
+    return
+  }
+  if (!resp.roomId || !resp.key) return
+  closeNoteSocket()
+  pending.clear()
+  seq = 0
+  room = resp.roomId
+  key = resp.key
+  role = resp.role === 'view' || key.startsWith('ro1.') ? 'view' : 'edit'
+  activeRelPath = resp.relPath || activeRelPath
+  activeTitle = resp.title || activeRelPath
+  crypt = roomCrypto(room, key, role)
+
+  doc = new Y.Doc()
+  text = doc.getText('md')
+  awareness = presence(doc, scheduleCursor)
+  attachDocListener(doc)
+  if (setEditable?.rebind) {
+    setEditable.rebind(text, awareness)
+  }
+
+  renderFolderTree()
+  updateFolderBreadcrumb()
+  connect()
+}
+
+function applyFolderManifest(cipherPayload) {
+  if (!cipherPayload) return
+  const plain = folderCrypt.open('folder', cipherPayload)
+  const next = JSON.parse(decoder.decode(plain))
+  folderManifest = next
+  renderFolderTree()
+  updateFolderBreadcrumb()
+  const files = (next.entries || []).filter((e) => !e.isDir)
+  if (files.length === 0) {
+    closeNoteSocket()
+    byId('editor').hidden = true
+    connectedStatus()
+    return
+  }
+  if (activeRelPath && !files.some((f) => f.relPath === activeRelPath)) {
+    showHint('当前笔记已从文件夹中移除，已切换至其他笔记')
+    activeRelPath = ''
+  }
+  if (!activeRelPath && !pendingRelPath) {
+    openFolderNote(files[0].relPath)
+  }
+}
+
+function armFolderDeadline() {
+  clearTimeout(folderDeadline)
+  folderDeadline = setTimeout(() => {
+    if (!finished) pause('连接超时，正在重新连接。')
+  }, folderOnline ? 26000 : 12000)
+}
+
+function receiveFolderFrame(frame) {
+  if (frame.type === 'revoked' || frame.type === 'error') return fail(frame.error?.code)
+  if (frame.roomId && frame.roomId !== rootRoom) return
+  if (!folderOnline) {
+    if (frame.type === 'hello_ack') {
+      const ack = frame.helloAck
+      if (!ack?.accepted || !ack.webEditor || ack.roomId !== rootRoom || ack.negotiatedProtocol !== '1.3')
+        return fail('protocol_incompatible')
+      folderEpoch = ack.keyEpoch
+      folderOnline = true
+      retries = 0
+      if (ack.encryptedManifest) {
+        applyFolderManifest(ack.encryptedManifest)
+      } else {
+        connectedStatus()
+      }
+      if (activeRelPath) {
+        openFolderNote(activeRelPath)
+      }
+    }
+    return
+  }
+  switch (frame.type) {
+    case 'folder_manifest':
+      applyFolderManifest(frame.cipherPayload)
+      break
+    case 'folder_ready': {
+      if (!frame.cipherPayload) break
+      const plain = folderCrypt.open(`fready:${peerId}`, frame.cipherPayload)
+      const resp = JSON.parse(decoder.decode(plain))
+      pendingRelPath = ''
+      switchToChildNote(resp)
+      break
+    }
+    case 'role_changed': {
+      const nextWritable = frame.roleChanged?.role === 'edit'
+      if (writable !== nextWritable) {
+        writable = nextWritable
+        setEditable?.(writable)
+        if (!writable) pending.clear()
+        showHint(frame.roleChanged?.reason || (writable ? '发起人已允许编辑' : '发起人已切换为只读查看'))
+        connectedStatus()
+      }
+      break
+    }
+  }
+}
+
+function connectFolder() {
+  if (!launch || finished || folderSocket) return
+  clearTimeout(folderRetry)
+  message('连接中…', '正在连接共享文件夹…')
+  const ws = (folderSocket = new WebSocket(wsURL))
+  armFolderDeadline()
+  ws.onopen = () => {
+    if (folderSocket !== ws) return
+    sendFolder('hello', {
+      hello: {
+        protocolMin: '1.3',
+        protocolMax: '1.3',
+        clientVersion: 'web',
+        roomId: rootRoom,
+        peerId,
+        guestId: device.guestId,
+        guestToken: device.guestToken,
+        deviceHint,
+        authToken: folderCrypt.authToken,
+        requestedRole: initialRole,
+      },
+    })
+  }
+  ws.onmessage = (event) => {
+    if (folderSocket !== ws) return
+    try {
+      receiveFolderFrame(JSON.parse(event.data))
+      if (folderSocket === ws) armFolderDeadline()
+    } catch (error) {
+      console.warn('Block could not apply folder message', error.name)
+      pause('无法同步此文件夹，请重新打开完整邀请链接。', true)
+    }
+  }
+  ws.onclose = (event) => {
+    if (folderSocket !== ws) return
+    folderSocket = null
+    folderOnline = false
+    if (event.code === 4101) return pause('发起人已结束文件夹协同，原链接已失效。', true)
+    if (event.code === 4102) return fail('host_stopped')
     pause('暂时连不上发起人，网络恢复后会自动重试。')
   }
 }
@@ -324,10 +654,11 @@ function connect() {
 function editorFailed() {
   if (finished) return
   pause('编辑器加载失败，请重新打开邀请链接。', true)
-  byId('native').hidden = false
+  if (!isFolderMode) byId('native').hidden = false
   byId('retry').hidden = false
   byId('retry').onclick = () => location.reload()
 }
+
 function initGuestNameControl() {
   const btn = byId('guest-name-btn')
   const label = byId('guest-name-label')
@@ -369,37 +700,90 @@ function initGuestNameControl() {
   input.addEventListener('blur', () => commitEdit(true))
 }
 
+function initFolderUI() {
+  if (!isFolderMode) return
+  const toggle = byId('folder-toggle')
+  const closeBtn = byId('folder-close')
+  const backdrop = byId('folder-backdrop')
+  if (toggle) {
+    toggle.hidden = false
+    toggle.addEventListener('click', () => {
+      folderSidebarOpen = !folderSidebarOpen
+      updateFolderSidebarVisibility()
+    })
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      folderSidebarOpen = false
+      updateFolderSidebarVisibility()
+    })
+  }
+  if (backdrop) {
+    backdrop.addEventListener('click', () => {
+      folderSidebarOpen = false
+      updateFolderSidebarVisibility()
+    })
+  }
+  updateFolderSidebarVisibility()
+  updateFolderBreadcrumb()
+}
+
 function start() {
-  byId('title').textContent = name
-  document.title = `${name} · Block`
+  byId('title').textContent = rootName
+  document.title = `${rootName} · Block`
   initGuestNameControl()
-  if (!room || !key) return pause('邀请链接不完整，请向发起人索取新链接。', true)
-  crypt = roomCrypto(room, key, role)
-  const query = new URLSearchParams({ server: root.href.slice(0, -1), room, name })
-  byId('native').href = `block://collab?${query}#${new URLSearchParams({ key, role })}`
-  byId('native').hidden = false
-  byId('retry').onclick = connect
+  initFolderUI()
+  if (!rootRoom || !rootKey) return pause('邀请链接不完整，请向发起人索取新链接。', true)
+  if (isFolderMode) {
+    folderCrypt = roomCrypto(rootRoom, rootKey, initialRole)
+    byId('native').hidden = true
+    byId('retry').onclick = connectFolder
+  } else {
+    crypt = roomCrypto(room, key, role)
+    const query = new URLSearchParams({ server: root.href.slice(0, -1), room, name: rootName })
+    byId('native').href = `block://collab?${query}#${new URLSearchParams({ key, role })}`
+    byId('native').hidden = false
+    byId('retry').onclick = connect
+  }
+
   setInterval(() => {
-    if (!online) return
-    send('ping', { sentAtUnixMs: Date.now() })
-    scheduleCursor()
+    if (online) {
+      send('ping', { sentAtUnixMs: Date.now() })
+      scheduleCursor()
+    }
+    if (isFolderMode && folderOnline) {
+      sendFolder('ping', { sentAtUnixMs: Date.now() })
+    }
   }, 10000)
+
   window.addEventListener('offline', () => {
     if (!finished) pause('网络已断开，恢复后会自动连接。')
   })
-  window.addEventListener('online', connect)
+  window.addEventListener('online', () => {
+    if (isFolderMode) connectFolder()
+    else connect()
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || finished) return
-    if (!socket) connect()
-    else if (online) send('ping', { sentAtUnixMs: Date.now() })
+    if (isFolderMode) {
+      if (!folderSocket) connectFolder()
+      else if (folderOnline) sendFolder('ping', { sentAtUnixMs: Date.now() })
+    } else {
+      if (!socket) connect()
+      else if (online) send('ping', { sentAtUnixMs: Date.now() })
+    }
   })
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) connect()
+    if (event.persisted) {
+      if (isFolderMode) connectFolder()
+      else connect()
+    }
   })
   window.addEventListener('pagehide', () => {
     if (!finished) {
       pause('协同已暂停。')
       clearTimeout(nextRetry)
+      clearTimeout(folderRetry)
     }
   })
   window.addEventListener('beforeunload', (e) => {
@@ -412,7 +796,8 @@ function start() {
   message('打开中…', '正在加载 Block 编辑器…')
   loadEditor().then((run) => {
     launch = run
-    connect()
+    if (isFolderMode) connectFolder()
+    else connect()
   }, editorFailed)
 }
 try {

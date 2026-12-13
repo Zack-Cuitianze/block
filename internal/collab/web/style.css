@@ -17,8 +17,13 @@
     --color-link: #9dbfff;
   }
 }
-#native:not([hidden]) {
+#native:not([hidden]),
+#folder-toggle:not([hidden]),
+#folder-crumb:not([hidden]) {
   display: inline-flex;
+}
+#folder-sidebar:not([hidden]) {
+  display: flex;
 }
 #tools button {
   @apply grid place-items-center size-12 shrink-0 rounded-full cursor-pointer hover:bg-hair active:bg-hair disabled:opacity-35 disabled:cursor-default;

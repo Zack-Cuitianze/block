@@ -83,6 +83,9 @@ const (
 	MsgRequestSync    WireMessageType = "request_sync"
 	MsgRoomPolicy     WireMessageType = "room_policy"
 	MsgRoleChanged    WireMessageType = "role_changed"
+	MsgFolderManifest WireMessageType = "folder_manifest"
+	MsgFolderOpen     WireMessageType = "folder_open"
+	MsgFolderReady    WireMessageType = "folder_ready"
 )
 
 // WireErrorCode provides machine-readable failure classifications for diagnostics & recovery.
@@ -178,6 +181,7 @@ type HelloAck struct {
 	HasSnapshot        bool     `json:"hasSnapshot"`
 	EncryptedSnapshot  []byte   `json:"encryptedSnapshot,omitempty"`
 	EncryptedUpdates   [][]byte          `json:"encryptedUpdates,omitempty"`
+	EncryptedManifest  []byte            `json:"encryptedManifest,omitempty"`
 	OnlinePeerIDs      []string          `json:"onlinePeerIds,omitempty"`
 	OnlinePeers        []PeerInfoPayload `json:"onlinePeers,omitempty"`
 }
@@ -276,6 +280,7 @@ type CollabLink struct {
 	NoteTitle string
 	Secret    string
 	Role      RoomRole
+	Scope     string
 }
 
 // BuildInviteURL keeps the whole invitation in the fragment. HTTP receives only /collab/.
@@ -289,6 +294,21 @@ func BuildInviteURL(serverURL, roomID, noteTitle, secret string, role RoomRole) 
 	if role != "" {
 		frag.Set("role", string(role))
 	}
+	return NormalizeHTTPBaseURL(serverURL) + "/collab/#" + frag.Encode()
+}
+
+// BuildFolderInviteURL creates a folder-scoped collaboration invitation link.
+func BuildFolderInviteURL(serverURL, roomID, folderName, secret string, role RoomRole) string {
+	frag := url.Values{}
+	frag.Set("room", roomID)
+	if title := strings.TrimSpace(folderName); title != "" {
+		frag.Set("name", title)
+	}
+	frag.Set("key", secret)
+	if role != "" {
+		frag.Set("role", string(role))
+	}
+	frag.Set("scope", ScopeFolder)
 	return NormalizeHTTPBaseURL(serverURL) + "/collab/#" + frag.Encode()
 }
 
@@ -342,6 +362,7 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		NoteTitle: strings.TrimSpace(q.Get("name")),
 		Secret:    secret,
 		Role:      role,
+		Scope:     strings.TrimSpace(frag.Get("scope")),
 	}, nil
 }
 

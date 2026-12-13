@@ -23,6 +23,7 @@ type RoomClientCallbacks struct {
 	OnAwareness      func(notePath, roomID string)
 	OnNotification   func(message, tone string)
 	OnPeerSeen       func(roomClient *RoomClient, peerID, guestID, authHash, selfName, deviceHint, colorHex string)
+	OnFolderOpen     func(roomClient *RoomClient, peerID string, seq uint64, relPath string)
 }
 
 type cachedClientState struct {
@@ -84,6 +85,8 @@ type RoomClient struct {
 	sendCh          chan []byte
 	peers           map[string]PeerCursor
 	presence        []byte
+	isFolder        bool
+	folderManifest  []byte
 	previewProvider PreviewProvider
 	previewSeq      uint64
 	previewPending  map[uint64]chan []byte
@@ -494,6 +497,75 @@ func (rc *RoomClient) KickPeer(targetPeerID, targetGuestID, reason string) {
 		},
 	})
 	rc.notifyStateChanged()
+}
+
+func (rc *RoomClient) SetFolderMode(enabled bool) {
+	rc.mu.Lock()
+	rc.isFolder = enabled
+	rc.mu.Unlock()
+}
+
+func (rc *RoomClient) IsFolder() bool {
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	return rc.isFolder
+}
+
+// PublishFolderManifest encrypts and broadcasts the latest folder directory tree to guests.
+func (rc *RoomClient) PublishFolderManifest(manifest FolderManifest) error {
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	rc.mu.RLock()
+	keys := rc.keys
+	epoch := rc.keyEpoch
+	roomID := rc.roomID
+	peerID := rc.peerID
+	rc.mu.RUnlock()
+
+	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("folder:"+roomID), raw)
+	if err != nil {
+		return err
+	}
+	rc.mu.Lock()
+	rc.folderManifest = enc
+	rc.mu.Unlock()
+	rc.trySendEnvelope(WireEnvelope{
+		Type:          MsgFolderManifest,
+		RoomID:        roomID,
+		PeerID:        peerID,
+		KeyEpoch:      epoch,
+		CipherPayload: enc,
+	})
+	return nil
+}
+
+// SendFolderReady encrypts and returns child note room credentials to the requesting guest.
+func (rc *RoomClient) SendFolderReady(targetPeerID string, seq uint64, resp FolderOpenResponse) error {
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		return err
+	}
+	rc.mu.RLock()
+	keys := rc.keys
+	epoch := rc.keyEpoch
+	roomID := rc.roomID
+	rc.mu.RUnlock()
+
+	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("fready:"+roomID+":"+targetPeerID), raw)
+	if err != nil {
+		return err
+	}
+	rc.trySendEnvelope(WireEnvelope{
+		Type:          MsgFolderReady,
+		RoomID:        roomID,
+		PeerID:        targetPeerID,
+		KeyEpoch:      epoch,
+		Seq:           seq,
+		CipherPayload: enc,
+	})
+	return nil
 }
 
 func (rc *RoomClient) DefaultRole() RoomRole {
@@ -1019,7 +1091,24 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 
 	// A new guest has nothing to send back. On reconnect compare actual
 	// CRDT state, never just text, so deletes and offline edits survive.
-	if ack.Role == RoleEdit && !freshGuest {
+	rc.mu.RLock()
+	isFolder := rc.isFolder
+	cachedManifest := append([]byte(nil), rc.folderManifest...)
+	rc.mu.RUnlock()
+
+	if isFolder && hostToken != "" && len(cachedManifest) > 0 {
+		if manMsg, mErr := marshalEnvelope(WireEnvelope{
+			Type:          MsgFolderManifest,
+			RoomID:        roomID,
+			PeerID:        peerID,
+			KeyEpoch:      ack.KeyEpoch,
+			CipherPayload: cachedManifest,
+		}); mErr == nil {
+			sendCh <- manMsg
+		}
+	}
+
+	if !isFolder && ack.Role == RoleEdit && !freshGuest {
 		fullUpdate := rc.crdt.SnapshotState()
 		if len(fullUpdate) > 0 && (hostToken != "" || !bytes.Equal(remoteSnap, fullUpdate)) {
 			if enc, eErr := EncryptPayload(keys.E2EEKey, ack.KeyEpoch, []byte("sync:"+roomID), fullUpdate); eErr == nil {
@@ -1225,6 +1314,27 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, md)
 		}
 		rc.notifyStateChanged()
+
+	case MsgFolderOpen:
+		if len(env.CipherPayload) == 0 || env.PeerID == "" || env.PeerID == rc.peerID {
+			return "", false
+		}
+		rc.mu.RLock()
+		keys := rc.keys
+		isHost := rc.mode != ModePlan1Guest && rc.isFolder
+		rc.mu.RUnlock()
+		if !isHost || rc.callbacks.OnFolderOpen == nil {
+			return "", false
+		}
+		_, plain, err := DecryptPayload(keys.E2EEKey, []byte("fopen:"+rc.roomID), env.CipherPayload)
+		if err != nil {
+			return "", false
+		}
+		var req FolderOpenRequest
+		if json.Unmarshal(plain, &req) != nil || strings.TrimSpace(req.RelPath) == "" {
+			return "", false
+		}
+		go rc.callbacks.OnFolderOpen(rc, env.PeerID, env.Seq, req.RelPath)
 
 	case MsgPeerJoined:
 		if env.PeerInfo == nil || env.PeerInfo.PeerID == "" || env.PeerInfo.PeerID == rc.peerID {

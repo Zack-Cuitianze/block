@@ -369,15 +369,19 @@ type SidebarProps struct {
 	Notebooks      []string
 	Entries        []model.FileEntry
 	ActiveNote         string
-	CollabState        func(path string) collabBadgeState
-	CollabDirState     func(dir string) collabBadgeState
-	CollabDirCount     func(dir string) int
-	CollabCanCopyLink  func(path string) bool
-	CollabIsGuest      func(path string) bool
-	OnStartCollab      func(path string)
-	OnCopyCollabLink   func(path string)
-	OnStopCollab       func(path string)
-	OnStopCollabFolder func(dir string)
+	CollabState            func(path string) collabBadgeState
+	CollabDirState         func(dir string) collabBadgeState
+	CollabDirCount         func(dir string) int
+	CollabFolderActive     func(dir string) bool
+	CollabFolderCanCopy    func(dir string) bool
+	CollabCanCopyLink      func(path string) bool
+	CollabIsGuest          func(path string) bool
+	OnStartCollab          func(path string)
+	OnCopyCollabLink       func(path string)
+	OnStopCollab           func(path string)
+	OnStartCollabFolder    func(dir string)
+	OnCopyCollabFolderLink func(dir string)
+	OnStopCollabFolder     func(dir string)
 
 	SettingsOpen bool
 	SearchOpen   bool
@@ -2040,7 +2044,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		var cState collabBadgeState
 		if !entry.IsDir && p.CollabState != nil {
 			cState = p.CollabState(cleanEntry)
-		} else if entry.IsDir && !r.Expanded && p.CollabDirState != nil {
+		} else if entry.IsDir && p.CollabDirState != nil && (!r.Expanded || (p.CollabFolderActive != nil && p.CollabFolderActive(cleanEntry))) {
 			cState = p.CollabDirState(cleanEntry)
 		}
 		if cState != collabBadgeNone {
@@ -2836,18 +2840,58 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							})
 						}
 					}
-					if p.CollabDirCount != nil && p.OnStopCollabFolder != nil {
-						if count := p.CollabDirCount(targetPath); count > 0 {
+					folderShared := p.CollabFolderActive != nil && p.CollabFolderActive(targetPath)
+					if folderShared {
+						if p.CollabFolderCanCopy != nil && p.CollabFolderCanCopy(targetPath) && p.OnCopyCollabFolderLink != nil {
+							icCopyLink := icons.LinkCopy
+							items = append(items, blockui.MenuItemSpec{
+								ID:    "tree-collab-folder-copy",
+								Label: theme.Tr("复制文件夹协同链接", "Copy Folder Link"),
+								Icon:  &icCopyLink,
+								OnClick: func() {
+									p.State.ClosePopups()
+									p.OnCopyCollabFolderLink(targetPath)
+								},
+							})
+						}
+						if p.OnStopCollabFolder != nil {
 							icStop := icons.LinkOff
 							items = append(items, blockui.MenuItemSpec{
-								ID:    "tree-collab-stop-dir",
-								Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End Sharing in Folder (%d)"), count),
+								ID:    "tree-collab-folder-stop",
+								Label: theme.Tr("结束文件夹协同", "End Folder Sharing"),
 								Icon:  &icStop,
 								OnClick: func() {
 									p.State.ClosePopups()
 									p.OnStopCollabFolder(targetPath)
 								},
 							})
+						}
+					} else {
+						if p.OnStartCollabFolder != nil {
+							icCollab := icons.Collab
+							items = append(items, blockui.MenuItemSpec{
+								ID:    "tree-collab-folder-start",
+								Label: theme.Tr("开启文件夹协同", "Share Folder"),
+								Icon:  &icCollab,
+								OnClick: func() {
+									p.State.ClosePopups()
+									p.OnStartCollabFolder(targetPath)
+								},
+							})
+						}
+						if p.CollabDirCount != nil && p.OnStopCollabFolder != nil {
+							if count := p.CollabDirCount(targetPath); count > 0 {
+								icStop := icons.LinkOff
+								items = append(items, blockui.MenuItemSpec{
+									ID:    "tree-collab-stop-dir",
+									Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End Sharing in Folder (%d)"), count),
+									Icon:  &icStop,
+									OnClick: func() {
+										p.State.ClosePopups()
+										p.OnStopCollabFolder(targetPath)
+									},
+								})
+							}
 						}
 					}
 					if len(items) > 0 {

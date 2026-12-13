@@ -29,6 +29,7 @@ type Manager struct {
 	tunnels         *TunnelManager
 
 	clientsByPath map[string]*RoomClient
+	foldersByPath map[string]*RoomClient
 	guests        map[string]GuestRecord
 	callbacks     RoomClientCallbacks
 	closed        atomic.Bool
@@ -43,6 +44,7 @@ func NewManager(dataDir, version string, callbacks RoomClientCallbacks) *Manager
 		version:       version,
 		cfg:           DefaultClientConfig(),
 		clientsByPath: make(map[string]*RoomClient),
+		foldersByPath: make(map[string]*RoomClient),
 		guests:        make(map[string]GuestRecord),
 	}
 	m.callbacks = RoomClientCallbacks{
@@ -50,6 +52,7 @@ func NewManager(dataDir, version string, callbacks RoomClientCallbacks) *Manager
 		OnStateChanged:   callbacks.OnStateChanged,
 		OnAwareness:      callbacks.OnAwareness,
 		OnNotification:   callbacks.OnNotification,
+		OnFolderOpen:     callbacks.OnFolderOpen,
 		OnPeerSeen: func(rc *RoomClient, peerID, guestID, authHash, selfName, deviceHint, colorHex string) {
 			if guestID != "" {
 				if _, ok := m.RememberGuest(guestID, authHash, selfName, deviceHint, colorHex); !ok && rc != nil {
@@ -100,11 +103,15 @@ func (m *Manager) LocalGuestIdentity() (guestID, guestToken string) {
 func (m *Manager) Shutdown() {
 	m.closed.Store(true)
 	m.mu.Lock()
-	clients := make([]*RoomClient, 0, len(m.clientsByPath))
+	clients := make([]*RoomClient, 0, len(m.clientsByPath)+len(m.foldersByPath))
 	for _, c := range m.clientsByPath {
 		clients = append(clients, c)
 	}
+	for _, c := range m.foldersByPath {
+		clients = append(clients, c)
+	}
 	clear(m.clientsByPath)
+	clear(m.foldersByPath)
 	srv := m.hostServer
 	m.hostServer = nil
 	m.mu.Unlock()
@@ -275,13 +282,21 @@ func (m *Manager) StopNoteCollab(notePath string) {
 	m.mu.Lock()
 	c := m.clientsByPath[clean]
 	delete(m.clientsByPath, clean)
-	remaining := len(m.clientsByPath)
+	remaining := len(m.clientsByPath) + len(m.foldersByPath)
 	srv := m.hostServer
 	stopServer := srv != nil && c != nil && c.mode == ModePlan1Host
 	for _, other := range m.clientsByPath {
 		if other.mode == ModePlan1Host {
 			stopServer = false
 			break
+		}
+	}
+	if stopServer {
+		for _, other := range m.foldersByPath {
+			if other.mode == ModePlan1Host {
+				stopServer = false
+				break
+			}
 		}
 	}
 	if stopServer {
@@ -471,12 +486,24 @@ func (m *Manager) attach(path string, rc *RoomClient, host bool) (*RoomClient, e
 
 // StartShare always creates a fresh invitation, never reviving a previously shared room.
 func (m *Manager) StartShare(path, title, markdown string) (*RoomClient, error) {
+	return m.StartShareWithRole(path, title, markdown, m.DefaultRole())
+}
+
+// StartShareWithRole starts a note share using a specific default guest role.
+func (m *Manager) StartShareWithRole(path, title, markdown string, defaultRole RoomRole) (*RoomClient, error) {
+	if defaultRole != RoleView {
+		defaultRole = RoleEdit
+	}
 	cfg := m.Config()
 	if !cfg.PublicEnabled {
 		if len(DiscoverLANAddresses()) == 0 {
 			return nil, errors.New("请连接局域网后重试")
 		}
-		return m.StartPlan1Host(path, title, markdown, "")
+		rc, err := m.StartPlan1Host(path, title, markdown, "")
+		if err == nil && rc != nil {
+			rc.SetDefaultRole(defaultRole)
+		}
+		return rc, err
 	}
 	base, err := PublicServerURL(cfg.PublicServer)
 	if err != nil {
@@ -489,9 +516,190 @@ func (m *Manager) StartShare(path, title, markdown string) (*RoomClient, error) 
 	}
 	clean := filepath.Clean(path)
 	rc := NewRoomClient(m.dataDir, clean, title, ModePlan2Connect, base, id, keys, cfg.Nickname, markdown, m.callbacks)
-	rc.SetDefaultRole(m.DefaultRole())
+	rc.SetDefaultRole(defaultRole)
 	rc.SetGuestRules(m.GuestRulesSnapshot())
 	return m.attach(clean, rc, true)
+}
+
+func (m *Manager) FolderClient(dirPath string) *RoomClient {
+	if dirPath == "" {
+		return nil
+	}
+	clean := filepath.Clean(dirPath)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.foldersByPath[clean]
+}
+
+func (m *Manager) HostedFolders() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]string, 0, len(m.foldersByPath))
+	for p := range m.foldersByPath {
+		out = append(out, p)
+	}
+	return out
+}
+
+func (m *Manager) RebindFolderPath(oldDir, newDir, newName string) {
+	if oldDir == "" || newDir == "" {
+		return
+	}
+	cOld := filepath.Clean(oldDir)
+	cNew := filepath.Clean(newDir)
+	m.mu.Lock()
+	c := m.foldersByPath[cOld]
+	if c != nil && cOld != cNew {
+		delete(m.foldersByPath, cOld)
+		m.foldersByPath[cNew] = c
+	}
+	m.mu.Unlock()
+	if c != nil {
+		c.SetNotePath(cNew, newName)
+	}
+}
+
+// StartFolderShare creates a fresh folder root room supporting on-demand child note collaboration.
+func (m *Manager) StartFolderShare(dirPath, dirName string) (*RoomClient, error) {
+	clean := filepath.Clean(strings.TrimSpace(dirPath))
+	if clean == "" {
+		return nil, errors.New("文件夹路径不能为空")
+	}
+	if dirName == "" {
+		dirName = filepath.Base(clean)
+	}
+	m.mu.RLock()
+	if existing := m.foldersByPath[clean]; existing != nil {
+		m.mu.RUnlock()
+		return existing, nil
+	}
+	m.mu.RUnlock()
+
+	cfg := m.Config()
+	roomID := GenerateFolderRoomID()
+	keys, err := DeriveRoomKeys(roomID, GeneratePasscode())
+	if err != nil {
+		return nil, err
+	}
+
+	var mode ServerMode
+	var serverURL string
+	if !cfg.PublicEnabled {
+		if len(DiscoverLANAddresses()) == 0 {
+			return nil, errors.New("请连接局域网后重试")
+		}
+		m.mu.Lock()
+		srv, _, sErr := m.ensurePlan1HostLocked()
+		m.mu.Unlock()
+		if sErr != nil {
+			return nil, sErr
+		}
+		mode = ModePlan1Host
+		serverURL = srv.LocalBaseURL()
+	} else {
+		base, bErr := PublicServerURL(cfg.PublicServer)
+		if bErr != nil {
+			return nil, bErr
+		}
+		mode = ModePlan2Connect
+		serverURL = base
+	}
+
+	rc := NewRoomClient(m.dataDir, clean, dirName, mode, serverURL, roomID, keys, cfg.Nickname, "", m.callbacks)
+	rc.SetFolderMode(true)
+	rc.SetDefaultRole(m.DefaultRole())
+	rc.SetGuestRules(m.GuestRulesSnapshot())
+
+	m.mu.Lock()
+	if m.closed.Load() || m.foldersByPath[clean] != nil {
+		m.mu.Unlock()
+		rc.cancel()
+		return nil, errors.New("当前协同状态已变化，请重试")
+	}
+	m.foldersByPath[clean] = rc
+	m.mu.Unlock()
+
+	rc.Start(true)
+	return rc, nil
+}
+
+// StopFolderShare ends the folder root room and tears down the embedded relay if idle.
+func (m *Manager) StopFolderShare(dirPath string) {
+	clean := filepath.Clean(strings.TrimSpace(dirPath))
+	if clean == "" {
+		return
+	}
+	m.mu.Lock()
+	c := m.foldersByPath[clean]
+	delete(m.foldersByPath, clean)
+	remaining := len(m.clientsByPath) + len(m.foldersByPath)
+	srv := m.hostServer
+	stopServer := srv != nil && c != nil && c.mode == ModePlan1Host
+	for _, other := range m.clientsByPath {
+		if other.mode == ModePlan1Host {
+			stopServer = false
+			break
+		}
+	}
+	if stopServer {
+		for _, other := range m.foldersByPath {
+			if other.mode == ModePlan1Host {
+				stopServer = false
+				break
+			}
+		}
+	}
+	if stopServer {
+		m.hostServer = nil
+		m.lanAddrs = nil
+	}
+	m.mu.Unlock()
+
+	if c != nil {
+		if c.mode == ModePlan1Host && srv != nil {
+			srv.EndRoom(c.roomID)
+		}
+		c.Close()
+	}
+	if stopServer {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = srv.Stop(ctx)
+		cancel()
+	}
+	if remaining == 0 && m.tunnels != nil && m.tunnels.SessionOnly() {
+		m.tunnels.Stop()
+	}
+	if m.callbacks.OnStateChanged != nil {
+		m.callbacks.OnStateChanged(clean, "")
+	}
+}
+
+// BuildFolderInviteURL builds a folder-scoped invite URL for a hosted folder room.
+func (m *Manager) BuildFolderInviteURL(client *RoomClient, role RoomRole) string {
+	if client == nil {
+		return ""
+	}
+	snap := client.Snapshot()
+	if snap.Phase != PhaseConnected || snap.Mode == ModePlan1Guest {
+		return ""
+	}
+	serverURL := m.BestInviteServerURL(client)
+	if serverURL == "" {
+		return ""
+	}
+	if role == "" {
+		role = snap.DefaultRole
+	}
+	if role != RoleView {
+		role = RoleEdit
+	}
+	secret := snap.Secret
+	if role == RoleView {
+		client.mu.RLock()
+		secret = client.keys.ReadOnlySecret()
+		client.mu.RUnlock()
+	}
+	return BuildFolderInviteURL(serverURL, snap.RoomID, snap.NoteTitle, secret, role)
 }
 
 // ConnectPlan2 joins or initializes a room on a user-deployed standalone Plan 2 server.

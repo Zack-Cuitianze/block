@@ -105,6 +105,8 @@ export function editor(text, awareness, previews, launch, ready, failed) {
     tools = document.getElementById('tools')
   const undo = tools.querySelector('[data-action=undo]'),
     redo = tools.querySelector('[data-action=redo]')
+  let currentText = text
+  let currentAwareness = awareness
   let receive,
     writable = false,
     history = 0
@@ -121,18 +123,19 @@ export function editor(text, awareness, previews, launch, ready, failed) {
   })
   fitViewport()
   const local = Symbol('native-editor')
-  text.observe((event, transaction) => {
-    if (transaction.origin !== local) receive?.('document', text.toString())
-  })
+  const onTextObserve = (event, transaction) => {
+    if (transaction.origin !== local) receive?.('document', currentText.toString())
+  }
+  currentText.observe(onTextObserve)
   previews.changed = () => receive?.('catalog', JSON.stringify(previews.catalog))
   launch(
     {
-      document: () => text.toString(),
+      document: () => currentText.toString(),
       ready(fn) {
         receive = fn
         fn('access', writable)
-        fn('document', text.toString())
-        awareness.attach((...args) => receive?.(...args))
+        fn('document', currentText.toString())
+        currentAwareness.attach((...args) => receive?.(...args))
         previews.changed()
         updateButtons()
         const canvas = document.querySelector('#mygo canvas')
@@ -146,13 +149,13 @@ export function editor(text, awareness, previews, launch, ready, failed) {
       },
       change(md) {
         if (!writable) return
-        const { index, remove, insert } = simpleDiffString(text.toString(), md)
-        text.doc.transact(() => {
-          if (remove) text.delete(index, remove)
-          if (insert) text.insert(index, insert)
+        const { index, remove, insert } = simpleDiffString(currentText.toString(), md)
+        currentText.doc.transact(() => {
+          if (remove) currentText.delete(index, remove)
+          if (insert) currentText.insert(index, insert)
         }, local)
       },
-      cursor: awareness.move,
+      cursor: (...args) => currentAwareness.move(...args),
       history(value) {
         history = value
         updateButtons()
@@ -191,9 +194,24 @@ export function editor(text, awareness, previews, launch, ready, failed) {
       failed()
     },
   )
-  return (enabled) => {
+  const setEditable = (enabled) => {
     writable = enabled
     receive?.('access', writable)
     updateButtons()
   }
+  setEditable.rebind = (nextText, nextAwareness) => {
+    currentText.unobserve(onTextObserve)
+    currentAwareness.attach(null)
+    currentText = nextText
+    currentAwareness = nextAwareness
+    currentText.observe(onTextObserve)
+    if (receive) {
+      receive('document', currentText.toString())
+      receive('access', writable)
+      currentAwareness.attach((...args) => receive?.(...args))
+      previews.changed()
+      updateButtons()
+    }
+  }
+  return setEditable
 }

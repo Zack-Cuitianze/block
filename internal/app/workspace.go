@@ -10096,8 +10096,10 @@ func (w *Workspace) renderSidebarColumn(
 		}
 	}
 	var startCollab func(string)
+	var startCollabFolder func(string)
 	if w.collaborationEnabled() {
 		startCollab = w.startCollabForNote
+		startCollabFolder = w.startCollabForFolder
 	}
 	RenderSidebar(c, SidebarProps{
 		DeferPopups:      w.deferChromePopup,
@@ -10113,19 +10115,23 @@ func (w *Workspace) renderSidebarColumn(
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},
-		ActiveNotebook:     activeNB,
-		Notebooks:          notebooks,
-		Entries:            entries,
-		ActiveNote:         activeNote,
-		CollabState:        w.collabBadgeForPath,
-		CollabDirState:     w.collabBadgeForDir,
-		CollabDirCount:     w.collabCountUnderDir,
-		CollabCanCopyLink:  w.collabCanCopyLink,
-		CollabIsGuest:      w.collabIsGuest,
-		OnStartCollab:      startCollab,
-		OnCopyCollabLink:   w.copyCollabLinkForNote,
-		OnStopCollab:       w.stopCollabForNote,
-		OnStopCollabFolder: w.stopCollabUnderDir,
+		ActiveNotebook:         activeNB,
+		Notebooks:              notebooks,
+		Entries:                entries,
+		ActiveNote:             activeNote,
+		CollabState:            w.collabBadgeForPath,
+		CollabDirState:         w.collabBadgeForDir,
+		CollabDirCount:         w.collabCountUnderDir,
+		CollabFolderActive:     w.collabFolderActive,
+		CollabFolderCanCopy:    w.collabFolderCanCopyLink,
+		CollabCanCopyLink:      w.collabCanCopyLink,
+		CollabIsGuest:          w.collabIsGuest,
+		OnStartCollab:          startCollab,
+		OnCopyCollabLink:       w.copyCollabLinkForNote,
+		OnStopCollab:           w.stopCollabForNote,
+		OnStartCollabFolder:    startCollabFolder,
+		OnCopyCollabFolderLink: w.copyCollabLinkForFolder,
+		OnStopCollabFolder:     w.stopCollabUnderDir,
 		SettingsOpen:       w.modals.IsSettingsOpen(),
 		SearchOpen:         w.modals.IsSearchOpen(),
 		SortMode:           stSnap.TreeSort,

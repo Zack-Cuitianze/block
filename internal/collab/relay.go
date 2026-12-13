@@ -65,13 +65,14 @@ func (c *relayConn) disconnect(code int) {
 }
 
 type activeRoom struct {
-	host        *relayConn // live only, never restored from disk
-	meta        *StoredRoomMeta
-	defaultRole RoomRole
-	guestRules  map[string]GuestRule
-	snap        []byte
-	updates     [][]byte
-	peers       map[string]*relayConn
+	host           *relayConn // live only, never restored from disk
+	meta           *StoredRoomMeta
+	defaultRole    RoomRole
+	guestRules     map[string]GuestRule
+	folderManifest []byte
+	snap           []byte
+	updates        [][]byte
+	peers          map[string]*relayConn
 }
 
 func (rm *activeRoom) effectiveDefaultRole() RoomRole {
@@ -709,6 +710,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	hostConn := rm.host
 	snapCopy := append([]byte(nil), rm.snap...)
+	manifestCopy := append([]byte(nil), rm.folderManifest...)
 	updatesCopy := make([][]byte, len(rm.updates))
 	for i, u := range rm.updates {
 		updatesCopy[i] = append([]byte(nil), u...)
@@ -753,6 +755,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			HasSnapshot:        len(snapCopy) > 0,
 			EncryptedSnapshot:  snapCopy,
 			EncryptedUpdates:   updatesCopy,
+			EncryptedManifest:  manifestCopy,
 			OnlinePeerIDs:      onlineIDs,
 			OnlinePeers:        onlinePeers,
 		},
@@ -822,6 +825,57 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		rs.mu.Unlock()
 		if to != nil && to != conn && len(env.CipherPayload) > 0 {
 			raw, err := marshalEnvelope(WireEnvelope{Type: env.Type, RoomID: conn.roomID, PeerID: conn.id, KeyEpoch: env.KeyEpoch, Seq: env.Seq, CipherPayload: env.CipherPayload})
+			if err == nil {
+				to.enqueue(raw)
+			}
+		}
+
+	case MsgFolderManifest:
+		if len(env.CipherPayload) == 0 {
+			return
+		}
+		var peers []*relayConn
+		rs.mu.Lock()
+		rm := rs.rooms[conn.roomID]
+		if rm != nil && rm.host == conn && (env.KeyEpoch == 0 || env.KeyEpoch == rm.meta.KeyEpoch) {
+			rm.folderManifest = append([]byte(nil), env.CipherPayload...)
+			for pid, p := range rm.peers {
+				if pid != conn.id {
+					peers = append(peers, p)
+				}
+			}
+		}
+		rs.mu.Unlock()
+		if len(peers) > 0 {
+			env.PeerID = conn.id
+			if raw, err := marshalEnvelope(env); err == nil {
+				for _, p := range peers {
+					p.enqueue(raw)
+				}
+			}
+		}
+
+	case MsgFolderOpen, MsgFolderReady:
+		rs.mu.Lock()
+		rm := rs.rooms[conn.roomID]
+		var to *relayConn
+		if rm != nil && rm.host != nil && rm.peers[conn.id] == conn && (env.KeyEpoch == 0 || env.KeyEpoch == rm.meta.KeyEpoch) {
+			if env.Type == MsgFolderOpen && conn != rm.host && len(env.CipherPayload) > 0 && len(env.CipherPayload) <= 4096 {
+				to = rm.host
+			} else if env.Type == MsgFolderReady && conn == rm.host {
+				to = rm.peers[env.PeerID]
+			}
+		}
+		rs.mu.Unlock()
+		if to != nil && to != conn && len(env.CipherPayload) > 0 {
+			raw, err := marshalEnvelope(WireEnvelope{
+				Type:          env.Type,
+				RoomID:        conn.roomID,
+				PeerID:        conn.id,
+				KeyEpoch:      env.KeyEpoch,
+				Seq:           env.Seq,
+				CipherPayload: env.CipherPayload,
+			})
 			if err == nil {
 				to.enqueue(raw)
 			}

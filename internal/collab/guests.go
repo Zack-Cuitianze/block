@@ -296,6 +296,11 @@ func (m *Manager) RememberGuest(guestID, authHash, selfName, deviceHint, colorHe
 				hosted = append(hosted, c)
 			}
 		}
+		for _, c := range m.foldersByPath {
+			if c.mode != ModePlan1Guest {
+				hosted = append(hosted, c)
+			}
+		}
 	}
 	m.mu.Unlock()
 
@@ -370,8 +375,13 @@ func (m *Manager) SetGuestPolicy(guestID string, policy GuestPolicy) {
 	m.guests[id] = rec
 	_ = m.saveGuestsLocked()
 	rule := GuestRule{Policy: policy, AuthHash: rec.AuthHash}
-	hosted := make([]*RoomClient, 0, len(m.clientsByPath))
+	hosted := make([]*RoomClient, 0, len(m.clientsByPath)+len(m.foldersByPath))
 	for _, c := range m.clientsByPath {
+		if c.mode != ModePlan1Guest {
+			hosted = append(hosted, c)
+		}
+	}
+	for _, c := range m.foldersByPath {
 		if c.mode != ModePlan1Guest {
 			hosted = append(hosted, c)
 		}
@@ -399,8 +409,13 @@ func (m *Manager) DeleteGuest(guestID string) {
 	}
 	delete(m.guests, id)
 	_ = m.saveGuestsLocked()
-	hosted := make([]*RoomClient, 0, len(m.clientsByPath))
+	hosted := make([]*RoomClient, 0, len(m.clientsByPath)+len(m.foldersByPath))
 	for _, c := range m.clientsByPath {
+		if c.mode != ModePlan1Guest {
+			hosted = append(hosted, c)
+		}
+	}
+	for _, c := range m.foldersByPath {
 		if c.mode != ModePlan1Guest {
 			hosted = append(hosted, c)
 		}
