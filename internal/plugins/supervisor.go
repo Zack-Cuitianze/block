@@ -1909,6 +1909,10 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		}
 	}
 	installedList, _ := s.store.ListInstalled()
+	var localCounts map[string]int
+	if err == nil && inst != nil {
+		localCounts = s.store.StoreInstallCounts()
+	}
 	locale := s.Locale()
 	isEn := normalizeLocale(locale) == "en"
 
@@ -1957,6 +1961,9 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		return
 	}
 	langSnap := s.applyInstalledLocked(inst, installedList)
+	if len(localCounts) > 0 {
+		s.catalog = applyBundledInstallFloor(s.catalog, localCounts)
+	}
 	var reloadTargets []viewKey
 	if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
 		reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)

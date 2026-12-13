@@ -587,12 +587,47 @@ func (s *StoreManager) loadCatalog() (*StoreIndex, time.Time) {
 		}
 	}
 	if err != nil {
-		return seed, time.Time{}
+		return s.applyLocalBundledDownloads(seed), time.Time{}
 	}
 	if hasRegisteredBuiltinSeeds() {
-		return mergeStoreIndexes(parsed, seed), refreshed
+		return s.applyLocalBundledDownloads(mergeStoreIndexes(parsed, seed)), refreshed
 	}
-	return filterStoreIndex(parsed), refreshed
+	return s.applyLocalBundledDownloads(filterStoreIndex(parsed)), refreshed
+}
+
+func (s *StoreManager) applyLocalBundledDownloads(idx *StoreIndex) *StoreIndex {
+	if s == nil || idx == nil {
+		return idx
+	}
+	return applyBundledInstallFloor(idx, s.StoreInstallCounts())
+}
+
+// applyBundledInstallFloor ensures locally installed bundled plugins reflect at least
+// this machine's recorded install count before the daily telemetry ping and store index
+// sync catch up.
+func applyBundledInstallFloor(idx *StoreIndex, counts map[string]int) *StoreIndex {
+	if idx == nil || len(counts) == 0 {
+		return idx
+	}
+	changed := false
+	for _, a := range idx.Apps {
+		if a.IsBundled() && counts[a.ID] > a.Downloads {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return idx
+	}
+	out := *idx
+	out.Apps = make([]StoreAppEntry, len(idx.Apps))
+	copy(out.Apps, idx.Apps)
+	for i := range out.Apps {
+		if out.Apps[i].IsBundled() {
+			out.Apps[i].Downloads = max(out.Apps[i].Downloads, counts[out.Apps[i].ID])
+		}
+	}
+	return &out
 }
 
 func hasRegisteredBuiltinSeeds() bool {
@@ -712,9 +747,9 @@ func (s *StoreManager) RefreshCatalog(ctx context.Context) (*StoreIndex, error) 
 	finishWith := func(idx *StoreIndex, body []byte) (*StoreIndex, error) {
 		_ = os.WriteFile(s.cacheIndexPath(), body, 0o644)
 		if hasRegisteredBuiltinSeeds() {
-			return mergeStoreIndexes(idx, DefaultSeedIndex()), nil
+			return s.applyLocalBundledDownloads(mergeStoreIndexes(idx, DefaultSeedIndex())), nil
 		}
-		return filterStoreIndex(idx), nil
+		return s.applyLocalBundledDownloads(filterStoreIndex(idx)), nil
 	}
 
 	remaining := s.IndexURLs
