@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -50,11 +51,13 @@ type collabCursor struct {
 	focus              int
 	anchor, head       Position
 	anchorU16, headU16 int
+	indexBlock         int
+	steps              []collabRuneStep
 }
 
 type collabBlockSpan struct {
 	u16Start int
-	u16End   int
+	through  int
 	mdText   string
 	plain    string
 }
@@ -143,9 +146,10 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 		return 0, 0, false
 	}
 	rev := s.DocRev()
+	var last collabCursor
 	collabMu.RLock()
 	if st := collabSessions[s]; st != nil {
-		last := st.cursor
+		last = st.cursor
 		if last.rev != 0 && last.rev == rev && last.focus == s.focusedBlock && last.anchor == s.selAnchor && last.head == s.selHead {
 			collabMu.RUnlock()
 			return last.anchorU16, last.headU16, true
@@ -153,6 +157,14 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 	}
 	collabMu.RUnlock()
 	spans := s.collabBlockSpans()
+	active := s.focusedBlock
+	if selected {
+		active = s.selHead.Block
+	}
+	var steps []collabRuneStep
+	if last.rev == rev && last.indexBlock == active {
+		steps = last.steps
+	}
 	mapPos := func(pos Position) int {
 		idx := clampInt(pos.Block, 0, len(s.doc.Blocks)-1)
 		if idx < 0 || idx >= len(spans) {
@@ -167,8 +179,16 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 			}
 			return sp.u16Start
 		}
-		relU16 := collabPlainRuneToMDU16(sp.mdText, sp.plain, pos.Offset)
-		return sp.u16Start + relU16
+		// Build checkpoints only on repeated movement in the same long
+		// block. A new keystroke has a new revision and pays no setup cost.
+		if idx == active && last.rev == rev && last.indexBlock == idx && len(sp.plain) >= 4096 && pos.Offset >= collabRuneStride {
+			if steps == nil {
+				steps = collabRuneSteps(sp.mdText, sp.plain)
+			}
+			i := min(pos.Offset/collabRuneStride, len(steps)-1)
+			return sp.u16Start + steps[i].advance(sp.mdText, sp.plain, pos.Offset-i*collabRuneStride).units
+		}
+		return sp.u16Start + collabPlainRuneToMDU16(sp.mdText, sp.plain, pos.Offset)
 	}
 	if selected {
 		anchor, head = mapPos(s.selAnchor), mapPos(s.selHead)
@@ -178,7 +198,10 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 	}
 	collabMu.Lock()
 	if st := collabSessions[s]; st != nil {
-		st.cursor = collabCursor{rev: rev, focus: s.focusedBlock, anchor: s.selAnchor, head: s.selHead, anchorU16: anchor, headU16: head}
+		st.cursor = collabCursor{
+			rev: rev, focus: s.focusedBlock, anchor: s.selAnchor, head: s.selHead,
+			anchorU16: anchor, headU16: head, indexBlock: active, steps: steps,
+		}
 	}
 	collabMu.Unlock()
 	return anchor, head, true
@@ -569,12 +592,12 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 			eByte := lineByte[last]
 			spans[i] = collabBlockSpan{
 				u16Start: lineU16[first-1],
-				u16End:   lineU16[last],
+				through:  lineU16[last],
 				mdText:   md[sByte:eByte],
 				plain:    plain,
 			}
 			byteCursor = eByte
-			u16Cursor = spans[i].u16End
+			u16Cursor = spans[i].through
 			continue
 		}
 		probe := collabFirstLineSnippet(plain)
@@ -601,12 +624,23 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 		}
 		spans[i] = collabBlockSpan{
 			u16Start: startU,
-			u16End:   endU,
+			through:  endU,
 			mdText:   md[startB:endB],
 			plain:    plain,
 		}
 		byteCursor = endB
 		u16Cursor = endU
+	}
+
+	// A shared boundary belongs to the following block. Prefix maxima
+	// preserve the first matching block even for overlapping HTML lines.
+	for i := range spans {
+		if i+1 < len(spans) && spans[i+1].u16Start <= spans[i].through {
+			spans[i].through--
+		}
+		if i > 0 {
+			spans[i].through = max(spans[i].through, spans[i-1].through)
+		}
 	}
 
 	st = getCollabState(s, true)
@@ -636,9 +670,15 @@ func collabFirstLineSnippet(s string) string {
 	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
 		s = s[:nl]
 	}
-	runes := []rune(s)
-	if len(runes) > 24 {
-		return string(runes[:24])
+	n := 0
+	for end := range s {
+		if n == 24 {
+			if !utf8.ValidString(s[:end]) {
+				return string([]rune(s[:end]))
+			}
+			return s[:end]
+		}
+		n++
 	}
 	return s
 }
@@ -647,13 +687,8 @@ func collabMDU16ToBlockRune(spans []collabBlockSpan, doc *model.Doc, u16Off int)
 	if len(spans) == 0 || doc == nil || len(doc.Blocks) == 0 || u16Off < 0 {
 		return 0, 0, false
 	}
-	idx := len(spans) - 1
-	for i, sp := range spans {
-		if u16Off < sp.u16End || (u16Off == sp.u16End && (i+1 == len(spans) || spans[i+1].u16Start > u16Off)) {
-			idx = i
-			break
-		}
-	}
+	idx := sort.Search(len(spans), func(i int) bool { return spans[i].through >= u16Off })
+	idx = min(idx, len(spans)-1)
 	if idx < 0 || idx >= len(doc.Blocks) {
 		return 0, 0, false
 	}
@@ -663,24 +698,44 @@ func collabMDU16ToBlockRune(spans []collabBlockSpan, doc *model.Doc, u16Off int)
 	return idx, rOff, true
 }
 
+const collabRuneStride = 256
+
+// Each checkpoint records corresponding source and plain-text boundaries.
+// Markdown markers consume UTF-16 units without advancing the displayed text.
+type collabRuneStep struct {
+	source, display, units int
+}
+
+func collabRuneStart(mdText, plain string) collabRuneStep {
+	n := collabLeadingMarkerBytes(mdText, plain)
+	return collabRuneStep{source: n, units: utf16Len(mdText[:n])}
+}
+
+func (p collabRuneStep) advance(mdText, plain string, n int) collabRuneStep {
+	for n > 0 && p.source < len(mdText) && p.display < len(plain) {
+		r, size := utf8.DecodeRuneInString(mdText[p.source:])
+		p.source += size
+		p.units += utf16.RuneLen(r)
+		if next, width := utf8.DecodeRuneInString(plain[p.display:]); next == r {
+			p.display += width
+			n--
+		}
+	}
+	return p
+}
+
+func collabRuneSteps(mdText, plain string) []collabRuneStep {
+	p := collabRuneStart(mdText, plain)
+	steps := []collabRuneStep{p}
+	for p.source < len(mdText) && p.display < len(plain) {
+		p = p.advance(mdText, plain, collabRuneStride)
+		steps = append(steps, p)
+	}
+	return steps
+}
+
 func collabPlainRuneToMDU16(mdText, plain string, targetRune int) int {
-	if targetRune <= 0 || mdText == "" {
-		return collabLeadingMarkerU16(mdText, plain)
-	}
-	startB := collabLeadingMarkerBytes(mdText, plain)
-	u16 := utf16Len(mdText[:startB])
-	pi := 0
-	for _, r := range mdText[startB:] {
-		if pi >= targetRune || plain == "" {
-			return u16
-		}
-		if next, size := utf8.DecodeRuneInString(plain); r == next {
-			plain = plain[size:]
-			pi++
-		}
-		u16 += utf16.RuneLen(r)
-	}
-	return u16
+	return collabRuneStart(mdText, plain).advance(mdText, plain, targetRune).units
 }
 
 func collabMDU16ToPlainRune(mdText, plain string, targetU16 int) int {
@@ -711,10 +766,10 @@ func collabLeadingMarkerBytes(mdText, plain string) int {
 	if plain == "" {
 		return len(strings.TrimRight(mdText, "\r\n"))
 	}
-	first := ""
-	for _, r := range plain {
-		first = string(r)
-		break
+	r, size := utf8.DecodeRuneInString(plain)
+	first := plain[:size]
+	if r == utf8.RuneError && size == 1 {
+		first = "\uFFFD"
 	}
 	// Strip standard block marker prefix on first line before matching plain runes.
 	lineEnd := len(mdText)
@@ -746,16 +801,12 @@ func collabLeadingMarkerBytes(mdText, plain string) int {
 		}
 	}
 	offset := len(line) - len(trimmed)
-	if first != "" && !strings.HasPrefix(mdText[offset:], first) {
+	if !strings.HasPrefix(mdText[offset:], first) {
 		if idx := strings.Index(mdText[offset:lineEnd], first); idx >= 0 && idx <= 4 {
 			offset += idx
 		}
 	}
 	return offset
-}
-
-func collabLeadingMarkerU16(mdText, plain string) int {
-	return utf16Len(mdText[:collabLeadingMarkerBytes(mdText, plain)])
 }
 
 func utf16Len(s string) int {
