@@ -24,7 +24,15 @@ func lookupFocusedGuide(name, lang string) (string, bool) {
 		return section("00-architecture-and-router.md", "## capabilities")
 	case "limits":
 		return section(guideAPI, "## 5. ")
-	case "lifecycle", "recovery", "patterns/auto-save", "patterns/ai-rewrite", "patterns/files", "patterns/network", "platform/windows", "platform/linux", "platform/macos":
+	case "patterns":
+		var topics []string
+		for _, line := range strings.Split(doc(guideWorkflows), "\n") {
+			if strings.HasPrefix(line, "## patterns/") {
+				topics = append(topics, "- "+strings.TrimPrefix(line, "## "))
+			}
+		}
+		return strings.Join(topics, "\n"), len(topics) > 0
+	case "lifecycle", "recovery", "platform/windows", "platform/linux", "platform/macos":
 		return section(guideWorkflows, "## "+name+" ")
 	case "install", "debug", "store", "publish":
 		body := doc("reference/install-debug-and-store.md")
@@ -39,6 +47,9 @@ func lookupFocusedGuide(name, lang string) (string, bool) {
 			}
 		}
 		return sliceMarkdownSection(body, prefix)
+	}
+	if key, ok := strings.CutPrefix(name, "patterns/"); ok && key != "" && !strings.ContainsAny(key, " \t\r\n") {
+		return section(guideWorkflows, "## "+name+" ")
 	}
 	if id, ok := strings.CutPrefix(name, "catalog/"); ok && pluginIDRe.MatchString(id) {
 		var matches []string

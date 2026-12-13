@@ -593,7 +593,7 @@ func mcpToolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"topic": map[string]any{
 						"type":        "string",
-						"description": "Default router. Use host-capabilities for live JSON, capabilities, lifecycle, limits, catalog/<id>, platform/windows|linux|macos, patterns/auto-save|ai-rewrite|files|network, error/-32006, permission/notes:write, plugin.command, host.notes.read, host.fs, UIPage, kv or a contributes key like panels for one recipe. Batch up to 16 focused topics with commas. Fetch full documents separately: catalog, workflows, types, manifest, host_api, install, publish, README.",
+						"description": "Default router. Use host-capabilities for live JSON, capabilities, lifecycle, limits, catalog/<id>, platform/windows|linux|macos, patterns for the use-case index, patterns/tasks or patterns/rag for a specific workflow, error/-32006, permission/notes:write, plugin.command, host.notes.read, host.fs, UIPage, kv or a contributes key like panels for one recipe. Batch up to 16 focused topics with commas. Fetch full documents separately: catalog, workflows, types, manifest, host_api, install, publish, README.",
 					},
 					"locale": map[string]any{
 						"type":        "string",

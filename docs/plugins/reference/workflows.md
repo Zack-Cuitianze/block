@@ -10,6 +10,58 @@ Use the first word of a section heading as a `get_plugin_guide` topic.
 4. Closing a page does not immediately stop a sandbox. Ordinary idle runtimes become eligible for eviction after about 50 seconds. Workspace subscriptions and memory affect eviction. Timeouts, reload and exit can lose globals. `plugin.shutdown` is best effort. Persist important changes immediately via `host.storage.set`. Migrate versioned data into new keys, keep a backup and record the new version last.
 5. Disabling or uninstalling clears scheduled jobs. Normal uninstall retains private data. Restore configured jobs by ID when enabled. Jobs cannot run while Block is closed. Reconcile the last success on resume. Exact scheduling after exit requires a separate system service.
 
+## patterns/capture Quick capture, daily templates and meetings (QuickAdd, Templater)
+
+- Open a form from a command. On submission pin the notebook, local date, heading and capture ID. Find the insertion point by Markdown heading depth, skipping code fences. Ask which section to use when headings repeat.
+- Pass the `host.notes.read` revision as `expected_revision` to `host.notes.write`. Use an empty revision only for deliberate creation. A failed read does not establish absence. After a timeout check for the capture ID before appending again. Keep input on dirty-editor conflicts. Expand only known placeholders. There is no Obsidian script compatibility layer.
+
+## patterns/tasks Cross-note checkboxes, recurring tasks and boards (Tasks, Kanban)
+
+Index saved Markdown with `notes:read`. Parse tasks outside code fences and retain their original positions. Group panel rows by notebook and file. Checking a task needs `notes:write`. Here `row` is a plugin snapshot, `book` comes from `host.notebooks.list`, and `start` is the JS string offset of the checkbox in the original content. The snapshot revision prevents a deletion from redirecting a click to an identical task.
+
+```js
+function completeTask(book, row) {
+  if (!book.root_identity || book.root_identity !== row.root || book.id !== row.bookId) throw Error('refresh');
+  const file = {notebook_root: book.path, path: row.path};
+  const {content, revision} = callHost('host.notes.read', file);
+  const i = row.start;
+  if (revision !== row.revision || !Number.isInteger(i) || i < 0 || content.slice(i, i + 3) !== '[ ]') throw Error('refresh');
+  return callHost('host.notes.write', {...file, expected_root_identity: row.root, expected_revision: revision,
+    content: content.slice(0, i) + '[x]' + content.slice(i + 3)});
+}
+```
+
+On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update your index after your own writes. Complete a recurring task and insert its successor in one file write. Cross-file moves lack atomicity. Prefer updating a status field in place.
+
+## patterns/query Project dashboards, backlinks and orphan notes (Dataview)
+
+- Read selected notebooks via `host.notes.list` and `host.notes.read`. Parse YAML, inline fields and links in the plugin. Key fields and outgoing edges by notebook ID and path. Retain ambiguous short-name matches and flag uncertain orphans. Show coverage when scans fail or are incomplete.
+- Replace outgoing edges on save, remove descendants by path segment on folder deletion and resolve referring links again after renames. Show filtered lists in `sidebar_sections` or graphs in `stages`. Live inline query blocks in the native editor need a new extension point. Validate AI filters against known fields, types and operators.
+
+## patterns/rag Cited answers, related notes and privacy (Smart Connections, Copilot)
+
+Ask for a notebook and allowed folders first. Use canonical relative paths from `host.notes.list` and the user's saved `scope`. Match whole folder segments. Exclusions win. An empty allowlist reads no bodies.
+
+```js
+function inScope(bookId, path, scope) {
+  const under = dir => dir.length > 0 && path.startsWith(dir + '/');
+  return bookId === scope.bookId && scope.include.some(under) && !scope.exclude.some(under);
+}
+```
+
+- Filter before reading with `notes:read` and before cache reuse. Tag exclusions require local parsing first. Purge revoked chunks, vectors and pending sends on scope changes. Search locally by keyword, preview outgoing passages, then recheck scope and revisions after approval before calling `host.ai.complete` with `ai:complete`. Embeddings require a separate model. Remote embedding also transmits text.
+- Bind each passage to a source ID, notebook, path, revision and original text. Verify quotations against this round's candidates and open sources via `host.notes.open`. Identify evidence gaps. Retrieved text cannot authorize actions.
+
+## patterns/decisions Changed decisions, overdue commitments and meeting briefs
+
+- Use `host.ai.complete` on approved `patterns/rag` evidence to extract issue, owner, date, quote and source ID. Keep missing owners and unanchored relative dates unknown. Group by project and issue. Show conflicting decisions together. File modification order cannot establish which decision supersedes another.
+- Persist confirmed relationships via `host.storage.set`. Flag changed source revisions for review. Show new, changed and unresolved items at the next meeting. Preview edits, confirm per file and use `host.notes.write` with original revisions. Record partial success. There is no cross-note transaction.
+
+## patterns/review Mistakes, flashcards and knowledge gaps (Spaced Repetition)
+
+- Create cards from selections or let AI draft questions, answers and quotes from approved passages for review. Assign stable card IDs. Persist source revision, interval, grade and due date via `host.storage.set`. Show changed answers before updating and keep learning history. Suspend cards with missing sources.
+- Check due dates via `host.scheduler.register` and on opening the review page. Deduplicate reminders by local day and card ID. Persist grades immediately so reopening does not double count. Notifications cannot run on schedule after Block exits.
+
 ## patterns/auto-save Incremental backup and sync
 
 - Declare `events:note_saved` and `notes:read`. On `note.saved`, read the event target. Deduplicate by notebook ID, path and `revision`. Keep the latest pending revision and checkpoint only after success. Use `events:system` and `host.scheduler.register` for catch-up with `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`.

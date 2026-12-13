@@ -18,6 +18,6 @@
 ## 按需取文档
 
 - MCP 的 `topic` 可填挂载点、`host.notes.write`、`plugin.command`、`permission/notes:write`、`error/-32006`、`UIPage`、`types`。用逗号合查最多 16 个小条目，整篇单查。
-- 组合功能查 `lifecycle`、`limits`、`platform/windows`、`platform/macos`、`platform/linux`、`patterns/auto-save`、`patterns/ai-rewrite`、`patterns/files`、`patterns/network`。安装查 `install`，上架查 `publish`。
+- 按需求查 `patterns` 获取场景目录，再查具体主题，如 `patterns/tasks`、`patterns/rag`。运行限制查 `lifecycle`、`limits`、`platform/windows`、`platform/macos`、`platform/linux`。安装查 `install`，上架查 `publish`。
 - 开发先取最小示例，声明最少权限。`install_dev_plugin` 接受 `id` 和相对路径到文本的 `files`，检查 `errors` 与 `recent_webview_errors`。无 MCP 时交付 `/* @block-plugin {...} */` 单文件或 `=== FILE: 相对路径 ===` 多文件。
 - 网页入口见[目录](README.md)、[已有插件](catalog.md)、[组合与恢复](reference/workflows.md)、[挂载示例](templates/06-contributes-recipes.md)、[接口](reference/host-api-reference.md)、[清单](reference/manifest-and-ui-schema.md)。
