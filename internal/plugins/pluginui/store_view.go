@@ -409,10 +409,10 @@ func renderStoreCategoryTabs(
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	bar := ui.Column(c.Key("app-store-cat-bar")).Relative().FillWidth().MinWidth(0).Gap(theme.Space12)
+	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
 	bar.Children(func() {
 		// 零高度绝对锚点：不占布局空间，跳转时滚到顶可让标题落在浮动顶栏下方。
-		anchor := ui.Box(c.Key("app-store-cat-pad")).Absolute().Top(-theme.DockHeaderHeight).Left(0).Size(0, 0).PointerEvents(ui.PointerNone)
+		anchor := ui.Box(c.Key("app-store-cat-pad")).Absolute().Top(-theme.DockHeaderHeight).Left(0).Size(0, 0)
 		if ctrl.storeJumpToCatalog {
 			anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
 			ctrl.storeJumpToCatalog = false
