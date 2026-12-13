@@ -28,10 +28,13 @@ type codeVirtChunk struct {
 	spans      []ui.Span
 	spansReady bool
 	measuredH  float32
+	docY       float32
+	painted    bool
 	lay        *ui.TextLayout
 	layW       float32
 	layFont    string
 	layFontSz  float32
+	layEpoch   uint64
 }
 
 type codeVirtState struct {
@@ -41,6 +44,9 @@ type codeVirtState struct {
 	colors  syntaxColorKey
 	langGen uint64
 	lines   int
+	runes   int
+	active  bool
+	mounted []int
 	chunks  []codeVirtChunk
 }
 
@@ -145,6 +151,7 @@ func (s *Session) ensureCodeVirtState(id model.BlockID, code, canon string, dark
 		colors:  colors,
 		langGen: langGen,
 		lines:   lineIdx,
+		runes:   runePos,
 		chunks:  chunks,
 	}
 	s.codeVirtCache[id] = st
@@ -180,6 +187,30 @@ func (st *codeVirtState) chunkSpans(ci int) []ui.Span {
 	}
 	ch.spans = spans
 	return ch.spans
+}
+
+// A mounted chunk owns the layout shared by pointer hits, selection and find.
+// Geometry survives eviction so revisiting a wrapped chunk keeps its position.
+func (ch *codeVirtChunk) layout(width float32, font string, size float32) *ui.TextLayout {
+	epoch := theme.FontEpoch()
+	if ch.lay == nil || ch.layW != width || ch.layFont != font || ch.layFontSz != size || ch.layEpoch != epoch {
+		ch.lay = ui.ShapeText(ch.text, ui.Font{Family: font, Size: size, Weight: theme.WeightRegular, LineHeight: 1.5}, width)
+		ch.layW, ch.layFont, ch.layFontSz, ch.layEpoch = width, font, size, epoch
+	}
+	return ch.lay
+}
+
+func (ch *codeVirtChunk) release() {
+	ch.spans, ch.lay = nil, nil
+	ch.spansReady, ch.painted = false, false
+}
+
+func (st *codeVirtState) trim() {
+	for _, i := range st.mounted {
+		st.chunks[i].release()
+	}
+	st.mounted = st.mounted[:0]
+	st.active = false
 }
 
 func (st *codeVirtState) chunkHeight(ci int, lineH float32) float32 {
@@ -337,25 +368,26 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 		visEnd = visStart
 	}
 
-	mount := make([]bool, numChunks)
-	for ci := visStart; ci <= visEnd; ci++ {
-		mount[ci] = true
-	}
+	// At most three distant chunks are needed outside the visible range.
+	jumpChunk, anchorChunk, headChunk := -1, -1, -1
 	if s.jump.block == id && s.jump.startRune >= 0 {
-		if jci := st.chunkIndexForRune(s.jump.startRune); jci >= 0 {
-			mount[jci] = true
-		}
+		jumpChunk = st.chunkIndexForRune(s.jump.startRune)
 	}
 	selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx)
 	if selOk && selHi > selLo {
-		if ci := st.chunkIndexForRune(selLo); ci >= 0 {
-			mount[ci] = true
-		}
-		if ci := st.chunkIndexForRune(selHi); ci >= 0 {
-			mount[ci] = true
+		anchorChunk = st.chunkIndexForRune(selLo)
+		headChunk = st.chunkIndexForRune(selHi)
+	}
+	mount := func(i int) bool {
+		return (i >= visStart && i <= visEnd) || i == jumpChunk || i == anchorChunk || i == headChunk
+	}
+	for _, i := range st.mounted {
+		if !mount(i) {
+			st.chunks[i].release()
 		}
 	}
-
+	st.mounted = st.mounted[:0]
+	st.active = true
 	matches, firstMatchIdx := s.findMatchesForBlock(idx)
 
 	wrap := ui.Column(c.Key("code-virt-col")).FillWidth().Cursor(ui.CursorText)
@@ -366,10 +398,10 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 	wrap.Children(func() {
 		ci := 0
 		for ci < numChunks {
-			if !mount[ci] {
+			if !mount(ci) {
 				startGap := ci
 				var gapH float32
-				for ci < numChunks && !mount[ci] {
+				for ci < numChunks && !mount(ci) {
 					gapH += st.chunkHeight(ci, lineH)
 					ci++
 				}
@@ -381,6 +413,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 
 			chunkIdx := ci
 			ch := &st.chunks[chunkIdx]
+			st.mounted = append(st.mounted, chunkIdx)
 			spans := st.chunkSpans(chunkIdx)
 			var el ui.Element
 			if len(spans) == 0 {
@@ -406,20 +439,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 					if r.W <= 0 || chText == "" {
 						return
 					}
-					chPtr := &st.chunks[chunkIdx]
-					lay := chPtr.lay
-					if lay == nil || chPtr.layW != r.W || chPtr.layFont != cdFont || chPtr.layFontSz != codeFontSz {
-						lay = ui.ShapeText(chText, ui.Font{
-							Family:     cdFont,
-							Size:       codeFontSz,
-							Weight:     theme.WeightRegular,
-							LineHeight: 1.5,
-						}, r.W)
-						chPtr.lay = lay
-						chPtr.layW = r.W
-						chPtr.layFont = cdFont
-						chPtr.layFontSz = codeFontSz
-					}
+					lay := st.chunks[chunkIdx].layout(r.W, cdFont, codeFontSz)
 					if lay == nil {
 						return
 					}
@@ -481,7 +501,9 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 
 			el.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				if r.H > 0 {
-					st.chunks[chunkIdx].measuredH = r.H
+					ch.measuredH = r.H
+					ch.docY = s.winToDocRect(r).Y
+					ch.painted = true
 				}
 			})
 			ci++

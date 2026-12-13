@@ -2693,6 +2693,13 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	pal := theme.Ocean()
 	dark := pal.Dark
 	id := b.ID
+	if st := s.codeVirtCache[id]; st != nil {
+		// The focused text area has different geometry from the virtual preview.
+		st.active = false
+		if st.code != b.Code {
+			delete(s.codeVirtCache, id)
+		}
+	}
 	canon := codepreview.CanonicalLanguage(b.Language)
 	if canon == "mindmap" {
 		s.renderMindMapCodeBlock(c, idx, b, isFocused, isHovered, readOnly)

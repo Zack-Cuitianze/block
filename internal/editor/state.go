@@ -773,6 +773,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	clear(s.textLayoutCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)
+	clear(s.codeVirtCache)
 	clear(s.codePreviewCache)
 	clear(s.tableColCache)
 	clear(s.tableGridGeoms)
@@ -842,6 +843,7 @@ func (s *Session) Close() {
 	clear(s.textLayoutCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)
+	clear(s.codeVirtCache)
 	clear(s.codePreviewCache)
 	clear(s.tableColCache)
 	clear(s.blockIdxCache)
@@ -890,6 +892,9 @@ func (s *Session) TrimInactiveCaches() {
 	clear(s.textLayoutCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)
+	for _, st := range s.codeVirtCache {
+		st.trim()
+	}
 }
 
 func (s *Session) Dirty() bool {

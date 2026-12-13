@@ -172,6 +172,11 @@ func (s *Session) blockSelectionLen(idx int) int {
 			return g.textRunes
 		}
 	}
+	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+		if st := s.codeVirtCache[b.ID]; st != nil && st.code == b.Code {
+			return st.runes
+		}
+	}
 	return utf8.RuneCountInString(b.PlainText())
 }
 
@@ -2361,7 +2366,14 @@ func (s *Session) hitOffsetInRichBlock(idx int, b *model.Block, rowRect ui.Rect,
 }
 
 func (s *Session) hitOffsetInCodeBlock(b *model.Block, rowRect ui.Rect, wx, wy float32) int {
-	rlen := utf8.RuneCountInString(b.Code)
+	st := s.codeVirtCache[b.ID]
+	var rlen int
+	if st != nil && st.code == b.Code {
+		rlen = st.runes
+	} else {
+		st = nil
+		rlen = utf8.RuneCountInString(b.Code)
+	}
 	if rlen == 0 {
 		return 0
 	}
@@ -2379,6 +2391,24 @@ func (s *Session) hitOffsetInCodeBlock(b *model.Block, rowRect ui.Rect, wx, wy f
 	}
 	if ly > tr.H+4 {
 		return rlen
+	}
+	// Hit the actual painted row, including wraps. Unmeasured gaps above
+	// the viewport can be estimates and must not shift a pointer hit.
+	if st != nil && st.active {
+		y := s.winToDocRect(tr).Y + clampFloat32(ly, 0, max(tr.H-0.5, 0))
+		for _, i := range st.mounted {
+			ch := &st.chunks[i]
+			if !ch.painted || y < ch.docY || y >= ch.docY+ch.measuredH {
+				continue
+			}
+			if ch.text == "" {
+				return ch.startRune
+			}
+			if layout := ch.layout(tr.W, resolvedCodeFont(), s.codeFontSize()); layout != nil {
+				cp := layout.PositionAt(ui.Point{X: lx, Y: y - ch.docY})
+				return clampInt(ch.startRune+utf16OffsetToRuneOffset(ch.text, cp.Index), ch.startRune, ch.endRune)
+			}
+		}
 	}
 	layout := s.cachedShapeBlock(b.ID, b.Code, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
 	if layout == nil {
