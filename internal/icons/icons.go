@@ -476,24 +476,36 @@ func DrawFileRef(c *ui.Context, glyph Icon, size float32, colors theme.IconColor
 
 func drawLayers(c *ui.Context, layers iconLayers, size float32, colors theme.IconColors) ui.Element {
 	root := ui.Box(c).Size(size, size).Shrink(0)
-	root.Children(func() {
-		if colors.Fill.A > 0 && layers.fill != nil {
-			ui.Icon(c, layers.fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
+	v := ui.Local(root, "icoPaint", func() iconPaint { return iconPaint{} })
+	if v == nil {
+		return root
+	}
+	if v.draw == nil {
+		v.draw = v.paint
+	}
+	v.set(layers, colors)
+	return root.Draw(v.draw)
+}
+
+// The layers share a rectangle. Paint them in the same order as the
+// animated path, without laying out five absolute children per icon.
+type iconPaint struct {
+	slots [5]*ui.SVG
+	rest  [5]ui.Color
+	draw  func(*ui.Painter, ui.Rect)
+}
+
+func (v *iconPaint) paint(p *ui.Painter, r ui.Rect) {
+	for i, svg := range v.slots {
+		if svg != nil && v.rest[i].A > 0 {
+			p.Icon(svg, r, v.rest[i])
 		}
-		if colors.Shade.A > 0 && layers.shade != nil {
-			ui.Icon(c, layers.shade).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Shade)
-		}
-		if colors.Line.A > 0 && layers.line != nil {
-			ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
-		}
-		if colors.Detail.A > 0 && layers.detail != nil {
-			ui.Icon(c, layers.detail).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Detail)
-		}
-		if colors.Accent.A > 0 && layers.accent != nil {
-			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
-		}
-	})
-	return root
+	}
+}
+
+func (v *iconPaint) set(layers iconLayers, colors theme.IconColors) {
+	v.slots = [5]*ui.SVG{layers.fill, layers.shade, layers.line, layers.detail, layers.accent}
+	v.rest = [5]ui.Color{colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent}
 }
 
 // DrawStroke renders only the line and accent SVG layers of an icon in a single tint,
@@ -503,19 +515,11 @@ func DrawStroke(c *ui.Context, glyph Icon, size float32, tint ui.Color) ui.Eleme
 		return ui.Box(c).Size(0, 0).Shrink(0)
 	}
 	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
-	root := ui.Box(c).Size(size, size).Shrink(0)
-	root.Children(func() {
-		if tint.A > 0 && layers.line != nil {
-			ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
-		}
-		if tint.A > 0 && layers.accent != nil {
-			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
-		}
-	})
-	return root
+	return drawLayers(c, layers, size, theme.IconColors{Line: tint, Accent: tint})
 }
 
 type iconAnimState struct {
+	iconPaint
 	engaged bool
 	ch      [5]iconColorChannel
 }
@@ -534,33 +538,19 @@ func drawAnimatedLayers(c *ui.Context, layers iconLayers, size float32, colors t
 
 	lit := active && colors.Lit
 	state := ui.Local(root, "icoAnimState", func() iconAnimState { return iconAnimState{} })
-	if state != nil && !state.engaged && !lit {
-		root.Children(func() {
-			if colors.Fill.A > 0 && layers.fill != nil {
-				ui.Icon(c, layers.fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
-			}
-			if colors.Shade.A > 0 && layers.shade != nil {
-				ui.Icon(c, layers.shade).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Shade)
-			}
-			if colors.Line.A > 0 && layers.line != nil {
-				ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
-			}
-			if colors.Detail.A > 0 && layers.detail != nil {
-				ui.Icon(c, layers.detail).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Detail)
-			}
-			if colors.Accent.A > 0 && layers.accent != nil {
-				ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
-			}
-		})
-		return root
-	}
-
 	if state == nil {
 		return root
 	}
+	if state.draw == nil {
+		state.draw = state.paint
+	}
+	state.set(layers, colors)
+	root.Draw(state.draw)
+	if !state.engaged && !lit {
+		return root
+	}
 	now := c.Now()
-	slots := [5]*ui.SVG{layers.fill, layers.shade, layers.line, layers.detail, layers.accent}
-	rest := [5]ui.Color{colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent}
+	rest := state.rest
 	if !state.engaged && lit {
 		// Light up from the resting colors as they are now, without fading
 		// in from whatever the icon showed before a theme change.
@@ -578,7 +568,7 @@ func drawAnimatedLayers(c *ui.Context, layers iconLayers, size float32, colors t
 	allSettled := true
 	for i := range state.ch {
 		state.ch[i].retarget(now, targets[i], anims[i])
-		if slots[i] != nil && !state.ch[i].settled(now) {
+		if state.slots[i] != nil && !state.ch[i].settled(now) {
 			allSettled = false
 		}
 	}
@@ -586,28 +576,33 @@ func drawAnimatedLayers(c *ui.Context, layers iconLayers, size float32, colors t
 		state.engaged = false
 	}
 
-	// The colors move as the icon paints: a hover fade repaints the icon
-	// alone instead of building the whole window anew every frame.
-	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		at := p.Now()
-		moving := false
-		for i, svg := range slots {
-			if svg == nil {
-				continue
-			}
-			ch := &state.ch[i]
-			if !ch.settled(at) {
-				moving = true
-			}
-			if col := ch.at(at); col.A > 0 {
-				p.Icon(svg, r, col)
-			}
-		}
-		if moving {
-			p.AnimationFrame()
-		}
-	})
 	return root
+}
+
+// The colors move as the icon paints: a hover fade repaints the icon
+// alone instead of building the whole window anew every frame.
+func (state *iconAnimState) paint(p *ui.Painter, r ui.Rect) {
+	if !state.engaged {
+		state.iconPaint.paint(p, r)
+		return
+	}
+	at := p.Now()
+	moving := false
+	for i, svg := range state.slots {
+		if svg == nil {
+			continue
+		}
+		ch := &state.ch[i]
+		if !ch.settled(at) {
+			moving = true
+		}
+		if col := ch.at(at); col.A > 0 {
+			p.Icon(svg, r, col)
+		}
+	}
+	if moving {
+		p.AnimationFrame()
+	}
 }
 
 // iconColorChannel is one layer's color fading from from to to, as

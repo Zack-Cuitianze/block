@@ -23,6 +23,7 @@ import (
 	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/fuzzy"
+	"block/internal/icons"
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/plugins"
@@ -120,12 +121,14 @@ func windowChrome() {
 	view := ui.NewTester(func(c *ui.Context) {
 		ui.Row(c).Children(func() {
 			for range 8 {
+				icons.DrawAnimated(c, icons.Note, 16, colors, false)
+				icons.Draw(c, icons.Folder, 16, colors)
 				pluginui.DrawDuoSpec(c, spec, 16, colors)
 				pluginui.DrawDuoSpecAnimated(c, spec, 16, colors, false)
 			}
 		})
-	}, 320, 32)
-	bench("plugin-icons", 100, 8<<10, time.Millisecond, func(int) { view.Frame() })
+	}, 540, 32)
+	bench("window-icons", 100, 8<<10, time.Millisecond, func(int) { view.Frame() })
 }
 
 var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)
