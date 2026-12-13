@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"sync"
-	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/reearth/ygo/crdt"
 )
@@ -17,6 +17,7 @@ type CRDTDocument struct {
 	mu      sync.Mutex
 	doc     *crdt.Doc
 	text    *crdt.YText
+	rawMD   string // exact Y.Text, distinct from the repaired editor representation
 	lastMD  string
 	pending [][]byte
 }
@@ -52,7 +53,7 @@ func NewCRDTDocument(clientID uint64, initialMD string) *CRDTDocument {
 		doc.Transact(func(tx *crdt.Transaction) {
 			txt.Insert(tx, 0, initialMD, nil)
 		}, "init")
-		d.lastMD = initialMD
+		d.rawMD, d.lastMD = initialMD, initialMD
 	}
 	return d
 }
@@ -61,7 +62,7 @@ func NewCRDTDocument(clientID uint64, initialMD string) *CRDTDocument {
 func (d *CRDTDocument) Markdown() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.text.ToString()
+	return d.rawMD
 }
 
 // SetBaseSyncedMD records the last text synchronized with the editor model
@@ -106,11 +107,10 @@ func (d *CRDTDocument) LoadSnapshot(snap []byte) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := crdt.ApplyUpdateV1(d.doc, snap, "init"); err != nil {
-		return err
-	}
-	d.lastMD = d.text.ToString()
-	return nil
+	err := crdt.ApplyUpdateV1(d.doc, snap, "init")
+	d.rawMD = d.text.ToString()
+	d.lastMD = d.rawMD
+	return err
 }
 
 // CommitLocalMarkdown diffs nextMD against the current CRDT text and produces
@@ -118,7 +118,7 @@ func (d *CRDTDocument) LoadSnapshot(snap []byte) error {
 func (d *CRDTDocument) CommitLocalMarkdown(nextMD string) ([]byte, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	cur := d.text.ToString()
+	cur := d.rawMD
 	// Use lastMD only to avoid spurious commits when editor normalizes cleanly;
 	// actual CRDT edits always diff against cur so positions stay exact.
 	if nextMD == d.lastMD || nextMD == cur {
@@ -136,10 +136,11 @@ func (d *CRDTDocument) CommitLocalMarkdown(nextMD string) ([]byte, bool) {
 			d.text.Delete(tx, pos, del)
 		}
 		if ins != "" {
-			d.text.Insert(tx, pos, ins, nil)
+			d.text.Insert(tx, pos, strings.Clone(ins), nil)
 		}
 	}, "local")
-	d.lastMD = d.text.ToString()
+	d.rawMD = d.text.ToString()
+	d.lastMD = d.rawMD
 	if len(d.pending) == 0 {
 		return nil, false
 	}
@@ -159,22 +160,39 @@ func (d *CRDTDocument) CommitLocalMarkdown(nextMD string) ([]byte, bool) {
 // ApplyRemoteUpdate integrates a decrypted Yjs V1 update from another peer.
 // Returns the updated Markdown string and whether the rendered text actually changed.
 func (d *CRDTDocument) ApplyRemoteUpdate(update []byte) (md string, changed bool, err error) {
-	if len(update) == 0 {
-		return d.Markdown(), false, nil
-	}
+	return d.applyRemoteUpdates([][]byte{update})
+}
+
+// A joining peer only observes the final document. Merge the update log
+// before materializing and repairing Markdown once. If a log cannot be
+// merged, let the decoder process it in the original order.
+func (d *CRDTDocument) applyRemoteUpdates(updates [][]byte) (string, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	before := d.text.ToString()
-	if err := crdt.ApplyUpdateV1(d.doc, update, "remote"); err != nil {
-		return before, false, err
+	before := d.rawMD
+	if len(updates) == 0 {
+		return before, false, nil
 	}
-	after := d.text.ToString()
-	if after == before {
-		return after, false, nil
+	if len(updates) > 2 {
+		if merged, err := crdt.MergeUpdatesV1(updates...); err == nil {
+			updates = [][]byte{merged}
+		}
 	}
-	repaired := RepairConcurrentMarkdown(after)
-	d.lastMD = repaired
-	return repaired, true, nil
+	for _, update := range updates {
+		if len(update) == 0 {
+			continue
+		}
+		if err := crdt.ApplyUpdateV1(d.doc, update, "remote"); err != nil {
+			d.rawMD = d.text.ToString()
+			return before, false, err
+		}
+	}
+	d.rawMD = d.text.ToString()
+	if d.rawMD == before {
+		return before, false, nil
+	}
+	d.lastMD = RepairConcurrentMarkdown(d.rawMD)
+	return d.lastMD, true, nil
 }
 
 // ForkAndMergeDisk merges an external on-disk Markdown edit (originating from baseStateSnap -> diskMD)
@@ -201,7 +219,7 @@ func (d *CRDTDocument) ForkAndMergeDisk(baseStateSnap []byte, diskMD string) (me
 
 	baseStr := baseText.ToString()
 	if baseStr == diskMD {
-		return d.text.ToString(), nil, false, nil
+		return d.rawMD, nil, false, nil
 	}
 	pos, del, ins := DiffUTF16(baseStr, diskMD)
 	baseDoc.Transact(func(tx *crdt.Transaction) {
@@ -209,17 +227,19 @@ func (d *CRDTDocument) ForkAndMergeDisk(baseStateSnap []byte, diskMD string) (me
 			baseText.Delete(tx, pos, del)
 		}
 		if ins != "" {
-			baseText.Insert(tx, pos, ins, nil)
+			baseText.Insert(tx, pos, strings.Clone(ins), nil)
 		}
 	}, "disk")
 
 	svBefore := crdt.EncodeStateVectorV1(d.doc)
-	beforeLive := d.text.ToString()
+	beforeLive := d.rawMD
 	forkState := crdt.EncodeStateAsUpdateV1(baseDoc, nil)
-	if err := crdt.ApplyUpdateV1(d.doc, forkState, "remote"); err != nil {
+	err = crdt.ApplyUpdateV1(d.doc, forkState, "remote")
+	d.rawMD = d.text.ToString()
+	if err != nil {
 		return beforeLive, nil, false, err
 	}
-	afterLive := d.text.ToString()
+	afterLive := d.rawMD
 	sv, err := crdt.DecodeStateVectorV1(svBefore)
 	if err != nil {
 		outgoingUpdate = crdt.EncodeStateAsUpdateV1(d.doc, nil)
@@ -273,20 +293,49 @@ func DiffUTF16(a, b string) (pos, del int, ins string) {
 	if a == b {
 		return 0, 0, ""
 	}
-	ar, br := []rune(a), []rune(b)
+	// Compare bytes, then round each end out to a complete code point.
+	// A UTF-16 offset counts supplementary runes twice. No UTF-32 copies
+	// of either document are needed for a one-character edit.
 	p := 0
-	for p < len(ar) && p < len(br) && ar[p] == br[p] {
+	const stride = 64
+	for p+stride <= min(len(a), len(b)) && a[p:p+stride] == b[p:p+stride] {
+		p += stride
+	}
+	for p < len(a) && p < len(b) && a[p] == b[p] {
 		p++
 	}
-	s := 0
-	for s < len(ar)-p && s < len(br)-p && ar[len(ar)-1-s] == br[len(br)-1-s] {
-		s++
+	for p > 0 && p < len(a) && !utf8.RuneStart(a[p]) {
+		p--
 	}
-	return UTF16LenRunes(ar[:p]), UTF16LenRunes(ar[p : len(ar)-s]), string(br[p : len(br)-s])
+	i, j := len(a), len(b)
+	for i-p >= stride && j-p >= stride && a[i-stride:i] == b[j-stride:j] {
+		i -= stride
+		j -= stride
+	}
+	for i > p && j > p && a[i-1] == b[j-1] {
+		i--
+		j--
+	}
+	for i < len(a) && !utf8.RuneStart(a[i]) {
+		i++
+		j++
+	}
+	ins = b[p:j]
+	if !utf8.ValidString(ins) {
+		ins = string([]rune(ins))
+	}
+	return UTF16Len(a[:p]), UTF16Len(a[p:i]), ins
 }
 
 func UTF16Len(s string) int {
-	return len(utf16.Encode([]rune(s)))
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xffff {
+			n++
+		}
+	}
+	return n
 }
 
 func UTF16LenRunes(r []rune) int {
@@ -304,45 +353,58 @@ func UTF16LenRunes(r []rune) int {
 // RepairConcurrentMarkdown repairs benign concurrent formatting boundary splits
 // (such as concurrent bold edits leaving dangling unmatched `**` outside code blocks).
 func RepairConcurrentMarkdown(src string) string {
-	lines := strings.Split(src, "\n")
+	if !strings.Contains(src, "*") {
+		return src
+	}
+	var out strings.Builder
 	inFence := false
-	changed := false
-	for i, line := range lines {
+	start, copied := 0, 0
+	for line := range strings.SplitSeq(src, "\n") {
+		end := start + len(line)
+		start = end + 1
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			inFence = !inFence
 			continue
 		}
-		if inFence {
+		if inFence || !unbalancedBold(line) {
 			continue
 		}
-		// Skip inline code tokens when counting bold delimiters
-		outside := stripInlineCodeSpans(line)
-		if strings.Count(outside, "**")%2 == 1 {
-			lines[i] = line + "**"
-			changed = true
+		if copied == 0 {
+			out.Grow(len(src) + 16)
 		}
+		out.WriteString(src[copied:end])
+		out.WriteString("**")
+		copied = end
 	}
-	if !changed {
+	if copied == 0 {
 		return src
 	}
-	return strings.Join(lines, "\n")
+	out.WriteString(src[copied:])
+	return out.String()
 }
 
-func stripInlineCodeSpans(s string) string {
-	if !strings.ContainsRune(s, '`') {
-		return s
+// Count non-overlapping pairs as if backtick spans had been removed.
+func unbalancedBold(line string) bool {
+	i := strings.IndexByte(line, '*')
+	if i < 0 {
+		return false
 	}
-	var sb strings.Builder
-	inCode := false
-	for i := 0; i < len(s); i++ {
-		if s[i] == '`' {
-			inCode = !inCode
-			continue
-		}
-		if !inCode {
-			sb.WriteByte(s[i])
+	if !strings.Contains(line, "`") {
+		return strings.Count(line[i:], "**")%2 != 0
+	}
+	odd, star, code := false, false, false
+	for i := range len(line) {
+		if line[i] == '`' {
+			code = !code
+		} else if !code {
+			if line[i] == '*' && star {
+				odd = !odd
+				star = false
+			} else {
+				star = line[i] == '*'
+			}
 		}
 	}
-	return sb.String()
+	return odd
 }

@@ -1,6 +1,7 @@
 package collab
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -48,6 +49,7 @@ type RoomClient struct {
 	colorHex  string
 
 	crdt          *CRDTDocument
+	hasLocalSeed  bool   // initial Markdown or restored cache may contain offline changes
 	baseStateSnap []byte // S0 Yjs binary snapshot aligned with disk Markdown for 3-way fork merges
 
 	phase             ConnectionPhase
@@ -114,6 +116,7 @@ func NewRoomClient(
 		colorHex:      PickCollaboratorColor(peerID),
 		crdt:          crdtDoc,
 		baseStateSnap: baseSnap,
+		hasLocalSeed:  initialMD != "",
 		phase:         PhaseConnecting,
 		peers:         make(map[string]PeerCursor),
 		callbacks:     callbacks,
@@ -229,6 +232,7 @@ func (rc *RoomClient) loadLocalCache() {
 			rc.keyEpoch = epoch
 		}
 		rc.baseStateSnap = snap
+		rc.hasLocalSeed = true
 		rc.mu.Unlock()
 	}
 }
@@ -713,27 +717,29 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		return err, ErrCodeProtocolIncompatible
 	}
 
-	// Decrypt stored room snapshot & updates
-	remoteChanged := false
+	// Authenticate the whole batch before mutating the local document.
+	updates := make([][]byte, 0, 1+len(ack.EncryptedUpdates))
+	aad := []byte("sync:" + roomID)
+	var remoteSnap []byte
 	if ack.HasSnapshot && len(ack.EncryptedSnapshot) > 0 {
-		if _, plainSnap, dErr := DecryptPayload(keys.E2EEKey, []byte("sync:"+roomID), ack.EncryptedSnapshot); dErr == nil {
-			if _, changed, aErr := rc.crdt.ApplyRemoteUpdate(plainSnap); aErr == nil && changed {
-				remoteChanged = true
-			}
-		} else {
-			rc.setPhaseError(PhaseRevoked, dErr.Error())
-			return dErr, ErrCodeInvalidPasscode
+		_, remoteSnap, err = DecryptPayload(keys.E2EEKey, aad, ack.EncryptedSnapshot)
+		if err != nil {
+			rc.setPhaseError(PhaseRevoked, err.Error())
+			return err, ErrCodeInvalidPasscode
 		}
+		updates = append(updates, remoteSnap)
 	}
-	for _, encU := range ack.EncryptedUpdates {
-		if _, plainU, dErr := DecryptPayload(keys.E2EEKey, []byte("sync:"+roomID), encU); dErr == nil {
-			if _, changed, aErr := rc.crdt.ApplyRemoteUpdate(plainU); aErr == nil && changed {
-				remoteChanged = true
-			}
-		} else {
-			rc.setPhaseError(PhaseRevoked, dErr.Error())
-			return dErr, ErrCodeInvalidPasscode
+	for _, enc := range ack.EncryptedUpdates {
+		_, update, err := DecryptPayload(keys.E2EEKey, aad, enc)
+		if err != nil {
+			rc.setPhaseError(PhaseRevoked, err.Error())
+			return err, ErrCodeInvalidPasscode
 		}
+		updates = append(updates, update)
+	}
+	_, remoteChanged, err := rc.crdt.applyRemoteUpdates(updates)
+	if err != nil {
+		return err, ErrCodeBadRequest
 	}
 
 	sendCh := make(chan []byte, 256)
@@ -759,6 +765,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	rc.lastConnectedAt = time.Now()
 	rc.lastSyncAt = time.Now()
 	wasOfflinePending := rc.pendingOfflineOps > 0
+	freshGuest := firstJoin && !rc.hasLocalSeed && !wasOfflinePending
 	rc.pendingOfflineOps = 0
 	rc.mu.Unlock()
 
@@ -769,9 +776,11 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		rc.callbacks.OnNotification("重连成功，离线期间的编辑已自动无冲突合并", "success")
 	}
 
-	// Push local full CRDT state if role allows edit so peers/relay receive initial doc or offline ops
-	if ack.Role == RoleEdit {
-		if fullUpdate, err := rc.crdt.EncodeStateAsUpdate(nil); err == nil && len(fullUpdate) > 0 {
+	// A new guest has nothing to send back. On reconnect compare actual
+	// CRDT state, never just text, so deletes and offline edits survive.
+	if ack.Role == RoleEdit && !freshGuest {
+		fullUpdate := rc.crdt.SnapshotState()
+		if len(fullUpdate) > 0 && (hostToken != "" || !bytes.Equal(remoteSnap, fullUpdate)) {
 			if enc, eErr := EncryptPayload(keys.E2EEKey, ack.KeyEpoch, []byte("sync:"+roomID), fullUpdate); eErr == nil {
 				syncMsg, _ := marshalEnvelope(WireEnvelope{
 					Type:          MsgSyncUpdate,
@@ -781,7 +790,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 					CipherPayload: enc,
 				})
 				sendCh <- syncMsg
-				if !ack.HasSnapshot {
+				if hostToken != "" && !ack.HasSnapshot {
 					compactMsg, _ := marshalEnvelope(WireEnvelope{
 						Type:          MsgCompactRoom,
 						RoomID:        roomID,
@@ -804,9 +813,14 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	// Writer + Ping + Periodic 30s Compaction goroutine
 	go func() {
 		pingTicker := time.NewTicker(10 * time.Second)
-		compactTicker := time.NewTicker(30 * time.Second)
 		defer pingTicker.Stop()
-		defer compactTicker.Stop()
+		// The relay only accepts compactions from the room host.
+		var compact <-chan time.Time
+		if hostToken != "" {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			compact = ticker.C
+		}
 		var pingSeq uint64
 		for {
 			select {
@@ -845,7 +859,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 					_ = ws.Close()
 					return
 				}
-			case <-compactTicker.C:
+			case <-compact:
 				rc.mu.Lock()
 				needC := rc.needsCompact && rc.keys.Role == RoleEdit
 				if needC {
