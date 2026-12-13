@@ -775,7 +775,9 @@ func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) b
 	c.chatPersistMu.Lock()
 	defer c.chatPersistMu.Unlock()
 	if seq <= c.chatPersistWrittenSeq {
-		return true
+		// Only the writer that persisted this snapshot may clear reopen
+		// metadata. Flush can capture a newer selection at the same chat seq.
+		return false
 	}
 	data, err := json.Marshal(snap)
 	if err == nil && files.WriteFileAtomic(c.filePath("ai-chats.json"), data, 0o600) == nil {
