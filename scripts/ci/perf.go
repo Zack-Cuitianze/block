@@ -74,6 +74,7 @@ func main() {
 	windowChrome()
 	typing()
 	tableFrames()
+	codeSelection()
 	longDocument()
 	richText()
 	matching()
@@ -81,6 +82,21 @@ func main() {
 	text := strings.Repeat("编辑器里的中文段落。Block 📝\n", 8192)
 	guestJoin(text)
 	persistence(dir, text)
+}
+
+func codeSelection() {
+	codec := markdown.NewCodec()
+	line := "    // 中文说明 👩‍💻 " + strings.Repeat("content ", 8) + "\n"
+	doc := codec.Parse("首段\n\n~~~go\n" + strings.Repeat(line, 900) + "~~~\n\n末段")
+	require(len(doc.Blocks) == 3 && doc.Blocks[1].Kind == model.BlockCode, "code fixture")
+	s := editor.NewSession("", doc, codec, nil)
+	view := ui.NewTester(func(c *ui.Context) { s.Render(c, 800, false) }, 800, 580)
+	s.SelectAllBlocks()
+	view.Frame()
+	view.Advance(time.Second)
+	bench("code-hit-selection", 4, 5<<20, 40*time.Millisecond, func(int) {
+		require(s.BenchmarkCodeSelection(1), "virtual code pointer and selection")
+	})
 }
 
 // These are queried by the titlebar and sidebar on every repaint. Keep

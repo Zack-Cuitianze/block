@@ -39,6 +39,24 @@ func (s *Session) BenchmarkTableWidths(idx int, width float32) []float32 {
 	return widths
 }
 
+// BenchmarkCodeSelection repeats the first pointer hit and toolbar placement
+// with the real viewport, before any selection layouts have been cached.
+func (s *Session) BenchmarkCodeSelection(idx int) bool {
+	b := &s.doc.Blocks[idx]
+	st := s.activeCodeView(b)
+	if st == nil || len(st.mounted) == 0 {
+		return false
+	}
+	delete(s.textLayoutCache, b.ID)
+	for _, i := range st.mounted {
+		st.chunks[i].lay = nil
+	}
+	r := s.blockTextRectValue(b.ID)
+	off := s.hitOffsetInCodeBlock(b, s.blockRectValue(b.ID), r.X+60, r.Y+30)
+	_, _, visible := s.selectionAnchorRect(s.scrollRect)
+	return visible && off > 0 && off < st.chunks[0].endRune
+}
+
 func (s *Session) BenchmarkCursor(offset int) (int, int, bool) {
 	s.focusedBlock = 0
 	s.selHead = Position{Block: 0, Offset: offset}
