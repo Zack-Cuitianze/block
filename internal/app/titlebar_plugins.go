@@ -72,7 +72,7 @@ func cleanSlotList(slots []string, skip map[string]bool) []string {
 }
 
 // partitionPluginButtons splits visible plugin buttons into pinned and unpinned lists:
-// explicit unpinned wins, then explicit pinned, then each button's DefaultPinned.
+// explicit unpinned wins, then explicit pinned, and all remaining buttons default to pinned.
 func partitionPluginButtons(buttons []plugins.ResolvedTitlebarButton, pinned, unpinned []string) (pinnedList, unpinnedList []plugins.ResolvedTitlebarButton, pinnedSet map[string]bool) {
 	pinnedSet = make(map[string]bool, len(buttons))
 	if len(buttons) == 0 {
@@ -117,12 +117,8 @@ func partitionPluginButtons(buttons []plugins.ResolvedTitlebarButton, pinned, un
 			continue
 		}
 		b := bySlot[id]
-		if b.DefaultPinned {
-			pinnedList = append(pinnedList, b)
-			pinnedSet[id] = true
-		} else {
-			unpinnedList = append(unpinnedList, b)
-		}
+		pinnedList = append(pinnedList, b)
+		pinnedSet[id] = true
 	}
 	return pinnedList, unpinnedList, pinnedSet
 }

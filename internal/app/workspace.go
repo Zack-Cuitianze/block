@@ -8935,7 +8935,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					_, _ = w.CreateNewNote()
 				},
 				OnNewTab:         w.OpenNewTab,
-				PinnedTools:      stSnap.PinnedTitlebarTools,
+				PinnedTools:      effectivePinnedTitlebarTools(stSnap.PinnedTitlebarTools, stSnap.UnpinnedTitlebarTools, w.collaborationEnabled()),
 				OnSetPinnedTools: w.setPinnedTitlebarTools,
 				OnUnpinAllTools:  w.unpinAllTitlebarTools,
 				OnToggleFeedback: func() {
@@ -10272,14 +10272,29 @@ func (w *Workspace) Updater() *updater.Service {
 	return w.updater
 }
 
+func effectivePinnedTitlebarTools(pinned, unpinned []string, collabEnabled bool) []string {
+	if !collabEnabled || slices.Contains(pinned, toolCollab) || slices.Contains(unpinned, toolCollab) {
+		return pinned
+	}
+	out := make([]string, 0, len(pinned)+1)
+	out = append(out, pinned...)
+	out = append(out, toolCollab)
+	return out
+}
+
 func (w *Workspace) unpinAllTitlebarTools() bool {
 	buttons := w.pluginTitlebarButtons()
 	keepCollab := w.hasAnyActiveCollab()
+	collabEnabled := w.collaborationEnabled()
 	next, err := w.updateStateSync(func(s *model.AppState) {
-		if keepCollab && slices.Contains(s.PinnedTitlebarTools, toolCollab) {
+		if keepCollab && slices.Contains(effectivePinnedTitlebarTools(s.PinnedTitlebarTools, s.UnpinnedTitlebarTools, collabEnabled), toolCollab) {
 			s.PinnedTitlebarTools = []string{toolCollab}
+			s.UnpinnedTitlebarTools = removeSlotFromList(s.UnpinnedTitlebarTools, toolCollab)
 		} else {
 			s.PinnedTitlebarTools = nil
+			if collabEnabled && !slices.Contains(s.UnpinnedTitlebarTools, toolCollab) {
+				s.UnpinnedTitlebarTools = append(s.UnpinnedTitlebarTools, toolCollab)
+			}
 		}
 		pinned, rest, _ := partitionPluginButtons(buttons, s.PinnedPluginButtons, s.UnpinnedPluginButtons)
 		live := make(map[string]bool, len(buttons))
@@ -10298,6 +10313,7 @@ func (w *Workspace) unpinAllTitlebarTools() bool {
 	}
 	w.mu.Lock()
 	w.state.PinnedTitlebarTools = next.PinnedTitlebarTools
+	w.state.UnpinnedTitlebarTools = next.UnpinnedTitlebarTools
 	w.state.PinnedPluginButtons, w.state.UnpinnedPluginButtons = next.PinnedPluginButtons, next.UnpinnedPluginButtons
 	w.mu.Unlock()
 	w.RequestRedraw()
@@ -10306,12 +10322,18 @@ func (w *Workspace) unpinAllTitlebarTools() bool {
 
 func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {
 	keepCollab := w.hasAnyActiveCollab()
+	collabEnabled := w.collaborationEnabled()
 	next, err := w.updateStateSync(func(s *model.AppState) {
 		updated := append([]string(nil), ids...)
-		if keepCollab && slices.Contains(s.PinnedTitlebarTools, toolCollab) && !slices.Contains(updated, toolCollab) {
+		if keepCollab && slices.Contains(effectivePinnedTitlebarTools(s.PinnedTitlebarTools, s.UnpinnedTitlebarTools, collabEnabled), toolCollab) && !slices.Contains(updated, toolCollab) {
 			updated = append([]string{toolCollab}, updated...)
 		}
 		s.PinnedTitlebarTools = updated
+		if slices.Contains(updated, toolCollab) {
+			s.UnpinnedTitlebarTools = removeSlotFromList(s.UnpinnedTitlebarTools, toolCollab)
+		} else if collabEnabled && !slices.Contains(s.UnpinnedTitlebarTools, toolCollab) {
+			s.UnpinnedTitlebarTools = append(s.UnpinnedTitlebarTools, toolCollab)
+		}
 	})
 	if err != nil {
 		files.LogWarnf("save pinned titlebar tools: %v", err)
@@ -10320,6 +10342,7 @@ func (w *Workspace) setPinnedTitlebarTools(ids []string) bool {
 	}
 	w.mu.Lock()
 	w.state.PinnedTitlebarTools = next.PinnedTitlebarTools
+	w.state.UnpinnedTitlebarTools = next.UnpinnedTitlebarTools
 	w.mu.Unlock()
 	w.RequestRedraw()
 	return true
