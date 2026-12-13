@@ -50,7 +50,7 @@ func (s *Supervisor) ThemeChoices() ([]DisplayEntry, [2]string, [2]*theme.ThemeS
 		}
 		for _, t := range m.Contributes.Themes {
 			label := m.Name.Resolve(loc)
-			if title := t.Title.Resolve(loc); title != "" && title != label {
+			if title := t.Title.Resolve(loc); len(m.Contributes.Themes) > 1 && title != "" && title != label {
 				label += " · " + title
 			}
 			if !a.Enabled {
