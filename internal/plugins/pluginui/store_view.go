@@ -719,6 +719,10 @@ func storeAppIsOfficial(ctrl *Controller, entry plugins.StoreAppEntry, installed
 	if !isInstalled {
 		return entry.Verified && plugins.IsOfficialRepo(entry.Repo)
 	}
+	if entry.Verified && plugins.IsOfficialRepo(entry.Repo) && installed.Dev &&
+		strings.EqualFold(strings.TrimSpace(installed.Manifest.Repo), strings.TrimSpace(entry.Repo)) {
+		return true
+	}
 	if ctrl == nil || ctrl.sup == nil || ctrl.sup.Store() == nil {
 		return false
 	}
