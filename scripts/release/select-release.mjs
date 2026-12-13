@@ -342,6 +342,54 @@ function feedHasReleaseTag(tag, feedRelPath = "updates/feed.json") {
   return true;
 }
 
+const LIVE_PUSH_STATES = new Set(["requested", "queued", "pending", "waiting", "in_progress"]);
+
+async function newerPushAcrossWorkflowChange(headSha) {
+  // GitHub's built-in token cannot release a commit whose workflow files differ
+  // from the default branch. Only yield if a verified newer main push can carry it.
+  try {
+    const main = gh(["api", `repos/${REPO}/git/ref/heads/main`, "--jq", ".object.sha"]).trim();
+    if (main === headSha || !/^[0-9a-f]{40}$/.test(main)) return null;
+    // The public run metadata does not require changing the workflow's token permissions.
+    const publicActions = async (path) => {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/actions/${path}`, {
+        headers: { Accept: "application/vnd.github+json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) throw new Error(`Could not read public release runs: HTTP ${res.status}`);
+      return res.json();
+    };
+    const listing = await publicActions(`workflows/release.yml/runs?branch=main&event=push&head_sha=${main}&per_page=20`);
+    const liveMainPush = (run) => run?.head_sha === main && run.head_branch === "main"
+      && run.event === "push" && LIVE_PUSH_STATES.has(run.status) && !run.conclusion
+      && Number.isSafeInteger(run.id) && run.id > 0;
+    const successor = listing.workflow_runs?.find(liveMainPush);
+    if (!successor) return null;
+    if (!isAncestor(headSha, main)) {
+      const mergeBase = gh(["api", `repos/${REPO}/compare/${headSha}...${main}`, "--jq", ".merge_base_commit.sha"]).trim();
+      if (mergeBase !== headSha) return null;
+    }
+    const workflows = (sha) => {
+      const entries = JSON.parse(gh([
+        "api", `repos/${REPO}/contents/.github/workflows?ref=${sha}`, "--jq", "sort_by(.path) | map([.path, .sha])",
+      ]));
+      if (!Array.isArray(entries) || !entries.length || entries.some((entry) => !Array.isArray(entry)
+        || !entry[0]?.startsWith(".github/workflows/") || !/^[0-9a-f]{40}$/.test(entry[1] || ""))) {
+        throw new Error("Missing workflow fingerprints");
+      }
+      return JSON.stringify(entries);
+    };
+    if (workflows(headSha) === workflows(main)) return null;
+    const confirmed = await publicActions(`runs/${successor.id}`);
+    return liveMainPush(confirmed) && confirmed.id === successor.id ? { commit: main, runId: successor.id } : null;
+  } catch {
+    // A failed GitHub lookup is not evidence that another run owns this release.
+    summary("无法确认后续发布任务，保留当前发布，不做交接。");
+    return null;
+  }
+}
+
 function writeSkipPlan({ currentVersion, tag, headSha, channel, extraPlan = {}, extraOutputs = {} }) {
   const plan = { shouldBuild: false, publish: false, channel, version: currentVersion, tag, commit: headSha, ...extraPlan };
   writeFileSync(resolve(ROOT, "release-plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
@@ -468,6 +516,22 @@ async function main() {
     }
 
     if (preflightOnly) {
+      const successor = channel === "nightly" && !force && canSyncPostPublish && process.env.GITHUB_ACTIONS === "true"
+        ? await newerPushAcrossWorkflowChange(headSha)
+        : null;
+      if (successor) {
+        const repoUrl = `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${REPO}`;
+        summary(`当前提交与 main 的发布工作流不同，GitHub 默认令牌不能发布旧快照；由包含本提交的后续 push 承接：${repoUrl}/actions/runs/${successor.runId}。本次未发布。`);
+        writeSkipPlan({
+          currentVersion,
+          tag: previous?.tag_name || `v${currentVersion}`,
+          headSha,
+          channel,
+          extraPlan: { deferredTo: successor },
+          extraOutputs: { needs_release: outputFlag(false) },
+        });
+        return;
+      }
       const target = preflightPath();
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(
