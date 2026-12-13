@@ -238,20 +238,6 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 		}})
 	}
-	canUnpinTool := slices.ContainsFunc(tools, func(t drawerTool) bool {
-		return slices.Contains(p.PinnedTools, t.id) && !(t.id == toolCollab && p.CollabAnyActive)
-	})
-	if (canUnpinTool || len(pins) > 0) && p.OnUnpinAllTools != nil {
-		fold := icons.FoldAll
-		items = append(items, blockui.MenuItemSpec{Separator: true}, blockui.MenuItemSpec{
-			ID: "tools-unpin-all", Label: theme.Tr("全部收起", "Unpin All"), Icon: &fold,
-			OnClick: func() {
-				if p.OnUnpinAllTools() {
-					m.CloseAndRestoreFocus(c)
-				}
-			},
-		})
-	}
 	anchor := m.ToolDrawerAnchor
 	anchor.W = max(anchor.W, m.drawerRight-anchor.X)
 	spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
