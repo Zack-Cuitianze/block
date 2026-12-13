@@ -930,8 +930,10 @@ func NotifySearchIndexPathMoved(oldPath, newPath string) {
 		return
 	}
 	if info.IsDir() {
-		// Re-scan affected roots asynchronously.
-		defaultSearchIdx.mu.RLock()
+		// A cold root may have enumerated the directory without publishing
+		// a file slice yet. Invalidate that scan as well as refreshing warm roots.
+		defaultSearchIdx.mu.Lock()
+		defaultSearchIdx.invalidateScansLocked(cleanNew)
 		var toRefresh []struct {
 			root string
 			opts ScanOptions
@@ -944,7 +946,7 @@ func NotifySearchIndexPathMoved(oldPath, newPath string) {
 				}{r.root, r.opts})
 			}
 		}
-		defaultSearchIdx.mu.RUnlock()
+		defaultSearchIdx.mu.Unlock()
 		for _, item := range toRefresh {
 			RefreshSearchIndexAsync([]string{item.root}, item.opts, nil)
 		}
@@ -1068,7 +1070,8 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 						}
 					}
 					if int(exactTitleCount.Load()) >= maxSearchHits {
-						return
+						// Publish this worker's collected hits before leaving the pass.
+						break
 					}
 					if pass2 && pending[i].done {
 						continue
