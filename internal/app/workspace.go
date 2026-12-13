@@ -1694,11 +1694,13 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 	if surf.IsHTML && surf.HasSource {
 		onSwitchSource = func() {
 			surf.HTMLShowSource = true
+			surf.RequestFocus()
 			w.RequestRedraw()
 		}
 	} else if surf.IsSVG && surf.HasSource {
 		onSwitchSource = func() {
 			surf.SVGShowSource = true
+			surf.RequestFocus()
 			w.RequestRedraw()
 		}
 	}
@@ -2023,6 +2025,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 		surf = NewTabSurface(clean, cf)
 	}
 	surf.OnRedraw = w.RequestRedraw
+	surf.OnNotify = w.notify
 	surf.OnOpenSiblingVideo = w.openSiblingVideo
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
@@ -2334,8 +2337,12 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 			}
 		}
 		if cf, err := files.ClassifyFile(clean); err == nil {
+			ns := NewTabSurface(clean, cf)
+			ns.OnRedraw = w.RequestRedraw
+			ns.OnNotify = w.notify
+			ns.OnOpenSiblingVideo = w.openSiblingVideo
 			w.mu.Lock()
-			w.surfaces[clean] = NewTabSurface(clean, cf)
+			w.surfaces[clean] = ns
 			w.mu.Unlock()
 		}
 		w.RescanNotebook()
@@ -3453,6 +3460,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	}
 	if sess != nil && active != prevActive {
 		sess.ClearFocus()
+	}
+	if surf != nil && (active != prevActive || lineHint > 0) {
+		surf.RequestFocus()
 	}
 	if sess != nil && lineHint > 0 {
 		sess.JumpToSourcePos(lineHint, colHint)
@@ -7794,6 +7804,27 @@ func (w *Workspace) isAIPanelVisible(vpW float32) bool {
 	return layout.ChatDocked || w.edgeFloat.RightOpen()
 }
 
+// allowSurfaceShortcuts reports whether the active non-Markdown surface or Markdown
+// source view may claim focus or handle window-level fallback edit shortcuts this frame.
+func (w *Workspace) allowSurfaceShortcuts(c *ui.Context) bool {
+	if w == nil || c == nil {
+		return false
+	}
+	if w.modals.IsSettingsOpen() || w.modals.HasActiveModal() || w.modals.IsRecordingShortcut() ||
+		w.hasActivePluginModal() || w.HasCollabModalOpen() ||
+		w.palette.IsOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() ||
+		w.sidebarUI.OwnsEditorYield(c) || w.sidebarUI.HasActiveOverlay() {
+		return false
+	}
+	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
+		return false
+	}
+	if w.ai != nil && w.ai.IsLightboxOpen() {
+		return false
+	}
+	return true
+}
+
 // TriggerFind opens find (or find-and-replace) in the active document view:
 // Markdown source view -> external source/SVG TabSurface -> Markdown block editor.
 func (w *Workspace) TriggerFind(replace bool) bool {
@@ -9024,8 +9055,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					if activeSurf != nil {
 						wasSource := activeSurf.SVGShowSource
 						activeSurf.SVGShowSource = showSource
-						if wasSource && !showSource {
+						if showSource {
+							activeSurf.RequestFocus()
+						} else if wasSource {
 							activeSurf.BumpHTMLPreviewRev()
+							activeSurf.RequestFocus()
 						}
 						w.RequestRedraw()
 					}
@@ -9033,6 +9067,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnSelectHTMLSource: func(showSource bool) {
 					if activeSurf != nil {
 						activeSurf.HTMLShowSource = showSource
+						activeSurf.RequestFocus()
 						w.RequestRedraw()
 					}
 				},
@@ -9348,6 +9383,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
+												activeSurf.SetShortcutsAllowed(w.allowSurfaceShortcuts(c))
 												if activeSurf.IsPluginViewer() {
 													w.RenderPluginFileViewer(c, paperPal, activeSurf)
 												} else if useWebView {

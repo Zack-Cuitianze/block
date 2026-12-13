@@ -446,6 +446,22 @@ func (s *TabSurface) JumpToLine(line, col int) {
 		}
 	}
 	st.GoTo(codeed.Pos{Line: line0, Col: byteCol})
+	s.focusPending = true
+}
+
+// RequestFocus schedules focusing the surface's code editor or WebView on the next frame
+// when no modal, overlay, or sidebar tree owns keyboard focus.
+func (s *TabSurface) RequestFocus() {
+	if s != nil {
+		s.focusPending = true
+	}
+}
+
+// SetShortcutsAllowed updates whether window-level surface shortcuts may run this frame.
+func (s *TabSurface) SetShortcutsAllowed(allowed bool) {
+	if s != nil {
+		s.shortcutsAllowed = allowed
+	}
 }
 
 func sourceFindBindings(bindings []codeed.Binding) []codeed.Binding {
@@ -457,6 +473,16 @@ func sourceFindBindings(bindings []codeed.Binding) []codeed.Binding {
 			codeed.Binding{Mods: ui.Cmd, Key: ui.KeyF, Command: codeed.NoCommand},
 		)
 	}
+	// Support cross-platform plain-text paste chords and universal Redo across macOS/Windows/Linux.
+	out = append(out,
+		codeed.Binding{Mods: ui.Cmd | ui.Shift, Key: ui.KeyV, Command: codeed.Paste},
+		codeed.Binding{Mods: ui.Cmd | ui.Shift | ui.Alt, Key: ui.KeyV, Command: codeed.Paste},
+	)
+	if runtime.GOOS == "darwin" {
+		out = append(out,
+			codeed.Binding{Mods: ui.Cmd, Key: ui.KeyY, Command: codeed.Redo},
+		)
+	}
 	// The titlebar wrap button is the only wrap control. The editor's own
 	// toggle flips an internal flag that is XOR'd with SoftWrap, so after one
 	// press the button lights up while the lines stay unwrapped.
@@ -466,6 +492,95 @@ func sourceFindBindings(bindings []codeed.Binding) []codeed.Binding {
 		out = append(out, codeed.Binding{Mods: ui.Alt, Key: ui.KeyZ, Command: codeed.NoCommand})
 	}
 	return out
+}
+
+// handleCodeEditorFallbackShortcuts delivers standard OS edit commands (Select All,
+// Copy, Cut, Paste, Undo, Redo, and Find Next/Prev) to a visible codeed.View when
+// neither the editor nor any other text input / sidebar / modal holds focus.
+// Registering these shortcuts also enables native macOS Edit menu items before the
+// user clicks into the document.
+func handleCodeEditorFallbackShortcuts(c *ui.Context, ed ui.Element, st *codeed.State, findOpen, allowFallback bool) {
+	if c == nil || st == nil || !allowFallback {
+		return
+	}
+	if ed.Valid() && ed.Focused() {
+		return
+	}
+	if c.FocusTakesText() {
+		return
+	}
+	mac := theme.IsMacOS()
+	if findOpen {
+		if mac {
+			if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+				st.Run(codeed.FindPrevious)
+				c.Invalidate()
+				return
+			}
+			if c.Shortcut(ui.Cmd, ui.KeyG) {
+				st.Run(codeed.FindNext)
+				c.Invalidate()
+				return
+			}
+		} else {
+			if c.Shortcut(ui.Shift, ui.KeyF3) {
+				st.Run(codeed.FindPrevious)
+				c.Invalidate()
+				return
+			}
+			if c.Shortcut(0, ui.KeyF3) {
+				st.Run(codeed.FindNext)
+				c.Invalidate()
+				return
+			}
+		}
+	}
+	focusEd := func() {
+		if ed.Valid() {
+			ed.Focus()
+		}
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyA) {
+		focusEd()
+		st.Run(codeed.SelectAll)
+		c.Invalidate()
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyC) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyInsert)) {
+		st.Run(codeed.Copy)
+		c.Invalidate()
+		return
+	}
+	if st.ReadOnly {
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyX) || (!mac && c.Shortcut(ui.Shift, ui.KeyDelete)) {
+		focusEd()
+		st.Run(codeed.Cut)
+		c.Invalidate()
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyV) ||
+		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyV) ||
+		c.Shortcut(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV) ||
+		(!mac && c.Shortcut(ui.Shift, ui.KeyInsert)) {
+		focusEd()
+		st.Run(codeed.Paste)
+		c.Invalidate()
+		return
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
+		focusEd()
+		st.Run(codeed.Redo)
+		c.Invalidate()
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyZ) {
+		focusEd()
+		st.Run(codeed.Undo)
+		c.Invalidate()
+		return
+	}
 }
 
 // OpenFind opens the source editor's find (or find-and-replace) bar and focuses its query input.
@@ -545,11 +660,18 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 				})
 			})
 		})
+		if s.focusPending {
+			s.focusPending = false
+			if s.shortcutsAllowed && ed.Valid() {
+				ed.Focus()
+			}
+		}
 	})
 	if findRendered != s.findOpen {
 		s.findOpen = findRendered
 		c.Invalidate()
 	}
+	handleCodeEditorFallbackShortcuts(c, ed, st, s.findOpen, s.shortcutsAllowed)
 	s.scrollbars.Observe(c, outer, ed, st)
 	s.tabArrows.Observe(c, ed, st, findBarBounds)
 

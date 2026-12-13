@@ -298,7 +298,7 @@ func IsHostReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	case 0:
 		return key == ui.KeyF2 || (!theme.IsMacOS() && (key == ui.KeyF1 || key == ui.KeyF3 || key == ui.KeyF11))
 	case ui.Shift:
-		return !theme.IsMacOS() && key == ui.KeyF3
+		return !theme.IsMacOS() && (key == ui.KeyF3 || key == ui.KeyInsert || key == ui.KeyDelete)
 	case ui.Cmd:
 		switch key {
 		case ui.KeyA, ui.KeyB, ui.KeyC, ui.KeyD, ui.KeyE, ui.KeyF, ui.KeyI,
@@ -323,7 +323,7 @@ func IsHostReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	case ui.Cmd | ui.Alt:
 		return key == ui.KeyC || key == ui.KeyLeft || key == ui.KeyRight
 	}
-	if mods == ui.Ctrl && (key == ui.KeyTab || key == ui.KeyPageUp || key == ui.KeyPageDown) {
+	if mods == ui.Ctrl && (key == ui.KeyTab || key == ui.KeyPageUp || key == ui.KeyPageDown || (!theme.IsMacOS() && key == ui.KeyInsert)) {
 		return true
 	}
 	if mods == (ui.Ctrl|ui.Shift) && key == ui.KeyTab {
@@ -408,6 +408,11 @@ func MatchTreeShortcut(el ui.Element, claimEscape bool) TreeKeyAction {
 	check(ui.Cmd, ui.KeyC, TreeKeyCopy)
 	check(ui.Cmd, ui.KeyX, TreeKeyCut)
 	check(ui.Cmd, ui.KeyV, TreeKeyPaste)
+	if !theme.IsMacOS() {
+		check(ui.Ctrl, ui.KeyInsert, TreeKeyCopy)
+		check(ui.Shift, ui.KeyDelete, TreeKeyCut)
+		check(ui.Shift, ui.KeyInsert, TreeKeyPaste)
+	}
 	check(ui.Cmd, ui.KeyD, TreeKeyDuplicate)
 	if claimEscape {
 		check(0, ui.KeyEscape, TreeKeyEscape)

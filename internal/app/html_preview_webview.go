@@ -1613,6 +1613,73 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 				blockui.SetWebViewHole(r)
 			})
 	})
+	handleWebViewSurfaceShortcuts(uiCtx, surf, entry.wv, entry.page, entry.kind == previewKindImage)
+}
+
+// handleWebViewSurfaceShortcuts focuses a newly opened WebView tab when allowed and
+// forwards standard OS edit commands (Select All / Copy / Cut / Paste / Undo / Redo)
+// from the host surface when the WebView does not yet hold keyboard focus.
+func handleWebViewSurfaceShortcuts(c *ui.Context, surf *TabSurface, wv *mygo.WebView, page *mygo.Page, isImageShell bool) {
+	if c == nil || surf == nil {
+		return
+	}
+	if surf.focusPending {
+		surf.focusPending = false
+		if !isImageShell && surf.shortcutsAllowed && !c.FocusTakesText() && wv != nil && !wv.IsDestroyed() {
+			wv.Focus()
+		}
+	}
+	if !surf.shortcutsAllowed || c.FocusTakesText() {
+		return
+	}
+	mac := theme.IsMacOS()
+	if isImageShell {
+		if c.Shortcut(ui.Cmd, ui.KeyC) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyInsert)) {
+			if surf.IsSVG && surf.HasCopyableText() {
+				if txt := surf.CurrentText(); txt != "" {
+					c.Services().WriteClipboard(txt)
+					if surf.OnNotify != nil {
+						surf.OnNotify(theme.Tr("已复制 SVG 源码", "Copied SVG source"), "success")
+					}
+				}
+				return
+			}
+			if err := copyImageFileToClipboard(surf.Path, c.Services()); err != nil {
+				if surf.OnNotify != nil {
+					surf.OnNotify(fmt.Sprintf(theme.Tr("复制图片失败：%v", "Failed to copy image: %v"), err), "error")
+				}
+			} else if surf.OnNotify != nil {
+				surf.OnNotify(theme.Tr("已复制图片", "Copied image"), "success")
+			}
+		}
+		return
+	}
+	if page == nil || wv == nil || wv.IsDestroyed() {
+		return
+	}
+	runPageEdit := func(js string) {
+		wv.Focus()
+		go func() {
+			_, _ = page.Eval(js)
+		}()
+	}
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyA):
+		runPageEdit(`(function(){try{if(!document.execCommand('selectAll')&&document.body&&window.getSelection){var r=document.createRange();r.selectNodeContents(document.body);var s=window.getSelection();s.removeAllRanges();s.addRange(r);}}catch(_){}})()`)
+	case c.Shortcut(ui.Cmd, ui.KeyC) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyInsert)):
+		runPageEdit(`try{document.execCommand('copy')}catch(_){}`)
+	case c.Shortcut(ui.Cmd, ui.KeyX) || (!mac && c.Shortcut(ui.Shift, ui.KeyDelete)):
+		runPageEdit(`try{document.execCommand('cut')}catch(_){}`)
+	case c.Shortcut(ui.Cmd, ui.KeyV) ||
+		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyV) ||
+		c.Shortcut(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV) ||
+		(!mac && c.Shortcut(ui.Shift, ui.KeyInsert)):
+		runPageEdit(`try{document.execCommand('paste')}catch(_){}`)
+	case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY):
+		runPageEdit(`try{document.execCommand('redo')}catch(_){}`)
+	case c.Shortcut(ui.Cmd, ui.KeyZ):
+		runPageEdit(`try{document.execCommand('undo')}catch(_){}`)
+	}
 }
 
 // ClosePath destroys and removes the cached WebView for the given file path.

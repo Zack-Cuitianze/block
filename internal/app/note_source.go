@@ -292,6 +292,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
 	blockui.Probe(outer, "note-source")
 	var ed ui.Element
+	allowFallback := w.allowSurfaceShortcuts(c)
 	outer.Children(func() {
 		c.Key("note-source-editor-wrap:" + tab)
 		edWrap := ui.Box(c).Fill()
@@ -310,7 +311,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 			w.noteSource.focusPending = false
 		}
 		w.mu.Unlock()
-		if shouldFocus {
+		if shouldFocus && allowFallback {
 			ed.Focus()
 		}
 	})
@@ -322,6 +323,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 		w.mu.Unlock()
 		c.Invalidate()
 	}
+	handleCodeEditorFallbackShortcuts(c, ed, st, findRendered, allowFallback)
 	w.noteSource.scrollbars.Observe(c, outer, ed, st)
 	w.noteSource.tabArrows.Observe(c, ed, st, findBarBounds)
 

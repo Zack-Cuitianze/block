@@ -695,7 +695,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
 	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
 	canGlobalClip := !s.externalFocus && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
-	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
+	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && (c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
 		s.CopySelection(svc)
 	}
 	if s.previewMedia != nil || s.findBarHidden {
@@ -792,13 +792,13 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			}
 		}
 	}
-	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyX) {
+	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && (c.Shortcut(ui.Cmd, ui.KeyX) || (!theme.IsMacOS() && c.Shortcut(ui.Shift, ui.KeyDelete))) {
 		s.CutSelection(svc)
 	}
 	if canGlobalClip && (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyV) || c.Shortcut(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV)) {
 		s.PastePlainFromClipboard(svc, svc.ReadClipboard(), false)
 	}
-	if canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyV) {
+	if canGlobalClip && (c.Shortcut(ui.Cmd, ui.KeyV) || (!theme.IsMacOS() && c.Shortcut(ui.Shift, ui.KeyInsert))) {
 		s.PasteFromClipboard(svc, svc.ReadClipboard(), false)
 	}
 	if !s.hasBlockingOverlay() && canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyA) {

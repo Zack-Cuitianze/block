@@ -75,6 +75,7 @@ type TabSurface struct {
 	ImgLoading   bool
 	ImgErr       string
 	OnRedraw     func()
+	OnNotify     func(msg, kind string)
 	svgMu        sync.Mutex
 	svgParseGen  uint64
 	SVGSrc       *ui.SVG
@@ -111,13 +112,15 @@ type TabSurface struct {
 
 	pdf pdfViewerState
 
-	code        *codeed.State
-	codeVersion uint64
-	codeLangGen uint64
-	scrollbars  blockui.EditorScrollbars
-	tabArrows   blockui.EditorTabWhitespace
-	findOpen    bool
-	saveState   sourceSaveState
+	code             *codeed.State
+	codeVersion      uint64
+	codeLangGen      uint64
+	scrollbars       blockui.EditorScrollbars
+	tabArrows        blockui.EditorTabWhitespace
+	findOpen         bool
+	focusPending     bool
+	shortcutsAllowed bool
+	saveState        sourceSaveState
 }
 
 // NewTabSurface constructs a TabSurface from a ClassifiedFile.
@@ -657,6 +660,15 @@ func (s *TabSurface) Render(
 			c.Key("svg-preview-stage")
 			stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
 			blockui.Probe(stage, "svg-preview-stage")
+			if s.shortcutsAllowed && !c.FocusTakesText() && s.HasCopyableText() &&
+				(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
+				if txt := s.CurrentText(); txt != "" {
+					c.Services().WriteClipboard(txt)
+					if s.OnNotify != nil {
+						s.OnNotify(theme.Tr("已复制 SVG 源码", "Copied SVG source"), "success")
+					}
+				}
+			}
 			stage.Children(func() {
 				vpW, vpH := previewStageSize(c, stage)
 				ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
@@ -708,6 +720,16 @@ func (s *TabSurface) Render(
 		c.Key("image-preview-stage")
 		stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
 		blockui.Probe(stage, "image-preview-stage")
+		if s.shortcutsAllowed && !c.FocusTakesText() &&
+			(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
+			if err := copyImageFileToClipboard(s.Path, c.Services()); err != nil {
+				if s.OnNotify != nil {
+					s.OnNotify(fmt.Sprintf(theme.Tr("复制图片失败：%v", "Failed to copy image: %v"), err), "error")
+				}
+			} else if s.OnNotify != nil {
+				s.OnNotify(theme.Tr("已复制图片", "Copied image"), "success")
+			}
+		}
 		stage.Children(func() {
 			vpW, vpH := previewStageSize(c, stage)
 			ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
@@ -1297,6 +1319,10 @@ func (h *PageHistoryView) Render(
 	}
 	if root.Shortcut(0, ui.KeyDown) && onNavigate != nil {
 		onNavigate(1)
+	}
+	if !h.ConfirmOpen && !c.FocusTakesText() && h.SelectedText != "" &&
+		(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
+		c.Services().WriteClipboard(h.SelectedText)
 	}
 
 	root.Children(func() {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,6 +80,7 @@ type pdfViewerState struct {
 	lastVPH      float32
 	pendingPage  int
 	hasPendingPg bool
+	allSelected  bool
 }
 
 func (s *TabSurface) ensurePDFOpened(syncMode bool) {
@@ -544,23 +546,74 @@ func (s *TabSurface) renderPDFPreview(
 			st.hasPendingPg = false
 		}
 
-		// Handle keyboard navigation when no text field has focus.
-		if !c.FocusTakesText() {
+		// Handle keyboard navigation and clipboard shortcuts when no text field or sidebar owns focus.
+		if s.shortcutsAllowed && !c.FocusTakesText() {
+			mac := theme.IsMacOS()
 			switch {
-			case c.Shortcut(0, ui.KeyPageDown), c.Shortcut(0, ui.KeyRight):
+			case c.Shortcut(ui.Cmd, ui.KeyA):
+				st.allSelected = true
+				if s.OnNotify != nil {
+					s.OnNotify(
+						theme.Tr("已全选 PDF 文本，按 ", "Selected all PDF text — press ")+blockui.FormatShortcutDisplay("cmd-c")+theme.Tr(" 复制", " to copy"),
+						"info",
+					)
+				}
+				c.Invalidate()
+			case c.Shortcut(ui.Cmd, ui.KeyC) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyInsert)):
+				st.mu.Lock()
+				doc := st.doc
+				st.mu.Unlock()
+				if doc != nil {
+					copyAll := st.allSelected
+					st.allSelected = false
+					var txt string
+					if copyAll {
+						txt, _ = doc.FullText()
+					} else {
+						txt, _ = doc.PageText(st.currentPage)
+						if strings.TrimSpace(txt) == "" {
+							txt, _ = doc.FullText()
+						}
+					}
+					if strings.TrimSpace(txt) != "" {
+						c.Services().WriteClipboard(txt)
+						if s.OnNotify != nil {
+							if copyAll {
+								s.OnNotify(theme.Tr("已复制 PDF 全文", "Copied all PDF text"), "success")
+							} else {
+								s.OnNotify(theme.Tr("已复制当前页文本", "Copied current page text"), "success")
+							}
+						}
+					} else if s.OnNotify != nil {
+						s.OnNotify(theme.Tr("当前 PDF 页面没有可复制文本", "No selectable text found on this PDF page"), "info")
+					}
+				}
+				c.Invalidate()
+			case st.allSelected && c.Shortcut(0, ui.KeyEscape):
+				st.allSelected = false
+				c.Invalidate()
+			case c.Shortcut(0, ui.KeyPageDown), c.Shortcut(0, ui.KeyRight), c.Shortcut(0, ui.KeySpace):
 				if st.currentPage < len(slots)-1 {
 					s.jumpPDFPage(st.currentPage + 1)
 					c.Invalidate()
 				}
-			case c.Shortcut(0, ui.KeyPageUp), c.Shortcut(0, ui.KeyLeft):
+			case c.Shortcut(0, ui.KeyPageUp), c.Shortcut(0, ui.KeyLeft), c.Shortcut(ui.Shift, ui.KeySpace):
 				if st.currentPage > 0 {
 					s.jumpPDFPage(st.currentPage - 1)
 					c.Invalidate()
 				}
-			case c.Shortcut(0, ui.KeyHome):
+			case c.Shortcut(0, ui.KeyDown):
+				step := max(vpH*0.25, 120)
+				st.scroll.ScrollTo(st.scroll.X, st.scroll.Y+step, ui.Animation{Duration: 120 * time.Millisecond})
+				c.Invalidate()
+			case c.Shortcut(0, ui.KeyUp):
+				step := max(vpH*0.25, 120)
+				st.scroll.ScrollTo(st.scroll.X, max(st.scroll.Y-step, 0), ui.Animation{Duration: 120 * time.Millisecond})
+				c.Invalidate()
+			case c.Shortcut(0, ui.KeyHome) || (mac && c.Shortcut(ui.Cmd, ui.KeyUp)) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyHome)):
 				s.jumpPDFPage(0)
 				c.Invalidate()
-			case c.Shortcut(0, ui.KeyEnd):
+			case c.Shortcut(0, ui.KeyEnd) || (mac && c.Shortcut(ui.Cmd, ui.KeyDown)) || (!mac && c.Shortcut(ui.Ctrl, ui.KeyEnd)):
 				s.jumpPDFPage(len(slots) - 1)
 				c.Invalidate()
 			}

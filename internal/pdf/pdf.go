@@ -30,6 +30,8 @@ type Document interface {
 	PageCount() int
 	PageSize(index int) (PageSize, error)
 	RenderPage(index int, pixelW, pixelH int) (*image.RGBA, error)
+	PageText(index int) (string, error)
+	FullText() (string, error)
 	Close() error
 }
 

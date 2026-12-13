@@ -1100,6 +1100,7 @@ func (c *pluginFileViewerController) Render(uiCtx *ui.Context, pal theme.Palette
 				blockui.SetWebViewHole(r)
 			})
 	})
+	handleWebViewSurfaceShortcuts(uiCtx, surf, entry.wv, entry.page, false)
 }
 
 // RenderPluginFileViewer renders the per-tab plugin file viewer for surf.

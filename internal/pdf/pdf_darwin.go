@@ -15,6 +15,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -70,6 +71,8 @@ var (
 	selRotation            objc.SEL
 	selDrawWithBoxToCtx    objc.SEL
 	selRespondsToSelector  objc.SEL
+	selString              objc.SEL
+	selUTF8String          objc.SEL
 
 	cgColorSpaceCreateDeviceRGB     func() uintptr
 	cgColorSpaceRelease             func(cs uintptr)
@@ -148,6 +151,8 @@ func ensureDarwinPDF() bool {
 		selRotation = objc.RegisterName("rotation")
 		selDrawWithBoxToCtx = objc.RegisterName("drawWithBox:toContext:")
 		selRespondsToSelector = objc.RegisterName("respondsToSelector:")
+		selString = objc.RegisterName("string")
+		selUTF8String = objc.RegisterName("UTF8String")
 
 		darwinPDFReady = true
 	})
@@ -377,6 +382,68 @@ func (d *darwinDocument) RenderPage(index int, pixelW, pixelH int) (*image.RGBA,
 
 	runtime.KeepAlive(img)
 	return img, nil
+}
+
+func nsStringToGo(nsStr objc.ID) string {
+	if nsStr == 0 {
+		return ""
+	}
+	ptr := objc.Send[*byte](nsStr, selUTF8String)
+	if ptr == nil {
+		return ""
+	}
+	return unix.BytePtrToString(ptr)
+}
+
+func (d *darwinDocument) PageText(index int) (string, error) {
+	if d == nil {
+		return "", ErrClosed
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.doc == 0 {
+		return "", ErrClosed
+	}
+	if index < 0 || index >= len(d.pages) {
+		return "", ErrInvalidPage
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	pool := objc.Send[objc.ID](objc.ID(clsNSAutoreleasePool), selNew)
+	if pool != 0 {
+		defer objc.Send[uintptr](pool, selDrain)
+	}
+	page := objc.Send[objc.ID](d.doc, selPageAtIndex, uint64(index))
+	if page == 0 {
+		return "", ErrInvalidPage
+	}
+	if !objc.Send[bool](page, selRespondsToSelector, selString) {
+		return "", nil
+	}
+	return nsStringToGo(objc.Send[objc.ID](page, selString)), nil
+}
+
+func (d *darwinDocument) FullText() (string, error) {
+	if d == nil {
+		return "", ErrClosed
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.doc == 0 {
+		return "", ErrClosed
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	pool := objc.Send[objc.ID](objc.ID(clsNSAutoreleasePool), selNew)
+	if pool != 0 {
+		defer objc.Send[uintptr](pool, selDrain)
+	}
+	if !objc.Send[bool](d.doc, selRespondsToSelector, selString) {
+		return "", nil
+	}
+	return nsStringToGo(objc.Send[objc.ID](d.doc, selString)), nil
 }
 
 func (d *darwinDocument) Close() error {

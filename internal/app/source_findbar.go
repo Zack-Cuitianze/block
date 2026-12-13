@@ -40,6 +40,19 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
 	bar.TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
 	blockui.Probe(bar, "source-find-bar")
+	if theme.IsMacOS() {
+		if bar.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+			f.Previous()
+		} else if bar.Shortcut(ui.Cmd, ui.KeyG) {
+			f.Next()
+		}
+	} else {
+		if bar.Shortcut(ui.Shift, ui.KeyF3) {
+			f.Previous()
+		} else if bar.Shortcut(0, ui.KeyF3) {
+			f.Next()
+		}
+	}
 	if h := bar.Bounds().H; h > 0 {
 		blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
 			Key:   "source-findbar-spacer",

@@ -76,9 +76,11 @@ type EditorScrollbars struct {
 	lastBounds  ui.Rect
 	lastWrapH   float64
 	lastScale   float32
-	hotWidth    float32
-	hotAnimAt   time.Time
-	fadeInAt    time.Time
+	hotWidth      float32
+	hotAnimAt     time.Time
+	fadeInAt      time.Time
+	edFocused     bool
+	refocusEditor bool
 }
 
 const (
@@ -148,9 +150,20 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 // theme.ScrollGutter strip hosts the custom-drawn vertical scrollbar. It handles
 // edge hover, thumb drag, track jump, gutter wheel forwarding, 750ms auto-hide,
 // and painting via DrawOver.
-func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *codeed.State) {
+func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, ed ui.Element, st *codeed.State) {
 	if c == nil || st == nil || !wrapper.Valid() {
 		return
+	}
+	if h.refocusEditor {
+		h.refocusEditor = false
+		if ed.Valid() {
+			ed.Focus()
+		}
+	}
+	if ed.Valid() {
+		h.edFocused = ed.Focused()
+	} else {
+		h.edFocused = false
 	}
 	now := c.Now()
 	b := wrapper.Bounds()
@@ -160,7 +173,6 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 	if b.H > 0 {
 		h.lastWrapH = float64(b.H)
 	}
-	wrapper.KeepFocus()
 
 	win := ensureWindowScrollInput(c)
 	primaryDown := win != nil && win.primaryDown
@@ -203,6 +215,9 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 			}
 			t0, n := bar.Thumb()
 			h.holdingBar = true
+			if h.edFocused {
+				h.refocusEditor = true
+			}
 			h.showUntil = ev.Time.Add(ScrollHideDelay)
 			if ev.Y >= t0 && ev.Y <= t0+n {
 				h.dragGrab = ev.Y - t0
