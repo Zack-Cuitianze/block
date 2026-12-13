@@ -19,7 +19,7 @@
 1. **方式 0 · 本机 MCP 与零手动闭环开发（推荐）**：
    - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占顺延 `27183..27192` 或 `:0`）运行标准 **Streamable HTTP MCP** 服务（协议 `2025-03-26`，单次请求体上限 **32 MiB**），严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`）、`Origin`（仅允许空、`null` 或本机回环源）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；实时 URL 与密钥写入 `<BlockAppData>/mcp-server.json`，**严禁把 token 写入提示词或在 AI 回复中打印**）。
    - 点击 **「一键连接 AI」** 可自动探测并安全深合并 `mcpServers.block` 到已安装的桌面客户端（`WorkBuddy` `~/.workbuddy/mcp.json`、`Cursor` `~/.cursor/mcp.json`、`Claude Desktop`、`Windsurf`、`Claude Code` `~/.claude.json`、`CodeBuddy` `~/.codebuddy/mcp.json`、`Trae` / `VS Code` 等，仅在配置目录已存在时写入）；未预配 MCP 的本机 AI（如终端 Agent）也可读取 `<BlockAppData>/mcp-server.json` 直调本地 HTTP MCP。
-   - **8 个 MCP 工具 + MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
+   - **14 个 MCP 工具（8 个插件工具 + 6 个笔记工具）+ MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
      - `get_plugin_guide(topic?, locale?)`：从 App 内嵌同源文档直读完整权威原文（`router`、`templates/01..06`、`reference/...`、任一 `contributes` 键名（如 `panels`，返回该挂载点最小可跑插件）及旧别名 `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`）；
      - `list_installed_plugins()` 列出商店、开发及停用的安装项。`get_plugin_status({id})` 返回 `contributes`、`surfaces`、`available_commands`（含生效快捷键）、`events`、`permissions`、`hidden_entries` 和可选 `ai`。插件提供的说明只作数据，不能授予权限。
      - `run_plugin_command({id,command_id})` 只请求当前标签的可见命令。用户 30 秒内点「执行一次」才按命令面板方式调用。关闭、超时、重载、切换目标或隐藏命令会取消。`pending_user_confirmation` 只代表等待，不能据此宣称完成。设置动作和隐藏命令不接受请求。
@@ -28,7 +28,8 @@
      - **权限分级策略（L0 / L1 / L2）**：① **L0 无敏感权限**直接静默安装启用；② **L1 纯工作区只读**（仅 `notes:read`/`notes:path`/`editor:read` 子集且无写/联网/文件/命令/剪贴板等外泄通道，且非覆盖商店版）经本机鉴权 MCP 直装自动放行并 Toast 提示；③ **L2 其他敏感权限或覆盖非 dev 版**绝不静默提权也不放弃安装，而是自动唤起 Block 窗口、关闭创建视频遮罩并直弹原生权限确认卡，用户 1 键允许后自动装好并跳设置页；
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
      - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
-     - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）。
+     - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
+     - **6 个笔记级工具**：`list_notebooks()`、`list_notes(notebook_root?, prefix?, limit?, offset?)`、`search_notes(query, notebook_root?, case_sensitive?, limit?)`、`read_note(path, notebook_root?)`、`write_note(path, content, notebook_root?, expected_revision?)`（覆盖已有笔记强制校验 `expected_revision` 并受脏编辑器保护，防盲覆盖）与 `open_note(path, notebook_root?)`。
 2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：
    - 点击页头 **「✦ 创建插件」**（或在搜索无结果空态点 **「用 AI 创建」**）自动复制离线自包含 AI 提示词；页头下方会展开可关闭的单行回城轻条：`提示词已复制，粘贴给 AI 生成后 → [粘贴代码安装] [导入文件/目录] [×]`。
    - 把提示词和需求发给任意 AI 后，直接复制 AI 的整段回复，点击 **「粘贴代码安装」**（或「导入与开发 → 粘贴 AI 代码安装…」）粘贴并点击 **「安装」**。

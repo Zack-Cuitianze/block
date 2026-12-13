@@ -21,7 +21,7 @@ Use the first word of a section heading as a `get_plugin_guide` topic. These are
 
 > Import clipboard text or exported files. Live browser highlighting and display require a companion extension.
 
-- Call `host.clipboard.read` from a user command while focused (`system:clipboard_read`, 64 KiB). For large files use `host.system.open_dialog` and `host.fs.read` (`system:dialogs`, `system:fs`). A URL alone cannot recover the browser selection.
+- Call `host.clipboard.read` from a user command while focused (`system:clipboard_read`, text/Markdown <= 512 KiB, opt-in `include_html` <= 2 MiB and `include_image` <= 10 MiB). For large files use `host.system.open_dialog` and `host.fs.read` (`system:dialogs`, `system:fs`). External launchers or browser extensions can also trigger `blockmd://plugin/<id>/<action>?...` via `contributes.uri_handlers` (`events:uri`). A URL alone cannot recover the browser selection.
 - Preserve YAML and personal comments on [repeat imports](https://github.com/obsidian-community/obsidian-zotero-integration/issues/351). Hash a JSON array of notebook ID, source library, item ID and highlight ID with `host.crypto.hash` using SHA-256. Use `hex` as `key`. If IDs are unstable, ask the user to match the source. Titles can collide.
 - Wrap each new excerpt in the two markers below. Keep the exact text between them as `base`. Compare that baseline, local text and new source on reimport. On `null` show a diff and stop without duplicating or overwriting the note.
 
@@ -219,9 +219,9 @@ Show the diff against the current note. After approval pass that proposal unchan
 
 ## patterns/network Login and external requests
 
-> Call service APIs and use device authorization. Redirect-only login needs a callback receiver.
+> Call service APIs, device authorization and `blockmd://plugin/<id>/<action>` inbound callbacks. Localhost HTTP port redirect callbacks still need an external receiver.
 
-Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. There is no generic OAuth callback route. Redirect-only providers require a separate approved callback endpoint or a host extension. Device authorization needs no such callback. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
+Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. For services supporting custom-scheme callbacks, declare `contributes.uri_handlers` with sensitive permission `events:uri` and handle `plugin.uri` from `blockmd://plugin/<id>/<action>?...` (`plugin.uri` is non-interactive and rejects `user@` or URLs > 32 KiB; validate `state`/PKCE generated via `host.crypto.random_bytes`). Providers that accept only `http://localhost` redirect callbacks still need a separate approved receiver. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
 
 ## patterns/calendar Calendar, periodic notes, Pomodoro and time blocking (Calendar, Periodic Notes, Day Planner, Pomodoro)
 
@@ -269,15 +269,15 @@ export default function render({code}) {
 
 ## patterns/multimodal Screenshot OCR, handwriting, image QA and vision (Image OCR, Vision AI)
 
-> Call a local native OCR binary or external vision API. Built-in `host.ai.complete` and `host.clipboard.read` are text-only; native multimodal APIs need host changes.
+> Read clipboard images directly and send images or audio through native `host.ai.complete`, or invoke a local offline OCR binary. Live microphone capture still needs an external tool or host extension.
 
-- `host.clipboard.read` returns an empty string for copied screenshots. Capture clipboard or dropped images via `menubar_items` with `input: "clipboard"` (staged as a 24h temporary PNG in `context.files`) or macOS `drop`, or pick files in-app with `host.system.open_dialog` / read notebook assets (`notes:read` + `system:fs`).
-- For offline OCR use `system:exec` and `exec_allowlist` with a standalone native executable (such as `tesseract`). `exec_allowlist` forbids `sh`, `python*`, `node` and `osascript`, and does not forward custom env vars (pass `--tessdata-dir` as CLI arguments instead).
-- For vision models, read bounded image bytes with `host.fs.read({encoding:"base64",max_bytes})` and post via `host.http.request` to a local server (`127.0.0.1:11434`) or a user-configured cloud endpoint (`network_domains` + `system:secrets`). Preview and disclose before uploading images off-device, and guard note insertion with `expected_selection` or `expected_revision`.
+- During a focused user action, call `host.clipboard.read({ include_image: true })` to read copied screenshots directly (macOS auto-converts `TIFF` to PNG, returning `image_base64`, `image_mime`, width and height, <= 10 MiB). For unfocused background capture, keep using `menubar_items` with `input: "clipboard"` or macOS `drop`, or pick files via `host.system.open_dialog`.
+- For native multimodal AI, check `supports_images` / `supports_audio` / `protocol` on `host.ai.status`, then pass images (`data_base64` or scoped `path`, <= 10 MiB each, max 8 attachments, <= 20 MiB total) or audio (`wav`/`mp3`; OpenAI protocol only—Anthropic fails explicitly with `-32005`) via `attachments` or `messages[i].parts` on `host.ai.complete`. Prefer scoped `path` (`notes:read` or `system:fs`) to avoid inflating Base64 in Wasm memory.
+- For offline OCR use `system:exec` and `exec_allowlist` with a standalone native executable (such as `tesseract`). `exec_allowlist` forbids `sh`, `python*`, `node` and `osascript`, and does not forward custom env vars (pass `--tessdata-dir` as CLI arguments instead). Disclose destination before uploading images off-device, and guard note insertion with `expected_selection` or `expected_revision`.
 
 ## patterns/hygiene Unused attachments, broken links and safe moves (Clear Unused Images, Consistent Attachments, Auto Note Mover)
 
-> Scan and trash unused assets after full verification. Atomic note renames with automatic backlink updates need host changes.
+> Scan and trash unused assets after full verification, and safely rename or move notes with automatic backlink updates via `host.notes.rename`.
 
 - `host.notes.list` lists only visible Markdown. Scan images and PDFs with `system:fs` and `host.fs.list({path:nb.path,recursive:true})`. Unlike `host.notes.list`, `host.fs.list` walks dot-prefixed folders (such as `.git`) and symlinks, so filter dot-segments and `is_symlink`.
 - Abort cleanup whenever a directory listing is truncated or any note fails to read. Match relative paths, percent-encoded names, `[[...]]` / `![[...]]` aliases and subpaths, HTML `src` attributes and common YAML fields, and keep ambiguous same-basename files conservatively.
@@ -318,29 +318,29 @@ function findUnusedAssets(entries, notes, incomplete) {
 ```
 
 - After user confirmation, trash files <= 16 MiB via `host.notes.trash` with SHA-256 from `host.crypto.hash({algorithm:"sha256",file_path})`, and larger files via `host.system.trash`.
-- Block has no `host.notes.rename` or `note.renamed` event. **Never rename notebook `.md` files with `host.fs.rename`**, which bypasses dirty-editor protection and open-tab tracking. Safe moves create the destination with `host.notes.write({expected_revision:""})`, rewrite verified inbound links per file with `expected_revision`, then trash the old note (not atomic across files).
+- Always rename or move notebook `.md` notes via `host.notes.rename` (`notes:write`, **never `host.fs.rename`**): pass `from_path`, `to_path`, `expected_revision`, `expected_root_identity`, `mkdir_parents`, `update_backlinks` (default `true`; skips code blocks and ambiguous bare wikilinks) and `relocate_assets` (default `true`). Dirty source editors or colliding destinations fail with `-32006`; open dirty backlinking notes are never clobbered and are reported in `skipped_dirty_backlinks`. Indexing plugins can subscribe to `note.renamed` under `events:note_saved` to update paths incrementally.
 
 ## patterns/export Document export, slide decks and rich formatting (Pandoc, Better Export PDF, Advanced Slides, Marp)
 
-> Export via local native tools, present slides in a full-screen stage or save standalone HTML. Rich HTML clipboard writes and a built-in headless PDF engine need host changes.
+> Export via local native tools, present slides in a full-screen stage, and write rich `text/html` or images straight to the system clipboard. A built-in headless PDF engine still needs a local tool or host extension.
 
 - Run standalone binaries such as `pandoc` or `typst` via `system:exec` + `exec_allowlist` (interpreters like `node`, `python*` and `sh` are forbidden, so script wrappers cannot run directly). Set `cwd` to the note's directory so relative images resolve, write to a temp file in `data_dir`, verify `exit_code === 0` and `!timed_out`, then deliver via `host.fs.save_download`.
 - Present slides in `stages` (`full_window: true`). Split `---` dividers outside YAML and code fences, and mint image URLs lazily with `host.fs.create_asset_url` (256-token FIFO pool—issue per slide on large decks).
-- `host.clipboard.write` writes plain UTF-8 text only and cannot place `text/html` on the clipboard for WeChat or Word. Render inline-styled HTML in an offline stage for manual copy, or export `.html` via `host.fs.save_download` and open with `host.system.open_file`.
+- For WeChat, Feishu or Word rich copy, check `clipboard_html` in `host.system.capabilities` and call `host.clipboard.write({ html, text?, markdown? })` on user click (`html` <= 2 MiB; omitting `text` auto-generates a clean plain-text fallback; also supports `image_base64` or scoped `image_path` transcoded to verified PNG). Deliver large artifacts via `host.fs.save_download` + `host.system.open_file`.
 
 ## patterns/local-ai Local models, embeddings, local bridges and external agents (Ollama, LM Studio, Zotero BBT, Local REST API, MCP)
 
-> Call local and LAN HTTP services safely outbound. Listening on a local port, registering `blockmd://` routes or exposing note tools over MCP need host changes.
+> Call local and LAN HTTP services outbound, receive external triggers via `blockmd://plugin/...`, and let external agents read/write notes over local MCP. Listening on a local HTTP port or registering custom plugin MCP tools needs host changes.
 
 - `manifest.network_domains` accepts `localhost:11434`, `127.0.0.1:11434`, `127.0.0.1:23119` and LAN IPs. With `network_domains` set, the host blocks external hostnames from DNS-rebinding to private or loopback IPs while allowing explicitly listed `localhost` / `*.localhost` and literal IPs—enabling Ollama, LM Studio, local embeddings or Zotero Better BibTeX without opening public internet access.
 - `host.http.request` buffers the full response (no SSE streaming, max 120s, max 64 MiB). Always send `stream: false` to local model APIs and run slow requests from a panel button's `plugin.action` (120s) rather than a 30s `plugin.command`.
-- The WASI sandbox cannot open listening sockets, so plugins cannot host a Local REST API or webhook receiver. `blockmd://` is host-reserved with no plugin URI handler, and Block's loopback MCP server manages plugins and guides rather than arbitrary note CRUD or plugin-defined MCP tools.
+- External tools (Raycast, Shortcuts, browser extensions) can invoke plugins declaring `contributes.uri_handlers` and `events:uri` via `blockmd://plugin/<id>/<action>?...`. External AI agents connected to Block's loopback MCP server (`http://127.0.0.1:27182/mcp` + Bearer token) can directly call `list_notebooks`, `list_notes`, `search_notes`, `read_note`, `write_note` (requires `expected_revision` and dirty-editor checks when updating existing notes) and `open_note`. The WASI sandbox itself cannot bind listening sockets to host a Local REST API server.
 
 ## patterns/privacy Note encryption, secret redaction and leak checks (Meld Encrypt)
 
-> Redact secrets locally before AI or export. Native password encryption (AEAD, KDF, CSPRNG) requires a local native tool or host extension.
+> Encrypt notes natively with host `host.crypto` CSPRNG, PBKDF2/HKDF and AES-256-GCM AEAD, and redact secrets locally before AI or export.
 
-- QuickJS WASI has no `crypto.getRandomValues` and `host.crypto` provides only `hash` and `hmac`. **Never roll JS encryption with `Math.random()` IVs or salts.** Use an allowlisted native binary (`age`, `gpg`) via `exec_allowlist`, keep keys in `host.secrets.*` or prompt per session, and never write secrets to logs, settings or unencrypted caches.
+- QuickJS WASI has no global `crypto.getRandomValues`—**never roll JS encryption with `Math.random()` IVs or salts**. Use the permission-free host crypto primitives directly: `host.crypto.random_bytes` / `host.crypto.random_uuid` for OS entropy, `host.crypto.derive_key` for PBKDF2-SHA256 / HKDF-SHA256, and `host.crypto.encrypt` / `host.crypto.decrypt` for AES-256-GCM AEAD (the host enforces fresh random 12-byte nonces, supports salted `password` derivation or raw 32-byte `key_base64`, and accepts `aad_text` to bind ciphertext to a note path or version). Store passphrases/keys in `host.secrets.*` or prompt per session, and never write secrets to logs, settings or unencrypted caches.
 - Before sending context to cloud AI, scrub tokens, emails, phone numbers or custom patterns locally into placeholders kept strictly in memory or private storage and preview the redacted text. The helper below avoids colliding with literal `[REDACTED_n]` text already present in the note so restoration never leaks a secret into an unrelated span.
 
 ```js
@@ -364,10 +364,11 @@ function redactText(text, rules) {
 
 ## patterns/agent Proactive AI triage, daily digests and writing coach (Daily Digest, Inbox Triage, Writing Coach)
 
-> Generate reviewable proposals, digests and badge alerts before writing back. Streaming output, native tool-calling loops and execution while Block is closed need host changes.
+> Stream output live and run multi-turn `tools`/`messages` loops via native `host.ai.complete` to produce reviewable proposals, digests and badge alerts before writing back. Background execution while Block is closed still needs an OS service.
 
 - On `note.saved`, record only dirty paths and revisions in `host.storage.set`—**never call `host.ai.complete` on every save**, which burns quota and risks write loops. Run digests or triage from a user-clicked `plugin.action` or an opt-in `host.scheduler.register` batch deduplicated by local date and input revision hash.
-- Clipped and external notes can contain prompt injections. Require structured proposals referencing only allowlisted paths, tags and folders from the current scan, render diffs and checkboxes in `panels` or `stages`, and write only approved edits with `expected_revision` and `expected_root_identity`.
+- For live progress or stage streaming, pass `stream: true` and a 3rd callback argument: `callHost("host.ai.complete", { messages, tools, stream: true }, ev => { ... })` (receives `delta`/`thinking` chunks synchronously and safely supports nested `host.action.progress` or `host.stage.emit` calls). When the model returns `tool_calls`, validate tool names and arguments against an allowlist, run read-only lookups and reply with `role: "tool"` turns—keep every write as a reviewable proposal rather than silently mutating notes inside the tool loop.
+- Clipped and external notes can contain prompt injections. Require structured proposals referencing only allowlisted paths, tags and folders from the current scan, render diffs and checkboxes in `panels` or `stages`, and write only approved edits with `expected_revision` and `expected_root_identity` (use `host.notes.rename` for filing/moves).
 - Signal unread digests with `host.sidebar.set_badges` or `host.titlebar.set_button` (`badge: "dot"` or <= 3 chars). For multi-turn coaching, check `host.ai.status` on click and hand off to Block's native AI panel via `host.ai.open_with_prompt`.
 
 ## platform/windows Windows

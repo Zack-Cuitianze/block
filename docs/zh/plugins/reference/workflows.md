@@ -21,7 +21,7 @@
 
 > 可导入剪贴板文本或导出文件。浏览器里实时标注和回显需配套扩展。
 
-- 窗口聚焦时从用户命令调 `host.clipboard.read`（`system:clipboard_read`，64 KiB）。大文件用 `host.system.open_dialog` 和 `host.fs.read`（`system:dialogs`、`system:fs`）。网页地址本身不包含用户在浏览器里的选区。
+- 窗口聚焦时从用户命令调 `host.clipboard.read`（`system:clipboard_read`，纯文本/Markdown ≤ 512 KiB，按需 `include_html` ≤ 2 MiB、`include_image` ≤ 10 MiB）。大文件用 `host.system.open_dialog` 和 `host.fs.read`（`system:dialogs`、`system:fs`）。浏览器或外部工具也可经 `contributes.uri_handlers`（`events:uri`）通过 `blockmd://plugin/<id>/<action>?...` 传参唤醒。网页地址本身不包含用户在浏览器里的选区。
 - [重导同一篇文献](https://github.com/obsidian-community/obsidian-zotero-integration/issues/351)时保留 YAML 和手写批注。用 `host.crypto.hash` 对笔记本 ID、来源库、条目 ID、划线 ID 组成的 JSON 数组求 SHA-256，取 `hex` 作 `key`。没有稳定 ID 时先让用户匹配，别按书名合并。
 - 首次导入时用下列两个标记包住一条摘录，保存其间的原样文本 `base`。重导时比较上次生成、本地现状和新来源。返回 `null` 就展示差异，禁止另起一份或覆盖。
 
@@ -219,9 +219,9 @@ function undoPreview(book, edit) {
 
 ## patterns/network 登录与外部请求
 
-> 可调用服务接口并做设备授权。仅支持重定向的登录需另有回调接收端。
+> 可调用服务接口、设备授权与 `blockmd://plugin/<id>/<action>` 入站回调。需本地 HTTP 端口监听的回调仍需另有接收端。
 
-声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。没有通用 OAuth 回调入口。服务若只支持重定向，需另有服务认可的回调接收端或扩展宿主。设备授权无需该回调。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
+声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。支持自定义协议回调的服务，可在清单声明 `contributes.uri_handlers` 并申请敏感权限 `events:uri`，用 `blockmd://plugin/<id>/<action>?...` 接收 `plugin.uri` 回调（`plugin.uri` 保持非交互式且拒绝 `user@` 与超 32 KiB 链接；务必用 `host.crypto.random_bytes` 校验 `state`/PKCE 防伪造）。仅允许 `http://localhost` 重定向的服务仍需另有服务认可的回调接收端。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
 
 ## patterns/calendar 日历、周期笔记、番茄钟与时间块（Calendar、Periodic Notes、Day Planner、Pomodoro）
 
@@ -269,15 +269,15 @@ export default function render({code}) {
 
 ## patterns/multimodal 截图识别、白板手写 OCR、图片问答与视觉理解（Image OCR、Vision AI）
 
-> 可调用本机独立 OCR 程序或外部视觉模型。内置 `host.ai.complete` 和 `host.clipboard.read` 均仅支持纯文本，原生多模态能力需扩展宿主。
+> 可直接读剪贴板图片并经原生 `host.ai.complete` 发图/音频，或调用本机离线 OCR。实时麦克风录音仍需外部工具或扩展宿主。
 
-- `host.clipboard.read` 遇到剪贴板截图会返回空串。读取截图或拖入图片请用 `menubar_items` 的 `input: "clipboard"`（宿主存为 24 小时临时 PNG 并经 `context.files` 传入）或 macOS 拖放 `drop`；应用内点击则用 `host.system.open_dialog` 选图，或读取笔记本内已有图片（`notes:read` + `system:fs`）。
-- 本机离线 OCR 用 `system:exec` 和 `exec_allowlist` 调用独立原生程序（如 `tesseract`）。`exec_allowlist` 禁止 `sh`、`python*`、`node`、`osascript` 等解释器，且不透传自定义环境变量（如 `TESSDATA_PREFIX` 应改用命令行参数）。
-- 视觉大模型可用 `host.fs.read({encoding:"base64",max_bytes})` 控体积后经 `host.http.request` 发往本机模型（`127.0.0.1:11434`）或用户配置的云端接口（`network_domains` + `system:secrets`）。上传图片前须先预览并说明外发目标，识别结果写入笔记前沿用 `expected_selection` 或 `expected_revision`。
+- 用户在聚焦窗口点击时，可调 `host.clipboard.read({ include_image: true })` 直接读取剪贴板截图（macOS 自动把 `TIFF` 转为 PNG，返回 `image_base64`、`image_mime` 与宽高，≤ 10 MiB）；桌面后台无聚焦时继续用 `menubar_items` 的 `input: "clipboard"` 或 macOS 拖放 `drop`；应用内选图用 `host.system.open_dialog`。
+- 调用原生多模态 AI：先查 `host.ai.status` 的 `supports_images` / `supports_audio` / `protocol`，再用 `host.ai.complete` 的 `attachments` 或 `messages[i].parts` 传图片（`data_base64` 或受限 `path`，单张 ≤ 10 MiB、最多 8 个、总计 ≤ 20 MiB；音频 `wav`/`mp3` 仅 OpenAI 协议支持，Anthropic 协议会明确报 `-32005`）。优先传受限 `path`（`notes:read` 或 `system:fs`）避免在 Wasm 内存里膨胀 Base64。
+- 本机离线 OCR 用 `system:exec` 和 `exec_allowlist` 调用独立原生程序（如 `tesseract`）。`exec_allowlist` 禁止 `sh`、`python*`、`node`、`osascript` 等解释器，且不透传自定义环境变量（如 `TESSDATA_PREFIX` 应改用命令行参数）。上传或发送图片到外部模型前须说明目标，识别结果写入笔记前沿用 `expected_selection` 或 `expected_revision`。
 
 ## patterns/hygiene 附件清理、死链修复与改名整理（Clear Unused Images、Consistent Attachments、Auto Note Mover）
 
-> 可扫描未引用附件并移入回收站。原子改名笔记并自动更新全库反链需扩展宿主。
+> 可扫描未引用附件并移入回收站，也可用 `host.notes.rename` 脏安全改名笔记并自动更新全库反链。
 
 - `host.notes.list` 只返回可见 Markdown，扫描图片和 PDF 须用 `system:fs` 调 `host.fs.list({path:nb.path,recursive:true})`。`host.fs.list` 不会跳过 `.git` 等隐藏目录和符号链接，必须过滤点开头路径段和 `is_symlink`。
 - 扫描被截断或任一笔记读取失败时必须中止清理，不能推断文件未被引用。同时匹配相对路径、URL 百分号编码、`[[...]]` / `![[...]]` 别名与锚点、HTML `src` 和常见 YAML 字段，并对同名短链接保守保留。
@@ -318,29 +318,29 @@ function findUnusedAssets(entries, notes, incomplete) {
 ```
 
 - 列出待清理附件并确认后，≤ 16 MiB 用 `host.crypto.hash({algorithm:"sha256",file_path})` 取哈希传给 `host.notes.trash`，更大文件走 `host.system.trash`。
-- 宿主没有 `host.notes.rename` 和 `note.renamed` 事件。**切勿用 `host.fs.rename` 直接改名笔记本内的 `.md` 笔记**，它会绕过脏编辑器保护与打开标签追踪。迁移笔记须先用 `host.notes.write({expected_revision:""})` 新建目标、逐篇带 `expected_revision` 更新反链，再把旧笔记移入回收站（跨文件不保证原子性）。
+- 改名或同本移动笔记必须用 `host.notes.rename`（`notes:write`，**切勿用 `host.fs.rename` 直接改名笔记本内的 `.md` 笔记**）：传入 `from_path`、`to_path`、`expected_revision`、`expected_root_identity`、`mkdir_parents`、`update_backlinks`（默认 `true`，跳过代码块与同名歧义裸双链）和 `relocate_assets`（默认 `true`）。若源笔记有未保存编辑或目标已存在会报 `-32006`；若其他引用了该笔记的文件正打开且未保存，宿主不会覆盖它们而会原样列在 `skipped_dirty_backlinks` 里提示用户保存后复查。索引插件可监听 `events:note_saved` 下的 `note.renamed` 事件增量更新路径。
 
 ## patterns/export 文档导出、幻灯片演示与公众号排版（Pandoc、Better Export PDF、Advanced Slides、Marp）
 
-> 可调用本机独立排版工具导出、在全屏舞台演示幻灯片或导出独立 HTML。写入富文本剪贴板和内置无头 PDF 引擎需扩展宿主。
+> 可调用本机独立排版工具导出、在全屏舞台演示幻灯片，并直接向系统剪贴板写入富文本 `text/html` 与图片。内置无头 PDF 引擎仍需本机工具或扩展宿主。
 
 - 调 `pandoc`、`typst` 等原生二进制走 `system:exec` + `exec_allowlist`（不能把 `node`、`python*`、`sh` 放进白名单，Node/Python 封装脚本无法直接启动）。将 `cwd` 设为笔记所在目录以解析相对路径图片，先输出到 `data_dir` 临时文件，核对 `exit_code === 0` 且 `!timed_out` 后用 `host.fs.save_download` 交付。
 - 演示幻灯片用 `stages`（`full_window: true`），解析 `---` 分页时跳过 YAML 和代码块；局部图片用 `host.fs.create_asset_url` 按需签发（256 令牌 FIFO 池，大演示稿按页签发，勿一次全量注册）。
-- `host.clipboard.write` 只写纯 UTF-8 文本，不能写入 `text/html` 富文本供公众号或 Word 直接粘贴。需要带样式复制时，在离线 `stages` 中渲染内联样式预览由用户选中复制，或导出 `.html` 到下载目录并用 `host.system.open_file` 打开。
+- 公众号、飞书或 Word 富文本复制：先查 `host.system.capabilities` 的 `clipboard_html`，在用户点击时调 `host.clipboard.write({ html, text?, markdown? })`（`html` ≤ 2 MiB，省略 `text` 时宿主自动提取干净纯文本兜底配对写入；需要配图复制也可传 `image_base64` 或受限 `image_path`，宿主校验魔数并转码标准 PNG）。大体积成品导出仍建议 `host.fs.save_download` + `host.system.open_file`。
 
 ## patterns/local-ai 本地模型、向量服务与外部 Agent 联动（Ollama、LM Studio、Zotero BBT、Local REST API、MCP）
 
-> 插件可安全出站调用本机和局域网 HTTP 服务。让插件监听本地端口、注册 `blockmd://` 协议或向外部 MCP 暴露笔记工具需扩展宿主。
+> 插件可出站调本机/局域网 HTTP、用 `blockmd://plugin/...` 接收外部唤醒，外部 Agent 也可直连本机 MCP 读写笔记。让插件自建本地 HTTP 监听端口或自定义新 MCP 工具需扩展宿主。
 
 - `manifest.network_domains` 支持 `localhost:11434`、`127.0.0.1:11434`、`127.0.0.1:23119` 或局域网 IP。配置 `network_domains` 时，宿主仅阻断外部域名 DNS 重绑定到回环或私网 IP，显式声明的 `localhost` / `*.localhost` 与字面 IP 均放行，可用于 Ollama、LM Studio、本地嵌入服务或 Zotero Better BibTeX，且不敞开公网访问。
 - `host.http.request` 整包缓冲响应（无 SSE 流式回调，最长 120 秒、响应 ≤ 64 MiB）。调用本机模型务必传 `stream: false`，并在面板按钮 `plugin.action`（120 秒）中发起，避免在 30 秒的 `plugin.command` 里超时。
-- WASI 沙盒无法绑定监听端口，不能在插件内搭建 Local REST API 或 Webhook 接收端；`blockmd://` 由主程序保留，无插件 URI 回调；本机 MCP 服务器目前只提供插件管理与文档工具，不提供通用笔记读写或自定义插件 MCP 工具。
+- 外部工具（Raycast、快捷指令、浏览器扩展）可通过 `blockmd://plugin/<id>/<action>?...` 唤醒已声明 `contributes.uri_handlers` 与 `events:uri` 的插件。外部 AI Agent 连接本机回环 MCP（`http://127.0.0.1:27182/mcp` + Bearer Token）已可直接调用 `list_notebooks`、`list_notes`、`search_notes`、`read_note`、`write_note`（覆盖已有笔记强制校验 `expected_revision` 与脏缓冲）和 `open_note`。WASI 沙盒本身不能绑定监听端口，无法在插件内自建 Local REST API 服务端。
 
 ## patterns/privacy 笔记加密、隐私脱敏与防误发检查（Meld Encrypt）
 
-> 可在发给 AI 或导出前做本地脱敏与风险扫描。原生密码加密（AES-GCM / KDF / 安全随机数）需调用本机加密工具或扩展宿主。
+> 可直接用宿主原生 `host.crypto` 做 CSPRNG、PBKDF2/HKDF 密钥派生和 AES-256-GCM 认证加密，并在发给 AI 前本地脱敏。
 
-- QuickJS WASI 没有 `crypto.getRandomValues`，宿主 `host.crypto` 也只提供 `hash` 和 `hmac`。**严禁用 `Math.random()` 生成盐值或 IV 在 JS 里手写加密**。需要强加密时用 `exec_allowlist` 调用本机独立加密工具（如 `age`、`gpg`），密钥存 `host.secrets.*` 或由用户当场输入，绝不写入日志、配置或未加密缓存。
+- QuickJS WASI 全局没有 `crypto.getRandomValues`，**严禁用 `Math.random()` 在 JS 里手写加密**。请直接调用宿主加密原语（无需额外权限）：`host.crypto.random_bytes` / `host.crypto.random_uuid` 取安全随机数，`host.crypto.derive_key` 做 PBKDF2-SHA256 / HKDF-SHA256 派生，`host.crypto.encrypt` / `host.crypto.decrypt` 执行 AES-256-GCM 认证加密（宿主强制用系统随机源生成 12 字节 nonce，支持 `password` 自动加盐派生或 32 字节 `key_base64`，以及绑定笔记路径/版本号的 `aad_text`）。口令和主密钥存 `host.secrets.*` 或由用户当场输入，绝不写入日志、普通配置或未加密缓存。
 - 向云端 AI 发送上下文前，先在本地把密钥、邮箱、手机号或自定义词替换为占位符，映射只保留在本次内存或受限存储中，并向用户展示脱敏后原文。下面示例会避开原文中已存在的 `[REDACTED_n]` 字面量，避免还原时把真密钥填进无关位置。
 
 ```js
@@ -364,10 +364,11 @@ function redactText(text, rules) {
 
 ## patterns/agent AI 主动整理、收件箱分拣、每日简报与写作教练（Daily Digest、Inbox Triage、Writing Coach）
 
-> 可生成待审提案、简报和角标提醒，再由人确认写回。流式输出、原生工具调用循环与退出后后台执行需扩展宿主。
+> 可用原生 `host.ai.complete` 的实时流式回调与 `tools`/`messages` 多轮循环生成待审提案、简报和角标提醒，再由人确认写回。退出 Block 后的持续后台运行仍需外部系统服务。
 
 - 收到 `note.saved` 只在 `host.storage.set` 登记待处理路径和修订号，**不要在每次保存时直接调 `host.ai.complete`**，避免连按保存烧光额度或触发循环。改为用户点击 `plugin.action` 或按当地日期与输入哈希去重的 `host.scheduler.register` 每日批量汇总。
-- 剪藏与外部笔记可能含提示词注入。约束模型只返回结构化提案，目标路径、标签和目录必须落在本次扫描的白名单内；在 `panels` 或 `stages` 展示差异与勾选清单，只对用户批准的项带 `expected_revision` 和 `expected_root_identity` 写入。
+- 需要边生成边更新进度或舞台内容时，传 `stream: true` 与第 3 参回调：`callHost("host.ai.complete", { messages, tools, stream: true }, ev => { ... })`（可同步收 `delta`/`thinking` 并在回调内安全推送 `host.action.progress` 或 `host.stage.emit`）。模型返回 `tool_calls` 时先校验工具名与参数白名单、执行只读查询后以 `role: "tool"` 回填继续下一轮，所有写入动作依然先沉淀为待审提案，不得在工具循环里跳过人工确认静默改笔记。
+- 剪藏与外部笔记可能含提示词注入。约束模型只返回结构化提案，目标路径、标签和目录必须落在本次扫描的白名单内；在 `panels` 或 `stages` 展示差异与勾选清单，只对用户批准的项带 `expected_revision` 和 `expected_root_identity` 写入（移动归档用 `host.notes.rename`）。
 - 用 `host.sidebar.set_badges` 或 `host.titlebar.set_button`（`badge: "dot"` 或 ≤ 3 字符）提醒待处理简报。需要多轮追问或深度写作辅导时，用户点击后先查 `host.ai.status`，再用 `host.ai.open_with_prompt` 交接给原生 AI 面板。
 
 ## platform/windows Windows

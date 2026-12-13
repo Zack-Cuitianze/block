@@ -2132,8 +2132,8 @@ callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
 | **管道与 RPC** | 并发与单行上限 | 在途 `host.*` 最多 **8 个**（超限立即 `rt.abort()` 强杀；无 `id` `host.action.progress` 不占槽）；单行 RPC 上限 **128 MiB**；内存管道上限 `256 KiB`；分片回写每块 `256 KiB` / `5s` 超时；`stderr` 环形缓冲 `64 KiB` |
 | **生命周期与超时** | 空闲回收与重建 | 普通空闲 **50s** 回收（10s 巡检）；常驻沙盒（`events:workspace`）堆外 **> 256 MiB** 且空闲 **60s** 重建还页；**持有活跃 Stage / Dialog / 面板 / 轮询时豁免**，请及时关闭闲置 Stage |
 | | 回调超时窗口 | `initialize` **15s**、`render` **8s**（轮询 **5s**）、`action` **120s**（Toast **30s**）、`command` **30s**、`events:workspace` **5s**、`events:note_saved` **45s**（含 `network`/`system:fs` **135s**）、`events:system` **15s+45s/120s**、`shutdown` **2s** + 管道回收 |
-| **同步 vs `async`** | 调度边界 | `serve(async ...)` 原生支持；宿主→插件严格串行；**`callHost()` 同步阻塞**（无需 `await`，`Promise.all` 仍串行）；**`window.blockView.*` 全异步 Promise**（必 `await`） |
-| | QuickJS WASI 全局环境 | 提供 `BlockSDK` / `callHost` / `serve`、`btoa` / `atob` 与按宿主时区偏移修补的本地 `Date`；**无 `fetch`、`setTimeout`、`setInterval`、`crypto`（含 `getRandomValues`/`randomUUID`）、`TextEncoder`、`URL`、`Intl`**（联网用 `host.http.request`，哈希用 `host.crypto.*`，定时用 `host.scheduler.register`；WebView 舞台/查看器拥有离线浏览器 DOM API） |
+| **同步 vs `async`** | 调度边界 | `serve(async ...)` 原生支持；宿主→插件严格串行；**`callHost()` 同步阻塞**（无需 `await`，`Promise.all` 仍串行；支持第 3 参 `onEvent` 接收 `host.stream` 在途流式块）；**`window.blockView.*` 全异步 Promise**（必 `await`） |
+| | QuickJS WASI 全局环境 | 提供 `BlockSDK` / `callHost` / `serve`、`btoa` / `atob` 与按宿主时区偏移修补的本地 `Date`；**无 `fetch`、`setTimeout`、`setInterval`、`crypto`（含 `getRandomValues`/`randomUUID`）、`TextEncoder`、`URL`、`Intl`**（联网用 `host.http.request`，哈希/随机数/KDF/AES-256-GCM 用 `host.crypto.*`，定时用 `host.scheduler.register`；WebView 舞台/查看器拥有离线浏览器 DOM API） |
 | **UI 与流控** | 高频限流上限 | `host.ui.toast` **3-6-4-1-2**（同屏 `3` / 总队 `6` / 单插件 `4` / 单常驻 `1` / 总常驻 `2`）；`host.system.notify` **10s 最多 5 条**（运行保留 `128` 条）；`create_asset_url` **256 令牌 FIFO 池**；`host.secrets.*` 全局并发 **1** / `30s` |
 
 ---
