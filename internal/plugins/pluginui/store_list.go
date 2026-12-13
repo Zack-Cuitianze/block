@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"block/internal/fuzzy"
+	"block/internal/icons"
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -112,7 +113,7 @@ func renderStoreRow(
 						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Basis(0).Grow(1).MinWidth(0)
 				}
 			})
-			renderStoreRowMeta(c, card, locale, ctrl.storeSort == storeSortDownloads)
+			renderStoreRowMeta(c, card, locale, rowBG)
 		})
 		actionHandled, actionHovered = renderStoreCardAction(c, ctrl, card, busy, hasSettings, installingID, onSelectTab)
 	})
@@ -124,24 +125,26 @@ func renderStoreRow(
 	}
 }
 
-// Source identity remains visible without repeating colored badges in every row.
-func storeAuthorLabel(card storeCard) string {
-	if card.source == storeSourceOfficial {
-		return theme.Tr("Block 官方", "Block Official")
-	}
-	if author := strings.TrimSpace(card.entry.Author); author != "" {
-		return author
-	}
-	return theme.Tr("社区", "Community")
-}
-
-func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, showDownloads bool) {
-	label := storeAuthorLabel(card) + " · " + plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
-	if showDownloads {
-		label += " · " + formatDownloadCount(card.downloads) + theme.Tr(" 次下载", " downloads")
-	}
-	ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-		TextColor(theme.Ocean().TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
+// renderStoreRowMeta renders source/author, category tag, and download count.
+func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.Color) {
+	pal := theme.Ocean()
+	catLabel := plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
+	ui.Row(c).FillWidth().MinWidth(0).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+		renderStoreSource(c, card.entry.Author, card.source, fadeBG)
+		if catLabel != "" {
+			bui.SemanticTag(c, bui.TagOptions{
+				Label:   catLabel,
+				Tone:    bui.TagNeutral,
+				Compact: true,
+			})
+		}
+		ui.Row(c).Gap(theme.Space4).Margin(0, 0, 0, theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+			icons.Draw(c, icons.Download, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+			ui.Text(c, formatDownloadCount(card.downloads)).Font("monospace").FontSize(theme.FontMeta).
+				FixedLineHeight(theme.LineMeta).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+				TextColor(pal.TextSecondary).SingleLine()
+		})
+	})
 }
 
 func renderStoreSkeleton(c *ui.Context) {

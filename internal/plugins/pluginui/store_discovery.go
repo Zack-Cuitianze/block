@@ -3,6 +3,8 @@ package pluginui
 import (
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"block/internal/plugins"
@@ -11,12 +13,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// New arrivals have their own publication order, independent of directory sort.
-// Undated local/bundled entries stay in the directory, never masquerade as new.
+// Recently updated plugins have their own update order, independent of directory sort.
+// Undated local/bundled entries stay in the directory, never masquerade as recently updated.
 func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnapshot, locale, installingID string, onSelectTab func(string)) {
 	cards := make([]storeCard, 0, len(view.cards))
 	for _, card := range view.cards {
-		if stamp := storeEntryDate(card.entry, ""); !stamp.IsZero() && !stamp.After(c.Now()) {
+		if stamp := storeEntryDate(card.entry, storeSortUpdated); !stamp.IsZero() && !stamp.After(c.Now()) {
 			cards = append(cards, card)
 		}
 	}
@@ -24,16 +26,16 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 		return
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
-		a, b := storeEntryDate(cards[i].entry, ""), storeEntryDate(cards[j].entry, "")
+		a, b := storeEntryDate(cards[i].entry, storeSortUpdated), storeEntryDate(cards[j].entry, storeSortUpdated)
 		if !a.Equal(b) {
 			return a.After(b)
 		}
 		return cards[i].entry.ID < cards[j].entry.ID
 	})
 	pal := theme.Ocean()
-	ui.Column(c.Key("app-store-new")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+	ui.Column(c.Key("app-store-new")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, theme.Tr("新上架", "New arrivals")).FontSize(theme.FontHeading).
+			ui.Text(c, theme.Tr("最近更新", "Recently updated")).FontSize(theme.FontHeading).
 				FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID: "app-store-new-all", Label: theme.Tr("查看全部", "View all"), Style: bui.ButtonGhost,
@@ -41,22 +43,41 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 			})
 			if btn.Clicked() {
 				ctrl.closeStoreMenus()
-				ctrl.storeSort = ""
+				ctrl.storeSort = storeSortUpdated
 				ctrl.storeJumpToCatalog = true
 			}
 		})
-		grid := ui.Row(c.Key("app-store-new-grid")).FillWidth().MinWidth(0).Gap(theme.Space12)
+		grid := ui.Column(c.Key("app-store-new-grid")).FillWidth().MinWidth(0).Gap(theme.Space10)
 		width := grid.Bounds().W
-		count := min(3, len(cards))
-		if width > 0 {
-			count = min(count, max(1, int((width+theme.Space12)/(theme.StoreNewCardMinWidth+theme.Space12))))
+		cols := 2
+		if width > 0 && width < 2*theme.StoreNewCardMinWidth+theme.Space10 {
+			cols = 1
 		}
+		shown := cards[:min(4, len(cards))]
 		grid.Children(func() {
-			for _, card := range cards[:count] {
-				renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+			for rowIdx := 0; rowIdx < len(shown); rowIdx += cols {
+				end := min(rowIdx+cols, len(shown))
+				ui.Row(c.Key("app-store-new-row-" + strconv.Itoa(rowIdx))).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+					for _, card := range shown[rowIdx:end] {
+						renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+					}
+					for pad := end - rowIdx; pad < cols; pad++ {
+						ui.Box(c).Basis(0).Grow(1).MinWidth(0)
+					}
+				})
 			}
 		})
 	})
+}
+
+func storeAuthorLabel(card storeCard) string {
+	if card.source == storeSourceOfficial {
+		return theme.Tr("Block 官方", "Block Official")
+	}
+	if author := strings.TrimSpace(card.entry.Author); author != "" {
+		return author
+	}
+	return theme.Tr("社区", "Community")
 }
 
 func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale, installingID string, onSelectTab func(string)) {
@@ -65,7 +86,7 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 	entry := card.entry
 	id := "app-store-new-card-" + entry.ID
 	box := ui.ButtonBase(c.Key(id)).Basis(0).Grow(1).MinWidth(0).Height(theme.StoreNewCardHeight).
-		Padding(theme.Space12).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(entry.Name.Resolve(locale))
+		Padding(theme.Space10).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(entry.Name.Resolve(locale))
 	bg := sc.BG
 	hovered, pressed := box.Hovered(), box.Pressed()
 	if theme.GlassShellEnabled() {
@@ -80,10 +101,10 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 	handled, actionHovered := false, false
 	box.Children(func() {
 		ui.Column(c).Fill().MinWidth(0).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
-				renderStorePluginIcon(c, ctrl, entry, theme.HeightControl, theme.StoreIconGlyphSize, theme.RadiusMD,
+			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				renderStorePluginIcon(c, ctrl, entry, theme.HeightCompact, theme.IconSM, theme.RadiusMD,
 					sc.IconBG, sc.IconBorder, pal.DuoIconColors(pal.Text), hovered || pressed)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 					ui.Text(c, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0)
 					ui.Text(c, entry.Summary.Resolve(locale)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -91,9 +112,9 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 				})
 			})
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				stamp := storeEntryDate(entry, "")
-				label := storeAuthorLabel(card) + " · " + storePublicationAge(c.Now(), stamp)
-				meta := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				stamp := storeEntryDate(entry, storeSortUpdated)
+				label := storeAuthorLabel(card) + " · " + storeUpdateAge(c.Now(), stamp)
+				meta := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 				bui.Tooltip(c, meta, storeAuthorLabel(card)+" · "+stamp.Local().Format("2006-01-02 15:04"))
 				hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
@@ -110,10 +131,10 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 	}
 }
 
-func storePublicationAge(now, stamp time.Time) string {
+func storeUpdateAge(now, stamp time.Time) string {
 	age := max(now.Sub(stamp), 0)
 	if age < time.Hour {
-		return theme.Tr("刚刚上架", "Just added")
+		return theme.Tr("刚刚更新", "Just updated")
 	}
 	if age < 24*time.Hour {
 		n := int(age / time.Hour)
