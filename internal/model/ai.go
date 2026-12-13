@@ -296,6 +296,8 @@ type NotebookSessionState struct {
 }
 
 type ActiveDraft struct {
+	// ReopenedAt holds activity newer than the last full conversation save.
+	ReopenedAt   map[uint64]int64                `json:"reopened_at,omitempty"`
 	Conversation *uint64                         `json:"conversation"`
 	Text         string                          `json:"text"`
 	Refs         []string                        `json:"refs"`

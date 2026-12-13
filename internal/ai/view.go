@@ -538,6 +538,7 @@ func (c *Controller) deleteConversation(id uint64) {
 		c.composerEpoch++
 	}
 	delete(c.tabDrafts, id)
+	delete(c.reopenedAt, id)
 	before := len(c.deferredDrafts)
 	c.deferredDrafts = slices.DeleteFunc(c.deferredDrafts, func(d model.SentDraft) bool {
 		return d.Conversation == id
@@ -551,6 +552,7 @@ func (c *Controller) deleteConversation(id uint64) {
 			filtered = append(filtered, conv)
 		}
 	}
+	clear(c.convs[len(filtered):])
 	c.convs = filtered
 	c.persistChatsLocked()
 	c.persistActiveDraftLocked()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,6 +224,8 @@ type Controller struct {
 	chatPersistDirty      bool
 	chatPersistSeq        uint64
 	chatPersistWrittenSeq uint64
+	reopenedAt            map[uint64]int64
+	reopenRev             uint64
 
 	mockResponder        bool
 	mockApprovalFailOnce bool
@@ -400,6 +403,17 @@ func (c *Controller) restoreNotebookState() model.BackendKind {
 	c.activeNotebook = normalizeNotebookRoot(c.activeRootLocked())
 
 	active := c.readActiveDraftFile()
+	// A message save may have completed after the draft was written.
+	if len(active.ReopenedAt) != 0 {
+		c.reopenedAt = make(map[uint64]int64)
+		for i := range c.convs {
+			conv := &c.convs[i]
+			if at := active.ReopenedAt[conv.ID]; at > conv.LastActiveAt {
+				conv.LastActiveAt = at
+				c.reopenedAt[conv.ID] = at
+			}
+		}
+	}
 	if c.inferLegacyConversationNotebooksLocked(active.ByNotebook) {
 		c.persistChatsLocked()
 	}
@@ -720,8 +734,7 @@ func (c *Controller) persistChatsLocked() {
 		c.writeChatsSnapshot(c.snapshotChatsLocked(), c.chatPersistSeq)
 		return
 	}
-	// Coalesce rapid changes before copying the history, including switches
-	// that only update the conversation's last-active timestamp.
+	// Coalesce rapid changes before copying the history.
 	c.chatPersistDirty = true
 	if c.chatPersistTimer == nil {
 		c.chatPersistTimer = time.AfterFunc(chatPersistDelay, c.flushPendingChatsAsync)
@@ -736,28 +749,40 @@ func (c *Controller) flushPendingChatsAsync() {
 		return
 	}
 	snap := c.snapshotChatsLocked()
-	seq := c.chatPersistSeq
+	seq, rev := c.chatPersistSeq, c.reopenRev
 	c.mu.Unlock()
 
 	// Keep dirty set until the write finishes so shutdown also waits for it.
-	c.writeChatsSnapshot(snap, seq)
+	c.flushChatsSnapshot(snap, seq, rev)
+}
+
+func (c *Controller) flushChatsSnapshot(snap []model.Conversation, seq, rev uint64) {
+	if !c.writeChatsSnapshot(snap, seq) {
+		return
+	}
 	c.mu.Lock()
 	if seq == c.chatPersistSeq {
 		c.chatPersistDirty = false
+		// Don't discard a selection made while the snapshot was being written.
+		if rev == c.reopenRev {
+			c.reopenedAt = nil
+		}
 	}
 	c.mu.Unlock()
 }
 
-func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) {
+func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) bool {
 	c.chatPersistMu.Lock()
 	defer c.chatPersistMu.Unlock()
 	if seq <= c.chatPersistWrittenSeq {
-		return
+		return true
 	}
 	data, err := json.Marshal(snap)
 	if err == nil && files.WriteFileAtomic(c.filePath("ai-chats.json"), data, 0o600) == nil {
 		c.chatPersistWrittenSeq = seq
+		return true
 	}
+	return false
 }
 
 // Flush synchronously persists any pending conversation or active draft writes to disk.
@@ -769,11 +794,9 @@ func (c *Controller) Flush() {
 	}
 	needChats := c.chatPersistDirty
 	var snap []model.Conversation
-	var seq uint64
+	seq, rev := c.chatPersistSeq, c.reopenRev
 	if needChats {
 		snap = c.snapshotChatsLocked()
-		seq = c.chatPersistSeq
-		c.chatPersistDirty = false
 	}
 	if c.draftPersistTimer != nil {
 		c.cancelDraftPersistLocked()
@@ -782,7 +805,7 @@ func (c *Controller) Flush() {
 	draftDone := c.draftPersistDone
 	c.mu.Unlock()
 	if needChats {
-		c.writeChatsSnapshot(snap, seq)
+		c.flushChatsSnapshot(snap, seq, rev)
 	}
 	if draftDone != nil {
 		<-draftDone
@@ -830,6 +853,7 @@ func (c *Controller) writeActiveDraftLocked() {
 		}
 	}
 	draft := model.ActiveDraft{
+		ReopenedAt:   maps.Clone(c.reopenedAt),
 		Conversation: curState.Conversation,
 		Text:         curState.Text,
 		Refs:         append([]string(nil), curState.Refs...),
@@ -1998,18 +2022,25 @@ func (c *Controller) rotateIdleConversationLocked() {
 // SelectConversation switches to conversation id while isolating per-conversation drafts.
 func (c *Controller) SelectConversation(id uint64) {
 	c.mu.Lock()
-	if id != 0 && !c.hasConvInActiveNotebookLocked(id) {
-		c.mu.Unlock()
-		return
-	}
-	if conv := c.findConvLocked(id); conv != nil {
-		// Reopening an old conversation counts as activity, so it stays selected.
+	if id != 0 {
+		conv := c.findConvLocked(id)
+		if conv == nil || !c.convMatchesActiveNotebookLocked(*conv) {
+			c.mu.Unlock()
+			return
+		}
+		// Keep reopen activity with the selection. Rewriting all messages
+		// just to update a timestamp makes switching scale with chat history.
 		conv.LastActiveAt = time.Now().UnixMilli()
-		c.persistChatsLocked()
+		if c.reopenedAt == nil {
+			c.reopenedAt = make(map[uint64]int64)
+		}
+		c.reopenedAt[id] = conv.LastActiveAt
+		c.reopenRev++
 	}
 	if c.currentID == id {
 		c.historyOpen = false
 		if id != 0 {
+			c.schedulePersistActiveDraftLocked()
 			c.scrollToBottom = true
 			c.scrollToBottomForce = true
 		}
