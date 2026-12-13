@@ -772,7 +772,12 @@ func DefaultCodeFontStack() string {
 // stack, always keeping bundled JetBrains Mono immediately after any custom
 // primary face as a symbol patch for arrows and box-drawing glyphs.
 func ResolvedCodeFont() string {
-	_, cdFont, _ := Typography()
+	modeMu.RLock()
+	defer modeMu.RUnlock()
+	return codeFontStack
+}
+
+func resolveCodeFontStack(cdFont string) string {
 	f := strings.TrimSpace(cdFont)
 	if f == "" || strings.EqualFold(f, "auto") {
 		return DefaultCodeFontStack()
@@ -821,7 +826,12 @@ func ResolvedEditorFont() string {
 	if df := ActiveDisplayFont(); df != "" {
 		return df
 	}
-	edFont, _, _ := Typography()
+	modeMu.RLock()
+	defer modeMu.RUnlock()
+	return editorFontStack
+}
+
+func resolveEditorFontStack(edFont string) string {
 	f := strings.TrimSpace(edFont)
 	switch f {
 	case "", "system-sans":
@@ -913,6 +923,8 @@ var (
 	themeMode       = model.ThemeSystem
 	editorFont      = ""
 	codeFont        = "Menlo"
+	editorFontStack = resolveEditorFontStack(editorFont)
+	codeFontStack   = resolveCodeFontStack(codeFont)
 	lineHeight      = model.LineHeightNormal
 	zoomLevel       = float32(1.0)
 )
@@ -1165,9 +1177,15 @@ func SetTypography(edFont, cdFont string, lh model.LineHeightMode) {
 	ed := strings.TrimSpace(edFont)
 	cd := strings.TrimSpace(cdFont)
 	modeMu.Lock()
-	editorFont = ed
-	if cd != "" {
+	// Publish the fallback lists with their settings. Resolving per span
+	// repeatedly joins the same families while scrolling code and tables.
+	if ed != editorFont {
+		editorFont = ed
+		editorFontStack = resolveEditorFontStack(ed)
+	}
+	if cd != "" && cd != codeFont {
 		codeFont = cd
+		codeFontStack = resolveCodeFontStack(cd)
 	}
 	if lh != "" {
 		lineHeight = lh
