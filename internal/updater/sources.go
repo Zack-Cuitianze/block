@@ -311,16 +311,25 @@ func CandidateAssetURLsRouted(canonicalURL string, mode SourceMode, mirrorHint, 
 	}
 }
 
-type cachedAPIEntry struct {
-	etag    string
-	entries []ReleaseEntry
-	rawFeed []byte
+// Only the fixed metadata endpoints use this cache. Keep an immutable copy of
+// the original response, never caller-owned entries or an unsigned disk file.
+type cachedMetadata struct {
+	etag, signature, body, fetchedAt string
 }
 
 var (
-	apiETagMu    sync.Mutex
-	apiETagCache = make(map[string]cachedAPIEntry)
+	metadataMu    sync.Mutex
+	metadataCache = make(map[string]cachedMetadata)
 )
+
+func metadataCacheKey(u *url.URL, ch ReleaseChannel) string {
+	key := u.String()
+	if u.Host == "raw.githubusercontent.com" {
+		// This endpoint adds a new cache-busting timestamp on every request.
+		key, _, _ = strings.Cut(key, "?t=")
+	}
+	return key + "#" + string(ch)
+}
 
 func classifyNetworkError(err error, httpStatus int) (kind, sanitized string) {
 	if err == nil {
@@ -451,18 +460,14 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	req.Header.Set("Cache-Control", "no-cache")
 
 	relCh := NormalizeReleaseChannel(string(cand.ReleaseChannel))
-	etagKey := cand.URL + "#" + string(relCh)
-
-	var cached cachedAPIEntry
-	hasCached := false
-	if useETag && cand.Kind == "github-api" {
-		apiETagMu.Lock()
-		cached, hasCached = apiETagCache[etagKey]
-		apiETagMu.Unlock()
-		if hasCached && cached.etag != "" && len(cached.entries) > 0 && len(cached.rawFeed) > 0 {
+	etagKey := metadataCacheKey(req.URL, relCh)
+	var cached cachedMetadata
+	if useETag {
+		metadataMu.Lock()
+		cached = metadataCache[etagKey]
+		metadataMu.Unlock()
+		if cached.etag != "" {
 			req.Header.Set("If-None-Match", cached.etag)
-		} else {
-			hasCached = false
 		}
 	}
 
@@ -483,14 +488,8 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	defer resp.Body.Close()
 
 	node.HTTPStatus = resp.StatusCode
-	if hasCached && resp.StatusCode == http.StatusNotModified {
-		elapsedMs := max(time.Since(started).Milliseconds(), int64(1))
-		node.Status = ProbeOK
-		node.LatencyMs = elapsedMs
-		node.ProbedAt = time.Now()
-		return cached.entries, cached.rawFeed, node, nil
-	}
-	if resp.StatusCode != http.StatusOK {
+	notModified := resp.StatusCode == http.StatusNotModified && cached.etag != ""
+	if !notModified && resp.StatusCode != http.StatusOK {
 		node.LatencyMs = time.Since(started).Milliseconds()
 		node.ProbedAt = time.Now()
 		httpErr := fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -498,7 +497,16 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 		return nil, nil, node, httpErr
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+	var raw []byte
+	signature := resp.Header.Get("X-Cos-Meta-Ed25519")
+	fetchedAt := time.Now().UTC().Format(time.RFC3339)
+	if notModified {
+		// A 304 confirms identity only. Recheck the original signature,
+		// freshness and asset policy just as for a newly received feed.
+		raw, signature, fetchedAt = []byte(cached.body), cached.signature, cached.fetchedAt
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+	}
 	elapsedMs := time.Since(started).Milliseconds()
 	if err != nil {
 		node.LatencyMs = elapsedMs
@@ -518,7 +526,7 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	var feedBytes []byte
 	if cand.Kind == "feed" {
 		if host == cosHost {
-			if err := verifyMirrorFeed(relCh, raw, resp.Header.Get("X-Cos-Meta-Ed25519")); err != nil {
+			if err := verifyMirrorFeed(relCh, raw, signature); err != nil {
 				node.LatencyMs, node.ProbedAt = elapsedMs, time.Now()
 				node.ErrorKind, node.Error = "integrity", err.Error()
 				return nil, nil, node, err
@@ -548,16 +556,22 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 		feedBytes, _ = json.Marshal(FeedDocument{
 			SchemaVersion: 1,
 			Repo:          PublicRepo,
-			UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
+			UpdatedAt:     fetchedAt,
 			LatestVersion: entries[0].Version,
 			LatestTag:     entries[0].Tag,
 			Releases:      entries,
 		})
-		if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" && len(entries) > 0 {
-			apiETagMu.Lock()
-			apiETagCache[etagKey] = cachedAPIEntry{etag: etag, entries: entries, rawFeed: feedBytes}
-			apiETagMu.Unlock()
+	}
+
+	if !notModified {
+		etag := strings.TrimSpace(resp.Header.Get("ETag"))
+		metadataMu.Lock()
+		if etag != "" && len(etag) <= 1024 && len(raw) <= 1<<20 && len(signature) <= 1024 {
+			metadataCache[etagKey] = cachedMetadata{etag, signature, string(raw), fetchedAt}
+		} else {
+			delete(metadataCache, etagKey)
 		}
+		metadataMu.Unlock()
 	}
 
 	if elapsedMs < 1 {
@@ -969,7 +983,6 @@ func fetchChannelSequential(
 	channel string,
 	relCh ReleaseChannel,
 	hint ChannelProbe,
-	useETag bool,
 ) (ChannelProbe, []ReleaseEntry, []byte, error) {
 	var cands []LabeledURL
 	if channel == ChannelMirror {
@@ -993,7 +1006,7 @@ func fetchChannelSequential(
 		if channel == ChannelMirror {
 			timeout = 3 * time.Second
 		}
-		entries, raw, node, fErr := fetchOneCandidateDetailed(ctx, cand, timeout, useETag)
+		entries, raw, node, fErr := fetchOneCandidateDetailed(ctx, cand, timeout, true)
 		if idx, ok := nodeIndex[node.Host]; ok {
 			cp.Nodes[idx] = node
 		} else {
@@ -1051,7 +1064,7 @@ func FetchReleasesRoutedForChannel(
 
 	switch norm {
 	case SourceGitHub:
-		cp, entries, raw, err := fetchChannelSequential(ctx, ChannelGitHub, relCh, githubHint, false)
+		cp, entries, raw, err := fetchChannelSequential(ctx, ChannelGitHub, relCh, githubHint)
 		if onProbeUpdate != nil {
 			onProbeUpdate(ChannelGitHub, cp)
 		}
@@ -1069,7 +1082,7 @@ func FetchReleasesRoutedForChannel(
 		}, nil
 
 	case SourceMirror:
-		cp, entries, raw, mirrorErr := fetchChannelSequential(ctx, ChannelMirror, relCh, mirrorHint, false)
+		cp, entries, raw, mirrorErr := fetchChannelSequential(ctx, ChannelMirror, relCh, mirrorHint)
 		if onProbeUpdate != nil {
 			onProbeUpdate(ChannelMirror, cp)
 		}
@@ -1125,7 +1138,7 @@ func FetchReleasesRoutedForChannel(
 					}
 					chCtx, chCancel = context.WithTimeout(ctx, budget)
 				}
-				cp, entries, raw, err := fetchChannelSequential(chCtx, ch, relCh, hint, false)
+				cp, entries, raw, err := fetchChannelSequential(chCtx, ch, relCh, hint)
 				if chCancel != nil {
 					chCancel()
 				}
@@ -1224,7 +1237,7 @@ func FetchReleasesRoutedForChannel(
 				wg.Add(1)
 				go func(idx int, c LabeledURL) {
 					defer wg.Done()
-					entries, raw, node, err := fetchOneCandidateDetailed(raceCtx, c, probeTimeout, false)
+					entries, raw, node, err := fetchOneCandidateDetailed(raceCtx, c, probeTimeout, true)
 					if err == nil && len(entries) > 0 {
 						logInfo("probe.node_ok", "channel", c.Channel, "host", node.Host, "kind", c.Kind, "latency_ms", node.LatencyMs, "http_status", node.HTTPStatus)
 					} else {
