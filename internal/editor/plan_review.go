@@ -100,18 +100,29 @@ func (s *Session) rebuildPlanHunks() {
 	if doc := s.parseMarkdownDoc(pr.op.New); doc != nil {
 		newBlocks = doc.Blocks
 	}
-	sig := func(b model.Block) string {
-		return strings.TrimSpace(s.serializeBlocks([]model.Block{b}))
+	// Most blocks are unchanged. Only canonicalize unequal representations
+	// (e.g. alternate list markers) and memoize them during alignment.
+	signatures := make(map[*model.Block]string)
+	sig := func(b *model.Block) string {
+		if text, ok := signatures[b]; ok {
+			return text
+		}
+		text := strings.TrimSpace(s.serializeBlocks([]model.Block{*b}))
+		signatures[b] = text
+		return text
 	}
-	a := make([]string, len(old))
-	for i := range old {
-		a[i] = sig(old[i])
+	equal := func(a, b *model.Block) bool {
+		if a.CleanSource == b.CleanSource && a.Dirty == b.Dirty &&
+			a.QuoteNewGroup == b.QuoteNewGroup && a.QuoteSharedDepth == b.QuoteSharedDepth &&
+			a.QuoteTightBefore == b.QuoteTightBefore && a.MindMapLayout == b.MindMapLayout &&
+			sameExternalBlock(a, b) {
+			return true
+		}
+		return sig(a) == sig(b)
 	}
-	b := make([]string, len(newBlocks))
-	for i := range newBlocks {
-		b[i] = sig(newBlocks[i])
-	}
-	for _, r := range alignBlockSigs(a, b) {
+	// Review prefers insertions on ties, so match the new side first.
+	newToOld := textmerge.MatchIndices(newBlocks, old, equal, sig)
+	for _, r := range changedBlockRanges(len(old), newToOld) {
 		oLo, oHi, nLo, nHi := r[0], r[1], r[2], r[3]
 		padTail, padHead := false, false
 		if oLo == oHi {
@@ -164,12 +175,11 @@ func cloneBlocks(src []model.Block) []model.Block {
 	return out
 }
 
-// alignBlockSigs returns changed ranges [oldLo, oldHi, newLo, newHi] between two block lists.
-func alignBlockSigs(a, b []string) [][4]int {
-	// Review prefers insertions on ties, so match the new side first.
+// changedBlockRanges returns [oldLo, oldHi, newLo, newHi] for each change.
+func changedBlockRanges(oldLen int, newToOld []int) [][4]int {
 	var out [][4]int
 	old, next := 0, 0
-	for j, i := range textmerge.MatchLines(b, a) {
+	for j, i := range newToOld {
 		if i < 0 {
 			continue
 		}
@@ -178,8 +188,8 @@ func alignBlockSigs(a, b []string) [][4]int {
 		}
 		old, next = i+1, j+1
 	}
-	if old != len(a) || next != len(b) {
-		out = append(out, [4]int{old, len(a), next, len(b)})
+	if old != oldLen || next != len(newToOld) {
+		out = append(out, [4]int{old, oldLen, next, len(newToOld)})
 	}
 	return out
 }

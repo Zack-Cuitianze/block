@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 	"time"
@@ -153,9 +152,28 @@ func sameExternalBlock(a, b *model.Block) bool {
 	if a.Table == b.Table {
 		return true
 	}
-	x, _ := json.Marshal(a.Table)
-	y, _ := json.Marshal(b.Table)
-	return bytes.Equal(x, y)
+	x, y := a.Table, b.Table
+	if x == nil || y == nil || x.NoHeaderRow != y.NoHeaderRow || x.HeaderCol != y.HeaderCol ||
+		x.WasHTML != y.WasHTML || !slices.Equal(x.Aligns, y.Aligns) || !slices.Equal(x.Widths, y.Widths) ||
+		(x.Rows == nil) != (y.Rows == nil) || len(x.Rows) != len(y.Rows) {
+		return false
+	}
+	// Rows and cell spans lack omitempty. Preserve the JSON key's
+	// distinction between null and an empty array without encoding either.
+	for i, row := range x.Rows {
+		other := y.Rows[i]
+		if (row == nil) != (other == nil) || len(row) != len(other) {
+			return false
+		}
+		for j := range row {
+			u, v := &row[j], &other[j]
+			if u.Header != v.Header || u.Align != v.Align || u.Tint != v.Tint ||
+				(u.Spans == nil) != (v.Spans == nil) || !slices.Equal(u.Spans, v.Spans) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func matchExternalBlocksPreserveIDs(oldBlocks, newBlocks []model.Block) []int {
