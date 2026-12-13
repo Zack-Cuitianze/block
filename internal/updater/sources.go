@@ -1169,172 +1169,126 @@ func FetchReleasesRoutedForChannel(
 			return res, lastErr
 		}
 
-		// Cold check or retry after outage: race Mirror and GitHub at node granularity so
-		// one fast reachable node wins immediately even if a sibling node in the same channel hangs.
-		type raceOutcome struct {
-			channel string
-			cp      ChannelProbe
-			entries []ReleaseEntry
-			raw     []byte
-			early   bool
-		}
-		raceCtx := ctx
-		var raceCancel context.CancelFunc
-		if onProbeUpdate != nil {
-			raceCtx, raceCancel = context.WithTimeout(context.Background(), probeTimeout+4*time.Second)
-		} else {
-			raceCtx, raceCancel = context.WithCancel(ctx)
-		}
-
-		resCh := make(chan raceOutcome, 4)
-		var remaining atomic.Int32
-		remaining.Store(2)
-
-		runChannel := func(ch string, hint ChannelProbe) {
-			var cands []LabeledURL
-			if ch == ChannelMirror {
-				cands = mirrorFeedCandidatesForChannel(hint, relCh)
-			} else {
-				cands = githubFeedCandidatesForChannel(relCh)
-			}
-			nodes := make([]NodeProbe, len(cands))
-			for i, cand := range cands {
-				nodes[i] = NodeProbe{
-					Channel: ch,
-					Host:    candidateHost(cand),
-					Kind:    cand.Kind,
-					Status:  ProbeProbing,
-				}
-			}
-			var (
-				mu             sync.Mutex
-				emitMu         sync.Mutex
-				emitSeq        uint64
-				lastEmittedSeq uint64
-				earlySent      bool
-				winEntries     []ReleaseEntry
-				winRaw         []byte
-				winLatency     int64
-				wg             sync.WaitGroup
-			)
-			emit := func(seq uint64, cp ChannelProbe) {
-				if onProbeUpdate == nil {
-					return
-				}
-				emitMu.Lock()
-				defer emitMu.Unlock()
-				if seq <= lastEmittedSeq {
-					return
-				}
-				lastEmittedSeq = seq
-				onProbeUpdate(ch, cp)
-			}
-			if onProbeUpdate != nil {
-				emitSeq++
-				emit(emitSeq, summarizeChannelProbe(ch, nodes))
-			}
-			for i, cand := range cands {
-				wg.Add(1)
-				go func(idx int, c LabeledURL) {
-					defer wg.Done()
-					entries, raw, node, err := fetchOneCandidateDetailed(raceCtx, c, probeTimeout, true)
-					if err == nil && len(entries) > 0 {
-						logInfo("probe.node_ok", "channel", c.Channel, "host", node.Host, "kind", c.Kind, "latency_ms", node.LatencyMs, "http_status", node.HTTPStatus)
-					} else {
-						logWarn("probe.node_fail", "channel", c.Channel, "host", node.Host, "kind", c.Kind, "latency_ms", node.LatencyMs, "http_status", node.HTTPStatus, "err_kind", node.ErrorKind, "err", node.Error)
-					}
-					mu.Lock()
-					nodes[idx] = node
-					shouldEarly := false
-					if err == nil && len(entries) > 0 && (winEntries == nil || node.LatencyMs < winLatency) {
-						winEntries = entries
-						winRaw = raw
-						winLatency = node.LatencyMs
-						if !earlySent {
-							earlySent = true
-							shouldEarly = true
-						}
-					}
-					emitSeq++
-					seq := emitSeq
-					cp := summarizeChannelProbe(ch, nodes)
-					mu.Unlock()
-					emit(seq, cp)
-					if shouldEarly {
-						resCh <- raceOutcome{channel: ch, cp: cp, entries: entries, raw: raw, early: true}
-					}
-				}(i, cand)
-			}
-			wg.Wait()
-			mu.Lock()
-			finalCP := summarizeChannelProbe(ch, nodes)
-			entries := winEntries
-			raw := winRaw
-			mu.Unlock()
-			resCh <- raceOutcome{channel: ch, cp: finalCP, entries: entries, raw: raw, early: false}
-			if remaining.Add(-1) == 0 {
-				raceCancel()
-			}
-		}
-		go runChannel(ChannelMirror, mirrorHint)
-		go runChannel(ChannelGitHub, githubHint)
-
-		var result FeedFetchResult
-		var win *raceOutcome
-		finals := 0
-		for finals < 2 {
-			select {
-			case <-ctx.Done():
-				raceCancel()
-				return result, ctx.Err()
-			case out := <-resCh:
-				cpCopy := out.cp
-				if out.channel == ChannelMirror {
-					result.MirrorProbe = &cpCopy
-				} else {
-					result.GitHubProbe = &cpCopy
-				}
-				if !out.early {
-					finals++
-				}
-				if win == nil && out.cp.Status == ProbeOK && len(out.entries) > 0 {
-					cpWin := out
-					win = &cpWin
-					result.Entries = out.entries
-					result.Channel = out.channel
-					result.Host = out.cp.BestHost
-					result.LatencyMs = out.cp.LatencyMs
-					result.RawFeed = out.raw
-					if onProbeUpdate != nil {
-						// Return first reachable node immediately while remaining probes finish reporting.
-						return result, nil
-					}
-					// No live listener: cancel remaining slow nodes and return the winner right away.
-					raceCancel()
-					return result, nil
-				} else if win != nil && out.cp.Status == ProbeOK && len(out.entries) > 0 && out.cp.LatencyMs < win.cp.LatencyMs {
-					cpWin := out
-					win = &cpWin
-					result.Entries = out.entries
-					result.Channel = out.channel
-					result.Host = out.cp.BestHost
-					result.LatencyMs = out.cp.LatencyMs
-					result.RawFeed = out.raw
-				}
-			}
-		}
-		if win != nil {
-			return result, nil
-		}
-		errMsg := "all update sources failed"
-		if result.MirrorProbe != nil && result.MirrorProbe.Error != "" {
-			errMsg = result.MirrorProbe.Error
-		} else if result.GitHubProbe != nil && result.GitHubProbe.Error != "" {
-			errMsg = result.GitHubProbe.Error
-		}
-		logError("check.all_failed", "mode", norm, "err", errMsg)
-		return result, errors.New(errMsg)
+		return fetchColdFeed(ctx, relCh, mirrorHint, githubHint, onProbeUpdate)
 	}
+}
+
+// fetchColdFeed starts the preferred node immediately. A failure starts the
+// next candidate at once. A slow node gets a short head start. Interleave
+// channels so one blocked network cannot consume the whole check budget.
+// Explicit diagnostics still probe all nodes in ProbeChannelForReleaseChannel.
+func fetchColdFeed(ctx context.Context, ch ReleaseChannel, mirrorHint, githubHint ChannelProbe, onUpdate func(string, ChannelProbe)) (FeedFetchResult, error) {
+	first, second := mirrorFeedCandidatesForChannel(mirrorHint, ch), githubFeedCandidatesForChannel(ch)
+	if githubHint.Status == ProbeOK && (mirrorHint.Status != ProbeOK || githubHint.LatencyMs < mirrorHint.LatencyMs) {
+		first, second = second, first
+	}
+	queue := make([]LabeledURL, 0, len(first)+len(second))
+	for i := range max(len(first), len(second)) {
+		if i < len(first) {
+			queue = append(queue, first[i])
+		}
+		if i < len(second) {
+			queue = append(queue, second[i])
+		}
+	}
+	delay := 400 * time.Millisecond
+	if deadline, ok := ctx.Deadline(); ok {
+		delay = min(delay, time.Until(deadline)/time.Duration(len(queue)+1))
+	}
+	race, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type outcome struct {
+		node    NodeProbe
+		entries []ReleaseEntry
+		raw     []byte
+	}
+	done := make(chan outcome, len(queue))
+	var res FeedFetchResult
+	// Only the caller publishes state, so a canceled request cannot overwrite
+	// a later check, and no node is left permanently marked "probing".
+	nodes := map[string][]NodeProbe{
+		ChannelMirror: DefaultChannelProbe(ChannelMirror).Nodes,
+		ChannelGitHub: DefaultChannelProbe(ChannelGitHub).Nodes,
+	}
+	publish := func(channel string) {
+		cp := summarizeChannelProbe(channel, nodes[channel])
+		if channel == ChannelMirror {
+			res.MirrorProbe = &cp
+		} else {
+			res.GitHubProbe = &cp
+		}
+		if onUpdate != nil {
+			onUpdate(channel, cp)
+		}
+	}
+	setNode := func(n NodeProbe) {
+		for i, old := range nodes[n.Channel] {
+			if old.Host == n.Host {
+				nodes[n.Channel][i] = n
+				break
+			}
+		}
+		publish(n.Channel)
+	}
+	finish := func() {
+		cancel()
+		for channel, group := range nodes {
+			changed := false
+			for i := range group {
+				if group[i].Status == ProbeProbing {
+					group[i].Status = ProbeIdle
+					changed = true
+				}
+			}
+			if changed {
+				publish(channel)
+			}
+		}
+	}
+	pending := 0
+	for len(queue) > 0 || pending > 0 {
+		var next <-chan time.Time
+		if len(queue) > 0 && ctx.Err() == nil {
+			c := queue[0]
+			queue = queue[1:]
+			pending++
+			setNode(NodeProbe{Channel: c.Channel, Host: candidateHost(c), Kind: c.Kind, Status: ProbeProbing})
+			go func() {
+				entries, raw, node, _ := fetchOneCandidateDetailed(race, c, probeTimeout, true)
+				done <- outcome{node, entries, raw}
+			}()
+			if len(queue) > 0 {
+				next = time.After(delay)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			finish()
+			return res, ctx.Err()
+		case <-next:
+			continue
+		case out := <-done:
+			pending--
+			n := out.node
+			setNode(n)
+			if n.Status == ProbeOK && len(out.entries) > 0 {
+				res.Entries, res.RawFeed = out.entries, out.raw
+				res.Channel, res.Host, res.LatencyMs = n.Channel, n.Host, n.LatencyMs
+				finish()
+				logInfo("probe.node_ok", "channel", n.Channel, "host", n.Host, "kind", n.Kind, "latency_ms", n.LatencyMs, "http_status", n.HTTPStatus)
+				return res, nil
+			}
+			logWarn("probe.node_fail", "channel", n.Channel, "host", n.Host, "kind", n.Kind, "latency_ms", n.LatencyMs, "http_status", n.HTTPStatus, "err_kind", n.ErrorKind, "err", n.Error)
+		}
+	}
+	errMsg := "all update sources failed"
+	if res.MirrorProbe != nil && res.MirrorProbe.Error != "" {
+		errMsg = res.MirrorProbe.Error
+	} else if res.GitHubProbe != nil && res.GitHubProbe.Error != "" {
+		errMsg = res.GitHubProbe.Error
+	}
+	logError("check.all_failed", "mode", SourceAuto, "err", errMsg)
+	return res, errors.New(errMsg)
 }
 
 // stalledBody aborts an HTTP stream if zero bytes arrive within stallTimeout.
