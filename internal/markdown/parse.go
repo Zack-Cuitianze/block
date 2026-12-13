@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"block/internal/model"
 )
@@ -59,7 +60,7 @@ func ParseMarkdown(src string) *model.Doc {
 	cleaned := strings.TrimPrefix(decoded, "\uFEFF")
 	lines := splitLinesInclusive(cleaned)
 	blocks, _, _, _ := parseBlocksAndRefDefs(cleaned, lines, false)
-	hadLegacyEmptyBlock := stripLegacyEmptyBlockComments(blocks)
+	hadLegacyEmptyBlock := strings.Contains(cleaned, "empty-block=paragraph") && stripLegacyEmptyBlockComments(blocks)
 	normalizeImportedStarts(blocks)
 
 	if len(blocks) == 0 {
@@ -2966,6 +2967,23 @@ func parseBlocksWithDefsAndUsedAt(src string, defs map[string]refDef, usedLabels
 	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil, false)
 }
 
+// A letter in column zero rules out fences, lists, images, reference
+// definitions and other block openers. A table or setext heading may
+// still start with ordinary text, so keep their lookahead intact.
+func startsProse(lines []string, i int, line string) bool {
+	r, _ := utf8.DecodeRuneInString(line)
+	if !unicode.IsLetter(r) || isPipeCandidate(lines, i) {
+		return false
+	}
+	if i+1 < len(lines) {
+		next := strings.TrimLeft(lines[i+1], " ")
+		if len(next) > 0 && (next[0] == '-' || next[0] == '=') {
+			return false
+		}
+	}
+	return true
+}
+
 func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int, collapse bool) []model.Block {
 	const maxBlockDepth = 48
 	if depth >= maxBlockDepth && len(lines) > 0 {
@@ -3008,6 +3026,14 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				ID:          model.NewBlockID(),
 				Kind:        model.BlockParagraph,
 				CleanSource: rawLine,
+			}, 1)
+			i++
+			continue
+		}
+		if i >= unusedRefDefEnd && startsProse(lines, i, line) {
+			appendBlock(model.Block{
+				ID: model.NewBlockID(), Kind: model.BlockParagraph,
+				Spans: parseInlineWithDefsAndUsed(line, defs, usedOut), CleanSource: rawLine,
 			}, 1)
 			i++
 			continue
@@ -3202,17 +3228,25 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		}
 		if indentCols, _, marker, width, info, ok := parseFenceAnyIndent(line); ok {
 			var body strings.Builder
-			end := i + 1
+			end, closing := i+1, 0
 			for end < len(lines) {
 				next := lines[end]
 				end++
 				if closesFenceAnyIndent(trimLineEnding(next), marker, width) {
+					closing = len(next)
 					break
 				}
-				body.WriteString(stripColumns(next, indentCols))
+				if indentCols > 0 {
+					body.WriteString(stripColumns(next, indentCols))
+				}
 			}
 			orig := strings.Join(lines[i:end], "")
-			codeText := trimLineEnding(body.String())
+			code := body.String()
+			if indentCols == 0 {
+				// No indentation to strip. Reuse the original fence body.
+				code = orig[len(rawLine) : len(orig)-closing]
+			}
+			codeText := trimLineEnding(code)
 			if indentCols > 3 {
 				indentCols = 3
 			}
