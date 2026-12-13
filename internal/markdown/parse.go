@@ -1571,7 +1571,10 @@ func trimTableCellSpace(s string) string {
 }
 
 func splitPipeCells(line string) []string {
-	var cells []string
+	return appendPipeCells(nil, line)
+}
+
+func appendPipeCells(cells []string, line string) []string {
 	walkPipeCells(line, func(_, start, end int) {
 		cells = append(cells, trimTableCellSpace(line[start:end]))
 	})
@@ -1670,10 +1673,8 @@ func parsePipeTable(lines []string, defs map[string]refDef, usedOut map[string]b
 	cols := len(headerRaw)
 	var rows [][]model.TableCell
 	makeRow := func(rawCells []string) []model.TableCell {
-		if len(rawCells) > cols {
-			cols = len(rawCells)
-		}
-		row := make([]model.TableCell, len(rawCells))
+		cols = max(cols, len(rawCells))
+		row := make([]model.TableCell, cols)
 		for c, cellStr := range rawCells {
 			unesc := strings.ReplaceAll(cellStr, `\|`, "|")
 			row[c] = model.TableCell{Spans: parseInlineWithDefsAndUsed(unesc, defs, usedOut)}
@@ -1682,13 +1683,16 @@ func parsePipeTable(lines []string, defs map[string]refDef, usedOut map[string]b
 	}
 
 	rows = append(rows, makeRow(headerRaw))
+	// Only the parsed spans escape the row. Reuse the header's split buffer
+	// and allocate each row with the known width, including missing cells.
+	cells := headerRaw
 	end := 2
 	for end < len(lines) {
 		raw := trimLineEnding(lines[end])
 		if !isPipeTableRowLine(raw) {
 			break
 		}
-		cells := splitPipeCells(raw)
+		cells = appendPipeCells(cells[:0], raw)
 		if len(rows)+1 > maxParsedTableCells/max(len(cells), cols) {
 			source := strings.Join(lines[:end+1], "")
 			return model.Block{
@@ -1700,12 +1704,14 @@ func parsePipeTable(lines []string, defs map[string]refDef, usedOut map[string]b
 		end++
 	}
 
-	for len(aligns) < cols {
-		aligns = append(aligns, model.ColAlignNone)
-	}
-	for r := range rows {
-		for len(rows[r]) < cols {
-			rows[r] = append(rows[r], model.TableCell{})
+	// Only rows preceding a wider-than-header row can still be short.
+	if cols > len(aligns) {
+		aligns = append(aligns, make([]model.ColAlign, cols-len(aligns))...)
+		for r, row := range rows {
+			if len(row) < cols {
+				rows[r] = make([]model.TableCell, cols)
+				copy(rows[r], row)
+			}
 		}
 	}
 
