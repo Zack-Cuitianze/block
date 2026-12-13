@@ -2916,6 +2916,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 		s.selHead = Position{Block: blockIdx, Offset: newBase + caret}
 		return
 	}
+	defer s.reuseTextEditIndexes(blockIdx, b, *b, s.docRev)
 	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
 	insStart, insLen := computeEditInsertedRange(oldDraft, newText, caret)
 

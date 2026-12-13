@@ -4230,6 +4230,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		s.selHead = s.selAnchor
 		return
 	}
+	defer s.reuseTextEditIndexes(idx, b, *b, s.docRev)
 	insStart, insLen := computeEditInsertedRange(oldText, newText, caretHint)
 
 	// Currency rollback (e.g. `$5&$10` typed char-by-char: digit immediately after `$5&$`).

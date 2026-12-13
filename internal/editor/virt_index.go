@@ -400,6 +400,38 @@ func (s *Session) currentDragVirtKey() model.BlockID {
 	return 0
 }
 
+// reuseTextEditIndexes mirrors a rebase for a single in-place text edit.
+// Structural input rules (e.g. a divider that inserts another paragraph)
+// must still invalidate the full index, as must an intervening revision.
+func (s *Session) reuseTextEditIndexes(idx int, slot *model.Block, before model.Block, rev uint64) {
+	if s.docRev != rev+1 || s.doc == nil || idx >= len(s.doc.Blocks) || slot != &s.doc.Blocks[idx] ||
+		slot.ID != before.ID || slot.Kind != before.Kind || slot.Indent != before.Indent ||
+		slot.QuoteDepth != before.QuoteDepth || slot.ListIndex != before.ListIndex {
+		return
+	}
+	if s.blockIdxRev == rev {
+		s.blockIdxRev = s.docRev
+	}
+	if s.outlineRev == rev && !slot.Kind.IsHeading() {
+		s.outlineRev = s.docRev
+	}
+	// Becoming empty (or leaving an empty paragraph) can change list guides
+	// and numbering, even though the block itself is still a paragraph.
+	if s.frameBlocksRev == rev && isPlainEmptyListBridgeBlock(slot) == isPlainEmptyListBridgeBlock(&before) {
+		s.frameBlocksRev = s.docRev
+	}
+	v := s.virtIndex
+	if v == nil || v.docRev != rev || v.n != len(s.doc.Blocks) || v.ids[idx] != slot.ID {
+		return
+	}
+	// Measured rows keep their last height until layout reports the new one.
+	// Hidden rows are measured with height zero and must stay hidden.
+	if !v.isMeasured(idx) {
+		v.setHeight(idx, s.estimateVirtBlockHeight(slot), false)
+	}
+	v.docRev = s.docRev
+}
+
 func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *virtHeightIndex {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return nil
