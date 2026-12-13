@@ -409,11 +409,13 @@ func renderStoreCategoryTabs(
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
+	// 顶部留白：跳转时把它滚到顶，标题落在浮动的面包屑与搜索栏下方。
+	pad := ui.Box(c.Key("app-store-cat-pad")).FillWidth().Height(theme.DockHeaderHeight)
 	if ctrl.storeJumpToCatalog {
-		bar.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+		pad.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
 		ctrl.storeJumpToCatalog = false
 	}
+	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
 	bar.Children(func() {
 		ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
 			FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
