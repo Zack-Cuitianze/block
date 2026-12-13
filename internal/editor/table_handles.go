@@ -937,6 +937,14 @@ func (s *Session) renderTableBorderChrome(
 		gridWinLeft = firstCell.X - colLefts[0] + scrollX
 	}
 
+	ptrWin, hasPtr := s.windowPointerStatus()
+	gridH := s.tableGridGeoms[id].h
+	// A focused table still draws resize seams while typing, even with the
+	// pointer outside the editor. The grid already knows their height.
+	if !hasPtr && gridH > 0 && !(s.tableMenuBlock == id && s.tableMenuKind == "row") &&
+		!(s.tableDragBlock == id && s.tableDragKind == "row") {
+		rows = 0
+	}
 	rowTops := make([]float32, rows)
 	rowHeights := make([]float32, rows)
 	var curY float32 = ruleW
@@ -953,15 +961,13 @@ func (s *Session) renderTableBorderChrome(
 		rowHeights[ri] = tMinRowH
 		curY += tMinRowH + ruleW
 	}
-	gridH := curY
-	if geom, ok := s.tableGridGeoms[id]; ok && geom.h > 0 {
-		gridH = geom.h
+	if gridH <= 0 {
+		gridH = curY
 	}
 
 	// Pointer hit-testing in window space (expanded by TableHandleHoverBand so moving onto edge pills never flickers).
 	hoverBand := s.scale(theme.TableHandleHoverBand)
 	hoverCol, hoverRow := -1, -1
-	ptrWin, hasPtr := s.windowPointerStatus()
 	if hasPtr && hasFirst {
 		relX := ptrWin.X - gridWinLeft
 		relY := ptrWin.Y - gridWinTop
@@ -1126,14 +1132,21 @@ func (s *Session) renderTableBorderChrome(
 
 	// 2. Row left-border centered pill handles (click -> row menu, drag -> reorder rows).
 	anyRowDragHeld := false
+	hoverReach := rowH*0.5 + s.scale(theme.Space4)
 	for ri := 0; ri < rows; ri++ {
 		rIdx := ri
 		centerY := rowTops[rIdx] + rowHeights[rIdx]*0.5
 		selected := s.isTableRowSelected(id, rIdx)
 		draggingThis := s.tableDragBlock == id && s.tableDragKind == "row" && s.tableDragIndex == rIdx
+		// Only a pill under the pointer can retain hover. Avoid allocating
+		// string keys for every offscreen row, and ignore stale positions
+		// left in the overlay map after scrolling.
+		active := selected || draggingThis || rIdx == hoverRow
+		if s.tableResizeBlock == id || (!active && (!hasPtr || hasFirst && math.Abs(float64(ptrWin.Y-gridWinTop-centerY)) > float64(hoverReach))) {
+			continue
+		}
 		btnID := fmt.Sprintf("table-row-handle-%d-%d", id, rIdx)
-		showRowPill := selected || draggingThis || rIdx == hoverRow || s.isOverlayBtnHovered(btnID)
-		if !showRowPill || s.tableResizeBlock == id {
+		if !active && !s.isOverlayBtnHovered(btnID) {
 			continue
 		}
 
