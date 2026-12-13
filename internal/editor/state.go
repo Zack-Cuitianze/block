@@ -194,7 +194,7 @@ type Session struct {
 	blockTextDocRects    map[model.BlockID]ui.Rect
 	tableCellDocRects    map[tableCellKey]tableCellGeom
 	textLayoutCache      map[model.BlockID]cachedBlockLayout
-	tableCellLayouts     map[tableCellKey]cachedCellLayout
+	tablePointerLayout   cachedCellLayout
 	codeSyntaxCache      map[model.BlockID]cachedCodeSyntax
 	codeVirtCache        map[model.BlockID]*codeVirtState
 	codePreviewCache     map[model.BlockID]cachedCodePreview
@@ -771,7 +771,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	clear(s.imageDocRects)
 	s.hasCanvasOrigin = false
 	clear(s.textLayoutCache)
-	clear(s.tableCellLayouts)
+	s.tablePointerLayout = cachedCellLayout{}
 	clear(s.codeSyntaxCache)
 	clear(s.codeVirtCache)
 	clear(s.codePreviewCache)
@@ -841,7 +841,7 @@ func (s *Session) Close() {
 	s.resetMedia()
 	s.resetPathProbeCache()
 	clear(s.textLayoutCache)
-	clear(s.tableCellLayouts)
+	s.tablePointerLayout = cachedCellLayout{}
 	clear(s.codeSyntaxCache)
 	clear(s.codeVirtCache)
 	clear(s.codePreviewCache)
@@ -890,7 +890,7 @@ func (s *Session) TrimInactiveCaches() {
 	s.resetVideoLoader()
 	clear(s.videoLastFrame)
 	clear(s.textLayoutCache)
-	clear(s.tableCellLayouts)
+	s.tablePointerLayout = cachedCellLayout{}
 	clear(s.codeSyntaxCache)
 	for _, st := range s.codeVirtCache {
 		st.trim()

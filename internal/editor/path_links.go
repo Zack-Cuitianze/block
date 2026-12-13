@@ -1978,8 +1978,7 @@ func (s *Session) tableCellTextLayout(b *model.Block, rIdx, cIdx int) (cellBlock
 	lhFactor := tableCellLineHeight / tableCellFontSize
 	cellBlock = model.Block{ID: b.ID, Kind: model.BlockParagraph, Spans: cell.Spans}
 	pureSpans := s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
-	lay = s.cachedShapeTableCell(
-		tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx},
+	lay = s.tablePointerLayout.shape(
 		plain,
 		pureSpans,
 		resolvedEditorFont(),

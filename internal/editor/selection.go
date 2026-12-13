@@ -2667,8 +2667,9 @@ type cachedCellLayout struct {
 	layout     *ui.TextLayout
 }
 
-func (s *Session) cachedShapeTableCell(
-	key tableCellKey,
+// Both callers supply immutable runs. A decoration owns its layout only
+// while its cell is mounted. Pointer lookup reuses a single separate slot.
+func (entry *cachedCellLayout) shape(
 	plain string,
 	spans []ui.Span,
 	fontFamily string,
@@ -2678,13 +2679,9 @@ func (s *Session) cachedShapeTableCell(
 	align ui.Align,
 	width float32,
 ) *ui.TextLayout {
-	if s.tableCellLayouts == nil {
-		s.tableCellLayouts = make(map[tableCellKey]cachedCellLayout)
-	}
 	width = max(width, 1)
 	epoch := theme.FontEpoch()
-	if entry, ok := s.tableCellLayouts[key]; ok &&
-		entry.text == plain &&
+	if entry.text == plain &&
 		entry.fontFamily == fontFamily &&
 		entry.fontSize == fontSize &&
 		entry.weight == weight &&
@@ -2702,12 +2699,9 @@ func (s *Session) cachedShapeTableCell(
 		Weight:     weight,
 		LineHeight: lineHeight,
 	}, ui.TextShape{Width: width, Align: align})
-	if len(s.tableCellLayouts) > 4096 {
-		clear(s.tableCellLayouts)
-	}
-	s.tableCellLayouts[key] = cachedCellLayout{
+	*entry = cachedCellLayout{
 		text:       plain,
-		spans:      slices.Clone(spans),
+		spans:      spans,
 		fontFamily: fontFamily,
 		fontSize:   fontSize,
 		weight:     weight,

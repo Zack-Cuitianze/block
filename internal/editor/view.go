@@ -3497,6 +3497,8 @@ const (
 // All cells drawn for one table see the same selection and theme. In
 // particular, computing a selection length must never serialize the entire
 // table once per visible cell.
+type tableDecorationLayoutKey struct{}
+
 type tableCellFrame struct {
 	pal                         *theme.Palette
 	colors                      theme.TableColors
@@ -4173,7 +4175,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					if effFont == "" {
 						effFont = c.Theme().Font
 					}
-					cellKey := tableCellKey{BlockID: blockID, Row: rIdx, Col: cIdx}
+					layout := ui.Local(t, tableDecorationLayoutKey{}, func() cachedCellLayout { return cachedCellLayout{} })
 					cellPlain := txt
 					var ptrWin ui.Point
 					var hasPtr bool
@@ -4191,7 +4193,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 						}
 					}
 					appUi.DrawRichDecorations(c, t, txt, func(w float32) *ui.TextLayout {
-						return s.cachedShapeTableCell(cellKey, cellPlain, spansCopy, effFont, tFontSz, weight, lhFactor, cellAlign, w)
+						return layout.shape(cellPlain, spansCopy, effFont, tFontSz, weight, lhFactor, cellAlign, w)
 					}, appUi.RichDecorOptions{
 						FontSize:     tFontSz,
 						Spans:        spansCopy,
