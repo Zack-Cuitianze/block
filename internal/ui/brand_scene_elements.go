@@ -22,6 +22,14 @@ type sceneRenderCtx struct {
 	hasGroundRemap bool
 	skinChrome     bool
 	skinAccent     ui.Color
+	circle         ui.Path
+}
+
+// FillPath consumes the path immediately. Keep one command buffer local to
+// this scene pass for the stars, fireflies and other independently drawn dots.
+func (rc *sceneRenderCtx) fillCircle(x, y, radius float32, color ui.Color) {
+	rc.circle.Reset().Circle(x, y, radius)
+	rc.p.FillPath(&rc.circle, color)
 }
 
 func (rc *sceneRenderCtx) adaptGround(c ui.Color) ui.Color {
@@ -248,9 +256,7 @@ func (rc *sceneRenderCtx) paintStarField(stars []sceneStar, groupOp, dx, maxX fl
 		if a <= 0.004 {
 			continue
 		}
-		var dot ui.Path
-		dot.Circle(rc.ox+x, rc.oy+st.y, st.r)
-		rc.p.FillPath(&dot, rc.adaptAccent(st.color, 0.55).Alpha(a))
+		rc.fillCircle(rc.ox+x, rc.oy+st.y, st.r, rc.adaptAccent(st.color, 0.55).Alpha(a))
 	}
 }
 
@@ -332,9 +338,7 @@ func (rc *sceneRenderCtx) paintSmoke(x, y float32, c ui.Color) {
 			continue
 		}
 		r := 1.2 * lerp(0.5, 2.0, easeOut)
-		var puff ui.Path
-		puff.Circle(cx+6*easeOut, cy-13*easeOut, r)
-		rc.p.FillPath(&puff, c.Alpha(a))
+		rc.fillCircle(cx+6*easeOut, cy-13*easeOut, r, c.Alpha(a))
 	}
 }
 
@@ -436,9 +440,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 
 		// Head + ears + optional glowing blinking eyes
 		drawHead := func() {
-			var hd ui.Path
-			hd.Circle(1.3, -7.2, 2.1)
-			rc.p.FillPath(&hd, col)
+			rc.fillCircle(1.3, -7.2, 2.1, col)
 			var el ui.Path
 			el.MoveTo(-0.5, -8.3).LineTo(0, -10.7).LineTo(1.3, -9.2).Close()
 			rc.p.FillPath(&el, col)
@@ -470,9 +472,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 				eyeCol := c.eyeColor.Alpha(rc.alpha)
 				for _, ecx := range [2]float32{0.7, 2.1} {
 					rc.p.Transform(ui.Scaling(1, blinkY), ecx, -7.3, func() {
-						var ep ui.Path
-						ep.Circle(ecx, -7.3, 0.45)
-						rc.p.FillPath(&ep, eyeCol)
+						rc.fillCircle(ecx, -7.3, 0.45, eyeCol)
 					})
 				}
 			}
@@ -603,6 +603,7 @@ func (rc *sceneRenderCtx) paintFlock(flock [][3]float32, fx, fy, size float32, c
 		return
 	}
 	birdCol := c.Alpha(rc.alpha)
+	var wing ui.Path
 	for _, g := range flock {
 		bx, by := rc.ox+fx+g[0], rc.oy+fy+g[1]
 		if bx < rc.ox-20 || bx > rc.ox+rc.w+20 {
@@ -611,8 +612,7 @@ func (rc *sceneRenderCtx) paintFlock(flock [][3]float32, fx, fy, size float32, c
 		w := rc.altWave(rc.t, g[2]*0.5, g[2])
 		for _, side := range [2]float32{-1, 1} {
 			rc.p.Transform(ui.Rotation(side*lerp(-24, 28, w)), bx, by, func() {
-				var wing ui.Path
-				wing.MoveTo(bx, by).QuadTo(bx+side*1.6*size, by-2.2*size, bx+side*3.6*size, by-0.6*size).Cap(ui.RoundCap)
+				wing.Reset().MoveTo(bx, by).QuadTo(bx+side*1.6*size, by-2.2*size, bx+side*3.6*size, by-0.6*size).Cap(ui.RoundCap)
 				rc.p.StrokePath(&wing, 0.9*size, birdCol)
 			})
 		}
@@ -723,9 +723,7 @@ func (rc *sceneRenderCtx) paintDawn(sc *compiledScene, tr *sceneTerrainCache) {
 				},
 			}, hr,
 		)
-		var core ui.Path
-		core.Circle(cx, cy, 4)
-		rc.p.FillPath(&core, sceneColor("#ffc993").Alpha(oa))
+		rc.fillCircle(cx, cy, 4, sceneColor("#ffc993").Alpha(oa))
 	}
 
 	rc.fillTerrain(&tr.farPath, sc.far.fill)
@@ -772,9 +770,7 @@ func (rc *sceneRenderCtx) paintDawn(sc *compiledScene, tr *sceneTerrainCache) {
 					scf = lerp(1.5, 1.0, u)
 				}
 			}
-			var dp ui.Path
-			dp.Circle(rc.ox+d.x, rc.oy+d.y+rc.layerShiftY, 0.7*scf)
-			rc.p.FillPath(&dp, dewCol.Alpha(op*dewVis))
+			rc.fillCircle(rc.ox+d.x, rc.oy+d.y+rc.layerShiftY, 0.7*scf, dewCol.Alpha(op*dewVis))
 		}
 	}
 	rc.paintMist(sc.mists[7])
@@ -818,9 +814,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 				rc.p.StrokePath(&rp, 0.9, sceneColor("#fbdf9c").Alpha(rayA))
 			})
 		}
-		var core ui.Path
-		core.Circle(cx, cy, 3.6)
-		rc.p.FillPath(&core, sceneColor("#ffdf96").Alpha(oa))
+		rc.fillCircle(cx, cy, 3.6, sceneColor("#ffdf96").Alpha(oa))
 	}
 
 	// Fluffy clouds with underside shadow; a cloud that would not fit inside the sidebar is left out
@@ -954,9 +948,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 		if vis <= 0.004 {
 			continue
 		}
-		var dot ui.Path
-		dot.Circle(rc.ox+fl.x, rc.oy+fl.y+rc.layerShiftY, fl.r)
-		rc.p.FillPath(&dot, fl.color.Alpha(vis*rc.alpha))
+		rc.fillCircle(rc.ox+fl.x, rc.oy+fl.y+rc.layerShiftY, fl.r, fl.color.Alpha(vis*rc.alpha))
 	}
 
 	// Wind-gusting grass; the taller second layer only joins when rich
@@ -999,11 +991,8 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 	if oa := rc.orbAlpha * rc.alpha; oa > 0.002 {
 		sy := sc.far.y(float64(brandOrbX)) - 6 + rc.vars.orbDy + rc.orbExtraDY
 		cx, cy := rc.ox+brandOrbX, rc.oy+sy
-		var outer, inner ui.Path
-		outer.Circle(cx, cy, 6.5)
-		rc.p.FillPath(&outer, sceneColor("#fff3cf").Alpha(0.8*oa))
-		inner.Circle(cx, cy, 3.4)
-		rc.p.FillPath(&inner, sceneColor("#ffe2a4").Alpha(oa))
+		rc.fillCircle(cx, cy, 6.5, sceneColor("#fff3cf").Alpha(0.8*oa))
+		rc.fillCircle(cx, cy, 3.4, sceneColor("#ffe2a4").Alpha(oa))
 	}
 
 	rc.fillTerrain(&tr.farPath, sc.far.fill)
@@ -1101,9 +1090,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 					rc.p.Fill(ui.Rect{X: 0.3, Y: -15.8, W: 1.5, H: 4.8}, sailCol, 0)
 				})
 			}
-			var hub ui.Path
-			hub.Circle(0, -9, 0.8)
-			rc.p.FillPath(&hub, armCol)
+			rc.fillCircle(0, -9, 0.8, armCol)
 		})
 	})
 
@@ -1127,9 +1114,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 			var ring ui.Path
 			ring.Circle(1, -11.5, 2.5).Dash(0, 0.6, 1.2).Cap(ui.RoundCap)
 			rc.p.StrokePath(&ring, 0.7, puffCol)
-			var ctr ui.Path
-			ctr.Circle(1, -11.5, 0.7)
-			rc.p.FillPath(&ctr, puffCol)
+			rc.fillCircle(1, -11.5, 0.7, puffCol)
 		})
 	}
 
@@ -1245,15 +1230,14 @@ func (rc *sceneRenderCtx) paintDusk(sc *compiledScene, tr *sceneTerrainCache) {
 				{Color: sceneColor("#f7c9ab").Alpha(0), At: 1},
 			},
 		}, r)
-		var core ui.Path
-		core.Circle(cx, cy, 4.6)
-		rc.p.FillPath(&core, sceneColor("#f2a679").Alpha(oa))
+		rc.fillCircle(cx, cy, 4.6, sceneColor("#f2a679").Alpha(oa))
 	}
 
 	rc.fillTerrain(&tr.farPath, sc.far.fill)
 	rc.fillTerrain(&tr.midPath, sc.mid.fill)
 
 	// Round-canopy trees: one always, a smaller companion from calm density up
+	var canopy ui.Path
 	for _, ts := range [2][3]float32{{56, 1.0, 0}, {43, 0.7, 1}} {
 		vis := rc.tier(uint8(ts[2])) * rc.alpha
 		if vis <= 0.004 {
@@ -1263,8 +1247,7 @@ func (rc *sceneRenderCtx) paintDusk(sc *compiledScene, tr *sceneTerrainCache) {
 		tx, ty := rc.ox+ts[0], rc.oy+sc.mid.y(float64(ts[0]))+1+rc.layerShiftY
 		rc.p.Transform(ui.Scaling(ts[1], ts[1]).Then(ui.Translation(tx, ty)), 0, 0, func() {
 			rc.p.Fill(ui.Rect{X: -0.6, Y: -6, W: 1.2, H: 7}, treeCol, 0)
-			var canopy ui.Path
-			canopy.Circle(0, -8.4, 3.4).Circle(-2.6, -6.6, 2.5).Circle(2.6, -6.8, 2.3)
+			canopy.Reset().Circle(0, -8.4, 3.4).Circle(-2.6, -6.6, 2.5).Circle(2.6, -6.8, 2.3)
 			rc.p.FillPath(&canopy, treeCol)
 		})
 	}
@@ -1320,9 +1303,7 @@ func (rc *sceneRenderCtx) paintDaybreak(sc *compiledScene, tr *sceneTerrainCache
 		}
 		vx, vy := rc.ox+38, rc.oy+36
 		rc.paintSparkle(vx, vy, 2.6*vScale, sceneColor("#fff1d8"), vOp*vis)
-		var vc ui.Path
-		vc.Circle(vx, vy, 0.8)
-		rc.p.FillPath(&vc, sceneColor("#fffaf0").Alpha(vis*rc.alpha))
+		rc.fillCircle(vx, vy, 0.8, sceneColor("#fffaf0").Alpha(vis*rc.alpha))
 	}
 	// Peaks + warm sunrise rim light
 	rc.fillTerrain(&tr.peakPath, sc.peak.fill)
@@ -1405,9 +1386,7 @@ func (rc *sceneRenderCtx) paintFirefly(sc *compiledScene, tr *sceneTerrainCache)
 		}
 		cx, cy := rc.ox+ff.x+dx, rc.oy+ff.y+dy+rc.layerShiftY
 		rc.radialGlow(cx, cy, 4.6*ff.size, glowCol, 0.5*0.85*blink*vis)
-		var core ui.Path
-		core.Circle(cx, cy, 1.1*ff.size)
-		rc.p.FillPath(&core, coreCol.Alpha(0.85*blink*vis*rc.alpha))
+		rc.fillCircle(cx, cy, 1.1*ff.size, coreCol.Alpha(0.85*blink*vis*rc.alpha))
 	}
 
 	// Distant small fireflies behind pond & near ridge
@@ -1459,9 +1438,7 @@ func (rc *sceneRenderCtx) paintFirefly(sc *compiledScene, tr *sceneTerrainCache)
 		if rc.t > 0 {
 			op = lerp(0.20, 1.0, cosWave01(rc.loopPhase(rc.t, sc.pondReflDel[i], sc.pondReflDur[i])))
 		}
-		var dot ui.Path
-		dot.Circle(rc.ox+rx, rc.oy+sc.pondReflY[i]+sy, 0.55)
-		rc.p.FillPath(&dot, glowCol.Alpha(op*rc.dCalm*rc.alpha))
+		rc.fillCircle(rc.ox+rx, rc.oy+sc.pondReflY[i]+sy, 0.55, glowCol.Alpha(op*rc.dCalm*rc.alpha))
 	}
 
 	rc.fillTerrain(&tr.nearPath, sc.near.fill)
@@ -1545,9 +1522,7 @@ func (rc *sceneRenderCtx) paintFirefly(sc *compiledScene, tr *sceneTerrainCache)
 			blink := evalFireflyBlinkV2(ffBlinkSingle, rc.loopPhase(rc.t, 0, 3.4))
 			if fa := top * blink * vis; fa > 0.003 {
 				rc.radialGlow(cx, cy, 4.6, glowCol, 0.5*fa)
-				var core ui.Path
-				core.Circle(cx, cy, 1.1)
-				rc.p.FillPath(&core, coreCol.Alpha(fa*rc.alpha))
+				rc.fillCircle(cx, cy, 1.1, coreCol.Alpha(fa*rc.alpha))
 			}
 		}
 	}
@@ -1598,9 +1573,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 			lp.Join(ui.RoundJoin)
 			rc.p.StrokePath(&lp, 0.45, rc.adaptAccent(sceneColor("#8ea4d8"), 0.70).Alpha(0.30*a))
 			for _, pt := range pts {
-				var dot ui.Path
-				dot.Circle(rc.ox+pt[0], rc.oy+pt[1], 0.7)
-				rc.p.FillPath(&dot, rc.adaptAccent(sceneColor("#eef2fb"), 0.65).Alpha(a))
+				rc.fillCircle(rc.ox+pt[0], rc.oy+pt[1], 0.7, rc.adaptAccent(sceneColor("#eef2fb"), 0.65).Alpha(a))
 			}
 		}
 		constellation(dip[:], 3, vis*rc.alpha)
@@ -1615,9 +1588,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 				continue
 			}
 			fx, fy := rc.ox+fl.x, rc.oy+fl.y
-			var core ui.Path
-			core.Circle(fx, fy, 0.8)
-			rc.p.FillPath(&core, flareCol.Alpha(fit*rc.alpha))
+			rc.fillCircle(fx, fy, 0.8, flareCol.Alpha(fit*rc.alpha))
 			scf, op := float32(0.3), float32(0.3)
 			if rc.t > 0 {
 				ph := rc.loopPhase(rc.t, fl.delaySec, fl.durSec)
@@ -1646,9 +1617,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 			default:
 				op = (1 - (ph-0.33)/0.04) * 0.95
 			}
-			var sat ui.Path
-			sat.Circle(rc.ox+8+(rc.w-30)*u, rc.oy+4+3*u, 0.85)
-			rc.p.FillPath(&sat, sceneColor("#e9eefc").Alpha(op*vis*rc.alpha))
+			rc.fillCircle(rc.ox+8+(rc.w-30)*u, rc.oy+4+3*u, 0.85, sceneColor("#e9eefc").Alpha(op*vis*rc.alpha))
 		}
 	}
 	rc.paintMeteors(sc.meteors)
@@ -1744,9 +1713,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 				if a <= 0.003 {
 					continue
 				}
-				var dot ui.Path
-				dot.Circle(sp[0]+3*easeOut, lerp(-3, -15, easeOut), sp[1])
-				rc.p.FillPath(&dot, spCol.Alpha(a))
+				rc.fillCircle(sp[0]+3*easeOut, lerp(-3, -15, easeOut), sp[1], spCol.Alpha(a))
 			}
 		}
 	})
@@ -1786,9 +1753,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 				{Color: haloCol.Alpha(0), At: 1},
 			},
 		}, r)
-		var earthshine ui.Path
-		earthshine.Circle(rc.ox+brandOrbX, cy, 4.5)
-		rc.p.FillPath(&earthshine, moonCol.Alpha(0.09*oa))
+		rc.fillCircle(rc.ox+brandOrbX, cy, 4.5, moonCol.Alpha(0.09*oa))
 		paintCrescentMoon(rc.p, rc.ox+brandOrbX, cy, 4.5, moonCol.Alpha(oa))
 	}
 
@@ -1861,9 +1826,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 			eyeCol := sceneColor("#e7ecf8").Alpha(rc.alpha)
 			for _, ex := range [2]float32{-0.6, 0.6} {
 				rc.p.Transform(ui.Scaling(1, blinkY), ex, -2.7, func() {
-					var ep ui.Path
-					ep.Circle(ex, -2.7, 0.45)
-					rc.p.FillPath(&ep, eyeCol)
+					rc.fillCircle(ex, -2.7, 0.45, eyeCol)
 				})
 			}
 		})
