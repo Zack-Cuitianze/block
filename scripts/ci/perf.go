@@ -311,4 +311,18 @@ func persistence(dir, text string) {
 	must(err)
 	fmt.Printf("history %d B for %d B note\n", size, len(text))
 	require(read == text && size < int64(len(text))/4, "history round trip or storage budget")
+
+	// This note exceeds the compression and in-memory snapshot limits.
+	// Check the cost of recording it separately from reading it back.
+	large := strings.Repeat("大", 3<<20)
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	plain, err := files.RecordHistorySnapshot(note, large, "large")
+	must(err)
+	runtime.ReadMemStats(&b)
+	fmt.Printf("large snapshot %d B allocated for %d B note\n", b.TotalAlloc-a.TotalAlloc, len(large))
+	require(b.TotalAlloc-a.TotalAlloc <= 1<<20, "recording a large snapshot copied the entire note")
+	read, err = files.ReadHistorySnapshot(note, plain.ID)
+	must(err)
+	require(read == large, "large snapshot round trip")
 }

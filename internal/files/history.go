@@ -204,6 +204,21 @@ func uniqueHistoryToken(prefix string) string {
 	return fmt.Sprintf("%s_%x_%x_%x", prefix, time.Now().UnixNano(), seq, os.Getpid())
 }
 
+// The editor already holds the complete string. Feed SHA-256 bounded
+// chunks so even an uncompressed paste needs no second document-sized
+// allocation. Splitting a UTF-8 sequence is safe for a byte hash.
+func historyStringHash(content string) string {
+	var buf [16 << 10]byte
+	h := sha256.New()
+	for len(content) != 0 {
+		n := copy(buf[:], content)
+		h.Write(buf[:n])
+		content = content[n:]
+	}
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(h.Sum(sum[:0]))
+}
+
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -427,21 +442,21 @@ func historySnapshotName(id string) string {
 // Store each version independently, with its original size and SHA-256.
 // Short or incompressible notes keep the existing plain Markdown format.
 // Reuse one small buffer under historyMu; a large paste must not pin it.
-func encodeHistorySnapshotLocked(data []byte) ([]byte, string) {
-	if len(data) < 8192 || len(data) > maxCompressedHistorySize {
-		return data, "v"
+func encodeHistorySnapshotLocked(content string) ([]byte, string) {
+	if len(content) < 8192 || len(content) > maxCompressedHistorySize {
+		return nil, "v"
 	}
-	encoded := s2.EncodeSnappy(historyCodecBuf, data)
+	encoded := s2.EncodeSnappy(historyCodecBuf, []byte(content))
 	if cap(encoded) <= 256<<10 {
 		historyCodecBuf = encoded[:cap(encoded)]
 	}
-	if len(data)-len(encoded) < max(4096, len(data)/8) {
-		return data, "v"
+	if len(content)-len(encoded) < max(4096, len(content)/8) {
+		return nil, "v"
 	}
 	return encoded, snappyHistoryToken
 }
 
-func writeSnapshotFileLocked(pageID string, data []byte) (string, error) {
+func writeSnapshotFileLocked(pageID, content string) (string, error) {
 	dir, err := historyPageDir(pageID)
 	if err != nil {
 		return "", err
@@ -449,7 +464,7 @@ func writeSnapshotFileLocked(pageID string, data []byte) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	data, prefix := encodeHistorySnapshotLocked(data)
+	encoded, prefix := encodeHistorySnapshotLocked(content)
 	for range 64 {
 		id := uniqueHistoryToken(prefix)
 		if !safeHistoryComponent(id) {
@@ -463,7 +478,12 @@ func writeSnapshotFileLocked(pageID string, data []byte) (string, error) {
 			}
 			return "", err
 		}
-		_, writeErr := f.Write(data)
+		var writeErr error
+		if encoded != nil {
+			_, writeErr = f.Write(encoded)
+		} else {
+			_, writeErr = f.WriteString(content)
+		}
 		syncErr := f.Sync()
 		closeErr := f.Close()
 		if writeErr != nil || syncErr != nil || closeErr != nil {
@@ -530,14 +550,13 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 			return &last, nil
 		}
 	}
-	data := []byte(content)
-	hash := sha256Hex(data)
+	hash := historyStringHash(content)
 	if n := len(metas); n > 0 && metas[n-1].ContentHash == hash {
 		last := metas[n-1]
 		return &last, nil
 	}
 
-	snapID, err := writeSnapshotFileLocked(pageID, data)
+	snapID, err := writeSnapshotFileLocked(pageID, content)
 	if err != nil {
 		if len(metas) == 0 {
 			removeEmptyHistoryPageLocked(idx, absKey, pageID)
@@ -553,14 +572,17 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 		Size:        len(content),
 		Summary:     summary,
 	}
-	metas = append(metas, snap)
-
+	// Keep the original version and the newest entries. The cached
+	// previous generation stays immutable even if saving this one fails.
 	var pruned []model.HistorySnapshot
-	if len(metas) > maxHistorySnapshots {
-		excess := len(metas) - maxHistorySnapshots
-		pruned = append(pruned, metas[1:1+excess]...)
-		metas = append(metas[:1], metas[1+excess:]...)
+	if len(metas) >= maxHistorySnapshots {
+		start := len(metas) - maxHistorySnapshots + 2
+		pruned = metas[1:start]
+		next := make([]model.HistorySnapshot, 1, maxHistorySnapshots)
+		next[0] = metas[0]
+		metas = append(next, metas[start:]...)
 	}
+	metas = append(metas, snap)
 
 	if err := saveHistoryMetasLocked(pageID, metas); err != nil {
 		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
