@@ -51,12 +51,12 @@ type RoomClient struct {
 	crdt          *CRDTDocument
 	hasLocalSeed  bool   // initial Markdown or restored cache may contain offline changes
 	baseStateSnap []byte // S0 Yjs binary snapshot aligned with disk Markdown for 3-way fork merges
+	diskRev       uint64 // protected with baseStateSnap by mu
 
 	// Serialize cache writers so an older snapshot can never land last.
 	cacheMu    sync.Mutex
 	cacheRev   uint64
 	cacheEpoch uint64
-	diskRev    uint64
 
 	phase             ConnectionPhase
 	lastError         string
@@ -157,7 +157,7 @@ func (rc *RoomClient) Close() {
 		}
 		_ = ws.Close()
 	}
-	rc.persistLocalCache(false)
+	rc.persistLocalCache()
 }
 
 func (rc *RoomClient) RetryNow() {
@@ -187,8 +187,8 @@ func (rc *RoomClient) cacheFilePath() string {
 	return filepath.Join(rc.dataDir, "collab", "client-cache", safeID+".json")
 }
 
-func (rc *RoomClient) persistLocalCache(markDisk bool) {
-	if rc.dataDir == "" && !markDisk {
+func (rc *RoomClient) persistLocalCache() {
+	if rc.dataDir == "" {
 		return
 	}
 	rc.cacheMu.Lock()
@@ -198,22 +198,11 @@ func (rc *RoomClient) persistLocalCache(markDisk bool) {
 	rc.mu.RUnlock()
 
 	known := rc.cacheRev
-	if rc.dataDir == "" {
-		known = rc.diskRev
-	} else if epoch != rc.cacheEpoch || (markDisk && rc.diskRev != known) {
+	if epoch != rc.cacheEpoch {
 		known = 0
 	}
 	snap, rev := rc.crdt.snapshotSince(known)
 	if snap == nil {
-		return
-	}
-	if markDisk {
-		rc.mu.Lock()
-		rc.baseStateSnap = snap
-		rc.mu.Unlock()
-		rc.diskRev = rev
-	}
-	if rev == rc.cacheRev && epoch == rc.cacheEpoch {
 		return
 	}
 	p := rc.cacheFilePath()
@@ -400,26 +389,28 @@ func (rc *RoomClient) PushLocalMarkdown(md string) {
 	if err != nil {
 		return
 	}
-	rc.mu.Lock()
-	rc.needsCompact = true
-	rc.mu.Unlock()
-	if !rc.trySendEnvelope(WireEnvelope{
-		Type:          MsgSyncUpdate,
-		RoomID:        rc.roomID,
-		PeerID:        rc.peerID,
-		KeyEpoch:      epoch,
-		CipherPayload: enc,
-	}) {
-		rc.mu.Lock()
-		rc.pendingOfflineOps++
-		rc.mu.Unlock()
-	}
-	rc.persistLocalCache(false)
+	rc.trySendEnvelope(WireEnvelope{
+		Type: MsgSyncUpdate, RoomID: rc.roomID, PeerID: rc.peerID,
+		KeyEpoch: epoch, CipherPayload: enc,
+	})
+	rc.persistLocalCache()
 }
 
 // MarkDiskSaved records the current CRDT snapshot as S0 aligned with the file written to disk.
 func (rc *RoomClient) MarkDiskSaved() {
-	rc.persistLocalCache(true)
+	// Capture S0 before waiting for an encrypted cache write. A peer can
+	// edit the live document during that wait without changing the disk file.
+	rc.mu.RLock()
+	known := rc.diskRev
+	rc.mu.RUnlock()
+	if snap, rev := rc.crdt.snapshotSince(known); snap != nil {
+		rc.mu.Lock()
+		if rev > rc.diskRev {
+			rc.baseStateSnap, rc.diskRev = snap, rev
+		}
+		rc.mu.Unlock()
+	}
+	rc.persistLocalCache()
 }
 
 // ForkAndMergeDisk merges an external disk edit into CRDT using base S0 and emits encrypted delta.
@@ -440,17 +431,10 @@ func (rc *RoomClient) ForkAndMergeDisk(diskMD string) (mergedMD string, changed 
 	if len(outUpdate) > 0 {
 		enc, encErr := EncryptPayload(keys.E2EEKey, epoch, []byte("sync:"+rc.roomID), outUpdate)
 		if encErr == nil {
-			if !rc.trySendEnvelope(WireEnvelope{
-				Type:          MsgSyncUpdate,
-				RoomID:        rc.roomID,
-				PeerID:        rc.peerID,
-				KeyEpoch:      epoch,
-				CipherPayload: enc,
-			}) {
-				rc.mu.Lock()
-				rc.pendingOfflineOps++
-				rc.mu.Unlock()
-			}
+			rc.trySendEnvelope(WireEnvelope{
+				Type: MsgSyncUpdate, RoomID: rc.roomID, PeerID: rc.peerID,
+				KeyEpoch: epoch, CipherPayload: enc,
+			})
 		}
 	}
 	rc.MarkDiskSaved()
@@ -561,29 +545,31 @@ func (rc *RoomClient) RotatePasscode(newSecret string) (RoomKeys, error) {
 	rc.mu.Unlock()
 
 	_ = rc.trySendEnvelope(env)
-	rc.persistLocalCache(false)
+	rc.persistLocalCache()
 	rc.notifyStateChanged()
 	return newKeys, nil
 }
 
 func (rc *RoomClient) trySendEnvelope(env WireEnvelope) bool {
 	raw, err := marshalEnvelope(env)
-	if err != nil {
-		return false
+	// Publish a failed sync under the same lock the handshake uses to
+	// decide whether a joining guest has offline work to send.
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if env.Type == MsgSyncUpdate {
+		rc.needsCompact = true
 	}
-	rc.mu.RLock()
-	ch := rc.sendCh
-	phase := rc.phase
-	rc.mu.RUnlock()
-	if ch == nil || phase != PhaseConnected {
-		return false
+	if err == nil && rc.sendCh != nil && rc.phase == PhaseConnected {
+		select {
+		case rc.sendCh <- raw:
+			return true
+		default:
+		}
 	}
-	select {
-	case ch <- raw:
-		return true
-	default:
-		return false
+	if env.Type == MsgSyncUpdate {
+		rc.pendingOfflineOps++
 	}
+	return false
 }
 
 func (rc *RoomClient) connectionLoop(hostToken string) {
