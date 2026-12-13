@@ -18,23 +18,26 @@ const (
 )
 
 type codeVirtChunk struct {
-	startLine  int
-	endLine    int // exclusive
-	startByte  int
-	endByte    int // exclusive (excludes trailing '\n' separator)
-	startRune  int
-	endRune    int // exclusive of trailing '\n'
-	text       string
-	spans      []ui.Span
-	spansReady bool
-	measuredH  float32
-	docY       float32
-	painted    bool
-	lay        *ui.TextLayout
-	layW       float32
-	layFont    string
-	layFontSz  float32
-	layEpoch   uint64
+	startLine    int
+	endLine      int // exclusive
+	startByte    int
+	endByte      int // exclusive (excludes trailing '\n' separator)
+	startRune    int
+	endRune      int // exclusive of trailing '\n'
+	text         string
+	withBreak    string // The separator occupies selection space but no extra visible row.
+	spans        []ui.Span
+	spansReady   bool
+	measuredH    float32
+	docY         float32
+	painted      bool
+	lay          *ui.TextLayout
+	layW         float32
+	layFont      string
+	layFontSz    float32
+	layEpoch     uint64
+	selLo, selHi int
+	selRects     []ui.Rect
 }
 
 type codeVirtState struct {
@@ -48,6 +51,19 @@ type codeVirtState struct {
 	active  bool
 	mounted []int
 	chunks  []codeVirtChunk
+}
+
+func (s *Session) activeCodeView(b *model.Block) *codeVirtState {
+	if st := s.codeVirtCache[b.ID]; st != nil && st.active && st.code == b.Code {
+		return st
+	}
+	return nil
+}
+
+func (s *Session) codeChunkRect(ch *codeVirtChunk, block ui.Rect) ui.Rect {
+	block.Y = s.docToWinRect(ui.Rect{Y: ch.docY}).Y
+	block.H = ch.measuredH
+	return block
 }
 
 func (s *Session) shouldVirtualizeReadOnlyCode(b *model.Block) bool {
@@ -138,6 +154,7 @@ func (s *Session) ensureCodeVirtState(id model.BlockID, code, canon string, dark
 			startRune: chunkStartRune,
 			endRune:   chunkEndRune,
 			text:      code[chunkStartByte:chunkEndByte],
+			withBreak: code[chunkStartByte:bytePos],
 		})
 		if bytePos >= n {
 			break
@@ -194,14 +211,30 @@ func (st *codeVirtState) chunkSpans(ci int) []ui.Span {
 func (ch *codeVirtChunk) layout(width float32, font string, size float32) *ui.TextLayout {
 	epoch := theme.FontEpoch()
 	if ch.lay == nil || ch.layW != width || ch.layFont != font || ch.layFontSz != size || ch.layEpoch != epoch {
-		ch.lay = ui.ShapeText(ch.text, ui.Font{Family: font, Size: size, Weight: theme.WeightRegular, LineHeight: 1.5}, width)
+		ch.selRects = nil
+		ch.lay = ui.ShapeText(ch.withBreak, ui.Font{Family: font, Size: size, Weight: theme.WeightRegular, LineHeight: 1.5}, width)
 		ch.layW, ch.layFont, ch.layFontSz, ch.layEpoch = width, font, size, epoch
 	}
 	return ch.lay
 }
 
+// The toolbar and the painter use the same selection in chunk coordinates.
+// Cache it alongside the layout. Scrolling changes only the window origin.
+func (ch *codeVirtChunk) selectionRects(lo, hi int) []ui.Rect {
+	lo = max(lo-ch.startRune, 0)
+	hi = min(hi-ch.startRune, ch.endRune-ch.startRune+1)
+	if ch.lay == nil || hi <= lo {
+		return nil
+	}
+	if ch.selRects == nil || ch.selLo != lo || ch.selHi != hi {
+		ch.selLo, ch.selHi = lo, hi
+		ch.selRects = ch.lay.SelectionRects(ui.TextInputRange{Start: utf8RuneToUTF16(ch.withBreak, lo), End: utf8RuneToUTF16(ch.withBreak, hi)})
+	}
+	return ch.selRects
+}
+
 func (ch *codeVirtChunk) release() {
-	ch.spans, ch.lay = nil, nil
+	ch.spans, ch.lay, ch.selRects = nil, nil, nil
 	ch.spansReady, ch.painted = false, false
 }
 
@@ -425,7 +458,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 
 			// Highlight search matches and selections that overlap this chunk.
 			hasChunkMatch := len(matches) > 0 && chunkHasOverlapMatch(matches, ch.startRune, ch.endRune)
-			hasChunkSel := selOk && selHi > selLo && selHi > ch.startRune && selLo < ch.endRune
+			hasChunkSel := selOk && selHi > selLo && selHi > ch.startRune && selLo <= ch.endRune
 			if hasChunkMatch || hasChunkSel || len(peerBands) > 0 {
 				chText := ch.text
 				chStartRune := ch.startRune
@@ -480,20 +513,14 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 						}
 					}
 					if hasChunkSel {
-						lo := max(selLo-chStartRune, 0)
-						hi := min(selHi-chStartRune, chEndRune-chStartRune)
-						if hi > lo {
-							u0 := utf8RuneToUTF16(chText, lo)
-							u1 := utf8RuneToUTF16(chText, hi)
-							for _, sr := range lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
-								h := max(sr.H-1, codeSelMinH)
-								p.Fill(ui.Rect{
-									X: r.X + sr.X - 2,
-									Y: r.Y + sr.Y + (sr.H-h)*0.5,
-									W: sr.W + 4,
-									H: h,
-								}, selFill, theme.RadiusXS)
-							}
+						for _, sr := range ch.selectionRects(selLo, selHi) {
+							h := max(sr.H-1, codeSelMinH)
+							p.Fill(ui.Rect{
+								X: r.X + sr.X - 2,
+								Y: r.Y + sr.Y + (sr.H-h)*0.5,
+								W: sr.W + 4,
+								H: h,
+							}, selFill, theme.RadiusXS)
 						}
 					}
 				})

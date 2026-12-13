@@ -737,6 +737,16 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 		}
 		return true
 	}
+	mergeText := func(tr ui.Rect, rects []ui.Rect) bool {
+		accepted := false
+		for _, sr := range rects {
+			cand := ui.Rect{X: tr.X + sr.X, Y: tr.Y + sr.Y, W: max(sr.W, 2), H: max(sr.H, 16)}
+			if mergeCand(cand) {
+				accepted = true
+			}
+		}
+		return accepted
+	}
 	first, last := a.Block, min(b.Block, len(s.doc.Blocks)-1)
 	if hasVP && !s.embedded && s.virtIndexActive() {
 		// Only nearby rows can anchor a toolbar or composer. Include both
@@ -765,8 +775,30 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 			var layout *ui.TextLayout
 			var plain string
 			if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
-				plain = blk.Code
-				layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+				if st := s.activeCodeView(blk); hasVP && st != nil {
+					// Use only the visible lines, including their actual wrapped heights.
+					anyVisible := false
+					for _, i := range st.mounted {
+						ch := &st.chunks[i]
+						if !ch.painted || hi <= ch.startRune || lo > ch.endRune {
+							continue
+						}
+						r := s.codeChunkRect(ch, tr)
+						if !inVP(r) {
+							continue
+						}
+						ch.layout(r.W, resolvedCodeFont(), s.codeFontSize())
+						if mergeText(r, ch.selectionRects(lo, hi)) {
+							anyVisible = true
+						}
+					}
+					if anyVisible {
+						continue
+					}
+				} else {
+					plain = blk.Code
+					layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+				}
 			} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
 				plain = blk.PlainText()
 				fontSize, weight, lh := s.textMetrics(blk.Kind)
@@ -775,19 +807,7 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 			if layout != nil {
 				u0 := runeOffsetToUTF16(plain, lo)
 				u1 := runeOffsetToUTF16(plain, hi)
-				foundInBlock := false
-				for _, sr := range layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
-					cand := ui.Rect{
-						X: tr.X + sr.X,
-						Y: tr.Y + sr.Y,
-						W: max(sr.W, 2),
-						H: max(sr.H, 16),
-					}
-					if mergeCand(cand) {
-						foundInBlock = true
-					}
-				}
-				if foundInBlock {
+				if mergeText(tr, layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1})) {
 					continue
 				}
 			}

@@ -951,8 +951,19 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 		var layout *ui.TextLayout
 		var plain string
 		if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
-			plain = blk.Code
-			layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+			if st := s.activeCodeView(blk); st != nil {
+				ch := &st.chunks[st.chunkIndexForRune(rOff)]
+				if !ch.painted {
+					continue
+				}
+				plain = ch.text
+				rOff -= ch.startRune
+				tr = s.codeChunkRect(ch, tr)
+				layout = ch.layout(tr.W, resolvedCodeFont(), s.codeFontSize())
+			} else {
+				plain = blk.Code
+				layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+			}
 		} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
 			plain = blk.PlainText()
 			fontSize, weight, lh := s.textMetrics(blk.Kind)
