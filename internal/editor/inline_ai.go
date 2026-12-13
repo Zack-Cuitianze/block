@@ -2041,6 +2041,10 @@ func tableCellAtRuneRange(tbl *model.TableData, startRune, endRune int) (row, co
 			if startRune >= cStart && endRune <= cEnd {
 				return rIdx, cIdx, startRune - cStart, endRune - cStart, true
 			}
+			if startRune <= cEnd {
+				// The range crosses a separator. No later cell can contain it.
+				return 0, 0, 0, 0, false
+			}
 			pos = cEnd
 			if cIdx+1 < len(r) {
 				pos++ // '\t'

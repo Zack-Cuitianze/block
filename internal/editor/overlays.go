@@ -737,7 +737,16 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 		}
 		return true
 	}
-	for idx := a.Block; idx <= b.Block && idx < len(s.doc.Blocks); idx++ {
+	first, last := a.Block, min(b.Block, len(s.doc.Blocks)-1)
+	if hasVP && !s.embedded && s.virtIndexActive() {
+		// Only nearby rows can anchor a toolbar or composer. Include both
+		// sides of any pending scroll compensation while heights settle.
+		debt := s.virtIndex.debt
+		lo, hi := s.virtWindow(vp.Y-max(debt, 0), vp.Y+vp.H-min(debt, 0))
+		sawMeasured = first < lo || last >= hi
+		first, last = max(first, lo), min(last, hi-1)
+	}
+	for idx := first; idx <= last; idx++ {
 		if a.Block != b.Block && idx == b.Block && b.Offset == 0 && s.blockSelectionLen(idx) > 0 {
 			break
 		}

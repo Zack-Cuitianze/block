@@ -165,18 +165,19 @@ func (s *Session) blockSelectionLen(idx int) int {
 	if b.Kind == model.BlockImage {
 		return max(utf8.RuneCountInString(b.ImageAlt), 1)
 	}
+	if b.Kind == model.BlockTable && b.Table != nil {
+		// The grid already counted separators and runes for its offsets.
+		// The selection toolbar and the cells must agree on exactly this length.
+		if g, ok := s.tableGridGeoms[b.ID]; ok && g.cellOffsetsRev == s.docRev && len(g.cellOffsets) == len(b.Table.Rows) {
+			return g.textRunes
+		}
+	}
 	return utf8.RuneCountInString(b.PlainText())
 }
 
 // blockSelectionSpanRange returns the selected [lo, hi) rune range inside block idx,
 // whether the entire block is covered, and whether the block participates in the selection.
 func (s *Session) blockSelectionSpanRange(idx int) (lo, hi int, fullBlock, selected bool) {
-	return s.blockSelectionSpanRangeWithLength(idx, -1)
-}
-
-// A table already counted all separators and runes for its cell offsets.
-// Other blocks defer counting until we know the selection intersects them.
-func (s *Session) blockSelectionSpanRangeWithLength(idx, rlen int) (lo, hi int, fullBlock, selected bool) {
 	if !s.hasNonEmptySelection() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return 0, 0, false, false
 	}
@@ -184,9 +185,7 @@ func (s *Session) blockSelectionSpanRangeWithLength(idx, rlen int) (lo, hi int, 
 	if idx < a.Block || idx > b.Block {
 		return 0, 0, false, false
 	}
-	if rlen < 0 {
-		rlen = s.blockSelectionLen(idx)
-	}
+	rlen := s.blockSelectionLen(idx)
 	if a.Block != b.Block && idx == b.Block && b.Offset == 0 {
 		if rlen == 0 {
 			return 0, 0, true, true

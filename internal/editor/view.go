@@ -3516,7 +3516,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					s.tableGridGeoms[id] = g
 					geom = g
 				}
-				frame.selLo, frame.selHi, _, frame.selected = s.blockSelectionSpanRangeWithLength(idx, geom.textRunes)
+				frame.selLo, frame.selHi, _, frame.selected = s.blockSelectionSpanRange(idx)
 				grid.Children(func() {
 					numRows := len(tbl.Rows)
 					virtualize := (!s.embedded || s.readOnly) && numRows > 40 && (!appUi.IsProbeEnabled() || forceVirtInTests)
