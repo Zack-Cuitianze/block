@@ -62,20 +62,19 @@ func accessibleScrollbarStyle(style ui.ScrollbarStyle, pal theme.Palette, prefs 
 // The thumb is painted in wrapper's right gutter via DrawOver at
 // theme.ScrollEdgeInset from wrapper's right edge.
 type EditorScrollbars struct {
-	initialized bool
-	lastState   *codeed.State
-	lastScrollY float64
-	lastMaxY    float64
-	showUntil   time.Time
-	visible     bool
-	hot         bool
-	overBar     bool
-	holdingBar  bool
-	dragGrab    float32
-	findOpen    bool
-	lastBounds  ui.Rect
-	lastWrapH   float64
-	lastScale   float32
+	initialized   bool
+	lastState     *codeed.State
+	lastScrollY   float64
+	lastMaxY      float64
+	showUntil     time.Time
+	visible       bool
+	hot           bool
+	overBar       bool
+	holdingBar    bool
+	dragGrab      float32
+	findOpen      bool
+	lastBounds    ui.Rect
+	lastWrapH     float64
 	hotWidth      float32
 	hotAnimAt     time.Time
 	fadeInAt      time.Time
@@ -189,6 +188,14 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, ed ui.Element, st *co
 	vH, cH, canV := h.verticalMetrics(st, float64(b.H))
 	maxY := max(cH-vH, 0)
 	curY := st.ScrollY()
+	// MyGo 0.9 allows a full screen of scroll-past-end. Clamp here after
+	// its layout/reveal pass so wheel, keyboard and programmatic moves
+	// share the same limit as the custom scrollbar.
+	if vH > 0 && curY > maxY {
+		st.SetScrollY(maxY)
+		curY = st.ScrollY()
+		c.Invalidate()
+	}
 	maxYChanged := math.Abs(maxY-h.lastMaxY) > 0.5
 	if math.Abs(curY-h.lastScrollY) > 0.1 {
 		h.lastScrollY = curY
@@ -253,7 +260,7 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, ed ui.Element, st *co
 				return false
 			}
 			before := st.ScrollY()
-			st.SetScrollY(before + float64(ev.DY))
+			st.SetScrollY(min(before+float64(ev.DY), max(cH-vH, 0)))
 			if st.ScrollY() == before {
 				return false
 			}
@@ -284,9 +291,6 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, ed ui.Element, st *co
 		if r.W > 0 && r.H > 0 {
 			h.lastBounds = r
 			h.lastWrapH = float64(r.H)
-		}
-		if sc := p.Scale(); sc > 0 {
-			h.lastScale = sc
 		}
 		if !h.visible {
 			return
@@ -388,24 +392,9 @@ func (h *EditorScrollbars) verticalMetrics(st *codeed.State, fallbackH float64) 
 	snap := st.Buffer.Snapshot()
 	total := st.LineTop(snap.LineCount())
 	if !st.NoScrollPastEnd && !st.FitContent {
-		fontSize := st.Font.Size
-		if fontSize <= 0 {
-			fontSize = 13
-		}
-		lhMult := st.LineHeight
-		if lhMult <= 0 {
-			lhMult = 1.5
-		}
-		scale := h.lastScale
-		if scale <= 0 {
-			scale = 1
-		}
-		lineH := math.Round(float64(fontSize*lhMult*scale)) / float64(scale)
-		scrollMax := max(0, total-lineH)
-		contentH = scrollMax + viewH
-	} else {
-		contentH = max(total, viewH)
+		total += viewH / 2
 	}
+	contentH = max(total, viewH)
 	return viewH, contentH, contentH > viewH+0.5
 }
 
