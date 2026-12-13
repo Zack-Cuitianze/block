@@ -584,7 +584,7 @@ if (sel.text && sel.selection_token) {
 		},
 		Returns: "{ text: string; model?: string }",
 		Notes: []APIText{
-			{Zh: "单轮同步阻塞超时 120 秒；宿主 AI 未配置或调用失败报 -32005。", En: "Blocks for up to 120s; returns -32005 if host AI is unavailable or fails."},
+			{Zh: "单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。", En: "AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing."},
 		},
 		Example: `const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });`,
 	},

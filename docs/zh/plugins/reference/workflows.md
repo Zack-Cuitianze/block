@@ -19,6 +19,8 @@
 
 ## patterns/ai-rewrite 润色选区
 
+短润色可从编辑器菜单触发 `plugin.command`（模板 02，总计 30 秒）。模型较慢时用面板按钮的 `plugin.action`（总计 120 秒）。`host.ai.complete` 的 120 秒上限不会延长外层回调，须给写入留时间。外层超时后不能假定会收到 `-32005` 或继续执行。
+
 声明 `editor:read`、`editor:write`、`ai:complete`。用 `host.ai.status` 检查就绪，未配置时保留普通操作。读 `host.editor.selection`，核对命令目标，保存 `note`、`text` 和 `selection_token`。调用 `host.ai.complete`，拒绝空结果。旧宿主无令牌时只预览。返回后只尝试一次：
 
 ```js

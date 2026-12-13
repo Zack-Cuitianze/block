@@ -19,6 +19,8 @@ Use the first word of a section heading as a `get_plugin_guide` topic.
 
 ## patterns/ai-rewrite Rewrite selection
 
+Short edits can use an editor menu `plugin.command` (template 02, 30s total). For slower models use a panel button's `plugin.action` (120s total). The 120s `host.ai.complete` limit does not extend the outer callback. Allow time to write. If the callback expires, do not count on receiving `-32005` or continuing execution.
+
 Declare `editor:read`, `editor:write`, `ai:complete`. Check `host.ai.status` and keep non-AI actions available if unconfigured. Read `host.editor.selection`, check the command target and keep `note`, `text` and `selection_token`. Call `host.ai.complete` and reject empty output. Preview only on older hosts without tokens. Attempt one guarded edit.
 
 ```js

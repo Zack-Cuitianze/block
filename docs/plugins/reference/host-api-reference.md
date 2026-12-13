@@ -233,7 +233,7 @@ Params:
 
 Returns: `{ text: string; model?: string }`
 
-- Blocks for up to 120s; returns -32005 if host AI is unavailable or fails.
+- AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing.
 
 ```js
 const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
