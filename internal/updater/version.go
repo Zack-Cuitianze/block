@@ -50,7 +50,7 @@ type Semver struct {
 	Patch int
 }
 
-var semverTagRe = regexp.MustCompile(`(?i)^v?(\d+)\.(\d+)\.(\d+)(?:-[0-9a-z._-]+)?$`)
+var versionSuffixRe = regexp.MustCompile(`(?i)^[0-9a-z._-]+$`)
 
 // ParseReleaseTag extracts the normalized "X.Y.Z" version, trimmed tag, and numeric Semver.
 func ParseReleaseTag(raw string) (version string, tag string, sv Semver, ok bool) {
@@ -58,17 +58,28 @@ func ParseReleaseTag(raw string) (version string, tag string, sv Semver, ok bool
 	if trimmed == "" {
 		return "", "", Semver{}, false
 	}
-	m := semverTagRe.FindStringSubmatch(trimmed)
-	if len(m) != 4 {
+	// Reuse the original numeric substring. The common release tag has
+	// no suffix and needs neither a regexp match nor a new string.
+	ver := trimmed
+	if ver[0] == 'v' || ver[0] == 'V' {
+		ver = ver[1:]
+	}
+	ver, suffix, hasSuffix := strings.Cut(ver, "-")
+	if hasSuffix && !versionSuffixRe.MatchString(suffix) {
 		return "", "", Semver{}, false
 	}
-	maj, err1 := strconv.Atoi(m[1])
-	minV, err2 := strconv.Atoi(m[2])
-	pat, err3 := strconv.Atoi(m[3])
+	major, rest, _ := strings.Cut(ver, ".")
+	minor, patch, _ := strings.Cut(rest, ".")
+	// Atoi also accepts a leading sign, which release numbers forbid.
+	if major == "" || minor == "" || patch == "" || major[0] == '+' || minor[0] == '+' || patch[0] == '+' {
+		return "", "", Semver{}, false
+	}
+	maj, err1 := strconv.Atoi(major)
+	minV, err2 := strconv.Atoi(minor)
+	pat, err3 := strconv.Atoi(patch)
 	if err1 != nil || err2 != nil || err3 != nil {
 		return "", "", Semver{}, false
 	}
-	ver := m[1] + "." + m[2] + "." + m[3]
 	return ver, trimmed, Semver{Major: maj, Minor: minV, Patch: pat}, true
 }
 

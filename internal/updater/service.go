@@ -124,8 +124,32 @@ func (s Snapshot) AllRoutesUnavailable() bool {
 		!s.RetestingTarget
 }
 
-// HasActionableUpdate reports whether the sidebar badge should appear.
+// Indicator contains only the state needed to paint the update badge.
+type Indicator struct {
+	Status          Status
+	CurrentVersion  string
+	LatestVersion   string
+	Percent         int
+	DownloadedBytes int64
+	TotalBytes      int64
+	SpeedMBps       float64
+	Preparing       bool
+}
+
+// Indicator extracts the badge from a full snapshot, including previews.
+func (s Snapshot) Indicator() Indicator {
+	return Indicator{
+		Status: s.Status, CurrentVersion: s.CurrentVersion, LatestVersion: s.LatestVersion, Percent: s.Percent,
+		DownloadedBytes: s.DownloadedBytes, TotalBytes: s.TotalBytes, SpeedMBps: s.SpeedMBps, Preparing: s.Preparing,
+	}
+}
+
 func (s Snapshot) HasActionableUpdate() bool {
+	return s.Indicator().HasActionableUpdate()
+}
+
+// HasActionableUpdate reports whether the sidebar badge should appear.
+func (s Indicator) HasActionableUpdate() bool {
 	switch s.Status {
 	case StatusAvailable, StatusDownloading, StatusReady, StatusInstalling:
 		return CompareVersion(s.LatestVersion, s.CurrentVersion) > 0
@@ -520,16 +544,35 @@ func (s *Service) reapplyActiveChannelReleasesLocked() {
 	}
 }
 
+// Indicator avoids scanning release history, cloning probes and resolving
+// log paths on every frame while the updater dialog is closed.
+func (s *Service) Indicator() Indicator {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.indicatorLocked()
+}
+
+func (s *Service) indicatorLocked() Indicator {
+	cur := CurrentVersion()
+	latest := s.notes.ToVersion
+	if s.status == StatusReady && s.readyRecord != nil {
+		latest = s.readyRecord.Version
+	} else if latest == "" {
+		latest = cur
+	}
+	return Indicator{
+		Status: s.status, CurrentVersion: cur, LatestVersion: latest, Percent: s.percent,
+		DownloadedBytes: s.downloadedBytes, TotalBytes: s.totalBytes, SpeedMBps: s.speedMBps, Preparing: s.preparing,
+	}
+}
+
 // Snapshot returns a thread-safe copy of the current updater state.
 func (s *Service) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cur := CurrentVersion()
-	latest := s.notes.ToVersion
-	if latest == "" {
-		latest = cur
-	}
+	badge := s.indicatorLocked()
+	cur := badge.CurrentVersion
 	relURL := PublicReleasesWebURL
 	if s.latestEntry != nil && s.latestEntry.HTMLURL != "" {
 		relURL = s.latestEntry.HTMLURL
@@ -541,7 +584,6 @@ func (s *Service) Snapshot() Snapshot {
 		pubAt = s.readyRecord.PublishedAt
 	}
 	if s.status == StatusReady && s.readyRecord != nil {
-		latest = s.readyRecord.Version
 		if s.readyRecord.PublishedAt != "" {
 			pubAt = s.readyRecord.PublishedAt
 		}
@@ -551,9 +593,9 @@ func (s *Service) Snapshot() Snapshot {
 	}
 
 	return Snapshot{
-		Status:              s.status,
+		Status:              badge.Status,
 		CurrentVersion:      cur,
-		LatestVersion:       latest,
+		LatestVersion:       badge.LatestVersion,
 		PublishedAt:         pubAt,
 		ReleaseURL:          relURL,
 		SourceMode:          s.sourceMode,
@@ -574,7 +616,7 @@ func (s *Service) Snapshot() Snapshot {
 		ViewMode:            s.viewMode,
 		DownloadedBytes:     s.downloadedBytes,
 		TotalBytes:          s.totalBytes,
-		Percent:             s.percent,
+		Percent:             badge.Percent,
 		Preparing:           s.preparing,
 		DownloadPath:        s.downloadPath,
 		LogPath:             LogFilePath(s.cfg.DataDir),
@@ -587,7 +629,7 @@ func (s *Service) Snapshot() Snapshot {
 
 // HasUpdate reports whether an update is available, downloading, or staged & ready.
 func (s *Service) HasUpdate() bool {
-	return s.Snapshot().HasActionableUpdate()
+	return s.Indicator().HasActionableUpdate()
 }
 
 // SetViewMode switches between merged summary and per-version release notes.

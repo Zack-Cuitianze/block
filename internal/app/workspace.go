@@ -8788,7 +8788,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		if aiImmersive {
 			w.tabMenu.Close()
 		} else {
-			updateSnap := w.modals.UpdaterSnapshot()
+			updateSnap := w.modals.UpdaterIndicator()
 			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := brandUpdateHint(updateSnap)
 			tbIconPack := w.pluginSidebarFileIconPack()
 			tbNBIcon := w.pluginNotebookIcon(activeNB)
@@ -9109,7 +9109,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					// manual refresh if the updater was already settled at UpToDate/Error.
 					forceRefresh := false
 					if w.updater != nil {
-						snap := w.updater.Snapshot()
+						snap := w.updater.Indicator()
 						forceRefresh = snap.Status == updater.StatusUpToDate || snap.Status == updater.StatusError
 					}
 					w.modals.OpenUpdater()
@@ -10395,7 +10395,7 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 
 // brandUpdateHint reports whether the titlebar brand mark should carry the update dot,
 // whether an update check is currently in flight, and concise labels for tooltip & menu.
-func brandUpdateHint(snap updater.Snapshot) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
+func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
 	if snap.Status == updater.StatusChecking {
 		return false, true, "", theme.Tr("正在检查更新…", "Checking for Updates…"), ""
 	}

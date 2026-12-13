@@ -361,7 +361,7 @@ type TitlebarProps struct {
 	UpdateTooltip     string
 	UpdateMenuLabel   string
 	UpdateHint        string
-	Update            updater.Snapshot
+	Update            updater.Indicator
 	OnOpenUpdater     func()
 	OnInstallUpdate   func()
 	OnOpenPluginStore func()

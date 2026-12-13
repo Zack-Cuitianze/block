@@ -94,7 +94,15 @@ func (m *Manager) checkUpdaterProgress(c *ui.Context, snap updater.Snapshot) {
 	}
 }
 
-// UpdaterSnapshot returns the update state used by the dialog and titlebar.
+// UpdaterIndicator keeps titlebar rendering independent of the dialog's release history.
+func (m *Manager) UpdaterIndicator() updater.Indicator {
+	if m.updaterPreview != nil || m.Updater == nil {
+		return m.UpdaterSnapshot().Indicator()
+	}
+	return m.Updater.Indicator()
+}
+
+// UpdaterSnapshot returns the update state used by the dialog.
 func (m *Manager) UpdaterSnapshot() updater.Snapshot {
 	if m.updaterPreview != nil {
 		return *m.updaterPreview
@@ -131,7 +139,7 @@ func formatMegabytes(bytes int64) string {
 }
 
 // UpdaterDownloadRate formats the current download speed and remaining time for both views.
-func UpdaterDownloadRate(snap updater.Snapshot, showEn bool) (speed, remaining string) {
+func UpdaterDownloadRate(snap updater.Indicator, showEn bool) (speed, remaining string) {
 	if snap.Preparing {
 		return "", ""
 	}
@@ -916,7 +924,7 @@ func renderUpdaterDownloadProgress(c *ui.Context, snap updater.Snapshot, showEn 
 	if snap.TotalBytes > 0 {
 		sizes += " / " + formatMegabytes(snap.TotalBytes)
 	}
-	speed, remaining := UpdaterDownloadRate(snap, showEn)
+	speed, remaining := UpdaterDownloadRate(snap.Indicator(), showEn)
 	ui.Column(c.Key("updater-download-details")).FillWidth().PaddingX(theme.Space20).Gap(theme.Space8).Children(func() {
 		bar := internalui.ProgressBar(c, "updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
 		internalui.Probe(bar, "updater-progress-track")
