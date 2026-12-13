@@ -496,7 +496,18 @@ func preferProvider(apps []InstalledApp, id string) {
 	}
 }
 func (s *Supervisor) providerContribs(kind string) []InstalledApp {
-	apps := s.enabledContribs()
+	apps := s.enabledContribs(func(c *Contributes) bool {
+		switch kind {
+		case "file_icons":
+			return len(c.FileIcons) > 0
+		case "decorators":
+			return len(c.BlockDecorators) > 0
+		case "backdrops":
+			return len(c.Backdrops) > 0
+		default:
+			return !c.empty()
+		}
+	})
 	preferProvider(apps, s.displayPrefs().Preferred[kind])
 	return apps
 }

@@ -290,7 +290,7 @@ func (s *Supervisor) SetMenubarHidden(pluginID string, hidden bool) {
 func (s *Supervisor) MenubarItems() []ResolvedMenubarItem {
 	loc := s.Locale()
 	var out []ResolvedMenubarItem
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.MenubarItems) > 0 }) {
 		m := a.Manifest
 		if s.MenubarHidden(m.ID) {
 			continue

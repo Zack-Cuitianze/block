@@ -496,6 +496,13 @@ func (r *FileTypeRegistry) UnregisterPluginFormats(pluginID string) int {
 // MatchPath resolves the highest-priority FileFormatSpec matching path by exact
 // filename first, then by file extension.
 func (r *FileTypeRegistry) MatchPath(path string) (FileFormatSpec, bool) {
+	spec, ok := r.matchPath(path)
+	return cloneFileFormatSpec(spec), ok
+}
+
+// matchPath borrows immutable registry data. Clone before passing a spec to
+// callers or callbacks that may retain or edit the extension and MIME lists.
+func (r *FileTypeRegistry) matchPath(path string) (FileFormatSpec, bool) {
 	if strings.TrimSpace(path) == "" {
 		return FileFormatSpec{}, false
 	}
@@ -506,11 +513,11 @@ func (r *FileTypeRegistry) MatchPath(path string) (FileFormatSpec, bool) {
 	defer r.mu.RUnlock()
 
 	if ids := r.byFilename[base]; len(ids) > 0 {
-		return cloneFileFormatSpec(r.specs[ids[0]]), true
+		return r.specs[ids[0]], true
 	}
 	if ext != "" {
 		if ids := r.byExt[ext]; len(ids) > 0 {
-			return cloneFileFormatSpec(r.specs[ids[0]]), true
+			return r.specs[ids[0]], true
 		}
 	}
 	return FileFormatSpec{}, false
@@ -703,7 +710,7 @@ func (r *FileTypeRegistry) SetFormatIconResolver(fn FormatIconResolver) {
 // ResolveFormatIcon resolves an icon identifier for path via the registry's
 // custom FormatIconResolver or the matched spec's DefaultIcon.
 func (r *FileTypeRegistry) ResolveFormatIcon(path string) (string, bool) {
-	spec, ok := r.MatchPath(path)
+	spec, ok := r.matchPath(path)
 	if !ok {
 		return "", false
 	}
@@ -711,7 +718,7 @@ func (r *FileTypeRegistry) ResolveFormatIcon(path string) (string, bool) {
 	resolver := r.iconResolver
 	r.mu.RUnlock()
 	if resolver != nil {
-		if iconName, hit := resolver(path, spec); hit && strings.TrimSpace(iconName) != "" {
+		if iconName, hit := resolver(path, cloneFileFormatSpec(spec)); hit && strings.TrimSpace(iconName) != "" {
 			return strings.TrimSpace(iconName), true
 		}
 	}

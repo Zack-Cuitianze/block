@@ -2276,15 +2276,22 @@ func resolveContribIcon(override *DuoIconSpec, fallback DuoIconSpec) DuoIconSpec
 	return fallback
 }
 
-func (s *Supervisor) enabledContribs() []InstalledApp {
+// Filter before copying an InstalledApp or applying display overrides. Most
+// surfaces have no provider, even when the user has a theme installed.
+func (s *Supervisor) enabledContribs(has func(*Contributes) bool) []InstalledApp {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]InstalledApp, 0, len(s.installed))
-	for _, a := range s.installed {
-		if a.Enabled && !a.Manifest.Contributes.empty() {
-			a.Manifest.Contributes = s.displayPrefs().visibleContributions(a.Manifest.ID, a.Manifest.Contributes)
-			out = append(out, a)
+	var out []InstalledApp
+	prefs := s.displayPrefs()
+	for i := range s.installed {
+		app := &s.installed[i]
+		c := app.Manifest.Contributes
+		if !app.Enabled || c == nil || !has(c) {
+			continue
 		}
+		visible := *app
+		visible.Manifest.Contributes = prefs.visibleContributions(app.Manifest.ID, c)
+		out = append(out, visible)
 	}
 	return out
 }
@@ -2305,7 +2312,7 @@ func (s *Supervisor) isRuntimeActiveLocked(pluginID string, rt *Runtime) bool {
 func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 	loc := s.Locale()
 	var out []ResolvedTitlebarButton
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.TitlebarButtons) > 0 }) {
 		var cmdShortcuts map[string]string
 		for _, b := range a.Manifest.Contributes.TitlebarButtons {
 			slot := PluginTitlebarSlotID(a.Manifest.ID, b.ID)
@@ -2397,7 +2404,7 @@ func (s *Supervisor) restoreActiveThemeSkin() {
 			return
 		}
 	}
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.Themes) > 0 }) {
 		if !a.Manifest.HasPermission(PermUIAppearance) || len(a.Manifest.Contributes.Themes) == 0 {
 			continue
 		}
@@ -2470,7 +2477,7 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 func (s *Supervisor) SettingsSections(tab string) []ResolvedSection {
 	loc := s.Locale()
 	var out []ResolvedSection
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.SettingsSections) > 0 }) {
 		for _, sec := range a.Manifest.Contributes.SettingsSections {
 			if sec.Tab == tab {
 				out = append(out, ResolvedSection{
@@ -2490,7 +2497,7 @@ func (s *Supervisor) SettingsSections(tab string) []ResolvedSection {
 func (s *Supervisor) Commands() []ResolvedCommand {
 	loc := s.Locale()
 	var out []ResolvedCommand
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.Commands) > 0 }) {
 		for _, cmd := range a.Manifest.Contributes.Commands {
 			if cmd.Hidden {
 				continue
@@ -2511,7 +2518,7 @@ func (s *Supervisor) Commands() []ResolvedCommand {
 func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []ResolvedMenuItem {
 	loc := s.Locale()
 	var out []ResolvedMenuItem
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(pick(c)) > 0 }) {
 		cmdShortcuts := make(map[string]string, len(a.Manifest.Contributes.Commands))
 		for _, cmd := range a.Manifest.Contributes.Commands {
 			if cmd.Shortcut != "" {
@@ -2559,7 +2566,7 @@ func (s *Supervisor) TabMenuItems() []ResolvedMenuItem {
 func (s *Supervisor) SidebarSections() []ResolvedSidebarSection {
 	loc := s.Locale()
 	var out []ResolvedSidebarSection
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.SidebarSections) > 0 }) {
 		if !a.Manifest.HasPermission(PermUISidebar) {
 			continue
 		}
@@ -2589,7 +2596,7 @@ func (s *Supervisor) FileBadgesForNotebook(notebookRoot string) map[string][]Res
 		return nil
 	}
 	loc := s.Locale()
-	contribs := s.enabledContribs()
+	contribs := s.enabledContribs(func(c *Contributes) bool { return len(c.FileBadges) > 0 })
 	s.contrib.mu.RLock()
 	defer s.contrib.mu.RUnlock()
 	var out map[string][]ResolvedFileBadge
@@ -2637,7 +2644,7 @@ func (s *Supervisor) FileBadgesForNotebook(notebookRoot string) map[string][]Res
 func (s *Supervisor) Panels() []ResolvedPanel {
 	loc := s.Locale()
 	var out []ResolvedPanel
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.Panels) > 0 }) {
 		for _, p := range a.Manifest.Contributes.Panels {
 			out = append(out, ResolvedPanel{PluginID: a.Manifest.ID, ID: p.ID, Title: p.Title.Resolve(loc), Icon: p.Icon, Surface: PanelSurface(p.ID)})
 		}
@@ -2695,7 +2702,7 @@ func (s *Supervisor) StatusItems() []ResolvedStatusItem {
 	}
 	loc := s.Locale()
 	var out []ResolvedStatusItem
-	for _, a := range s.enabledContribs() {
+	for _, a := range s.enabledContribs(func(c *Contributes) bool { return len(c.StatusItems) > 0 }) {
 		for _, st := range a.Manifest.Contributes.StatusItems {
 			it := ResolvedStatusItem{
 				PluginID: a.Manifest.ID,

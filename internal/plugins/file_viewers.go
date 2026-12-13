@@ -336,7 +336,6 @@ var (
 	activeFileViewersGen    atomic.Uint64
 	activeFileViewerExtGen  atomic.Uint64
 	activeFileViewerExtKey  string
-	formatIconResolverOnce  sync.Once
 )
 
 func fileViewerExtensionsKey(snap *fileViewerSnapshot) string {
@@ -360,30 +359,6 @@ func fileViewerExtensionsKey(snap *fileViewerSnapshot) string {
 	return strings.Join(list, ",")
 }
 
-func init() {
-	ensurePluginFormatIconResolver()
-}
-
-func ensurePluginFormatIconResolver() {
-	formatIconResolverOnce.Do(func() {
-		files.SetFormatIconResolver(resolvePluginFormatIcon)
-	})
-}
-
-func resolvePluginFormatIcon(_ string, spec files.FileFormatSpec) (string, bool) {
-	if spec.Source != files.FormatSourcePlugin || spec.RendererKind != files.RendererPluginViewer {
-		return "", false
-	}
-	info, ok := ResolvePluginFileViewer(spec.PluginID, spec.ViewerID)
-	if ok && info.Icon != nil && strings.TrimSpace(info.Icon.Ref) != "" {
-		return strings.TrimSpace(info.Icon.Ref), true
-	}
-	if strings.TrimSpace(spec.DefaultIcon) != "" {
-		return strings.TrimSpace(spec.DefaultIcon), true
-	}
-	return defaultPluginViewerIcon, true
-}
-
 func canPluginFileViewerWrite(m Manifest, fv FileViewerContrib) bool {
 	if !fv.Editable {
 		return false
@@ -400,8 +375,6 @@ func fileViewerFormatSpecID(pluginID, viewerID string) string {
 // the active viewer lookup snapshot. Disabled, uninstalled, or invalid viewers
 // are automatically unregistered.
 func SyncActiveFileViewers(installed []InstalledApp) {
-	ensurePluginFormatIconResolver()
-
 	next := newFileViewerSnapshot()
 	type regEntry struct {
 		info PluginFileViewerInfo
@@ -463,6 +436,8 @@ func SyncActiveFileViewers(installed []InstalledApp) {
 			if name == "" {
 				name = fv.ID
 			}
+			// Register the resolved icon with the spec. Re-syncing a changed
+			// viewer replaces both together, without a second lookup on every row.
 			defaultIcon := defaultPluginViewerIcon
 			if fv.Icon != nil && strings.TrimSpace(fv.Icon.Ref) != "" {
 				defaultIcon = strings.TrimSpace(fv.Icon.Ref)
