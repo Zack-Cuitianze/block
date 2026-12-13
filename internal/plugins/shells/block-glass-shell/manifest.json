@@ -4,7 +4,7 @@
   "id": "block-glass-shell",
   "category": "appearance",
   "name": { "zh": "澄光玻璃", "en": "Lustre Glass" },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Block",
   "summary": {
     "zh": "启用玻璃主题，让侧栏、工具栏和 AI 面板独立悬浮。透明效果随系统支持和辅助功能设置调整。",

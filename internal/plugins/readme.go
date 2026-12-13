@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -34,16 +36,25 @@ type PluginReadme struct {
 	RemoteBase *url.URL
 }
 
-// ReadPluginReadme prefers the installed copy, which also works offline.
-// Scheme B (Chinese-first): zh uses README.md (or README.zh.md), en prefers
-// README.en.md and falls back to README.md when unavailable.
+// ReadPluginReadme prefers the installed copy when it matches or exceeds the
+// catalog version, falling back to it offline when a newer catalog release is
+// available. Scheme B (Chinese-first): zh uses README.md (or README.zh.md), en
+// prefers README.en.md and falls back to README.md when unavailable.
 func (s *StoreManager) ReadPluginReadme(ctx context.Context, entry StoreAppEntry, installed InstalledApp, locale string) (PluginReadme, error) {
 	en := strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "en")
+	catalogNewer := isCatalogVersionNewer(installed.Manifest.Version, entry.Version)
+	var localDoc PluginReadme
+	var hasLocal bool
 	var localErr error
 	for _, p := range installed.readmePaths(en) {
 		doc, err := readLocalReadme(p)
 		if err == nil {
-			return PluginReadme{Text: doc, LocalRoot: installed.InstallDir}, nil
+			localDoc = PluginReadme{Text: doc, LocalRoot: installed.InstallDir}
+			hasLocal = true
+			if !catalogNewer {
+				return localDoc, nil
+			}
+			break
 		}
 		localErr = err
 	}
@@ -57,6 +68,9 @@ func (s *StoreManager) ReadPluginReadme(ctx context.Context, entry StoreAppEntry
 		repo = readmeRepo(installed.Manifest.Repo)
 	}
 	if repo == "" {
+		if hasLocal {
+			return localDoc, nil
+		}
 		if localErr != nil {
 			return PluginReadme{}, localErr
 		}
@@ -95,10 +109,31 @@ func (s *StoreManager) ReadPluginReadme(ctx context.Context, entry StoreAppEntry
 		}
 	}
 
+	if hasLocal {
+		return localDoc, nil
+	}
 	if doc, ok := readBuiltinSeedReadme(entry.ID, en); ok {
 		return doc, nil
 	}
 	return PluginReadme{}, remoteErr
+}
+
+func isCatalogVersionNewer(installedVer, catalogVer string) bool {
+	iv := strings.TrimSpace(installedVer)
+	cv := strings.TrimSpace(catalogVer)
+	if iv == "" || cv == "" {
+		return false
+	}
+	if !strings.HasPrefix(iv, "v") {
+		iv = "v" + iv
+	}
+	if !strings.HasPrefix(cv, "v") {
+		cv = "v" + cv
+	}
+	if !semver.IsValid(iv) || !semver.IsValid(cv) {
+		return false
+	}
+	return semver.Compare(iv, cv) < 0
 }
 
 func (s *StoreManager) fetchGitHubReadmeForLocale(ctx context.Context, repo string, en bool) (PluginReadme, error) {
