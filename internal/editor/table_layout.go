@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"hash/maphash"
 	"math"
 	"slices"
 
@@ -11,15 +12,15 @@ import (
 )
 
 type cachedTableCols struct {
-	docRev uint64
-	tblPtr *model.TableData
-	hash   uint64
-	rows   int
-	cols   int
-	font   string
-	fontSz float32
-	padX   float32
-	wantW  []float32
+	docRev   uint64
+	tblPtr   *model.TableData
+	measured []tableCellWidth
+	codeFont string
+	rows     int
+	font     string
+	fontSz   float32
+	padX     float32
+	wantW    []float32
 	// Last fitted (non-scrolling) layout; reused while every column's content still fits so
 	// inline style or text edits in one cell don't redistribute every column (width jitter).
 	fitAvail  float32
@@ -27,39 +28,22 @@ type cachedTableCols struct {
 	fitWidths []float32
 }
 
-func tableContentHash(tbl *model.TableData) uint64 {
-	if tbl == nil {
-		return 0
+// Keep only a fingerprint and the measured width, never old cell strings
+// or native layouts. A new document revision (including undo or a paste)
+// can then reuse every unchanged cell, even inside a changed row.
+type tableCellWidth struct {
+	key   uint64
+	width float32
+}
+
+var tableWidthSeed = maphash.MakeSeed()
+
+func tableWidthKey(spans []model.Span, weight int) uint64 {
+	key := uint64(weight)
+	for _, span := range spans {
+		key = (key ^ maphash.Comparable(tableWidthSeed, span)) * 1099511628211
 	}
-	const offset64 = 14695981039346656037
-	const prime64 = 1099511628211
-	h := uint64(offset64)
-	mixByte := func(b byte) {
-		h ^= uint64(b)
-		h *= prime64
-	}
-	mixStr := func(s string) {
-		for i := 0; i < len(s); i++ {
-			h ^= uint64(s[i])
-			h *= prime64
-		}
-		mixByte(0xff)
-	}
-	for _, a := range tbl.Aligns {
-		mixStr(string(a))
-	}
-	mixByte(0xfe)
-	for _, row := range tbl.Rows {
-		for _, cell := range row {
-			for _, sp := range cell.Spans {
-				mixByte(byte(sp.Marks))
-				mixStr(sp.Text)
-			}
-			mixByte(0xfd)
-		}
-		mixByte(0xfc)
-	}
-	return h
+	return key
 }
 
 type tableGridGeom struct {
@@ -106,69 +90,57 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		s.tableColCache = make(map[model.BlockID]cachedTableCols)
 	}
 	cached, ok := s.tableColCache[id]
-	metaMatch := ok && cached.rows == len(tbl.Rows) && cached.cols == cols &&
-		cached.font == edFont && cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
-	fastHit := metaMatch && cached.tblPtr == tbl && cached.docRev == s.docRev
-	var tblHash uint64
-	needRecompute := !fastHit
-	if !fastHit {
-		tblHash = tableContentHash(tbl)
-		if metaMatch && cached.hash == tblHash {
-			cached.tblPtr = tbl
-			cached.docRev = s.docRev
-			s.tableColCache[id] = cached
-			needRecompute = false
+	codeFont := resolvedCodeFont()
+	metaMatch := ok && cached.font == edFont && cached.codeFont == codeFont &&
+		cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
+	if !metaMatch || cached.tblPtr != tbl || cached.docRev != s.docRev || cached.rows != len(tbl.Rows) {
+		// Flatten only actual cells: ragged tables can have a wide header
+		// and many short rows. Reset the column maxima so shrinking the
+		// widest cell is handled just like a full measurement.
+		n := 0
+		for _, row := range tbl.Rows {
+			n += min(cols, len(row))
 		}
-	}
-	if needRecompute {
-		wantW := make([]float32, cols)
-		for c := 0; c < cols; c++ {
-			wantW[c] = tMinColW
+		if !metaMatch || len(cached.measured) != n {
+			cached.measured = make([]tableCellWidth, n)
 		}
+		if len(cached.wantW) != cols {
+			cached.wantW = make([]float32, cols)
+		}
+		for c := range cached.wantW {
+			cached.wantW[c] = tMinColW
+		}
+		slot := 0
 		for rIdx, row := range tbl.Rows {
 			for cIdx := 0; cIdx < cols && cIdx < len(row); cIdx++ {
+				measured := &cached.measured[slot]
+				slot++
 				cell := &row[cIdx]
-				if cell.PlainText() == "" {
-					continue
-				}
 				weight := tableCellTextWeight(tbl, rIdx, cIdx)
-				fnt := ui.Font{
-					Family:     edFont,
-					Size:       tFontSz,
-					Weight:     weight,
-					LineHeight: lhFactor,
+				key := tableWidthKey(cell.Spans, weight)
+				if measured.width == 0 || measured.key != key {
+					fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
+					cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
+					need := tMinColW
+					if cell.PlainText() != "" {
+						spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
+						if len(spans) == 0 {
+							continue
+						}
+						lay := ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
+						if lay == nil {
+							continue
+						}
+						tw, _ := lay.Size()
+						need = max(need, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
+					}
+					*measured = tableCellWidth{key: key, width: need}
 				}
-				cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
-				spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
-				if len(spans) == 0 {
-					continue
-				}
-				lay := ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
-				if lay == nil {
-					continue
-				}
-				tw, _ := lay.Size()
-				need := float32(math.Ceil(float64(tw))) + 2*tPadX + 4
-				if need > wantW[cIdx] {
-					wantW[cIdx] = min(need, tMaxColW)
-				}
+				cached.wantW[cIdx] = max(cached.wantW[cIdx], measured.width)
 			}
 		}
-		prevFit := cached
-		cached = cachedTableCols{
-			docRev:    s.docRev,
-			tblPtr:    tbl,
-			fitAvail:  prevFit.fitAvail,
-			fitPinned: prevFit.fitPinned,
-			fitWidths: prevFit.fitWidths,
-			hash:      tblHash,
-			rows:      len(tbl.Rows),
-			cols:      cols,
-			font:      edFont,
-			fontSz:    tFontSz,
-			padX:      tPadX,
-			wantW:     wantW,
-		}
+		cached.docRev, cached.tblPtr, cached.rows = s.docRev, tbl, len(tbl.Rows)
+		cached.font, cached.codeFont, cached.fontSz, cached.padX = edFont, codeFont, tFontSz, tPadX
 		s.tableColCache[id] = cached
 	}
 
