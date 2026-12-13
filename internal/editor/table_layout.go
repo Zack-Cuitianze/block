@@ -15,6 +15,7 @@ type cachedTableCols struct {
 	docRev   uint64
 	tblPtr   *model.TableData
 	measured []tableCellWidth
+	edited   tableCellKey
 	codeFont string
 	rows     int
 	font     string
@@ -93,52 +94,76 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	codeFont := resolvedCodeFont()
 	metaMatch := ok && cached.font == edFont && cached.codeFont == codeFont &&
 		cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
-	if !metaMatch || cached.tblPtr != tbl || cached.docRev != s.docRev || cached.rows != len(tbl.Rows) {
-		// Flatten only actual cells: ragged tables can have a wide header
-		// and many short rows. Reset the column maxima so shrinking the
-		// widest cell is handled just like a full measurement.
-		n := 0
-		for _, row := range tbl.Rows {
-			n += min(cols, len(row))
+	sameTable := metaMatch && cached.tblPtr == tbl && cached.rows == len(tbl.Rows)
+	if !sameTable || cached.docRev != s.docRev {
+		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
+			cell := &tbl.Rows[r][c]
+			weight := tableCellTextWeight(tbl, r, c)
+			key := tableWidthKey(cell.Spans, weight)
+			if prev.width != 0 && prev.key == key {
+				return prev
+			}
+			result := tableCellWidth{key: key, width: tMinColW}
+			if cell.PlainText() == "" {
+				return result
+			}
+			fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
+			cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
+			spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
+			if len(spans) == 0 {
+				return result
+			}
+			if lay := ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5}); lay != nil {
+				tw, _ := lay.Size()
+				result.width = max(tMinColW, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
+			}
+			return result
 		}
-		if !metaMatch || len(cached.measured) != n {
-			cached.measured = make([]tableCellWidth, n)
-		}
-		if len(cached.wantW) != cols {
-			cached.wantW = make([]float32, cols)
-		}
-		for c := range cached.wantW {
-			cached.wantW[c] = tMinColW
-		}
-		slot := 0
-		for rIdx, row := range tbl.Rows {
-			for cIdx := 0; cIdx < cols && cIdx < len(row); cIdx++ {
-				measured := &cached.measured[slot]
-				slot++
-				cell := &row[cIdx]
-				weight := tableCellTextWeight(tbl, rIdx, cIdx)
-				key := tableWidthKey(cell.Spans, weight)
-				if measured.width == 0 || measured.key != key {
-					fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
-					cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
-					need := tMinColW
-					if cell.PlainText() != "" {
-						spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
-						if len(spans) == 0 {
-							continue
-						}
-						lay := ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
-						if lay == nil {
-							continue
-						}
-						tw, _ := lay.Size()
-						need = max(need, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
-					}
-					*measured = tableCellWidth{key: key, width: need}
+
+		// Only a single in-place edit in a rectangular table can use row
+		// strides directly. Paste, undo, multiple edits between frames and
+		// ragged rows take the general path below.
+		edit := cached.edited
+		if sameTable && id != 0 && edit.BlockID == id && cached.docRev+1 == s.docRev &&
+			edit.Col < cols && len(cached.measured) == cols*len(tbl.Rows) {
+			slot := edit.Row*cols + edit.Col
+			prev := cached.measured[slot]
+			next := measure(edit.Row, edit.Col, prev)
+			cached.measured[slot] = next
+			best := cached.wantW[edit.Col]
+			if prev.width == best && next.width < best {
+				best = tMinColW
+				for i := edit.Col; i < len(cached.measured); i += cols {
+					best = max(best, cached.measured[i].width)
 				}
-				cached.wantW[cIdx] = max(cached.wantW[cIdx], measured.width)
+			}
+			cached.wantW[edit.Col] = max(best, next.width)
+		} else {
+			// Flatten only actual cells: a wide header may have many short rows.
+			n := 0
+			for _, row := range tbl.Rows {
+				n += min(cols, len(row))
+			}
+			if !metaMatch || len(cached.measured) != n {
+				cached.measured = make([]tableCellWidth, n)
+			}
+			if len(cached.wantW) != cols {
+				cached.wantW = make([]float32, cols)
+			}
+			for c := range cached.wantW {
+				cached.wantW[c] = tMinColW
+			}
+			slot := 0
+			for r, row := range tbl.Rows {
+				for c := 0; c < cols && c < len(row); c++ {
+					x := measure(r, c, cached.measured[slot])
+					cached.measured[slot] = x
+					cached.wantW[c] = max(cached.wantW[c], x.width)
+					slot++
+				}
 			}
 		}
+		cached.edited = tableCellKey{}
 		cached.docRev, cached.tblPtr, cached.rows = s.docRev, tbl, len(tbl.Rows)
 		cached.font, cached.codeFont, cached.fontSz, cached.padX = edFont, codeFont, tFontSz, tPadX
 		s.tableColCache[id] = cached

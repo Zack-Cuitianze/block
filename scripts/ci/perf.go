@@ -120,7 +120,7 @@ func tableFrames() {
 	s.BenchmarkInput(1, "预热")
 	view.Frame()
 	view.Advance(time.Second) // settle the focus and scroll-to-cell animation
-	bench("table-edited-frame", 8, 768<<10, 35*time.Millisecond, func(i int) {
+	bench("table-edited-frame", 8, 128<<10, 35*time.Millisecond, func(i int) {
 		s.BenchmarkInput(1, [2]string{"字", "字甲"}[i%2])
 		view.Frame()
 	})

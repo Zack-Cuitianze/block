@@ -2924,8 +2924,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	if rolledCaret, rolled := s.tryRollbackCurrencyMathOnCell(blockIdx, rIdx, cIdx, key, oldDraft, newText, caret); rolled {
 		s.selAnchor = Position{Block: blockIdx, Offset: newBase + rolledCaret}
 		s.selHead = s.selAnchor
-		s.markDirty()
-		s.cellOffsetRev = s.docRev
+		s.markTableCellDirty(key, b.Table, oldDraft)
 		if st, ok := s.tableInputs[key]; ok && st != nil {
 			st.Sync(cell.PlainText(), rolledCaret, rolledCaret)
 		}
@@ -3000,8 +2999,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 		s.selAnchor = Position{Block: blockIdx, Offset: newBase + anchor}
 		s.selHead = Position{Block: blockIdx, Offset: newBase + caret}
 	}
-	s.markDirty()
-	s.cellOffsetRev = s.docRev
+	s.markTableCellDirty(key, b.Table, oldDraft)
 
 	if converted {
 		s.recordCellAutoConvert(key, beforeConvertSpans, beforeConvertCaret, cell.Spans, finalCaret, isMathConvert)

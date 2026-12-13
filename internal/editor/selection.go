@@ -2452,11 +2452,48 @@ func buildTableCellOffsets(tbl *model.TableData) ([][]int, int) {
 	return offsets, pos
 }
 
+// markTableCellDirty is only for text edits within one existing cell. Its
+// start stays fixed. All following offsets move by the same rune delta,
+// including when an input rule rewrites what the user just typed.
+func (s *Session) markTableCellDirty(key tableCellKey, tbl *model.TableData, old string) {
+	rev := s.docRev
+	s.markDirty()
+	s.cellOffsetRev = s.docRev
+	if c, ok := s.tableColCache[key.BlockID]; ok && c.tblPtr == tbl && c.docRev == rev {
+		c.edited = key
+		s.tableColCache[key.BlockID] = c
+	}
+	g, ok := s.tableGridGeoms[key.BlockID]
+	if !ok || g.cellOffsetsRev != rev || len(g.cellOffsets) != len(tbl.Rows) {
+		return
+	}
+	delta := utf8.RuneCountInString(tbl.Rows[key.Row][key.Col].PlainText()) - utf8.RuneCountInString(old)
+	if delta != 0 {
+		for ri := key.Row; ri < len(g.cellOffsets); ri++ {
+			row := g.cellOffsets[ri]
+			if ri == key.Row {
+				row = row[key.Col+1:]
+			}
+			for i := range row {
+				row[i] += delta
+			}
+		}
+		g.textRunes += delta
+	}
+	g.cellOffsetsRev = s.docRev
+	s.tableGridGeoms[key.BlockID] = g
+}
+
 // The prefix stays valid across edits to this cell only. Moving to another
 // cell or changing the document by any other means requires a new count.
 func (s *Session) cellStartOffset(tbl *model.TableData, key tableCellKey) int {
 	if s.cellOffsetRev != s.docRev || s.cellOffsetKey != key {
-		s.cellOffset = tableCellStartOffset(tbl, key.Row, key.Col)
+		if g, ok := s.tableGridGeoms[key.BlockID]; ok && g.cellOffsetsRev == s.docRev &&
+			key.Row >= 0 && key.Row < len(g.cellOffsets) && key.Col >= 0 && key.Col < len(g.cellOffsets[key.Row]) {
+			s.cellOffset = g.cellOffsets[key.Row][key.Col]
+		} else {
+			s.cellOffset = tableCellStartOffset(tbl, key.Row, key.Col)
+		}
 		s.cellOffsetKey, s.cellOffsetRev = key, s.docRev
 	}
 	return s.cellOffset
