@@ -1970,7 +1970,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 
 	btn.Children(func() {
 		if slidePill {
-			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{})
+			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{}, &blockui.SpringTactile)
 		}
 		if entry.IsDir {
 			chevTarget := float32(0)

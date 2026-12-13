@@ -486,12 +486,17 @@ func SlidesSelection(c *ui.Context) bool {
 
 // SlidingSelectionPill paints the selected-row capsule as the row's first
 // child; rows sharing match pass the capsule between them, so it slides from
-// the old selection to the new one, as the Finder sidebar's does.
-func SlidingSelectionPill(c *ui.Context, match any) ui.Element {
+// the old selection to the new one, as the Finder sidebar's does. A list
+// synchronized with another animation can opt into the same timing.
+func SlidingSelectionPill(c *ui.Context, match any, timing ...*ui.Animation) ui.Element {
 	g := theme.Ocean().Glass(false)
+	t := SelectionPillTransition(match)
+	if len(timing) != 0 && timing[0] != nil && t.Animation != nil {
+		t.Animation = timing[0]
+	}
 	return ui.Box(c.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Radius(MenuPx(theme.RadiusListG)).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
-		IgnoreInput(true).ZIndex(-1).Transition(SelectionPillTransition(match))
+		IgnoreInput(true).ZIndex(-1).Transition(t)
 }
 
 // GroupCardSurface styles el as a Liquid Glass grouped block: one solid card per

@@ -480,7 +480,10 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		if postResizeReveal {
 			p.MenuState.revealActiveTab = false
 		}
-		shouldReveal = cellChanged || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
+		// Changing only the selection cannot move a strip that already fits.
+		canScroll := p.MenuState.tabsOverflow || scroll.MaxX > 0.5
+		shouldReveal = cellChanged || postResizeReveal || p.MenuState.LastTabCount != len(p.Tabs) ||
+			(canScroll && p.MenuState.LastActiveTab != p.ActiveTab)
 		// Pill bounds lag a frame and a new pill still grows in: keep nudging
 		// for a short while instead of scrolling once from stale geometry.
 		if shouldReveal {
@@ -1163,5 +1166,7 @@ func revealActiveTabPill(m *TabMenuState, pill ui.Rect) {
 		return
 	}
 	m.tabRevealTarget = target
-	scroll.ScrollTo(target, scroll.Y, ui.Animation{})
+	// Finish with the pill transition, within the reveal window. A longer
+	// glide can otherwise hide a tab selected on a quick reversal.
+	scroll.ScrollTo(target, scroll.Y, blockui.SpringTactile)
 }
