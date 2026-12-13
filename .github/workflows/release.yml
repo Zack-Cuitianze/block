@@ -2,10 +2,17 @@
 # Do not add GitHub Release assets beyond the allowlist in scripts/release/allowed-assets.mjs (5 required installers + allowlisted .bpatch delta patches).
 
 name: Release
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' &&
+  format('Release {0} ({1})', inputs.source_sha || github.sha, inputs.publish && 'publish' || 'verify') ||
+  github.event.head_commit.message ||
+  format('Release {0} ({1})', github.sha, github.event_name) }}
 
 on:
+  push:
+    branches: [main]
   schedule:
-    # 每日定时发版：由 select-release.mjs --preflight 无变更短路，日常 push 只跑极速 ci.yml。
+    # 兜底补发或修复更新源；无面向用户的变化时在预检短路。
     # 北京时间 05:37。避开整点：GitHub 整点最挤，原来的 UTC 00:00 实际常晚 6～14 小时才跑。
     - cron: '37 21 * * *'
   workflow_dispatch:
@@ -25,26 +32,27 @@ on:
         description: Build even when no new user-facing commits exist
         type: boolean
         default: false
+      source_sha:
+        description: Exact main commit for a missed push event (empty means current main)
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  # Cancel stale builds immediately when a newer commit or manual release starts;
-  # the newer run recomputes the next version from the last published release.
+  # 全流程串行分配版本号；保留多次等待中的 push，不中断正在发版的任务。
   group: block-release
-  cancel-in-progress: true
+  queue: max
 
 env:
-  SOURCE_SHA: ${{ github.sha }}
+  SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.sha }}
   CGO_ENABLED: '0'
 
 jobs:
   prepare:
     name: Select version and release notes
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: github.ref == 'refs/heads/main' && github.event.deleted != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -61,9 +69,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Pin the source to a commit on main
+        shell: bash
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+             ! git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"; then
+            echo "::error::Release source must be an exact commit on main at dispatch."
+            exit 1
+          fi
+          git checkout --detach "$SOURCE_SHA"
       - name: Setup Node 22
         run: bash scripts/ci/setup-node.sh 22
       - name: Preflight release check
@@ -72,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish == true }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish == true }}
           FORCE: ${{ inputs.force == true }}
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
         run: node scripts/release/select-release.mjs --preflight
@@ -85,7 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish == true }}
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish == true }}
           FORCE: ${{ inputs.force == true }}
           BLOCK_USE_PREFLIGHT: "1"
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
@@ -244,7 +261,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ github.sha }}
+          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ env.SOURCE_SHA }}
           restore-keys: |
             go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
             go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
@@ -595,11 +612,13 @@ jobs:
   notify-failure:
     name: Notify owner when release failed
     needs: [prepare, release-macos, release-linux-windows, verify-windows-installer, publish, recover-post-publish]
-    # 被新一次发版顶掉（整次 cancelled）不算失败，不提醒。
-    # 单个任务 cancelled 是没分到机器，release-retry.yml 会自动重跑；第 5 次还不行才提醒。
+    # 校验用的只构建任务不改变发布告警；runner 未分配由 release-retry.yml 重试。
     if: >-
-      ${{ !cancelled() && (contains(needs.*.result, 'failure') || needs.publish.result == 'success' ||
-      (contains(needs.*.result, 'cancelled') && github.run_attempt >= 5)) }}
+      !cancelled() &&
+      (github.event_name != 'workflow_dispatch' || inputs.publish == true) &&
+      (contains(needs.*.result, 'failure') || needs.publish.result == 'success' ||
+      needs.recover-post-publish.result == 'success' ||
+      (contains(needs.*.result, 'cancelled') && github.run_attempt >= 5))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -636,7 +655,7 @@ jobs:
             echo "这次发版失败，$RELEASE_TAG 没有发出；main 上已合入的修复用户还拿不到。"
             echo
             echo "- 各步结果：$RESULTS"
-            echo "- 提交：$GITHUB_SHA"
+            echo "- 提交：$SOURCE_SHA"
             echo "- 记录：$SELF_RUN"
           } > "$body"
           if [ -n "$existing" ]; then

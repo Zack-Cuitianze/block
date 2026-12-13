@@ -233,8 +233,10 @@ function feedLatestVersion(jsonText) {
 
 export async function writebackVersionCommit(version, tag, { buildFeeds, buildFeed, sourceCommit = "", subject = "" }) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const feeds = buildFeeds ? await buildFeeds() : { stable: await buildFeed() };
+    // Take the compare-and-swap base before building feeds, so an overlapping
+    // stable promotion or newer push cannot be overwritten by an older snapshot.
     const head = JSON.parse(gh(["api", `repos/${REPO}/git/ref/heads/main`])).object.sha;
+    const feeds = buildFeeds ? await buildFeeds() : { stable: await buildFeed() };
     const commit = JSON.parse(gh(["api", `repos/${REPO}/git/commits/${head}`]));
     const files = {};
 
@@ -362,7 +364,12 @@ export async function publishRelease({ skipWriteback = false, deltaManifestsDir 
   const { version, tag, commit, releaseNotes } = plan;
   const channel = normalizeReleaseChannel(plan.channel);
   const isNightly = channel === "nightly";
-  assert.ok(version && tag && commit && releaseNotes, "Incomplete release-plan.json");
+  assert.ok(version && tag && /^[0-9a-f]{40}$/.test(commit || "") && releaseNotes, "Incomplete release-plan.json");
+  const checkout = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+  assert.equal(commit, checkout, "Release plan source does not match the package checkout");
+  if (process.env.SOURCE_SHA) {
+    assert.equal(commit, process.env.SOURCE_SHA, "Release plan source does not match the workflow source");
+  }
   assert.equal(tag, `v${version}`);
   assert.notEqual(tag, "v0.1.0");
 

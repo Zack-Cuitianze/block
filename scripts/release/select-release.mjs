@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EN_FOOTER, ZH_FOOTER } from "./release-notes-check.mjs";
 import { buildReleaseNotes, isExcludedCommit, listCommits } from "./release-notes.mjs";
-import { resolveReleaseRange } from "./release-range.mjs";
+import { isAncestor, resolveReleaseRange } from "./release-range.mjs";
 
 export const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const REPO = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || "eachann1024/block";
@@ -379,14 +379,30 @@ async function main() {
     const releases = getReleases();
     const tagVersions = listGitTagVersions(ROOT);
     version = nextReleaseVersion({ currentVersion, releases, tagVersions, headSha });
-    const eligiblePrevious = releases
-      .filter((r) => !r.draft && (channel === "nightly" || !r.prerelease) && versionFromTag(r.tag_name))
+    const published = releases
+      .filter((r) => !r.draft && versionFromTag(r.tag_name))
       .sort((a, b) => compareVersions(versionFromTag(a.tag_name), versionFromTag(b.tag_name)));
-    previous = eligiblePrevious.at(-1) || null;
+    const latest = published.at(-1) || null;
+    const latestSha = resolveTagCommit(latest);
+    // GitHub queues in admission order, which can differ from git push order.
+    // A retry or delayed older event must not publish older code at a higher version.
+    if (latestSha && latestSha !== headSha && isAncestor(headSha, latestSha)) {
+      summary(`提交 ${headSha.slice(0, 7)} 已被更新的 ${latest.tag_name} 覆盖，不再发布旧代码。`);
+      writeSkipPlan({
+        currentVersion,
+        tag: latest.tag_name,
+        headSha,
+        channel,
+        extraOutputs: preflightOnly ? { needs_release: outputFlag(false) } : {},
+      });
+      return;
+    }
+
+    previous = channel === "nightly" ? latest : published.findLast((r) => !r.prerelease) || null;
     const feedRelPath = channel === "nightly" ? "updates/nightly-feed.json" : "updates/feed.json";
     const previousMissingFeed = Boolean(previous && !feedHasReleaseTag(previous.tag_name, feedRelPath));
 
-    const previousSha = resolveTagCommit(previous);
+    const previousSha = previous === latest ? latestSha : resolveTagCommit(previous);
     const canSyncPostPublish = Boolean(onMain && publishInput);
     if (previousSha && previousSha === headSha && !force) {
       if (previousMissingFeed && canSyncPostPublish) {

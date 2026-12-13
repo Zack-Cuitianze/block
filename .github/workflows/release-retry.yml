@@ -1,6 +1,6 @@
 # GitHub 的 macOS 机器不够时，任务排队约 15 分钟没分到机器就会被系统取消，整次发版跟着失败。
-# 这里只在「失败全是没分到机器」时重跑没完成的任务（已生成的更新说明和其他平台安装包直接复用）；
-# 真正的构建失败、被新一次发版顶掉的都不管。次数上限与 release.yml 的 notify-failure 保持一致。
+# 只在「失败全是没分到机器」时重新预检和构建；真实构建失败不盲目重跑。
+# 重新预检可避免复用旧版本号，也可跳过已被后来版本覆盖的提交。
 
 name: Release Retry
 
@@ -25,11 +25,12 @@ jobs:
       actions: write
       checks: read
     steps:
-      - name: Rerun unfinished jobs
+      - name: Requeue the exact release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
@@ -46,11 +47,12 @@ jobs:
               exit 0
             fi
           done <<< "$bad"
-          # 重跑会进入同一个并发组；已有更新的发版时不能把它顶掉。
-          latest="$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')"
-          if [ "$latest" != "$RUN_ID" ]; then
-            echo "已有更新的发版 $latest，不重跑。"
+          # 重跑沿用当时的 workflow 定义；旧版重跑会取消当前发布，交给新队列/定时补发。
+          definition="$(gh api "repos/$GH_REPO/contents/.github/workflows/release.yml?ref=$RUN_SHA" --jq '.content' | base64 -d)"
+          if ! grep -q '^  queue: max$' <<< "$definition"; then
+            echo "旧版发布未使用多队列，不重跑。"
             exit 0
           fi
-          gh run rerun "$RUN_ID" --failed
+          # 重跑会进入同一个发布队列，并用该 run 原来的 SHA 重算版本。
+          gh run rerun "$RUN_ID"
           echo "没分到机器，已重跑（第 $((ATTEMPT + 1)) 次）。" | tee -a "$GITHUB_STEP_SUMMARY"

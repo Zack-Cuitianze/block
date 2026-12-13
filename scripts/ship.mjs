@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
-import { isExcludedCommit } from "./release/release-notes.mjs";
+import { isExcludedCommit, listCommits } from "./release/release-notes.mjs";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DESIGN_EXTS = new Set([".pen", ".fig", ".sketch", ".xd", ".psd"]);
@@ -207,79 +207,43 @@ function runCheckAndBuildInArchive(noBuild, buildScript) {
   }
 }
 
-function getMaxReleaseRunId() {
-  const res = run(
-    "gh",
-    [
-      "run",
-      "list",
-      "--workflow",
-      "release.yml",
-      "--branch",
-      "main",
-      "--limit",
-      "10",
-      "--json",
-      "databaseId",
-    ],
-    { capture: true, allowFail: true }
-  );
-  if (res.status !== 0 || !res.stdout.trim()) return 0;
-  const runs = JSON.parse(res.stdout || "[]");
-  return runs.reduce((max, r) => Math.max(max, Number(r?.databaseId) || 0), 0);
+function listReleaseRuns(args) {
+  const runs = run("gh", [
+    "run", "list", "--workflow", "release.yml", "--branch", "main", ...args,
+    "--json", "headSha,displayTitle,status,conclusion,url",
+  ], { capture: true });
+  const parsed = JSON.parse(runs.stdout || "[]");
+  if (!Array.isArray(parsed)) throw new Error("GitHub did not return a workflow run list.");
+  return parsed;
 }
 
-function isAncestor(olderSha, newerSha) {
-  if (!olderSha || !newerSha) return false;
-  if (olderSha === newerSha) return true;
-  const res = run("git", ["merge-base", "--is-ancestor", olderSha, newerSha], { capture: true, allowFail: true });
-  return res.status === 0;
-}
+export async function waitForReleaseRun(headSha, pause = sleep) {
+  const dispatchTitle = `Release ${headSha} (publish)`;
+  const findPush = () => listReleaseRuns(["--commit", headSha, "--event", "push", "--limit", "5"])
+    .find((r) => r.headSha === headSha);
+  const findDispatch = () => listReleaseRuns(["--event", "workflow_dispatch", "--limit", "30"])
+    .find((r) => r.displayTitle === dispatchTitle);
 
-async function waitForReleaseRun(headSha, prevMaxId) {
-  const listRuns = () => {
-    const res = run(
-      "gh",
-      [
-        "run",
-        "list",
-        "--workflow",
-        "release.yml",
-        "--branch",
-        "main",
-        "--limit",
-        "10",
-        "--json",
-        "databaseId,headSha,status,conclusion,url,event",
-      ],
-      { capture: true }
-    );
-    return JSON.parse(res.stdout || "[]");
-  };
-
-  // 先查一次现有任务：如果本提交或包含本提交的更新提交已经在跑/排队，就不重复触发，避免顶掉在跑任务并重复消耗 AI。
-  const existing = listRuns();
-  const exact = existing.find((r) => r.headSha === headSha && r.conclusion !== "cancelled");
-  if (exact) return exact;
-  const activeCovering = existing.find(
-    (r) => (r.status === "queued" || r.status === "in_progress") && isAncestor(headSha, r.headSha)
-  );
-  if (activeCovering) {
-    console.log(`[ship] Release already ${activeCovering.status} for newer commit ${activeCovering.headSha.slice(0, 7)}; reusing it.`);
-    return activeCovering;
-  }
-
-  console.log("[ship] Triggering release.yml for main...");
-  const dispatchPrevMaxId = Math.max(prevMaxId, getMaxReleaseRunId());
-  run("gh", ["workflow", "run", "release.yml", "--ref", "main"]);
-
-  for (let attempt = 1; attempt <= 6; attempt++) {
-    await sleep(4000);
-    const runs = listRuns();
-    const match = runs.find(
-      (r) => Number(r.databaseId) > dispatchPrevMaxId && (r.headSha === headSha || isAncestor(headSha, r.headSha))
-    );
+  // Most pushes fire Release themselves. Give Actions time to register the
+  // exact run (including pending), not a run for a different main commit.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const match = findPush();
     if (match) return match;
+    if (attempt !== 7) await pause(4000);
+  }
+  const existing = findDispatch() || findPush();
+  if (existing) return existing;
+
+  console.log(`[ship] No push event registered; requesting Release for ${headSha}...`);
+  const dispatch = run("gh", [
+    "workflow", "run", "release.yml", "--ref", "main", "--raw-field", `source_sha=${headSha}`,
+  ], { capture: true, allowFail: true });
+  if (dispatch.stderr) console.error(dispatch.stderr.trim());
+  if (dispatch.stdout) console.log(dispatch.stdout.trim());
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const match = findPush() || findDispatch();
+    if (match) return match;
+    if (attempt !== 6) await pause(4000);
   }
   return null;
 }
@@ -344,13 +308,13 @@ async function main() {
       console.log(`[dry-run] Step 2: git pull --rebase --autostash origin main (preserving other staged files)`);
       console.log(`[dry-run] Step 3: git archive HEAD -> /tmp/block-ship-${process.pid} && bun run check${noBuild ? "" : ` && bun run ${buildScript}`}`);
     } else {
-      console.log(`[dry-run] Step 1: bun run check`);
-      console.log(`[dry-run] Step 2: git commit --only -m ${JSON.stringify(message)} -- ${files.join(" ")}`);
-      console.log(`[dry-run] Step 3: git pull --rebase --autostash origin main (preserving other staged files)`);
+      console.log(`[dry-run] Step 1: git commit --only -m ${JSON.stringify(message)} -- ${files.join(" ")}`);
+      console.log(`[dry-run] Step 2: git pull --rebase --autostash origin main (preserving other staged files)`);
+      console.log(`[dry-run] Step 3: bun run check`);
       if (!noBuild) console.log(`[dry-run] Step 4: bun run ${buildScript}`);
     }
-    console.log(`[dry-run] Step 5: git push origin HEAD:main`);
-    console.log(`[dry-run] Step 6: Poll/trigger gh workflow release.yml for HEAD`);
+    console.log(`[dry-run] Step 5: git push only the verified SHA to origin/main`);
+    console.log(`[dry-run] Step 6: Confirm the exact push Release; dispatch that SHA only if the push event is missing`);
     return;
   }
 
@@ -362,11 +326,11 @@ async function main() {
     console.log(`[ship] Step 3/5: Running check${noBuild ? "" : ` & ${buildScript}`} in clean archive...`);
     runCheckAndBuildInArchive(noBuild, buildScript);
   } else {
-    console.log("[ship] Step 1/6: Running bun run check...");
-    run("bun", ["run", "check"]);
-
-    console.log(`[ship] Step 2-3/6: Committing ${files.length} isolated file(s) & rebasing...`);
+    console.log(`[ship] Step 1-2/6: Committing ${files.length} isolated file(s) & rebasing...`);
     commitAndRebase(files, message);
+
+    console.log("[ship] Step 3/6: Running bun run check on the rebased commit...");
+    run("bun", ["run", "check"]);
 
     if (!noBuild) {
       console.log(`[ship] Step 4/6: Running bun run ${buildScript}...`);
@@ -376,13 +340,14 @@ async function main() {
     }
   }
 
-  const prevMaxId = getMaxReleaseRunId();
+  let headSha;
   // Parallel sessions push while we build; rebase onto the new tip and retry.
   for (let attempt = 1; ; attempt++) {
-    console.log(`[ship] Pushing ${branch} to origin/main (attempt ${attempt})...`);
-    const push = run("git", ["push", "origin", "HEAD:main"], { allowFail: true });
+    headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
+    console.log(`[ship] Pushing ${branch} (${headSha.slice(0, 7)}) to origin/main (attempt ${attempt})...`);
+    const push = run("git", ["push", "origin", `${headSha}:refs/heads/main`], { allowFail: true });
     if (push.status === 0) break;
-    if (attempt >= 4) fail("git push origin HEAD:main kept failing after rebasing onto origin/main.");
+    if (attempt >= 4) fail("Pushing to origin/main kept failing after rebasing.");
     const pull = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
     if (pull.status !== 0) {
       run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
@@ -396,24 +361,27 @@ async function main() {
     }
   }
 
-  const headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
-  const skipRelease = isExcludedCommit({ subject: message, paths: files });
-  let releaseRun = null;
-  if (skipRelease) {
-    console.log(`[ship] Non-user-facing commit (${headSha.slice(0, 7)}); skipping release.yml trigger.`);
+  console.log(`[ship] Pushed ${headSha}. Checking GitHub Release queue...`);
+  const [shippedCommit] = listCommits(ROOT, `${headSha}^..${headSha}`);
+  const skipFallback = shippedCommit && isExcludedCommit(shippedCommit);
+  if (skipFallback) {
+    // main push still runs preflight; no manual dispatch for internal-only changes.
+    console.log("[ship] Release: automatic preflight (no manual dispatch for internal-only changes)");
   } else {
-    console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
-    releaseRun = await waitForReleaseRun(headSha, prevMaxId);
+    const releaseRun = await waitForReleaseRun(headSha);
+    if (!releaseRun) {
+      fail(`Pushed ${headSha}, but GitHub did not confirm a Release run for this SHA. Check Actions before redispatching.`);
+    }
+    if (releaseRun.status === "completed" && releaseRun.conclusion !== "success") {
+      fail(`Pushed ${headSha}; Release concluded ${releaseRun.conclusion}: ${releaseRun.url}`);
+    }
+    const status = releaseRun.status === "completed" ? "workflow completed" : releaseRun.status;
+    console.log(`[ship] Release: ${releaseRun.url} (${status}; published version is assigned by Actions)`);
   }
-
-  console.log(`[ship] Done!`);
-  console.log(`  Commit:  ${headSha}`);
-  console.log(`  Version: v${pkg.version}`);
-  console.log(`  Release: ${skipRelease ? "skipped (non-user-facing commit)" : releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
   if (autostashConflicts.size > 0) {
     console.error(`[ship] ERROR: shipped, but putting back other uncommitted work hit merge conflicts in: ${[...autostashConflicts].join(", ")}. That work cannot build or ship until the conflict markers are resolved (originals stay in git stash). Tell the user.`);
     process.exitCode = 1;
   }
 }
 
-main().catch((err) => fail(err?.message || String(err)));
+if (import.meta.main) main().catch((err) => fail(err?.message || String(err)));
