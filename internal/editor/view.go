@@ -2311,6 +2311,7 @@ func blockHasLink(b *model.Block) bool {
 type plainDisplaySpanKey struct{}
 
 type displaySpans struct {
+	plain        bool
 	render, pure []ui.Span
 	code         []appUi.RichCodeRange
 }
@@ -2340,7 +2341,7 @@ func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight i
 			if *cached == nil || (*cached)[0].Text != sp.Text {
 				*cached = []ui.Span{{Text: sp.Text}}
 			}
-			return displaySpans{render: *cached, pure: *cached}
+			return displaySpans{plain: true, render: *cached, pure: *cached}
 		}
 	}
 	style := displaySpanStyle{
@@ -4135,13 +4136,14 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				t = ui.RichText(c.Key("cell-txt"), runs.render...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 				var cellBands []appUi.RichBand
+				findBands := s.tableCellFindBands(blockIdx, cellBase, cellLen)
 				var cellSelRange [2]int
 				if hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
 					relLo := max(selLo-cellBase, 0)
 					relHi := min(selHi-cellBase, cellLen)
 					if relHi > relLo {
 						cellSelRange = [2]int{relLo, relHi}
-						cellBands = []appUi.RichBand{{
+						band := appUi.RichBand{
 							Start:        relLo,
 							End:          relHi,
 							Fill:         pal.EditorSelectionBG(),
@@ -4149,10 +4151,19 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 							PadX:         theme.EditorSelectionPadX,
 							FullLineBand: true,
 							TintOver:     true,
-						}}
+						}
+						if runs.plain && len(findBands) == 0 && !jumpTarget {
+							font := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
+							if font.Family == "" {
+								font.Family = c.Theme().Font
+							}
+							appUi.DrawPlainSelection(t, txt, font, cellAlign, band)
+						} else {
+							cellBands = []appUi.RichBand{band}
+						}
 					}
 				}
-				cellBands = append(cellBands, s.tableCellFindBands(blockIdx, cellBase, cellLen)...)
+				cellBands = append(cellBands, findBands...)
 				if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {
 					jLo := clampInt(s.jump.startRune, 0, cellLen)
 					jHi := clampInt(s.jump.endRune, 0, cellLen)

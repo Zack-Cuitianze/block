@@ -133,7 +133,7 @@ func tableFrames() {
 	view.Frame()
 	view.Advance(time.Second)
 	require(s.IsSelectionToolbarOpen(), "table selection toolbar missing")
-	bench("table-selected-frame", 8, 512<<10, 30*time.Millisecond, func(int) { view.Frame() })
+	bench("table-selected-frame", 8, 96<<10, 30*time.Millisecond, func(int) { view.Frame() })
 
 	// Include layout after typing. Timing only the document mutation misses
 	// reshaping 10,000 independent cells on the next frame.

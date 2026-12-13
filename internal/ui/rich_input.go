@@ -2006,6 +2006,77 @@ func shiftCodeRangesForCompose(codeRanges []RichCodeRange, replaceStart, replace
 	return out
 }
 
+func paintBandRects(p *ui.Painter, r ui.Rect, rects []ui.Rect, bd RichBand, bandH, chipTargetH float32) {
+	for _, sr := range rects {
+		h := min(bandH, sr.H)
+		if bd.FullLineBand {
+			h = max(sr.H-1, chipTargetH+2)
+		}
+		rr := ui.Rect{
+			X: r.X + sr.X,
+			Y: r.Y + sr.Y + (sr.H-h)*0.5,
+			W: sr.W,
+			H: h,
+		}
+		if bd.Fill.A > 0 {
+			p.Fill(rr, bd.Fill, bd.Radius)
+		}
+		if bd.Underline.A > 0 {
+			const underlineH float32 = 2
+			p.Fill(ui.Rect{X: rr.X, Y: rr.Y + rr.H - underlineH, W: rr.W, H: underlineH}, bd.Underline, underlineH*0.5)
+		}
+		if bd.Ring.A > 0 {
+			p.Stroke(rr, bd.Ring, bd.Radius, 1)
+		}
+	}
+}
+
+type plainSelectionKey struct{}
+type plainSelection struct {
+	text  string
+	font  ui.Font
+	align ui.Align
+	epoch uint64
+	band  RichBand
+}
+
+// DrawPlainSelection paints a single selection behind unstyled text. While
+// scrolling, only the origin changes. Keep the relative rectangles with the
+// visible element, without retaining its text layout or a frame's closures.
+func DrawPlainSelection(target ui.Element, text string, font ui.Font, align ui.Align, band RichBand) {
+	type cache struct {
+		key  plainSelection
+		draw func(*ui.Painter, ui.Rect)
+	}
+	state := ui.Local(target, plainSelectionKey{}, func() cache { return cache{} })
+	key := plainSelection{text, font, align, theme.FontEpoch(), band}
+	if state.draw == nil || state.key != key {
+		state.key = key
+		state.draw = key.painter()
+	}
+	target.Draw(state.draw)
+}
+
+func (s plainSelection) painter() func(*ui.Painter, ui.Rect) {
+	var width float32
+	var rects []ui.Rect
+	scale := min(s.font.Size/16, 1)
+	chipH := float32(math.Round(float64(s.font.Size + 5*scale)))
+	bandH := float32(math.Round(float64(s.font.Size * 1.32)))
+	return func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 {
+			return
+		}
+		if w := max(r.W, 1); w != width {
+			width = w
+			spans := []ui.Span{{Text: s.text}}
+			lay := ui.ShapeRichTextWith(spans, s.font, ui.TextShape{Width: w, Align: s.align})
+			rects = resolveBandLineRects(lay, s.text, spans, s.band)
+		}
+		paintBandRects(p, r, rects, s.band, bandH, chipH)
+	}
+}
+
 // DrawRichDecorations paints inline code chips, highlight bands (behind text + subtle chip tint when needed),
 // hover/caret link underlines, and the smooth blinking caret using the exact frame width r.W.
 // Note: never call target.PointerPosition() here, because setting flagTrackPointer on an unfocused
@@ -2100,28 +2171,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 				if bd.End <= bd.Start {
 					continue
 				}
-				for _, sr := range resolveBandLineRects(lay, text, opts.Spans, bd) {
-					h := min(bandH, sr.H)
-					if bd.FullLineBand {
-						h = max(sr.H-1, chipTargetH+2)
-					}
-					rr := ui.Rect{
-						X: r.X + sr.X,
-						Y: r.Y + sr.Y + (sr.H-h)*0.5,
-						W: sr.W,
-						H: h,
-					}
-					if bd.Fill.A > 0 {
-						p.Fill(rr, bd.Fill, bd.Radius)
-					}
-					if bd.Underline.A > 0 {
-						const underlineH float32 = 2
-						p.Fill(ui.Rect{X: rr.X, Y: rr.Y + rr.H - underlineH, W: rr.W, H: underlineH}, bd.Underline, underlineH*0.5)
-					}
-					if bd.Ring.A > 0 {
-						p.Stroke(rr, bd.Ring, bd.Radius, 1)
-					}
-				}
+				paintBandRects(p, r, resolveBandLineRects(lay, text, opts.Spans, bd), bd, bandH, chipTargetH)
 			}
 		})
 	}
