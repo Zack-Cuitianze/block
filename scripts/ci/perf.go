@@ -1,0 +1,250 @@
+//go:build ignore
+
+// Run with go run -tags blockperf ./scripts/ci/perf.go. All files and
+// connections are local to this run. No workspace or account is needed.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"block/internal/ai"
+	"block/internal/collab"
+	"block/internal/editor"
+	"block/internal/files"
+	"block/internal/fuzzy"
+	"block/internal/markdown"
+	"block/internal/model"
+	"block/internal/textmerge"
+
+	"github.com/gorilla/websocket"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func require(ok bool, what string) {
+	if !ok {
+		panic(what)
+	}
+}
+
+// Warm caches and allow for shared runners. Allocation and payload limits
+// catch the smaller regressions. Time limits catch accidental full scans.
+func bench(name string, n, maxBytes int, maxTime time.Duration, op func(int)) {
+	op(1)
+	best, least := time.Hour, ^uint64(0)
+	for range 3 {
+		runtime.GC()
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		start := time.Now()
+		for i := range n {
+			op(i)
+		}
+		elapsed := time.Since(start)
+		runtime.ReadMemStats(&b)
+		best = min(best, elapsed/time.Duration(n))
+		least = min(least, (b.TotalAlloc-a.TotalAlloc)/uint64(n))
+	}
+	fmt.Printf("%-22s %10v/op  %8d B/op\n", name, best, least)
+	require(least <= uint64(maxBytes) && best <= maxTime, fmt.Sprintf("%s exceeds %d B/op or %v/op", name, maxBytes, maxTime))
+}
+
+func main() {
+	dir, err := os.MkdirTemp("", "block-perf-*")
+	must(err)
+	defer os.RemoveAll(dir)
+	files.SetDataDirOverride(dir)
+	typing()
+	matching()
+	notebook(dir)
+	text := strings.Repeat("编辑器里的中文段落。Block 📝\n", 8192)
+	guestJoin(text)
+	persistence(dir, text)
+}
+
+func typing() {
+	codec := markdown.NewCodec()
+	for _, sample := range []struct {
+		name, source string
+		idx          int
+	}{
+		{"typing-10k", strings.Repeat("正文\n\n", 10000), 5000},
+		{"table-10k", "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000), 0},
+	} {
+		doc := codec.Parse(sample.source)
+		if sample.idx == 0 {
+			t := doc.Blocks[0].Table
+			require(t != nil && len(t.Rows) == 1001 && len(t.Rows[0]) == 10, "table fixture")
+		} else {
+			require(len(doc.Blocks) >= 10000, "paragraph fixture")
+		}
+		s := editor.NewSession("", doc, codec, nil)
+		bench(sample.name, 32, 16<<10, 150*time.Microsecond, func(i int) { s.BenchmarkInput(sample.idx, [2]string{"字", "字甲"}[i%2]) })
+		after := s.Markdown()
+		require(s.Undo() && s.Markdown() != after && s.Redo() && s.Markdown() == after, "typing did not round trip")
+		s.Close()
+	}
+}
+
+func matching() {
+	part := strings.Repeat("果🍏", 1<<15)
+	before, after := part+"😀"+part, part+"文"+part
+	bench("collab-utf16", 12, 1024, 3*time.Millisecond, func(int) {
+		pos, del, ins := collab.DiffUTF16(before, after)
+		require(pos == 3<<15 && del == 2 && ins == "文", "UTF-16 position")
+	})
+	lines := make([]string, 10000)
+	for i := range lines {
+		lines[i] = strconv.Itoa(i)
+	}
+	next := slices.Clone(lines)
+	next[1], next[len(next)-2] = "a", "b"
+	bench("review-10k", 8, 512<<10, 5*time.Millisecond, func(int) {
+		m := textmerge.MatchLines(lines, next)
+		require(m[1] < 0 && m[len(m)-2] < 0 && m[5000] == 5000, "sparse alignment")
+	})
+	ctx := context.Background()
+	line := []byte(strings.Repeat("行程记录，", 1024) + "北京")
+	p, ok := fuzzy.CompileBodyPinyin("beijing")
+	require(ok, "pinyin compile")
+	bench("pinyin", 24, 4096, 3*time.Millisecond, func(int) {
+		a, b, found, err := p.FindFirstInLine(ctx, line)
+		must(err)
+		require(found && string(line[a:b]) == "北京", "pinyin offsets")
+	})
+	raw := strings.Repeat("ß中文İ", 1<<14) + "END"
+	bench("unicode-search", 8, 1024, 8*time.Millisecond, func(int) {
+		a, b, found, err := fuzzy.FindFirstFoldRangeCtx(ctx, raw, "end")
+		must(err)
+		require(found && raw[a:b] == "END", "case-fold offsets")
+	})
+}
+
+func notebook(dir string) {
+	root := filepath.Join(dir, "notes")
+	must(os.Mkdir(root, 0700))
+	body := strings.Repeat("记录本次的意见。Block 2026.\n", 3000)
+	for i := range 96 {
+		text := body
+		if i == 95 {
+			text += "北京"
+		}
+		must(os.WriteFile(filepath.Join(root, strconv.Itoa(i)+".md"), []byte(text), 0600))
+	}
+	bench("search-10MB", 8, 256<<10, 15*time.Millisecond, func(int) {
+		hits, err := files.SearchNotebooks([]string{root}, "beijing", files.ScanOptions{})
+		must(err)
+		require(len(hits) == 1 && filepath.Base(hits[0].Path) == "95.md", "indexed pinyin match")
+	})
+}
+
+// Count the actual WebSocket messages through the first awareness update.
+// A fresh guest must not echo the room snapshot back to the relay.
+func guestJoin(text string) {
+	id := collab.GenerateRoomID()
+	keys, err := collab.DeriveRoomKeys(id, collab.GeneratePasscode())
+	must(err)
+	data := collab.NewCRDTDocument(3, text).SnapshotState()
+	payload, err := collab.EncryptPayload(keys.E2EEKey, 1, []byte("sync:"+id), data)
+	must(err)
+	ack := &collab.HelloAck{Accepted: true, RoomID: id, NegotiatedProtocol: collab.CurrentProtocolVersion, Role: collab.RoleEdit, KeyEpoch: 1, HasSnapshot: true, EncryptedSnapshot: payload}
+	sent := make(chan int, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var up websocket.Upgrader
+		ws, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		total := 0
+		for {
+			_, msg, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			total += len(msg)
+			var env collab.WireEnvelope
+			if json.Unmarshal(msg, &env) != nil {
+				return
+			}
+			switch env.Type {
+			case collab.MsgHello:
+				if ws.WriteJSON(collab.WireEnvelope{Type: collab.MsgHelloAck, HelloAck: ack}) != nil {
+					return
+				}
+			case collab.MsgAwareness:
+				sent <- total
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	client := collab.NewRoomClient("", "note", "note", collab.ModePlan1Guest, srv.URL, id, keys, "guest", "", collab.RoomClientCallbacks{})
+	defer client.Close()
+	client.Start(false)
+	select {
+	case size := <-sent:
+		fmt.Printf("guest uplink %d B for %d B room\n", size, len(text))
+		require(client.Markdown() == text && size <= 4096, "guest sync or uplink budget")
+	case <-time.After(10 * time.Second):
+		panic("local guest failed to join: " + client.Snapshot().LastError)
+	}
+}
+
+func persistence(dir, text string) {
+	path := filepath.Join(dir, "ai-chats.json")
+	turns := []model.ChatMessage{{Role: "assistant", Content: text}}
+	raw, err := json.Marshal([]model.Conversation{{ID: 1, Messages: turns}, {ID: 2, Messages: turns}})
+	must(err)
+	must(os.WriteFile(path, raw, 0600))
+	c := ai.NewController(dir, nil, nil)
+	c.SelectConversation(1)
+	c.Flush()
+	before, err := os.Stat(path)
+	must(err)
+	c.SelectConversation(2)
+	c.Flush()
+	after, err := os.Stat(path)
+	must(err)
+	draft, err := os.Stat(filepath.Join(dir, "ai-active-draft.json"))
+	must(err)
+	fmt.Printf("chat switch %d B metadata, history replaced=%v\n", draft.Size(), !os.SameFile(before, after))
+	require(os.SameFile(before, after) && draft.Size() <= 4096, "chat switch rewrote history")
+	restored := ai.NewController(dir, nil, nil).CurrentConversation()
+	require(restored != nil && restored.ID == 2, "chat selection lost")
+
+	note := filepath.Join(dir, "page.md")
+	snap, err := files.RecordHistorySnapshot(note, text, "perf")
+	must(err)
+	// Move the store to force a disk read independent of in-memory caches.
+	root := filepath.Join(dir, "reload")
+	must(os.Mkdir(root, 0700))
+	history := filepath.Join(root, "History")
+	must(os.Rename(filepath.Join(dir, "History"), history))
+	files.SetDataDirOverride(root)
+	var size int64
+	must(filepath.Walk(history, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			size += info.Size()
+		}
+		return err
+	}))
+	read, err := files.ReadHistorySnapshot(note, snap.ID)
+	must(err)
+	fmt.Printf("history %d B for %d B note\n", size, len(text))
+	require(read == text && size < int64(len(text))/4, "history round trip or storage budget")
+}

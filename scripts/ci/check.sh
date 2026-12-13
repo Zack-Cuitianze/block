@@ -20,6 +20,9 @@ echo "==> Checking linux/amd64"
 go vet ./...
 go build -o "$out_dir/" ./cmd/...
 
+echo "==> Checking performance budgets"
+go run -tags blockperf ./scripts/ci/perf.go
+
 echo "==> Checking windows/amd64, darwin/arm64 & darwin/amd64 in parallel"
 (
   GOOS=windows GOARCH=amd64 go vet ./...
