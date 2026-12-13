@@ -525,6 +525,24 @@ func (c *Controller) IsLiveProviderReady() bool {
 	return msg == ""
 }
 
+// DefaultModelInfo returns the sanitized protocol ("openai", "anthropic", or "")
+// and pure model name (without provider prefix) for the configured default model.
+// Never exposes APIKey or BaseURL.
+func (c *Controller) DefaultModelInfo() (protocol string, modelName string) {
+	if !c.IsLiveProviderReady() {
+		return "", ""
+	}
+	cfg := resolveProviderExecutionConfig(c.defaultModelConfig())
+	switch cfg.Protocol {
+	case model.ProtocolOpenAI:
+		protocol = string(model.ProtocolOpenAI)
+	case model.ProtocolAnthropic:
+		protocol = string(model.ProtocolAnthropic)
+	}
+	_, pure := splitProviderModelRef(strings.TrimSpace(cfg.Model))
+	return protocol, strings.TrimSpace(pure)
+}
+
 // defaultModelConfig resolves the provider config for single-shot features
 // (annotations, inline rewrite, export accents, plugins). It follows the
 // "默认模型" picker in Settings and falls back to the main provider.
@@ -624,6 +642,111 @@ func (c *Controller) TestConnection(ctx context.Context) error {
 	return err
 }
 
+// CompletionToolCall represents a tool call emitted by the model.
+type CompletionToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
+// CompletionDelta carries one incremental streaming chunk from the model.
+type CompletionDelta struct {
+	Delta    string
+	Thinking string
+}
+
+// CompletionRequest describes a multi-turn, multimodal, tool-capable completion
+// request against the configured built-in provider.
+type CompletionRequest struct {
+	Messages []map[string]any
+	Tools    []any
+	Thinking bool
+	OnDelta  func(CompletionDelta)
+}
+
+// CompletionResult holds the aggregated output of a completion request.
+type CompletionResult struct {
+	Text         string
+	Model        string
+	Thinking     string
+	ToolCalls    []CompletionToolCall
+	FinishReason string
+}
+
+// CompleteMessages runs a streaming SSE completion against the configured default
+// built-in provider, supporting multi-turn messages, multimodal parts, tool calls,
+// optional thinking deltas, and incremental callbacks.
+func (c *Controller) CompleteMessages(ctx context.Context, req CompletionRequest) (CompletionResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cfg := resolveProviderExecutionConfig(c.defaultModelConfig())
+	if msg, _ := validateProviderConfig(cfg); msg != "" {
+		return CompletionResult{}, errors.New(msg)
+	}
+	if cfg.Protocol == model.ProtocolAnthropic && messagesContainAudio(req.Messages) {
+		return CompletionResult{}, errors.New("Anthropic protocol does not support audio input")
+	}
+	thinkingLevel := ""
+	if req.Thinking {
+		thinkingLevel = strings.TrimSpace(c.defaultModelThinking())
+		if thinkingLevel == "" {
+			thinkingLevel = "medium"
+		}
+	}
+
+	events := make(chan sseEvent, 32)
+	go streamBuiltinCompletion(ctx, cfg, req.Messages, req.Tools, thinkingLevel, events)
+
+	var (
+		textSB       strings.Builder
+		thinkingSB   strings.Builder
+		toolCalls    []CompletionToolCall
+		finishReason string
+	)
+	for ev := range events {
+		if ev.err != "" {
+			return CompletionResult{}, errors.New(ev.err)
+		}
+		if req.Thinking && ev.thinking != "" {
+			thinkingSB.WriteString(ev.thinking)
+			if req.OnDelta != nil {
+				req.OnDelta(CompletionDelta{Thinking: ev.thinking})
+			}
+		}
+		if ev.delta != "" {
+			textSB.WriteString(ev.delta)
+			if req.OnDelta != nil {
+				req.OnDelta(CompletionDelta{Delta: ev.delta})
+			}
+		}
+		if ev.done {
+			finishReason = ev.finishReason
+			if len(ev.toolCalls) > 0 {
+				toolCalls = make([]CompletionToolCall, len(ev.toolCalls))
+				for i, tc := range ev.toolCalls {
+					toolCalls[i] = CompletionToolCall{
+						ID:        tc.ID,
+						Name:      tc.Name,
+						Arguments: tc.Arguments,
+					}
+				}
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return CompletionResult{}, errors.New(formatProviderError(err.Error()))
+	}
+	_, pureModel := splitProviderModelRef(strings.TrimSpace(cfg.Model))
+	return CompletionResult{
+		Text:         textSB.String(),
+		Model:        strings.TrimSpace(pureModel),
+		Thinking:     thinkingSB.String(),
+		ToolCalls:    toolCalls,
+		FinishReason: finishReason,
+	}, nil
+}
+
 // CompletePrompt runs a single-shot streaming SSE completion against the configured live provider.
 func (c *Controller) CompletePrompt(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	return c.StreamPrompt(ctx, systemPrompt, userPrompt, nil)
@@ -688,12 +811,13 @@ type streamToolCall struct {
 }
 
 type sseEvent struct {
-	thinking  string
-	delta     string
-	toolCalls []streamToolCall
-	done      bool
-	err       string
-	settings  bool
+	thinking     string
+	delta        string
+	toolCalls    []streamToolCall
+	finishReason string
+	done         bool
+	err          string
+	settings     bool
 }
 
 type lineReader struct {
@@ -1109,13 +1233,17 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 		}
 	}
 	files.LogInfof("ai request succeeded: provider=%s model=%s elapsed=%s", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-	emitSSE(ctx, out, sseEvent{toolCalls: calls, done: true})
+	emitSSE(ctx, out, sseEvent{toolCalls: calls, finishReason: finishReason, done: true})
 }
 
 func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map[string]any, tools []any, thinkingLevel string, out chan<- sseEvent) {
 	start := time.Now()
 	files.LogInfof("ai request started: provider=%s protocol=%s model=%s", cfg.Provider, cfg.Protocol, cfg.Model)
-	systemText, anthropicMsgs := convertMessagesToAnthropic(msgs)
+	systemText, anthropicMsgs, convErr := convertMessagesToAnthropic(msgs)
+	if convErr != nil {
+		emitSSE(ctx, out, sseEvent{err: convErr.Error()})
+		return
+	}
 	maxTokens := 64000
 	if cfg.Provider == "deepseek" || strings.Contains(strings.ToLower(cfg.BaseURL), "api.deepseek.com") {
 		if thinkingLevel == "" {
@@ -1177,8 +1305,9 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 	}
 
 	type anthropicCall struct {
-		blockIdx int
-		call     streamToolCall
+		blockIdx  int
+		call      streamToolCall
+		initInput string
 	}
 	var calls []anthropicCall
 	scanner := newLineReader(resp.Body)
@@ -1206,9 +1335,10 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			} `json:"error"`
 			Message      string `json:"message"`
 			ContentBlock *struct {
-				Type string `json:"type"`
-				ID   string `json:"id"`
-				Name string `json:"name"`
+				Type  string          `json:"type"`
+				ID    string          `json:"id"`
+				Name  string          `json:"name"`
+				Input json.RawMessage `json:"input"`
 			} `json:"content_block"`
 			Delta *struct {
 				Type        string `json:"type"`
@@ -1246,6 +1376,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 						ID:   ev.ContentBlock.ID,
 						Name: ev.ContentBlock.Name,
 					},
+					initInput: strings.TrimSpace(string(ev.ContentBlock.Input)),
 				})
 			}
 		case "content_block_delta":
@@ -1295,15 +1426,19 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			c.call.ID = fmt.Sprintf("call_%d", i)
 		}
 		if strings.TrimSpace(c.call.Arguments) == "" {
-			c.call.Arguments = "{}"
+			if c.initInput != "" && c.initInput != "null" {
+				c.call.Arguments = c.initInput
+			} else {
+				c.call.Arguments = "{}"
+			}
 		}
 		finalCalls[i] = c.call
 	}
 	files.LogInfof("ai request succeeded: provider=%s model=%s elapsed=%s", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond))
-	emitSSE(ctx, out, sseEvent{toolCalls: finalCalls, done: true})
+	emitSSE(ctx, out, sseEvent{toolCalls: finalCalls, finishReason: stopReason, done: true})
 }
 
-func convertMessagesToAnthropic(msgs []map[string]any) (string, []map[string]any) {
+func convertMessagesToAnthropic(msgs []map[string]any) (string, []map[string]any, error) {
 	var systems []string
 	var out []map[string]any
 	var pendingToolResults []map[string]any
@@ -1322,12 +1457,36 @@ func convertMessagesToAnthropic(msgs []map[string]any) (string, []map[string]any
 		role, _ := m["role"].(string)
 		switch role {
 		case "system":
-			if s, _ := m["content"].(string); strings.TrimSpace(s) != "" {
-				systems = append(systems, s)
+			if s, ok := m["content"].(string); ok {
+				if strings.TrimSpace(s) != "" {
+					systems = append(systems, s)
+				}
+			} else if parts, ok := asMapSlice(m["content"]); ok {
+				var texts []string
+				for _, p := range parts {
+					if p["type"] == "text" {
+						if txt, _ := p["text"].(string); strings.TrimSpace(txt) != "" {
+							texts = append(texts, txt)
+						}
+					}
+				}
+				if len(texts) > 0 {
+					systems = append(systems, strings.Join(texts, "\n"))
+				}
 			}
 		case "tool":
 			id, _ := m["tool_call_id"].(string)
-			content, _ := m["content"].(string)
+			var content any
+			if parts, ok := asMapSlice(m["content"]); ok {
+				blocks, err := openAIPartsToAnthropic(parts)
+				if err != nil {
+					return "", nil, err
+				}
+				content = blocks
+			} else {
+				s, _ := m["content"].(string)
+				content = s
+			}
 			pendingToolResults = append(pendingToolResults, map[string]any{
 				"type":        "tool_result",
 				"tool_use_id": id,
@@ -1336,19 +1495,41 @@ func convertMessagesToAnthropic(msgs []map[string]any) (string, []map[string]any
 		case "assistant":
 			flushTools()
 			text, _ := m["content"].(string)
-			if rawCalls, ok := m["tool_calls"].([]map[string]any); ok && len(rawCalls) > 0 {
+			if rawCalls, ok := asMapSlice(m["tool_calls"]); ok && len(rawCalls) > 0 {
 				var blocks []map[string]any
-				if text != "" {
+				if parts, ok := asMapSlice(m["content"]); ok {
+					converted, err := openAIPartsToAnthropic(parts)
+					if err != nil {
+						return "", nil, err
+					}
+					blocks = append(blocks, converted...)
+				} else if text != "" {
 					blocks = append(blocks, map[string]any{"type": "text", "text": text})
 				}
 				for _, tc := range rawCalls {
 					id, _ := tc["id"].(string)
-					fn, _ := tc["function"].(map[string]any)
-					name, _ := fn["name"].(string)
-					argStr, _ := fn["arguments"].(string)
+					name := ""
 					var input map[string]any
-					if json.Unmarshal([]byte(argStr), &input) != nil || input == nil {
-						input = map[string]any{}
+					argStr := ""
+					if fn, ok := tc["function"].(map[string]any); ok {
+						name, _ = fn["name"].(string)
+						if rawArgs, ok := fn["arguments"].(map[string]any); ok {
+							input = rawArgs
+						} else {
+							argStr, _ = fn["arguments"].(string)
+						}
+					} else {
+						name, _ = tc["name"].(string)
+						if rawArgs, ok := tc["arguments"].(map[string]any); ok {
+							input = rawArgs
+						} else {
+							argStr, _ = tc["arguments"].(string)
+						}
+					}
+					if input == nil {
+						if json.Unmarshal([]byte(argStr), &input) != nil || input == nil {
+							input = map[string]any{}
+						}
 					}
 					blocks = append(blocks, map[string]any{
 						"type":  "tool_use",
@@ -1358,20 +1539,45 @@ func convertMessagesToAnthropic(msgs []map[string]any) (string, []map[string]any
 					})
 				}
 				out = append(out, map[string]any{"role": "assistant", "content": blocks})
+			} else if parts, ok := asMapSlice(m["content"]); ok {
+				converted, err := openAIPartsToAnthropic(parts)
+				if err != nil {
+					return "", nil, err
+				}
+				out = append(out, map[string]any{"role": "assistant", "content": converted})
 			} else {
 				out = append(out, map[string]any{"role": "assistant", "content": text})
 			}
 		default:
-			flushTools()
-			content := m["content"]
-			if parts, ok := content.([]map[string]any); ok {
-				content = openAIPartsToAnthropic(parts)
+			var userBlocks []map[string]any
+			if len(pendingToolResults) > 0 {
+				userBlocks = append(userBlocks, pendingToolResults...)
+				pendingToolResults = nil
 			}
-			out = append(out, map[string]any{"role": "user", "content": content})
+			content := m["content"]
+			if parts, ok := asMapSlice(content); ok {
+				converted, err := openAIPartsToAnthropic(parts)
+				if err != nil {
+					return "", nil, err
+				}
+				if len(userBlocks) > 0 {
+					userBlocks = append(userBlocks, converted...)
+					out = append(out, map[string]any{"role": "user", "content": userBlocks})
+				} else {
+					out = append(out, map[string]any{"role": "user", "content": converted})
+				}
+			} else if len(userBlocks) > 0 {
+				if s, _ := content.(string); s != "" {
+					userBlocks = append(userBlocks, map[string]any{"type": "text", "text": s})
+				}
+				out = append(out, map[string]any{"role": "user", "content": userBlocks})
+			} else {
+				out = append(out, map[string]any{"role": "user", "content": content})
+			}
 		}
 	}
 	flushTools()
-	return strings.Join(systems, "\n\n"), out
+	return strings.Join(systems, "\n\n"), out, nil
 }
 
 func convertToolsToAnthropic(tools []any) []map[string]any {
@@ -1383,13 +1589,24 @@ func convertToolsToAnthropic(tools []any) []map[string]any {
 		}
 		fn, ok := tm["function"].(map[string]any)
 		if !ok {
+			fn = tm
+		}
+		name, _ := fn["name"].(string)
+		if strings.TrimSpace(name) == "" {
 			continue
 		}
-		out = append(out, map[string]any{
-			"name":         fn["name"],
-			"description":  fn["description"],
-			"input_schema": fn["parameters"],
-		})
+		schema := fn["parameters"]
+		if schema == nil {
+			schema = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+		entry := map[string]any{
+			"name":         name,
+			"input_schema": schema,
+		}
+		if desc, _ := fn["description"].(string); desc != "" {
+			entry["description"] = desc
+		}
+		out = append(out, entry)
 	}
 	return out
 }

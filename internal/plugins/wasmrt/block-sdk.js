@@ -198,6 +198,7 @@ import * as std from 'qjs:std';
 
 let seq = 1000;
 const inboundQueue = [];
+const activeHostCalls = new Map();
 
 export class HostRPCError extends Error {
   constructor(code, message) {
@@ -252,30 +253,115 @@ function readMessageLine() {
   }
 }
 
-export function callHost(method, params = {}) {
+function deliverStreamEvent(state, params) {
+  if (!state.onEvent || state.hasErr) {
+    return;
+  }
+  if (state.inCallback) {
+    state.pending.push(params);
+    return;
+  }
+  state.inCallback = true;
+  try {
+    let cur = params;
+    while (cur !== undefined) {
+      try {
+        state.onEvent(cur);
+      } catch (err) {
+        state.err = err;
+        state.hasErr = true;
+        state.pending.length = 0;
+        break;
+      }
+      cur = state.pending.shift();
+    }
+  } finally {
+    state.inCallback = false;
+  }
+}
+
+export function callHost(method, params = {}, onEventOrOptions) {
+  let onEvent = null;
+  if (typeof onEventOrOptions === 'function') {
+    onEvent = onEventOrOptions;
+  } else if (onEventOrOptions && typeof onEventOrOptions === 'object') {
+    if (typeof onEventOrOptions.onEvent === 'function') {
+      onEvent = onEventOrOptions.onEvent;
+    } else if (onEventOrOptions.onEvent !== undefined && onEventOrOptions.onEvent !== null) {
+      throw new TypeError('callHost options.onEvent must be a function');
+    }
+  } else if (onEventOrOptions !== undefined && onEventOrOptions !== null) {
+    throw new TypeError('callHost third argument must be a function or { onEvent }');
+  }
+
   seq += 1;
   const reqId = `p-${seq}`;
-  send({ jsonrpc: '2.0', id: reqId, method, params: params ?? {} });
-  while (true) {
-    const msg = readMessageLine();
-    if (msg === null) {
-      throw new Error('stdin closed while awaiting host response');
+  const callState = {
+    onEvent,
+    hasErr: false,
+    err: null,
+    inCallback: false,
+    pending: [],
+    hasResponse: false,
+    response: null,
+  };
+  activeHostCalls.set(reqId, callState);
+  const finishResponse = (msg) => {
+    if (msg.error) {
+      const code = typeof msg.error.code === 'number' ? msg.error.code : -32000;
+      const message = msg.error.message || 'host error';
+      throw new HostRPCError(code, message);
     }
-    const isResponse =
-      msg.id !== undefined &&
-      msg.id !== null &&
-      String(msg.id) === reqId &&
-      !msg.method &&
-      ('result' in msg || 'error' in msg);
-    if (isResponse) {
-      if (msg.error) {
-        const code = typeof msg.error.code === 'number' ? msg.error.code : -32000;
-        const message = msg.error.message || 'host error';
-        throw new HostRPCError(code, message);
+    if (callState.hasErr) {
+      throw callState.err;
+    }
+    return msg.result ?? {};
+  };
+  try {
+    send({ jsonrpc: '2.0', id: reqId, method, params: params ?? {} });
+    while (true) {
+      if (callState.hasResponse) {
+        return finishResponse(callState.response);
       }
-      return msg.result ?? {};
+      const msg = readMessageLine();
+      if (msg === null) {
+        throw new Error('stdin closed while awaiting host response');
+      }
+      if (
+        msg.method === 'host.stream' &&
+        (msg.id === undefined || msg.id === null) &&
+        msg.params &&
+        typeof msg.params === 'object' &&
+        msg.params.request_id !== undefined &&
+        msg.params.request_id !== null
+      ) {
+        const target = activeHostCalls.get(String(msg.params.request_id));
+        if (target) {
+          deliverStreamEvent(target, msg.params);
+          continue;
+        }
+      }
+      const isAnyResponse =
+        msg.id !== undefined &&
+        msg.id !== null &&
+        !msg.method &&
+        ('result' in msg || 'error' in msg);
+      if (isAnyResponse) {
+        const respId = String(msg.id);
+        if (respId === reqId) {
+          return finishResponse(msg);
+        }
+        const outer = activeHostCalls.get(respId);
+        if (outer) {
+          outer.response = msg;
+          outer.hasResponse = true;
+          continue;
+        }
+      }
+      inboundQueue.push(msg);
     }
-    inboundQueue.push(msg);
+  } finally {
+    activeHostCalls.delete(reqId);
   }
 }
 

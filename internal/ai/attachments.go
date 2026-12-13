@@ -278,24 +278,67 @@ func readCachedAttachment(root *os.Root, name string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
+func asMapSlice(v any) ([]map[string]any, bool) {
+	switch s := v.(type) {
+	case []map[string]any:
+		return s, true
+	case []any:
+		out := make([]map[string]any, 0, len(s))
+		for _, item := range s {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, m)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func messagesContainAudio(msgs []map[string]any) bool {
+	for _, m := range msgs {
+		parts, ok := asMapSlice(m["content"])
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			if p["type"] == "input_audio" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // openAIPartsToAnthropic converts OpenAI content parts into Anthropic blocks.
-func openAIPartsToAnthropic(parts []map[string]any) []map[string]any {
+func openAIPartsToAnthropic(parts []map[string]any) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(parts))
+	sawText := false
 	for _, p := range parts {
 		switch p["type"] {
 		case "text":
-			out = append(out, map[string]any{"type": "text", "text": p["text"]})
+			sawText = true
+			if txt, _ := p["text"].(string); txt != "" {
+				out = append(out, map[string]any{"type": "text", "text": txt})
+			}
 		case "image_url":
 			img, _ := p["image_url"].(map[string]any)
 			url, _ := img["url"].(string)
 			head, data, ok := strings.Cut(strings.TrimPrefix(url, "data:"), ";base64,")
-			if !ok {
+			if !ok || head == "" || data == "" {
 				continue
 			}
 			out = append(out, map[string]any{"type": "image", "source": map[string]any{
 				"type": "base64", "media_type": head, "data": data,
 			}})
+		case "input_audio":
+			return nil, errors.New("Anthropic protocol does not support audio input")
 		}
 	}
-	return out
+	if len(out) == 0 && sawText {
+		out = append(out, map[string]any{"type": "text", "text": ""})
+	}
+	return out, nil
 }

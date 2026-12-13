@@ -511,17 +511,27 @@ declare namespace BlockPlugin {
       };
       result: { ok: boolean };
     };
-    /** Run a single-turn text completion using the configured host AI model. Permission: ai:complete. */
+    /** Run a single- or multi-turn completion on the configured host AI model with image/audio input, live streaming, optional thinking, and tool calls. Permission: ai:complete. */
     "host.ai.complete": {
       params: {
-        /** System prompt; combined trimmed bytes with user_prompt must not exceed 128 KiB (131072 bytes). */
+        /** System prompt; usable with user_prompt or messages. Combined text bytes across all fields must not exceed 128 KiB (131072 bytes). */
         system_prompt?: string;
-        /** Required non-blank user prompt; combined size with system_prompt max 128 KiB. */
-        user_prompt: string;
+        /** Single-turn user prompt (mutually exclusive with messages; required when messages and attachments are omitted). */
+        user_prompt?: string;
         /** Deprecated: ignored by the host and not sent to the model; still validated in 0..16384 for old plugins. Omit it in new code. */
         max_tokens?: number;
+        /** Multi-turn conversation messages (max 256, mutually exclusive with user_prompt); supports system/user/assistant/tool roles, multimodal parts, and tool-call replay. */
+        messages?: Array<{ role: "system" | "user" | "assistant" | "tool"; content?: string; parts?: Array<{ type: "text"; text: string } | { type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } | { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" | "mp3" }>; tool_calls?: Array<{ id: string; name: string; arguments: string }>; tool_call_id?: string }>;
+        /** Top-level multimodal attachments appended to the last user message. Across attachments and parts: max 8 items, ≤ 10 MiB each, ≤ 20 MiB total raw bytes. */
+        attachments?: Array<{ type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } | { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" | "mp3" }>;
+        /** Callable tool definitions (max 32, accepts flat or OpenAI function wrapper); names must be non-empty and unique, max 32 KiB per schema. */
+        tools?: Array<{ name: string; description?: string; parameters?: Record<string, unknown> } | { type: "function"; function: { name: string; description?: string; parameters?: Record<string, unknown> } }>;
+        /** Enable live host.stream notifications (default false); pass a 3rd onEvent callback (or { onEvent }) to callHost to receive { request_id, delta, thinking } chunks. */
+        stream?: boolean;
+        /** Request and forward model reasoning/thinking (default false); when true, stream events include thinking deltas and the result includes thinking. */
+        thinking?: boolean;
       };
-      result: { text: string; model?: string };
+      result: { text: string; model?: string; thinking?: string; tool_calls?: Array<{ id: string; name: string; arguments: string }>; finish_reason?: string };
     };
     /** Open the host AI panel with a prompt. Permission: ai:complete. */
     "host.ai.open_with_prompt": {
@@ -533,10 +543,10 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Query whether host AI is enabled, ready, and currently streaming. Permission: ai:complete. */
+    /** Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities. Permission: ai:complete. */
     "host.ai.status": {
       params: {};
-      result: { enabled: boolean; ready: boolean; streaming: boolean };
+      result: { enabled: boolean; ready: boolean; streaming: boolean; protocol: "openai" | "anthropic" | ""; model: string; supports_images: boolean; supports_audio: boolean; supports_tools: boolean; supports_stream: boolean };
     };
     /** Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. Permission: system:clipboard_read. */
     "host.clipboard.read": {

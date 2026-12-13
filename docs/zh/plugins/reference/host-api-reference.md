@@ -20,9 +20,9 @@
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
 | `host.action.progress` | 无需权限（检查 `action_progress`；分通道需 `progress_bar`） | 上报正在执行的 plugin.action 进度与分通道状态。 | [详情](#host-action-progress) |
-| `host.ai.complete` | `ai:complete` | 调用宿主已配置的 AI 模型执行单轮文本生成。 | [详情](#host-ai-complete) |
+| `host.ai.complete` | `ai:complete` | 调用宿主已配置的 AI 模型执行单轮或多轮生成（支持图片/音频、实时流式、思考过程与工具调用）。 | [详情](#host-ai-complete) |
 | `host.ai.open_with_prompt` | `ai:complete` | 携带提示词打开宿主 AI 面板。 | [详情](#host-ai-open-with-prompt) |
-| `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及当前是否正在生成。 | [详情](#host-ai-status) |
+| `host.ai.status` | `ai:complete` | 查询宿主 AI 的启用状态、就绪状态、当前协议、模型名与多模态/流式/工具能力。 | [详情](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。 | [详情](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。 | [详情](#host-clipboard-write) |
 | `host.crypto.decrypt` | 无需权限 | 使用 AES-256-GCM 解密并校验认证标签。 | [详情](#host-crypto-decrypt) |
@@ -225,7 +225,7 @@ notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", chann
 
 #### `host.ai.complete`
 
-调用宿主已配置的 AI 模型执行单轮文本生成。
+调用宿主已配置的 AI 模型执行单轮或多轮生成（支持图片/音频、实时流式、思考过程与工具调用）。
 
 权限与前置条件：`ai:complete`
 
@@ -233,16 +233,23 @@ notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", chann
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `system_prompt` | `string` |  | 系统提示词；与 user_prompt trim 后总字节数上限 128 KiB（131072 字节）。 |
-| `user_prompt` | `string` | ✓ | 必填非空白用户提示词；与 system_prompt 合计上限 128 KiB。 |
+| `system_prompt` | `string` |  | 系统提示词；可与 user_prompt 或 messages 配合使用。所有文本合计上限 128 KiB（131072 字节）。 |
+| `user_prompt` | `string` |  | 单轮用户提示词（与 messages 二选一，不能同时传非空值；未传 messages 且无 attachments 时必填）。 |
 | `max_tokens` | `number` |  | 已废弃：宿主忽略该值，不传给模型；为兼容旧插件仍校验 0..16384。新代码不要传。 |
+| `messages` | `Array<{ role: "system" \| "user" \| "assistant" \| "tool"; content?: string; parts?: Array<{ type: "text"; text: string } \| { type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } \| { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" \| "mp3" }>; tool_calls?: Array<{ id: string; name: string; arguments: string }>; tool_call_id?: string }>` |  | 多轮对话消息数组（最多 256 条，与 user_prompt 二选一）；支持 system/user/assistant/tool 角色、多模态 parts 与工具调用回放。 |
+| `attachments` | `Array<{ type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } \| { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" \| "mp3" }>` |  | 顶层便捷多模态附件，附加到最后一条 user 消息。全请求（含 parts）最多 8 个附件，单个 ≤ 10 MiB，总原始字节 ≤ 20 MiB。 |
+| `tools` | `Array<{ name: string; description?: string; parameters?: Record<string, unknown> } \| { type: "function"; function: { name: string; description?: string; parameters?: Record<string, unknown> } }>` |  | 供模型调用的工具定义（最多 32 个，同时兼容扁平结构与 OpenAI function 包装）；名称非空且唯一，单个 schema ≤ 32 KiB。 |
+| `stream` | `boolean` |  | 是否开启流式增量推送（默认 false）；为 true 时宿主发送 host.stream 通知（含 request_id、delta、thinking），通过 callHost 第 3 参 onEvent（或 { onEvent }）接收。 |
+| `thinking` | `boolean` |  | 是否请求并透传推理思考过程（默认 false）；为 true 时流式事件含 thinking 增量且最终结果返回 thinking 字段。 |
 
-返回：`{ text: string; model?: string }`
+返回：`{ text: string; model?: string; thinking?: string; tool_calls?: Array<{ id: string; name: string; arguments: string }>; finish_reason?: string }`
 
-- 仅支持单轮纯文本且非流式（不支持图片、音频、工具调用或嵌入向量）。单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时。短润色可用 plugin.command（总计 30 秒），慢任务可用面板按钮的 plugin.action（总计 120 秒）。需为校验和写入留时间。
+- 图片按魔数校验真实格式（image/png、image/jpeg、image/webp、image/gif）；音频支持 wav/mp3（Anthropic 协议不支持音频，会报 -32005，调用前可先查 host.ai.status().supports_audio）。
+- 附件传 path 时：相对或笔记本内路径需 notes:read，笔记本外授权绝对路径需 system:fs，禁止路径穿越与符号链接。仅返回 tool_calls 时 text 为空串且正常返回。
+- 单次 AI 调用上限 120 秒，未配置或服务失败报 -32005。外层回调可更早超时：短任务用 plugin.command（30 秒），慢任务用面板按钮的 plugin.action（120 秒）。
 
 ```js
-const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
+const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt, stream: true }, (ev) => { if (ev.delta) log(ev.delta); });
 ```
 
 #### `host.ai.open_with_prompt`
@@ -268,15 +275,16 @@ callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "I
 
 #### `host.ai.status`
 
-查询宿主 AI 是否启用、就绪及当前是否正在生成。
+查询宿主 AI 的启用状态、就绪状态、当前协议、模型名与多模态/流式/工具能力。
 
 权限与前置条件：`ai:complete`
 
 参数：无（传 `{}`）
 
-返回：`{ enabled: boolean; ready: boolean; streaming: boolean }`
+返回：`{ enabled: boolean; ready: boolean; streaming: boolean; protocol: "openai" \| "anthropic" \| ""; model: string; supports_images: boolean; supports_audio: boolean; supports_tools: boolean; supports_stream: boolean }`
 
-- 未挂载 AI 服务时三项全返回 false；调用 host.ai.complete 前建议检查 enabled && ready。
+- 未挂载 AI 服务或未就绪时能力布尔项全为 false、protocol 与 model 为空字符串；调用 host.ai.complete 前建议检查 enabled && ready。
+- model 为脱敏纯模型名（绝不暴露 API Key 或 BaseURL）；supports_audio 仅在 OpenAI 协议且就绪时为 true。
 
 ```js
 const st = callHost("host.ai.status", {});

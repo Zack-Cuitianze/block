@@ -12,9 +12,11 @@ import (
 	"sync"
 	"time"
 
+	"block/internal/ai"
 	"block/internal/editor"
 	"block/internal/icons"
 	"block/internal/modals"
+	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
@@ -1499,20 +1501,37 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 	return nil
 }
 
-// Status reports host AI availability for plugin host.ai.status calls.
+// Status reports host AI availability and capabilities for plugin host.ai.status calls.
 func (h *pluginHostUI) Status() plugins.AIStatus {
 	if h == nil || h.w == nil || h.w.ai == nil {
 		return plugins.AIStatus{}
 	}
 	enabled := h.w.ai.Enabled()
+	ready := enabled && h.w.ai.IsLiveProviderReady()
+	streaming := enabled && h.w.ai.IsStreaming()
+	if !ready {
+		return plugins.AIStatus{
+			Enabled:   enabled,
+			Ready:     false,
+			Streaming: streaming,
+		}
+	}
+	proto, modelName := h.w.ai.DefaultModelInfo()
+	hasProto := proto != ""
 	return plugins.AIStatus{
-		Enabled:   enabled,
-		Ready:     enabled && h.w.ai.IsLiveProviderReady(),
-		Streaming: enabled && h.w.ai.IsStreaming(),
+		Enabled:        enabled,
+		Ready:          true,
+		Streaming:      streaming,
+		Protocol:       proto,
+		Model:          modelName,
+		SupportsImages: hasProto,
+		SupportsAudio:  proto == string(model.ProtocolOpenAI),
+		SupportsTools:  hasProto,
+		SupportsStream: hasProto,
 	}
 }
 
-// Complete runs a single-turn completion via ai.Controller.StreamPrompt.
+// Complete runs a single- or multi-turn completion via ai.Controller.CompleteMessages.
 func (h *pluginHostUI) Complete(ctx context.Context, req plugins.AICompleteRequest) (plugins.AICompleteResult, error) {
 	if h == nil || h.w == nil || h.w.ai == nil {
 		return plugins.AICompleteResult{}, errors.New("host AI service unavailable")
@@ -1523,19 +1542,156 @@ func (h *pluginHostUI) Complete(ctx context.Context, req plugins.AICompleteReque
 	if !h.w.ai.IsLiveProviderReady() {
 		return plugins.AICompleteResult{}, errors.New(theme.Tr("AI 供应商尚未配置或未就绪", "AI provider is not configured or ready"))
 	}
-	text, err := h.w.ai.StreamPrompt(ctx, req.SystemPrompt, req.UserPrompt, nil)
+	apiReq := buildAICompletionRequest(req)
+	res, err := h.w.ai.CompleteMessages(ctx, apiReq)
 	if err != nil {
 		return plugins.AICompleteResult{}, err
 	}
-	cfg := h.w.ai.ProviderConfig()
-	modelName := strings.TrimSpace(cfg.Model)
-	if _, pure, ok := strings.Cut(modelName, "::"); ok {
-		modelName = strings.TrimSpace(pure)
+	out := plugins.AICompleteResult{
+		Text:         res.Text,
+		Model:        res.Model,
+		Thinking:     res.Thinking,
+		FinishReason: res.FinishReason,
 	}
-	return plugins.AICompleteResult{
-		Text:  text,
-		Model: modelName,
-	}, nil
+	if len(res.ToolCalls) > 0 {
+		out.ToolCalls = make([]plugins.AIToolCall, len(res.ToolCalls))
+		for i, tc := range res.ToolCalls {
+			out.ToolCalls[i] = plugins.AIToolCall{
+				ID:        tc.ID,
+				Name:      tc.Name,
+				Arguments: tc.Arguments,
+			}
+		}
+	}
+	return out, nil
+}
+
+func buildAICompletionRequest(req plugins.AICompleteRequest) ai.CompletionRequest {
+	var apiMsgs []map[string]any
+	if len(req.Messages) > 0 {
+		apiMsgs = make([]map[string]any, 0, len(req.Messages))
+		for _, msg := range req.Messages {
+			switch msg.Role {
+			case "system":
+				apiMsgs = append(apiMsgs, map[string]any{
+					"role":    "system",
+					"content": msg.Content,
+				})
+			case "tool":
+				apiMsgs = append(apiMsgs, map[string]any{
+					"role":         "tool",
+					"tool_call_id": msg.ToolCallID,
+					"content":      msg.Content,
+				})
+			case "assistant":
+				m := map[string]any{
+					"role":    "assistant",
+					"content": msg.Content,
+				}
+				if len(msg.ToolCalls) > 0 {
+					rawCalls := make([]map[string]any, 0, len(msg.ToolCalls))
+					for _, tc := range msg.ToolCalls {
+						args := tc.Arguments
+						if strings.TrimSpace(args) == "" {
+							args = "{}"
+						}
+						rawCalls = append(rawCalls, map[string]any{
+							"id":   tc.ID,
+							"type": "function",
+							"function": map[string]any{
+								"name":      tc.Name,
+								"arguments": args,
+							},
+						})
+					}
+					m["tool_calls"] = rawCalls
+				}
+				apiMsgs = append(apiMsgs, m)
+			default: // "user"
+				if len(msg.Parts) > 0 {
+					parts := make([]map[string]any, 0, len(msg.Parts)+1)
+					if msg.Content != "" {
+						parts = append(parts, map[string]any{"type": "text", "text": msg.Content})
+					}
+					for _, pt := range msg.Parts {
+						switch pt.Type {
+						case "text":
+							parts = append(parts, map[string]any{"type": "text", "text": pt.Text})
+						case "image":
+							parts = append(parts, map[string]any{
+								"type": "image_url",
+								"image_url": map[string]any{
+									"url": "data:" + pt.MimeType + ";base64," + pt.DataBase64,
+								},
+							})
+						case "audio":
+							parts = append(parts, map[string]any{
+								"type": "input_audio",
+								"input_audio": map[string]any{
+									"data":   pt.DataBase64,
+									"format": pt.Format,
+								},
+							})
+						}
+					}
+					apiMsgs = append(apiMsgs, map[string]any{
+						"role":    "user",
+						"content": parts,
+					})
+				} else {
+					apiMsgs = append(apiMsgs, map[string]any{
+						"role":    "user",
+						"content": msg.Content,
+					})
+				}
+			}
+		}
+	} else {
+		apiMsgs = make([]map[string]any, 0, 2)
+		if strings.TrimSpace(req.SystemPrompt) != "" {
+			apiMsgs = append(apiMsgs, map[string]any{"role": "system", "content": req.SystemPrompt})
+		}
+		apiMsgs = append(apiMsgs, map[string]any{"role": "user", "content": req.UserPrompt})
+	}
+
+	var apiTools []any
+	if len(req.Tools) > 0 {
+		apiTools = make([]any, 0, len(req.Tools))
+		for _, t := range req.Tools {
+			params := t.Parameters
+			if params == nil {
+				params = map[string]any{"type": "object", "properties": map[string]any{}}
+			}
+			fn := map[string]any{
+				"name":       t.Name,
+				"parameters": params,
+			}
+			if t.Description != "" {
+				fn["description"] = t.Description
+			}
+			apiTools = append(apiTools, map[string]any{
+				"type":     "function",
+				"function": fn,
+			})
+		}
+	}
+
+	var onDelta func(ai.CompletionDelta)
+	if req.Stream && req.OnStream != nil {
+		onDelta = func(d ai.CompletionDelta) {
+			req.OnStream(plugins.AIStreamEvent{
+				Delta:    d.Delta,
+				Thinking: d.Thinking,
+			})
+		}
+	}
+
+	return ai.CompletionRequest{
+		Messages: apiMsgs,
+		Tools:    apiTools,
+		Thinking: req.Thinking,
+		OnDelta:  onDelta,
+	}
 }
 
 // OpenWithPrompt opens a draft and leaves sending to the user.

@@ -20,9 +20,9 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | Method | Required Permission / Manifest Condition | Purpose | Details |
 | --- | --- | --- | --- |
 | `host.action.progress` | None (check `action_progress`; channels need `progress_bar`) | Report live progress and per-channel status for an active plugin.action. | [Details](#host-action-progress) |
-| `host.ai.complete` | `ai:complete` | Run a single-turn text completion using the configured host AI model. | [Details](#host-ai-complete) |
+| `host.ai.complete` | `ai:complete` | Run a single- or multi-turn completion on the configured host AI model with image/audio input, live streaming, optional thinking, and tool calls. | [Details](#host-ai-complete) |
 | `host.ai.open_with_prompt` | `ai:complete` | Open the host AI panel with a prompt. | [Details](#host-ai-open-with-prompt) |
-| `host.ai.status` | `ai:complete` | Query whether host AI is enabled, ready, and currently streaming. | [Details](#host-ai-status) |
+| `host.ai.status` | `ai:complete` | Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities. | [Details](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + active user action & window focus | Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. | [Details](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + active user action & window focus | Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. | [Details](#host-clipboard-write) |
 | `host.crypto.decrypt` | None | Decrypt and authenticate AES-256-GCM ciphertext. | [Details](#host-crypto-decrypt) |
@@ -225,7 +225,7 @@ notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", chann
 
 #### `host.ai.complete`
 
-Run a single-turn text completion using the configured host AI model.
+Run a single- or multi-turn completion on the configured host AI model with image/audio input, live streaming, optional thinking, and tool calls.
 
 Permission / preconditions: `ai:complete`
 
@@ -233,16 +233,23 @@ Params:
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `system_prompt` | `string` |  | System prompt; combined trimmed bytes with user_prompt must not exceed 128 KiB (131072 bytes). |
-| `user_prompt` | `string` | ✓ | Required non-blank user prompt; combined size with system_prompt max 128 KiB. |
+| `system_prompt` | `string` |  | System prompt; usable with user_prompt or messages. Combined text bytes across all fields must not exceed 128 KiB (131072 bytes). |
+| `user_prompt` | `string` |  | Single-turn user prompt (mutually exclusive with messages; required when messages and attachments are omitted). |
 | `max_tokens` | `number` |  | Deprecated: ignored by the host and not sent to the model; still validated in 0..16384 for old plugins. Omit it in new code. |
+| `messages` | `Array<{ role: "system" \| "user" \| "assistant" \| "tool"; content?: string; parts?: Array<{ type: "text"; text: string } \| { type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } \| { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" \| "mp3" }>; tool_calls?: Array<{ id: string; name: string; arguments: string }>; tool_call_id?: string }>` |  | Multi-turn conversation messages (max 256, mutually exclusive with user_prompt); supports system/user/assistant/tool roles, multimodal parts, and tool-call replay. |
+| `attachments` | `Array<{ type: "image"; data_base64?: string; path?: string; notebook_root?: string; mime_type?: string } \| { type: "audio"; data_base64?: string; path?: string; notebook_root?: string; format?: "wav" \| "mp3" }>` |  | Top-level multimodal attachments appended to the last user message. Across attachments and parts: max 8 items, ≤ 10 MiB each, ≤ 20 MiB total raw bytes. |
+| `tools` | `Array<{ name: string; description?: string; parameters?: Record<string, unknown> } \| { type: "function"; function: { name: string; description?: string; parameters?: Record<string, unknown> } }>` |  | Callable tool definitions (max 32, accepts flat or OpenAI function wrapper); names must be non-empty and unique, max 32 KiB per schema. |
+| `stream` | `boolean` |  | Enable live host.stream notifications (default false); pass a 3rd onEvent callback (or { onEvent }) to callHost to receive { request_id, delta, thinking } chunks. |
+| `thinking` | `boolean` |  | Request and forward model reasoning/thinking (default false); when true, stream events include thinking deltas and the result includes thinking. |
 
-Returns: `{ text: string; model?: string }`
+Returns: `{ text: string; model?: string; thinking?: string; tool_calls?: Array<{ id: string; name: string; arguments: string }>; finish_reason?: string }`
 
-- Single-turn plain text and non-streaming only (no images, audio, tool calling, or embeddings). AI calls have a 120s limit. Missing or failed AI service returns -32005. The outer callback can expire first. Use plugin.command for short edits (30s total) or a panel button's plugin.action for slower work (120s total). Reserve time for validation and writing.
+- Images are magic-byte verified (image/png, image/jpeg, image/webp, image/gif); audio supports wav/mp3 (returns -32005 on Anthropic protocol; check host.ai.status().supports_audio first).
+- Attachment path requires notes:read (relative or in-notebook) or system:fs (authorized external absolute paths); path traversal and symlinks are rejected. Tool-call-only responses succeed with empty text and non-empty tool_calls.
+- AI calls have a 120s limit; missing or failed AI service returns -32005. The outer callback can expire first: use plugin.command (30s) for short tasks or plugin.action (120s) for slower work.
 
 ```js
-const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
+const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt, stream: true }, (ev) => { if (ev.delta) log(ev.delta); });
 ```
 
 #### `host.ai.open_with_prompt`
@@ -268,15 +275,16 @@ callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "I
 
 #### `host.ai.status`
 
-Query whether host AI is enabled, ready, and currently streaming.
+Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities.
 
 Permission / preconditions: `ai:complete`
 
 Params: none (`{}`)
 
-Returns: `{ enabled: boolean; ready: boolean; streaming: boolean }`
+Returns: `{ enabled: boolean; ready: boolean; streaming: boolean; protocol: "openai" \| "anthropic" \| ""; model: string; supports_images: boolean; supports_audio: boolean; supports_tools: boolean; supports_stream: boolean }`
 
-- Returns all false if no AI service is configured; check enabled && ready before calling host.ai.complete.
+- When unconfigured or not ready, capability flags are false and protocol/model are empty strings; check enabled && ready before calling host.ai.complete.
+- model is a sanitized model ID without API Key or BaseURL; supports_audio is true only when ready on the OpenAI protocol.
 
 ```js
 const st = callHost("host.ai.status", {});

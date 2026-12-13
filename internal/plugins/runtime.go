@@ -1391,7 +1391,7 @@ func (rt *Runtime) readLoop(r io.Reader) {
 			if env.Method == "host.action.progress" {
 				// Process all progress updates inline in readLoop to guarantee strict ordering
 				// across notifications and calls, and prevent semaphore saturation on tight loops.
-				res, rpcErr := rt.dispatchHostMethod(env.Method, env.Params, nil)
+				res, rpcErr := rt.dispatchHostMethod(env.Method, env.Params, nil, env.ID)
 				trimmedID := bytes.TrimSpace(env.ID)
 				if len(trimmedID) > 0 && !bytes.Equal(trimmedID, []byte("null")) {
 					select {
@@ -1447,13 +1447,29 @@ func (rt *Runtime) handleHostCall(req rpcEnvelope) {
 	if rt.closed.Load() {
 		return
 	}
-	res, rpcErr := rt.dispatchHostMethod(req.Method, req.Params, req.action)
+	res, rpcErr := rt.dispatchHostMethod(req.Method, req.Params, req.action, req.ID)
 	trimmedID := bytes.TrimSpace(req.ID)
 	if len(trimmedID) == 0 || bytes.Equal(trimmedID, []byte("null")) {
 		// JSON-RPC 2.0 notification: no response is expected.
 		return
 	}
 	rt.writeHostResponse(req.ID, res, rpcErr)
+}
+
+func (rt *Runtime) sendHostNotification(method string, params any) error {
+	if rt.closed.Load() {
+		return errors.New("plugin is stopping")
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	notif := rpcEnvelope{
+		JSONRPC: "2.0",
+		Method:  method,
+		Params:  raw,
+	}
+	return rt.writeLineChunked(notif, hostWriteChunkWait)
 }
 
 func (rt *Runtime) writeHostResponse(reqID json.RawMessage, res any, rpcErr *rpcError) {
@@ -1544,7 +1560,7 @@ func parseHex4(b []byte) (uint16, bool) {
 	return out, true
 }
 
-func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, action *systemAction) (any, *rpcError) {
+func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, action *systemAction, reqID json.RawMessage) (any, *rpcError) {
 	if len(params) > 0 && (!utf8.Valid(params) || hasUnpairedSurrogateEscape(params)) {
 		return nil, &rpcError{Code: -32602, Message: "params must be valid UTF-8"}
 	}
@@ -2423,7 +2439,7 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		return rt.dispatchSchedulerHostMethod(method, params)
 
 	case "host.ai.status", "host.ai.complete", "host.ai.open_with_prompt":
-		return rt.dispatchAIHostMethod(method, params)
+		return rt.dispatchAIHostMethod(method, params, reqID, rt.sendHostNotification)
 
 	default:
 		if rt.cfg.ContribHost != nil {
