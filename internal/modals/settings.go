@@ -1375,12 +1375,11 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
-		ui.Column(c.Key("settings-theme")).FillWidth().Gap(theme.Space12).Children(func() {
+		internalui.SettingsGroup(c.Key("settings-theme"), theme.Tr("主题", "Theme"), nil, func() {
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			showGlass := theme.WindowGlassSupported()
 			if picked, changed := appearanceModePicker(c, curTheme); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
@@ -1404,7 +1403,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width)
+			m.appearanceThemes(c)
 		})
 
 		appearanceGroup := func() {
@@ -1558,7 +1557,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			})
 		}
 		appearanceColumns(c, width, appearanceGroup, editorGroup)
-		appearanceTypeSample(c, width, lh)
 
 		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
 			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
