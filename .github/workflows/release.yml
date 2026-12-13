@@ -140,7 +140,8 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
     runs-on: macos-15
-    timeout-minutes: 30
+    # Package and upload the mandatory DMGs before spending time on optional deltas.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -184,7 +185,19 @@ jobs:
             echo "arm64=$(node scripts/release/allowed-assets.mjs macos arm64 dmg)"
             echo "x64=$(node scripts/release/allowed-assets.mjs macos x64 dmg)"
           } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: block-installer-macos
+          path: |
+            dist/release/${{ steps.installer.outputs.arm64 }}
+            dist/release/${{ steps.installer.outputs.x64 }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Generate macOS delta patches
+        id: deltas
+        # A step timeout is recoverable; a job timeout prevents publishing even complete DMGs.
+        timeout-minutes: 32
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -221,15 +234,7 @@ jobs:
           wait "$pid_arm64"
           wait "$pid_x64"
       - uses: actions/upload-artifact@v4
-        with:
-          name: block-installer-macos
-          path: |
-            dist/release/${{ steps.installer.outputs.arm64 }}
-            dist/release/${{ steps.installer.outputs.x64 }}
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
+        if: steps.deltas.outcome == 'success'
         continue-on-error: true
         with:
           name: block-deltas-macos
