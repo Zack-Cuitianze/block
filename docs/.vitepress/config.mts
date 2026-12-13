@@ -12,6 +12,7 @@ const zhLlmsTxt = "zh/llms.txt";
 
 const MODULAR_RAW_MD_FILES = [
   "README.md",
+  "catalog.md",
   "00-architecture-and-router.md",
   "templates/01-single-file-tool.md",
   "templates/02-note-editor-ai.md",
@@ -113,6 +114,7 @@ export default defineConfig({
               text: "L0 · Start Here",
               items: [
                 { text: "Plugin Docs Index", link: "/plugins/" },
+                { text: "Existing Plugins & Host Dependencies", link: "/plugins/catalog" },
                 { text: "00 · Architecture & Router", link: "/plugins/00-architecture-and-router" },
               ],
             },
@@ -175,6 +177,7 @@ export default defineConfig({
               text: "L0 · 总控入口",
               items: [
                 { text: "插件开发总览", link: "/zh/plugins/" },
+                { text: "已有插件、调用入口与源码边界", link: "/zh/plugins/catalog" },
                 { text: "00 · 架构总览与按需路由", link: "/zh/plugins/00-architecture-and-router" },
               ],
             },

@@ -158,7 +158,8 @@
    - `events:note_saved`（默认 45s 超时；若插件持有 `network` 或 `system:fs` 则为 135s，含 15s 启动 + 120s 事件；不含 `system:exec`）：`note.saved` / `note.deleted`（`{"event", "notebook_root", "path", "folder"?, "timestamp"}`，目录删改时 `path` 为 `""`、`folder` 为斜杠相对路径；不含插件自身写入，源码编辑器保存不触发）。
    - `events:system`（15s 启动 + 45s 事件，持 `network`/`system:fs`/`system:exec` 时事件 120s）：`system.wake`、`network.changed`、`app.focus`、`scheduler.tick`（及自定义事件名）、`notebook.renamed`（`{"id","old_path","new_path"}`）、`notebook.removed`（`{"id","path"}`）。注意 `notebook.renamed`/`notebook.removed` 除了 `events:system` 外，还必须同时持有 `notes:read`、`notes:write` 或 `events:note_saved` 之一才会投递。
    - `events:workspace`（仅投递已运行沙盒，5s 超时）：`note.opened`（`{"path"}`）、`theme.changed`（`{"theme"}`）、`locale.changed`（`{"locale"}`）。
-   - 返回：`{"handled": true|false, "outcome"?: "..."}`；业务失败返回 JSON-RPC `error` 触发重试入口。
+   - 保存和删除事件返回 `{"handled":true,"outcome":"pending_confirm"}` 时，插件接管确认流程，宿主清掉该路径此前的失败。`outcome: "skipped"` 或未处理且无结果时保留旧失败。其他正常处理结果清掉该路径的失败。需要宿主提供重试入口时返回 JSON-RPC `error`。见 `runtime.go` 的 `NotifyNoteEventResult` 和 `save_events.go`。
+   - 系统事件返回非空且非 `skipped` 的 `outcome` 时，可带 `synced_notebooks`（已成功同步的笔记本根路径数组），清除本插件在这些笔记本的保存失败和待确认记录，并在设置页已打开且空闲时刷新。成功的 `plugin.action` 也可返回该数组。系统事件 RPC 失败不会进入保存重试队列。见 `system.go` 的 `deliverSystemEvent` 和 `supervisor.go` 的 `clearNotebookSaveErrorsLocked`。
 6. **`plugin.stage_action`**（`contributes.stages`，具备交互式系统调用资格）
    - 请求：`{"stage_id", "action", "payload"}`；返回值直接 resolve 前端 `window.blockView.invoke`。
 7. **`plugin.shutdown`**

@@ -30,6 +30,7 @@ func isMCPTypesTopic(raw string) bool {
 
 var mcpGuideTopics = []mcpGuideTopicEntry{
 	{Topic: "router", RelPath: "00-architecture-and-router.md", Aliases: []string{"", "router", "overview", "00-architecture-and-router"}},
+	{Topic: "catalog", RelPath: "catalog.md"},
 	{Topic: "README", RelPath: "README.md", Aliases: []string{"readme", "index"}},
 	{Topic: "templates/01-single-file-tool", RelPath: "templates/01-single-file-tool.md", Aliases: []string{"ui", "settings", "01-single-file-tool"}},
 	{Topic: "templates/02-note-editor-ai", RelPath: "templates/02-note-editor-ai.md", Aliases: []string{"command", "menu", "menus", "editor", "ai", "02-note-editor-ai"}},
@@ -198,6 +199,7 @@ func formatMCPGuideTopicList(locale string) string {
 	if normalizeLocale(locale) == "en" {
 		sb.WriteString("\n\n---\n## Available `get_plugin_guide` Topics\n")
 		sb.WriteString("- Any `contributes` key (or `contributes/<key>` / `contributes.<key>`, e.g. `panels`, `status_items`, `menubar_items`, `file_viewers`; alias `panel` → `panels`): **Start here when you know the mount point** — returns that mount point's minimal runnable plugin (manifest + main.js + assets).\n")
+		sb.WriteString("- `catalog` — Find existing plugins, command and action IDs, and native host dependencies.\n")
 		sb.WriteString("- Any API name — a host method (`host.notes.read`), a namespace (`host.fs`), a page structure (`UIPage`, `UICard`, `UIButton`) or a control kind (`segmented`, `kv`, `log_list`): **Look up exact fields here before writing code** — returns just that generated entry (permission, every param/field, return type, caveats). Only the listed fields exist.\n")
 		sb.WriteString("- `types`: The full generated `block-plugin.d.ts` (all UI structures, controls and host methods as TypeScript).\n")
 		sb.WriteString("- `router` (default): Architecture overview & user-intent routing table.\n")
@@ -216,6 +218,7 @@ func formatMCPGuideTopicList(locale string) string {
 	}
 	sb.WriteString("\n\n---\n## 可用 `get_plugin_guide` 主题列表\n")
 	sb.WriteString("- 任一 `contributes` 键名（或 `contributes/<键>` / `contributes.<键>`，如 `panels`、`status_items`、`menubar_items`、`file_viewers`；`panel` 自动指向 `panels`）：**知道要挂在哪里时首选**，直接返回该挂载点的最小可跑插件（manifest + main.js + 资源）。\n")
+	sb.WriteString("- `catalog` 查已有插件、命令与动作 ID、触发方式和主程序源码依赖。\n")
 	sb.WriteString("- 任一接口名：宿主方法（`host.notes.read`）、命名空间（`host.fs`）、页面结构（`UIPage`、`UICard`、`UIButton`）或控件名（`segmented`、`kv`、`log_list`）：**写代码前先在这里查准字段**，只返回那一条生成的字典（权限、每个参数/字段、返回类型、注意事项）；没列出的字段就是不存在。\n")
 	sb.WriteString("- `types`：完整的生成版 `block-plugin.d.ts`（全部页面结构、控件和宿主方法的 TypeScript 类型）。\n")
 	sb.WriteString("- `router`（默认）：架构总览与按用户意图选文档的路由表。\n")

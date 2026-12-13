@@ -11,6 +11,7 @@
 
 ## L0 · 总控地图（≤ 6 KB，AI 首读入口）
 
+- [已有插件、调用入口与源码边界](https://docs.block.cooool.top/zh/plugins/catalog.md) 按需求查插件 ID、命令、动作和内置能力
 - [00 · 架构总览与按需路由（网页）](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router) · [原始 Markdown](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md): 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由表与 5 条避免安装报错的规则
 
 ## L1 · 完整可运行场景模板与菜谱（零删节，直接抄用）

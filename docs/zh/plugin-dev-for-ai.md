@@ -120,6 +120,7 @@ serve(async (method, params) => {
 ## 7. 全部模块化原始 Markdown 直链（1 + 6 + 3）
 
 - 总览目录（README）：https://docs.block.cooool.top/zh/plugins/README.md
+- 已有插件、调用入口与源码边界（MCP 主题 `catalog`）：https://docs.block.cooool.top/zh/plugins/catalog.md
 - L0 总控地图：https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md
 - L1 模板 01（单文件工具）：https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md
 - L1 模板 02（笔记、选区与 AI）：https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md

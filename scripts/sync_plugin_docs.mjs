@@ -51,6 +51,7 @@ const RECIPES_REL_PATH = "templates/06-contributes-recipes.md";
 
 const MODULE_FILES = [
   "README.md",
+  "catalog.md",
   "00-architecture-and-router.md",
   "templates/01-single-file-tool.md",
   "templates/02-note-editor-ai.md",
@@ -217,6 +218,7 @@ serve(async (method, params) => {
 ## 7. 全部模块化原始 Markdown 直链（1 + 6 + 3）
 
 - 总览目录（README）：${base}/README.md
+- 已有插件、调用入口与源码边界（MCP 主题 \`catalog\`）：${base}/catalog.md
 - L0 总控地图：${base}/00-architecture-and-router.md
 - L1 模板 01（单文件工具）：${base}/templates/01-single-file-tool.md
 - L1 模板 02（笔记、选区与 AI）：${base}/templates/02-note-editor-ai.md
@@ -286,6 +288,7 @@ serve(async (method, params) => {
 ## 7. Direct Raw Markdown URLs (All 1 + 6 + 3 Modules)
 
 - Overview Index (README): ${base}/README.md
+- Existing plugins, entry points and host dependencies (MCP topic \`catalog\`): ${base}/catalog.md
 - L0 Master Architecture & Router: ${base}/00-architecture-and-router.md
 - L1 Template 01 (Single-File Tool): ${base}/templates/01-single-file-tool.md
 - L1 Template 02 (Note, Editor & AI): ${base}/templates/02-note-editor-ai.md
@@ -319,6 +322,7 @@ function composeLlmsTxt(locale, facts) {
 
 ## L0 · 总控地图（≤ 6 KB，AI 首读入口）
 
+- [已有插件、调用入口与源码边界](${base}/catalog.md) 按需求查插件 ID、命令、动作和内置能力
 - [00 · 架构总览与按需路由（网页）](${base}/00-architecture-and-router) · [原始 Markdown](${base}/00-architecture-and-router.md): 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由表与 5 条避免安装报错的规则
 
 ## L1 · 完整可运行场景模板与菜谱（零删节，直接抄用）
@@ -358,6 +362,7 @@ function composeLlmsTxt(locale, facts) {
 
 ## L0 · Master Map (<= 6 KB, Read First)
 
+- [Existing plugins and host dependencies](${base}/catalog.md) Find plugin IDs, commands, actions and native features by task
 - [00 · Architecture & Router (Web)](${base}/00-architecture-and-router) · [Raw Markdown](${base}/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, user-intent router, and 5 zero-error rules
 
 ## L1 · Complete Runnable Scenario Templates & Recipes (Zero Truncation)
@@ -456,6 +461,7 @@ serve(async(m,p)=>{
 6. WebView 离线运行、CSP 拦截外网 CDN（资产放 web/）；大文件/PDF 走 await getFileUrl()/create_asset_url；严格 JSON，id 仅 [a-z0-9-]。
 
 ## 5. 先定挂载点，再取文档
+- 使用已有插件或判断是否需改宿主时，查 get_plugin_guide("catalog")。MCP 可查状态和开设置，不能直接执行插件命令。
 - 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
 - 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
 - 查准字段（写调用/页面前必做）：接口名即 topic，如 get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") 只返回那一条（权限、全部字段、返回类型、坑）；用逗号一次查多个，如 get_plugin_guide("host.notes.read, host.ui.toast, kv")；没列出的字段就不存在，会被拒绝；全量 TS 类型→types。
@@ -503,6 +509,7 @@ serve(async(m,p)=>{
 6. WebViews run offline and CSP blocks CDNs (assets in web/); large files/PDFs via await getFileUrl()/create_asset_url; strict JSON, id [a-z0-9-].
 
 ## 5. Pick Mount Point First, Then Fetch Docs
+- For existing plugins or host dependencies use get_plugin_guide("catalog"). MCP can inspect status and open settings but cannot run plugin commands.
 - Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
 - Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
 - Exact fields (do this before writing any call or page): any API name is a topic, e.g. get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") returns just that entry (permission, every field, return type, caveats); batch with commas, e.g. get_plugin_guide("host.notes.read, host.ui.toast, kv"); fields not listed do not exist and are rejected; full TS types -> types.

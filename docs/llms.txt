@@ -11,6 +11,7 @@
 
 ## L0 · Master Map (<= 6 KB, Read First)
 
+- [Existing plugins and host dependencies](https://docs.block.cooool.top/plugins/catalog.md) Find plugin IDs, commands, actions and native features by task
 - [00 · Architecture & Router (Web)](https://docs.block.cooool.top/plugins/00-architecture-and-router) · [Raw Markdown](https://docs.block.cooool.top/plugins/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, user-intent router, and 5 zero-error rules
 
 ## L1 · Complete Runnable Scenario Templates & Recipes (Zero Truncation)

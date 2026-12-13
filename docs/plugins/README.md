@@ -10,6 +10,8 @@ Block's plugin documentation follows a **1 + 6 + 3 modular single-source archite
 
 > **Zero-Git Quick Start**: Open **Settings → App Store** in Block, click **✦ Create Plugin** to copy the self-contained AI prompt, paste your idea into any AI assistant, and click **Paste Code to Install**—your plugin installs and **enables automatically on first install** with no Git, Go, or Node required.
 
+For existing features see [plugins, entry points and host dependencies](catalog.md) or call `get_plugin_guide` with `{"topic":"catalog","locale":"en"}`.
+
 ## Module Map (1 + 6 + 3)
 
 ### L0 · Master Map

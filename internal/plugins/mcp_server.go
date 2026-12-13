@@ -586,7 +586,7 @@ func mcpToolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "get_plugin_guide",
-			"description": "Get single-source offline Block plugin docs by topic. Pass an exact API name (host.notes.read, host.fs, UIPage, UIButton, segmented, kv) to get just that generated entry with every field, or any contributes mount-point key (panels, status_items, file_viewers, menubar_items) for its minimal runnable plugin recipe, or types for the full block-plugin.d.ts.",
+			"description": "Get single-source offline Block plugin docs by topic. Use catalog for existing plugin IDs, triggers and host dependencies. Pass an exact API name (host.notes.read, host.fs, UIPage, UIButton, segmented, kv) to get just that generated entry with every field, or any contributes mount-point key (panels, status_items, file_viewers, menubar_items) for its minimal runnable plugin recipe, or types for the full block-plugin.d.ts.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{

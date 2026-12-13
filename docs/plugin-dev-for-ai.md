@@ -120,6 +120,7 @@ serve(async (method, params) => {
 ## 7. Direct Raw Markdown URLs (All 1 + 6 + 3 Modules)
 
 - Overview Index (README): https://docs.block.cooool.top/plugins/README.md
+- Existing plugins, entry points and host dependencies (MCP topic `catalog`): https://docs.block.cooool.top/plugins/catalog.md
 - L0 Master Architecture & Router: https://docs.block.cooool.top/plugins/00-architecture-and-router.md
 - L1 Template 01 (Single-File Tool): https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md
 - L1 Template 02 (Note, Editor & AI): https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md
