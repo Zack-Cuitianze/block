@@ -532,7 +532,7 @@ if (sel.text && sel.selection_token) {
 		},
 		Returns: "{ ok: true; id: string }",
 		Notes: []APIText{
-			{Zh: "宿主约每分钟巡检一次并调用 plugin.event({ event, job_id, trigger, timestamp, online })。", En: "The host sweeps roughly once a minute and delivers plugin.event({ event, job_id, trigger, timestamp, online })."},
+			{Zh: "宿主运行时约每分钟巡检一次，退出后不执行，休眠期间不保证准时。恢复后核对最后成功时间，按需补做。回调为 plugin.event({ event, job_id, trigger, timestamp, online })。", En: "Block checks roughly once a minute while running. Jobs stop on exit and may be delayed during sleep. Reconcile the last successful run on resume. Callback: plugin.event({ event, job_id, trigger, timestamp, online })."},
 			{Zh: "持久保存在 data_dir/scheduler.json（上限 256 KiB），停用或卸载插件时自动清除。", En: "Persisted in data_dir/scheduler.json (256 KiB cap) and cleared when the plugin is disabled or uninstalled."},
 		},
 		Example: `callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });`,

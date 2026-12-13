@@ -12,7 +12,7 @@ This template shows both end-to-end patterns:
 - **Pattern A (Recommended · Zero `main.js` · Zero Permissions Read-Only)**: Declarative `contributes.file_viewers` + `window.blockView.getFileUrl()` (`/__block_file__` Range stream) + `openWithDefaultApp()` / `revealInFolder()`. File tree visibility follows the user's settings. Extensions can register for OS "Open With".
 - **Pattern B (Interactive Full-Canvas Stage)**: `contributes.stages` + `main.js` calling `host.fs.create_asset_url({ path })` → same-origin `/__asset/<token>/<filename>` Range stream.
 
-> **PDF priority note**: Block already ships a native Ocean Paper PDF viewer at `priority: 100`. For custom formats (`.csv`, `.epub`, `.cbz`, `.parquet`), omit `priority` (defaults to `85`). Automatic selection favors the native PDF viewer. Bundle offline libraries (e.g., `pdf.min.mjs` + `pdf.worker.min.mjs`) locally inside `web/` (`web/` has no 4 MiB or 128-file hard cap)—**never** load external CDN `<script src="https://...">`.
+> **PDF priority note**: Block already ships a native Ocean Paper PDF viewer at `priority: 100`. For custom formats (`.csv`, `.epub`, `.cbz`, `.parquet`), omit `priority` (defaults to `85`). Automatic matching caps plugin priority at `85`, so native PDF wins at `100`. A user preference for a matching viewer plugin raises it to `1000`. Bundle offline libraries (e.g., `pdf.min.mjs` + `pdf.worker.min.mjs`) locally inside `web/` (`web/` has no 4 MiB or 128-file hard cap)—**never** load external CDN `<script src="https://...">`.
 
 ---
 

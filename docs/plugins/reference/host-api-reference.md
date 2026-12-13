@@ -1058,7 +1058,7 @@ Params:
 
 Returns: `{ ok: true; id: string }`
 
-- The host sweeps roughly once a minute and delivers plugin.event({ event, job_id, trigger, timestamp, online }).
+- Block checks roughly once a minute while running. Jobs stop on exit and may be delayed during sleep. Reconcile the last successful run on resume. Callback: plugin.event({ event, job_id, trigger, timestamp, online }).
 - Persisted in data_dir/scheduler.json (256 KiB cap) and cleared when the plugin is disabled or uninstalled.
 
 ```js

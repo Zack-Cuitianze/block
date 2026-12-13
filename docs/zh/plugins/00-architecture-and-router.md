@@ -6,6 +6,7 @@
 
 | 用户需求 | 首选实现 | 限制与替代 |
 | --- | --- | --- |
+| 让 AI 找到并操作新插件 | `ai.capabilities` 描述用途与副作用 | 指向可见 `commands` 的 ID，或用 `entry: "settings"` 引导用户。声明不会授权执行 |
 | 现成的同步、标签、协作 | `catalog` 查 ID | `run_plugin_command` 仅请求 `available_commands` 中的命令，等待用户点击。设置动作如 `sync_now` 用 `open_plugin_settings` 后手动触发 |
 | 设置表单、常驻助手、树下卡片 | `settings_page` + `UIPage`、`panels`、`sidebar_sections` | 表单改动触发 `plugin.render`，按钮和自动保存走 `plugin.action` |
 | 笔记和选区 | `host.notes`、`host.editor` | 更新携带 `expected_revision`，异步替换传 `expected_selection` |

@@ -13,6 +13,7 @@ Use the first word of a section heading as a `get_plugin_guide` topic.
 ## patterns/auto-save Incremental backup and sync
 
 - Declare `events:note_saved` and `notes:read`. On `note.saved`, read the event target. Deduplicate by notebook ID, path and `revision`. Keep the latest pending revision and checkpoint only after success. Use `events:system` and `host.scheduler.register` for catch-up with `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`.
+- `host.fs.list` and `host.fs.stat` take accessible filesystem paths, never WebDAV URLs. Use `host.http.request` for WebDAV and local Git with `exec_allowlist` for Git. Save events miss remote-only changes. `host.scheduler.register` has a 60-second minimum interval. Jobs stop on exit. Reconcile on restart.
 - Track a common baseline. Preserve a conflict copy if both sides change. Timeouts, partial listings and offline states never imply deletion. Distinguish `path` and `folder` in `note.deleted`. Pause bulk deletions for confirmation in settings.
 - Return RPC errors to surface save retries. `skipped` preserves previous errors. `pending_confirm` hands confirmation to the plugin. Re-read and recompute before retrying. Never replay non-idempotent writes blindly. See `plugin.event`.
 
@@ -33,16 +34,16 @@ On range changes stop and reselect before regenerating. For whole notes use `rev
 ## patterns/files Galleries, readers and search
 
 - On click use `host.system.open_dialog` to select a directory and `host.fs.list` for authorized paths. In `stages` load assets lazily via `host.fs.create_asset_url`. A viewer tab uses `window.blockView.getFileUrl()`. Virtualize visible items, bound concurrency and release object URLs and caches on navigation. Chunk binary reads with `host.fs.read` and `offset`.
-- Registering `.pdf` supplies no parser. Use `host.workspace.open_file` for native preview, or bundle an offline rendering library for a custom reader. Respect streaming and CSP constraints. Use `host.system.open_file` for external viewing.
-- Index `host.notes.list` results in batches. Cache by notebook, path and revision. Apply save and delete events incrementally. Reconcile on startup, debounce typing and discard stale results. Avoid a full scan on each keystroke. Block owns native tree layout and clicks.
+- Registering `.pdf` supplies no parser. Automatic matching caps plugins at 85, below native PDF at 100. Only a matching user-preferred viewer plugin gets 1000. Use `host.workspace.open_file` for native preview, or bundle an offline rendering library for a custom reader. Respect streaming and CSP constraints. Use `host.system.open_file` for external viewing.
+- Index `host.notes.list` results in batches. Cache by notebook, path and revision. Apply save and delete events incrementally. Reconcile on startup, debounce typing and discard stale results. Avoid a full scan on each keystroke. Block owns native tree sorting and clicks. There is no tree sort API. Sort your own list inside `contributes.sidebar_sections`.
 
 ## patterns/network Login and external requests
 
-Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. There is no generic OAuth callback route. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
+Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. There is no generic OAuth callback route. Redirect-only providers require a separate approved callback endpoint or a host extension. Device authorization needs no such callback. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
 
 ## platform/windows Windows
 
-Tray menus support clipboard input without icon drops. Windows provides notifications, Credential Manager and taskbar badges. Solid shell is the default. Respect shortcut overrides, focused inputs and IME, keeping a palette fallback.
+Declare Windows tray menus with `menubar_items` and update them with `host.menubar.set`. Icons cannot receive drops. Use `input: "clipboard"` with `system:clipboard_read` or let users pick images via `host.system.open_dialog` on a click in a focused window (`system:dialogs`). Windows provides notifications, Credential Manager and taskbar badges. Solid shell is the default. Respect shortcut overrides, focused inputs and IME, keeping a palette fallback.
 
 ## platform/linux Linux
 

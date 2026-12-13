@@ -1058,7 +1058,7 @@ const { jobs } = callHost("host.scheduler.list", {});
 
 返回：`{ ok: true; id: string }`
 
-- 宿主约每分钟巡检一次并调用 plugin.event({ event, job_id, trigger, timestamp, online })。
+- 宿主运行时约每分钟巡检一次，退出后不执行，休眠期间不保证准时。恢复后核对最后成功时间，按需补做。回调为 plugin.event({ event, job_id, trigger, timestamp, online })。
 - 持久保存在 data_dir/scheduler.json（上限 256 KiB），停用或卸载插件时自动清除。
 
 ```js

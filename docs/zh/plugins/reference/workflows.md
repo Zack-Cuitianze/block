@@ -13,6 +13,7 @@
 ## patterns/auto-save 增量备份与同步
 
 - 声明 `events:note_saved`、`notes:read`。收到 `note.saved` 后读事件指定的笔记，按笔记本 ID、相对路径和 `revision` 去重。同路径保留最新待处理版本，成功后才记完成。用 `events:system` 和 `host.scheduler.register` 补偿失败，例如 `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`。
+- `host.fs.list`、`host.fs.stat` 只接收宿主可访问的文件系统路径，不能传 WebDAV URL。远端用 `host.http.request`，Git 用本机 Git 和 `exec_allowlist`。保存事件不能发现纯远端变化。`host.scheduler.register` 最短间隔 60 秒，Block 退出后停止，恢复后补扫。
 - 双向同步保留共同基线。两边都变更时保存冲突副本。远端超时、分页未完成、离线都不能推断删除。只处理已确认的删除，区分 `note.deleted` 的 `path` 和 `folder`，批量删除先暂停并在设置页确认。
 - 保存失败返回 RPC 错误供重试。`skipped` 保留旧错误，`pending_confirm` 由插件接手确认。失败后重新读取再计算，禁止重放非幂等写入。完整返回规则查 `plugin.event`。
 
@@ -33,16 +34,16 @@ JS 沙盒预加载 `/runtime/block-sdk.js`，可显式导入 `serve`、`callHost
 ## patterns/files 相册、阅读器和搜索
 
 - 浏览目录可在用户点击时用 `host.system.open_dialog` 选目录，`host.fs.list` 枚举已授权路径。全屏相册在 `stages` 内通过 `host.fs.create_asset_url` 按需加载，标签页文件查看器用 `window.blockView.getFileUrl()`。仅渲染可见项目，限制并发，切页释放对象 URL 和缓存。二进制处理按 `host.fs.read` 的 `offset` 分块。
-- 声明 `.pdf` 不会提供 PDF 解析器。仅查看优先 `host.workspace.open_file` 走原生预览。自定义阅读器随包带离线渲染库，遵守文件流与 CSP 限制，不依赖 CDN。系统打开用 `host.system.open_file`。
-- 搜索先 `host.notes.list`，分批读正文。按笔记本、路径和版本缓存，保存/删除时增量更新，启动时补扫。输入防抖，丢弃过时结果，别逐键全盘扫描。文件树布局和单击由主程序管理。
+- 声明 `.pdf` 不会提供 PDF 解析器。自动匹配时插件最高 85，低于内置 PDF 的 100。仅用户选为首选的匹配插件提升到 1000。仅查看优先 `host.workspace.open_file` 走原生预览。自定义阅读器随包带离线渲染库，遵守文件流与 CSP 限制，不依赖 CDN。系统打开用 `host.system.open_file`。
+- 搜索先 `host.notes.list`，分批读正文。按笔记本、路径和版本缓存，保存/删除时增量更新，启动时补扫。输入防抖，丢弃过时结果，别逐键全盘扫描。文件树原生排序和单击由主程序管理，没有排序 API。可在 `contributes.sidebar_sections` 里给自己的列表排序。
 
 ## patterns/network 登录与外部请求
 
-声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。没有通用 OAuth 回调入口。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
+声明 `network` 和必需的 `network_domains`。离线舞台通过 `window.blockView.invoke` 请求插件，入口用 `host.http.request` 联网。支持设备授权的服务可由用户点击后 `host.system.open_url` 打开系统浏览器，按服务要求轮询并设过期时间。没有通用 OAuth 回调入口。服务若只支持重定向，需另有服务认可的回调接收端或扩展宿主。设备授权无需该回调。凭据用 `system:secrets` 与 `host.secrets.set`，不进网页、日志或普通配置。拒权时保留离线功能。读取失败退避重试，写入先核对服务端结果。
 
 ## platform/windows Windows
 
-托盘支持菜单与剪贴板输入，不接收图标拖放。用系统通知、凭据管理器和任务栏角标。默认实心外壳。快捷键尊重用户改键，输入框和输入法优先，保留命令面板入口。
+Windows 托盘用 `menubar_items` 声明菜单，`host.menubar.set` 更新。图标不接收拖放。可用 `input: "clipboard"` 配 `system:clipboard_read`，或在用户点击后用 `host.system.open_dialog` 选图（`system:dialogs`，要求窗口聚焦）。用系统通知、凭据管理器和任务栏角标。默认实心外壳。快捷键尊重用户改键，输入框和输入法优先，保留命令面板入口。
 
 ## platform/linux Linux
 
