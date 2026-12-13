@@ -2656,6 +2656,9 @@ func (s *Session) rangeHasAnnotation(id model.BlockID, start, end int) bool {
 // tableCellFindBands 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
 func (s *Session) tableCellFindBands(blockIdx, cellBase, cellLen int) []appUi.RichBand {
 	matches, first := s.findMatchesForBlock(blockIdx)
+	if len(matches) == 0 {
+		return nil
+	}
 	var out []appUi.RichBand
 	pal := theme.Ocean()
 	for i, m := range matches {
@@ -3430,6 +3433,17 @@ const (
 	tableMaxColWidth    float32 = 381.5
 )
 
+// All cells drawn for one table see the same selection and theme. In
+// particular, computing a selection length must never serialize the entire
+// table once per visible cell.
+type tableCellFrame struct {
+	pal                         *theme.Palette
+	colors                      theme.TableColors
+	fontSize, lineH, padY, padX float32
+	selLo, selHi                int
+	selected                    bool
+}
+
 func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
 	pal := theme.Ocean()
 	id := b.ID
@@ -3440,9 +3454,8 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	cols := len(tbl.Rows[0])
 	tblCols := pal.Table()
 	borderCol := tblCols.Border
-	headerBG := tblCols.HeaderBG
-
-	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
+	fontSize, lineH, tMinRowH, tMinColW, _, padY, padX := s.tableMetrics()
+	frame := tableCellFrame{pal: &pal, colors: tblCols, fontSize: fontSize, lineH: lineH, padY: padY, padX: padX}
 	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
 	showChrome := !readOnly && ((isHovered && !s.handlesSuppressedByPointer()) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
@@ -3491,16 +3504,19 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				if hasGeom && geom.cellOffsetsRev == s.docRev && len(geom.cellOffsets) == len(tbl.Rows) {
 					cellOffsets = geom.cellOffsets
 				} else {
-					cellOffsets = buildTableCellOffsets(tbl)
+					var textRunes int
+					cellOffsets, textRunes = buildTableCellOffsets(tbl)
 					if s.tableGridGeoms == nil {
 						s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
 					}
 					g := s.tableGridGeoms[id]
 					g.cellOffsetsRev = s.docRev
 					g.cellOffsets = cellOffsets
+					g.textRunes = textRunes
 					s.tableGridGeoms[id] = g
 					geom = g
 				}
+				frame.selLo, frame.selHi, _, frame.selected = s.blockSelectionSpanRangeWithLength(idx, geom.textRunes)
 				grid.Children(func() {
 					numRows := len(tbl.Rows)
 					virtualize := (!s.embedded || s.readOnly) && numRows > 40 && (!appUi.IsProbeEnabled() || forceVirtInTests)
@@ -3583,7 +3599,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						if s.jump.block == id && s.jump.row >= 0 && s.jump.row < numRows {
 							mountRow[s.jump.row] = true
 						}
-						if selLo, selHi, _, hasBlockSel := s.blockSelectionSpanRange(idx); hasBlockSel && len(cellOffsets) == numRows {
+						if frame.selected && len(cellOffsets) == numRows {
 							rowForOffset := func(off int) int {
 								found := 0
 								for r := 0; r < numRows; r++ {
@@ -3595,8 +3611,8 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 								}
 								return found
 							}
-							mountRow[rowForOffset(selLo)] = true
-							mountRow[rowForOffset(selHi)] = true
+							mountRow[rowForOffset(frame.selLo)] = true
+							mountRow[rowForOffset(frame.selHi)] = true
 						}
 					}
 
@@ -3631,7 +3647,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 									if rIdx < len(cellOffsets) && cIdx < len(cellOffsets[rIdx]) {
 										cellBase = cellOffsets[rIdx][cIdx]
 									}
-									s.renderTableCell(c, idx, id, tbl, rIdx, cIdx, cellBase, colW, headerBG, needHScroll, readOnly, gridRow, grid)
+									s.renderTableCell(c, idx, id, tbl, rIdx, cIdx, cellBase, colW, &frame, needHScroll, readOnly, gridRow, grid)
 								} else {
 									tableGridCell(c, rIdx, cIdx, colW, needHScroll).Background(pal.Paper)
 								}
@@ -3757,22 +3773,23 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	})
 }
 
-func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx, cellBase int, colW float32, headerBG ui.Color, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
-	pal := theme.Ocean()
-	tFontSz, tLineH, _, _, _, tPadY, tPadX := s.tableMetrics()
+func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx, cellBase int, colW float32, frame *tableCellFrame, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
+	pal := frame.pal
+	tFontSz, tLineH := frame.fontSize, frame.lineH
 	cell := &tbl.Rows[rIdx][cIdx]
 	inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == blockIdx
 	isCellFocused := !readOnly && s.focusedBlock == blockIdx &&
 		s.tableActiveBlock == blockID && s.tableActiveRow == rIdx && s.tableActiveCol == cIdx &&
 		!s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag)
 
-	cellLen := len([]rune(cell.PlainText()))
-	selLo, selHi, _, hasBlockSel := s.blockSelectionSpanRange(blockIdx)
+	txt := cell.PlainText()
+	cellLen := utf8.RuneCountInString(txt)
+	selLo, selHi, hasBlockSel := frame.selLo, frame.selHi, frame.selected
 	cellSelected := hasBlockSel && (s.hasMultiBlockSelection() || !(selLo >= cellBase && selHi <= cellBase+cellLen)) &&
 		((cellLen == 0 && selLo <= cellBase && selHi >= cellBase) || (selHi > cellBase && selLo < cellBase+cellLen))
 
 	jumpTarget := s.jump.block == blockID && s.jump.row == rIdx && s.jump.col == cIdx
-	box := tableGridCell(c, rIdx, cIdx, colW, needHScroll).Padding(tPadY, tPadX)
+	box := tableGridCell(c, rIdx, cIdx, colW, needHScroll).Padding(frame.padY, frame.padX)
 	s.recordTableCellLayoutBounds(blockID, rIdx, cIdx, box, gridRowElem, gridElem, needHScroll)
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordTableCellWinRect(blockID, rIdx, cIdx, r, needHScroll)
@@ -3782,8 +3799,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		}
 	})
 	box.Cursor(ui.CursorText)
-	_ = headerBG
-	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, pal, pal.Table(), isCellFocused, cellSelected)
+	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, *pal, frame.colors, isCellFocused, cellSelected)
 	if jumpTarget {
 		bg = pal.EditorSelectionBG().Alpha(s.jumpAlpha).Over(bg)
 	}
@@ -3803,7 +3819,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		}
 		cellBlock := model.Block{ID: blockID, Kind: model.BlockParagraph, Spans: cell.Spans}
 		if isCellFocused {
-			draft := cell.PlainText()
+			draft := txt
 			cellKey := tableCellKey{BlockID: blockID, Row: rIdx, Col: cIdx}
 			st := s.tableInputState(cellKey)
 			syncSel := s.selSyncPending && s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx
@@ -4044,7 +4060,6 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				s.focusPreventScroll = false
 			}
 		} else {
-			txt := cell.PlainText()
 			var t ui.Element
 			var cellPathCursor bool
 			if txt == "" {
@@ -4091,7 +4106,10 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				var cellPathLinks []appUi.RichLinkRange
 				cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
 				if len(cellBands) > 0 || len(codeRanges) > 0 {
-					spansCopy := s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
+					spansCopy := renderSpans
+					if len(codeRanges) > 0 {
+						spansCopy = s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
+					}
 					effFont := edFont
 					if effFont == "" {
 						effFont = c.Theme().Font

@@ -171,6 +171,12 @@ func (s *Session) blockSelectionLen(idx int) int {
 // blockSelectionSpanRange returns the selected [lo, hi) rune range inside block idx,
 // whether the entire block is covered, and whether the block participates in the selection.
 func (s *Session) blockSelectionSpanRange(idx int) (lo, hi int, fullBlock, selected bool) {
+	return s.blockSelectionSpanRangeWithLength(idx, -1)
+}
+
+// A table already counted all separators and runes for its cell offsets.
+// Other blocks defer counting until we know the selection intersects them.
+func (s *Session) blockSelectionSpanRangeWithLength(idx, rlen int) (lo, hi int, fullBlock, selected bool) {
 	if !s.hasNonEmptySelection() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return 0, 0, false, false
 	}
@@ -178,7 +184,9 @@ func (s *Session) blockSelectionSpanRange(idx int) (lo, hi int, fullBlock, selec
 	if idx < a.Block || idx > b.Block {
 		return 0, 0, false, false
 	}
-	rlen := s.blockSelectionLen(idx)
+	if rlen < 0 {
+		rlen = s.blockSelectionLen(idx)
+	}
 	if a.Block != b.Block && idx == b.Block && b.Offset == 0 {
 		if rlen == 0 {
 			return 0, 0, true, true
@@ -2415,14 +2423,21 @@ func (s *Session) hitTableCellCoords(blockID model.BlockID, wx, wy float32) (bes
 	return bestR, bestC, ok
 }
 
-func buildTableCellOffsets(tbl *model.TableData) [][]int {
+func buildTableCellOffsets(tbl *model.TableData) ([][]int, int) {
 	if tbl == nil || len(tbl.Rows) == 0 {
-		return nil
+		return nil, 0
 	}
 	offsets := make([][]int, len(tbl.Rows))
+	// Store the row slices in a single buffer, including ragged tables.
+	count := 0
+	for _, row := range tbl.Rows {
+		count += len(row)
+	}
+	cells := make([]int, count)
 	pos := 0
 	for rIdx, row := range tbl.Rows {
-		rowOffs := make([]int, len(row))
+		rowOffs := cells[:len(row):len(row)]
+		cells = cells[len(row):]
 		for cIdx, cell := range row {
 			rowOffs[cIdx] = pos
 			pos += utf8.RuneCountInString(cell.PlainText())
@@ -2435,7 +2450,7 @@ func buildTableCellOffsets(tbl *model.TableData) [][]int {
 			pos++
 		}
 	}
-	return offsets
+	return offsets, pos
 }
 
 // The prefix stays valid across edits to this cell only. Moving to another

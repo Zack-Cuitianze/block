@@ -70,6 +70,7 @@ type tableGridGeom struct {
 	rowH           []float32
 	cellOffsetsRev uint64
 	cellOffsets    [][]int
+	textRunes      int
 }
 
 func tableCellTextWeight(tbl *model.TableData, row, col int) int {
