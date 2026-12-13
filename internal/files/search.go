@@ -700,12 +700,12 @@ func firstContentLineBytes(data []byte) string {
 		if len(trimmed) > 0 {
 			trimmed = bytes.TrimSpace(bytes.TrimLeft(trimmed, "#"))
 			if len(trimmed) > 0 {
-				s := string(trimmed)
-				if utf8.RuneCountInString(s) > 70 {
-					runes := []rune(s)
-					return string(runes[:70])
+				end := 0
+				for count := 0; count < 70 && end < len(trimmed); count++ {
+					_, size := utf8.DecodeRune(trimmed[end:])
+					end += size
 				}
-				return s
+				return string(trimmed[:end])
 			}
 		}
 		if !more {

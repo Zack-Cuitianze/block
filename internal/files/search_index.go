@@ -17,13 +17,19 @@ import (
 	"block/internal/fuzzy"
 	"block/internal/model"
 	"block/internal/theme"
+
+	"github.com/klauspost/compress/s2"
 )
 
 const (
-	// searchIndexMaxBytes caps total in-memory raw Markdown bytes across all
+	// searchIndexMaxBytes caps stored Markdown bytes across all
 	// indexed notebook roots so the search index stays comfortably inside the
 	// 256 MiB GOMEMLIMIT configured in internal/app/memory.go.
 	searchIndexMaxBytes int64 = 64 << 20
+	// Small notebooks fit as-is. Compress only substantial collections,
+	// where it avoids evicting bodies and rereading them on each keystroke.
+	compactSearchRootBytes = 8 << 20
+	compactSearchFileBytes = 8 << 10
 	// searchIndexMaxWorkers bounds concurrent disk reads when warming or refreshing.
 	searchIndexMaxWorkers = 6
 	// searchRefreshMinInterval avoids redundant directory stat walks when search
@@ -40,11 +46,13 @@ type indexedFile struct {
 	size                 int64
 	data                 []byte
 	hasData              bool
+	compressed           bool
 	tooLargeOrBinary     bool
 	hasASCIIFoldNonASCII bool
 	hasCaseFoldNonASCII  bool
 	hanInitialMask       uint32
 	firstLine            string
+	filter               *bodyFilter
 }
 
 type searchIndexRootKey struct {
@@ -120,16 +128,91 @@ func searchOptsFingerprint(opts ScanOptions) string {
 	return b.String()
 }
 
-func analyzeIndexedBytes(data []byte) (hasASCIIFoldNonASCII, hasCaseFoldNonASCII bool, hanInitialMask uint32) {
+// A negative filter for larger notes. Hash collisions only cause a scan,
+// never a hit: actual matching and highlight offsets still use the body.
+type bodyFilter struct {
+	bits         [16]uint64
+	readings     fuzzy.HanReadings
+	beforeBridge uint32
+}
+
+func filterBit(key uint32) uint32 { return (key * 0x9e3779b1) >> 22 }
+func (h *bodyFilter) add(key uint32) {
+	k := filterBit(key)
+	h.bits[k/64] |= 1 << (k % 64)
+}
+func (h *bodyFilter) has(key uint32) bool {
+	k := filterBit(key)
+	return h.bits[k/64]&(1<<(k%64)) != 0
+}
+func asciiPair(a, b byte) uint32 { return 0x110000 + uint32(a)*128 + uint32(b) }
+func indexLower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+func (h *bodyFilter) addASCII(a, b byte) {
+	a = indexLower(a)
+	if b < utf8.RuneSelf {
+		h.add(asciiPair(a, indexLower(b)))
+	}
+	// Literal prefixes may run straight into a Han syllable, or across
+	// separators that the pinyin matcher accepts between syllables.
+	if a >= 'a' && a <= 'z' && (b >= utf8.RuneSelf || b == ' ' || b == '-' || b == '_' || b == '/' || b == '.') {
+		h.beforeBridge |= 1 << (a - 'a')
+	}
+}
+
+func (f *indexedFile) mayContainLiteral(raw, folded string, ascii bool) bool {
+	h := f.filter
+	if h == nil || !f.hasData {
+		return true
+	}
+	if ascii && !f.hasASCIIFoldNonASCII {
+		for i := 1; i < len(folded); i++ {
+			if !h.has(asciiPair(folded[i-1], folded[i])) {
+				return false
+			}
+		}
+	} else if !ascii && !f.hasCaseFoldNonASCII && raw == folded {
+		for _, r := range raw {
+			if r >= utf8.RuneSelf && !h.has(uint32(r)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (f *indexedFile) analyze(raw []byte) {
+	if len(raw) >= 4096 {
+		f.filter = new(bodyFilter)
+	}
+	f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask = analyzeIndexedBytes(raw, f.filter)
+	f.firstLine = firstContentLineBytes(raw)
+}
+
+func analyzeIndexedBytes(data []byte, h *bodyFilter) (hasASCIIFoldNonASCII, hasCaseFoldNonASCII bool, hanInitialMask uint32) {
+	var readings *fuzzy.HanReadings
+	if h != nil {
+		readings = &h.readings
+	}
 	for i := 0; i < len(data); {
 		if data[i] < utf8.RuneSelf {
+			if h != nil && i+1 < len(data) {
+				h.addASCII(data[i], data[i+1])
+			}
 			i++
 			continue
 		}
 		r, sz := utf8.DecodeRune(data[i:])
 		i += sz
+		if h != nil {
+			h.add(uint32(r))
+		}
 		if r >= 0x4E00 && r <= 0x9FFF {
-			hanInitialMask |= fuzzy.HanInitialMask(r)
+			hanInitialMask |= fuzzy.IndexHan(r, readings)
 			continue
 		}
 		// Fast skip common CJK/Hangul/Kana/CJK punctuation ranges that never case-fold.
@@ -149,37 +232,91 @@ func analyzeIndexedBytes(data []byte) (hasASCIIFoldNonASCII, hasCaseFoldNonASCII
 	return hasASCIIFoldNonASCII, hasCaseFoldNonASCII, hanInitialMask
 }
 
-func buildIndexedFile(fullPath, stem, relStem, notebook string, info os.FileInfo, allowBody bool) *indexedFile {
+// The cache owns compact bytes. A scan worker borrows a decode buffer for
+// its whole pass, and only for files that pass the negative filter.
+type searchBuffer struct{ data []byte }
+
+var searchBuffers = sync.Pool{New: func() any { return new(searchBuffer) }}
+
+func (b *searchBuffer) release() {
+	if cap(b.data) <= 256<<10 {
+		searchBuffers.Put(b)
+	}
+}
+
+func (f *indexedFile) setData(raw []byte, owned, compact bool) {
+	if len(raw) > maxSearchFileBytes || !utf8.Valid(raw) {
+		f.tooLargeOrBinary = true
+		return
+	}
+	f.hasData = true
+	f.analyze(raw)
+	if compact && len(raw) >= compactSearchFileBytes {
+		buf := searchBuffers.Get().(*searchBuffer)
+		buf.data = s2.EncodeSnappy(buf.data[:cap(buf.data)], raw)
+		if len(buf.data) <= len(raw)*3/4 {
+			f.data = bytes.Clone(buf.data)
+			f.compressed = true
+		}
+		buf.release()
+		if f.compressed {
+			return
+		}
+	}
+	if !owned {
+		raw = bytes.Clone(raw)
+	}
+	f.data = raw
+}
+
+// Borrow a worker-local buffer for large candidate files instead of
+// allocating a full uncompressed copy of every note during a cold scan.
+// A size change or short read falls back to a normal complete read.
+func (b *searchBuffer) read(path string, size int64) ([]byte, error) {
+	if cap(b.data) < int(size)+1 {
+		b.data = make([]byte, size+1)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	n, err := file.Read(b.data[:size+1])
+	_ = file.Close()
+	if err == nil && int64(n) == size {
+		return b.data[:n], nil
+	}
+	return os.ReadFile(path)
+}
+
+func buildIndexedFile(d discoveredSearchFile, allowBody bool, scratch *searchBuffer) *indexedFile {
 	f := &indexedFile{
-		path:     fullPath,
-		notebook: notebook,
-		stem:     stem,
-		relStem:  relStem,
+		path: d.fullPath, notebook: d.notebook, stem: d.stem, relStem: d.relStem,
+		size: d.info.Size(), modTimeNano: d.info.ModTime().UnixNano(),
 	}
-	if info != nil {
-		f.modTimeNano = info.ModTime().UnixNano()
-		f.size = info.Size()
-	}
-	if info == nil || info.Size() > maxSearchFileBytes {
+	if f.size > maxSearchFileBytes {
 		f.tooLargeOrBinary = true
 		return f
 	}
 	if !allowBody {
 		return f
 	}
-	raw, err := os.ReadFile(fullPath)
-	if err != nil || !utf8.Valid(raw) {
+	borrow := scratch != nil && f.size >= compactSearchFileBytes
+	var raw []byte
+	var err error
+	if borrow {
+		raw, err = scratch.read(f.path, f.size)
+	} else {
+		raw, err = os.ReadFile(f.path)
+	}
+	if err != nil {
 		f.tooLargeOrBinary = true
 		return f
 	}
-	f.data = raw
-	f.hasData = true
-	f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask = analyzeIndexedBytes(raw)
-	f.firstLine = firstContentLineBytes(raw)
+	f.setData(raw, !borrow, borrow)
 	return f
 }
 
-func buildIndexedFileFromBytes(fullPath, stem, relStem, notebook string, modTimeNano, size int64, raw []byte) *indexedFile {
+func buildIndexedFileFromBytes(fullPath, stem, relStem, notebook string, modTimeNano, size int64, raw []byte, compact bool) *indexedFile {
 	f := &indexedFile{
 		path:        fullPath,
 		notebook:    notebook,
@@ -188,16 +325,7 @@ func buildIndexedFileFromBytes(fullPath, stem, relStem, notebook string, modTime
 		modTimeNano: modTimeNano,
 		size:        size,
 	}
-	if int64(len(raw)) > maxSearchFileBytes || !utf8.Valid(raw) {
-		f.tooLargeOrBinary = true
-		return f
-	}
-	cp := make([]byte, len(raw))
-	copy(cp, raw)
-	f.data = cp
-	f.hasData = true
-	f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask = analyzeIndexedBytes(cp)
-	f.firstLine = firstContentLineBytes(cp)
+	f.setData(raw, false, compact)
 	return f
 }
 
@@ -321,7 +449,11 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 		bodyBudget = 0
 	}
 
+	var totalSize int64
 	for i, d := range discovered {
+		if d.info.Size() <= maxSearchFileBytes {
+			totalSize += d.info.Size()
+		}
 		if old := byPath[d.fullPath]; old != nil &&
 			old.stem == d.stem && old.relStem == d.relStem && old.notebook == d.notebook &&
 			old.modTimeNano == d.info.ModTime().UnixNano() && old.size == d.info.Size() {
@@ -334,61 +466,47 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 	}
 
 	if len(toRead) > 0 {
-		workers := min(max(runtime.GOMAXPROCS(0), 1), searchIndexMaxWorkers)
-		if workers > len(toRead) {
-			workers = len(toRead)
-		}
-		if workers <= 1 {
-			for _, idx := range toRead {
-				if err := ctx.Err(); err != nil {
-					return nil, false, err
-				}
-				d := discovered[idx]
-				allowBody := d.info != nil && d.info.Size() <= maxSearchFileBytes && cachedBytes.Load()+d.info.Size() <= bodyBudget
-				f := buildIndexedFile(d.fullPath, d.stem, d.relStem, d.notebook, d.info, allowBody)
-				if f.hasData {
-					cachedBytes.Add(int64(len(f.data)))
-				}
-				files[idx] = f
+		var next atomic.Int64
+		// Reserve the source size before reading, then return the saving
+		// immediately. Concurrent workers cannot overbook the body budget.
+		read := func() {
+			var scratch *searchBuffer
+			if totalSize >= compactSearchRootBytes {
+				scratch = new(searchBuffer)
 			}
-		} else {
-			jobs := make(chan int, len(toRead))
-			for _, idx := range toRead {
-				jobs <- idx
-			}
-			close(jobs)
-			var wg sync.WaitGroup
-			var firstErr atomic.Value
-			for range workers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					for idx := range jobs {
-						if err := ctx.Err(); err != nil {
-							firstErr.CompareAndSwap(nil, err)
-							return
-						}
-						d := discovered[idx]
-						allowBody := false
-						if d.info != nil && d.info.Size() <= maxSearchFileBytes {
-							if cachedBytes.Add(d.info.Size()) <= bodyBudget {
-								allowBody = true
-							} else {
-								cachedBytes.Add(-d.info.Size())
-							}
-						}
-						f := buildIndexedFile(d.fullPath, d.stem, d.relStem, d.notebook, d.info, allowBody)
-						if allowBody && !f.hasData && d.info != nil {
-							cachedBytes.Add(-d.info.Size())
-						}
-						files[idx] = f
+			for ctx.Err() == nil {
+				pos := int(next.Add(1) - 1)
+				if pos >= len(toRead) {
+					return
+				}
+				i := toRead[pos]
+				d := discovered[i]
+				size := d.info.Size()
+				allow := size <= maxSearchFileBytes
+				if allow && cachedBytes.Add(size) > bodyBudget {
+					cachedBytes.Add(-size)
+					allow = false
+				}
+				f := buildIndexedFile(d, allow, scratch)
+				if allow {
+					used := int64(len(f.data))
+					if cachedBytes.Add(used-size) > bodyBudget && used > size {
+						cachedBytes.Add(-used)
+						f.data, f.hasData, f.compressed, f.filter = nil, false, false, nil
 					}
-				}()
+				}
+				files[i] = f
 			}
-			wg.Wait()
-			if v := firstErr.Load(); v != nil {
-				return nil, false, v.(error)
-			}
+		}
+		var wg sync.WaitGroup
+		workers := min(max(1, runtime.GOMAXPROCS(0)), searchIndexMaxWorkers, len(toRead))
+		for i := 1; i < workers; i++ {
+			wg.Go(read)
+		}
+		read()
+		wg.Wait()
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
 		}
 	}
 
@@ -649,6 +767,10 @@ func ReadCachedNoteBytes(path string) ([]byte, int64, int64, bool) {
 	if f == nil || !f.hasData {
 		return nil, 0, 0, false
 	}
+	if f.compressed {
+		data, err := s2.Decode(nil, f.data)
+		return data, f.modTimeNano, f.size, err == nil
+	}
 	return f.data, f.modTimeNano, f.size, true
 }
 
@@ -691,8 +813,19 @@ func NotifySearchIndexFileChanged(path string, content []byte) {
 			relStem = filepath.ToSlash(relDir) + "/" + stem
 		}
 		notebook := filepath.Base(r.root)
-		nf := buildIndexedFileFromBytes(clean, stem, relStem, notebook, modTimeNano, size, content)
+		compact := defaultSearchIdx.totalBytes >= compactSearchRootBytes
+		if old := r.byPath[clean]; old != nil && old.compressed {
+			compact = true
+		}
+		nf := buildIndexedFileFromBytes(clean, stem, relStem, notebook, modTimeNano, size, content, compact)
 
+		available := searchIndexMaxBytes - defaultSearchIdx.totalBytes
+		if old := r.byPath[clean]; old != nil {
+			available += int64(len(old.data))
+		}
+		if int64(len(nf.data)) > available {
+			nf.data, nf.hasData, nf.compressed, nf.filter = nil, false, false, nil
+		}
 		if old, exists := r.byPath[clean]; exists {
 			delta := int64(len(nf.data)) - int64(len(old.data))
 			r.bodyBytes += delta
@@ -892,6 +1025,8 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 			wg.Add(1)
 			go func(wid int) {
 				defer wg.Done()
+				buf := searchBuffers.Get().(*searchBuffer)
+				defer buf.release()
 				var localTitles []rankedSearchHit
 				var localBodies []rankedSearchHit
 				for {
@@ -917,7 +1052,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 					}
 					skipBody := int(exactBodyCount.Load()) >= maxSearchHits
 					if !pass2 {
-						ranked, ok, bodyExact, err := inspectIndexedFilePass1(ctx, f, spec, skipBody)
+						ranked, ok, bodyExact, err := inspectIndexedFilePass1(ctx, f, spec, skipBody, buf)
 						if err != nil {
 							firstErr.CompareAndSwap(nil, err)
 							return
@@ -957,7 +1092,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 						if !multiTok && !f.mayMatchPinyin(spec) {
 							continue
 						}
-						ranked, ok, err := inspectIndexedFilePass2(ctx, f, spec, skipBody)
+						ranked, ok, err := inspectIndexedFilePass2(ctx, f, spec, skipBody, buf)
 						if err != nil {
 							firstErr.CompareAndSwap(nil, err)
 							return
@@ -1077,12 +1212,38 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 
 // An uncached body has an unknown initial mask, not an empty one.
 func (f *indexedFile) mayMatchPinyin(spec searchQuerySpec) bool {
-	return spec.pinyinMatcher != nil && !f.tooLargeOrBinary && (!f.hasData || spec.pinyinMatcher.CanMatchHanInitialMask(f.hanInitialMask))
+	m := spec.pinyinMatcher
+	if m == nil || f.tooLargeOrBinary {
+		return false
+	}
+	if !f.hasData {
+		return true
+	}
+	if !m.CanMatchHanInitialMask(f.hanInitialMask) {
+		return false
+	}
+	h := f.filter
+	if h == nil || f.hasASCIIFoldNonASCII || m.CanStartWithHan(&h.readings) {
+		return true
+	}
+	// A literal prefix must start with the first two letters, unless a
+	// Han reading or bridge follows the first. Fall back for mixed queries.
+	q := spec.folded
+	if len(q) < 2 || !fuzzy.IsASCII(spec.raw) || q[0] < 'a' || q[0] > 'z' || q[1] < 'a' || q[1] > 'z' {
+		return true
+	}
+	return h.beforeBridge&(1<<(q[0]-'a')) != 0 || h.has(asciiPair(q[0], q[1]))
 }
 
-func indexedFileData(f *indexedFile) ([]byte, bool, bool, uint32) {
+func indexedFileData(f *indexedFile, buf *searchBuffer) ([]byte, bool, bool, uint32) {
 	if f.hasData {
-		return f.data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask
+		if !f.compressed {
+			return f.data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask
+		}
+		if data, err := s2.Decode(buf.data[:cap(buf.data)], f.data); err == nil {
+			buf.data = data
+			return data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask
+		}
 	}
 	if f.tooLargeOrBinary {
 		return nil, false, false, 0
@@ -1091,7 +1252,7 @@ func indexedFileData(f *indexedFile) ([]byte, bool, bool, uint32) {
 	if err != nil || int64(len(raw)) > maxSearchFileBytes || !utf8.Valid(raw) {
 		return nil, false, false, 0
 	}
-	hasAF, hasCF, hanMask := analyzeIndexedBytes(raw)
+	hasAF, hasCF, hanMask := analyzeIndexedBytes(raw, nil)
 	return raw, hasAF, hasCF, hanMask
 }
 
@@ -1177,13 +1338,17 @@ func findWholeFileExactMatch(ctx context.Context, data []byte, hasASCIIFoldNonAS
 	return 0, 0, 0, nil, false, nil
 }
 
-func inspectIndexedFilePass1(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool) (rankedSearchHit, bool, bool, error) {
+func inspectIndexedFilePass1(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool, buf *searchBuffer) (rankedSearchHit, bool, bool, error) {
 	titleMatched, titleTier, titleStart, titleScore := matchTitleOrPath(f.stem, f.relStem, spec)
 	if !titleMatched && skipBody {
 		return rankedSearchHit{}, false, false, nil
 	}
 
-	data, hasAF, hasCF, _ := indexedFileData(f)
+	var data []byte
+	var hasAF, hasCF bool
+	if f.mayContainLiteral(spec.raw, spec.folded, spec.isASCII) {
+		data, hasAF, hasCF, _ = indexedFileData(f, buf)
+	}
 	if len(data) > 0 && (!skipBody || titleMatched) {
 		lnum, s, e, lb, ok, err := findWholeFileExactMatch(ctx, data, hasAF, hasCF, spec)
 		if err != nil {
@@ -1240,11 +1405,11 @@ func inspectIndexedFilePass1(ctx context.Context, f *indexedFile, spec searchQue
 	}, true, false, nil
 }
 
-func inspectIndexedFilePass2(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool) (rankedSearchHit, bool, error) {
+func inspectIndexedFilePass2(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool, buf *searchBuffer) (rankedSearchHit, bool, error) {
 	titleMatched, titleTier, titleStart, titleScore := matchTitleOrPath(f.stem, f.relStem, spec)
 	if !titleMatched && skipBody {
 		return rankedSearchHit{}, false, nil
 	}
-	data, hasAF, hasCF, hanMask := indexedFileData(f)
+	data, hasAF, hasCF, hanMask := indexedFileData(f, buf)
 	return inspectSearchDataSlow(ctx, data, hasAF, hasCF, hanMask, f.path, f.stem, f.notebook, f.firstLine, titleMatched, titleTier, titleStart, titleScore, spec, skipBody)
 }

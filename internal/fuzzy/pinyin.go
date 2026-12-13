@@ -874,6 +874,19 @@ func FindBodyPinyinRanges(text, query string) [][2]int {
 // HanInitialMask returns a 26-bit mask of ASCII pinyin starting letters ('a'..'z')
 // for a CJK Unified Ideograph rune r, or 0 if r has no pinyin entry.
 func HanInitialMask(r rune) uint32 {
+	return IndexHan(r, nil)
+}
+
+// HanReadings represents all possible syllables of a set of Han characters,
+// including alternate pronunciations.
+type HanReadings [(len(pinyinSyllables) + 63) / 64]uint64
+
+func (h *HanReadings) add(id uint16)      { h[id/64] |= 1 << (id % 64) }
+func (h *HanReadings) has(id uint16) bool { return h[id/64]&(1<<(id%64)) != 0 }
+
+// IndexHan returns the initial mask and optionally records the syllables
+// during the same lookup.
+func IndexHan(r rune, readings *HanReadings) uint32 {
 	if r < pinyinRangeStart || r > pinyinRangeEnd {
 		return 0
 	}
@@ -881,10 +894,19 @@ func HanInitialMask(r rune) uint32 {
 	if hid == 0 {
 		return 0
 	}
+	if hid&pinyinPolyFlag == 0 {
+		if readings != nil {
+			readings.add(hid)
+		}
+		return 1 << (pinyinSyllables[hid][0] - 'a')
+	}
 	var sids [8]uint16
 	n := hanSyllableIDs(hid, &sids)
 	var mask uint32
 	for i := range n {
+		if readings != nil {
+			readings.add(sids[i])
+		}
 		syl := pinyinSyllables[sids[i]]
 		if len(syl) > 0 && syl[0] >= 'a' && syl[0] <= 'z' {
 			mask |= 1 << (syl[0] - 'a')
@@ -898,7 +920,7 @@ func HanInitialMask(r rune) uint32 {
 type BodyPinyinMatcher struct {
 	cq             compiledPinyinQuery
 	q0             rune
-	starts         [len(pinyinSyllables)]bool
+	starts         HanReadings
 	needHanInitial uint32 // non-zero when a match MUST start with one of these Han initials
 }
 
@@ -917,12 +939,12 @@ func CompileBodyPinyin(query string) (*BodyPinyinMatcher, bool) {
 	}
 	for sid, syl := range pinyinSyllables {
 		if fits(syl) {
-			m.starts[sid] = true
+			m.starts.add(uint16(sid))
 			continue
 		}
 		for _, alt := range pinyinFuzzyVariants[uint16(sid)] {
 			if fits(alt) {
-				m.starts[sid] = true
+				m.starts.add(uint16(sid))
 				break
 			}
 		}
@@ -945,6 +967,17 @@ func (m *BodyPinyinMatcher) CanMatchHanInitialMask(mask uint32) bool {
 		return false
 	}
 	return true
+}
+
+// CanStartWithHan checks only matches starting on a Han character.
+// Callers must separately consider a literal prefix such as "AI账号".
+func (m *BodyPinyinMatcher) CanStartWithHan(h *HanReadings) bool {
+	for i, mask := range m.starts {
+		if h[i]&mask != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // FindFirstInLine finds the first strict body-pinyin byte range [start, end) in line.
@@ -1008,13 +1041,13 @@ func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (i
 
 func (m *BodyPinyinMatcher) canStartHan(entry uint16) bool {
 	if entry&pinyinPolyFlag == 0 {
-		return m.starts[entry] && rune(pinyinSyllables[entry][0]) == m.q0
+		return m.starts.has(entry) && rune(pinyinSyllables[entry][0]) == m.q0
 	}
 	var ids [8]uint16
 	n := hanSyllableIDs(entry, &ids)
 	possible, initial := false, false
 	for _, id := range ids[:n] {
-		possible = possible || m.starts[id]
+		possible = possible || m.starts.has(id)
 		initial = initial || len(pinyinSyllables[id]) > 0 && rune(pinyinSyllables[id][0]) == m.q0
 	}
 	return possible && initial
