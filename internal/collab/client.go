@@ -52,6 +52,12 @@ type RoomClient struct {
 	hasLocalSeed  bool   // initial Markdown or restored cache may contain offline changes
 	baseStateSnap []byte // S0 Yjs binary snapshot aligned with disk Markdown for 3-way fork merges
 
+	// Serialize cache writers so an older snapshot can never land last.
+	cacheMu    sync.Mutex
+	cacheRev   uint64
+	cacheEpoch uint64
+	diskRev    uint64
+
 	phase             ConnectionPhase
 	lastError         string
 	agreedProto       string
@@ -151,7 +157,7 @@ func (rc *RoomClient) Close() {
 		}
 		_ = ws.Close()
 	}
-	rc.persistLocalCache()
+	rc.persistLocalCache(false)
 }
 
 func (rc *RoomClient) RetryNow() {
@@ -181,17 +187,39 @@ func (rc *RoomClient) cacheFilePath() string {
 	return filepath.Join(rc.dataDir, "collab", "client-cache", safeID+".json")
 }
 
-func (rc *RoomClient) persistLocalCache() {
+func (rc *RoomClient) persistLocalCache(markDisk bool) {
+	if rc.dataDir == "" && !markDisk {
+		return
+	}
+	rc.cacheMu.Lock()
+	defer rc.cacheMu.Unlock()
+	rc.mu.RLock()
+	keys, epoch := rc.keys, rc.keyEpoch
+	rc.mu.RUnlock()
+
+	known := rc.cacheRev
+	if rc.dataDir == "" {
+		known = rc.diskRev
+	} else if epoch != rc.cacheEpoch || (markDisk && rc.diskRev != known) {
+		known = 0
+	}
+	snap, rev := rc.crdt.snapshotSince(known)
+	if snap == nil {
+		return
+	}
+	if markDisk {
+		rc.mu.Lock()
+		rc.baseStateSnap = snap
+		rc.mu.Unlock()
+		rc.diskRev = rev
+	}
+	if rev == rc.cacheRev && epoch == rc.cacheEpoch {
+		return
+	}
 	p := rc.cacheFilePath()
 	if p == "" {
 		return
 	}
-	rc.mu.RLock()
-	keys := rc.keys
-	epoch := rc.keyEpoch
-	rc.mu.RUnlock()
-
-	snap := rc.crdt.SnapshotState()
 	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("cache:"+rc.roomID), snap)
 	if err != nil {
 		return
@@ -202,8 +230,10 @@ func (rc *RoomClient) persistLocalCache() {
 		BaseSnapCrypt: enc,
 		UpdatedAt:     time.Now().UTC(),
 	}
-	raw, _ := json.Marshal(item)
-	_ = writeFileAtomic(p, raw, 0o600)
+	raw, err := json.Marshal(item)
+	if err == nil && writeFileAtomic(p, raw, 0o600) == nil {
+		rc.cacheRev, rc.cacheEpoch = rev, epoch
+	}
 }
 
 func (rc *RoomClient) loadLocalCache() {
@@ -384,16 +414,12 @@ func (rc *RoomClient) PushLocalMarkdown(md string) {
 		rc.pendingOfflineOps++
 		rc.mu.Unlock()
 	}
-	rc.persistLocalCache()
+	rc.persistLocalCache(false)
 }
 
 // MarkDiskSaved records the current CRDT snapshot as S0 aligned with the file written to disk.
 func (rc *RoomClient) MarkDiskSaved() {
-	snap := rc.crdt.SnapshotState()
-	rc.mu.Lock()
-	rc.baseStateSnap = snap
-	rc.mu.Unlock()
-	rc.persistLocalCache()
+	rc.persistLocalCache(true)
 }
 
 // ForkAndMergeDisk merges an external disk edit into CRDT using base S0 and emits encrypted delta.
@@ -535,7 +561,7 @@ func (rc *RoomClient) RotatePasscode(newSecret string) (RoomKeys, error) {
 	rc.mu.Unlock()
 
 	_ = rc.trySendEnvelope(env)
-	rc.persistLocalCache()
+	rc.persistLocalCache(false)
 	rc.notifyStateChanged()
 	return newKeys, nil
 }

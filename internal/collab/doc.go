@@ -14,12 +14,13 @@ const ytextRootName = "md"
 
 // CRDTDocument wraps a pure-Go ygo CRDT document synchronized over encrypted Yjs updates.
 type CRDTDocument struct {
-	mu      sync.Mutex
-	doc     *crdt.Doc
-	text    *crdt.YText
-	rawMD   string // exact Y.Text, distinct from the repaired editor representation
-	lastMD  string
-	pending [][]byte
+	mu       sync.Mutex
+	doc      *crdt.Doc
+	text     *crdt.YText
+	rawMD    string // exact Y.Text, distinct from the repaired editor representation
+	lastMD   string
+	pending  [][]byte
+	revision uint64 // includes CRDT-only changes such as tombstones
 }
 
 const maxYjsClientIDMask = uint64(0x0000FFFFFFFFFFFF) // keep strictly within Yjs 53-bit varuint safe range
@@ -39,8 +40,9 @@ func NewCRDTDocument(clientID uint64, initialMD string) *CRDTDocument {
 	doc := crdt.New(crdt.WithClientID(crdt.ClientID(clientID)), crdt.WithGC(true))
 	txt := doc.GetText(ytextRootName)
 	d := &CRDTDocument{
-		doc:  doc,
-		text: txt,
+		doc:      doc,
+		text:     txt,
+		revision: 1,
 	}
 	doc.OnUpdate(func(u []byte, origin any) {
 		if origin == "local" || origin == "merge-disk" {
@@ -95,9 +97,19 @@ func (d *CRDTDocument) EncodeStateAsUpdate(remoteSV []byte) ([]byte, error) {
 
 // SnapshotState encodes the full Yjs doc binary snapshot (for disk fork merges & caching).
 func (d *CRDTDocument) SnapshotState() []byte {
+	snap, _ := d.snapshotSince(0)
+	return snap
+}
+
+// Compare and encode under the same lock. Identical Markdown is not enough
+// to tell whether a peer has integrated a deletion or other metadata.
+func (d *CRDTDocument) snapshotSince(rev uint64) ([]byte, uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return crdt.EncodeStateAsUpdateV1(d.doc, nil)
+	if rev != 0 && d.revision == rev {
+		return nil, rev
+	}
+	return crdt.EncodeStateAsUpdateV1(d.doc, nil), d.revision
 }
 
 // LoadSnapshot applies a stored snapshot into this document with "init" origin (no outgoing echo).
@@ -107,6 +119,7 @@ func (d *CRDTDocument) LoadSnapshot(snap []byte) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.revision++
 	err := crdt.ApplyUpdateV1(d.doc, snap, "init")
 	d.rawMD = d.text.ToString()
 	d.lastMD = d.rawMD
@@ -131,6 +144,7 @@ func (d *CRDTDocument) CommitLocalMarkdown(nextMD string) ([]byte, bool) {
 		return nil, false
 	}
 	d.pending = nil
+	d.revision++
 	d.doc.Transact(func(tx *crdt.Transaction) {
 		if del > 0 {
 			d.text.Delete(tx, pos, del)
@@ -178,6 +192,7 @@ func (d *CRDTDocument) applyRemoteUpdates(updates [][]byte) (string, bool, error
 			updates = [][]byte{merged}
 		}
 	}
+	d.revision++
 	for _, update := range updates {
 		if len(update) == 0 {
 			continue
@@ -234,6 +249,7 @@ func (d *CRDTDocument) ForkAndMergeDisk(baseStateSnap []byte, diskMD string) (me
 	svBefore := crdt.EncodeStateVectorV1(d.doc)
 	beforeLive := d.rawMD
 	forkState := crdt.EncodeStateAsUpdateV1(baseDoc, nil)
+	d.revision++
 	err = crdt.ApplyUpdateV1(d.doc, forkState, "remote")
 	d.rawMD = d.text.ToString()
 	if err != nil {
