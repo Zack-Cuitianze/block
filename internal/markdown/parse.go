@@ -3630,18 +3630,6 @@ func isPlainTextBlock(b *model.Block) bool {
 	return false
 }
 
-func nextNonBlankBlocks(blocks []model.Block) []*model.Block {
-	out := make([]*model.Block, len(blocks))
-	var seen *model.Block
-	for i := len(blocks) - 1; i >= 0; i-- {
-		out[i] = seen
-		if !isBlankBlock(&blocks[i]) {
-			seen = &blocks[i]
-		}
-	}
-	return out
-}
-
 func requiredSeparator(this *model.Block, next *model.Block) bool {
 	if next == nil {
 		return false

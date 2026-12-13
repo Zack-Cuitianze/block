@@ -30,24 +30,21 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		defs, _ = collectRefDefs(strings.TrimPrefix(decodeRawBlockGuard(doc.CleanRaw), "\uFEFF"))
 	}
 
-	cleanValid := make([]int8, len(doc.Blocks))
-	if isDocUntouchedWithCache(doc, defs, cleanValid) {
-		return doc.CleanRaw
+	var cleanValid []int8
+	if doc.CleanRaw != "" {
+		cleanValid = make([]int8, len(doc.Blocks))
+		if isDocUntouchedWithCache(doc, defs, cleanValid) {
+			return doc.CleanRaw
+		}
 	}
 	if len(doc.Blocks) == 1 && isBlankBlock(&doc.Blocks[0]) {
 		return ""
 	}
 
 	var out strings.Builder
-	if len(doc.CleanRaw) > 0 {
-		out.Grow(len(doc.CleanRaw) + 64)
-	} else if len(doc.Blocks) > 16 {
-		out.Grow(len(doc.Blocks) * 64)
-	}
 	var num listNumbering
 	var listStack []int
 	blocks := doc.Blocks
-	nexts := nextNonBlankBlocks(blocks)
 	line, lineCursor := 1, 0
 	if sourceRanges != nil {
 		*sourceRanges = make([]sourceLineRange, len(blocks))
@@ -61,21 +58,27 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	} else {
 		rewriteCleanValid = cleanValid
 	}
-	// Collect any surviving literal ref-def paragraphs (e.g. untouched `[unused]: /later`) so newly
-	// serialized blocks escape `[unused]` instead of accidentally turning plain text into links on reload.
-	survivingDefs := collectSurvivingRefDefs(blocks)
+	survivingDefs, capacity := planMarkdownWrite(blocks)
+	if doc.CleanRaw != "" {
+		capacity = len(doc.CleanRaw) + 64
+	}
+	if capacity > 0 {
+		out.Grow(capacity)
+	}
 
 	afterBlank := false
+	nextContent := 0
 	for i := 0; i < len(blocks); i++ {
 		b := &blocks[i]
 		n := 0
-		if isBlankBlock(b) {
+		blank := isBlankBlock(b)
+		if blank {
 			afterBlank = true
 		} else {
 			n = num.nextWithAfterBlank(b, afterBlank)
 			afterBlank = false
 		}
-		for len(listStack) > 0 && !isBlankBlock(b) && b.Indent <= listStack[len(listStack)-1] {
+		for len(listStack) > 0 && !blank && b.Indent <= listStack[len(listStack)-1] {
 			if b.Kind.IsList() && b.Indent == listStack[len(listStack)-1] {
 				listStack = listStack[:len(listStack)-1]
 				break
@@ -92,10 +95,21 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		}
 		wantSep := false
 		if i > 0 {
-			if isBlankBlock(b) {
-				wantSep = swallowableSeparator(&blocks[i-1], nexts[i-1])
+			if blank {
+				// Look ahead only once per run of blanks, without a per-block pointer array.
+				if nextContent <= i {
+					nextContent = i + 1
+					for nextContent < len(blocks) && isBlankBlock(&blocks[nextContent]) {
+						nextContent++
+					}
+				}
+				var next *model.Block
+				if nextContent < len(blocks) {
+					next = &blocks[nextContent]
+				}
+				wantSep = swallowableSeparator(&blocks[i-1], next)
 			} else {
-				wantSep = needsSeparator(&blocks[i-1], nexts[i-1])
+				wantSep = needsSeparator(&blocks[i-1], b)
 			}
 		}
 		if wantSep {
@@ -335,10 +349,22 @@ func expandRefLinksInBlockCleanSource(b *model.Block, defs map[string]refDef, is
 	return "", false
 }
 
-func collectSurvivingRefDefs(blocks []model.Block) map[string]refDef {
+// Find surviving literal reference definitions, so newly serialized text
+// cannot accidentally turn into links. Use the same pass to size the output:
+// after a keystroke most blocks still have their original source.
+func planMarkdownWrite(blocks []model.Block) (map[string]refDef, int) {
 	var surviving map[string]refDef
+	size := 0
 	for i := range blocks {
 		b := &blocks[i]
+		if !b.Dirty && b.CleanSource != "" {
+			size += len(b.CleanSource) + 1
+		} else {
+			size += len(b.Code) + 2
+			for _, sp := range b.Spans {
+				size += len(sp.Text)
+			}
+		}
 		if b.Kind != model.BlockParagraph || b.Indent > 3 || b.QuoteDepth > 0 || b.Dirty || b.CleanSource == "" {
 			continue
 		}
@@ -361,7 +387,11 @@ func collectSurvivingRefDefs(blocks []model.Block) map[string]refDef {
 			}
 		}
 	}
-	return surviving
+	// Bound speculative growth for external documents with stale source.
+	if len(blocks) <= 1 && size < 64 {
+		return surviving, 0
+	}
+	return surviving, min(size+64, 16<<20)
 }
 
 func expandBlockRefCleanSources(blocks []model.Block, cleanRaw string) {
