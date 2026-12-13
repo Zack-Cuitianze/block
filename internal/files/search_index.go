@@ -1007,8 +1007,17 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	var exactTitleCount atomic.Int32
 	var exactBodyCount atomic.Int32
 
-	multiTok := len(spec.foldedTokens) > 1
-	needPass2 := multiTok || spec.pinyinBody
+	// Keep a title only when a later body match could improve its snippet.
+	// Each worker owns a distinct slot until the first pass has joined.
+	type pendingHit struct {
+		checked, done bool
+		title         *rankedSearchHit
+	}
+	var pending []pendingHit
+	needPass2 := len(spec.foldedTokens) > 1 || spec.pinyinBody
+	if needPass2 {
+		pending = make([]pendingHit, n)
+	}
 
 	type workerOut struct {
 		titles []rankedSearchHit
@@ -1017,7 +1026,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	outs := make([]workerOut, workers)
 
 	// Pass 1: Title matching + fast whole-file exact literal body matching (SIMD).
-	runPass := func(pass2 bool, pass1Matched []bool) error {
+	runPass := func(pass2 bool) error {
 		var nextIdx atomic.Int64
 		var firstErr atomic.Value
 		var wg sync.WaitGroup
@@ -1043,7 +1052,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 					if int(exactTitleCount.Load()) >= maxSearchHits {
 						return
 					}
-					if pass2 && pass1Matched[i] {
+					if pass2 && pending[i].done {
 						continue
 					}
 					f := files[i]
@@ -1057,42 +1066,34 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 							firstErr.CompareAndSwap(nil, err)
 							return
 						}
-						if ok {
-							if !needPass2 || bodyExact {
-								if pass1Matched != nil {
-									pass1Matched[i] = true
+						if needPass2 {
+							pending[i].checked = true
+							if !bodyExact && f.mayMatchSlow(spec) {
+								if ok && ranked.titleMatch {
+									title := ranked
+									pending[i].title = &title
 								}
-								if ranked.titleMatch {
-									if ranked.titleTier == 0 {
-										exactTitleCount.Add(1)
-									}
-									localTitles = append(localTitles, ranked)
-								} else {
-									if ranked.bodyTier == 0 {
-										exactBodyCount.Add(1)
-									}
-									localBodies = append(localBodies, ranked)
-								}
-							} else if ranked.titleMatch {
-								// Title matched without exact body hit; if needPass2, check Pass 2
-								// only if we want a better multi-token/pinyin snippet, otherwise keep title hit.
-								if !multiTok && !f.mayMatchPinyin(spec) {
-									if pass1Matched != nil {
-										pass1Matched[i] = true
-									}
-									if ranked.titleTier == 0 {
-										exactTitleCount.Add(1)
-									}
-									localTitles = append(localTitles, ranked)
-								}
+								continue
 							}
+							pending[i].done = true
+						}
+						if !ok {
+							continue
+						}
+						if ranked.titleMatch {
+							if ranked.titleTier == 0 {
+								exactTitleCount.Add(1)
+							}
+							localTitles = append(localTitles, ranked)
+						} else {
+							if ranked.bodyTier == 0 {
+								exactBodyCount.Add(1)
+							}
+							localBodies = append(localBodies, ranked)
 						}
 					} else {
 						// Pass 2: multi-token or strict body-pinyin fallback.
-						if !multiTok && !f.mayMatchPinyin(spec) {
-							continue
-						}
-						ranked, ok, err := inspectIndexedFilePass2(ctx, f, spec, skipBody, buf)
+						ranked, ok, err := inspectIndexedFilePass2(ctx, f, spec, skipBody, buf, pending[i].title)
 						if err != nil {
 							firstErr.CompareAndSwap(nil, err)
 							return
@@ -1120,22 +1121,21 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 		return nil
 	}
 
-	var pass1Matched []bool
-	if needPass2 {
-		pass1Matched = make([]bool, n)
-	}
-	if err := runPass(false, pass1Matched); err != nil {
+	if err := runPass(false); err != nil {
 		return nil, err
 	}
 	if needPass2 && int(exactTitleCount.Load()) < maxSearchHits && int(exactBodyCount.Load()) < maxSearchHits {
-		if err := runPass(true, pass1Matched); err != nil {
+		if err := runPass(true); err != nil {
 			return nil, err
 		}
 	} else if needPass2 {
 		// We skipped emitting title-only hits that deferred to Pass 2 if exactBodyCount hit cap;
 		// ensure any title-matched file not yet emitted is still included.
 		for i, f := range files {
-			if pass1Matched[i] || f == nil {
+			if pending[i].checked || f == nil {
+				if title := pending[i].title; title != nil {
+					outs[0].titles = append(outs[0].titles, *title)
+				}
 				continue
 			}
 			if titleMatched, titleTier, titleStart, titleScore := matchTitleOrPath(f.stem, f.relStem, spec); titleMatched {
@@ -1210,9 +1210,30 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	return out, nil
 }
 
+// A multi-token hit needs every token, unless the whole phrase can
+// match phonetically. Avoid decompressing bodies that cannot supply both.
+func (f *indexedFile) mayMatchSlow(spec searchQuerySpec) bool {
+	if f.mayMatchPinyin(spec) {
+		return true
+	}
+	if f.tooLargeOrBinary || len(spec.foldedTokens) < 2 {
+		return false
+	}
+	for i, token := range spec.foldedTokens {
+		if !f.mayContainLiteral(spec.rawTokens[i], token, spec.tokenASCII[i]) &&
+			!f.mayMatchReading(spec.rawTokens[i], token, spec.tokenPinyin[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // An uncached body has an unknown initial mask, not an empty one.
 func (f *indexedFile) mayMatchPinyin(spec searchQuerySpec) bool {
-	m := spec.pinyinMatcher
+	return f.mayMatchReading(spec.raw, spec.folded, spec.pinyinMatcher)
+}
+
+func (f *indexedFile) mayMatchReading(raw, q string, m *fuzzy.BodyPinyinMatcher) bool {
 	if m == nil || f.tooLargeOrBinary {
 		return false
 	}
@@ -1228,8 +1249,7 @@ func (f *indexedFile) mayMatchPinyin(spec searchQuerySpec) bool {
 	}
 	// A literal prefix must start with the first two letters, unless a
 	// Han reading or bridge follows the first. Fall back for mixed queries.
-	q := spec.folded
-	if len(q) < 2 || !fuzzy.IsASCII(spec.raw) || q[0] < 'a' || q[0] > 'z' || q[1] < 'a' || q[1] > 'z' {
+	if len(q) < 2 || !fuzzy.IsASCII(raw) || q[0] < 'a' || q[0] > 'z' || q[1] < 'a' || q[1] > 'z' {
 		return true
 	}
 	return h.beforeBridge&(1<<(q[0]-'a')) != 0 || h.has(asciiPair(q[0], q[1]))
@@ -1405,11 +1425,13 @@ func inspectIndexedFilePass1(ctx context.Context, f *indexedFile, spec searchQue
 	}, true, false, nil
 }
 
-func inspectIndexedFilePass2(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool, buf *searchBuffer) (rankedSearchHit, bool, error) {
-	titleMatched, titleTier, titleStart, titleScore := matchTitleOrPath(f.stem, f.relStem, spec)
-	if !titleMatched && skipBody {
-		return rankedSearchHit{}, false, nil
+func inspectIndexedFilePass2(ctx context.Context, f *indexedFile, spec searchQuerySpec, skipBody bool, buf *searchBuffer, title *rankedSearchHit) (rankedSearchHit, bool, error) {
+	if title == nil {
+		if skipBody {
+			return rankedSearchHit{}, false, nil
+		}
+		title = &rankedSearchHit{}
 	}
 	data, hasAF, hasCF, hanMask := indexedFileData(f, buf)
-	return inspectSearchDataSlow(ctx, data, hasAF, hasCF, hanMask, f.path, f.stem, f.notebook, f.firstLine, titleMatched, titleTier, titleStart, titleScore, spec, skipBody)
+	return inspectSearchDataSlow(ctx, data, hasAF, hasCF, hanMask, f.path, f.stem, f.notebook, f.firstLine, title.titleMatch, title.titleTier, title.titleStart, title.titleScore, spec, skipBody)
 }
