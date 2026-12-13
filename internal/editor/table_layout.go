@@ -4,6 +4,7 @@ import (
 	"hash/maphash"
 	"math"
 	"slices"
+	"strings"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -96,6 +97,9 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
 	sameTable := metaMatch && cached.tblPtr == tbl && cached.rows == len(tbl.Rows)
 	if !sameTable || cached.docRev != s.docRev {
+		// Status, category and numeric columns often repeat the same values.
+		// Share widths only within a full pass, with the font and zoom fixed.
+		var recent map[uint64]float32
 		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
 			cell := &tbl.Rows[r][c]
 			weight := tableCellTextWeight(tbl, r, c)
@@ -103,19 +107,35 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			if prev.width != 0 && prev.key == key {
 				return prev
 			}
+			if w := recent[key]; w != 0 {
+				return tableCellWidth{key: key, width: w}
+			}
 			result := tableCellWidth{key: key, width: tMinColW}
-			if cell.PlainText() == "" {
+			text := cell.PlainText()
+			if text == "" {
 				return result
 			}
 			fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
-			cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
-			spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
-			if len(spans) == 0 {
-				return result
+			var lay *ui.TextLayout
+			// Width zero measures a single line without retaining a native
+			// typesetter per value. Keep the rich path for breaks and styling.
+			if len(cell.Spans) == 1 && cell.Spans[0] == (model.Span{Text: text}) &&
+				len(text) <= 512 && !strings.ContainsAny(text, "\t\r\n\v\f\u0085\u2028\u2029") {
+				lay = ui.ShapeText(text, fnt, 0)
+			} else {
+				cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
+				spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
+				lay = ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
 			}
-			if lay := ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5}); lay != nil {
+			if lay != nil {
 				tw, _ := lay.Size()
 				result.width = max(tMinColW, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
+			}
+			if recent != nil {
+				if len(recent) >= 512 {
+					clear(recent)
+				}
+				recent[key] = result.width
 			}
 			return result
 		}
@@ -143,6 +163,9 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			n := 0
 			for _, row := range tbl.Rows {
 				n += min(cols, len(row))
+			}
+			if n >= 32 {
+				recent = make(map[uint64]float32)
 			}
 			if !metaMatch || len(cached.measured) != n {
 				cached.measured = make([]tableCellWidth, n)
