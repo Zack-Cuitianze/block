@@ -932,7 +932,7 @@ declare namespace BlockPlugin {
         path: string;
         /** Required valid UTF-8 string, max 16 MiB; pass "" to clear (cannot omit or pass null). */
         content: string;
-        /** Expected SHA-256 revision; pass "" to require non-existence (-32006 on mismatch). */
+        /** Checks the SHA-256 revision when content would change. Pass "" for creation only. Mismatches return -32006. */
         expected_revision?: string;
         /** Expected notebook root "dev:ino" identity (-32008 on mismatch). */
         expected_root_identity?: string;

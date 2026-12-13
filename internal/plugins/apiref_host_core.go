@@ -127,11 +127,12 @@ var hostMethodSpecsCore = []HostMethodSpec{
 			{Name: "notebook_root", Type: "string", Note: APIText{Zh: "笔记本根目录；省略为当前笔记本。", En: "Notebook root; defaults to the current notebook."}},
 			{Name: "path", Type: "string", Required: true, Note: APIText{Zh: "相对笔记本根目录的可见 Markdown 路径。", En: "Visible Markdown path relative to the notebook root."}},
 			{Name: "content", Type: "string", Required: true, Note: APIText{Zh: "必填有效 UTF-8 字符串，上限 16 MiB；清空笔记传 \"\"（不可省略或传 null）。", En: "Required valid UTF-8 string, max 16 MiB; pass \"\" to clear (cannot omit or pass null)."}},
-			{Name: "expected_revision", Type: "string", Note: APIText{Zh: "期望的 SHA-256 revision；传 \"\" 要求目标尚不存在，不匹配报 -32006。", En: "Expected SHA-256 revision; pass \"\" to require non-existence (-32006 on mismatch)."}},
+			{Name: "expected_revision", Type: "string", Note: APIText{Zh: "内容需要变更时核对 SHA-256 版本，传 \"\" 只允许新建。不匹配报 -32006。", En: "Checks the SHA-256 revision when content would change. Pass \"\" for creation only. Mismatches return -32006."}},
 			{Name: "expected_root_identity", Type: "string", Note: APIText{Zh: "期望的笔记本根 \"dev:ino\" 标识；不匹配报 -32008。", En: "Expected notebook root \"dev:ino\" identity (-32008 on mismatch)."}},
 		},
 		Returns: "{ ok: true; changed: boolean }",
 		Notes: []APIText{
+			{Zh: "目标已是相同内容时，可能在核对 expected_revision 前返回 changed: false。只有 changed: true 才能记为本次修改或创建，供后续撤销。", En: "Identical content can return changed: false before expected_revision is checked. Record an edit or creation for undo only on changed: true."},
 			{Zh: "不返回新 revision，连续写入同一笔记前必须重调 host.notes.read 获取最新 revision。", En: "Does not return a new revision; re-read with host.notes.read before chained writes."},
 			{Zh: "编辑器有未保存修改或并发冲突报 -32006；超 16 MiB 或遇到符号链接报 -32004。", En: "Returns -32006 on dirty editor or revision conflict, and -32004 if size > 16 MiB or symlinks are encountered."},
 		},

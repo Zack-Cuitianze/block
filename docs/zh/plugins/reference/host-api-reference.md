@@ -985,11 +985,12 @@ callHost("host.notes.trash", { path: doc.path, expected_revision: doc.revision }
 | `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
 | `path` | `string` | ✓ | 相对笔记本根目录的可见 Markdown 路径。 |
 | `content` | `string` | ✓ | 必填有效 UTF-8 字符串，上限 16 MiB；清空笔记传 ""（不可省略或传 null）。 |
-| `expected_revision` | `string` |  | 期望的 SHA-256 revision；传 "" 要求目标尚不存在，不匹配报 -32006。 |
+| `expected_revision` | `string` |  | 内容需要变更时核对 SHA-256 版本，传 "" 只允许新建。不匹配报 -32006。 |
 | `expected_root_identity` | `string` |  | 期望的笔记本根 "dev:ino" 标识；不匹配报 -32008。 |
 
 返回：`{ ok: true; changed: boolean }`
 
+- 目标已是相同内容时，可能在核对 expected_revision 前返回 changed: false。只有 changed: true 才能记为本次修改或创建，供后续撤销。
 - 不返回新 revision，连续写入同一笔记前必须重调 host.notes.read 获取最新 revision。
 - 编辑器有未保存修改或并发冲突报 -32006；超 16 MiB 或遇到符号链接报 -32004。
 

@@ -219,8 +219,9 @@ serve(async(m,p)=>{
 5. 设置页启停开关与卸载由宿主绘制，插件不要再画一份。
 6. WebView 离线运行、CSP 拦截外网 CDN（资产放 web/）；大文件/PDF 走 await getFileUrl()/create_asset_url；严格 JSON，id 仅 [a-z0-9-]。
 
-## 5. 先定挂载点，再取文档
-- 使用已有插件或判断是否需改宿主时，查 get_plugin_guide("catalog")。先查 list_installed_plugins 与 get_plugin_status。run_plugin_command 只请求可见命令，用户确认后才运行。
+## 5. 从用户需求选实现
+- 先查 list_installed_plugins、get_plugin_status 和 get_plugin_guide("catalog") 确认已有入口。run_plugin_command 只请求可见命令，用户确认后才运行。
+- 开发前用 get_plugin_guide("patterns") 对比能做的部分和限制。用 patterns/撤销 或 patterns/Zotero 按标题查，无 MCP 读 reference/workflows.md。参考工具名不代表 Block 已上架。
 - 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
 - 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
 - 查准字段（写调用/页面前必做）：接口名即 topic，如 get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") 只返回那一条（权限、全部字段、返回类型、坑）；用逗号一次查多个，如 get_plugin_guide("host.notes.read, host.ui.toast, kv")；没列出的字段就不存在，会被拒绝；全量 TS 类型→types。
@@ -267,8 +268,9 @@ serve(async(m,p)=>{
 5. Host draws enable/disable & uninstall in Settings; don't draw a second copy.
 6. WebViews run offline and CSP blocks CDNs (assets in web/); large files/PDFs via await getFileUrl()/create_asset_url; strict JSON, id [a-z0-9-].
 
-## 5. Pick Mount Point First, Then Fetch Docs
-- For existing plugins or host dependencies use get_plugin_guide("catalog"). Check list_installed_plugins and get_plugin_status. run_plugin_command requires a visible command and user approval.
+## 5. Choose an approach for the user's goal
+- Check list_installed_plugins, get_plugin_status and get_plugin_guide("catalog") for existing entry points. run_plugin_command requires a visible command and user approval.
+- Before development compare support and limits with get_plugin_guide("patterns"). Search titles via patterns/undo or patterns/Zotero. Without MCP read reference/workflows.md. Reference names do not imply store availability.
 - Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
 - Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
 - Exact fields (do this before writing any call or page): any API name is a topic, e.g. get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") returns just that entry (permission, every field, return type, caveats); batch with commas, e.g. get_plugin_guide("host.notes.read, host.ui.toast, kv"); fields not listed do not exist and are rejected; full TS types -> types.

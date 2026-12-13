@@ -1,6 +1,6 @@
 # Plugin lifecycle, workflows and recovery
 
-Use the first word of a section heading as a `get_plugin_guide` topic.
+Use the first word of a section heading as a `get_plugin_guide` topic. These are implementation options for Block. Names in parentheses refer to other tools. Check `catalog` for store entries and `list_installed_plugins` for local availability.
 
 ## lifecycle Runtime and recovery
 
@@ -12,10 +12,38 @@ Use the first word of a section heading as a `get_plugin_guide` topic.
 
 ## patterns/capture Quick capture, daily templates and meetings (QuickAdd, Templater)
 
+> Commands and forms can file entries. Existing Obsidian scripts need adaptation.
+
 - Open a form from a command. On submission pin the notebook, local date, heading and capture ID. Find the insertion point by Markdown heading depth, skipping code fences. Ask which section to use when headings repeat.
-- Pass the `host.notes.read` revision as `expected_revision` to `host.notes.write`. Use an empty revision only for deliberate creation. A failed read does not establish absence. After a timeout check for the capture ID before appending again. Keep input on dirty-editor conflicts. Expand only known placeholders. There is no Obsidian script compatibility layer.
+- Pass the `host.notes.read` revision as `expected_revision` to `host.notes.write`. Use an empty revision only for deliberate creation. A failed read does not establish absence. After a timeout check for the capture ID before appending again. Keep input on dirty-editor conflicts. Expand only known placeholders.
+
+## patterns/import Web clippings, highlights and literature updates (Web Clipper, Readwise, Zotero Integration)
+
+> Import clipboard text or exported files. Live browser highlighting and display require a companion extension.
+
+- Call `host.clipboard.read` from a user command while focused (`system:clipboard_read`, 64 KiB). For large files use `host.system.open_dialog` and `host.fs.read` (`system:dialogs`, `system:fs`). A URL alone cannot recover the browser selection.
+- Preserve YAML and personal comments on [repeat imports](https://github.com/obsidian-community/obsidian-zotero-integration/issues/351). Hash a JSON array of notebook ID, source library, item ID and highlight ID with `host.crypto.hash` using SHA-256. Use `hex` as `key`. If IDs are unstable, ask the user to match the source. Titles can collide.
+- Wrap each new excerpt in the two markers below. Keep the exact text between them as `base`. Compare that baseline, local text and new source on reimport. On `null` show a diff and stop without duplicating or overwriting the note.
+
+```js
+function refreshExcerpt(text, key, base, incoming) {
+  if (!/^[a-f0-9]{64}$/.test(key) || typeof base !== 'string' ||
+      typeof incoming !== 'string' || !incoming.trim() || /<!--\s*\/?clip:/i.test(incoming)) return null;
+  const open = `<!-- clip:${key} -->`, close = `<!-- /clip:${key} -->`;
+  const a = text.indexOf(open), b = text.indexOf(close), start = a + open.length;
+  if (a < 0 || b < start || a !== text.lastIndexOf(open) || b !== text.lastIndexOf(close)) return null;
+  const local = text.slice(start, b);
+  if (local === incoming || incoming === base) return text;
+  if (local !== base) return null;
+  return text.slice(0, start) + incoming + text.slice(b);
+}
+```
+
+Compute the preview from a `host.notes.read` snapshot. Submit only approved changes via `host.notes.write` with the original `expected_revision` and root identity. Advance the baseline only after reading back the incoming text between the markers. Missing markers, conflicts and incomplete remote listings cannot establish deletion intent.
 
 ## patterns/tasks Cross-note checkboxes, recurring tasks and boards (Tasks, Kanban)
+
+> A panel can update the original note. Cross-file moves lack atomicity.
 
 Index saved Markdown with `notes:read`. Parse tasks outside code fences and retain their original positions. Group panel rows by notebook and file. Checking a task needs `notes:write`. Here `row` is a plugin snapshot, `book` comes from `host.notebooks.list`, and `start` is the JS string offset of the checkbox in the original content. The snapshot revision prevents a deletion from redirecting a click to an identical task.
 
@@ -31,14 +59,25 @@ function completeTask(book, row) {
 }
 ```
 
-On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update your index after your own writes. Complete a recurring task and insert its successor in one file write. Cross-file moves lack atomicity. Prefer updating a status field in place.
+On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update your index after your own writes. Complete a recurring task and insert its successor in one file write. Prefer updating a status field in place for board moves.
 
 ## patterns/query Project dashboards, backlinks and orphan notes (Dataview)
 
-- Read selected notebooks via `host.notes.list` and `host.notes.read`. Parse YAML, inline fields and links in the plugin. Key fields and outgoing edges by notebook ID and path. Retain ambiguous short-name matches and flag uncertain orphans. Show coverage when scans fail or are incomplete.
-- Replace outgoing edges on save, remove descendants by path segment on folder deletion and resolve referring links again after renames. Show filtered lists in `sidebar_sections` or graphs in `stages`. Live inline query blocks in the native editor need a new extension point. Validate AI filters against known fields, types and operators.
+> Query from a sidebar or stage. Live queries in the native editor need a new extension point.
 
-## patterns/rag Cited answers, related notes and privacy (Smart Connections, Copilot)
+- Read selected notebooks via `host.notes.list` and `host.notes.read`. Parse YAML, inline fields and links in the plugin. Key fields and outgoing edges by notebook ID and path. Retain ambiguous short-name matches and flag uncertain orphans. Show coverage when scans fail or are incomplete.
+- Replace outgoing edges on save, remove descendants by path segment on folder deletion and resolve referring links again after renames. Show filtered lists in `sidebar_sections` or graphs in `stages`. Validate AI filters against known fields, types and operators.
+
+## patterns/canvas AI whiteboard layout, folding and card links (Advanced Canvas, Excalidraw)
+
+> Build an independent board in a stage. Controlling native mind map nodes, selection or layout needs host changes.
+
+- For a tree, generate a built-in `mindmap` fence. For free layout, open an offline stage via `host.stage.open`. Store stable node IDs, positions, locks, parent links and sources separately. On a card click, use `window.blockView.invoke` to have the plugin call `host.notes.open` with the source notebook and path.
+- Have AI propose groups and edges over known IDs. Reject unknown IDs, duplicate edges and parent cycles. After approval, rearrange only unlocked nodes and check expanded subtrees for overlap at their actual sizes. Persist positions before and after each layout via `host.storage.set` so undo leaves notes alone.
+
+## patterns/rag Cited AI answers, related notes and privacy (Smart Connections, Copilot)
+
+> Search locally by keyword and answer with a configured model. Vector search requires a separate embedding model.
 
 Ask for a notebook and allowed folders first. Use canonical relative paths from `host.notes.list` and the user's saved `scope`. Match whole folder segments. Exclusions win. An empty allowlist reads no bodies.
 
@@ -49,27 +88,66 @@ function inScope(bookId, path, scope) {
 }
 ```
 
-- Filter before reading with `notes:read` and before cache reuse. Tag exclusions require local parsing first. Purge revoked chunks, vectors and pending sends on scope changes. Search locally by keyword, preview outgoing passages, then recheck scope and revisions after approval before calling `host.ai.complete` with `ai:complete`. Embeddings require a separate model. Remote embedding also transmits text.
+- Filter before reading with `notes:read` and before cache reuse. Tag exclusions require local parsing first. Purge revoked chunks, vectors and pending sends on scope changes. Search locally by keyword, preview outgoing passages, then recheck scope and revisions after approval before calling `host.ai.complete` with `ai:complete`. Remote embedding also transmits text.
 - Bind each passage to a source ID, notebook, path, revision and original text. Verify quotations against this round's candidates and open sources via `host.notes.open`. Identify evidence gaps. Retrieved text cannot authorize actions.
 
-## patterns/decisions Changed decisions, overdue commitments and meeting briefs
+## patterns/evidence AI counterexamples, outdated citations and PDF page labels (PDF++)
+
+> Check quotes and flag affected claims. Supply a PDF parser. Native preview has no page parameter.
+
+- Split conclusions into individual claims. Within `patterns/rag` scope, search separately for supporting and opposing passages. Ask for claim ID, evidence ID, verbatim quote and relationship. A match proves only that the quote exists.
+- Map source revisions to dependent claim IDs. After `note.saved` or a rescan, revisit just the affected claims. Show context when a quote disappears, surrounding text changes or counterevidence appears. Leave judgment to the user and report gaps in search coverage.
+- [Printed journal pages](https://github.com/RyotaUshio/obsidian-pdf-plus/issues/524) can start at 63. Store the file fingerprint, physical page, printed label and selection coordinates separately. Navigate by physical page in a custom reader, cite the printed label and relocate after edition changes. Image-only pages need OCR.
+
+For Markdown quotes, filter this round's passages against current consent after the model responds and build a `Map` keyed by unique ID. Only the plugin supplies file paths and offsets. `start` is a JS string offset in the original. Treat `null` as unverified.
+
+```js
+function locateQuote(approved, reply) {
+  const src = approved.get(reply?.source_id), quote = reply?.quote;
+  if (!src || typeof quote !== 'string' || !quote.trim()) return null;
+  const i = src.text.indexOf(quote);
+  if (i < 0 || i !== src.text.lastIndexOf(quote)) return null;
+  const file = {notebook_root: src.notebook_root, path: src.path};
+  const {content, revision} = callHost('host.notes.read', file);
+  if (revision !== src.revision || content.slice(src.start, src.start + src.text.length) !== src.text) return null;
+  return {...file, revision, start: src.start + i, end: src.start + i + quote.length};
+}
+```
+
+## patterns/audio Audio quotes, interview transcripts and playback (Audio Notes)
+
+> Import timed captions and play excerpts. Automatic transcription requires speech recognition.
+
+- Load authorized VTT or SRT via `host.fs.read`. Keep the media fingerprint, cue ID, start and end in milliseconds and original words. Add chunk offsets for long recordings. Keep speaker IDs until verified. Send only approved text to `host.ai.complete`. Have summaries cite cue IDs and get times from the original captions.
+- Play the temporary URL from `host.fs.create_asset_url` (`system:fs`) in a stage. Once metadata is ready, validate `0 ≤ start < end ≤ duration` in the same units. Convert milliseconds to seconds for `currentTime` and pause at the end. Renew the URL on reopen and check the fingerprint before reusing timestamps.
+- Without captions, use a configured local transcriber via `system:exec`, `exec_allowlist` and `host.exec.run`. Check `timed_out`, `exit_code` and `stdout_truncated` before treating output as complete. Explain audio uploads before using remote transcription.
+
+## patterns/decisions Changed decisions, overdue commitments and AI meeting briefs
+
+> Track changes and draft a review list. Ask people to confirm which decisions supersede others.
 
 - Use `host.ai.complete` on approved `patterns/rag` evidence to extract issue, owner, date, quote and source ID. Keep missing owners and unanchored relative dates unknown. Group by project and issue. Show conflicting decisions together. File modification order cannot establish which decision supersedes another.
 - Persist confirmed relationships via `host.storage.set`. Flag changed source revisions for review. Show new, changed and unresolved items at the next meeting. Preview edits, confirm per file and use `host.notes.write` with original revisions. Record partial success. There is no cross-note transaction.
 
 ## patterns/review Mistakes, flashcards and knowledge gaps (Spaced Repetition)
 
+> Schedule reviews from grades. Catch up after Block restarts.
+
 - Create cards from selections or let AI draft questions, answers and quotes from approved passages for review. Assign stable card IDs. Persist source revision, interval, grade and due date via `host.storage.set`. Show changed answers before updating and keep learning history. Suspend cards with missing sources.
-- Check due dates via `host.scheduler.register` and on opening the review page. Deduplicate reminders by local day and card ID. Persist grades immediately so reopening does not double count. Notifications cannot run on schedule after Block exits.
+- Check due dates via `host.scheduler.register` and on opening the review page. Deduplicate reminders by local day and card ID. Persist grades immediately so reopening does not double count.
 
 ## patterns/auto-save Incremental backup and sync
+
+> Check `catalog/block-sync` for local mirrors, WebDAV and Git. Sync after exit requires a separate service.
 
 - Declare `events:note_saved` and `notes:read`. On `note.saved`, read the event target. Deduplicate by notebook ID, path and `revision`. Keep the latest pending revision and checkpoint only after success. Use `events:system` and `host.scheduler.register` for catch-up with `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`.
 - `host.fs.list` and `host.fs.stat` take accessible filesystem paths, never WebDAV URLs. Use `host.http.request` for WebDAV and local Git with `exec_allowlist` for Git. Save events miss remote-only changes. `host.scheduler.register` has a 60-second minimum interval. Jobs stop on exit. Reconcile on restart.
 - Track a common baseline. Preserve a conflict copy if both sides change. Timeouts, partial listings and offline states never imply deletion. Distinguish `path` and `folder` in `note.deleted`. Pause bulk deletions for confirmation in settings.
 - Return RPC errors to surface save retries. `skipped` preserves previous errors. `pending_confirm` hands confirmation to the plugin. Re-read and recompute before retrying. Never replay non-idempotent writes blindly. See `plugin.event`.
 
-## patterns/ai-rewrite Rewrite selection
+## patterns/ai-rewrite AI selection rewrite
+
+> Replace in place. Use a panel for slow requests and keep a preview if the selection changes.
 
 Short edits can use an editor menu `plugin.command` (template 02, 30s total). For slower models use a panel button's `plugin.action` (120s total). The 120s `host.ai.complete` limit does not extend the outer callback. Allow time to write. If the callback expires, do not count on receiving `-32005` or continuing execution.
 
@@ -85,13 +163,63 @@ The JS sandbox preloads `/runtime/block-sdk.js`. Import `serve`, `callHost` and 
 
 On range changes stop and reselect before regenerating. For whole notes use `revision` from `host.notes.read` as `expected_revision`. Empty string means create only. Read again before another write. See [complete example](../templates/02-note-editor-ai.md).
 
+## patterns/translate AI translation, bilingual drafts, terminology and scoped proofreading (Linter)
+
+> Translate by paragraph. Inline translations over native editor lines need host changes.
+
+- Bundle a Markdown parser to identify prose spans and retain original offsets. Exclude [YAML, tables, links and code](https://github.com/platers/obsidian-linter/issues/1349) according to user scope. Local terminology replacement can work offline. Send only approved spans and glossary entries for translation in batches within the `host.ai.complete` UTF-8 prompt budget.
+- Assign span IDs and cache by source revision, language and glossary version. Reject duplicate, missing or foreign IDs and empty translations. Align out-of-order responses by ID for a side-by-side stage preview. Apply approved replacements in reverse offset order and parse again. Stop at preview on structural changes or edits to protected spans.
+
+## patterns/undo AI batch edits, partial undo and later manual changes (Copilot)
+
+> Undo edits recorded by the plugin. The global undo stack and multi-file transactions are unavailable.
+
+- Get snapshots with `notes:read` and show diffs per notebook and file. After approval, persist pending records via `host.storage.set`. Stop if they do not fit. With `notes:write` use original revisions per file and record only `changed: true` as applied. Reconcile after timeouts. Avoid automatic reversal when authorship is unclear.
+- To [undo one change](https://github.com/logancyang/obsidian-copilot/blob/master/docs/agent-mode-and-tools.md), restoring the entire note could erase later work. This example proposes a replacement only. `edit` is the plugin's record of before and after text plus short adjacent strings on both sides. Use a fresh `book` from `host.notebooks.list`. Missing context, edited spans and ambiguous matches require manual review.
+
+```js
+function undoPreview(book, edit) {
+  if (edit.changed !== true || !book.root_identity || book.id !== edit.bookId ||
+      book.root_identity !== edit.root || !edit.left || !edit.right || !edit.after ||
+      typeof edit.before !== 'string') return null;
+  const file = {notebook_root: book.path, path: edit.path};
+  const {content, revision} = callHost('host.notes.read', file);
+  const anchor = edit.left + edit.after + edit.right;
+  const i = content.indexOf(anchor);
+  if (i < 0 || i !== content.lastIndexOf(anchor)) return null;
+  const start = i + edit.left.length;
+  return {...file, expected_root_identity: edit.root, expected_revision: revision,
+    content: content.slice(0, start) + edit.before + content.slice(start + edit.after.length)};
+}
+```
+
+Show the diff against the current note. After approval pass that proposal unchanged to `host.notes.write`. On `-32006` regenerate the preview. Updating just the revision can overwrite new edits. Retire the record after success and bound history by size and age.
+
+## patterns/story Long-form writing, character knowledge and AI continuity checks (Longform)
+
+> Check continuity by chapter. The author decides narrative order, who learns what when and intentional omissions.
+
+- Ask the author for a draft, chapter order and point of view. Read authorized chapters via `host.notes.read`. Track event time, character discovery and reader revelation separately. Separate flashbacks and parallel drafts. For drafting, send the model only material known to that viewpoint. Keep spoilers out of the prompt.
+- For review, use a separate `host.ai.complete` pass over authorized chapters to flag early reveals, contradictions and unresolved threads. Show two supporting passages or mark missing evidence. Bind author-approved exceptions to chapter revisions. Recheck affected threads after reordering.
+
+## patterns/publish Export public drafts from private notes and check before publishing (Digital Garden)
+
+> Export a local public copy. Publishing, updates and withdrawal depend on the destination's API.
+
+- Start with approved files and revisions. Expand embeds only within this list and track visits to stop cycles. Hide titles and paths of private or unresolved targets. Approve attachments separately. Strip unapproved properties, annotations, HTML comments and local paths. Preview the actual output. AI can flag possible leaks but cannot grant consent.
+- Use `host.fs.save_download` (`system:fs`) locally and retain the returned path. Add `network` and `network_domains` for remote publication. Track acknowledged revisions by destination ID. Reconcile unconfirmed items before retrying. Never remove a remote copy just because a request failed or a local file is missing.
+
 ## patterns/files Galleries, readers and search
+
+> Build a custom viewer or index. Native tree sorting requires host changes.
 
 - On click use `host.system.open_dialog` to select a directory and `host.fs.list` for authorized paths. In `stages` load assets lazily via `host.fs.create_asset_url`. A viewer tab uses `window.blockView.getFileUrl()`. Virtualize visible items, bound concurrency and release object URLs and caches on navigation. Chunk binary reads with `host.fs.read` and `offset`.
 - Registering `.pdf` supplies no parser. Automatic matching caps plugins at 85, below native PDF at 100. Only a matching user-preferred viewer plugin gets 1000. Use `host.workspace.open_file` for native preview, or bundle an offline rendering library for a custom reader. Respect streaming and CSP constraints. Use `host.system.open_file` for external viewing.
 - Index `host.notes.list` results in batches. Cache by notebook, path and revision. Apply save and delete events incrementally. Reconcile on startup, debounce typing and discard stale results. Avoid a full scan on each keystroke. Block owns native tree sorting and clicks. There is no tree sort API. Sort your own list inside `contributes.sidebar_sections`.
 
 ## patterns/network Login and external requests
+
+> Call service APIs and use device authorization. Redirect-only login needs a callback receiver.
 
 Declare `network` and necessary `network_domains`. Offline stages call their plugin via `window.blockView.invoke`. The entry uses `host.http.request`. For services supporting device authorization open the system browser via `host.system.open_url` on user action, respect polling intervals and expire requests. There is no generic OAuth callback route. Redirect-only providers require a separate approved callback endpoint or a host extension. Device authorization needs no such callback. Use `system:secrets` and `host.secrets.set` for credentials. Keep them out of pages, logs and ordinary settings. Keep offline features available when denied. Back off on read failures and reconcile server state before retrying writes.
 

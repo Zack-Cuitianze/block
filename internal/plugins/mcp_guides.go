@@ -221,7 +221,7 @@ func mcpPluginGuide(topic, locale string) (string, string) {
 	if t, body, ok := resolveGuideName(topic, lang); ok {
 		return t, body
 	}
-	if looksLikeGuideName(topic) {
+	if looksLikeGuideName(topic) || strings.HasPrefix(normalizeMCPGuideTopicKey(topic), "patterns/") {
 		return "not_found", formatGuideMiss([]string{strings.TrimSpace(topic)}, lang) + lookupFooter(lang)
 	}
 
@@ -422,10 +422,10 @@ func formatGuideMiss(missed []string, lang string) string {
 	}
 	join := func(list []string) string { return "`" + strings.Join(list, "` `") + "`" }
 	if en {
-		fmt.Fprintf(&sb, "\nValid names:\n- Host namespaces (each lists its methods): %s\n- Page structures: %s\n- Controls: %s\n- Mount points (runnable recipe): %s\n- Exact topics: `permission/notes:read`, `plugin.command`, `error/-32006`, `catalog/<id>`, `lifecycle`, `limits`.\n",
+		fmt.Fprintf(&sb, "\nValid names:\n- Host namespaces (each lists its methods): %s\n- Page structures: %s\n- Controls: %s\n- Mount points (runnable recipe): %s\n- Use `patterns` to compare workflows or `patterns/Zotero` to search titles.\n- Exact topics: `permission/notes:read`, `plugin.command`, `error/-32006`, `catalog/<id>`, `lifecycle`, `limits`.\n",
 			join(namespaces), join(structs), join(kinds), join(recipes))
 	} else {
-		fmt.Fprintf(&sb, "\n可查的名字：\n- 宿主命名空间（返回其下全部方法）：%s\n- 页面结构：%s\n- 控件：%s\n- 挂载点（返回可跑菜谱）：%s\n- 精确主题包括 `permission/notes:read`、`plugin.command`、`error/-32006`、`catalog/<id>`、`lifecycle`、`limits`。\n",
+		fmt.Fprintf(&sb, "\n可查的名字：\n- 宿主命名空间（返回其下全部方法）：%s\n- 页面结构：%s\n- 控件：%s\n- 挂载点（返回可跑菜谱）：%s\n- 查 `patterns` 比较方案，或用 `patterns/撤销` 查标题。\n- 精确主题包括 `permission/notes:read`、`plugin.command`、`error/-32006`、`catalog/<id>`、`lifecycle`、`limits`。\n",
 			join(namespaces), join(structs), join(kinds), join(recipes))
 	}
 	return sb.String()

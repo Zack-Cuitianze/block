@@ -985,11 +985,12 @@ Params:
 | `notebook_root` | `string` |  | Notebook root; defaults to the current notebook. |
 | `path` | `string` | ✓ | Visible Markdown path relative to the notebook root. |
 | `content` | `string` | ✓ | Required valid UTF-8 string, max 16 MiB; pass "" to clear (cannot omit or pass null). |
-| `expected_revision` | `string` |  | Expected SHA-256 revision; pass "" to require non-existence (-32006 on mismatch). |
+| `expected_revision` | `string` |  | Checks the SHA-256 revision when content would change. Pass "" for creation only. Mismatches return -32006. |
 | `expected_root_identity` | `string` |  | Expected notebook root "dev:ino" identity (-32008 on mismatch). |
 
 Returns: `{ ok: true; changed: boolean }`
 
+- Identical content can return changed: false before expected_revision is checked. Record an edit or creation for undo only on changed: true.
 - Does not return a new revision; re-read with host.notes.read before chained writes.
 - Returns -32006 on dirty editor or revision conflict, and -32004 if size > 16 MiB or symlinks are encountered.
 

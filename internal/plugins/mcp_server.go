@@ -587,13 +587,13 @@ func mcpToolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "get_plugin_guide",
-			"description": "Get single-source offline Block plugin docs by topic. Use catalog for existing plugin IDs, triggers and host dependencies. Pass an exact API name (host.notes.read, host.fs, UIPage, UIButton, segmented, kv) to get just that generated entry with every field, or any contributes mount-point key (panels, status_items, file_viewers, menubar_items) for its minimal runnable plugin recipe, or types for the full block-plugin.d.ts.",
+			"description": "Get single-source offline Block plugin docs by topic. Use catalog for existing plugin IDs and triggers. Use patterns to compare feasible workflows and limits, or patterns/<keyword> for a need or reference plugin such as patterns/Zotero. Pass an exact API name (host.notes.read, host.fs, UIPage, UIButton, segmented, kv) to get just that generated entry with every field, or any contributes mount-point key (panels, status_items, file_viewers, menubar_items) for its minimal runnable plugin recipe, or types for the full block-plugin.d.ts.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"topic": map[string]any{
 						"type":        "string",
-						"description": "Default router. Use host-capabilities for live JSON, capabilities, lifecycle, limits, catalog/<id>, platform/windows|linux|macos, patterns for the use-case index, patterns/tasks or patterns/rag for a specific workflow, error/-32006, permission/notes:write, plugin.command, host.notes.read, host.fs, UIPage, kv or a contributes key like panels for one recipe. Batch up to 16 focused topics with commas. Fetch full documents separately: catalog, workflows, types, manifest, host_api, install, publish, README.",
+						"description": "Default router. Use host-capabilities for live JSON, capabilities, lifecycle, limits, catalog/<id>, platform/windows|linux|macos, patterns/tasks for an exact workflow, patterns/Web Clipper for a title search (multiple matches return a shortlist), error/-32006, permission/notes:write, plugin.command, host.notes.read, host.fs, UIPage, kv or a contributes key like panels for one recipe. Batch up to 16 focused topics with commas. Fetch full documents separately: catalog, workflows, types, manifest, host_api, install, publish, README.",
 					},
 					"locale": map[string]any{
 						"type":        "string",
