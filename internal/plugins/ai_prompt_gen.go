@@ -35,7 +35,7 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. 精确词表（AST 注入，词表外的名字会被拒绝，共 87 个 host.*）
+## 3. 精确词表（AST 注入，词表外的名字会被拒绝，共 88 个 host.*）
 - 敏权(16)：ai:complete|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - 事件(3)：events:note_saved|events:system|events:workspace（storage/ui:*/system:notify/system:badge 免声明）
 - UIItem(16)：actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
@@ -84,7 +84,7 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. Exact Vocabularies (AST-Injected; other names are rejected; 87 host.* methods)
+## 3. Exact Vocabularies (AST-Injected; other names are rejected; 88 host.* methods)
 - Sensitive(16): ai:complete|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - Events(3): events:note_saved|events:system|events:workspace (storage/ui:*/system:notify/system:badge auto-granted)
 - UIItem(16): actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap

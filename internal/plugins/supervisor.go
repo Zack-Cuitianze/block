@@ -90,11 +90,14 @@ type PluginViewState struct {
 	SavePausedConfirm bool
 	failedSaves       map[string]string
 	failedSaveEvents  map[string]failedNoteEvent
-	savePausedConfirm map[string]bool
-	queuedSaves       map[string]*noteSaveRequest
-	activeSaves       int
-	retrySavePath     string
-	PendingSaves      int
+	savePausedConfirm   map[string]bool
+	queuedSaves         map[string]*noteSaveRequest
+	queuedRenames       []noteRenameRequest
+	renameWorkerRunning bool
+	renameCancel        context.CancelFunc
+	activeSaves         int
+	retrySavePath       string
+	PendingSaves        int
 
 	lastNotebookRoot   string
 	lastActiveNote     string
@@ -139,6 +142,7 @@ type SupervisorConfig struct {
 	AddNotebook          func(path string) error
 	ApplyNoteWrite       func(absPath, content string, write func() (bool, error)) (bool, error)
 	ApplyNoteTrash       func(pluginID, absPath string, verify, trash func() error) error
+	ApplyNoteRename      func(req NoteRenameRequest) (NoteRenameResult, error)
 	OpenNote             func(absPath string) error
 	OnChanged            func()
 	OnIgnoredDirsChanged func()
@@ -2149,6 +2153,10 @@ func (s *Supervisor) deleteViewsForPluginLocked(pluginID string) {
 					req.cancel()
 				}
 			}
+			if cancel := s.views[k].renameCancel; cancel != nil {
+				cancel()
+			}
+			s.views[k].queuedRenames = nil
 			delete(s.views, k)
 		}
 	}
@@ -3042,7 +3050,9 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		GetPerfSnapshot:    s.cfg.GetPerfSnapshot,
 		ApplyNoteWrite:     s.cfg.ApplyNoteWrite,
 		ApplyNoteTrash:     s.cfg.ApplyNoteTrash,
+		ApplyNoteRename:    s.cfg.ApplyNoteRename,
 		OnNoteWritten:      s.notifyNoteWritten,
+		OnNoteRenamed:      s.notifyNoteRenamedFromPlugin,
 		OnActionProgress:   s.reportActionProgress,
 		OpenNote:           openNoteFn,
 		AllowPresentation:  s.allowPresentation,
@@ -3681,7 +3691,7 @@ func (s *Supervisor) isPluginBusyLocked(pluginID string) bool {
 		if key.pluginID != pluginID {
 			continue
 		}
-		if v.BusyAction != "" || v.actionCancel != nil || v.activeSaves > 0 || len(v.queuedSaves) > 0 {
+		if v.BusyAction != "" || v.actionCancel != nil || v.activeSaves > 0 || len(v.queuedSaves) > 0 || len(v.queuedRenames) > 0 || v.renameWorkerRunning {
 			return true
 		}
 	}
@@ -3822,6 +3832,10 @@ func (s *Supervisor) CancelPendingSaves(pluginID string) {
 			}
 		}
 		clear(v.queuedSaves)
+		if v.renameCancel != nil {
+			v.renameCancel()
+		}
+		v.queuedRenames = nil
 		if v.BusyAction == "__retry_note_saved__" {
 			v.BusyAction = ""
 			v.retrySavePath = ""
@@ -4109,6 +4123,11 @@ func (s *Supervisor) ShutdownAll() {
 				req.cancel = nil
 			}
 		}
+		if v.renameCancel != nil {
+			cancels = append(cancels, v.renameCancel)
+			v.renameCancel = nil
+		}
+		v.queuedRenames = nil
 	}
 	rts := make([]*Runtime, 0, len(s.runtimes))
 	for id, rt := range s.runtimes {
@@ -4254,7 +4273,7 @@ func (s *Supervisor) snapshotViewLocked(current viewKey, in *PluginViewState) Pl
 	if current.surface == SurfaceSettingsPage {
 		// Scope PendingSaves to the current notebook so badge count, menu item, and
 		// CancelPendingSaves all act on the exact same scope.
-		out.PendingSaves = len(in.queuedSaves)
+		out.PendingSaves = len(in.queuedSaves) + len(in.queuedRenames)
 		if out.BusyAction == "" {
 			for key, v := range s.views {
 				if key.pluginID == current.pluginID && key.surface == SurfaceSettingsPage && v != nil && v.BusyAction == "__retry_note_saved__" {

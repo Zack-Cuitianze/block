@@ -44,6 +44,7 @@ var hostMethodConditions = map[string]APIText{
 	"host.notes.list":                {Zh: "`notes:read`", En: "`notes:read`"},
 	"host.notes.open":                {Zh: "`notes:read`（无 UI 环境报 `-32005`）", En: "`notes:read` (`-32005` headless)"},
 	"host.notes.read":                {Zh: "`notes:read`", En: "`notes:read`"},
+	"host.notes.rename":              {Zh: "`notes:write`", En: "`notes:write`"},
 	"host.notes.trash":               {Zh: "`notes:write`", En: "`notes:write`"},
 	"host.notes.write":               {Zh: "`notes:write`", En: "`notes:write`"},
 	"host.perf.snapshot":             {Zh: "`notes:read`（检查 `host_perf`）", En: "`notes:read` (check `host_perf`)"},

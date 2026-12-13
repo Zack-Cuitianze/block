@@ -1009,6 +1009,28 @@ declare namespace BlockPlugin {
       };
       result: { path: string; content: string; revision: string };
     };
+    /** Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs. Permission: notes:write. */
+    "host.notes.rename": {
+      params: {
+        /** Notebook root; defaults to the current notebook. */
+        notebook_root?: string;
+        /** Source visible Markdown path relative to the notebook root. */
+        from_path: string;
+        /** Destination visible Markdown path relative to the notebook root. */
+        to_path: string;
+        /** Optional source note SHA-256 digest; returns -32006 on mismatch. */
+        expected_revision?: string;
+        /** Expected notebook root "dev:ino" identity (-32008 on mismatch). */
+        expected_root_identity?: string;
+        /** Scan the notebook and rewrite Markdown, HTML, and wikilink backlinks to the moved note (default true). */
+        update_backlinks?: boolean;
+        /** Relocate local static assets and update relative links on cross-directory moves (default true). */
+        relocate_assets?: boolean;
+        /** Create missing destination parent directories automatically (default false). */
+        mkdir_parents?: boolean;
+      };
+      result: { ok: true; changed: boolean; from_path: string; to_path: string; updated_backlinks: string[]; skipped_dirty_backlinks: string[]; relocated_assets: number };
+    };
     /** Move a regular notebook file to Trash without confirmation using expected_revision. Permission: notes:write. */
     "host.notes.trash": {
       params: {

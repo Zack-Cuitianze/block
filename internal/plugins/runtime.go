@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,8 +103,12 @@ type HostConfig struct {
 	ApplyNoteWrite     func(absPath, content string, write func() (bool, error)) (bool, error)
 	// ApplyNoteTrash runs verify then trash under the editor save lock so an
 	// open note with unsaved edits is never moved to Trash by a plugin.
-	ApplyNoteTrash   func(pluginID, absPath string, verify, trash func() error) error
+	ApplyNoteTrash func(pluginID, absPath string, verify, trash func() error) error
+	// ApplyNoteRename runs verify then rename under the editor save lock,
+	// relocating assets/backlinks and rebasing open tabs/sessions safely.
+	ApplyNoteRename  func(req NoteRenameRequest) (NoteRenameResult, error)
 	OnNoteWritten    func(pluginID, notebookRoot, absPath string)
+	OnNoteRenamed    func(pluginID, notebookRoot, oldAbs, newAbs string, updatedBacklinks, rewrittenAbsPaths []string)
 	OnActionProgress func(rt *Runtime, progress ActionProgress)
 	OpenNote         func(notebookRoot, relPath string, rootInfo os.FileInfo, content []byte) error
 	// ContribHost handles host.titlebar/status/ui/editor/sidebar/stage methods; ok=false falls through.
@@ -121,6 +127,28 @@ var (
 	ErrNoteConflict         = errors.New("note changed; read it again before writing")
 	ErrNotebookRootMismatch = errors.New("notebook root identity changed")
 )
+
+// NoteRenameRequest carries a validated plugin host.notes.rename operation to
+// the desktop Workspace (or headless fallback) for dirty-editor-safe execution.
+type NoteRenameRequest struct {
+	PluginID        string
+	NotebookRoot    string
+	OldAbs          string
+	NewAbs          string
+	UpdateBacklinks bool
+	RelocateAssets  bool
+	Verify          func() error
+	Rename          func() error
+}
+
+// NoteRenameResult summarizes backlink and asset updates performed during a
+// plugin host.notes.rename operation.
+type NoteRenameResult struct {
+	UpdatedBacklinks      []string
+	SkippedDirtyBacklinks []string
+	RelocatedAssets       int
+	RewrittenAbsPaths     []string
+}
 
 const errCodeNotebookRootMismatch = -32008
 
@@ -1048,6 +1076,45 @@ func (rt *Runtime) CallURI(ctx context.Context, req URIRequest) (*URIResult, err
 	}, nil
 }
 
+func (rt *Runtime) NotifyNoteRenamedResult(ctx context.Context, notebookRoot, oldRelPath, newRelPath string, updatedBacklinks []string) (string, error) {
+	if !rt.manifest.HasPermission(PermEventNoteSaved) {
+		return "", nil
+	}
+	nbRoot := strings.TrimSpace(notebookRoot)
+	if nbRoot == "" {
+		nbRoot = rt.notebookRoot()
+	}
+	oldSlash := filepath.ToSlash(oldRelPath)
+	newSlash := filepath.ToSlash(newRelPath)
+	params := map[string]any{
+		"event":         "note.renamed",
+		"notebook_root": nbRoot,
+		"old_path":      oldSlash,
+		"new_path":      newSlash,
+		"path":          newSlash,
+		"timestamp":     time.Now().UTC().Format(time.RFC3339),
+	}
+	if len(updatedBacklinks) > 0 {
+		links := make([]string, len(updatedBacklinks))
+		for i, p := range updatedBacklinks {
+			links[i] = filepath.ToSlash(p)
+		}
+		params["updated_backlinks"] = links
+	}
+	var res struct {
+		Handled bool   `json:"handled"`
+		Outcome string `json:"outcome,omitempty"`
+	}
+	if err := rt.call(ctx, "plugin.event", params, &res); err != nil {
+		return "", err
+	}
+	outcome := strings.TrimSpace(res.Outcome)
+	if !res.Handled && outcome == "" {
+		return "skipped", nil
+	}
+	return outcome, nil
+}
+
 func (rt *Runtime) markStopping() {
 	if rt.stopping == nil {
 		return
@@ -1908,6 +1975,252 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		files.LogInfof("plugin trashed file: plugin=%s path=%s", rt.manifest.ID, abs)
 		return map[string]any{"ok": true, "trashed": true}, nil
 
+	case "host.notes.rename":
+		if !rt.manifest.HasPermission(PermNotesWrite) {
+			return nil, &rpcError{Code: -32001, Message: "missing permission: notes:write"}
+		}
+		var p struct {
+			NotebookRoot         string  `json:"notebook_root"`
+			FromPath             string  `json:"from_path"`
+			ToPath               string  `json:"to_path"`
+			ExpectedRevision     *string `json:"expected_revision"`
+			ExpectedRootIdentity string  `json:"expected_root_identity"`
+			UpdateBacklinks      *bool   `json:"update_backlinks"`
+			RelocateAssets       *bool   `json:"relocate_assets"`
+			MkdirParents         bool    `json:"mkdir_parents"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		expectedRootID, rerr := parseExpectedRootIdentityParam(p.ExpectedRootIdentity)
+		if rerr != nil {
+			return nil, rerr
+		}
+		rootPath, fromCleanRel, err := rt.notebookNotePath(p.NotebookRoot, p.FromPath)
+		if err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		toRootPath, toCleanRel, err := rt.notebookNotePath(p.NotebookRoot, p.ToPath)
+		if err != nil {
+			return nil, &rpcError{Code: -32602, Message: err.Error()}
+		}
+		if filepath.Clean(rootPath) != filepath.Clean(toRootPath) {
+			return nil, &rpcError{Code: -32602, Message: "from_path and to_path must belong to the same notebook"}
+		}
+		root, err := os.OpenRoot(rootPath)
+		if err != nil {
+			return nil, &rpcError{Code: -32004, Message: err.Error()}
+		}
+		defer root.Close()
+		if rerr := verifyRootExpectedIdentity(root, expectedRootID); rerr != nil {
+			return nil, rerr
+		}
+		fromSlash := filepath.ToSlash(fromCleanRel)
+		toSlash := filepath.ToSlash(toCleanRel)
+		if fromCleanRel == toCleanRel {
+			f, _, ferr := openPluginFile(root, fromCleanRel)
+			if ferr != nil {
+				return nil, &rpcError{Code: -32004, Message: ferr.Error()}
+			}
+			_ = f.Close()
+			return map[string]any{
+				"ok":                      true,
+				"changed":                 false,
+				"from_path":               fromSlash,
+				"to_path":                 toSlash,
+				"updated_backlinks":       []string{},
+				"skipped_dirty_backlinks": []string{},
+				"relocated_assets":        0,
+			}, nil
+		}
+
+		updateBacklinks := true
+		if p.UpdateBacklinks != nil {
+			updateBacklinks = *p.UpdateBacklinks
+		}
+		relocateAssets := true
+		if p.RelocateAssets != nil {
+			relocateAssets = *p.RelocateAssets
+		}
+		var expectedRev *string
+		if p.ExpectedRevision != nil {
+			normRev := strings.ToLower(strings.TrimSpace(*p.ExpectedRevision))
+			expectedRev = &normRev
+		}
+
+		oldAbs := filepath.Join(rootPath, fromCleanRel)
+		newAbs := filepath.Join(rootPath, toCleanRel)
+
+		var (
+			verifiedFromDir    *os.Root
+			verifiedFromOpened []*os.Root
+			verifiedFromBase   string
+			verifiedFromInfo   os.FileInfo
+			verifiedSameCase   bool
+		)
+		closeVerifiedFrom := func() {
+			for i := len(verifiedFromOpened) - 1; i >= 0; i-- {
+				_ = verifiedFromOpened[i].Close()
+			}
+			verifiedFromOpened = nil
+			verifiedFromDir = nil
+		}
+		defer closeVerifiedFrom()
+
+		verify := func() error {
+			closeVerifiedFrom()
+			verifiedSameCase = false
+			if rt.closed.Load() {
+				return errors.New("plugin is stopping")
+			}
+			if expectedRootID != "" {
+				if matched, _ := files.RootMatchesIdentity(root, expectedRootID); !matched {
+					return ErrNotebookRootMismatch
+				}
+			}
+			if _, err := rt.resolveNotebookRoot(rootPath); err != nil {
+				return err
+			}
+			fromDirRoot, fromOpened, fromBase, err := openVerifiedRelParentInRoot(root, fromCleanRel)
+			if err != nil {
+				return err
+			}
+			verifiedFromDir = fromDirRoot
+			verifiedFromOpened = fromOpened
+			verifiedFromBase = fromBase
+
+			f, info, err := openPluginFile(fromDirRoot, fromBase)
+			if err != nil {
+				return err
+			}
+			if expectedRev != nil {
+				if info.Size() > maxPluginNote {
+					_ = f.Close()
+					return fmt.Errorf("file exceeds maximum size (%d bytes)", maxPluginNote)
+				}
+				b, rerr := io.ReadAll(io.LimitReader(f, maxPluginNote+1))
+				_ = f.Close()
+				if rerr != nil {
+					return rerr
+				}
+				if int64(len(b)) > maxPluginNote {
+					return fmt.Errorf("file exceeds maximum size (%d bytes)", maxPluginNote)
+				}
+				if noteRevision(b) != *expectedRev {
+					return ErrNoteConflict
+				}
+			} else {
+				_ = f.Close()
+			}
+			verifiedFromInfo = info
+
+			toDirRoot, toOpened, toBase, parentExists, err := inspectDestParentInRoot(root, toCleanRel, p.MkdirParents)
+			if err != nil {
+				return err
+			}
+			defer func() {
+				for i := len(toOpened) - 1; i >= 0; i-- {
+					_ = toOpened[i].Close()
+				}
+			}()
+			if parentExists {
+				if dstInfo, lerr := toDirRoot.Lstat(toBase); lerr == nil {
+					if os.SameFile(verifiedFromInfo, dstInfo) && strings.EqualFold(fromCleanRel, toCleanRel) {
+						if verifiedFromBase == toBase {
+							return errors.New("cannot change parent directory case with host.notes.rename")
+						}
+						verifiedSameCase = true
+					} else {
+						return fmt.Errorf("%w: destination note already exists", ErrNoteConflict)
+					}
+				} else if !errors.Is(lerr, os.ErrNotExist) {
+					return lerr
+				}
+			}
+			return nil
+		}
+
+		rename := func() error {
+			toDirRoot, toOpened, toBase, err := openOrCreateVerifiedRelParentInRoot(root, toCleanRel, p.MkdirParents)
+			if err != nil {
+				return err
+			}
+			defer func() {
+				for i := len(toOpened) - 1; i >= 0; i-- {
+					_ = toOpened[i].Close()
+				}
+			}()
+			if dstInfo, lerr := toDirRoot.Lstat(toBase); lerr == nil {
+				if os.SameFile(verifiedFromInfo, dstInfo) && strings.EqualFold(fromCleanRel, toCleanRel) {
+					if verifiedFromBase == toBase {
+						return errors.New("cannot change parent directory case with host.notes.rename")
+					}
+					verifiedSameCase = true
+				} else {
+					return fmt.Errorf("%w: destination note already exists", ErrNoteConflict)
+				}
+			} else if !errors.Is(lerr, os.ErrNotExist) {
+				return lerr
+			}
+
+			if verifiedSameCase {
+				return renameCaseOnlyInRoot(verifiedFromDir, toDirRoot, verifiedFromBase, toBase)
+			}
+			return root.Rename(fromCleanRel, toCleanRel)
+		}
+
+		req := NoteRenameRequest{
+			PluginID:        rt.manifest.ID,
+			NotebookRoot:    rootPath,
+			OldAbs:          oldAbs,
+			NewAbs:          newAbs,
+			UpdateBacklinks: updateBacklinks,
+			RelocateAssets:  relocateAssets,
+			Verify:          verify,
+			Rename:          rename,
+		}
+		var renameRes NoteRenameResult
+		if rt.cfg.ApplyNoteRename != nil {
+			renameRes, err = rt.cfg.ApplyNoteRename(req)
+		} else {
+			rt.noteMu.Lock()
+			renameRes, err = runHeadlessNoteRename(req)
+			rt.noteMu.Unlock()
+		}
+		if errors.Is(err, ErrNotebookRootMismatch) {
+			return nil, &rpcError{Code: errCodeNotebookRootMismatch, Message: err.Error()}
+		}
+		if errors.Is(err, ErrNoteConflict) {
+			files.LogWarnf("plugin rename skipped (conflict): plugin=%s from=%s to=%s err=%v", rt.manifest.ID, oldAbs, newAbs, err)
+			return nil, &rpcError{Code: -32006, Message: err.Error()}
+		}
+		if err != nil {
+			files.LogErrorf("plugin rename failed: plugin=%s from=%s to=%s err=%v", rt.manifest.ID, oldAbs, newAbs, err)
+			return nil, &rpcError{Code: -32004, Message: err.Error()}
+		}
+		files.LogInfof("plugin note renamed: plugin=%s from=%s to=%s backlinks=%d skipped_dirty=%d assets=%d",
+			rt.manifest.ID, oldAbs, newAbs, len(renameRes.UpdatedBacklinks), len(renameRes.SkippedDirtyBacklinks), renameRes.RelocatedAssets)
+		if rt.cfg.OnNoteRenamed != nil {
+			rt.cfg.OnNoteRenamed(rt.manifest.ID, rootPath, oldAbs, newAbs, renameRes.UpdatedBacklinks, renameRes.RewrittenAbsPaths)
+		}
+		updated := renameRes.UpdatedBacklinks
+		if updated == nil {
+			updated = []string{}
+		}
+		skipped := renameRes.SkippedDirtyBacklinks
+		if skipped == nil {
+			skipped = []string{}
+		}
+		return map[string]any{
+			"ok":                      true,
+			"changed":                 true,
+			"from_path":               fromSlash,
+			"to_path":                 toSlash,
+			"updated_backlinks":       updated,
+			"skipped_dirty_backlinks": skipped,
+			"relocated_assets":        renameRes.RelocatedAssets,
+		}, nil
+
 	case "host.notes.open":
 		if !rt.manifest.HasPermission(PermNotesRead) {
 			return nil, &rpcError{Code: -32001, Message: "missing permission: notes:read"}
@@ -2444,6 +2757,205 @@ func openVerifiedRelParentInRoot(root *os.Root, cleanRel string) (*os.Root, []*o
 		cur = next
 	}
 	return cur, opened, base, nil
+}
+
+func inspectDestParentInRoot(root *os.Root, cleanRel string, allowMissing bool) (*os.Root, []*os.Root, string, bool, error) {
+	dir := filepath.Dir(cleanRel)
+	base := filepath.Base(cleanRel)
+	if base == "" || base == "." || base == ".." {
+		return nil, nil, "", false, os.ErrInvalid
+	}
+	if dir == "." || dir == "" {
+		return root, nil, base, true, nil
+	}
+	segs := strings.Split(filepath.ToSlash(dir), "/")
+	opened := make([]*os.Root, 0, len(segs))
+	closeAll := func() {
+		for i := len(opened) - 1; i >= 0; i-- {
+			_ = opened[i].Close()
+		}
+	}
+	cur := root
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			closeAll()
+			return nil, nil, "", false, os.ErrInvalid
+		}
+		info, err := cur.Lstat(seg)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && allowMissing {
+				closeAll()
+				return nil, nil, base, false, nil
+			}
+			closeAll()
+			return nil, nil, "", false, err
+		}
+		if files.IsSymlinkOrReparseInfo(info) || !info.IsDir() {
+			closeAll()
+			return nil, nil, "", false, errors.New("plugin file parent must be a directory")
+		}
+		next, err := cur.OpenRoot(seg)
+		if err != nil {
+			closeAll()
+			return nil, nil, "", false, err
+		}
+		subInfo, sErr := next.Stat(".")
+		if sErr != nil || files.IsSymlinkOrReparseInfo(subInfo) || !subInfo.IsDir() || !os.SameFile(info, subInfo) {
+			_ = next.Close()
+			closeAll()
+			if sErr != nil {
+				return nil, nil, "", false, sErr
+			}
+			return nil, nil, "", false, errors.New("plugin file parent identity changed while opening")
+		}
+		opened = append(opened, next)
+		cur = next
+	}
+	return cur, opened, base, true, nil
+}
+
+func openOrCreateVerifiedRelParentInRoot(root *os.Root, cleanRel string, mkdirParents bool) (*os.Root, []*os.Root, string, error) {
+	if !mkdirParents {
+		return openVerifiedRelParentInRoot(root, cleanRel)
+	}
+	dir := filepath.Dir(cleanRel)
+	base := filepath.Base(cleanRel)
+	if base == "" || base == "." || base == ".." {
+		return nil, nil, "", os.ErrInvalid
+	}
+	if dir == "." || dir == "" {
+		return root, nil, base, nil
+	}
+	segs := strings.Split(filepath.ToSlash(dir), "/")
+	opened := make([]*os.Root, 0, len(segs))
+	closeAll := func() {
+		for i := len(opened) - 1; i >= 0; i-- {
+			_ = opened[i].Close()
+		}
+	}
+	cur := root
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			closeAll()
+			return nil, nil, "", os.ErrInvalid
+		}
+		info, err := cur.Lstat(seg)
+		if errors.Is(err, os.ErrNotExist) {
+			if merr := cur.Mkdir(seg, 0o755); merr != nil && !errors.Is(merr, os.ErrExist) {
+				closeAll()
+				return nil, nil, "", merr
+			}
+			info, err = cur.Lstat(seg)
+		}
+		if err != nil || files.IsSymlinkOrReparseInfo(info) || !info.IsDir() {
+			closeAll()
+			if err != nil {
+				return nil, nil, "", err
+			}
+			return nil, nil, "", errors.New("plugin file parent must be a directory")
+		}
+		next, err := cur.OpenRoot(seg)
+		if err != nil {
+			closeAll()
+			return nil, nil, "", err
+		}
+		subInfo, sErr := next.Stat(".")
+		if sErr != nil || files.IsSymlinkOrReparseInfo(subInfo) || !subInfo.IsDir() || !os.SameFile(info, subInfo) {
+			_ = next.Close()
+			closeAll()
+			if sErr != nil {
+				return nil, nil, "", sErr
+			}
+			return nil, nil, "", errors.New("plugin file parent identity changed while opening")
+		}
+		opened = append(opened, next)
+		cur = next
+	}
+	return cur, opened, base, nil
+}
+
+func renameCaseOnlyInRoot(fromDirRoot, toDirRoot *os.Root, fromBase, toBase string) error {
+	fromDirInfo, err := fromDirRoot.Stat(".")
+	if err != nil {
+		return err
+	}
+	toDirInfo, err := toDirRoot.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(fromDirInfo, toDirInfo) {
+		return errors.New("case-only rename requires matching parent directories")
+	}
+	var tmpBase string
+	for range 16 {
+		var rnd [8]byte
+		if _, rerr := rand.Read(rnd[:]); rerr != nil {
+			return rerr
+		}
+		cand := fmt.Sprintf(".block-rename-%x.tmp", rnd)
+		if _, serr := fromDirRoot.Lstat(cand); errors.Is(serr, os.ErrNotExist) {
+			tmpBase = cand
+			break
+		}
+	}
+	if tmpBase == "" {
+		return errors.New("could not allocate temporary rename path")
+	}
+	if err := fromDirRoot.Rename(fromBase, tmpBase); err != nil {
+		return err
+	}
+	if err := toDirRoot.Rename(tmpBase, toBase); err != nil {
+		_ = fromDirRoot.Rename(tmpBase, fromBase)
+		return err
+	}
+	return nil
+}
+
+func runHeadlessNoteRename(req NoteRenameRequest) (NoteRenameResult, error) {
+	if err := req.Verify(); err != nil {
+		return NoteRenameResult{}, err
+	}
+	if err := req.Rename(); err != nil {
+		return NoteRenameResult{}, err
+	}
+	res := NoteRenameResult{
+		UpdatedBacklinks:      []string{},
+		SkippedDirtyBacklinks: []string{},
+	}
+	rewrittenSet := make(map[string]bool)
+	cleanOld := filepath.Clean(req.OldAbs)
+	cleanNew := filepath.Clean(req.NewAbs)
+	if req.RelocateAssets && filepath.Dir(cleanOld) != filepath.Dir(cleanNew) {
+		assetReloc := files.RelocateMovedAssets([]files.MovedPath{{
+			OldPath: cleanOld,
+			NewPath: cleanNew,
+			IsDir:   false,
+		}}, []string{req.NotebookRoot}, "assets")
+		res.RelocatedAssets = assetReloc.RelocatedCount
+		for p := range assetReloc.RewrittenNotes {
+			rewrittenSet[filepath.Clean(p)] = true
+		}
+	}
+	if req.UpdateBacklinks {
+		backlinks := files.RelocateNoteBacklinks(files.RelocateNoteBacklinksOptions{
+			NotebookRoot: req.NotebookRoot,
+			OldAbs:       cleanOld,
+			NewAbs:       cleanNew,
+		})
+		res.UpdatedBacklinks = backlinks.UpdatedPaths
+		res.SkippedDirtyBacklinks = backlinks.SkippedDirty
+		for p := range backlinks.RewrittenNotes {
+			rewrittenSet[filepath.Clean(p)] = true
+		}
+	}
+	if len(rewrittenSet) > 0 {
+		res.RewrittenAbsPaths = make([]string, 0, len(rewrittenSet))
+		for p := range rewrittenSet {
+			res.RewrittenAbsPaths = append(res.RewrittenAbsPaths, p)
+		}
+		slices.Sort(res.RewrittenAbsPaths)
+	}
+	return res, nil
 }
 
 func checkPluginParents(root *os.Root, name string) error {

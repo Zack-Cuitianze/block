@@ -15,7 +15,7 @@ All host ↔ plugin messages are newline-delimited UTF-8 JSON-RPC 2.0 (`\n`). `e
 The table below is generated and verified automatically by `bun run docs:sync` via `scripts/extract_host_methods` against `internal/plugins/` Go source AST—eliminating method count drift permanently:
 
 <!-- host-methods-table:start -->
-> Generated from Go source by `bun run docs:sync`: **87** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
+> Generated from Go source by `bun run docs:sync`: **88** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
 
 | Method | Required Permission / Manifest Condition | Purpose | Details |
 | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.notes.list` | `notes:read` | List visible Markdown notes inside a registered notebook. | [Details](#host-notes-list) |
 | `host.notes.open` | `notes:read` (`-32005` headless) | Open a Markdown note inside the desktop editor. | [Details](#host-notes-open) |
 | `host.notes.read` | `notes:read` | Read a Markdown note's content and revision. | [Details](#host-notes-read) |
+| `host.notes.rename` | `notes:write` | Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs. | [Details](#host-notes-rename) |
 | `host.notes.trash` | `notes:write` | Move a regular notebook file to Trash without confirmation using expected_revision. | [Details](#host-notes-trash) |
 | `host.notes.write` | `notes:write` | Create or update a Markdown note in a notebook. | [Details](#host-notes-write) |
 | `host.perf.snapshot` | `notes:read` (check `host_perf`) | Read a snapshot of host CPU, RSS memory, and 7 disk usage categories. | [Details](#host-perf-snapshot) |
@@ -800,7 +801,7 @@ Params:
 Returns: `{ ok: true; from: string; to: string }`
 
 - Both paths must be inside directory grants (-32602 for file grants); cross-root moves only support regular non-symlink files (copy + remove).
-- Renaming Markdown notes inside a notebook directly bypasses host.notes.write dirty-editor guards and open-tab tracking; avoid using it on open notes.
+- Renaming Markdown notes inside a notebook directly bypasses dirty-editor guards, backlink updates, and open-tab tracking; use host.notes.rename instead.
 
 ```js
 callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });
@@ -1087,6 +1088,36 @@ Returns: `{ path: string; content: string; revision: string }`
 
 ```js
 const { content } = callHost("host.notes.read", { path: "Inbox.md" });
+```
+
+#### `host.notes.rename`
+
+Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs.
+
+Permission / preconditions: `notes:write`
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | Notebook root; defaults to the current notebook. |
+| `from_path` | `string` | ✓ | Source visible Markdown path relative to the notebook root. |
+| `to_path` | `string` | ✓ | Destination visible Markdown path relative to the notebook root. |
+| `expected_revision` | `string` |  | Optional source note SHA-256 digest; returns -32006 on mismatch. |
+| `expected_root_identity` | `string` |  | Expected notebook root "dev:ino" identity (-32008 on mismatch). |
+| `update_backlinks` | `boolean` |  | Scan the notebook and rewrite Markdown, HTML, and wikilink backlinks to the moved note (default true). |
+| `relocate_assets` | `boolean` |  | Relocate local static assets and update relative links on cross-directory moves (default true). |
+| `mkdir_parents` | `boolean` |  | Create missing destination parent directories automatically (default false). |
+
+Returns: `{ ok: true; changed: boolean; from_path: string; to_path: string; updated_backlinks: string[]; skipped_dirty_backlinks: string[]; relocated_assets: number }`
+
+- Returns changed: false idempotently when from_path equals to_path; case-only renames (e.g. foo.md -> Foo.md) succeed safely on case-insensitive filesystems.
+- Returns -32006 if another file exists at to_path, the source note has unsaved editor edits, or expected_revision mismatches; never overwrites another note.
+- Backlink rewriting skips fenced/inline code, HTML comments, and ambiguous bare wikilinks; dirty referencing notes are left untouched and listed in skipped_dirty_backlinks.
+- Emits note.deleted, note.saved, and note.renamed to other events:note_saved plugins (the caller does not receive its own echo).
+
+```js
+callHost("host.notes.rename", { from_path: "Inbox.md", to_path: "archive/Inbox.md", mkdir_parents: true });
 ```
 
 #### `host.notes.trash`

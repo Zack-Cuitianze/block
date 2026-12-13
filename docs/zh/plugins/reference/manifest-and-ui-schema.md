@@ -86,7 +86,7 @@
    - **系统文件与外部操作（7 项）**：`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）、`events:uri`（允许外部网页或应用经 `blockmd://plugin/<id>/<action>` 链接唤起插件并传入参数）
    - **网络访问（1 项）**：`network`（调用 `host.http.request`，配合 `network_domains` 限域）
 2. **静默事件订阅（共 3 项，按需声明、不弹确认卡）**：
-   - `events:note_saved`（订阅 `note.saved` / `note.deleted`）
+   - `events:note_saved`（订阅 `note.saved` / `note.deleted` / `note.renamed`）
    - `events:system`（订阅 `system.wake` / `network.changed` / `app.focus` / `notebook.renamed` / `notebook.removed` 及 `host.scheduler.*`）
    - `events:workspace`（订阅 `note.opened` / `theme.changed` / `locale.changed`，仅投递已运行沙盒）
 3. **默认放行权限（共 12 项，全系统统一免显式声明）**：

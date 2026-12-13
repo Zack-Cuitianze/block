@@ -15,7 +15,7 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **87** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **88** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
@@ -57,6 +57,7 @@
 | `host.notes.list` | `notes:read` | 列出已注册笔记本内全部可见 Markdown 笔记。 | [详情](#host-notes-list) |
 | `host.notes.open` | `notes:read`（无 UI 环境报 `-32005`） | 在桌面编辑器中打开指定的 Markdown 笔记。 | [详情](#host-notes-open) |
 | `host.notes.read` | `notes:read` | 读取一篇 Markdown 笔记的正文和版本号。 | [详情](#host-notes-read) |
+| `host.notes.rename` | `notes:write` | 安全重命名或同笔记本内移动 Markdown 笔记，同步更新反链、随行附件与打开标签页。 | [详情](#host-notes-rename) |
 | `host.notes.trash` | `notes:write` | 按指定 revision 无弹窗将笔记本普通文件移入回收站。 | [详情](#host-notes-trash) |
 | `host.notes.write` | `notes:write` | 创建或更新笔记本内的 Markdown 笔记。 | [详情](#host-notes-write) |
 | `host.perf.snapshot` | `notes:read`（检查 `host_perf`） | 获取宿主 CPU、内存占用与 7 类磁盘空间快照。 | [详情](#host-perf-snapshot) |
@@ -800,7 +801,7 @@ const chunk = callHost("host.fs.read", { path: absPath, encoding: "base64", offs
 返回：`{ ok: true; from: string; to: string }`
 
 - 两端都必须位于目录授权内（单文件授权报 -32602）；跨授权根移动仅支持普通非符号链接文件（流式复制后删源）。
-- 直接重命名笔记本内 .md 笔记会绕过 host.notes.write 的脏编辑器校验和打开标签追踪，请勿用于改名打开中的笔记。
+- 直接重命名笔记本内 .md 笔记会绕过脏编辑器校验、反链更新和打开标签追踪；改名或移动笔记请改用 host.notes.rename。
 
 ```js
 callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });
@@ -1087,6 +1088,36 @@ callHost("host.notes.open", { path: "welcome.md" });
 
 ```js
 const { content } = callHost("host.notes.read", { path: "Inbox.md" });
+```
+
+#### `host.notes.rename`
+
+安全重命名或同笔记本内移动 Markdown 笔记，同步更新反链、随行附件与打开标签页。
+
+权限与前置条件：`notes:write`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `from_path` | `string` | ✓ | 源笔记相对笔记本根目录的可见 Markdown 路径。 |
+| `to_path` | `string` | ✓ | 目标笔记相对笔记本根目录的可见 Markdown 路径。 |
+| `expected_revision` | `string` |  | 可选源笔记 SHA-256 校验值；不匹配报 -32006。 |
+| `expected_root_identity` | `string` |  | 期望的笔记本根 "dev:ino" 标识；不匹配报 -32008。 |
+| `update_backlinks` | `boolean` |  | 是否扫描同笔记本重写指向旧笔记的 Markdown 链接、HTML 链接与双链（默认 true）。 |
+| `relocate_assets` | `boolean` |  | 跨目录移动时是否迁移随行静态附件并同步相对路径（默认 true）。 |
+| `mkdir_parents` | `boolean` |  | 目标父目录不存在时是否自动创建（默认 false）。 |
+
+返回：`{ ok: true; changed: boolean; from_path: string; to_path: string; updated_backlinks: string[]; skipped_dirty_backlinks: string[]; relocated_assets: number }`
+
+- from_path 与 to_path 精确相等时无害返回 changed: false；仅改大小写（如 foo.md -> Foo.md）在大小写不敏感文件系统上安全生效，不会误报冲突。
+- 目标已存在其他文件、源笔记在编辑器中有未保存改动、或 expected_revision 不匹配均报 -32006，绝不覆盖已有笔记。
+- 反链更新会跳过代码块、行内代码、HTML 注释和同名歧义裸双链；若引用笔记处于未保存脏态则不写盘并记入 skipped_dirty_backlinks。
+- 成功后向其他订阅 events:note_saved 的插件发送 note.deleted、note.saved 及 note.renamed 事件（发起插件自身不收回声）。
+
+```js
+callHost("host.notes.rename", { from_path: "Inbox.md", to_path: "archive/Inbox.md", mkdir_parents: true });
 ```
 
 #### `host.notes.trash`

@@ -86,7 +86,7 @@ Top-level `ai.capabilities` accepts 1–32 entries. Unique IDs and up to 16 opti
    - **System Files & External Actions (7)**: `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
    - **Network (1)**: `network` (`host.http.request`, paired with `network_domains`)
 2. **Silent Event Subscriptions (3 permissions — no consent prompt)**:
-   - `events:note_saved` (`note.saved` / `note.deleted`)
+   - `events:note_saved` (`note.saved` / `note.deleted` / `note.renamed`)
    - `events:system` (`system.wake`, `network.changed`, `app.focus`, `notebook.renamed`, `notebook.removed`, and `host.scheduler.*`)
    - `events:workspace` (`note.opened`, `theme.changed`, `locale.changed`; delivered only to already-running sandboxes)
 3. **Default-Allowed Permissions (12 permissions — uniformly exempted from explicit declaration)**:

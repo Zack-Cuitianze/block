@@ -454,8 +454,9 @@ func NewWorkspace(dataDir string) *Workspace {
 				}
 			}()
 		},
-		ApplyNoteWrite: w.applyPluginNoteWrite,
-		ApplyNoteTrash: w.applyPluginNoteTrash,
+		ApplyNoteWrite:  w.applyPluginNoteWrite,
+		ApplyNoteTrash:  w.applyPluginNoteTrash,
+		ApplyNoteRename: w.applyPluginNoteRename,
 		OpenNote: func(absPath string) error {
 			if !mygo.App.IsReady() {
 				return w.OpenNote(absPath, 0)
@@ -2528,6 +2529,131 @@ func (w *Workspace) applyPluginNoteTrash(pluginID, absPath string, verify, trash
 		w.RequestRedraw()
 	}
 	return err
+}
+
+func (w *Workspace) isNoteEditorDirty(absPath string) bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	sessPath := w.openSessionPathLocked(absPath)
+	sess := w.sessions[sessPath]
+	if sess == nil {
+		return false
+	}
+	if w.virtualPreview[sessPath] || sess.Dirty() || w.noteSourceDirtyLocked(sessPath) {
+		return true
+	}
+	if lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(sessPath)]; hasLastDisk && !w.noteSourceActiveLocked(sessPath) && sess.Markdown() != lastDiskMD.editorText {
+		return true
+	}
+	return false
+}
+
+// applyPluginNoteRename safely renames or moves a plugin-targeted Markdown note
+// under the editor save lock, rejecting dirty open editors, relocating assets
+// and backlinks, and rebasing open tabs, sessions, annotations, and icons.
+func (w *Workspace) applyPluginNoteRename(req plugins.NoteRenameRequest) (plugins.NoteRenameResult, error) {
+	cleanOld := filepath.Clean(req.OldAbs)
+	cleanNew := filepath.Clean(req.NewAbs)
+	var (
+		res          plugins.NoteRenameResult
+		allRewritten map[string]string
+	)
+	apply := func() error {
+		w.bgSaveMu.Lock()
+		defer w.bgSaveMu.Unlock()
+
+		w.mu.RLock()
+		sessPath := w.openSessionPathLocked(cleanOld)
+		w.mu.RUnlock()
+		if w.isNoteEditorDirty(sessPath) {
+			return plugins.ErrNoteConflict
+		}
+		if err := req.Verify(); err != nil {
+			return err
+		}
+		if err := req.Rename(); err != nil {
+			return err
+		}
+
+		if err := files.RelocateHistory(cleanOld, cleanNew, false); err != nil {
+			files.LogWarnf("history relocate failed %s -> %s: %v", cleanOld, cleanNew, err)
+		}
+		files.RebaseFileOrder(cleanOld, cleanNew)
+		files.NotifySearchIndexPathMoved(cleanOld, cleanNew)
+
+		allRewritten = make(map[string]string)
+		if req.RelocateAssets && filepath.Dir(cleanOld) != filepath.Dir(cleanNew) {
+			nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
+			assetReloc := files.RelocateMovedAssets([]files.MovedPath{{
+				OldPath: cleanOld,
+				NewPath: cleanNew,
+				IsDir:   false,
+			}}, nbRoots, assetsFolder)
+			res.RelocatedAssets = assetReloc.RelocatedCount
+			for p, content := range assetReloc.RewrittenNotes {
+				allRewritten[filepath.Clean(p)] = content
+			}
+		}
+
+		res.UpdatedBacklinks = []string{}
+		res.SkippedDirtyBacklinks = []string{}
+		if req.UpdateBacklinks {
+			backlinks := files.RelocateNoteBacklinks(files.RelocateNoteBacklinksOptions{
+				NotebookRoot: req.NotebookRoot,
+				OldAbs:       cleanOld,
+				NewAbs:       cleanNew,
+				IgnoredDirs:  w.IgnoredDirs(),
+				IsDirty:      w.isNoteEditorDirty,
+			})
+			res.UpdatedBacklinks = backlinks.UpdatedPaths
+			res.SkippedDirtyBacklinks = backlinks.SkippedDirty
+			for p, content := range backlinks.RewrittenNotes {
+				allRewritten[filepath.Clean(p)] = content
+			}
+		}
+
+		w.rebaseRenamedPaths(sessPath, cleanNew)
+		if filepath.Clean(sessPath) != cleanOld {
+			w.rebaseRenamedPaths(cleanOld, cleanNew)
+		}
+		if sup := w.Plugins(); sup != nil && req.NotebookRoot != "" {
+			if filepath.Clean(req.NotebookRoot) != filepath.Clean(w.ActiveNotebook()) {
+				oldRel := sidebarRelPath(req.NotebookRoot, cleanOld)
+				newRel := sidebarRelPath(req.NotebookRoot, cleanNew)
+				if oldRel != "" && newRel != "" {
+					sup.RenameFileIconPath(req.NotebookRoot, oldRel, newRel)
+				}
+			}
+		}
+		w.syncRewrittenNotes(allRewritten)
+
+		nextState := files.LoadState()
+		w.mu.Lock()
+		w.state.FileOrder = nextState.FileOrder
+		w.mu.Unlock()
+		return nil
+	}
+
+	err := errors.New("editor is unavailable for plugin rename")
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(func() { err = apply() })
+	} else {
+		err = apply()
+	}
+	if err != nil {
+		return plugins.NoteRenameResult{}, err
+	}
+	if len(allRewritten) > 0 {
+		res.RewrittenAbsPaths = make([]string, 0, len(allRewritten))
+		for absP, content := range allRewritten {
+			res.RewrittenAbsPaths = append(res.RewrittenAbsPaths, absP)
+			_, _ = files.RecordHistorySnapshot(absP, content, theme.Tr("插件重命名更新链接", "Plugin rename link update"))
+		}
+		slices.Sort(res.RewrittenAbsPaths)
+	}
+	w.RescanNotebook()
+	w.RequestRedraw()
+	return res, nil
 }
 
 func (w *Workspace) OpenNote(absPath string, lineHint int) error {
@@ -4919,6 +5045,9 @@ func (w *Workspace) renameWorkspaceItemInternal(oldPath, newName string, notifyE
 			if files.IsMarkdown(newPath) {
 				sup.NotifyNoteSaved(newPath)
 			}
+			if files.IsMarkdown(oldPath) && files.IsMarkdown(newPath) && filepath.Clean(oldPath) != filepath.Clean(newPath) {
+				sup.NotifyNoteRenamed(oldPath, newPath, nil)
+			}
 		}
 		for p := range reloc.RewrittenNotes {
 			if p != filepath.Clean(newPath) && files.IsMarkdown(p) {
@@ -5068,6 +5197,9 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 					if files.IsMarkdown(m.NewPath) {
 						sup.NotifyNoteSaved(m.NewPath)
 						notified[m.NewPath] = true
+					}
+					if files.IsMarkdown(m.OldPath) && files.IsMarkdown(m.NewPath) && filepath.Clean(m.OldPath) != filepath.Clean(m.NewPath) {
+						sup.NotifyNoteRenamed(m.OldPath, m.NewPath, nil)
 					}
 				}
 			}

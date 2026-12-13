@@ -155,6 +155,29 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Example: `callHost("host.notes.trash", { path: doc.path, expected_revision: doc.revision });`,
 	},
 	{
+		Method:     "host.notes.rename",
+		Permission: "notes:write",
+		Summary:    APIText{Zh: "安全重命名或同笔记本内移动 Markdown 笔记，同步更新反链、随行附件与打开标签页。", En: "Safely rename or move a Markdown note within a notebook, updating backlinks, attached assets, and open tabs."},
+		Params: []APIFieldSpec{
+			{Name: "notebook_root", Type: "string", Note: APIText{Zh: "笔记本根目录；省略为当前笔记本。", En: "Notebook root; defaults to the current notebook."}},
+			{Name: "from_path", Type: "string", Required: true, Note: APIText{Zh: "源笔记相对笔记本根目录的可见 Markdown 路径。", En: "Source visible Markdown path relative to the notebook root."}},
+			{Name: "to_path", Type: "string", Required: true, Note: APIText{Zh: "目标笔记相对笔记本根目录的可见 Markdown 路径。", En: "Destination visible Markdown path relative to the notebook root."}},
+			{Name: "expected_revision", Type: "string", Note: APIText{Zh: "可选源笔记 SHA-256 校验值；不匹配报 -32006。", En: "Optional source note SHA-256 digest; returns -32006 on mismatch."}},
+			{Name: "expected_root_identity", Type: "string", Note: APIText{Zh: "期望的笔记本根 \"dev:ino\" 标识；不匹配报 -32008。", En: "Expected notebook root \"dev:ino\" identity (-32008 on mismatch)."}},
+			{Name: "update_backlinks", Type: "boolean", Note: APIText{Zh: "是否扫描同笔记本重写指向旧笔记的 Markdown 链接、HTML 链接与双链（默认 true）。", En: "Scan the notebook and rewrite Markdown, HTML, and wikilink backlinks to the moved note (default true)."}},
+			{Name: "relocate_assets", Type: "boolean", Note: APIText{Zh: "跨目录移动时是否迁移随行静态附件并同步相对路径（默认 true）。", En: "Relocate local static assets and update relative links on cross-directory moves (default true)."}},
+			{Name: "mkdir_parents", Type: "boolean", Note: APIText{Zh: "目标父目录不存在时是否自动创建（默认 false）。", En: "Create missing destination parent directories automatically (default false)."}},
+		},
+		Returns: "{ ok: true; changed: boolean; from_path: string; to_path: string; updated_backlinks: string[]; skipped_dirty_backlinks: string[]; relocated_assets: number }",
+		Notes: []APIText{
+			{Zh: "from_path 与 to_path 精确相等时无害返回 changed: false；仅改大小写（如 foo.md -> Foo.md）在大小写不敏感文件系统上安全生效，不会误报冲突。", En: "Returns changed: false idempotently when from_path equals to_path; case-only renames (e.g. foo.md -> Foo.md) succeed safely on case-insensitive filesystems."},
+			{Zh: "目标已存在其他文件、源笔记在编辑器中有未保存改动、或 expected_revision 不匹配均报 -32006，绝不覆盖已有笔记。", En: "Returns -32006 if another file exists at to_path, the source note has unsaved editor edits, or expected_revision mismatches; never overwrites another note."},
+			{Zh: "反链更新会跳过代码块、行内代码、HTML 注释和同名歧义裸双链；若引用笔记处于未保存脏态则不写盘并记入 skipped_dirty_backlinks。", En: "Backlink rewriting skips fenced/inline code, HTML comments, and ambiguous bare wikilinks; dirty referencing notes are left untouched and listed in skipped_dirty_backlinks."},
+			{Zh: "成功后向其他订阅 events:note_saved 的插件发送 note.deleted、note.saved 及 note.renamed 事件（发起插件自身不收回声）。", En: "Emits note.deleted, note.saved, and note.renamed to other events:note_saved plugins (the caller does not receive its own echo)."},
+		},
+		Example: `callHost("host.notes.rename", { from_path: "Inbox.md", to_path: "archive/Inbox.md", mkdir_parents: true });`,
+	},
+	{
 		Method:     "host.notes.open",
 		Permission: "notes:read",
 		Summary:    APIText{Zh: "在桌面编辑器中打开指定的 Markdown 笔记。", En: "Open a Markdown note inside the desktop editor."},
@@ -396,7 +419,7 @@ if (sel.text && sel.selection_token) {
 		Returns: "{ ok: true; from: string; to: string }",
 		Notes: []APIText{
 			{Zh: "两端都必须位于目录授权内（单文件授权报 -32602）；跨授权根移动仅支持普通非符号链接文件（流式复制后删源）。", En: "Both paths must be inside directory grants (-32602 for file grants); cross-root moves only support regular non-symlink files (copy + remove)."},
-			{Zh: "直接重命名笔记本内 .md 笔记会绕过 host.notes.write 的脏编辑器校验和打开标签追踪，请勿用于改名打开中的笔记。", En: "Renaming Markdown notes inside a notebook directly bypasses host.notes.write dirty-editor guards and open-tab tracking; avoid using it on open notes."},
+			{Zh: "直接重命名笔记本内 .md 笔记会绕过脏编辑器校验、反链更新和打开标签追踪；改名或移动笔记请改用 host.notes.rename。", En: "Renaming Markdown notes inside a notebook directly bypasses dirty-editor guards, backlink updates, and open-tab tracking; use host.notes.rename instead."},
 		},
 		Example: `callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });`,
 	},
