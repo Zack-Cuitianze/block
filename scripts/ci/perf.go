@@ -71,6 +71,7 @@ func main() {
 	files.SetDataDirOverride(dir)
 	typing()
 	longDocument()
+	richText()
 	matching()
 	notebook(dir)
 	text := strings.Repeat("编辑器里的中文段落。Block 📝\n", 8192)
@@ -97,6 +98,11 @@ func typing() {
 		s := editor.NewSession("", doc, codec, nil)
 		bench(sample.name, 32, 16<<10, 150*time.Microsecond, func(i int) { s.BenchmarkInput(sample.idx, [2]string{"字", "字甲"}[i%2]) })
 		after := s.Markdown()
+		if sample.idx != 0 {
+			bench("serialize-10k", 8, 160<<10, 20*time.Millisecond, func(int) {
+				require(s.Markdown() == after, "serialized paragraphs changed")
+			})
+		}
 		require(s.Undo() && s.Markdown() != after && s.Redo() && s.Markdown() == after, "typing did not round trip")
 		s.Close()
 	}
@@ -124,6 +130,19 @@ func longDocument() {
 		require(ok && anchor == head && head == pos+pos/2, "moving UTF-16 caret")
 	})
 	s.Close()
+}
+
+func richText() {
+	codec := markdown.NewCodec()
+	source := "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|日期|标题|\n", 1000)
+	bench("sparse-table-10k", 4, 1536<<10, 30*time.Millisecond, func(int) {
+		t := codec.Parse(source).Blocks[0].Table
+		require(t != nil && len(t.Rows) == 1001 && len(t.Rows[1000]) == 10 && t.Rows[1000][1].PlainText() == "标题" && t.Rows[1000][9].PlainText() == "", "missing table cells")
+	})
+	bench("rich-inline", 128, 3<<10, 150*time.Microsecond, func(int) {
+		spans := markdown.ParseInline("这是**加粗**，以及[标题](https://example.com)一段普通文字。")
+		require(len(spans) == 5 && spans[1].Marks&model.MarkBold != 0 && spans[3].Link == "https://example.com", "inline styles or link changed")
+	})
 }
 
 func matching() {
