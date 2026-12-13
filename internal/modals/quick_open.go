@@ -33,10 +33,11 @@ type quickOpenState struct {
 	reveal                      bool
 	scroll                      ui.ScrollState
 	input                       ui.Handle
+	refresh                     func()
 }
 
 // OpenQuickOpen uses the workspace's existing file tree; it never reads file contents.
-func (m *Manager) OpenQuickOpen(root string, entries []model.FileEntry, recent []string) {
+func (m *Manager) OpenQuickOpen(root string, entries []model.FileEntry, recent []string, refresh func()) {
 	if m.quickOpen.open {
 		m.quickOpen.input.SelectAll()
 		m.requestRedraw()
@@ -44,7 +45,27 @@ func (m *Manager) OpenQuickOpen(root string, entries []model.FileEntry, recent [
 	}
 	m.CloseSearch()
 	q := &m.quickOpen
-	*q = quickOpenState{open: true, root: root}
+	*q = quickOpenState{open: true, root: root, refresh: refresh}
+	m.UpdateQuickOpen(root, entries, recent)
+	m.requestRedraw()
+}
+
+// UpdateQuickOpen refreshes candidates without losing the query or surviving selection.
+func (m *Manager) UpdateQuickOpen(root string, entries []model.FileEntry, recent []string) {
+	q := &m.quickOpen
+	if !q.open {
+		return
+	}
+	if root != q.root {
+		m.CloseQuickOpen()
+		return
+	}
+	selectedPath := ""
+	if q.selected >= 0 && q.selected < len(q.matches) {
+		selectedPath = q.matches[q.selected].path
+	}
+	oldIndex, oldY, oldError := q.selected, q.scroll.Y, q.err
+	q.files = q.files[:0]
 	ranks := make(map[string]int, len(recent))
 	for i, path := range recent {
 		ranks[filepath.Clean(path)] = i + 1
@@ -64,7 +85,16 @@ func (m *Manager) OpenQuickOpen(root string, entries []model.FileEntry, recent [
 		q.files = append(q.files, quickOpenFile{path: entry.Path, name: filepath.Base(entry.Path), folder: filepath.ToSlash(folder), recent: ranks[filepath.Clean(entry.Path)]})
 	}
 	q.filter()
-	m.requestRedraw()
+	q.err = oldError
+	q.scroll.Y = oldY
+	q.selected = max(0, min(oldIndex, len(q.matches)-1))
+	for i, file := range q.matches {
+		if file.path == selectedPath {
+			q.selected = i
+			break
+		}
+	}
+	q.reveal = selectedPath != "" && (q.selected >= len(q.matches) || q.matches[q.selected].path != selectedPath || q.selected != oldIndex)
 }
 
 func (m *Manager) IsQuickOpen() bool { return m.quickOpen.open }
@@ -73,6 +103,7 @@ func (m *Manager) CloseQuickOpen() {
 		return
 	}
 	m.quickOpen.open = false
+	m.quickOpen.refresh = nil
 	m.requestRedraw()
 }
 
@@ -123,6 +154,7 @@ func (m *Manager) openQuickOpenFile(index int) {
 	if index < 0 || index >= len(q.matches) || m.host == nil {
 		return
 	}
+	q.err = ""
 	if err := m.host.OpenNote(q.matches[index].path, 0); err != nil {
 		q.err = theme.Tr("无法打开文件，请检查文件是否仍然存在", "Unable to open this file. Check that it still exists.")
 		m.requestRedraw()
@@ -134,6 +166,12 @@ func (m *Manager) openQuickOpenFile(index int) {
 func (m *Manager) renderQuickOpen(c *ui.Context) {
 	bui.WithMenuScale(1, func() {
 		q := &m.quickOpen
+		if q.refresh != nil {
+			q.refresh()
+		}
+		if !q.open {
+			return
+		}
 		if q.query != q.lastQuery {
 			q.filter()
 		}
@@ -149,7 +187,6 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 			NoPadding: true, Role: ui.RoleDialog, OnClose: m.CloseQuickOpen,
 		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 			panel.Label(theme.Tr("快速打开", "Quick Open")).Modal().TabStop(false).FocusRing(false).Clip()
-			bui.ObserveMenuPointer(c, panel, &q.selected)
 			move := func(delta int) {
 				if q.query != q.lastQuery {
 					q.filter()
@@ -167,6 +204,7 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 					q.selected = (q.selected + delta + len(q.matches)) % len(q.matches)
 				}
 				q.reveal = true
+				q.err = ""
 				m.requestRedraw()
 			}
 			var input ui.Element
@@ -216,8 +254,12 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				if strings.TrimSpace(q.query) != "" {
 					label = theme.Tr("匹配文件", "Matching Files")
 				}
+				labelColor := pal.TextSecondary
+				if q.err != "" {
+					label, labelColor = q.err, pal.Danger
+				}
 				ui.Row(c).FillWidth().Height(labelH).PaddingX(theme.Space16).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+					ui.Text(c, label).FontSize(theme.FontSmall).TextColor(labelColor).SingleLine().Ellipsis("…")
 				})
 				empty := theme.Tr("还没有最近打开的文件", "No recently opened files")
 				if q.query != "" {
@@ -226,18 +268,19 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				if q.root == "" {
 					empty = theme.Tr("请先打开一个工作区", "Open a workspace first")
 				}
-				if q.err != "" {
-					empty = q.err
-				}
 				count := len(q.matches)
-				if q.err != "" {
-					count = 0
-				}
 				ui.Column(c).FillWidth().Padding(0, theme.Space8, theme.Space8, theme.Space8).Children(func() {
 					bui.VirtualMenuList(c, bui.VirtualMenuListOptions{ID: "quick-open-list", Scroll: &q.scroll, Count: count, RowHeight: quickOpenRowHeight, Height: listH, Cursor: q.selected, RevealCursor: &q.reveal, EmptyText: empty, Row: func(i int) {
 						file := q.matches[i]
 						row := ui.ButtonBase(c.Key("quick-open-file:" + file.path)).FillWidth().Height(quickOpenRowHeight).PaddingX(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).Radius(theme.RadiusSM).Label(file.name + " " + file.folder)
-						bui.ListRowSurface(row, q.selected == i, q.selected < 0 && row.Hovered())
+						row.HandleInput(func(ev ui.InputEvent) bool {
+							if ev.Kind == ui.InputPointerMove && q.selected != i {
+								q.selected, q.reveal, q.err = i, false, ""
+								m.requestRedraw()
+							}
+							return false
+						})
+						bui.ListRowSurface(row, q.selected == i, false)
 						row.Children(func() {
 							icons.Draw(c, icons.Note, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 							ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {

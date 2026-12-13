@@ -9,11 +9,32 @@ func (w *Workspace) OpenQuickOpen() {
 	}
 	w.mu.RLock()
 	root := w.state.Folder
+	revision := w.entriesRevision
 	recent := w.recentNotes.CandidatesDesc()
+	entries := quickOpenEntries(w.entries)
+	w.mu.RUnlock()
+	w.palette.Close()
+	w.modals.OpenQuickOpen(root, entries, recent, func() {
+		w.mu.RLock()
+		nextRoot, nextRevision := w.state.Folder, w.entriesRevision
+		if nextRoot == root && nextRevision == revision {
+			w.mu.RUnlock()
+			return
+		}
+		nextEntries := quickOpenEntries(w.entries)
+		nextRecent := w.recentNotes.CandidatesDesc()
+		w.mu.RUnlock()
+		revision = nextRevision
+		w.modals.UpdateQuickOpen(nextRoot, nextEntries, nextRecent)
+	})
+}
+
+// Caller holds w.mu while copying the tree; the picker owns the returned slice.
+func quickOpenEntries(tree []model.FileEntry) []model.FileEntry {
 	var entries []model.FileEntry
 	var collect func([]model.FileEntry)
-	collect = func(tree []model.FileEntry) {
-		for _, entry := range tree {
+	collect = func(nodes []model.FileEntry) {
+		for _, entry := range nodes {
 			if entry.IsDir {
 				collect(entry.Children)
 			} else {
@@ -21,8 +42,6 @@ func (w *Workspace) OpenQuickOpen() {
 			}
 		}
 	}
-	collect(w.entries)
-	w.mu.RUnlock()
-	w.palette.Close()
-	w.modals.OpenQuickOpen(root, entries, recent)
+	collect(tree)
+	return entries
 }
