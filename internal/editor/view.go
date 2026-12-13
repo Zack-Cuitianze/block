@@ -1613,7 +1613,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
 			} else {
-				rt = ui.RichText(c.Key("rt"), s.buildRenderDisplaySpans(b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
+				rt = ui.RichText(c.Key("rt"), s.buildRenderDisplaySpans(wrap, b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
 			bands := s.blockHighlightBands(idx, b, pal, true)
@@ -2303,9 +2303,24 @@ func blockHasLink(b *model.Block) bool {
 	return false
 }
 
-func (s *Session) buildRenderDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
+type plainDisplaySpanKey struct{}
+
+func (s *Session) buildRenderDisplaySpans(owner ui.Element, b *model.Block, baseSize float32, baseWeight int) []ui.Span {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
+	}
+	// Keep the same rich layout for selection and wrapping. A single
+	// unstyled span inherits the entire element style. Its immutable slice
+	// can live with the visible row or cell instead of being rebuilt per frame.
+	if len(b.Spans) == 1 {
+		sp := &b.Spans[0]
+		if *sp == (model.Span{Text: sp.Text}) {
+			cached := ui.Local(owner, plainDisplaySpanKey{}, func() []ui.Span { return nil })
+			if *cached == nil || (*cached)[0].Text != sp.Text {
+				*cached = []ui.Span{{Text: sp.Text}}
+			}
+			return *cached
+		}
 	}
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	out := make([]ui.Span, 0, len(b.Spans))
@@ -4037,7 +4052,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 			} else {
 				codeRanges := blockCodeRanges(&cellBlock, tFontSz)
-				renderSpans := s.buildRenderDisplaySpans(&cellBlock, tFontSz, weight)
+				renderSpans := s.buildRenderDisplaySpans(box, &cellBlock, tFontSz, weight)
 				t = ui.RichText(c.Key("cell-txt"), renderSpans...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 				var cellBands []appUi.RichBand
