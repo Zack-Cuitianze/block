@@ -1307,7 +1307,15 @@ func placeBelowTitlebarAnchor(anchor ui.Rect, inGlassCapsule bool) blockui.Place
 	return spec
 }
 
-func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
+func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
+	// Check at flush time: the sidebar can open a titlebar menu later in
+	// the same frame. Only a live overlay needs to capture the full props.
+	m := props.MenuState
+	hasMenu := m != nil && (m.anyOpen() || (m.drawerExpanded && m.drawerProgress > 0))
+	if !props.InSettings && !hasMenu {
+		return
+	}
+	p := props
 	vpW, vpH := c.Size()
 
 	ui.Overlay(c, func() {

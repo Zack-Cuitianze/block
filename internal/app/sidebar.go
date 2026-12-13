@@ -2165,14 +2165,16 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	return dragOverHere
 }
 
-func renderSidebarPopups(c *ui.Context, p SidebarProps) {
+func renderSidebarPopups(c *ui.Context, props SidebarProps) {
+	s := props.State
+	if !s.SwitcherOpen && !s.SortFilterOpen && !s.ContextOpen && !s.IconPickerOpen {
+		return
+	}
+	p := props
 	pal := theme.Ocean()
 	vpW, vpH := c.Size()
 
 	ui.Overlay(c, func() {
-		if !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
-			return
-		}
 		scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
 		if p.State.IconPickerOpen && !p.State.SwitcherOpen {

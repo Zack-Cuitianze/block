@@ -35,6 +35,10 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 	scale := MenuScale()
 	glassMode := theme.GlassShellEnabled()
 	pal := theme.Ocean()
+	text, selected, hover := pal.Text, pal.Selected, pal.MenuHover
+	if glassMode {
+		hover = pal.Glass(false).MenuHoverBG
+	}
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
 			WithMenuScale(scale, func() {
@@ -51,7 +55,7 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 					item.Height(MenuPx(theme.GlassMenuItemHeight)).Padding(0, MenuPx(theme.Space10)).
 						Gap(MenuPx(theme.Space8)).Radius(MenuPx(theme.RadiusListG))
 					if item.Highlighted() {
-						item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
+						item.Background(hover).TextColor(text)
 					}
 					return
 				}
@@ -59,13 +63,13 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 					Gap(MenuPx(theme.Space8)).Radius(MenuPx(theme.RadiusSM))
 				switch {
 				case item.IsDisabled():
-					item.TextColor(pal.Text).Opacity(theme.DisabledOpacity)
+					item.TextColor(text).Opacity(theme.DisabledOpacity)
 				case item.Pressed():
-					item.Background(pal.Selected).TextColor(pal.Text)
+					item.Background(selected).TextColor(text)
 				case item.Highlighted():
-					item.Background(pal.MenuHover).TextColor(pal.Text)
+					item.Background(hover).TextColor(text)
 				default:
-					item.TextColor(pal.Text)
+					item.TextColor(text)
 				}
 			})
 		},

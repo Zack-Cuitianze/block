@@ -9174,12 +9174,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					// render it in one frame.
 					var glassTopFn, glassBrandFn func()
 					if glassShell {
-						glassTBProps := tbProps
-						if glassTBProps.SidebarWidth <= 0 {
-							glassTBProps.SidebarWidth = layout.SidebarWidth
+						headerWidth := tbProps.SidebarWidth
+						if headerWidth <= 0 {
+							headerWidth = layout.SidebarWidth
 						}
-						glassTopFn = func() { RenderGlassSidebarHeader(c, glassTBProps) }
-						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", glassTBProps.SidebarWidth) }
+						glassTopFn = func() {
+							header := tbProps
+							header.SidebarWidth = headerWidth
+							RenderGlassSidebarHeader(c, header)
+						}
+						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", headerWidth) }
 					}
 					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
 					blockui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
