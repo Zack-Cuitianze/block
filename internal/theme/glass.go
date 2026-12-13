@@ -69,9 +69,22 @@ func (p Palette) GlassOutlineOn(bg ui.Color) ui.Color {
 	return p.GlassTextColor(p.Text, bg).Alpha(0.65)
 }
 
+// These shadow stacks are independent of accent, skin and vibrancy.
+var (
+	darkGlassSlabShadows     = []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}}
+	darkGlassCapsuleShadows  = []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}}
+	darkGlassModalShadows    = []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}}
+	darkGlassMenuShadows     = []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}}
+	lightGlassSlabShadows    = []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.07)}}
+	lightGlassCapsuleShadows = []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.05)}}
+	lightGlassModalShadows   = []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.16)}}
+	lightGlassMenuShadows    = []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.14)}}
+)
+
 // GlassColors holds the complete Scheme C Liquid Glass material token set
 // for dark and light modes, covering window shell, floating slabs, solid paper,
 // floating capsules, glass controls, modals, menus, list selection, and AI inputs.
+// Shadow slices are shared and read-only.
 type GlassColors struct {
 	// Outer window shell ground (translucent over OS vibrancy, rich neutral fallback without).
 	ShellBG ui.Color
@@ -192,7 +205,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 				SlabBG:                 slabBG,
 				SlabBorder:             slabBorder,
 				SlabTopHighlight:       p.Text.Alpha(0.14),
-				SlabShadows:            []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}},
+				SlabShadows:            darkGlassSlabShadows,
 				PaperBorder:            p.Hairline,
 				CapsuleBG:              p.Card.Alpha(0.76),
 				CapsuleTint:            p.Card.Alpha(0.76),
@@ -200,7 +213,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 				CapsuleHoverRim:        p.Text.Alpha(0.23),
 				CapsuleBorder:          p.BtnBorder,
 				CapsuleTopHighlight:    p.Text.Alpha(0.14),
-				CapsuleShadows:         []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}},
+				CapsuleShadows:         darkGlassCapsuleShadows,
 				CapsuleActiveBG:        p.Text.Alpha(0.18),
 				CapsuleActiveHighlight: p.Text.Alpha(0.12),
 				CapsuleActiveBorder:    ui.Transparent,
@@ -220,13 +233,13 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 				ModalTint:              p.Menu.Alpha(0.92),
 				ModalBorder:            p.MenuBorder,
 				ModalTopHighlight:      p.Text.Alpha(0.14),
-				ModalShadows:           []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}},
+				ModalShadows:           darkGlassModalShadows,
 				MenuBG:                 p.Menu.Alpha(0.96),
 				MenuTint:               p.Menu.Alpha(0.78),
 				MenuBorder:             p.MenuBorder,
 				MenuTopHighlight:       p.Text.Alpha(0.14),
 				MenuHoverBG:            p.Text.Alpha(0.12),
-				MenuShadows:            []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}},
+				MenuShadows:            darkGlassMenuShadows,
 				ListSelectedBG:         p.Text.Alpha(0.12),
 				ListSelectedBorder:     p.Text.Alpha(0.12),
 				SegmentTrackBG:         p.Text.Alpha(0.14),
@@ -249,7 +262,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			SlabBG:                 slabBG,
 			SlabBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.10),
 			SlabTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.16),
-			SlabShadows:            []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}},
+			SlabShadows:            darkGlassSlabShadows,
 			PaperBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.06),
 			CapsuleBG:              ui.RGBA(0x36, 0x38, 0x3e, 0.62),
 			CapsuleTint:            ui.RGBA(0x36, 0x38, 0x3e, 0.62),
@@ -257,7 +270,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			CapsuleHoverRim:        ui.RGBA(0xff, 0xff, 0xff, 0.23),
 			CapsuleBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
-			CapsuleShadows:         []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}},
+			CapsuleShadows:         darkGlassCapsuleShadows,
 			CapsuleActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
 			CapsuleActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
 			CapsuleActiveBorder:    ui.Transparent,
@@ -277,13 +290,13 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			ModalTint:              ui.RGBA(0x20, 0x21, 0x25, 0.90),
 			ModalBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.13),
 			ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.18),
-			ModalShadows:           []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}},
+			ModalShadows:           darkGlassModalShadows,
 			MenuBG:                 ui.RGBA(0x22, 0x23, 0x27, 0.96),
 			MenuTint:               ui.RGBA(0x22, 0x23, 0x27, 0.72),
 			MenuBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.13),
 			MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			MenuHoverBG:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
-			MenuShadows:            []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}},
+			MenuShadows:            darkGlassMenuShadows,
 			ListSelectedBG:         ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			ListSelectedBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			SegmentTrackBG:         ui.RGBA(0x6e, 0x6e, 0x6e, 0.28),
@@ -331,7 +344,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			SlabBG:                 slabBG,
 			SlabBorder:             slabBorder,
 			SlabTopHighlight:       p.Paper.Mix(ui.Hex("#ffffff"), 0.45).Alpha(0.72),
-			SlabShadows:            []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.07)}},
+			SlabShadows:            lightGlassSlabShadows,
 			PaperBorder:            p.Hairline,
 			CapsuleBG:              p.Card.Alpha(0.86),
 			CapsuleTint:            p.Card.Alpha(0.86),
@@ -339,7 +352,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			CapsuleHoverRim:        p.Text.Alpha(0.15),
 			CapsuleBorder:          p.BtnBorder,
 			CapsuleTopHighlight:    p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.80),
-			CapsuleShadows:         []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.05)}},
+			CapsuleShadows:         lightGlassCapsuleShadows,
 			CapsuleActiveBG:        p.Text.Alpha(0.07),
 			CapsuleActiveHighlight: ui.Transparent,
 			CapsuleActiveBorder:    p.Text.Alpha(0.07),
@@ -359,13 +372,13 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 			ModalTint:              p.Menu.Alpha(0.94),
 			ModalBorder:            p.MenuBorder,
 			ModalTopHighlight:      p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.82),
-			ModalShadows:           []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.16)}},
+			ModalShadows:           lightGlassModalShadows,
 			MenuBG:                 p.Menu.Alpha(0.97),
 			MenuTint:               p.Menu.Alpha(0.82),
 			MenuBorder:             p.MenuBorder,
 			MenuTopHighlight:       p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.82),
 			MenuHoverBG:            p.Text.Alpha(0.055),
-			MenuShadows:            []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.14)}},
+			MenuShadows:            lightGlassMenuShadows,
 			ListSelectedBG:         p.Text.Alpha(0.065),
 			ListSelectedBorder:     p.Text.Alpha(0.06),
 			SegmentTrackBG:         p.Text.Alpha(0.07),
@@ -388,7 +401,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 		SlabBG:                 slabBG,
 		SlabBorder:             ui.RGBA(0x11, 0x11, 0x10, 0.08),
 		SlabTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.78),
-		SlabShadows:            []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.07)}},
+		SlabShadows:            lightGlassSlabShadows,
 		PaperBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.07),
 		CapsuleBG:              ui.RGBA(0xff, 0xff, 0xff, 0.82),
 		CapsuleTint:            ui.RGBA(0xff, 0xff, 0xff, 0.82),
@@ -396,7 +409,7 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 		CapsuleHoverRim:        ui.RGBA(0x11, 0x11, 0x10, 0.15),
 		CapsuleBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.09),
 		CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.88),
-		CapsuleShadows:         []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.05)}},
+		CapsuleShadows:         lightGlassCapsuleShadows,
 		CapsuleActiveBG:        ui.RGBA(0x11, 0x11, 0x10, 0.07),
 		CapsuleActiveHighlight: ui.Transparent,
 		CapsuleActiveBorder:    ui.RGBA(0, 0, 0, 0.07),
@@ -416,13 +429,13 @@ func (p Palette) glassColors(vibrancy bool) GlassColors {
 		ModalTint:              ui.RGBA(0xff, 0xff, 0xff, 0.92),
 		ModalBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.10),
 		ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.88),
-		ModalShadows:           []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.16)}},
+		ModalShadows:           lightGlassModalShadows,
 		MenuBG:                 ui.RGBA(0xff, 0xff, 0xff, 0.97),
 		MenuTint:               ui.RGBA(0xff, 0xff, 0xff, 0.74),
 		MenuBorder:             ui.RGBA(0x11, 0x11, 0x10, 0.10),
 		MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.88),
 		MenuHoverBG:            ui.RGBA(0x11, 0x11, 0x10, 0.055),
-		MenuShadows:            []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.14)}},
+		MenuShadows:            lightGlassMenuShadows,
 		ListSelectedBG:         ui.RGBA(0x11, 0x11, 0x10, 0.065),
 		ListSelectedBorder:     ui.RGBA(0, 0, 0, 0.06),
 		SegmentTrackBG:         ui.RGBA(0x11, 0x11, 0x10, 0.07),

@@ -27,6 +27,7 @@ import (
 	"block/internal/model"
 	"block/internal/textmerge"
 	"block/internal/theme"
+	"block/internal/updater"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/gorilla/websocket"
@@ -70,6 +71,7 @@ func main() {
 	must(err)
 	defer os.RemoveAll(dir)
 	files.SetDataDirOverride(dir)
+	windowChrome()
 	typing()
 	selectedTable()
 	longDocument()
@@ -79,6 +81,20 @@ func main() {
 	text := strings.Repeat("编辑器里的中文段落。Block 📝\n", 8192)
 	guestJoin(text)
 	persistence(dir, text)
+}
+
+// These are queried by the titlebar and sidebar on every repaint. Keep
+// the budget small enough to catch rebuilding shadow slices, copying file
+// format lists, or cloning the updater's detailed channel probes.
+func windowChrome() {
+	palettes := [2]theme.Palette{theme.OceanForMode(false), theme.OceanForMode(true)}
+	svc := updater.NewService(updater.Config{InitialReleaseChannel: updater.ReleaseNightly, ChannelChosen: true})
+	bench("chrome-lookups", 4096, 16, 30*time.Microsecond, func(i int) {
+		g := palettes[i&1].Glass(i&2 != 0)
+		icon, ok := files.ResolveFormatIcon("note.md")
+		badge := svc.Indicator()
+		require(ok && icon != "" && len(g.ModalShadows) > 0 && badge.CurrentVersion != "", "window chrome")
+	})
 }
 
 var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)
