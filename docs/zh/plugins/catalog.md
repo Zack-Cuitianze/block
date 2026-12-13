@@ -18,13 +18,13 @@
 
 ## 按需求找插件
 
-下表按 2026-12-13 的商店索引和源码整理。`store/store-index.json` 的 `apps` 和 `system_apps` 合并后按 ID 去重，`block-sync` 出现两次。11 个不同 ID 中有 10 个官方仓和 1 个第三方仓。官方源码在 [blockmd-plugins](https://github.com/blockmd-plugins) 下的同名仓，先读 `manifest.json`，再按 `entry.js` 查 `main.js`。认证、推荐、下架分别见 `store/verified.json`、`featured.json`、`blocklist.json`。
+下表按 2026-12-13 的商店索引和源码整理。`store/store-index.json` 的 `apps` 和 `system_apps` 合并后按 ID 去重，`block-sync` 出现两次，同 ID 优先取 `system_apps`，再用 `apps` 补缺。本机实际能力以 `get_plugin_status` 为准。11 个不同 ID 中有 10 个官方仓和 1 个第三方仓。官方源码在 [blockmd-plugins](https://github.com/blockmd-plugins) 下的同名仓，先读 `manifest.json`，再按 `entry.js` 查 `main.js`。认证、推荐、下架分别见 `store/verified.json`、`featured.json`、`blocklist.json`。
 
 | 需求与插件 ID | 实际入口和触发条件 | 开发同类功能时查什么 |
 | --- | --- | --- |
-| 多笔记本同步 `block-sync` | 设置页 `test_conn`、`sync_now`，或分通道 `sync_local_mirror`、`sync_webdav`、`sync_git`。保存、删除、定时、唤醒和网络变化也可触发。冲突和批量删除可能等待确认 | `local_mirror.js`、`webdav.js`、`git_sync.js`。`events:note_saved`、`events:system`、`host.scheduler.register`、`host.secrets.*`、`host.action.progress`。目录授权看 `host.fs.list_grants`，Git 需本机 Git 和 `exec_allowlist`，远端访问查 `network_domains` |
+| 多笔记本同步 `block-sync` | 设置页 `test_conn`、`sync_now`，或分通道 `sync_local_mirror`、`sync_webdav`、`sync_git`。保存、删除、定时、唤醒和网络变化也可触发。冲突和批量删除可能等待确认。`sync_now` 是设置动作，MCP 没有完成回执。让用户在设置页核对同步结果，再回到要复制路径的标签页发起下一步 | `local_mirror.js`、`webdav.js`、`git_sync.js`。`events:note_saved`、`events:system`、`host.scheduler.register`、`host.secrets.*`、`host.action.progress`。目录授权看 `host.fs.list_grants`，Git 需本机 Git 和 `exec_allowlist`，远端访问查 `network_domains` |
 | 上传图片并替换链接 `block-image-host` | 配置 GitHub 或 S3 兼容存储后，设置页 `rescan`、`test_conn`、`upload_now` 或保存自动换链，保留原图。菜单栏 `uploader` 的 `upload-clipboard`、`upload-dropped`、`copy-link` 都是隐藏命令 | `menubar_items` 的 `input: "clipboard"`、`drop` 和 `host.menubar.set` 动态历史。取 `context.files` 或 `payload`，返回 `copy_text`。仅 macOS 接收图标拖放，Windows/Linux 可用托盘菜单。上传查 `host.http.request`、`host.crypto.hmac`，回写查 `host.notes.write` |
-| 复制路径 `block-copy-path` | 页面、标签页、侧栏菜单或命令 `copy_path`，默认 `cmd-shift-c`。设置可选绝对路径、相对路径、文件名 | `page_menu`、`tab_menu`、`sidebar_menu`。`notes:path` 提供 `context.file`，`system:clipboard_write` 允许 `host.clipboard.write`。侧栏目录用 `folder`，外部标签页可能只有 `file` |
+| 复制路径 `block-copy-path` | 页面、标签页、侧栏菜单或命令 `copy_path`，默认 `cmd-shift-c`。默认复制绝对路径，可改为相对路径或文件名。AI 请求只传插件和命令 ID，确认时宿主按 `notes:path` 权限自动提供当前文件的 `context.file`，目标变化须重新请求。插件调用 `host.clipboard.write` 写入剪贴板 | `page_menu`、`tab_menu`、`sidebar_menu`。`notes:path` 提供 `context.file`，`system:clipboard_write` 允许 `host.clipboard.write`。侧栏目录用 `folder`，外部标签页可能只有 `file` |
 | 笔记本、文件夹、笔记图标 `block-file-icons` | 点击图标或右键选图标和颜色。设置控制点击、菜单、标签页同步，`reset_notebook` 和 `clear_all` 分别清理当前本和全部 | `file_icons` 图标包 `ocean-icons`、`host.sidebar.get_file_icons` 和 `host.sidebar.set_file_icons`。选择器、最近使用和路径映射由宿主管理，见 `file_icons.go` |
 | 点阵或方格纸 `block-canvas-dots` | 设置选 `paper-dots` 或 `paper-grid`，调整强度、正文列或整个编辑区，`reset_default` 恢复默认 | `backdrops`、`host.ui.backdrop`、`host.ui.set_backdrop` 的 `pattern`、`contrast`、`scope`。新增绘制算法需改宿主 |
 | 每日一牌、牌桌、牌册 `block-tarot` | 顶栏 `tarot-toggle` 或命令 `open_table`、`open_daily`、`open_deck`，`toggle_skin` 独立切换 `midnight-copperplate` | `host.stage.open` 打开 `tarot-stage`。`plugin.stage_action` 收 `draw_table`、`flip_table_card`、`ai_read_spread`、`draw_daily`、`ai_daily_doubt`、`open_ai_followup` 等。`host.ai.status` 查可用性，`host.ai.complete` 取结果，`host.ai.open_with_prompt` 预填讨论草稿 |
@@ -82,7 +82,7 @@
 | `block-ocean` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
 | `block-poop-everywhere` | blockmd-plugins/block-poop-everywhere | `settings_page`, `storage`, `notes:read`, `notes:write`, `events:note_saved`, `system:fs`, `ui:titlebar`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `editor:read`, `editor:write`, `events:workspace` |
 | `block-solid-shell` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
-| `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved` |
+| `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:notify`, `system:secrets`, `events:system`, `system:fs`, `system:exec`, `ui:sidebar` |
 | `block-tag-manager` | itjun/block-tag-manager | `settings_page`, `notes:read`, `notes:write`, `events:note_saved`, `events:workspace` |
 | `block-tarot` | blockmd-plugins/block-tarot | `settings_page`, `ui:appearance`, `events:workspace`, `events:note_saved`, `notes:read`, `ai:complete` |
 | `block-warm-paper` | blockmd-plugins/block-warm-paper | `settings_page`, `ui:appearance` |

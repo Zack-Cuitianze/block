@@ -24,6 +24,10 @@ Declare `editor:read`, `editor:write`, `ai:complete`. Check `host.ai.status` and
 callHost("host.editor.insert", {note: sel.note, text: result.text, mode: "replace", expected_selection: sel.selection_token});
 ```
 
+The JS sandbox preloads `/runtime/block-sdk.js`. Import `serve`, `callHost` and `HostRPCError` explicitly or use their globals. `callHost` returns synchronously and throws `HostRPCError` on host RPC errors. Branch on `err.code`.
+
+`sel.note` is the active note’s relative path at read time. Compare any supplied `context.note` and `context.selection` with `sel.note` and `sel.text` before generation. Stop on mismatch. Unsaved edits alone do not block `host.editor.insert`. It edits the live buffer and attempts to save all changes together. Omitting the token risks replacing a new selection. Never retry a stale selection or revision (`-32006`) automatically. The plugin can keep the result for preview. Block does not retain a generated draft automatically.
+
 On range changes stop and reselect before regenerating. For whole notes use `revision` from `host.notes.read` as `expected_revision`. Empty string means create only. Read again before another write. See [complete example](../templates/02-note-editor-ai.md).
 
 ## patterns/files Galleries, readers and search

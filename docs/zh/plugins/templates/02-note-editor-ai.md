@@ -103,6 +103,7 @@
 }
 
 === FILE: main.js ===
+import { serve, callHost, HostRPCError } from '/runtime/block-sdk.js';
 let locale = "zh";
 let notebookRoot = "";
 
@@ -168,12 +169,14 @@ function polishSelection(context) {
     return { ok: false, tone: "danger", status: tr("AI 未返回内容", "AI returned empty text") };
   }
 
-  callHost("host.editor.insert", {
-    text: rewritten,
-    note: sel.note,
-    expected_selection: sel.selection_token,
-    mode: "replace",
-  });
+  try {
+    callHost("host.editor.insert", {
+      text: rewritten, note: sel.note, expected_selection: sel.selection_token, mode: "replace",
+    });
+  } catch (err) {
+    if (!(err instanceof HostRPCError) || ![-32004, -32006].includes(err.code)) throw err;
+    return { ok: false, tone: "warning", status: tr("请检查当前笔记和选区，确认后重新润色", "Check the note and selection before trying again") };
+  }
   return {
     ok: true,
     tone: "success",

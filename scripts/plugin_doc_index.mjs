@@ -9,7 +9,7 @@ export async function pluginIndex(root, locale, facts) {
   const store = await read('store','store-index.json');
   const blocked = new Set(await read('store','blocklist.json'));
   const apps = new Map();
-  for (const app of [...store.apps,...(store.system_apps ?? [])]) {
+  for (const app of [...(store.system_apps ?? []),...store.apps]) {
     if (!blocked.has(app.id) && !apps.has(app.id)) apps.set(app.id,app);
   }
   const base = 'internal/plugins';

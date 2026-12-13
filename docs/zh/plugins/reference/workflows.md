@@ -24,6 +24,10 @@
 callHost("host.editor.insert", {note: sel.note, text: result.text, mode: "replace", expected_selection: sel.selection_token});
 ```
 
+JS 沙盒预加载 `/runtime/block-sdk.js`，可显式导入 `serve`、`callHost` 和 `HostRPCError`，也可用同名全局变量。`callHost` 同步返回结果，宿主 RPC 报错时抛出 `HostRPCError`，用 `err.code` 分支处理。
+
+`sel.note` 是读取时的活动笔记相对路径。命令若提供 `context.note` 或 `context.selection`，先和 `sel.note`、`sel.text` 比较，不一致就停止。已有未保存编辑本身不会阻止 `host.editor.insert`，它操作当前编辑器并尝试一起保存。省略令牌可能改到新选区。选区或版本变化报 `-32006` 时禁止自动重试，插件可自行暂存结果供预览，宿主不会自动保留生成稿。
+
 选区改变时停止，重新选择再生成。整篇更新用 `host.notes.read` 的 `revision` 作 `expected_revision`；仅新建传空串。连续写前重读。见[完整示例](../templates/02-note-editor-ai.md)。
 
 ## patterns/files 相册、阅读器和搜索
