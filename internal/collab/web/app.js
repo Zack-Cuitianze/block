@@ -100,8 +100,9 @@ let awareness = presence(doc, scheduleCursor)
 const peers = new Set()
 const pending = new Map()
 
-let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline, hintTimer
+let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline, hintTimer, switchNoticeTimer
 let editorReady = false
+let needsRebind = false
 let online = false,
   finished = false,
   writable = false,
@@ -202,6 +203,7 @@ function scheduleCursor() {
 function closeNoteSocket() {
   clearTimeout(nextRetry)
   clearTimeout(deadline)
+  clearTimeout(switchNoticeTimer)
   const old = socket
   socket = null
   old?.close()
@@ -257,6 +259,7 @@ function apply(payload) {
 function joined(ack) {
   if (!ack?.accepted || !ack.webEditor || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
     return fail('protocol_incompatible')
+  clearTimeout(switchNoticeTimer)
   epoch = ack.keyEpoch
   writable = ack.role === 'edit'
   if (ack.encryptedSnapshot) apply(ack.encryptedSnapshot)
@@ -264,17 +267,25 @@ function joined(ack) {
   for (const id of ack.onlinePeerIds ?? []) peers.add(id)
   peers.add(peerId)
   byId('editor').hidden = false
-  setEditable ??= editor(
-    text,
-    awareness,
-    previews,
-    launch,
-    () => {
-      editorReady = true
-      connectedStatus()
-    },
-    editorFailed,
-  )
+  if (setEditable) {
+    if (needsRebind && setEditable.rebind) {
+      setEditable.rebind(text, awareness)
+      needsRebind = false
+    }
+  } else {
+    needsRebind = false
+    setEditable = editor(
+      text,
+      awareness,
+      previews,
+      launch,
+      () => {
+        editorReady = true
+        connectedStatus()
+      },
+      editorFailed,
+    )
+  }
   setEditable(writable)
   online = true
   previews.resume()
@@ -349,10 +360,10 @@ function armDeadline() {
   deadline = setTimeout(() => pause('连接超时，正在重新连接。'), online ? 26000 : 12000)
 }
 
-function connect() {
+function connect(silent = false) {
   if (!launch || finished || socket || !room || !key) return
   clearTimeout(nextRetry)
-  message('连接中…', '正在连接发起人的 Block…')
+  if (!silent) message('连接中…', '正在连接发起人的 Block…')
   const ws = (socket = new WebSocket(wsURL))
   armDeadline()
   ws.onopen = () => {
@@ -428,11 +439,31 @@ function isDirAncestorCollapsed(relPath) {
   return false
 }
 
+function updateFolderActiveHighlight() {
+  const tree = byId('folder-tree')
+  if (!tree) return
+  const current = pendingRelPath || activeRelPath
+  for (const btn of tree.querySelectorAll('button[data-rel-path]')) {
+    const isActive = btn.dataset.relPath === current
+    btn.classList.toggle('bg-link/12', isActive)
+    btn.classList.toggle('text-link', isActive)
+    btn.classList.toggle('font-medium', isActive)
+    btn.classList.toggle('text-ink', !isActive)
+    btn.classList.toggle('hover:bg-hair', !isActive)
+    const dot = btn.querySelector('[data-dot]')
+    if (dot) {
+      dot.classList.toggle('bg-link', isActive)
+      dot.classList.toggle('bg-muted/40', !isActive)
+    }
+  }
+}
+
 function renderFolderTree() {
   const tree = byId('folder-tree')
   const rootTitleEl = byId('folder-root-title')
   const countEl = byId('folder-count')
   if (!tree || !folderManifest) return
+  const prevScroll = tree.scrollTop
   if (rootTitleEl) rootTitleEl.textContent = folderManifest.rootName || rootName
   const entries = folderManifest.entries || []
   const fileCount = entries.filter((e) => !e.isDir).length
@@ -445,13 +476,14 @@ function renderFolderTree() {
     tree.appendChild(empty)
     return
   }
+  const current = pendingRelPath || activeRelPath
   for (const entry of entries) {
     if (isDirAncestorCollapsed(entry.relPath)) continue
     const depth = entry.relPath.split('/').length - 1
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.style.paddingLeft = `${10 + depth * 14}px`
-    const isActive = !entry.isDir && entry.relPath === activeRelPath
+    const isActive = !entry.isDir && entry.relPath === current
     btn.className =
       'w-full flex items-center gap-2 pr-2.5 py-1.5 rounded-lg text-left text-sm cursor-pointer transition-colors ' +
       (isActive ? 'bg-link/12 text-link font-medium' : 'text-ink hover:bg-hair')
@@ -470,7 +502,9 @@ function renderFolderTree() {
         renderFolderTree()
       })
     } else {
+      btn.dataset.relPath = entry.relPath
       const dot = document.createElement('span')
+      dot.dataset.dot = '1'
       dot.className = 'size-1.5 rounded-full shrink-0 ' + (isActive ? 'bg-link' : 'bg-muted/40')
       const label = document.createElement('span')
       label.className = 'truncate'
@@ -486,23 +520,36 @@ function renderFolderTree() {
     }
     tree.appendChild(btn)
   }
+  tree.scrollTop = prevScroll
 }
 
 function openFolderNote(relPath) {
   if (!folderOnline || !relPath) return
   if (relPath === activeRelPath && online) return
   pendingRelPath = relPath
+  updateFolderActiveHighlight()
   const reqSeq = ++folderOpenSeq
   const payload = encode(JSON.stringify({ relPath }))
   sendFolder('folder_open', {
     seq: reqSeq,
     cipherPayload: folderCrypt.seal('fopen', folderEpoch, payload),
   })
-  if (!online) message('打开中…', '正在加载笔记内容…')
+  clearTimeout(switchNoticeTimer)
+  if (!editorReady) {
+    if (!online) message('打开中…', '正在加载笔记内容…')
+  } else {
+    switchNoticeTimer = setTimeout(() => {
+      if (pendingRelPath === relPath && !online) {
+        byId('notice').hidden = false
+        byId('message').textContent = '正在加载笔记内容…'
+      }
+    }, 280)
+  }
 }
 
 function switchToChildNote(resp) {
   if (resp.error) {
+    clearTimeout(switchNoticeTimer)
     showHint(resp.error)
     return
   }
@@ -521,13 +568,11 @@ function switchToChildNote(resp) {
   text = doc.getText('md')
   awareness = presence(doc, scheduleCursor)
   attachDocListener(doc)
-  if (setEditable?.rebind) {
-    setEditable.rebind(text, awareness)
-  }
+  needsRebind = true
 
-  renderFolderTree()
+  updateFolderActiveHighlight()
   updateFolderBreadcrumb()
-  connect()
+  connect(isFolderMode && editorReady)
 }
 
 function applyFolderManifest(cipherPayload) {
@@ -590,6 +635,7 @@ function receiveFolderFrame(frame) {
       if (!frame.cipherPayload) break
       const plain = folderCrypt.open(`fready:${peerId}`, frame.cipherPayload)
       const resp = JSON.parse(decoder.decode(plain))
+      if (pendingRelPath && resp.relPath && resp.relPath !== pendingRelPath) break
       pendingRelPath = ''
       switchToChildNote(resp)
       break
