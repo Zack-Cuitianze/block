@@ -829,6 +829,7 @@ func (s *Session) Close() {
 	if s == nil {
 		return
 	}
+	s.ClearCollabState()
 	s.rememberFolds()
 	s.cancelInlineAI()
 	s.disposeMindMaps()

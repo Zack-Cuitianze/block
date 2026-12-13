@@ -32,9 +32,24 @@ type CollabPeerOverlay struct {
 type collabSessionState struct {
 	readOnly bool
 	peers    []CollabPeerOverlay
+	mapped   []collabMappedPeer
+	mapRev   uint64
+	cursor   collabCursor
 	docRev   uint64
 	mdCache  string
 	blkSpans []collabBlockSpan
+}
+
+type collabMappedPeer struct {
+	peer         CollabPeerOverlay
+	anchor, head Position
+}
+
+type collabCursor struct {
+	rev                uint64
+	focus              int
+	anchor, head       Position
+	anchorU16, headU16 int
 }
 
 type collabBlockSpan struct {
@@ -114,6 +129,7 @@ func (s *Session) SetCollabPeers(peers []CollabPeerOverlay) {
 	copy(cp, peers)
 	collabMu.Lock()
 	st.peers = cp
+	st.mapped = nil
 	collabMu.Unlock()
 }
 
@@ -122,10 +138,21 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return 0, 0, false
 	}
-	spans := s.collabBlockSpans()
-	if len(spans) == 0 {
+	selected := s.hasNonEmptySelection()
+	if !selected && (s.focusedBlock < 0 || s.focusedBlock >= len(s.doc.Blocks)) {
 		return 0, 0, false
 	}
+	rev := s.DocRev()
+	collabMu.RLock()
+	if st := collabSessions[s]; st != nil {
+		last := st.cursor
+		if last.rev != 0 && last.rev == rev && last.focus == s.focusedBlock && last.anchor == s.selAnchor && last.head == s.selHead {
+			collabMu.RUnlock()
+			return last.anchorU16, last.headU16, true
+		}
+	}
+	collabMu.RUnlock()
+	spans := s.collabBlockSpans()
 	mapPos := func(pos Position) int {
 		idx := clampInt(pos.Block, 0, len(s.doc.Blocks)-1)
 		if idx < 0 || idx >= len(spans) {
@@ -140,19 +167,21 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 			}
 			return sp.u16Start
 		}
-		rOff := clampInt(pos.Offset, 0, utf8.RuneCountInString(sp.plain))
-		relU16 := collabPlainRuneToMDU16(sp.mdText, sp.plain, rOff)
+		relU16 := collabPlainRuneToMDU16(sp.mdText, sp.plain, pos.Offset)
 		return sp.u16Start + relU16
 	}
-	if s.hasNonEmptySelection() {
-		return mapPos(s.selAnchor), mapPos(s.selHead), true
+	if selected {
+		anchor, head = mapPos(s.selAnchor), mapPos(s.selHead)
+	} else {
+		head = mapPos(Position{Block: s.focusedBlock, Offset: s.selHead.Offset})
+		anchor = head
 	}
-	if s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
-		pos := Position{Block: s.focusedBlock, Offset: s.selHead.Offset}
-		off := mapPos(pos)
-		return off, off, true
+	collabMu.Lock()
+	if st := collabSessions[s]; st != nil {
+		st.cursor = collabCursor{rev: rev, focus: s.focusedBlock, anchor: s.selAnchor, head: s.selHead, anchorU16: anchor, headU16: head}
 	}
-	return 0, 0, false
+	collabMu.Unlock()
+	return anchor, head, true
 }
 
 // CollabSelectionInfo anchors nested objects to Markdown, independent of zoom and layout.
@@ -457,6 +486,52 @@ func (s *Session) collabPeersSnapshot() []CollabPeerOverlay {
 	return out
 }
 
+// Resolve each remote endpoint once per document and peer update. Both
+// visible paragraph bands and remote caret overlays use this immutable slice.
+func (s *Session) collabMappedPeers() []collabMappedPeer {
+	rev := s.DocRev()
+	collabMu.RLock()
+	st := collabSessions[s]
+	if st == nil || len(st.peers) == 0 {
+		collabMu.RUnlock()
+		return nil
+	}
+	if st.mapRev == rev && st.mapped != nil {
+		out := st.mapped
+		collabMu.RUnlock()
+		return out
+	}
+	peers := st.peers
+	collabMu.RUnlock()
+
+	spans := s.collabBlockSpans()
+	resolve := func(offset int) Position {
+		i, off, ok := collabMDU16ToBlockRune(spans, s.doc, offset)
+		if !ok {
+			return Position{Block: -1}
+		}
+		return Position{Block: i, Offset: off}
+	}
+	out := make([]collabMappedPeer, 0, len(peers))
+	for _, peer := range peers {
+		if peer.Target != "" || peer.Head < 0 {
+			continue
+		}
+		head := resolve(peer.Head)
+		anchor := head
+		if peer.Anchor != peer.Head {
+			anchor = resolve(peer.Anchor)
+		}
+		out = append(out, collabMappedPeer{peer: peer, anchor: anchor, head: head})
+	}
+	collabMu.Lock()
+	if len(st.peers) > 0 && &st.peers[0] == &peers[0] {
+		st.mapped, st.mapRev = out, rev
+	}
+	collabMu.Unlock()
+	return out
+}
+
 func (s *Session) collabBlockSpans() []collabBlockSpan {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return nil
@@ -585,10 +660,6 @@ func collabMDU16ToBlockRune(spans []collabBlockSpan, doc *model.Doc, u16Off int)
 	sp := spans[idx]
 	relU16 := max(u16Off-sp.u16Start, 0)
 	rOff := collabMDU16ToPlainRune(sp.mdText, sp.plain, relU16)
-	rLen := utf8.RuneCountInString(sp.plain)
-	if rOff > rLen {
-		rOff = rLen
-	}
 	return idx, rOff, true
 }
 
@@ -596,18 +667,15 @@ func collabPlainRuneToMDU16(mdText, plain string, targetRune int) int {
 	if targetRune <= 0 || mdText == "" {
 		return collabLeadingMarkerU16(mdText, plain)
 	}
-	pRunes := []rune(plain)
-	if targetRune > len(pRunes) {
-		targetRune = len(pRunes)
-	}
 	startB := collabLeadingMarkerBytes(mdText, plain)
 	u16 := utf16Len(mdText[:startB])
 	pi := 0
 	for _, r := range mdText[startB:] {
-		if pi >= targetRune {
+		if pi >= targetRune || plain == "" {
 			return u16
 		}
-		if r == pRunes[pi] {
+		if next, size := utf8.DecodeRuneInString(plain); r == next {
+			plain = plain[size:]
 			pi++
 		}
 		u16 += utf16.RuneLen(r)
@@ -624,14 +692,14 @@ func collabMDU16ToPlainRune(mdText, plain string, targetU16 int) int {
 	if targetU16 <= startU16 {
 		return 0
 	}
-	pRunes := []rune(plain)
 	pi := 0
 	u16 := startU16
 	for _, r := range mdText[startB:] {
-		if u16 >= targetU16 || pi >= len(pRunes) {
+		if u16 >= targetU16 || plain == "" {
 			return pi
 		}
-		if r == pRunes[pi] {
+		if next, size := utf8.DecodeRuneInString(plain); r == next {
+			plain = plain[size:]
 			pi++
 		}
 		u16 += utf16.RuneLen(r)
@@ -699,36 +767,30 @@ func utf16Len(s string) int {
 }
 
 func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palette) []appUi.RichBand {
-	peers := s.collabPeersSnapshot()
-	if len(peers) == 0 || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
-		return nil
-	}
-	spans := s.collabBlockSpans()
-	if len(spans) != len(s.doc.Blocks) {
+	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return nil
 	}
 	var out []appUi.RichBand
-	rlen := s.blockSelectionLen(idx)
-	for _, p := range peers {
-		if p.Target != "" || p.Anchor < 0 || p.Head < 0 || p.Anchor == p.Head {
+	for _, mapped := range s.collabMappedPeers() {
+		p := mapped.peer
+		if p.Anchor == p.Head || mapped.anchor.Block < 0 || mapped.head.Block < 0 {
 			continue
 		}
-		u0, u1 := p.Anchor, p.Head
-		if u0 > u1 {
-			u0, u1 = u1, u0
+		start, end := mapped.anchor, mapped.head
+		if p.Anchor > p.Head {
+			start, end = end, start
 		}
-		b0, r0, ok0 := collabMDU16ToBlockRune(spans, s.doc, u0)
-		b1, r1, ok1 := collabMDU16ToBlockRune(spans, s.doc, u1)
-		if !ok0 || !ok1 || idx < b0 || idx > b1 {
+		if idx < start.Block || idx > end.Block {
 			continue
 		}
+		rlen := s.blockSelectionLen(idx)
 		lo := 0
-		if idx == b0 {
-			lo = clampInt(r0, 0, rlen)
+		if idx == start.Block {
+			lo = clampInt(start.Offset, 0, rlen)
 		}
 		hi := rlen
-		if idx == b1 {
-			hi = clampInt(r1, lo, rlen)
+		if idx == end.Block {
+			hi = clampInt(end.Offset, lo, rlen)
 		}
 		if hi <= lo {
 			continue
@@ -768,12 +830,8 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 || s.previewMedia != nil || s.lightbox.Open {
 		return
 	}
-	peers := s.collabPeersSnapshot()
+	peers := s.collabMappedPeers()
 	if len(peers) == 0 {
-		return
-	}
-	spans := s.collabBlockSpans()
-	if len(spans) != len(s.doc.Blocks) {
 		return
 	}
 	vp := s.scrollRect
@@ -788,12 +846,10 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 		ink   ui.Color
 	}
 	var visuals []caretVisual
-	for _, p := range peers {
-		if p.Target != "" || p.Head < 0 {
-			continue
-		}
-		bIdx, rOff, ok := collabMDU16ToBlockRune(spans, s.doc, p.Head)
-		if !ok || bIdx < 0 || bIdx >= len(s.doc.Blocks) || s.isBlockHiddenByFold(bIdx) {
+	for _, mapped := range peers {
+		p := mapped.peer
+		bIdx, rOff := mapped.head.Block, mapped.head.Offset
+		if bIdx < 0 || bIdx >= len(s.doc.Blocks) || s.isBlockHiddenByFold(bIdx) {
 			continue
 		}
 		blk := &s.doc.Blocks[bIdx]
