@@ -28,6 +28,7 @@ import (
 	"block/internal/textmerge"
 	"block/internal/theme"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/gorilla/websocket"
 )
 
@@ -70,6 +71,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	files.SetDataDirOverride(dir)
 	typing()
+	selectedTable()
 	longDocument()
 	richText()
 	matching()
@@ -79,6 +81,24 @@ func main() {
 	persistence(dir, text)
 }
 
+var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)
+
+// Include text on either side so a full selection paints both the toolbar
+// and the table. Rebuilding the entire table string per visible cell used
+// to allocate tens of MiB per frame. Do not include opening or animation.
+func selectedTable() {
+	codec := markdown.NewCodec()
+	doc := codec.Parse("首段\n\n" + tableSource + "\n末段")
+	require(len(doc.Blocks) == 3 && doc.Blocks[1].Table != nil && len(doc.Blocks[1].Table.Rows) == 1001, "selected table fixture")
+	s := editor.NewSession("", doc, codec, nil)
+	view := ui.NewTester(func(c *ui.Context) { s.Render(c, 800, false) }, 800, 580)
+	s.SelectAllBlocks()
+	view.Frame()
+	view.Advance(time.Second)
+	require(s.IsSelectionToolbarOpen(), "table selection toolbar missing")
+	bench("table-selected-frame", 8, 512<<10, 30*time.Millisecond, func(int) { view.Frame() })
+}
+
 func typing() {
 	codec := markdown.NewCodec()
 	for _, sample := range []struct {
@@ -86,7 +106,7 @@ func typing() {
 		idx          int
 	}{
 		{"typing-10k", strings.Repeat("正文\n\n", 10000), 5000},
-		{"table-10k", "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000), 0},
+		{"table-10k", tableSource, 0},
 	} {
 		doc := codec.Parse(sample.source)
 		if sample.idx == 0 {
