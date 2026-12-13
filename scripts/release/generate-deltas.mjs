@@ -401,8 +401,10 @@ function prepareBpatchRunner(explicitBin, workDir) {
   return { cmd: "go", prefixArgs: ["run", "./cmd/bpatch"] };
 }
 
-function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath }) {
-  const args = [...runner.prefixArgs, subcommand, basePath, targetPath, outPath];
+function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath }, codec = "auto") {
+  const args = [...runner.prefixArgs, subcommand];
+  if (codec !== "auto") args.push("--codec", codec);
+  args.push(basePath, targetPath, outPath);
   const res = spawnSync(runner.cmd, args, {
     cwd: ROOT,
     env: { ...process.env, CGO_ENABLED: "0" },
@@ -443,6 +445,23 @@ function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath }) {
     throw new Error(`bpatch output file missing: ${outPath}`);
   }
   return { format, fromSha, toSha, patchSha };
+}
+
+function buildReleasePatch(runner, input, maxBytes) {
+  if (input.subcommand !== "diff-bundle") return runBpatchDiff(runner, input);
+
+  // Recent macOS bundles consistently favor XZ. Running Brotli at quality 11
+  // for both architectures and every baseline can exhaust the macOS job.
+  // Keep the other codec available if XZ fails or exceeds the download budget.
+  try {
+    const result = runBpatchDiff(runner, input, "xz");
+    const size = statSync(input.outPath).size;
+    if (size > 0 && size <= maxBytes) return result;
+  } catch (err) {
+    warn(`macOS XZ patch failed, retrying with Brotli: ${err?.message || err}`);
+  }
+  rmSync(input.outPath, { force: true });
+  return runBpatchDiff(runner, input, "brotli");
 }
 
 function maxDeltaRatioForTarget(target) {
@@ -594,12 +613,12 @@ export async function generateDeltas({
         }
 
         rmSync(patchPath, { force: true });
-        const diffResult = runBpatchDiff(runner, {
+        const diffResult = buildReleasePatch(runner, {
           subcommand,
           basePath: baseInputPath,
           targetPath: resolvedTargetPath,
           outPath: patchPath,
-        });
+        }, maxBytes);
 
         const patchSize = statSync(patchPath).size;
         if (patchSize <= 0 || patchSize >= fullSize || patchSize > maxBytes) {

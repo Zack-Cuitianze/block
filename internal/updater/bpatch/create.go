@@ -248,7 +248,8 @@ func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateO
 	})
 
 	ops := make([]plannedOp, 0, len(items))
-	defer cleanupPlan(ops)
+	// Capture the populated slice, including any streams created before an error.
+	defer func() { cleanupPlan(ops) }()
 
 	for _, item := range items {
 		if item.isSymlink {
