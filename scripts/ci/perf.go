@@ -104,6 +104,15 @@ func typing() {
 			})
 		}
 		require(s.Undo() && s.Markdown() != after && s.Redo() && s.Markdown() == after, "typing did not round trip")
+		if sample.idx != 0 {
+			// Retain the typing history. Remote changes at the end must survive
+			// undoing edits in the middle without rebuilding every old document.
+			peers := [2]*model.Doc{codec.Parse(after + "\n\n协作甲"), codec.Parse(after + "\n\n协作乙")}
+			bench("collab-rebase-10k", 6, 512<<10, 20*time.Millisecond, func(i int) {
+				s.ApplyCollabRemoteDoc(peers[i%2], "")
+			})
+			require(s.Undo() && strings.Contains(s.Markdown(), "协作乙") && s.Redo() && strings.Count(s.Markdown(), "字甲") == 1, "local history lost a peer edit or duplicated text")
+		}
 		s.Close()
 	}
 }
