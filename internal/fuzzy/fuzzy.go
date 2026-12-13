@@ -569,10 +569,14 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 		return best, true
 	}
 
-	tokens := strings.Fields(q)
+	var tokenBuf [8]string
+	tokens := tokenBuf[:0]
+	for tok := range strings.FieldsSeq(q) {
+		tokens = append(tokens, tok)
+	}
 	if len(tokens) > 1 {
 		// Deduplicate repeated tokens so repeating "a a a ..." cannot inflate or slow scoring.
-		uniqTokens := make([]string, 0, len(tokens))
+		uniqTokens := tokens[:0]
 		seenTok := make(map[string]bool, len(tokens))
 		for _, tok := range tokens {
 			if tok == "" || seenTok[tok] {
@@ -840,9 +844,10 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 		return 0, nil, false
 	}
 
-	// Fast zero-allocation pre-check for pure ASCII text & needle.
-	if IsASCII(text) && IsASCII(needle) {
-		ni := 0
+	// Check the folded sequence before allocating a random-access path.
+	// This also covers a non-ASCII query against an ASCII filename.
+	ni := 0
+	if IsASCII(text) {
 		for i := range len(text) {
 			c := text[i]
 			if c >= 'A' && c <= 'Z' {
@@ -855,33 +860,29 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 				}
 			}
 		}
-		if ni < nLen {
-			return 0, nil, false
+	} else {
+		var prev rune
+		for _, r := range text {
+			ch, count := foldRune(r, prev)
+			if count == 0 {
+				continue
+			}
+			prev = ch
+			for count > 0 && ni < nLen && ch == nRunes[ni] {
+				ni++
+				count--
+			}
+			if ni == nLen {
+				break
+			}
 		}
 	}
-
+	if ni < nLen {
+		return 0, nil, false
+	}
 	var localHay [48]foldedChar
 	hay := expandFolded(text, localHay[:0])
 	hLen := len(hay)
-	if nLen > hLen {
-		return 0, nil, false
-	}
-
-	// Subsequence pre-check for non-ASCII paths.
-	if !IsASCII(text) || !IsASCII(needle) {
-		ni := 0
-		for _, hc := range hay {
-			if hc.ch == nRunes[ni] {
-				ni++
-				if ni == nLen {
-					break
-				}
-			}
-		}
-		if ni < nLen {
-			return 0, nil, false
-		}
-	}
 
 	var matchedIdx []int
 	var score int
@@ -890,11 +891,20 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 	// result is mathematically identical to exhaustive global search over all subsequences.
 	if nLen <= maxDPNeedle && hLen <= maxDPHay {
 		const negInf = -1 << 29
-		prevScore := make([]int, hLen)
-		currScore := make([]int, hLen)
-		parent := make([]int16, nLen*hLen)
-		for idx := range parent {
-			parent[idx] = -1
+		var smallScores [128]int
+		scores := smallScores[:]
+		if 2*hLen > len(scores) {
+			scores = make([]int, 2*hLen)
+		}
+		prevScore, currScore := scores[:hLen], scores[hLen:2*hLen]
+		// Only highlights and the ASCII noise guard need to trace a path.
+		var smallParents [512]int16
+		var parent []int16
+		if wantRanges || (needleASCIIAlnum && nLen >= 2) {
+			parent = smallParents[:]
+			if nLen*hLen > len(parent) {
+				parent = make([]int16, nLen*hLen)
+			}
 		}
 
 		for j := 0; j < hLen; j++ {
@@ -975,7 +985,9 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 
 				if bestJ > negInf {
 					currScore[j] = bestJ
-					parent[i*hLen+j] = int16(bestPar)
+					if parent != nil {
+						parent[i*hLen+j] = int16(bestPar)
+					}
 				}
 			}
 			prevScore, currScore = currScore, prevScore
@@ -994,7 +1006,11 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 		}
 		score = max(1, bestTotal-min((hLen-nLen)/4, 20))
 
-		matchedIdx = make([]int, nLen)
+		if parent == nil {
+			return score, nil, true
+		}
+		var path [maxDPNeedle]int
+		matchedIdx = path[:nLen]
 		cur := bestEnd
 		for i := nLen - 1; i >= 0; i-- {
 			matchedIdx[i] = cur
