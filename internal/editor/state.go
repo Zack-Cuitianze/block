@@ -469,6 +469,8 @@ type Session struct {
 	tableDragBlock    model.BlockID
 	tableDragKind     string // "", "col", "row"
 	tableDragIndex    int
+	tableDragOrigin   int // pressed handle retains pointer capture while its item moves
+	tableDragRev      uint64
 	tableDragStartPt  ui.Point
 	tableDragActive   bool
 	tableDragMoved    bool

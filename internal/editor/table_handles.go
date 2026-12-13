@@ -489,6 +489,40 @@ func (s *Session) tableResetColWidths(blockID model.BlockID) {
 	s.markDirty()
 }
 
+// Keep the pressed handle's widget key stable. Only its visual position
+// follows the item. Hide the other handles while dragging that axis.
+func (s *Session) tableHandlePosition(id model.BlockID, axis string, index, count int) (pos int, held bool) {
+	if s.tableDragBlock != id || s.tableDragKind != axis {
+		return index, false
+	}
+	if index == s.tableDragOrigin && s.tableDragIndex >= 0 && s.tableDragIndex < count {
+		return s.tableDragIndex, true
+	}
+	if s.tableDragActive {
+		return -1, false
+	}
+	return index, false
+}
+
+// The first move captures an independent snapshot. Moving through later
+// targets in the same gesture changes the live table only. An intervening
+// edit or undo always starts a new history entry.
+func (s *Session) beginTableMove() {
+	if !s.tableDragMoved || s.tableDragRev != s.docRev {
+		s.pushUndo()
+	}
+}
+
+func moveTableItem[T any](items []T, from, to int) {
+	item := items[from]
+	if from < to {
+		copy(items[from:to], items[from+1:to+1])
+	} else {
+		copy(items[to+1:from+1], items[to:from])
+	}
+	items[to] = item
+}
+
 func (s *Session) tableMoveCol(blockID model.BlockID, from, to int) {
 	if s.readOnly {
 		return
@@ -505,43 +539,31 @@ func (s *Session) tableMoveCol(blockID model.BlockID, from, to int) {
 	if from < 0 || from >= cols || to < 0 || to >= cols || from == to {
 		return
 	}
-	s.pushUndo()
-	for r := range b.Table.Rows {
-		row := b.Table.Rows[r]
-		if len(row) < cols {
-			continue
+	s.beginTableMove()
+	// Move the corresponding measurements too. Layout still checks the
+	// content and header weight before using any shifted entry.
+	measured := s.tableColCache[blockID].measured
+	slot := 0
+	for _, row := range b.Table.Rows {
+		if len(row) >= cols {
+			moveTableItem(row, from, to)
+			if slot+cols <= len(measured) {
+				moveTableItem(measured[slot:slot+cols], from, to)
+			}
 		}
-		moved := row[from]
-		without := append(append([]model.TableCell(nil), row[:from]...), row[from+1:]...)
-		next := make([]model.TableCell, 0, cols)
-		next = append(next, without[:to]...)
-		next = append(next, moved)
-		next = append(next, without[to:]...)
-		b.Table.Rows[r] = next
+		slot += min(cols, len(row))
 	}
 	if len(b.Table.Aligns) > 0 {
 		for len(b.Table.Aligns) < cols {
 			b.Table.Aligns = append(b.Table.Aligns, model.ColAlignNone)
 		}
-		mv := b.Table.Aligns[from]
-		wo := append(append([]model.ColAlign(nil), b.Table.Aligns[:from]...), b.Table.Aligns[from+1:]...)
-		nx := make([]model.ColAlign, 0, cols)
-		nx = append(nx, wo[:to]...)
-		nx = append(nx, mv)
-		nx = append(nx, wo[to:]...)
-		b.Table.Aligns = nx
+		moveTableItem(b.Table.Aligns, from, to)
 	}
 	if len(b.Table.Widths) > 0 {
 		for len(b.Table.Widths) < cols {
 			b.Table.Widths = append(b.Table.Widths, 0)
 		}
-		mv := b.Table.Widths[from]
-		wo := append(append([]float32(nil), b.Table.Widths[:from]...), b.Table.Widths[from+1:]...)
-		nx := make([]float32, 0, cols)
-		nx = append(nx, wo[:to]...)
-		nx = append(nx, mv)
-		nx = append(nx, wo[to:]...)
-		b.Table.Widths = nx
+		moveTableItem(b.Table.Widths, from, to)
 	}
 	s.tableActiveCol = to
 	if s.tableMenuBlock == blockID && s.tableMenuKind == "col" {
@@ -550,6 +572,7 @@ func (s *Session) tableMoveCol(blockID model.BlockID, from, to int) {
 	b.Dirty = true
 	b.CleanSource = ""
 	s.markDirty()
+	s.tableDragRev = s.docRev
 }
 
 func (s *Session) tableMoveRow(blockID model.BlockID, from, to int) {
@@ -568,14 +591,8 @@ func (s *Session) tableMoveRow(blockID model.BlockID, from, to int) {
 	if from < 0 || from >= rows || to < 0 || to >= rows || from == to {
 		return
 	}
-	s.pushUndo()
-	moved := b.Table.Rows[from]
-	without := append(append([][]model.TableCell(nil), b.Table.Rows[:from]...), b.Table.Rows[from+1:]...)
-	next := make([][]model.TableCell, 0, rows)
-	next = append(next, without[:to]...)
-	next = append(next, moved)
-	next = append(next, without[to:]...)
-	b.Table.Rows = next
+	s.beginTableMove()
+	moveTableItem(b.Table.Rows, from, to)
 	s.tableActiveRow = to
 	if s.tableMenuBlock == blockID && s.tableMenuKind == "row" {
 		s.tableMenuIndex = to
@@ -583,6 +600,7 @@ func (s *Session) tableMoveRow(blockID model.BlockID, from, to int) {
 	b.Dirty = true
 	b.CleanSource = ""
 	s.markDirty()
+	s.tableDragRev = s.docRev
 }
 
 func (s *Session) tableCopyMarkdown(svc ui.Services, idx int) {
@@ -1038,12 +1056,15 @@ func (s *Session) renderTableBorderChrome(
 	anyColDragHeld := false
 	for ci := 0; ci < cols; ci++ {
 		cIdx := ci
-		centerX := colLefts[cIdx] + colWidths[cIdx]*0.5 - scrollX
-		if needHScroll && (centerX < colW*0.45 || centerX > visW-colW*0.45) {
+		pos, draggingThis := s.tableHandlePosition(id, "col", cIdx, cols)
+		if pos < 0 {
+			continue
+		}
+		centerX := colLefts[pos] + colWidths[pos]*0.5 - scrollX
+		if !draggingThis && needHScroll && (centerX < colW*0.45 || centerX > visW-colW*0.45) {
 			continue
 		}
 		selected := s.isTableColSelected(id, cIdx)
-		draggingThis := s.tableDragBlock == id && s.tableDragKind == "col" && s.tableDragIndex == cIdx
 		btnID := fmt.Sprintf("table-col-handle-%d-%d", id, cIdx)
 		showColPill := selected || draggingThis || cIdx == hoverCol || s.isOverlayBtnHovered(btnID)
 		if !showColPill || s.tableResizeBlock == id {
@@ -1096,6 +1117,7 @@ func (s *Session) renderTableBorderChrome(
 				s.tableDragBlock = id
 				s.tableDragKind = "col"
 				s.tableDragIndex = cIdx
+				s.tableDragOrigin = cIdx
 				s.tableDragStartPt = ui.Point{X: wx - dx, Y: wy - dy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
@@ -1135,9 +1157,12 @@ func (s *Session) renderTableBorderChrome(
 	hoverReach := rowH*0.5 + s.scale(theme.Space4)
 	for ri := 0; ri < rows; ri++ {
 		rIdx := ri
-		centerY := rowTops[rIdx] + rowHeights[rIdx]*0.5
+		pos, draggingThis := s.tableHandlePosition(id, "row", rIdx, rows)
+		if pos < 0 {
+			continue
+		}
+		centerY := rowTops[pos] + rowHeights[pos]*0.5
 		selected := s.isTableRowSelected(id, rIdx)
-		draggingThis := s.tableDragBlock == id && s.tableDragKind == "row" && s.tableDragIndex == rIdx
 		// Only a pill under the pointer can retain hover. Avoid allocating
 		// string keys for every offscreen row, and ignore stale positions
 		// left in the overlay map after scrolling.
@@ -1192,6 +1217,7 @@ func (s *Session) renderTableBorderChrome(
 				s.tableDragBlock = id
 				s.tableDragKind = "row"
 				s.tableDragIndex = rIdx
+				s.tableDragOrigin = rIdx
 				s.tableDragStartPt = ui.Point{X: wx - dx, Y: wy - dy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
