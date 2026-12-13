@@ -409,14 +409,14 @@ func renderStoreCategoryTabs(
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	// 顶部留白：跳转时把它滚到顶，标题落在浮动的面包屑与搜索栏下方。
-	pad := ui.Box(c.Key("app-store-cat-pad")).FillWidth().Height(theme.DockHeaderHeight)
-	if ctrl.storeJumpToCatalog {
-		pad.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-		ctrl.storeJumpToCatalog = false
-	}
-	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
+	bar := ui.Column(c.Key("app-store-cat-bar")).Relative().FillWidth().MinWidth(0).Gap(theme.Space12)
 	bar.Children(func() {
+		// 零高度绝对锚点：不占布局空间，跳转时滚到顶可让标题落在浮动顶栏下方。
+		anchor := ui.Box(c.Key("app-store-cat-pad")).Absolute().Top(-theme.DockHeaderHeight).Left(0).Size(0, 0).PointerEvents(ui.PointerNone)
+		if ctrl.storeJumpToCatalog {
+			anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+			ctrl.storeJumpToCatalog = false
+		}
 		ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
 			FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
