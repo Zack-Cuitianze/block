@@ -26,6 +26,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/textmerge"
+	"block/internal/theme"
 
 	"github.com/gorilla/websocket"
 )
@@ -69,6 +70,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	files.SetDataDirOverride(dir)
 	typing()
+	longDocument()
 	matching()
 	notebook(dir)
 	text := strings.Repeat("编辑器里的中文段落。Block 📝\n", 8192)
@@ -100,6 +102,30 @@ func typing() {
 	}
 }
 
+func longDocument() {
+	codec := markdown.NewCodec()
+	source := strings.Repeat("项目记录📒\n\n", 10000)
+	var doc *model.Doc
+	bench("parse-10k", 3, 8<<20, 60*time.Millisecond, func(int) {
+		doc = codec.Parse(source)
+		require(len(doc.Blocks) == 10001 && doc.Blocks[9999].PlainText() == "项目记录📒", "paragraph boundaries")
+	})
+	s := editor.NewSession("", doc, codec, nil)
+	defer theme.SetZoom(theme.Zoom())
+	bench("zoom-10k", 24, 1024, 2*time.Millisecond, func(i int) {
+		z := theme.SetZoom(1 + float32(i%2)/8)
+		require(s.BenchmarkViewport(960) == float32(len(doc.Blocks))*32*z, "scaled document height")
+	})
+	s.Close()
+	s = editor.NewSession("", codec.Parse(strings.Repeat("甲🍏", 1<<14)), codec, nil)
+	bench("collab-caret", 64, 1024, 150*time.Microsecond, func(i int) {
+		pos := 30000 + i
+		anchor, head, ok := s.BenchmarkCursor(pos)
+		require(ok && anchor == head && head == pos+pos/2, "moving UTF-16 caret")
+	})
+	s.Close()
+}
+
 func matching() {
 	part := strings.Repeat("果🍏", 1<<15)
 	before, after := part+"😀"+part, part+"文"+part
@@ -116,6 +142,11 @@ func matching() {
 	bench("review-10k", 8, 512<<10, 5*time.Millisecond, func(int) {
 		m := textmerge.MatchLines(lines, next)
 		require(m[1] < 0 && m[len(m)-2] < 0 && m[5000] == 5000, "sparse alignment")
+	})
+	paths := []string{strings.Repeat("folder/", 15) + "notes.md"}
+	bench("title-score", 128, 1024, 100*time.Microsecond, func(int) {
+		_, ok := fuzzy.Score("文档 搜索", paths, nil, false)
+		require(!ok, "unexpected title match")
 	})
 	ctx := context.Background()
 	line := []byte(strings.Repeat("行程记录，", 1024) + "北京")
@@ -149,6 +180,11 @@ func notebook(dir string) {
 		hits, err := files.SearchNotebooks([]string{root}, "beijing", files.ScanOptions{})
 		must(err)
 		require(len(hits) == 1 && filepath.Base(hits[0].Path) == "95.md", "indexed pinyin match")
+	})
+	bench("multiword-10MB", 8, 256<<10, 15*time.Millisecond, func(int) {
+		hits, err := files.SearchNotebooks([]string{root}, "意见 北京", files.ScanOptions{})
+		must(err)
+		require(len(hits) == 1 && filepath.Base(hits[0].Path) == "95.md", "multiword match")
 	})
 }
 

@@ -23,3 +23,16 @@ func (s *Session) BenchmarkInput(idx int, text string) {
 	s.ensureVirtIndex(960, nil)
 	s.Outline()
 }
+
+// BenchmarkViewport returns the indexed document height at the current zoom.
+func (s *Session) BenchmarkViewport(width float32) float32 {
+	s.lastVirtSig = width*1000 + s.zoom()
+	return s.ensureVirtIndex(s.lastVirtSig, nil).totalHeight()
+}
+
+func (s *Session) BenchmarkCursor(offset int) (int, int, bool) {
+	s.focusedBlock = 0
+	s.selHead = Position{Block: 0, Offset: offset}
+	s.selAnchor = s.selHead
+	return s.CollabCursorUTF16()
+}
