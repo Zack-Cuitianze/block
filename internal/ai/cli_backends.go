@@ -357,7 +357,11 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 }
 
 func (c *Controller) probeAllBackendsAsync() {
-	for _, kind := range model.AllBackends {
+	c.probeBackendsAsync(model.AllBackends)
+}
+
+func (c *Controller) probeBackendsAsync(kinds []model.BackendKind) {
+	for _, kind := range kinds {
 		if kind == model.BackendBuiltin {
 			continue
 		}
@@ -1087,10 +1091,19 @@ func (c *Controller) PrewarmModelsAsync() {
 		return
 	}
 	c.panelProbedOnce = true
+	// Discovery can launch several CLIs (including model and sign-in checks).
+	// Leave unconfigured tools to Settings and Add Agent. Still probe an enabled
+	// adapter even if its initial PATH lookup failed.
+	var enabled []model.BackendKind
+	for _, kind := range model.AllBackends {
+		if c.backendsCfg.Adapters[string(kind)].Added && isBackendEnabled(c.backendsCfg, kind) {
+			enabled = append(enabled, kind)
+		}
+	}
 	c.mu.Unlock()
 
 	go func() {
-		c.probeAllBackendsAsync()
+		c.probeBackendsAsync(enabled)
 		c.refreshVisibleModelsAsync()
 	}()
 }
