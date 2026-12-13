@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"block/internal/model"
+	"block/internal/textmerge"
 	"block/internal/theme"
 	appUi "block/internal/ui"
 
@@ -165,62 +166,21 @@ func cloneBlocks(src []model.Block) []model.Block {
 
 // alignBlockSigs returns changed ranges [oldLo, oldHi, newLo, newHi] between two block lists.
 func alignBlockSigs(a, b []string) [][4]int {
-	pre := 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-		suf++
-	}
-	ma, mb := a[pre:len(a)-suf], b[pre:len(b)-suf]
-	if len(ma) == 0 && len(mb) == 0 {
-		return nil
-	}
-	if len(ma) == 0 || len(mb) == 0 || len(ma)*len(mb) > 4_000_000 {
-		return [][4]int{{pre, pre + len(ma), pre, pre + len(mb)}}
-	}
-	n, m := len(ma), len(mb)
-	lcs := make([][]int32, n+1)
-	for i := range lcs {
-		lcs[i] = make([]int32, m+1)
-	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if ma[i] == mb[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
-			}
-		}
-	}
+	// Review prefers insertions on ties, so match the new side first.
 	var out [][4]int
-	i, j := 0, 0
-	startI, startJ := -1, -1
-	flush := func() {
-		if startI >= 0 {
-			out = append(out, [4]int{pre + startI, pre + i, pre + startJ, pre + j})
-			startI, startJ = -1, -1
+	old, next := 0, 0
+	for j, i := range textmerge.MatchLines(b, a) {
+		if i < 0 {
+			continue
 		}
-	}
-	for i < n || j < m {
-		switch {
-		case i < n && j < m && ma[i] == mb[j]:
-			flush()
-			i++
-			j++
-		default:
-			if startI < 0 {
-				startI, startJ = i, j
-			}
-			if j < m && (i >= n || lcs[i][j+1] >= lcs[i+1][j]) {
-				j++
-			} else {
-				i++
-			}
+		if old != i || next != j {
+			out = append(out, [4]int{old, i, next, j})
 		}
+		old, next = i+1, j+1
 	}
-	flush()
+	if old != len(a) || next != len(b) {
+		out = append(out, [4]int{old, len(a), next, len(b)})
+	}
 	return out
 }
 

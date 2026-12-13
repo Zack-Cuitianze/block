@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"block/internal/model"
+	"block/internal/textmerge"
 	appUi "block/internal/ui"
 )
 
@@ -158,78 +159,12 @@ func sameExternalBlock(a, b *model.Block) bool {
 }
 
 func matchExternalBlocksPreserveIDs(oldBlocks, newBlocks []model.Block) []int {
-	newOf := make([]int, len(oldBlocks))
-	start, endA, endB := 0, len(oldBlocks), len(newBlocks)
-	for start < endA && start < endB && sameExternalBlock(&oldBlocks[start], &newBlocks[start]) {
-		newOf[start] = start
-		start++
-	}
-	for endA > start && endB > start && sameExternalBlock(&oldBlocks[endA-1], &newBlocks[endB-1]) {
-		endA--
-		endB--
-		newOf[endA] = endB
-	}
-	for i := start; i < endA; i++ {
-		newOf[i] = -1
-	}
-	n, m := endA-start, endB-start
-	// As before, bound the quadratic middle. A single replaced block
-	// already failed the equality comparison above.
-	if n == 0 || m == 0 || n > 4_000_000/m || n == 1 && m == 1 {
-		return newOf
-	}
-	ids := make(map[string]int)
-	sig := func(blocks []model.Block) []int {
-		out := make([]int, len(blocks))
-		for i := range blocks {
-			b := blocks[i]
-			b.ID, b.CleanSource, b.Dirty, b.SourceLine, b.SourceEndLine, b.MindMapLayout = 0, "", false, 0, 0, ""
-			raw, _ := json.Marshal(b)
-			key := string(raw)
-			id, ok := ids[key]
-			if !ok {
-				id = len(ids)
-				ids[key] = id
-			}
-			out[i] = id
-		}
-		return out
-	}
-	a, b := sig(oldBlocks[start:endA]), sig(newBlocks[start:endB])
-	// LCS only needs the next row of lengths. One bit per cell records
-	// the direction for backtracking, preserving the old tie-break rule.
-	row := make([]int32, m+1)
-	down := make([]uint64, (n*m+63)/64)
-	for i := n - 1; i >= 0; i-- {
-		var diagonal int32
-		for j := m - 1; j >= 0; j-- {
-			below := row[j]
-			switch {
-			case a[i] == b[j]:
-				row[j] = diagonal + 1
-			case below >= row[j+1]:
-				k := i*m + j
-				down[k/64] |= 1 << (k % 64)
-			default:
-				row[j] = row[j+1]
-			}
-			diagonal = below
-		}
-	}
-	for i, j := 0, 0; i < n && j < m; {
-		k := i*m + j
-		switch {
-		case a[i] == b[j]:
-			newOf[start+i] = start + j
-			i++
-			j++
-		case down[k/64]&(1<<(k%64)) != 0:
-			i++
-		default:
-			j++
-		}
-	}
-	return newOf
+	return textmerge.MatchIndices(oldBlocks, newBlocks, sameExternalBlock, func(block *model.Block) string {
+		b := *block
+		b.ID = 0
+		raw, _ := json.Marshal(b)
+		return string(raw)
+	})
 }
 
 // mapExternalIndex maps an old block index to the new document: matched

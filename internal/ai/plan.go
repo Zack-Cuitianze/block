@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"block/internal/model"
+	"block/internal/textmerge"
 	"block/internal/theme"
 	bui "block/internal/ui"
 )
@@ -27,6 +28,7 @@ type diffSelection struct {
 	after    string
 	excluded map[int]bool
 	raw      []rawDiffLine
+	groups   []int
 }
 
 type rawDiffLine struct {
@@ -354,7 +356,9 @@ func (c *Controller) linkPlanLocked(convID uint64, msgIdx int) *model.BatchPlan 
 		AfterText:  after,
 		IsCreate:   isCreate,
 	}
-	c.computePlanDiffLocked(convID, msgIdx, op.Page, before, after)
+	// The editor builds its own block review. Defer line comparison until
+	// a caller asks for individual rows.
+	c.planSelectionLocked(convID, msgIdx, op.Page, before, after)
 	preview := *plan
 	preview.Ops = ops
 	return &preview
@@ -422,7 +426,7 @@ func (c *Controller) PlanDiffLines(convID uint64, msgIdx int, page, before, afte
 	return c.computePlanDiffLocked(convID, msgIdx, page, before, after)
 }
 
-func (c *Controller) computePlanDiffLocked(convID uint64, msgIdx int, page, before, after string) []PlanDiffLine {
+func (c *Controller) planSelectionLocked(convID uint64, msgIdx int, page, before, after string) *diffSelection {
 	key := planSelKey{convID: convID, msgIdx: msgIdx, page: page}
 	sel, ok := c.planSelections[key]
 	if !ok || sel.before != before || sel.after != after {
@@ -430,14 +434,21 @@ func (c *Controller) computePlanDiffLocked(convID uint64, msgIdx int, page, befo
 			before:   before,
 			after:    after,
 			excluded: make(map[int]bool),
-			raw:      computeLCSLines(before, after),
 		}
 		c.planSelections[key] = sel
 	}
-	groups := groupDiffLines(sel.raw)
+	return sel
+}
+
+func (c *Controller) computePlanDiffLocked(convID uint64, msgIdx int, page, before, after string) []PlanDiffLine {
+	sel := c.planSelectionLocked(convID, msgIdx, page, before, after)
+	if sel.raw == nil {
+		sel.raw = computeLCSLines(before, after)
+		sel.groups = groupDiffLines(sel.raw)
+	}
 	out := make([]PlanDiffLine, len(sel.raw))
 	for i, r := range sel.raw {
-		g := groups[i]
+		g := sel.groups[i]
 		out[i] = PlanDiffLine{
 			Index:          i,
 			SelectionIndex: g,
@@ -725,48 +736,29 @@ func (c *Controller) RejectPlan(convID uint64, msgIdx int) error {
 }
 
 func computeLCSLines(before, after string) []rawDiffLine {
-	left := splitInclusiveLines(before)
-	right := splitInclusiveLines(after)
-	if len(left)*len(right) > 4_000_000 {
-		var out []rawDiffLine
-		for _, l := range left {
-			out = append(out, rawDiffLine{change: -1, text: l})
-		}
-		for _, r := range right {
-			out = append(out, rawDiffLine{change: 1, text: r})
-		}
-		return out
-	}
-	w := len(right) + 1
-	dp := make([]int, (len(left)+1)*w)
-	for r := len(left) - 1; r >= 0; r-- {
-		for c := len(right) - 1; c >= 0; c-- {
-			if left[r] == right[c] {
-				dp[r*w+c] = 1 + dp[(r+1)*w+c+1]
-			} else {
-				a, b := dp[(r+1)*w+c], dp[r*w+c+1]
-				if a >= b {
-					dp[r*w+c] = a
-				} else {
-					dp[r*w+c] = b
-				}
-			}
+	left, right := splitInclusiveLines(before), splitInclusiveLines(after)
+	matches := textmerge.MatchLines(left, right)
+	count := len(right)
+	for _, j := range matches {
+		if j < 0 {
+			count++
 		}
 	}
-	var out []rawDiffLine
-	r, c := 0, 0
-	for r < len(left) || c < len(right) {
-		if r < len(left) && c < len(right) && left[r] == right[c] {
-			out = append(out, rawDiffLine{change: 0, text: left[r]})
-			r++
-			c++
-		} else if r < len(left) && (c == len(right) || dp[(r+1)*w+c] >= dp[r*w+c+1]) {
-			out = append(out, rawDiffLine{change: -1, text: left[r]})
-			r++
-		} else {
-			out = append(out, rawDiffLine{change: 1, text: right[c]})
-			c++
+	out := make([]rawDiffLine, 0, count)
+	next := 0
+	for i, j := range matches {
+		if j < 0 {
+			out = append(out, rawDiffLine{change: -1, text: left[i]})
+			continue
 		}
+		for ; next < j; next++ {
+			out = append(out, rawDiffLine{change: 1, text: right[next]})
+		}
+		out = append(out, rawDiffLine{text: left[i]})
+		next = j + 1
+	}
+	for ; next < len(right); next++ {
+		out = append(out, rawDiffLine{change: 1, text: right[next]})
 	}
 	return out
 }
