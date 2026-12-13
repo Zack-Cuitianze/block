@@ -3,6 +3,7 @@ package fuzzy
 import (
 	"context"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -31,8 +32,6 @@ type compiledPinyinQuery struct {
 	runes        []rune
 	mustBoundary []bool
 	hasAlpha     bool
-	bodyEligible bool
-	bodyStarts   [26]bool
 }
 
 type pinyinContigHit struct {
@@ -75,13 +74,11 @@ func hanSyllableIDs(entry uint16, dst *[8]uint16) int {
 }
 
 var (
-	validPinyinSet       map[string]struct{}
 	validPinyinFuzzySet  map[string]struct{}
 	validPinyinPrefixSet map[string]struct{}
 )
 
 func init() {
-	validPinyinSet = make(map[string]struct{}, len(pinyinSyllables))
 	validPinyinFuzzySet = make(map[string]struct{}, len(pinyinSyllables)*2)
 	validPinyinPrefixSet = make(map[string]struct{}, len(pinyinSyllables)*4)
 	for i := 1; i < len(pinyinSyllables); i++ {
@@ -89,7 +86,6 @@ func init() {
 		if s == "" {
 			continue
 		}
-		validPinyinSet[s] = struct{}{}
 		validPinyinFuzzySet[s] = struct{}{}
 		for k := 1; k < len(s); k++ {
 			validPinyinPrefixSet[s[:k]] = struct{}{}
@@ -138,7 +134,6 @@ func compilePinyinQuery(raw string) (compiledPinyinQuery, bool) {
 	if !cq.hasAlpha || len(cq.runes) < 2 || len(cq.runes) > maxDPNeedle {
 		return compiledPinyinQuery{}, false
 	}
-	cq.bodyEligible, cq.bodyStarts = computeBodyEligibility(cq.runes, cq.mustBoundary)
 	return cq, true
 }
 
@@ -146,9 +141,8 @@ func compilePinyinQuery(raw string) (compiledPinyinQuery, bool) {
 // sequence (at least 2 Han syllables, optionally preceded/followed by non-Han literal runes
 // such as digits or mixed English prefixes like "ai" in "aizhanghao"). This lets body search
 // reject pure English words like "http", "json", "code", "main", "go" upfront in microseconds.
-func computeBodyEligibility(runes []rune, mustB []bool) (bool, [26]bool) {
+func computeBodyEligibility(runes []rune, mustB []bool) bool {
 	n := len(runes)
-	var starts [26]bool
 
 	// Check if runes[i:j] is an all-ASCII string matching a valid exact/fuzzy syllable or prefix.
 	sliceASCII := func(i, j int) (string, bool) {
@@ -168,63 +162,38 @@ func computeBodyEligibility(runes []rune, mustB []bool) (bool, [26]bool) {
 		return string(buf[:j-i]), true
 	}
 
-	// dp[pos][hanCnt] (hanCnt capped at 2): reachable starting from pos using valid pinyin syllables.
-	// Allow a short literal prefix (e.g. "2026" or "ai" in "aizhanghao") before the 2+ Han syllables.
-	maxLitPrefix := min(n-2, 8)
-	okAny := false
-	for litEnd := 0; litEnd <= maxLitPrefix; litEnd++ {
-		if litEnd > 0 && mustB[litEnd] {
-			// apostrophe before pinyin is fine
-		}
-		// Require the segment from litEnd..n to be >= 2 syllables (last syllable may be a prefix).
-		// Use small DP on [litEnd..n] tracking hanCount in {0, 1, 2}.
-		remN := n - litEnd
-		if remN < 2 {
+	// A literal prefix may occupy at most eight runes. Seed all possible
+	// starts together instead of solving the same suffix once per start.
+	var dp [maxDPNeedle + 1][3]bool
+	for i := 0; i <= min(n-2, 8); i++ {
+		dp[i][0] = true
+	}
+	for i := 0; i < n; i++ {
+		cur := dp[i]
+		if !cur[0] && !cur[1] && !cur[2] {
 			continue
 		}
-		dp := make([][3]bool, remN+1)
-		dp[0][0] = true
-		for i := 0; i < remN; i++ {
-			for hc := 0; hc <= 2; hc++ {
-				if !dp[i][hc] {
-					continue
+		for length := 1; length <= min(7, n-i); length++ {
+			part, ok := sliceASCII(i, i+length)
+			if !ok {
+				break
+			}
+			if _, valid := validPinyinFuzzySet[part]; valid {
+				if cur[0] {
+					dp[i+length][1] = true
 				}
-				// Full exact or fuzzy syllable of length 1..7
-				maxL := min(7, remN-i)
-				for l := 1; l <= maxL; l++ {
-					s, ok := sliceASCII(litEnd+i, litEnd+i+l)
-					if !ok {
-						break
-					}
-					if _, valid := validPinyinFuzzySet[s]; valid {
-						nhc := min(hc+1, 2)
-						dp[i+l][nhc] = true
-					}
-				}
-				// Trailing prefix (only at the very end of the query, and only when hc >= 1)
-				if hc >= 1 && remN-i <= 6 {
-					if s, ok := sliceASCII(litEnd+i, n); ok {
-						if _, pref := validPinyinPrefixSet[s]; pref {
-							dp[remN][2] = true
-						}
-					}
+				if cur[1] || cur[2] {
+					dp[i+length][2] = true
 				}
 			}
-		}
-		if dp[remN][2] {
-			okAny = true
-			if litEnd == 0 {
-				if runes[0] >= 'a' && runes[0] <= 'z' {
-					c := runes[0]
-					starts[c-'a'] = true
-					// Include fuzzy flat/retroflex counterpart as possible starting initial.
-					// z/zh, c/ch, s/sh all share the same first letter z/c/s already!
+			if (cur[1] || cur[2]) && i+length == n && length <= 6 {
+				if _, ok := validPinyinPrefixSet[part]; ok {
+					return true
 				}
 			}
-			// If litEnd > 0, the match starts with a literal char (not Han), handled separately.
 		}
 	}
-	return okAny, starts
+	return dp[n][2]
 }
 
 // CanMatchBodyPinyin reports whether query can produce a high-confidence body pinyin match
@@ -232,22 +201,7 @@ func computeBodyEligibility(runes []rune, mustB []bool) (bool, [26]bool) {
 // return false so body scanning incurs zero pinyin overhead on them.
 func CanMatchBodyPinyin(query string) bool {
 	cq, ok := compilePinyinQuery(query)
-	return ok && cq.bodyEligible
-}
-
-func hasHanBytes(b []byte) bool {
-	for i := 0; i < len(b); {
-		if b[i] < utf8.RuneSelf {
-			i++
-			continue
-		}
-		r, sz := utf8.DecodeRune(b[i:])
-		if r >= pinyinRangeStart && r <= pinyinRangeEnd {
-			return true
-		}
-		i += sz
-	}
-	return false
+	return ok && computeBodyEligibility(cq.runes, cq.mustBoundary)
 }
 
 func hasHanString(s string) bool {
@@ -265,8 +219,12 @@ func hasHanString(s string) bool {
 	return false
 }
 
-func decodePinyinRunes(text string) []pinyinRune {
-	out := make([]pinyinRune, 0, len(text))
+func decodePinyinRunes(text string, out []pinyinRune) []pinyinRune {
+	if len(text) > cap(out) {
+		if n := utf8.RuneCountInString(text); n > cap(out) {
+			out = make([]pinyinRune, 0, n)
+		}
+	}
 	var prev rune
 	for bytePos, r := range text {
 		sz := utf8.RuneLen(r)
@@ -376,6 +334,29 @@ func hasInternalBoundary(mustB []bool, from, to int) bool {
 	return false
 }
 
+// A query can start many times on a single line. Stamp memo entries so a
+// fresh attempt doesn't allocate or clear a full dynamic programming table.
+// Each concurrent search borrows separate storage.
+type pinyinMemo struct {
+	epoch  uint32
+	seen   []uint32
+	states []pyState
+}
+
+var pinyinMemos = sync.Pool{New: func() any { return new(pinyinMemo) }}
+
+func (m *pinyinMemo) begin(size int) {
+	if len(m.seen) < size {
+		m.seen = make([]uint32, size)
+		m.states = make([]pyState, size)
+	}
+	m.epoch++
+	if m.epoch == 0 {
+		clear(m.seen)
+		m.epoch++
+	}
+}
+
 func matchPinyinAt(
 	pr []pinyinRune,
 	start int,
@@ -391,8 +372,9 @@ func matchPinyinAt(
 	winLen := maxEnd - start
 	// Memo table indexed by (pos-start)*(qn+1) + qi
 	stride := qn + 1
-	visited := make([]bool, (winLen+1)*stride)
-	memo := make([]pyState, (winLen+1)*stride)
+	memo := pinyinMemos.Get().(*pinyinMemo)
+	defer pinyinMemos.Put(memo)
+	memo.begin(winLen * stride)
 
 	var dfs func(pos, qi int) pyState
 	dfs = func(pos, qi int) pyState {
@@ -403,10 +385,9 @@ func matchPinyinAt(
 			return pyState{}
 		}
 		mi := (pos-start)*stride + qi
-		if visited[mi] {
-			return memo[mi]
+		if memo.seen[mi] == memo.epoch {
+			return memo.states[mi]
 		}
-		visited[mi] = true
 
 		var best pyState
 		cur := pr[pos]
@@ -503,7 +484,8 @@ func matchPinyinAt(
 			}
 		}
 
-		memo[mi] = best
+		memo.states[mi] = best
+		memo.seen[mi] = memo.epoch
 		return best
 	}
 
@@ -808,7 +790,8 @@ func scorePinyinPrimary(text, query string) (int, pinyinMatchMode, bool) {
 	if !ok {
 		return 0, 0, false
 	}
-	pr := decodePinyinRunes(text)
+	var local [48]pinyinRune
+	pr := decodePinyinRunes(text, local[:0])
 	if hit, matched := findBestPinyinContig(pr, cq, true, true, false); matched {
 		return scorePinyinHit(hit, len(pr)), hit.mode, true
 	}
@@ -827,7 +810,8 @@ func FindPinyinRanges(text, query string) [][2]int {
 	if !ok {
 		return nil
 	}
-	pr := decodePinyinRunes(text)
+	var local [48]pinyinRune
+	pr := decodePinyinRunes(text, local[:0])
 	best, matched := findBestPinyinContig(pr, cq, true, true, false)
 	if matched {
 		// Collect all non-overlapping matches of the same best mode (or better).
@@ -864,10 +848,11 @@ func FindBodyPinyinRanges(text, query string) [][2]int {
 		return nil
 	}
 	cq, ok := compilePinyinQuery(query)
-	if !ok || !cq.bodyEligible {
+	if !ok || !computeBodyEligibility(cq.runes, cq.mustBoundary) {
 		return nil
 	}
-	pr := decodePinyinRunes(text)
+	var local [48]pinyinRune
+	pr := decodePinyinRunes(text, local[:0])
 	q0 := cq.runes[0]
 	var out [][2]int
 	for i := 0; i < len(pr); {
@@ -913,16 +898,35 @@ func HanInitialMask(r rune) uint32 {
 type BodyPinyinMatcher struct {
 	cq             compiledPinyinQuery
 	q0             rune
+	starts         [len(pinyinSyllables)]bool
 	needHanInitial uint32 // non-zero when a match MUST start with one of these Han initials
 }
 
 // CompileBodyPinyin compiles query for repeated line-level body-pinyin scans.
 func CompileBodyPinyin(query string) (*BodyPinyinMatcher, bool) {
 	cq, ok := compilePinyinQuery(query)
-	if !ok || !cq.bodyEligible || len(cq.runes) == 0 {
+	if !ok || !computeBodyEligibility(cq.runes, cq.mustBoundary) {
 		return nil, false
 	}
 	m := &BodyPinyinMatcher{cq: cq, q0: cq.runes[0]}
+	// A strict match starting with Han must consume an entire syllable
+	// (exact or fuzzy), and leave room for at least one more Han.
+	fits := func(s string) bool {
+		return len(s) > 0 && len(s) < len(cq.runes) && runesHasPrefixASCII(cq.runes, s) &&
+			!hasInternalBoundary(cq.mustBoundary, 1, len(s))
+	}
+	for sid, syl := range pinyinSyllables {
+		if fits(syl) {
+			m.starts[sid] = true
+			continue
+		}
+		for _, alt := range pinyinFuzzyVariants[uint16(sid)] {
+			if fits(alt) {
+				m.starts[sid] = true
+				break
+			}
+		}
+	}
 	// When the query is only 2 runes long, strict body-pinyin requires >= 2 Han
 	// syllables, so there is no room for a leading literal character (litEnd must be 0).
 	if len(cq.runes) <= 2 && cq.runes[0] >= 'a' && cq.runes[0] <= 'z' {
@@ -956,23 +960,64 @@ func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (i
 			return 0, 0, false, err
 		}
 	}
-	pr := decodePinyinRunes(string(line))
-	q0 := m.q0
-	for i := range pr {
-		if i&4095 == 0 && ctx != nil {
+	// The matcher examines at most 2*query+4 runes. Decode just that
+	// window at viable start positions, even on a megabyte-long line.
+	var window [2*maxDPNeedle + 4]pinyinRune
+	limit := 2*len(m.cq.runes) + 4
+	nextCheck := 4096
+	for i := 0; i < len(line); {
+		if i >= nextCheck && ctx != nil {
 			if err := ctx.Err(); err != nil {
 				return 0, 0, false, err
 			}
+			nextCheck = i + 4096
 		}
-		if !canStartPinyinRune(pr[i], q0) {
-			continue
+		start := i
+		r, sz := utf8.DecodeRune(line[i:])
+		i += sz
+		hid := lookupHanEntry(r)
+		if hid != 0 {
+			if !m.canStartHan(hid) {
+				continue
+			}
+		} else {
+			if unicode.ToLower(r) != m.q0 {
+				continue
+			}
+			// A literal start still needs room for at least two Han.
+			if len(m.cq.runes) < 3 || i == len(line) {
+				continue
+			}
+			if c := rune(line[i]); c < utf8.RuneSelf && unicode.ToLower(c) != m.cq.runes[1] && !isPinyinBridgeDelim(c) {
+				continue
+			}
 		}
-		hit, matched := matchPinyinAt(pr, i, m.cq, false, true, true)
-		if matched {
+		window[0] = pinyinRune{r: r, lower: m.q0, hanID: hid, bytePos: start, byteEnd: i}
+		n := 1
+		for j := i; j < len(line) && n < limit; n++ {
+			ch, size := utf8.DecodeRune(line[j:])
+			window[n] = pinyinRune{r: ch, lower: unicode.ToLower(ch), hanID: lookupHanEntry(ch), bytePos: j, byteEnd: j + size}
+			j += size
+		}
+		if hit, ok := matchPinyinAt(window[:n], 0, m.cq, false, true, true); ok {
 			return hit.startB, hit.endB, true, nil
 		}
 	}
 	return 0, 0, false, nil
+}
+
+func (m *BodyPinyinMatcher) canStartHan(entry uint16) bool {
+	if entry&pinyinPolyFlag == 0 {
+		return m.starts[entry] && rune(pinyinSyllables[entry][0]) == m.q0
+	}
+	var ids [8]uint16
+	n := hanSyllableIDs(entry, &ids)
+	possible, initial := false, false
+	for _, id := range ids[:n] {
+		possible = possible || m.starts[id]
+		initial = initial || len(pinyinSyllables[id]) > 0 && rune(pinyinSyllables[id][0]) == m.q0
+	}
+	return possible && initial
 }
 
 // hasHanBytesFast checks whether b contains any U+4E00..U+9FFF rune using UTF-8 lead bytes
