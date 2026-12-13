@@ -162,6 +162,29 @@ func tableFrames() {
 		s.BenchmarkInput(1, [2]string{"字", "字甲"}[i%2])
 		view.Frame()
 	})
+
+	// A manual resize pins all the columns. Without pins, a long cell
+	// can still determine the final width regardless of all later rows.
+	grid := codec.Parse(tableSource)
+	table := grid.Blocks[0].Table
+	for r, row := range table.Rows {
+		for col := range row {
+			row[col].Spans[0].Text = strconv.Itoa(r*len(row) + col)
+		}
+	}
+	for col := range table.Rows[0] {
+		table.Rows[0][col].Spans[0].Text = strings.Repeat("宽", 64)
+	}
+	sized := editor.NewSession("", grid, codec, nil)
+	bench("table-capped-widths", 4, 512<<10, 20*time.Millisecond, func(int) {
+		widths := sized.BenchmarkTableWidths(0, 800)
+		require(len(widths) == 10 && widths[0] > 300, "automatic width cap")
+	})
+	table.Widths = []float32{120, 140, 100, 110, 100, 100, 100, 100, 100, 100}
+	bench("table-fixed-widths", 16, 8<<10, 2*time.Millisecond, func(int) {
+		widths := sized.BenchmarkTableWidths(0, 800)
+		require(len(widths) == 10 && widths[0] == 120 && widths[1] == 140, "manual column widths")
+	})
 }
 
 // Exercise the inline code and mixed formatting used in reference tables.

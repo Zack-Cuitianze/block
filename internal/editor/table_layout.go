@@ -76,6 +76,35 @@ func tableCellTextAlign(tbl *model.TableData, row, col int) ui.Align {
 	return ui.Start
 }
 
+// updateEditedWidth runs only on a rectangular table. If the widest
+// cell shrinks, measure any previously skipped cells in this column
+// until another one reaches the limit.
+func (t *cachedTableCols) updateEditedWidth(edit tableCellKey, limit float32, measure func(int, int, tableCellWidth) tableCellWidth) {
+	cols := len(t.wantW)
+	slot := edit.Row*cols + edit.Col
+	prev := t.measured[slot]
+	if prev.width == 0 {
+		// A fixed width or an earlier cell already determines this column.
+		return
+	}
+	next := measure(edit.Row, edit.Col, prev)
+	t.measured[slot] = next
+	best := t.wantW[edit.Col]
+	if prev.width == best && next.width < best {
+		best = next.width
+		for i := edit.Col; i < len(t.measured); i += cols {
+			if t.measured[i].width == 0 {
+				t.measured[i] = measure(i/cols, edit.Col, tableCellWidth{})
+			}
+			best = max(best, t.measured[i].width)
+			if best >= limit {
+				break
+			}
+		}
+	}
+	t.wantW[edit.Col] = max(best, next.width)
+}
+
 // resolveTableColWidths computes shared column widths across all rows of tbl so every row
 // aligns to identical column boundaries, returning per-column interior widths and whether
 // horizontal scrolling is required.
@@ -96,9 +125,21 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	metaMatch := ok && cached.font == edFont && cached.codeFont == codeFont &&
 		cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
 	sameTable := metaMatch && cached.tblPtr == tbl && cached.rows == len(tbl.Rows)
+	// A fixed width overrides the contents. Zero in wantW means that
+	// column was not measured, so unpinning must restore natural widths
+	// even if the caller adjusted Widths without changing the revision.
+	fixed := func(col int) bool { return col < len(tbl.Widths) && tbl.Widths[col] > 0 }
+	if sameTable {
+		for c, w := range cached.wantW {
+			if (w == 0) != fixed(c) {
+				sameTable = false
+				break
+			}
+		}
+	}
 	if !sameTable || cached.docRev != s.docRev {
 		// Status, category and numeric columns often repeat the same values.
-		// Share widths only within a full pass, with the font and zoom fixed.
+		// Share widths within one measurement pass, with font and zoom fixed.
 		var recent map[uint64]float32
 		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
 			cell := &tbl.Rows[r][c]
@@ -106,6 +147,11 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			key := tableWidthKey(cell.Spans, weight)
 			if prev.width != 0 && prev.key == key {
 				return prev
+			}
+			// An edit normally needs one width. Start sharing only if it
+			// exposed an unmeasured tail behind a formerly wide cell.
+			if recent == nil && prev.width == 0 && len(tbl.Rows) >= 32 {
+				recent = make(map[uint64]float32)
 			}
 			if w := recent[key]; w != 0 {
 				return tableCellWidth{key: key, width: w}
@@ -146,22 +192,25 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		edit := cached.edited
 		if sameTable && id != 0 && edit.BlockID == id && cached.docRev+1 == s.docRev &&
 			edit.Col < cols && len(cached.measured) == cols*len(tbl.Rows) {
-			slot := edit.Row*cols + edit.Col
-			prev := cached.measured[slot]
-			next := measure(edit.Row, edit.Col, prev)
-			cached.measured[slot] = next
-			best := cached.wantW[edit.Col]
-			if prev.width == best && next.width < best {
-				best = tMinColW
-				for i := edit.Col; i < len(cached.measured); i += cols {
-					best = max(best, cached.measured[i].width)
-				}
-			}
-			cached.wantW[edit.Col] = max(best, next.width)
+			cached.updateEditedWidth(edit, tMaxColW, measure)
 		} else {
+			// With every width fixed, neither the rows nor a per-cell
+			// measurement cache are needed, even after typing.
+			var rows [][]model.TableCell
+			if len(cached.wantW) != cols {
+				cached.wantW = make([]float32, cols)
+			}
+			for c := range cached.wantW {
+				if fixed(c) {
+					cached.wantW[c] = 0
+					continue
+				}
+				cached.wantW[c] = tMinColW
+				rows = tbl.Rows
+			}
 			// Flatten only actual cells: a wide header may have many short rows.
 			n := 0
-			for _, row := range tbl.Rows {
+			for _, row := range rows {
 				n += min(cols, len(row))
 			}
 			if n >= 32 {
@@ -170,18 +219,17 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			if !metaMatch || len(cached.measured) != n {
 				cached.measured = make([]tableCellWidth, n)
 			}
-			if len(cached.wantW) != cols {
-				cached.wantW = make([]float32, cols)
-			}
-			for c := range cached.wantW {
-				cached.wantW[c] = tMinColW
-			}
 			slot := 0
-			for r, row := range tbl.Rows {
+			for r, row := range rows {
 				for c := 0; c < cols && c < len(row); c++ {
-					x := measure(r, c, cached.measured[slot])
-					cached.measured[slot] = x
-					cached.wantW[c] = max(cached.wantW[c], x.width)
+					// Wider cells cannot change a saturated column.
+					if w := cached.wantW[c]; w == 0 || w >= tMaxColW {
+						cached.measured[slot] = tableCellWidth{}
+					} else {
+						x := measure(r, c, cached.measured[slot])
+						cached.measured[slot] = x
+						cached.wantW[c] = max(w, x.width)
+					}
 					slot++
 				}
 			}
@@ -201,7 +249,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	hasPinned := false
 	for c := 0; c < cols; c++ {
 		want[c] = cached.wantW[c]
-		if c < len(tbl.Widths) && tbl.Widths[c] > 0 {
+		if fixed(c) {
 			want[c] = max(tbl.Widths[c]*z, tMinColW)
 			pinned[c] = true
 			hasPinned = true
