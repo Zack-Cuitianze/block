@@ -185,15 +185,24 @@ func (f *indexedFile) mayContainLiteral(raw, folded string, ascii bool) bool {
 	return true
 }
 
-func (f *indexedFile) analyze(raw []byte) {
+func (f *indexedFile) analyze(raw []byte) bool {
 	if len(raw) >= 4096 {
 		f.filter = new(bodyFilter)
 	}
-	f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask = analyzeIndexedBytes(raw, f.filter)
+	var valid bool
+	f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask, valid = analyzeIndexedBytes(raw, f.filter)
+	if !valid {
+		f.filter = nil
+		return false
+	}
 	f.firstLine = firstContentLineBytes(raw)
+	return true
 }
 
-func analyzeIndexedBytes(data []byte, h *bodyFilter) (hasASCIIFoldNonASCII, hasCaseFoldNonASCII bool, hanInitialMask uint32) {
+func analyzeIndexedBytes(data []byte, h *bodyFilter) (hasASCIIFoldNonASCII, hasCaseFoldNonASCII bool, hanInitialMask uint32, valid bool) {
+	// Non-ASCII metadata only records presence. Remember exact runes so
+	// matching low bytes can at worst cause a repeated lookup.
+	var recent [256]rune
 	var readings *fuzzy.HanReadings
 	if h != nil {
 		readings = &h.readings
@@ -207,7 +216,17 @@ func analyzeIndexedBytes(data []byte, h *bodyFilter) (hasASCIIFoldNonASCII, hasC
 			continue
 		}
 		r, sz := utf8.DecodeRune(data[i:])
+		// An ASCII byte already took the fast path. Width one here can only
+		// indicate malformed UTF-8, unlike a correctly encoded U+FFFD.
+		if sz == 1 {
+			return false, false, 0, false
+		}
 		i += sz
+		slot := byte(r)
+		if recent[slot] == r {
+			continue
+		}
+		recent[slot] = r
 		if h != nil {
 			h.add(uint32(r))
 		}
@@ -229,7 +248,7 @@ func analyzeIndexedBytes(data []byte, h *bodyFilter) (hasASCIIFoldNonASCII, hasC
 			}
 		}
 	}
-	return hasASCIIFoldNonASCII, hasCaseFoldNonASCII, hanInitialMask
+	return hasASCIIFoldNonASCII, hasCaseFoldNonASCII, hanInitialMask, true
 }
 
 // The cache owns compact bytes. A scan worker borrows a decode buffer for
@@ -245,12 +264,11 @@ func (b *searchBuffer) release() {
 }
 
 func (f *indexedFile) setData(raw []byte, owned, compact bool) {
-	if len(raw) > maxSearchFileBytes || !utf8.Valid(raw) {
+	if len(raw) > maxSearchFileBytes || !f.analyze(raw) {
 		f.tooLargeOrBinary = true
 		return
 	}
 	f.hasData = true
-	f.analyze(raw)
 	if compact && len(raw) >= compactSearchFileBytes {
 		buf := searchBuffers.Get().(*searchBuffer)
 		buf.data = s2.EncodeSnappy(buf.data[:cap(buf.data)], raw)
@@ -1269,10 +1287,13 @@ func indexedFileData(f *indexedFile, buf *searchBuffer) ([]byte, bool, bool, uin
 		return nil, false, false, 0
 	}
 	raw, err := os.ReadFile(f.path)
-	if err != nil || int64(len(raw)) > maxSearchFileBytes || !utf8.Valid(raw) {
+	if err != nil || int64(len(raw)) > maxSearchFileBytes {
 		return nil, false, false, 0
 	}
-	hasAF, hasCF, hanMask := analyzeIndexedBytes(raw, nil)
+	hasAF, hasCF, hanMask, valid := analyzeIndexedBytes(raw, nil)
+	if !valid {
+		return nil, false, false, 0
+	}
 	return raw, hasAF, hasCF, hanMask
 }
 
