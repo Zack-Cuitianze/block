@@ -1372,7 +1372,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 	pal := theme.Ocean()
 	st := m.currentState()
 
-	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(settingsGroupGap())
+	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
 		ui.Column(c.Key("settings-theme")).FillWidth().Gap(theme.Space12).Children(func() {
@@ -1405,7 +1405,10 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				})
 			}
 			m.appearanceThemes(c, st.BrandDeco.Mode != model.BrandDecoOff, showGlass && st.WindowGlassOn(), width)
+		})
 
+		appearanceGroup := func() {
+			showGlass := theme.WindowGlassSupported()
 			language := func() {
 				lang := string(theme.Language())
 				if internalui.DropdownSelect(c, "settings-lang-seg", &lang, []internalui.SelectOption{
@@ -1473,19 +1476,17 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					})
 				}
 			}
-			var fields []appearanceField
-			if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
-				fields = append(fields, appearanceField{theme.Tr("强调色", "Accent color"), func() { m.appearanceAccent(c, st) }})
-			}
-			if showGlass {
-				fields = append(fields, appearanceField{glassLabel, glass})
-			}
-			fields = append(fields,
-				appearanceField{theme.Tr("界面语言", "Language"), language},
-				appearanceField{theme.Tr("侧栏动画", "Sidebar motion"), decoration},
-			)
-			appearanceFields(c, width, fields)
-		})
+			internalui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
+				if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
+					internalui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() { m.appearanceAccent(c, st) })
+				}
+				internalui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
+				if showGlass {
+					internalui.SettingsRow(c, glassLabel, glass)
+				}
+				internalui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+			})
+		}
 
 		// Card 2: Editor Typography & Fonts (app_settings_tabs.rs:67-70).
 		edFont, cdFont, lh := theme.Typography()
@@ -1513,48 +1514,51 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			cdDisplay = resolvedCodeFontName(m.fontFamilies)
 		}
 
-		internalui.SettingsGroup(c, theme.Tr("编辑器", "Editor"), nil, func() {
+		editorGroup := func() {
+			internalui.SettingsGroup(c, theme.Tr("编辑器", "Editor"), nil, func() {
+				internalui.SettingsRow(c, theme.Tr("正文字体", "Body Font"), func() {
+					m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
+				})
+				internalui.SettingsRow(c, theme.Tr("代码字体", "Code Font"), func() {
+					m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
+				})
 
-			internalui.SettingsRow(c, theme.Tr("正文字体", "Body Font"), func() {
-				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
-			})
-			internalui.SettingsRow(c, theme.Tr("代码字体", "Code Font"), func() {
-				m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
-			})
-
-			lhIdx := 1
-			switch lh {
-			case model.LineHeightTight:
-				lhIdx = 0
-			case model.LineHeightLoose:
-				lhIdx = 2
-			}
-			internalui.SettingsRow(c, theme.Tr("行高", "Line Height"), func() {
-				if internalui.SettingsSegmented(c, "settings-lh-seg", &lhIdx, []internalui.SegmentOption{
-					{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
-					{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
-					{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
-				}) {
-					modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
-					picked := modes[lhIdx]
-					theme.SetTypography(edFont, cdFont, picked)
-					m.mutateState(func(s *model.AppState) {
-						s.LineHeight = picked
-					})
+				lhIdx := 1
+				switch lh {
+				case model.LineHeightTight:
+					lhIdx = 0
+				case model.LineHeightLoose:
+					lhIdx = 2
 				}
-			})
+				internalui.SettingsRow(c, theme.Tr("行高", "Line Height"), func() {
+					if internalui.SettingsSegmented(c, "settings-lh-seg", &lhIdx, []internalui.SegmentOption{
+						{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
+						{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
+						{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
+					}) {
+						modes := []model.LineHeightMode{model.LineHeightTight, model.LineHeightNormal, model.LineHeightLoose}
+						picked := modes[lhIdx]
+						theme.SetTypography(edFont, cdFont, picked)
+						m.mutateState(func(s *model.AppState) {
+							s.LineHeight = picked
+						})
+					}
+				})
 
-			showTitle := st.ShowNoteTitleOn()
-			showTitleLabel := theme.Tr("页面顶部显示标题", "Show Note Title at Top")
-			internalui.SettingsRow(c, showTitleLabel, func() {
-				if internalui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
-					on := showTitle
-					m.mutateState(func(s *model.AppState) {
-						s.ShowNoteTitle = &on
-					})
-				}
+				showTitle := st.ShowNoteTitleOn()
+				showTitleLabel := theme.Tr("页面顶部显示标题", "Show Note Title at Top")
+				internalui.SettingsRow(c, showTitleLabel, func() {
+					if internalui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+						on := showTitle
+						m.mutateState(func(s *model.AppState) {
+							s.ShowNoteTitle = &on
+						})
+					}
+				})
 			})
-		})
+		}
+		appearanceColumns(c, width, appearanceGroup, editorGroup)
+		appearanceTypeSample(c, width, lh)
 
 		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
 			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {

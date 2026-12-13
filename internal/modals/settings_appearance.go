@@ -1,10 +1,15 @@
 package modals
 
 import (
+	"bytes"
+	_ "embed"
+	"sync"
+
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/image/webp"
 )
 
 func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
@@ -34,36 +39,30 @@ func (m *Manager) appearanceThemes(c *ui.Context, decor, glass bool, width float
 		choices, keys, skins = m.PluginHost.ThemeChoices()
 	}
 	options := append([]bui.SelectOption{{ID: "theme-default", Label: theme.Tr("默认", "Default")}}, choices...)
-	gap, height := theme.Space16, float32(120)
-	if width > 0 && width < 640 {
-		gap, height = theme.Space8, 88
-	}
-	ui.Row(c.Key("settings-theme-previews")).FillWidth().Gap(gap).Children(func() {
+	height := min(float32(182), max(float32(88), width/4.65))
+	ui.Row(c.Key("settings-theme-panorama")).FillWidth().Height(height).
+		Radius(theme.RadiusLG).Clip().Children(func() {
+		for i := range 2 {
+			appearanceCoast(c, i, theme.PreviewSkin(i == 1, skins[i]), decor, glass, width)
+		}
+	})
+	ui.Row(c.Key("settings-theme-previews")).FillWidth().Gap(theme.Space24).Children(func() {
 		for i, id := range []string{"settings-theme-light-choice", "settings-theme-dark-choice"} {
-			colors := theme.PreviewSkin(i == 1, skins[i])
 			label := theme.Tr("浅色主题", "Light theme")
 			if i == 1 {
 				label = theme.Tr("深色主题", "Dark theme")
 			}
-			ui.Column(c.Key(id + "-column")).Basis(0).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-				ui.Box(c).FillWidth().Height(height).DrawOver(func(p *ui.Painter, r ui.Rect) {
-					p.Clip(r, theme.RadiusLG, func() { drawModePreview(p, r, colors, decor, glass) })
-				})
-				var fields ui.Element
-				if width > 0 && width < 660 {
-					fields = ui.Column(c).FillWidth().Gap(theme.Space4)
-				} else {
-					fields = ui.Row(c).FillWidth().Gap(theme.Space6).AlignItems(ui.Center)
+			var field ui.Element
+			if width < 660 {
+				field = ui.Column(c.Key(id + "-column")).Gap(theme.Space4)
+			} else {
+				field = ui.Row(c.Key(id + "-column")).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+			}
+			field.Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ui.Text(c, label).FontSize(theme.FontBody).TextColor(theme.Ocean().Text).SingleLine()
+				if bui.DropdownSelect(c, id, &keys[i], options, &m.themePickers[i], "") && m.PluginHost != nil {
+					m.themePickError = m.PluginHost.SelectTheme(i == 1, keys[i]) != nil
 				}
-				fields.Children(func() {
-					ui.Text(c, label).FontSize(theme.FontBody).TextColor(theme.Ocean().Text).SingleLine().Shrink(0)
-					if width <= 0 || width >= 660 {
-						ui.Box(c).Grow(1)
-					}
-					if bui.DropdownSelect(c, id, &keys[i], options, &m.themePickers[i], "") && m.PluginHost != nil {
-						m.themePickError = m.PluginHost.SelectTheme(i == 1, keys[i]) != nil
-					}
-				})
 			})
 		}
 	})
@@ -72,64 +71,55 @@ func (m *Manager) appearanceThemes(c *ui.Context, decor, glass bool, width float
 	}
 }
 
-func drawModePreview(p *ui.Painter, r ui.Rect, pal theme.Palette, decor, glass bool) {
-	sx, sy := r.W/244, r.H/102
-	scale := min(sx, sy)
-	x := func(v float32) float32 { return r.X + v*sx }
-	y := func(v float32) float32 { return r.Y + v*sy }
-	box := func(left, top, w, h, rad float32, color ui.Color) {
-		p.Fill(ui.Rect{X: x(left), Y: y(top), W: w * sx, H: h * sy}, color, rad*scale)
+// The offline C++ renderer supplies only the wordless landscape. The sample
+// document stays native so language, theme skin, accent, and glass can update.
+//
+//go:embed artwork/appearance-coast-day.webp
+var appearanceDay []byte
+
+//go:embed artwork/appearance-coast-night.webp
+var appearanceNight []byte
+
+var appearanceCoastImages = sync.OnceValue(func() [2]ui.ImageSource {
+	var images [2]ui.ImageSource
+	for i, raw := range [][]byte{appearanceDay, appearanceNight} {
+		if img, err := webp.Decode(bytes.NewReader(raw)); err == nil {
+			images[i] = ui.NewBitmap(img)
+		}
 	}
-	disc := func(cx, cy, radius float32, color ui.Color) {
-		a := radius * scale
-		p.Fill(ui.Rect{X: x(cx) - a, Y: y(cy) - a, W: 2 * a, H: 2 * a}, color, a)
+	return images
+})
+
+func appearanceCoast(c *ui.Context, slot int, pal theme.Palette, decor, glass bool, width float32) {
+	title, sample := theme.Tr("潮汐手记", "Tide notes"), theme.Tr("晨风吹过，帆影渐远。", "Sails drift at dawn.")
+	align := ui.End
+	if slot == 1 {
+		title, sample = theme.Tr("夜航手记", "Night notes"), theme.Tr("灯塔亮了，海岸静下来。", "A light on the shore.")
+		align = ui.Start
 	}
-	coast, sky := theme.OceanLight.Accent, theme.OceanLight.SelectionBG.Mix(theme.OceanLight.Paper, .22)
-	sun := theme.OceanDark.Warning.Mix(theme.OceanLight.Paper, .32)
-	if pal.Dark {
-		coast, sky = theme.OceanDark.Accent, theme.OceanDark.IconLitFill.Mix(theme.OceanDark.Paper, .38)
-		sun = sun.Mix(theme.OceanLight.Paper, .54)
-	}
-	p.Fill(r, sky, 0)
-	disc(215, 22, 11, sun)
-	if pal.Dark {
-		disc(220, 18, 10, sky)
-		disc(25, 27, 1, sun)
-		disc(157, 13, 1, sun)
-		disc(234, 16, 1, sun)
-	}
-	for i, top := range []float32{46, 57, 71} {
-		var hill ui.Path
-		hill.MoveTo(x(0), y(top)).QuadTo(x(30), y(top-18), x(72), y(top)).LineTo(x(160), y(top)).QuadTo(x(210), y(top+12), x(244), y(top-11)).LineTo(x(244), y(102)).LineTo(x(0), y(102)).Close()
-		p.FillPath(&hill, sky.Mix(coast, []float32{.19, .34, .52}[i]))
-	}
-	box(212, 61, 16, 1.5, 1, sky)
-	box(219, 66, 17, 1.5, 1, sky)
-	box(11, 78, 18, 1.5, 1, sky)
-	side := pal.Sidebar
-	if glass {
-		side = side.Alpha(.84)
-	}
-	box(37, 22, 170, 94, 8, theme.OceanDark.Paper.Alpha(.10))
-	box(39, 21, 166, 94, 7, side)
-	box(86, 24, 116, 91, 5, pal.Paper)
-	for _, cx := range []float32{48, 55, 62} {
-		disc(cx, 30, 2, pal.IconDetail)
-	}
-	box(44, 41, 37, 9, 3, pal.Accent.Alpha(.22))
-	box(48, 44, 25, 3, 1.5, pal.Accent)
-	for i, w := range []float32{19, 25, 16} {
-		box(48, 56+float32(i)*11, w, 3, 1.5, pal.IconDetail.Alpha(.7))
-	}
-	if decor {
-		box(39, 95, 47, 8, 2, coast.Alpha(.28))
-		disc(75, 90, 3.5, sun)
-	}
-	box(99, 40, 42, 6, 2, pal.TextSecondary)
-	for i, w := range []float32{85, 73, 82, 46} {
-		box(99, 55+float32(i)*9, w, 4, 2, pal.TextSecondary.Alpha(.26))
-	}
-	box(99, 73, 25, 4, 2, pal.Accent)
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().AlignItems(align).Justify(ui.End).
+		Padding(theme.Space8, theme.Space12).Background(pal.Sidebar).Clip().Children(func() {
+		if img := appearanceCoastImages()[slot]; img != nil {
+			ui.Image(c, img).Absolute().Top(0).Bottom(0).Left(0).Right(0).Fit(ui.Cover).IgnoreInput(true)
+		}
+		paper := pal.Paper
+		if glass {
+			paper = paper.Alpha(.94)
+		}
+		ui.Column(c).WidthPercent(57).MinWidth(0).Gap(theme.Space4).ZIndex(1).
+			Background(paper).Border(theme.GlassBorderWidth, pal.Hairline).Radius(theme.RadiusMD).
+			Padding(theme.Space8, theme.Space10).Children(func() {
+			ui.Text(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).
+				TextColor(pal.Text).SingleLine().MinWidth(0).Ellipsis("…")
+			if width >= 640 {
+				ui.Text(c, sample).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
+					SingleLine().MinWidth(0).Ellipsis("…")
+			}
+			if decor {
+				ui.Box(c).WidthPercent(65).Height(theme.Space2).Radius(theme.RadiusPill).Background(pal.Accent)
+			}
+		})
+	})
 }
 
 func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
@@ -171,33 +161,58 @@ func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
 	})
 }
 
-type appearanceField struct {
-	label   string
-	control func()
+// Keep both groups wide enough for English labels and a three-way control.
+func appearanceColumns(c *ui.Context, width float32, columns ...func()) {
+	if width < 786 {
+		ui.Column(c).FillWidth().Gap(settingsGroupGap()).Children(func() {
+			for _, render := range columns {
+				render()
+			}
+		})
+		return
+	}
+	ui.Row(c).FillWidth().Gap(theme.Space24).Children(func() {
+		for _, render := range columns {
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(render)
+		}
+	})
 }
 
-func appearanceFields(c *ui.Context, width float32, fields []appearanceField) {
-	// Keep the longest translated label and the three motion choices on one line.
-	minColumn := float32(264)
-	if theme.Language() == model.LangEn {
-		minColumn = 324
+func appearanceTypeSample(c *ui.Context, width float32, lh model.LineHeightMode) {
+	pal := theme.Ocean()
+	bodyLine := theme.FontEditor * lh.Factor()
+	bodySample := func() {
+		ui.Column(c).MinWidth(0).FillWidth().Gap(theme.Space4).Children(func() {
+			ui.Text(c, theme.Tr("海岸笔记", "Coastal notes")).Font(theme.ResolvedEditorFont()).
+				FontSize(theme.FontEditor).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			ui.Text(c, theme.Tr("晨光落在纸页。\n潮水轻拍岸边。", "Morning light falls across the page.\nThe tide laps at the shore.")).
+				Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(bodyLine).
+				TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+		})
 	}
-	gap := 2 * theme.Space24
-	ui.Column(c).FillWidth().Children(func() {
-		for len(fields) > 0 {
-			if len(fields) == 1 || width < 2*minColumn+gap {
-				bui.SettingsRow(c, fields[0].label, fields[0].control)
-				fields = fields[1:]
-				continue
-			}
-			ui.Row(c).FillWidth().Gap(gap).Children(func() {
-				for _, field := range fields[:2] {
-					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						bui.SettingsRow(c, field.label, field.control)
-					})
-				}
-			})
-			fields = fields[2:]
+	codeSample := func() {
+		ui.Column(c).MinWidth(0).FillWidth().Gap(theme.Space4).Children(func() {
+			ui.Text(c, theme.Tr("代码示例", "Code sample")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+			ui.Text(c, `const theme = "ocean";`).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).
+				FixedLineHeight(theme.LineBody).TextColor(pal.Text).FillWidth().MinWidth(0)
+		})
+	}
+	bui.SettingsGroup(c, theme.Tr("排版预览", "Typography preview"), nil, func() {
+		var el ui.Element
+		if width < 560 {
+			el = ui.Column(c).FillWidth().Gap(theme.Space12)
+		} else {
+			el = ui.Row(c).FillWidth().Gap(theme.Space24)
 		}
+		el.Padding(theme.Space12, theme.Space4).Children(func() {
+			if width < 560 {
+				bodySample()
+				codeSample()
+				return
+			}
+			for _, sample := range []func(){bodySample, codeSample} {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(sample)
+			}
+		})
 	})
 }
