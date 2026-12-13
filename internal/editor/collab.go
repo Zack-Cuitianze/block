@@ -555,30 +555,45 @@ func (s *Session) collabMappedPeers() []collabMappedPeer {
 	return out
 }
 
+// CollabMarkdown shares one serialization with the cursor and peer map
+// for this revision. A non-Markdown codec must retain its own wire format.
+func (s *Session) CollabMarkdown() string {
+	if _, ok := s.codec.(*markdown.Codec); !ok {
+		return s.Markdown()
+	}
+	md, _ := s.collabSource()
+	return md
+}
+
 func (s *Session) collabBlockSpans() []collabBlockSpan {
+	_, spans := s.collabSource()
+	return spans
+}
+
+func (s *Session) collabSource() (string, []collabBlockSpan) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
-		return nil
+		return "", nil
 	}
 	rev := s.DocRev()
 	collabMu.RLock()
 	st := collabSessions[s]
 	if st != nil && st.docRev == rev && len(st.blkSpans) == len(s.doc.Blocks) {
-		out := st.blkSpans
+		md, out := st.mdCache, st.blkSpans
 		collabMu.RUnlock()
-		return out
+		return md, out
 	}
 	collabMu.RUnlock()
 
 	source := markdown.MapSource(s.doc)
 	md := source.Text
-	lines := strings.SplitAfter(md, "\n")
-	lineU16 := make([]int, len(lines)+1)
-	lineByte := make([]int, len(lines)+1)
-	for i, l := range lines {
-		lineByte[i+1] = lineByte[i] + len(l)
-		lineU16[i+1] = lineU16[i] + utf16Len(l)
+	type lineOffset struct{ bytes, units int }
+	offsets := make([]lineOffset, 1, strings.Count(md, "\n")+2)
+	var end lineOffset
+	for line := range strings.SplitAfterSeq(md, "\n") {
+		end.bytes += len(line)
+		end.units += utf16Len(line)
+		offsets = append(offsets, end)
 	}
-	totalU16 := lineU16[len(lines)]
 	spans := make([]collabBlockSpan, len(s.doc.Blocks))
 
 	// Use SourceLine/SourceEndLine when populated cleanly; otherwise fall back to incremental block search.
@@ -587,17 +602,15 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
 		plain := collabBlockText(b)
-		if first, last, ok := source.BlockLineRange(i); ok && first >= 1 && last >= first && last <= len(lines) {
-			sByte := lineByte[first-1]
-			eByte := lineByte[last]
+		if first, last, ok := source.BlockLineRange(i); ok && first >= 1 && last >= first && last < len(offsets) {
+			from, to := offsets[first-1], offsets[last]
 			spans[i] = collabBlockSpan{
-				u16Start: lineU16[first-1],
-				through:  lineU16[last],
-				mdText:   md[sByte:eByte],
+				u16Start: from.units,
+				through:  to.units,
+				mdText:   md[from.bytes:to.bytes],
 				plain:    plain,
 			}
-			byteCursor = eByte
-			u16Cursor = spans[i].through
+			byteCursor, u16Cursor = to.bytes, to.units
 			continue
 		}
 		probe := collabFirstLineSnippet(plain)
@@ -619,9 +632,7 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 			endB = startB + nl + 1
 		}
 		endU := startU + utf16Len(md[startB:endB])
-		if endU > totalU16 {
-			endU = totalU16
-		}
+		endU = min(endU, end.units)
 		spans[i] = collabBlockSpan{
 			u16Start: startU,
 			through:  endU,
@@ -649,7 +660,7 @@ func (s *Session) collabBlockSpans() []collabBlockSpan {
 	st.mdCache = md
 	st.blkSpans = spans
 	collabMu.Unlock()
-	return spans
+	return md, spans
 }
 
 func collabBlockText(b *model.Block) string {

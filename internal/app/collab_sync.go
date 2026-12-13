@@ -743,7 +743,12 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 	}
 	if rev := sess.DocRev(); rev != n.lastPushedRev && !sess.IsCollabReadOnly() {
 		n.lastPushedRev = rev
-		md := sess.Markdown()
+		var md string
+		if n.phase == collab.PhaseConnected {
+			md = sess.CollabMarkdown()
+		} else {
+			md = sess.Markdown()
+		}
 		n.lastDiskMD = md
 		n.client.PushLocalMarkdown(md)
 	}
