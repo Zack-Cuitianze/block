@@ -23,8 +23,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.ai.complete` | `ai:complete` | Run a single-turn text completion using the configured host AI model. | [Details](#host-ai-complete) |
 | `host.ai.open_with_prompt` | `ai:complete` | Open the host AI panel with a prompt. | [Details](#host-ai-open-with-prompt) |
 | `host.ai.status` | `ai:complete` | Query whether host AI is enabled, ready, and currently streaming. | [Details](#host-ai-status) |
-| `host.clipboard.read` | `system:clipboard_read` + active user action & window focus | Read UTF-8 text from the OS clipboard. | [Details](#host-clipboard-read) |
-| `host.clipboard.write` | `system:clipboard_write` + active user action & window focus | Write UTF-8 text to the OS clipboard. | [Details](#host-clipboard-write) |
+| `host.clipboard.read` | `system:clipboard_read` + active user action & window focus | Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. | [Details](#host-clipboard-read) |
+| `host.clipboard.write` | `system:clipboard_write` + active user action & window focus | Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. | [Details](#host-clipboard-write) |
 | `host.crypto.hash` | None (`system:fs` when `file_path` is passed) | Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. | [Details](#host-crypto-hash) |
 | `host.crypto.hmac` | None | Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. | [Details](#host-crypto-hmac) |
 | `host.editor.insert` | `editor:write` | Parse Markdown into native blocks and insert or replace at the cursor/selection. | [Details](#host-editor-insert) |
@@ -77,7 +77,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.storage.set_many` | `storage` (default-allowed) | Atomically write 1–64 keys in private plugin storage. | [Details](#host-storage-set-many) |
 | `host.store.changelog` | None (check `store_changelog`) | Fetch structured bilingual release notes for an App Store plugin. | [Details](#host-store-changelog) |
 | `host.system.badge` | `system:badge` (default-allowed) | Set or clear this plugin's numeric badge on the app icon. | [Details](#host-system-badge) |
-| `host.system.capabilities` | None (check `system_integration`) | Query platform availability for 19 OS integration capabilities. | [Details](#host-system-capabilities) |
+| `host.system.capabilities` | None (check `system_integration`) | Query platform availability for 21 OS integration capabilities. | [Details](#host-system-capabilities) |
 | `host.system.notify` | `system:notify` (default-allowed; note link needs `notes:read`) | Send a native OS notification banner. | [Details](#host-system-notify) |
 | `host.system.open_dialog` | `system:dialogs` + active user action & window focus | Show a native OS file or folder picker dialog. | [Details](#host-system-open-dialog) |
 | `host.system.open_file` | `system:open` + `system:fs` + active user action & window focus | Open an authorized safe document or media file in the OS default application. | [Details](#host-system-open-file) |
@@ -114,7 +114,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | Code | Meaning & Typical Cause |
 | --- | --- |
 | `-32001` | Missing permission, path outside authorized scope, `exec_allowlist`/`network_domains`/`open_file` block, or attempt to modify protected host files (`granted-paths.json`, `scheduler.json`, `state.json`) |
-| `-32002` | `host.storage.*` or `host.scheduler.*` persistence failure, storage `> 32 MiB`, `host.clipboard.read` `> 64 KiB` / non-UTF-8, or general OS failure |
+| `-32002` | `host.storage.*` or `host.scheduler.*` persistence failure, storage `> 32 MiB`, `host.clipboard.read` overflow (`text`/`markdown` > `512 KiB`, `html` > `2 MiB`, `image` > `10 MiB`) or invalid UTF-8/image, or general OS failure |
 | `-32003` | Note listing failure or unregistered notebook path |
 | `-32004` | Filesystem error (not found, I/O error, symlink/junction rejected, note `> 16 MiB`, no active note, missing changelog) |
 | `-32005` | Host backend/UI unavailable (e.g., headless CLI calling `host.notes.open`/`host.perf.snapshot`/`host.ui.open_settings`, or missing OS service) |
@@ -177,7 +177,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 
 ### System, Clipboard and Secrets
 
-> Except `capabilities`, `notify`, `badge`, and `secrets.*`, interactive system calls (open URL/file, reveal, file pickers, clipboard, trash) require a user-triggered `plugin.action`, `plugin.command`, or `plugin.stage_action` while Block has window focus (unavailable `-32005`, busy/rate-limited `-32006`, canceled/expired `-32007`). Raw JSON params for all `system.*` / `clipboard.*` / `secrets.*` calls are capped at **`512 KiB`**. See the generated Per-Method Dictionary below for each method's params and return type.
+> Except `capabilities`, `notify`, `badge`, and `secrets.*`, interactive system calls (open URL/file, reveal, file pickers, clipboard, trash) require a user-triggered `plugin.action`, `plugin.command`, or `plugin.stage_action` while Block has window focus (unavailable `-32005`, busy/rate-limited `-32006`, canceled/expired `-32007`). Raw JSON params are capped at **`512 KiB`** for `system.*` / `clipboard.read` / `secrets.*` and **`20 MiB`** for `host.clipboard.write` (supporting rich HTML and Base64 images). See the generated Per-Method Dictionary below for each method's params and return type.
 
 ---
 
@@ -280,24 +280,31 @@ const st = callHost("host.ai.status", {});
 
 #### `host.clipboard.read`
 
-Read UTF-8 text from the OS clipboard.
+Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard.
 
 Permission / preconditions: `system:clipboard_read` + active user action & window focus
 
-Params: none (`{}`)
+Params:
 
-Returns: `{ ok: true; text: string }`
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `formats` | `Array<"text" \| "html" \| "markdown" \| "image">` |  | Formats to read on demand; defaults to ["text"] when omitted or empty so large images are not pushed into the Wasm sandbox by default. |
+| `include_html` | `boolean` |  | Convenience flag: merges "html" into the requested formats when true. |
+| `include_image` | `boolean` |  | Convenience flag: merges "image" into the requested formats when true. |
 
-- Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise).
-- Reads plain UTF-8 text only (copied screenshots/images return empty string; use menubar_items with input: "clipboard" for images); fails with -32002 if text exceeds 64 KiB or is invalid UTF-8.
+Returns: `{ ok: true; text: string; available_formats: Array<"text" \| "html" \| "markdown" \| "image">; html?: string; markdown?: string; image_base64?: string; image_mime?: string; image_width?: number; image_height?: number; image_bytes?: number }`
+
+- Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); calling with {} reads plain text only for full backward compatibility.
+- Limits: text/markdown ≤ 512 KiB, html ≤ 2 MiB, raw image ≤ 10 MiB (-32002 on overflow or invalid UTF-8/image); requesting only ["image"] on an image-only clipboard returns text: "" with image fields.
+- macOS reads public.png and public.tiff (transcoded to PNG), while Windows/Linux read PNG/JPEG/WebP/GIF; check clipboard_html and clipboard_image in host.system.capabilities.
 
 ```js
-const { text } = callHost("host.clipboard.read", {});
+const { text, html, available_formats } = callHost("host.clipboard.read", { include_html: true });
 ```
 
 #### `host.clipboard.write`
 
-Write UTF-8 text to the OS clipboard.
+Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard.
 
 Permission / preconditions: `system:clipboard_write` + active user action & window focus
 
@@ -305,14 +312,20 @@ Params:
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `text` | `string` | ✓ | At most 64 KiB (65536 bytes), no NUL bytes. |
+| `text` | `string` |  | Plain UTF-8 text, at most 512 KiB, no NUL bytes. |
+| `html` | `string` |  | Rich HTML markup, valid UTF-8, at most 2 MiB, no NUL bytes; when text is omitted, the host automatically extracts a clean plain-text fallback. |
+| `markdown` | `string` |  | Markdown text, valid UTF-8, at most 512 KiB, no NUL bytes. |
+| `image_base64` | `string` |  | Base64 image (mutually exclusive with image_path), ≤ 10 MiB decoded; supports PNG/JPEG/WebP/GIF and transcodes non-PNG images to PNG. |
+| `image_path` | `string` |  | Local image path (mutually exclusive with image_base64), ≤ 10 MiB; notebook-relative paths also require notes:read, and authorized external absolute paths require system:fs. |
+| `notebook_root` | `string` |  | Registered notebook absolute path paired with a notebook-relative image_path; defaults to the active notebook. |
 
-Returns: `{ ok: true }`
+Returns: `{ ok: true; formats: Array<"text" \| "html" \| "markdown" \| "image"> }`
 
-- Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); writes plain text only (no rich text/html or image formats).
+- At least one of text, html, markdown, image_base64, or image_path is required; must run during an active user interaction while Block has focus (-32007 otherwise); legacy { text } calls remain 100% compatible.
+- Raw JSON params are capped at 20 MiB; images are verified by magic bytes and full decode (blocking disguised scripts/HTML) and transcoded to PNG for cross-platform pasting; check clipboard_html and clipboard_image in host.system.capabilities.
 
 ```js
-callHost("host.clipboard.write", { text: "https://example.com" });
+callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p>" });
 ```
 
 ### `host.crypto.*`
@@ -1478,13 +1491,13 @@ Returns: `{ ok: true }`
 
 #### `host.system.capabilities`
 
-Query platform availability for 19 OS integration capabilities.
+Query platform availability for 21 OS integration capabilities.
 
 Permission / preconditions: None (check `system_integration`)
 
 Params: none (`{}`)
 
-Returns: `{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }`
+Returns: `{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; clipboard_html: boolean; clipboard_image: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }`
 
 - Check system_integration in ui_capabilities; secrets is forced to false when credential isolation scope is unset.
 

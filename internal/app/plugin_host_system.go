@@ -7,6 +7,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"net"
 	"os"
@@ -26,10 +30,12 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/zalando/go-keyring"
+	_ "golang.org/x/image/webp"
 )
 
 var (
 	_ plugins.SystemHost          = (*pluginHostUI)(nil)
+	_ plugins.RichClipboardHost   = (*pluginHostUI)(nil)
 	_ plugins.SystemFileOpener    = (*pluginHostUI)(nil)
 	_ plugins.WorkspaceFileOpener = (*pluginHostUI)(nil)
 )
@@ -265,7 +271,9 @@ func (h *pluginHostUI) Capabilities() map[string]bool {
 		"reveal":                ready, "reveal_path": ready,
 		"open_dialog":           ready, "save_dialog": ready, "save_dialog_directory": ready,
 		"save_download":         ready,
-		"clipboard_read":        ready, "clipboard_write": ready, "trash": ready,
+		"clipboard_read":        ready, "clipboard_write": ready,
+		"clipboard_html":        ready, "clipboard_image": ready,
+		"trash":                 ready,
 		"badge":                 ready && systemintegration.BadgeAvailable(ctx),
 		"wake":                  ready && systemintegration.WakeAvailable(ctx), "network": ready, "focus": ready,
 	}
@@ -700,6 +708,82 @@ func (h *pluginHostUI) Clipboard(read bool, text string, allowed func() bool) (s
 		return err
 	})
 	return text, err
+}
+
+func buildClipboardTransferData(payload plugins.ClipboardWritePayload) (transfer.Data, []string) {
+	reps := make([]transfer.Representation, 0, 4)
+	if payload.HasHTML {
+		reps = append(reps, transfer.Bytes(transfer.HTML, []byte(payload.HTML)))
+	}
+	if payload.HasMD {
+		reps = append(reps, transfer.Bytes(transfer.Markdown, []byte(payload.Markdown)))
+	}
+	if len(payload.ImagePNG) > 0 {
+		reps = append(reps, transfer.Bytes(transfer.PNG, payload.ImagePNG))
+	}
+	if payload.HasText {
+		reps = append(reps, transfer.Bytes(transfer.Text, []byte(payload.Text)))
+	}
+	formats := make([]string, 0, 4)
+	if payload.HasText {
+		formats = append(formats, plugins.ClipboardFormatText)
+	}
+	if payload.HasHTML {
+		formats = append(formats, plugins.ClipboardFormatHTML)
+	}
+	if payload.HasMD {
+		formats = append(formats, plugins.ClipboardFormatMarkdown)
+	}
+	if len(payload.ImagePNG) > 0 {
+		formats = append(formats, plugins.ClipboardFormatImage)
+	}
+	if len(reps) == 0 {
+		return transfer.Data{}, formats
+	}
+	return transfer.New(transfer.NewItem(reps...)), formats
+}
+
+func (h *pluginHostUI) WriteClipboard(payload plugins.ClipboardWritePayload, allowed func() bool) ([]string, error) {
+	data, formats := buildClipboardTransferData(payload)
+	if len(formats) == 0 {
+		return nil, plugins.ErrSystemUnavailable
+	}
+	err := h.desktopAction(allowed, func() error {
+		return mygo.Clipboard.Write(data)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return formats, nil
+}
+
+func (h *pluginHostUI) ReadClipboard(req plugins.ClipboardReadRequest, allowed func() bool) (plugins.ClipboardReadResult, error) {
+	var res plugins.ClipboardReadResult
+	err := h.desktopAction(allowed, func() error {
+		var readErr error
+		res, readErr = readRichClipboardOnMain(req)
+		return readErr
+	})
+	if err != nil {
+		return plugins.ClipboardReadResult{}, err
+	}
+	if len(res.ImageData) > 0 {
+		if cfg, format, decErr := image.DecodeConfig(bytes.NewReader(res.ImageData)); decErr == nil {
+			res.ImageWidth = cfg.Width
+			res.ImageHeight = cfg.Height
+			switch format {
+			case "png":
+				res.ImageMIME = "image/png"
+			case "jpeg":
+				res.ImageMIME = "image/jpeg"
+			case "webp":
+				res.ImageMIME = "image/webp"
+			case "gif":
+				res.ImageMIME = "image/gif"
+			}
+		}
+	}
+	return res, nil
 }
 
 func (h *pluginHostUI) Trash(path string, allowed, validPath func() bool) error {

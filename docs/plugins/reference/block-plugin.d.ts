@@ -538,18 +538,35 @@ declare namespace BlockPlugin {
       params: {};
       result: { enabled: boolean; ready: boolean; streaming: boolean };
     };
-    /** Read UTF-8 text from the OS clipboard. Permission: system:clipboard_read. */
+    /** Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. Permission: system:clipboard_read. */
     "host.clipboard.read": {
-      params: {};
-      result: { ok: true; text: string };
+      params: {
+        /** Formats to read on demand; defaults to ["text"] when omitted or empty so large images are not pushed into the Wasm sandbox by default. */
+        formats?: Array<"text" | "html" | "markdown" | "image">;
+        /** Convenience flag: merges "html" into the requested formats when true. */
+        include_html?: boolean;
+        /** Convenience flag: merges "image" into the requested formats when true. */
+        include_image?: boolean;
+      };
+      result: { ok: true; text: string; available_formats: Array<"text" | "html" | "markdown" | "image">; html?: string; markdown?: string; image_base64?: string; image_mime?: string; image_width?: number; image_height?: number; image_bytes?: number };
     };
-    /** Write UTF-8 text to the OS clipboard. Permission: system:clipboard_write. */
+    /** Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. Permission: system:clipboard_write. */
     "host.clipboard.write": {
       params: {
-        /** At most 64 KiB (65536 bytes), no NUL bytes. */
-        text: string;
+        /** Plain UTF-8 text, at most 512 KiB, no NUL bytes. */
+        text?: string;
+        /** Rich HTML markup, valid UTF-8, at most 2 MiB, no NUL bytes; when text is omitted, the host automatically extracts a clean plain-text fallback. */
+        html?: string;
+        /** Markdown text, valid UTF-8, at most 512 KiB, no NUL bytes. */
+        markdown?: string;
+        /** Base64 image (mutually exclusive with image_path), ≤ 10 MiB decoded; supports PNG/JPEG/WebP/GIF and transcodes non-PNG images to PNG. */
+        image_base64?: string;
+        /** Local image path (mutually exclusive with image_base64), ≤ 10 MiB; notebook-relative paths also require notes:read, and authorized external absolute paths require system:fs. */
+        image_path?: string;
+        /** Registered notebook absolute path paired with a notebook-relative image_path; defaults to the active notebook. */
+        notebook_root?: string;
       };
-      result: { ok: true };
+      result: { ok: true; formats: Array<"text" | "html" | "markdown" | "image"> };
     };
     /** Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. */
     "host.crypto.hash": {
@@ -1174,10 +1191,10 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Query platform availability for 19 OS integration capabilities. */
+    /** Query platform availability for 21 OS integration capabilities. */
     "host.system.capabilities": {
       params: {};
-      result: { notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean };
+      result: { notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; clipboard_html: boolean; clipboard_image: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean };
     };
     /** Send a native OS notification banner. Permission: system:notify. */
     "host.system.notify": {

@@ -32,26 +32,38 @@ var hostMethodSpecsUI = []HostMethodSpec{
 	{
 		Method:     "host.clipboard.read",
 		Permission: "system:clipboard_read",
-		Summary:    APIText{Zh: "读取系统剪贴板中的 UTF-8 文本。", En: "Read UTF-8 text from the OS clipboard."},
-		Returns:    "{ ok: true; text: string }",
-		Notes: []APIText{
-			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise)."},
-			{Zh: "仅读取纯文本（截图或图片会返回空串；读取剪贴板图片请用 menubar_items 的 input: \"clipboard\"）；文本超过 64 KiB 或非合法 UTF-8 时报 -32002。", En: "Reads plain UTF-8 text only (copied screenshots/images return empty string; use menubar_items with input: \"clipboard\" for images); fails with -32002 if text exceeds 64 KiB or is invalid UTF-8."},
+		Summary:    APIText{Zh: "按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。", En: "Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard."},
+		Params: []APIFieldSpec{
+			{Name: "formats", Type: `Array<"text" | "html" | "markdown" | "image">`, Note: APIText{Zh: "按需读取的格式列表；省略或为空时默认 [\"text\"]，不会将大图片默认写入 Wasm 沙盒。", En: "Formats to read on demand; defaults to [\"text\"] when omitted or empty so large images are not pushed into the Wasm sandbox by default."}},
+			{Name: "include_html", Type: "boolean", Note: APIText{Zh: "便捷开关：为 true 时将 \"html\" 合并进读取格式列表。", En: "Convenience flag: merges \"html\" into the requested formats when true."}},
+			{Name: "include_image", Type: "boolean", Note: APIText{Zh: "便捷开关：为 true 时将 \"image\" 合并进读取格式列表。", En: "Convenience flag: merges \"image\" into the requested formats when true."}},
 		},
-		Example: `const { text } = callHost("host.clipboard.read", {});`,
+		Returns: `{ ok: true; text: string; available_formats: Array<"text" | "html" | "markdown" | "image">; html?: string; markdown?: string; image_base64?: string; image_mime?: string; image_width?: number; image_height?: number; image_bytes?: number }`,
+		Notes: []APIText{
+			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；无参或传 {} 仅读纯文本，完全兼容旧调用。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); calling with {} reads plain text only for full backward compatibility."},
+			{Zh: "上限：text/markdown ≤ 512 KiB、html ≤ 2 MiB、image 原始字节 ≤ 10 MiB，超限或非合法 UTF-8/图片时报 -32002；仅请求 [\"image\"] 且剪贴板无文本时正常返回 text: \"\" 与图片字段。", En: "Limits: text/markdown ≤ 512 KiB, html ≤ 2 MiB, raw image ≤ 10 MiB (-32002 on overflow or invalid UTF-8/image); requesting only [\"image\"] on an image-only clipboard returns text: \"\" with image fields."},
+			{Zh: "macOS 兼容 public.png 与 public.tiff（自动转 PNG），Windows/Linux 支持 PNG/JPEG/WebP/GIF；调用前可查 host.system.capabilities 的 clipboard_html 与 clipboard_image。", En: "macOS reads public.png and public.tiff (transcoded to PNG), while Windows/Linux read PNG/JPEG/WebP/GIF; check clipboard_html and clipboard_image in host.system.capabilities."},
+		},
+		Example: `const { text, html, available_formats } = callHost("host.clipboard.read", { include_html: true });`,
 	},
 	{
 		Method:     "host.clipboard.write",
 		Permission: "system:clipboard_write",
-		Summary:    APIText{Zh: "写入 UTF-8 文本到系统剪贴板。", En: "Write UTF-8 text to the OS clipboard."},
+		Summary:    APIText{Zh: "向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。", En: "Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard."},
 		Params: []APIFieldSpec{
-			{Name: "text", Type: "string", Required: true, Note: APIText{Zh: "最多 64 KiB（65536 字节），禁止 NUL 字符。", En: "At most 64 KiB (65536 bytes), no NUL bytes."}},
+			{Name: "text", Type: "string", Note: APIText{Zh: "纯文本，合法 UTF-8，最多 512 KiB，禁止 NUL。", En: "Plain UTF-8 text, at most 512 KiB, no NUL bytes."}},
+			{Name: "html", Type: "string", Note: APIText{Zh: "富文本 HTML，合法 UTF-8，最多 2 MiB，禁止 NUL；未同时传 text 时宿主会自动提取干净纯文本兜底配对写入。", En: "Rich HTML markup, valid UTF-8, at most 2 MiB, no NUL bytes; when text is omitted, the host automatically extracts a clean plain-text fallback."}},
+			{Name: "markdown", Type: "string", Note: APIText{Zh: "Markdown 文本，合法 UTF-8，最多 512 KiB，禁止 NUL。", En: "Markdown text, valid UTF-8, at most 512 KiB, no NUL bytes."}},
+			{Name: "image_base64", Type: "string", Note: APIText{Zh: "图片 Base64（与 image_path 互斥），解码后 ≤ 10 MiB，仅支持 PNG/JPEG/WebP/GIF，非 PNG 自动转标准 PNG 写入。", En: "Base64 image (mutually exclusive with image_path), ≤ 10 MiB decoded; supports PNG/JPEG/WebP/GIF and transcodes non-PNG images to PNG."}},
+			{Name: "image_path", Type: "string", Note: APIText{Zh: "本地图片路径（与 image_base64 互斥），≤ 10 MiB；笔记本相对路径另需 notes:read，外部已授权绝对路径另需 system:fs。", En: "Local image path (mutually exclusive with image_base64), ≤ 10 MiB; notebook-relative paths also require notes:read, and authorized external absolute paths require system:fs."}},
+			{Name: "notebook_root", Type: "string", Note: APIText{Zh: "配合笔记本相对 image_path 使用的已注册笔记本绝对路径；省略为当前笔记本。", En: "Registered notebook absolute path paired with a notebook-relative image_path; defaults to the active notebook."}},
 		},
-		Returns: "{ ok: true }",
+		Returns: `{ ok: true; formats: Array<"text" | "html" | "markdown" | "image"> }`,
 		Notes: []APIText{
-			{Zh: "必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；仅写入纯文本，不支持富文本 text/html 或图片格式。", En: "Must run inside a user-triggered plugin.action, plugin.command, or plugin.stage_action while Block has window focus (-32007 otherwise); writes plain text only (no rich text/html or image formats)."},
+			{Zh: "至少提供 text、html、markdown、image_base64、image_path 之一；必须在用户交互动作且窗口聚焦时调用（否则报 -32007）；旧的 { text } 调用 100% 兼容。", En: "At least one of text, html, markdown, image_base64, or image_path is required; must run during an active user interaction while Block has focus (-32007 otherwise); legacy { text } calls remain 100% compatible."},
+			{Zh: "单次原始 JSON 入参上限 20 MiB；图片经魔数与完整图像解码校验（拒绝伪装脚本/HTML），非 PNG 统一转 PNG 保证跨端可粘贴；调用前可查 host.system.capabilities 的 clipboard_html 与 clipboard_image。", En: "Raw JSON params are capped at 20 MiB; images are verified by magic bytes and full decode (blocking disguised scripts/HTML) and transcoded to PNG for cross-platform pasting; check clipboard_html and clipboard_image in host.system.capabilities."},
 		},
-		Example: `callHost("host.clipboard.write", { text: "https://example.com" });`,
+		Example: `callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p>" });`,
 	},
 
 	// -----------------------------------------------------------------------
@@ -354,8 +366,8 @@ var hostMethodSpecsUI = []HostMethodSpec{
 	},
 	{
 		Method:  "host.system.capabilities",
-		Summary: APIText{Zh: "查询当前平台 19 项系统集成能力的可用性布尔表。", En: "Query platform availability for 19 OS integration capabilities."},
-		Returns: "{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }",
+		Summary: APIText{Zh: "查询当前平台 21 项系统集成能力的可用性布尔表。", En: "Query platform availability for 21 OS integration capabilities."},
+		Returns: "{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; clipboard_html: boolean; clipboard_image: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }",
 		Notes: []APIText{
 			{Zh: "调用前可检查 ui_capabilities 的 system_integration；缺少凭据隔离作用域时 secrets 恒为 false。", En: "Check system_integration in ui_capabilities; secrets is forced to false when credential isolation scope is unset."},
 		},

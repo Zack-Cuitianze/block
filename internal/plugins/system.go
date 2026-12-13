@@ -1,12 +1,18 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,6 +25,8 @@ import (
 	"unicode/utf8"
 
 	"block/internal/files"
+	_ "golang.org/x/image/webp"
+	xhtml "golang.org/x/net/html"
 )
 
 const (
@@ -38,8 +46,8 @@ var systemPermissions = map[Permission][4]string{
 	PermSystemSecrets:  {"系统凭据", "System Credentials", "在系统凭据库中读写该插件专属的凭据。", "Read and write this plugin's own credentials in the system credential store."},
 	PermSystemOpen:     {"打开系统链接", "Open Links and Reveal Files", "在用户操作时打开网页或在文件管理器中显示笔记本、下载或已授权路径中的文件。", "Open a web page or reveal a notebook, Downloads, or granted file in the file manager during a user action."},
 	PermSystemDialogs:  {"系统文件选择框", "System File Pickers", "在用户操作时弹出文件、文件夹或保存位置选择框。", "Show a native file, folder, or save-location picker during a user action."},
-	PermClipboardRead:  {"读取剪贴板", "Read Clipboard", "在用户操作且 Block 有焦点时读取剪贴板文本。", "Read clipboard text during a user action while Block has focus."},
-	PermClipboardWrite: {"写入剪贴板", "Write Clipboard", "在用户操作且 Block 有焦点时写入剪贴板文本。", "Write clipboard text during a user action while Block has focus."},
+	PermClipboardRead:  {"读取剪贴板", "Read Clipboard", "在用户操作且 Block 有焦点时读取剪贴板文本、富文本或图片。", "Read clipboard text, rich HTML, or images during a user action while Block has focus."},
+	PermClipboardWrite: {"写入剪贴板", "Write Clipboard", "在用户操作且 Block 有焦点时写入剪贴板文本、富文本或图片。", "Write clipboard text, rich HTML, or images during a user action while Block has focus."},
 	PermSystemTrash:    {"移到回收站", "Move to Trash", "在用户确认后将笔记本内的普通文件移到系统回收站。", "Move a regular notebook file to the system trash after the user confirms."},
 	PermSystemBadge:    {"应用图标角标", "App Icon Badge", "为 Block 应用图标显示数字角标。", "Show a numeric badge on the Block app icon."},
 	PermEventsSystem:   {"系统事件", "System Events", "在系统唤醒、网络状态变化或 Block 获得焦点时收到事件。", "Receive events when the system wakes, network status changes, or Block gains focus."},
@@ -130,11 +138,66 @@ func init() {
 	}
 }
 
+const (
+	ClipboardFormatText     = "text"
+	ClipboardFormatHTML     = "html"
+	ClipboardFormatMarkdown = "markdown"
+	ClipboardFormatImage    = "image"
+
+	MaxClipboardTextBytes        = 512 * 1024
+	MaxClipboardMarkdownBytes    = 512 * 1024
+	MaxClipboardHTMLBytes        = 2 * 1024 * 1024
+	MaxClipboardImageBytes       = 10 * 1024 * 1024
+	maxClipboardWriteParamsBytes = 20 * 1024 * 1024
+	maxClipboardImagePixels      = 64 * 1000 * 1000
+)
+
+// ClipboardWritePayload holds validated multi-format clipboard representations ready to write.
+type ClipboardWritePayload struct {
+	Text     string
+	HasText  bool
+	HTML     string
+	HasHTML  bool
+	Markdown string
+	HasMD    bool
+	ImagePNG []byte
+}
+
+// ClipboardReadRequest selects which clipboard representations to read on demand.
+type ClipboardReadRequest struct {
+	Text     bool
+	HTML     bool
+	Markdown bool
+	Image    bool
+}
+
+// ClipboardReadResult holds advertised clipboard formats and any representations read on demand.
+type ClipboardReadResult struct {
+	AvailableFormats []string
+	Text             string
+	HTML             string
+	HasHTML          bool
+	Markdown         string
+	HasMarkdown      bool
+	ImageData        []byte
+	ImageMIME        string
+	ImageWidth       int
+	ImageHeight      int
+}
+
+// RichClipboardHost is an optional extension of SystemHost supporting
+// multi-format clipboard read/write (plain text, HTML, Markdown, and images).
+type RichClipboardHost interface {
+	ReadClipboard(req ClipboardReadRequest, allowed func() bool) (ClipboardReadResult, error)
+	WriteClipboard(payload ClipboardWritePayload, allowed func() bool) ([]string, error)
+}
+
 var (
 	ErrSystemUnavailable = errors.New("system feature unavailable")
 	ErrSystemBusy        = errors.New("system feature busy")
 	ErrSystemCanceled    = errors.New("system operation canceled")
 	ErrSystemQueued      = errors.New("system notification queued")
+	ErrClipboardTooLarge = errors.New("clipboard content exceeds size limit")
 	secretKeyPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	extensionPattern     = regexp.MustCompile(`^(\*|\.?[A-Za-z0-9][A-Za-z0-9._+-]{0,31})$`)
 )
@@ -405,16 +468,26 @@ func (s *Supervisor) dispatchSystemMethod(rt *Runtime, method string, params jso
 	if !allowed() {
 		return nil, rpcErr(-32007, "system call requires an active runtime and, for interactive methods, a user action")
 	}
-	if len(params) > 512*1024 {
-		return nil, rpcErr(-32602, "system params too large")
+	maxParams := 512 * 1024
+	if method == "host.clipboard.write" {
+		maxParams = maxClipboardWriteParamsBytes
 	}
-	var p systemParams
-	if len(params) > 0 && json.Unmarshal(params, &p) != nil {
-		return nil, rpcErr(-32602, "invalid system params")
+	if len(params) > maxParams {
+		return nil, rpcErr(-32602, "system params too large")
 	}
 	host := s.cfg.System
 	if host == nil {
 		return nil, systemRPCError(ErrSystemUnavailable)
+	}
+	switch method {
+	case "host.clipboard.read":
+		return s.dispatchClipboardRead(rt, host, params, allowed)
+	case "host.clipboard.write":
+		return s.dispatchClipboardWrite(rt, host, params, allowed)
+	}
+	var p systemParams
+	if len(params) > 0 && json.Unmarshal(params, &p) != nil {
+		return nil, rpcErr(-32602, "invalid system params")
 	}
 	if method == "host.system.capabilities" {
 		caps := host.Capabilities()
@@ -560,22 +633,6 @@ func (s *Supervisor) dispatchSystemMethod(rt *Runtime, method string, params jso
 			result["canceled"] = len(paths) == 0
 		}
 		err = pickErr
-	case "host.clipboard.read", "host.clipboard.write":
-		read := method == "host.clipboard.read"
-		var text string
-		if !read {
-			if p.Text == nil || len(*p.Text) > 64*1024 || strings.ContainsRune(*p.Text, 0) {
-				return nil, rpcErr(-32602, "text must contain at most 64 KiB and no NUL")
-			}
-			text = *p.Text
-		}
-		text, err = host.Clipboard(read, text, allowed)
-		if read && err == nil {
-			if len(text) > 64*1024 || !utf8.ValidString(text) {
-				return nil, rpcErr(-32002, "clipboard text is invalid or too large")
-			}
-			result["text"] = text
-		}
 	case "host.secrets.get", "host.secrets.set", "host.secrets.delete":
 		if rt.cfg.credentialScope == "" {
 			return nil, systemRPCError(ErrSystemUnavailable)
@@ -619,6 +676,8 @@ func systemRPCError(err error) *rpcError {
 		return rpcErr(-32006, "system feature busy")
 	case errors.Is(err, ErrSystemCanceled), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return rpcErr(-32007, "system operation canceled or expired")
+	case errors.Is(err, ErrClipboardTooLarge):
+		return rpcErr(-32002, err.Error())
 	default:
 		return rpcErr(-32002, "system operation failed")
 	}
@@ -1135,4 +1194,636 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 		}
 		s.notifyChanged()
 	}
+}
+
+func (s *Supervisor) dispatchClipboardRead(rt *Runtime, host SystemHost, params json.RawMessage, allowed func() bool) (any, *rpcError) {
+	var p struct {
+		Formats      []string `json:"formats"`
+		IncludeHTML  bool     `json:"include_html"`
+		IncludeImage bool     `json:"include_image"`
+	}
+	if len(bytes.TrimSpace(params)) > 0 {
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, rpcErr(-32602, "invalid clipboard read params")
+		}
+	}
+	var req ClipboardReadRequest
+	if len(p.Formats) == 0 {
+		req.Text = true
+	} else {
+		for _, raw := range p.Formats {
+			switch strings.TrimSpace(raw) {
+			case ClipboardFormatText:
+				req.Text = true
+			case ClipboardFormatHTML:
+				req.HTML = true
+			case ClipboardFormatMarkdown:
+				req.Markdown = true
+			case ClipboardFormatImage:
+				req.Image = true
+			default:
+				return nil, rpcErr(-32602, fmt.Sprintf("unsupported clipboard format %q", raw))
+			}
+		}
+	}
+	if p.IncludeHTML {
+		req.HTML = true
+	}
+	if p.IncludeImage {
+		req.Image = true
+	}
+
+	var (
+		res ClipboardReadResult
+		err error
+	)
+	if rich, ok := host.(RichClipboardHost); ok && rich != nil {
+		res, err = rich.ReadClipboard(req, allowed)
+	} else {
+		if req.HTML || req.Markdown || req.Image {
+			return nil, systemRPCError(ErrSystemUnavailable)
+		}
+		var text string
+		text, err = host.Clipboard(true, "", allowed)
+		if err == nil {
+			res.Text = text
+			if text != "" {
+				res.AvailableFormats = []string{ClipboardFormatText}
+			}
+		}
+	}
+	if err != nil {
+		return nil, systemRPCError(err)
+	}
+
+	availRaw := append([]string(nil), res.AvailableFormats...)
+	if req.Text && res.Text != "" {
+		availRaw = append(availRaw, ClipboardFormatText)
+	}
+	if req.HTML && res.HasHTML {
+		availRaw = append(availRaw, ClipboardFormatHTML)
+	}
+	if req.Markdown && res.HasMarkdown {
+		availRaw = append(availRaw, ClipboardFormatMarkdown)
+	}
+	if req.Image && len(res.ImageData) > 0 {
+		availRaw = append(availRaw, ClipboardFormatImage)
+	}
+	result := map[string]any{
+		"ok":                true,
+		"text":              "",
+		"available_formats": normalizeClipboardFormatList(availRaw),
+	}
+	if req.Text {
+		if len(res.Text) > MaxClipboardTextBytes || !utf8.ValidString(res.Text) {
+			return nil, rpcErr(-32002, "clipboard text is invalid or too large")
+		}
+		result["text"] = res.Text
+	}
+	if req.HTML && res.HasHTML {
+		if len(res.HTML) > MaxClipboardHTMLBytes || !utf8.ValidString(res.HTML) {
+			return nil, rpcErr(-32002, "clipboard html is invalid or too large")
+		}
+		result["html"] = res.HTML
+	}
+	if req.Markdown && res.HasMarkdown {
+		if len(res.Markdown) > MaxClipboardMarkdownBytes || !utf8.ValidString(res.Markdown) {
+			return nil, rpcErr(-32002, "clipboard markdown is invalid or too large")
+		}
+		result["markdown"] = res.Markdown
+	}
+	if req.Image && len(res.ImageData) > 0 {
+		if len(res.ImageData) > MaxClipboardImageBytes {
+			return nil, rpcErr(-32002, "clipboard image exceeds 10 MiB limit")
+		}
+		cfg, format, decErr := image.DecodeConfig(bytes.NewReader(res.ImageData))
+		mime := clipboardImageFormatMIME(format)
+		if decErr != nil || mime == "" || cfg.Width <= 0 || cfg.Height <= 0 {
+			return nil, rpcErr(-32002, "clipboard image is invalid or unsupported")
+		}
+		result["image_base64"] = base64.StdEncoding.EncodeToString(res.ImageData)
+		result["image_mime"] = mime
+		result["image_width"] = cfg.Width
+		result["image_height"] = cfg.Height
+		result["image_bytes"] = len(res.ImageData)
+	}
+	return result, nil
+}
+
+func (s *Supervisor) dispatchClipboardWrite(rt *Runtime, host SystemHost, params json.RawMessage, allowed func() bool) (any, *rpcError) {
+	var p struct {
+		Text         *string `json:"text"`
+		HTML         *string `json:"html"`
+		Markdown     *string `json:"markdown"`
+		ImageBase64  *string `json:"image_base64"`
+		ImagePath    *string `json:"image_path"`
+		NotebookRoot string  `json:"notebook_root"`
+	}
+	if len(bytes.TrimSpace(params)) == 0 || json.Unmarshal(params, &p) != nil {
+		return nil, rpcErr(-32602, "invalid clipboard write params")
+	}
+	if p.Text == nil && p.HTML == nil && p.Markdown == nil && p.ImageBase64 == nil && p.ImagePath == nil {
+		return nil, rpcErr(-32602, "host.clipboard.write requires at least one of text, html, markdown, image_base64, or image_path")
+	}
+	if p.ImageBase64 != nil && p.ImagePath != nil {
+		return nil, rpcErr(-32602, "image_base64 and image_path are mutually exclusive")
+	}
+
+	var payload ClipboardWritePayload
+	if p.Text != nil {
+		if len(*p.Text) > MaxClipboardTextBytes || !utf8.ValidString(*p.Text) || strings.ContainsRune(*p.Text, 0) {
+			return nil, rpcErr(-32602, "text must be valid UTF-8, at most 512 KiB, and contain no NUL")
+		}
+		payload.Text = *p.Text
+		payload.HasText = true
+	}
+	if p.Markdown != nil {
+		if len(*p.Markdown) > MaxClipboardMarkdownBytes || !utf8.ValidString(*p.Markdown) || strings.ContainsRune(*p.Markdown, 0) {
+			return nil, rpcErr(-32602, "markdown must be valid UTF-8, at most 512 KiB, and contain no NUL")
+		}
+		payload.Markdown = *p.Markdown
+		payload.HasMD = true
+	}
+	if p.HTML != nil {
+		if len(*p.HTML) > MaxClipboardHTMLBytes || !utf8.ValidString(*p.HTML) || strings.ContainsRune(*p.HTML, 0) {
+			return nil, rpcErr(-32602, "html must be valid UTF-8, at most 2 MiB, and contain no NUL")
+		}
+		payload.HTML = *p.HTML
+		payload.HasHTML = true
+		if !payload.HasText {
+			payload.Text = extractPlainTextFromHTML(*p.HTML)
+			payload.HasText = true
+		}
+	}
+
+	if p.ImageBase64 != nil || p.ImagePath != nil {
+		var (
+			rawImg []byte
+			rerr   *rpcError
+		)
+		if p.ImageBase64 != nil {
+			rawImg, rerr = decodeClipboardImageBase64(*p.ImageBase64)
+		} else {
+			rawImg, rerr = rt.readClipboardImageFromPath(*p.ImagePath, p.NotebookRoot)
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+		pngBytes, imgErr := normalizeClipboardWriteImage(rawImg)
+		if imgErr != nil {
+			return nil, rpcErr(-32602, imgErr.Error())
+		}
+		payload.ImagePNG = pngBytes
+	}
+
+	if rich, ok := host.(RichClipboardHost); ok && rich != nil {
+		written, err := rich.WriteClipboard(payload, allowed)
+		if err != nil {
+			return nil, systemRPCError(err)
+		}
+		if len(written) == 0 {
+			written = clipboardPayloadFormats(payload)
+		}
+		return map[string]any{
+			"ok":      true,
+			"formats": normalizeClipboardFormatList(written),
+		}, nil
+	}
+
+	// Backward compatibility for legacy SystemHost stubs without RichClipboardHost.
+	if payload.HasText && !payload.HasHTML && !payload.HasMD && len(payload.ImagePNG) == 0 {
+		if _, err := host.Clipboard(false, payload.Text, allowed); err != nil {
+			return nil, systemRPCError(err)
+		}
+		return map[string]any{
+			"ok":      true,
+			"formats": []string{ClipboardFormatText},
+		}, nil
+	}
+	return nil, systemRPCError(ErrSystemUnavailable)
+}
+
+func (rt *Runtime) readClipboardImageFromPath(rawPath, notebookRoot string) ([]byte, *rpcError) {
+	rawPath = strings.TrimSpace(rawPath)
+	if rawPath == "" || len(rawPath) > 4096 || strings.ContainsRune(rawPath, 0) {
+		return nil, rpcErr(-32602, "image_path must be a non-empty valid path")
+	}
+	if len(notebookRoot) > 4096 || strings.ContainsRune(notebookRoot, 0) {
+		return nil, rpcErr(-32602, "invalid notebook_root")
+	}
+	var (
+		f    *os.File
+		info os.FileInfo
+		root *os.Root
+	)
+	if filepath.IsAbs(rawPath) {
+		if strings.TrimSpace(notebookRoot) != "" {
+			return nil, rpcErr(-32602, "notebook_root cannot be combined with an absolute image_path")
+		}
+		switch {
+		case rt.manifest.HasPermission(PermSystemFS):
+			var rerr *rpcError
+			f, info, root, _, rerr = rt.openFSReadFile(rawPath)
+			if rerr != nil {
+				return nil, rerr
+			}
+		case rt.manifest.HasPermission(PermNotesRead):
+			canon, err := resolveCanonicalLeafPath(rawPath)
+			if err != nil {
+				return nil, rpcErr(-32602, err.Error())
+			}
+			var rootDir, cleanRel string
+			matched := false
+			for _, nb := range rt.knownNotebooks() {
+				nbCanon, cerr := resolveCanonicalPath(nb)
+				if cerr != nil {
+					continue
+				}
+				if rel, ok := pathWithinDir(canon, nbCanon); ok && rel != "." {
+					if _, relClean, nerr := rt.notebookFilePath(nb, rel, false); nerr == nil {
+						rootDir = nbCanon
+						cleanRel = relClean
+						matched = true
+						break
+					}
+				}
+			}
+			if !matched {
+				return nil, rpcErr(-32001, "image_path is outside registered notebooks; declare system:fs to read authorized external paths")
+			}
+			root, err = os.OpenRoot(rootDir)
+			if err != nil {
+				return nil, rpcErr(-32004, err.Error())
+			}
+			f, info, err = openPluginFile(root, cleanRel)
+			if err != nil {
+				_ = root.Close()
+				return nil, rpcErr(-32004, err.Error())
+			}
+		default:
+			return nil, missingPerm(PermSystemFS)
+		}
+	} else {
+		if !rt.manifest.HasPermission(PermNotesRead) {
+			return nil, missingPerm(PermNotesRead)
+		}
+		nbRoot, cleanRel, err := rt.notebookFilePath(notebookRoot, rawPath, false)
+		if err != nil {
+			return nil, rpcErr(-32602, err.Error())
+		}
+		root, err = os.OpenRoot(nbRoot)
+		if err != nil {
+			return nil, rpcErr(-32004, err.Error())
+		}
+		f, info, err = openPluginFile(root, cleanRel)
+		if err != nil {
+			_ = root.Close()
+			return nil, rpcErr(-32004, err.Error())
+		}
+	}
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+		if root != nil {
+			_ = root.Close()
+		}
+	}()
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return nil, rpcErr(-32602, "image_path must reference a regular file")
+	}
+	if info.Size() > MaxClipboardImageBytes {
+		return nil, rpcErr(-32602, "clipboard image exceeds 10 MiB limit")
+	}
+	raw, err := readLimited(f, MaxClipboardImageBytes)
+	if err != nil {
+		return nil, rpcErr(-32602, "clipboard image exceeds 10 MiB limit")
+	}
+	return raw, nil
+}
+
+func decodeClipboardImageBase64(raw string) ([]byte, *rpcError) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, rpcErr(-32602, "image_base64 must not be empty")
+	}
+	if strings.HasPrefix(strings.ToLower(s), "data:") {
+		comma := strings.IndexByte(s, ',')
+		if comma < 0 {
+			return nil, rpcErr(-32602, "invalid image data URL")
+		}
+		header := strings.ToLower(strings.TrimSpace(s[:comma]))
+		switch header {
+		case "data:image/png;base64", "data:image/jpeg;base64", "data:image/jpg;base64", "data:image/webp;base64", "data:image/gif;base64":
+		default:
+			return nil, rpcErr(-32602, "unsupported image data URL MIME type")
+		}
+		s = s[comma+1:]
+	}
+	cleaned := strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == '\t' || r == ' ' {
+			return -1
+		}
+		return r
+	}, s)
+	if cleaned == "" {
+		return nil, rpcErr(-32602, "image_base64 must not be empty")
+	}
+	maxEncoded := base64.StdEncoding.EncodedLen(MaxClipboardImageBytes) + 4
+	if len(cleaned) > maxEncoded {
+		return nil, rpcErr(-32602, "clipboard image exceeds 10 MiB limit")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(cleaned)
+	if err != nil && !strings.ContainsRune(cleaned, '=') {
+		decoded, err = base64.RawStdEncoding.DecodeString(cleaned)
+	}
+	if err != nil {
+		return nil, rpcErr(-32602, "invalid image_base64 encoding")
+	}
+	if len(decoded) == 0 || len(decoded) > MaxClipboardImageBytes {
+		return nil, rpcErr(-32602, "clipboard image exceeds 10 MiB limit")
+	}
+	return decoded, nil
+}
+
+func sniffClipboardImageFormat(raw []byte) string {
+	switch {
+	case len(raw) >= 8 && bytes.Equal(raw[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}):
+		return "png"
+	case len(raw) >= 3 && raw[0] == 0xff && raw[1] == 0xd8 && raw[2] == 0xff:
+		return "jpeg"
+	case len(raw) >= 6 && (bytes.Equal(raw[:6], []byte("GIF87a")) || bytes.Equal(raw[:6], []byte("GIF89a"))):
+		return "gif"
+	case len(raw) >= 12 && bytes.Equal(raw[:4], []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP")):
+		return "webp"
+	default:
+		return ""
+	}
+}
+
+func clipboardImageFormatMIME(format string) string {
+	switch format {
+	case "png":
+		return "image/png"
+	case "jpeg":
+		return "image/jpeg"
+	case "webp":
+		return "image/webp"
+	case "gif":
+		return "image/gif"
+	default:
+		return ""
+	}
+}
+
+func normalizeClipboardWriteImage(raw []byte) ([]byte, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("clipboard image is empty")
+	}
+	if len(raw) > MaxClipboardImageBytes {
+		return nil, errors.New("clipboard image exceeds 10 MiB limit")
+	}
+	sniffed := sniffClipboardImageFormat(raw)
+	if sniffed == "" {
+		return nil, errors.New("clipboard image must be PNG, JPEG, WebP, or GIF")
+	}
+	cfg, cfgFmt, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfgFmt != sniffed || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, errors.New("clipboard image header is invalid or unsupported")
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxClipboardImagePixels {
+		return nil, errors.New("clipboard image dimensions are too large")
+	}
+	img, decFmt, err := image.Decode(bytes.NewReader(raw))
+	if err != nil || decFmt != sniffed {
+		return nil, errors.New("clipboard image data is corrupted or unsupported")
+	}
+	if decFmt == "png" {
+		return bytes.Clone(raw), nil
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, errors.New("failed to transcode clipboard image to PNG")
+	}
+	if buf.Len() == 0 || buf.Len() > MaxClipboardImageBytes {
+		return nil, errors.New("transcoded PNG clipboard image exceeds 10 MiB limit")
+	}
+	return buf.Bytes(), nil
+}
+
+func clipboardPayloadFormats(payload ClipboardWritePayload) []string {
+	formats := make([]string, 0, 4)
+	if payload.HasText {
+		formats = append(formats, ClipboardFormatText)
+	}
+	if payload.HasHTML {
+		formats = append(formats, ClipboardFormatHTML)
+	}
+	if payload.HasMD {
+		formats = append(formats, ClipboardFormatMarkdown)
+	}
+	if len(payload.ImagePNG) > 0 {
+		formats = append(formats, ClipboardFormatImage)
+	}
+	return formats
+}
+
+func normalizeClipboardFormatList(in []string) []string {
+	has := make(map[string]bool, 4)
+	for _, f := range in {
+		switch strings.TrimSpace(f) {
+		case ClipboardFormatText, ClipboardFormatHTML, ClipboardFormatMarkdown, ClipboardFormatImage:
+			has[strings.TrimSpace(f)] = true
+		}
+	}
+	out := make([]string, 0, len(has))
+	for _, canonical := range []string{ClipboardFormatText, ClipboardFormatHTML, ClipboardFormatMarkdown, ClipboardFormatImage} {
+		if has[canonical] {
+			out = append(out, canonical)
+		}
+	}
+	return out
+}
+
+func isSkippedHTMLTag(tag string) bool {
+	switch tag {
+	case "script", "style", "noscript", "template", "head", "title", "iframe", "svg", "object", "embed":
+		return true
+	default:
+		return false
+	}
+}
+
+func isBlockHTMLTag(tag string) bool {
+	switch tag {
+	case "p", "div", "section", "article", "header", "footer", "main", "aside", "nav",
+		"blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6",
+		"ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr",
+		"figure", "figcaption", "address", "form", "fieldset", "details", "summary":
+		return true
+	default:
+		return false
+	}
+}
+
+func extractPlainTextFromHTML(rawHTML string) string {
+	z := xhtml.NewTokenizer(strings.NewReader(rawHTML))
+	var (
+		b            strings.Builder
+		skipStack    []string
+		preDepth     int
+		lastByte     byte
+		trailingLF   int
+	)
+	writeByte := func(c byte) {
+		b.WriteByte(c)
+		lastByte = c
+		if c == '\n' {
+			trailingLF++
+		} else {
+			trailingLF = 0
+		}
+	}
+	ensureNewline := func() {
+		if b.Len() > 0 && lastByte != '\n' {
+			writeByte('\n')
+		}
+	}
+	for {
+		tt := z.Next()
+		if tt == xhtml.ErrorToken {
+			break
+		}
+		switch tt {
+		case xhtml.StartTagToken:
+			tok := z.Token()
+			tag := strings.ToLower(tok.Data)
+			if isSkippedHTMLTag(tag) {
+				skipStack = append(skipStack, tag)
+				continue
+			}
+			if len(skipStack) > 0 {
+				continue
+			}
+			if tag == "pre" {
+				preDepth++
+			}
+			switch {
+			case tag == "br" || tag == "hr":
+				if b.Len() > 0 && trailingLF < 2 {
+					writeByte('\n')
+				}
+			case isBlockHTMLTag(tag):
+				ensureNewline()
+			}
+		case xhtml.SelfClosingTagToken:
+			if len(skipStack) > 0 {
+				continue
+			}
+			tag := strings.ToLower(z.Token().Data)
+			if tag == "br" || tag == "hr" {
+				if b.Len() > 0 && trailingLF < 2 {
+					writeByte('\n')
+				}
+			} else if isBlockHTMLTag(tag) {
+				ensureNewline()
+			}
+		case xhtml.EndTagToken:
+			tag := strings.ToLower(z.Token().Data)
+			if len(skipStack) > 0 {
+				for i := len(skipStack) - 1; i >= 0; i-- {
+					if skipStack[i] == tag {
+						skipStack = skipStack[:i]
+						break
+					}
+				}
+				continue
+			}
+			if tag == "pre" && preDepth > 0 {
+				preDepth--
+			}
+			switch {
+			case tag == "td" || tag == "th":
+				if b.Len() > 0 && lastByte != '\n' && lastByte != ' ' && lastByte != '\t' {
+					writeByte(' ')
+				}
+			case isBlockHTMLTag(tag):
+				ensureNewline()
+			}
+		case xhtml.TextToken:
+			if len(skipStack) > 0 {
+				continue
+			}
+			text := strings.ReplaceAll(z.Token().Data, "\r\n", "\n")
+			text = strings.ReplaceAll(text, "\r", "\n")
+			text = strings.ReplaceAll(text, "\u00a0", " ")
+			if preDepth > 0 {
+				for i := 0; i < len(text); i++ {
+					if text[i] == 0 {
+						continue
+					}
+					writeByte(text[i])
+				}
+				continue
+			}
+			hasNonSpace := false
+			for _, r := range text {
+				if !unicode.IsSpace(r) && r != 0 {
+					hasNonSpace = true
+					break
+				}
+			}
+			if !hasNonSpace {
+				if b.Len() > 0 && lastByte != '\n' && lastByte != ' ' {
+					writeByte(' ')
+				}
+				continue
+			}
+			inSpace := false
+			for _, r := range text {
+				if r == 0 {
+					continue
+				}
+				if unicode.IsSpace(r) {
+					if !inSpace && b.Len() > 0 && lastByte != '\n' && lastByte != ' ' {
+						writeByte(' ')
+					}
+					inSpace = true
+					continue
+				}
+				inSpace = false
+				b.WriteRune(r)
+				lastByte = byte(r)
+				trailingLF = 0
+			}
+		}
+	}
+
+	rawLines := strings.Split(b.String(), "\n")
+	lines := make([]string, 0, len(rawLines))
+	blankRun := 0
+	for _, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if len(lines) > 0 && blankRun == 0 {
+				lines = append(lines, "")
+				blankRun = 1
+			}
+			continue
+		}
+		blankRun = 0
+		lines = append(lines, trimmed)
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > MaxClipboardTextBytes {
+		cut := MaxClipboardTextBytes
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut]
+	}
+	return out
 }

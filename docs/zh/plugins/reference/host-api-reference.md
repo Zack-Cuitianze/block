@@ -23,8 +23,8 @@
 | `host.ai.complete` | `ai:complete` | 调用宿主已配置的 AI 模型执行单轮文本生成。 | [详情](#host-ai-complete) |
 | `host.ai.open_with_prompt` | `ai:complete` | 携带提示词打开宿主 AI 面板。 | [详情](#host-ai-open-with-prompt) |
 | `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及当前是否正在生成。 | [详情](#host-ai-status) |
-| `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 读取系统剪贴板中的 UTF-8 文本。 | [详情](#host-clipboard-read) |
-| `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 写入 UTF-8 文本到系统剪贴板。 | [详情](#host-clipboard-write) |
+| `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。 | [详情](#host-clipboard-read) |
+| `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。 | [详情](#host-clipboard-write) |
 | `host.crypto.hash` | 无需权限（传 `file_path` 需 `system:fs`） | 计算文本、Base64 或授权文件的 SHA/MD5 哈希摘要。 | [详情](#host-crypto-hash) |
 | `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。 | [详情](#host-crypto-hmac) |
 | `host.editor.insert` | `editor:write` | 把 Markdown 解析为原生块并在光标或选区处插入或替换。 | [详情](#host-editor-insert) |
@@ -77,7 +77,7 @@
 | `host.storage.set_many` | `storage`（默认放行，免声明） | 一次原子写入 1–64 个插件私有存储键。 | [详情](#host-storage-set-many) |
 | `host.store.changelog` | 无需权限（检查 `store_changelog`） | 查询应用商店插件的结构化双语更新日志。 | [详情](#host-store-changelog) |
 | `host.system.badge` | `system:badge`（默认放行，免声明） | 设置或清除应用图标上的数字角标。 | [详情](#host-system-badge) |
-| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台 19 项系统集成能力的可用性布尔表。 | [详情](#host-system-capabilities) |
+| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台 21 项系统集成能力的可用性布尔表。 | [详情](#host-system-capabilities) |
 | `host.system.notify` | `system:notify`（默认放行，免声明；笔记跳转需 `notes:read`） | 发送操作系统原生通知中心横幅。 | [详情](#host-system-notify) |
 | `host.system.open_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生文件或文件夹选择框。 | [详情](#host-system-open-dialog) |
 | `host.system.open_file` | `system:open` + `system:fs` + 用户交互动作且窗口聚焦 | 用系统默认外部软件打开已授权的安全文档或媒体文件。 | [详情](#host-system-open-file) |
@@ -114,7 +114,7 @@
 | 错误码 | 含义与典型触发原因 |
 | --- | --- |
 | `-32001` | 缺少权限、路径越界、`exec_allowlist`/`network_domains`/`open_file` 白名单拦截或尝试修改受保护宿主文件（`granted-paths.json`、`scheduler.json`、`state.json`） |
-| `-32002` | `host.storage.*` 或 `host.scheduler.*` 持久化失败、存储超过 `32 MiB` 上限、`host.clipboard.read` 超 `64 KiB` 或非 UTF-8、或系统操作一般失败 |
+| `-32002` | `host.storage.*` 或 `host.scheduler.*` 持久化失败、存储超过 `32 MiB` 上限、`host.clipboard.read` 内容超限（文本/Markdown > `512 KiB`、HTML > `2 MiB`、图片 > `10 MiB`）或非合法 UTF-8/图片、或系统操作一般失败 |
 | `-32003` | 列举笔记失败或传入未注册笔记本路径 |
 | `-32004` | 文件系统错误（不存在、读写失败、遇到符号链接/junction、笔记超 `16 MiB`、无活动笔记、无变更日志等） |
 | `-32005` | 宿主后端/UI 回调不可用（如无界面 CLI 环境下调用 `host.notes.open`/`host.perf.snapshot`/`host.ui.open_settings`，或系统服务不可用） |
@@ -177,7 +177,7 @@
 
 ### 系统集成、剪贴板与凭据
 
-> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，交互式系统接口（打开链接/文件、定位、选择框、剪贴板、回收站）均要求处于用户触发的 `plugin.action`、`plugin.command` 或 `plugin.stage_action` 中且 Block 窗口聚焦（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。所有 `system.*` / `clipboard.*` / `secrets.*` 单次原始 JSON 入参上限 **`512 KiB`**。各方法参数与返回值见下方「逐方法字典」。
+> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，交互式系统接口（打开链接/文件、定位、选择框、剪贴板、回收站）均要求处于用户触发的 `plugin.action`、`plugin.command` 或 `plugin.stage_action` 中且 Block 窗口聚焦（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。`system.*` / `clipboard.read` / `secrets.*` 单次原始 JSON 入参上限 **`512 KiB`**，`host.clipboard.write` 支持富文本与图片 Base64 入参，单次上限 **`20 MiB`**。各方法参数与返回值见下方「逐方法字典」。
 
 ---
 
@@ -280,24 +280,31 @@ const st = callHost("host.ai.status", {});
 
 #### `host.clipboard.read`
 
-读取系统剪贴板中的 UTF-8 文本。
+按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。
 
 权限与前置条件：`system:clipboard_read` + 用户交互动作且窗口聚焦
 
-参数：无（传 `{}`）
+参数：
 
-返回：`{ ok: true; text: string }`
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `formats` | `Array<"text" \| "html" \| "markdown" \| "image">` |  | 按需读取的格式列表；省略或为空时默认 ["text"]，不会将大图片默认写入 Wasm 沙盒。 |
+| `include_html` | `boolean` |  | 便捷开关：为 true 时将 "html" 合并进读取格式列表。 |
+| `include_image` | `boolean` |  | 便捷开关：为 true 时将 "image" 合并进读取格式列表。 |
 
-- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。
-- 仅读取纯文本（截图或图片会返回空串；读取剪贴板图片请用 menubar_items 的 input: "clipboard"）；文本超过 64 KiB 或非合法 UTF-8 时报 -32002。
+返回：`{ ok: true; text: string; available_formats: Array<"text" \| "html" \| "markdown" \| "image">; html?: string; markdown?: string; image_base64?: string; image_mime?: string; image_width?: number; image_height?: number; image_bytes?: number }`
+
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；无参或传 {} 仅读纯文本，完全兼容旧调用。
+- 上限：text/markdown ≤ 512 KiB、html ≤ 2 MiB、image 原始字节 ≤ 10 MiB，超限或非合法 UTF-8/图片时报 -32002；仅请求 ["image"] 且剪贴板无文本时正常返回 text: "" 与图片字段。
+- macOS 兼容 public.png 与 public.tiff（自动转 PNG），Windows/Linux 支持 PNG/JPEG/WebP/GIF；调用前可查 host.system.capabilities 的 clipboard_html 与 clipboard_image。
 
 ```js
-const { text } = callHost("host.clipboard.read", {});
+const { text, html, available_formats } = callHost("host.clipboard.read", { include_html: true });
 ```
 
 #### `host.clipboard.write`
 
-写入 UTF-8 文本到系统剪贴板。
+向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。
 
 权限与前置条件：`system:clipboard_write` + 用户交互动作且窗口聚焦
 
@@ -305,14 +312,20 @@ const { text } = callHost("host.clipboard.read", {});
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `text` | `string` | ✓ | 最多 64 KiB（65536 字节），禁止 NUL 字符。 |
+| `text` | `string` |  | 纯文本，合法 UTF-8，最多 512 KiB，禁止 NUL。 |
+| `html` | `string` |  | 富文本 HTML，合法 UTF-8，最多 2 MiB，禁止 NUL；未同时传 text 时宿主会自动提取干净纯文本兜底配对写入。 |
+| `markdown` | `string` |  | Markdown 文本，合法 UTF-8，最多 512 KiB，禁止 NUL。 |
+| `image_base64` | `string` |  | 图片 Base64（与 image_path 互斥），解码后 ≤ 10 MiB，仅支持 PNG/JPEG/WebP/GIF，非 PNG 自动转标准 PNG 写入。 |
+| `image_path` | `string` |  | 本地图片路径（与 image_base64 互斥），≤ 10 MiB；笔记本相对路径另需 notes:read，外部已授权绝对路径另需 system:fs。 |
+| `notebook_root` | `string` |  | 配合笔记本相对 image_path 使用的已注册笔记本绝对路径；省略为当前笔记本。 |
 
-返回：`{ ok: true }`
+返回：`{ ok: true; formats: Array<"text" \| "html" \| "markdown" \| "image"> }`
 
-- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007；仅写入纯文本，不支持富文本 text/html 或图片格式。
+- 至少提供 text、html、markdown、image_base64、image_path 之一；必须在用户交互动作且窗口聚焦时调用（否则报 -32007）；旧的 { text } 调用 100% 兼容。
+- 单次原始 JSON 入参上限 20 MiB；图片经魔数与完整图像解码校验（拒绝伪装脚本/HTML），非 PNG 统一转 PNG 保证跨端可粘贴；调用前可查 host.system.capabilities 的 clipboard_html 与 clipboard_image。
 
 ```js
-callHost("host.clipboard.write", { text: "https://example.com" });
+callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p>" });
 ```
 
 ### `host.crypto.*`
@@ -1478,13 +1491,13 @@ callHost("host.storage.set_many", { values: { config: cfg, last_run: Date.now() 
 
 #### `host.system.capabilities`
 
-查询当前平台 19 项系统集成能力的可用性布尔表。
+查询当前平台 21 项系统集成能力的可用性布尔表。
 
 权限与前置条件：无需权限（检查 `system_integration`）
 
 参数：无（传 `{}`）
 
-返回：`{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }`
+返回：`{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; clipboard_html: boolean; clipboard_image: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }`
 
 - 调用前可检查 ui_capabilities 的 system_integration；缺少凭据隔离作用域时 secrets 恒为 false。
 

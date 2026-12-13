@@ -2775,13 +2775,13 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 			if !m.HasPermission(PermClipboardRead) {
 				return nil, missingPerm(PermClipboardRead), true
 			}
-			return map[string]any{"text": ""}, nil, true
+			return map[string]any{"ok": true, "text": "", "available_formats": []string{}}, nil, true
 
 		case "host.clipboard.write":
 			if !m.HasPermission(PermClipboardWrite) {
 				return nil, missingPerm(PermClipboardWrite), true
 			}
-			return map[string]any{"ok": true}, nil, true
+			return map[string]any{"ok": true, "formats": []string{}}, nil, true
 
 		case "host.secrets.get":
 			if !m.HasPermission(PermSystemSecrets) {
