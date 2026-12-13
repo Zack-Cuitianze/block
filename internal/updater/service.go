@@ -1,10 +1,13 @@
 package updater
 
 import (
+	"block/internal/files"
 	"block/updates"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"sync"
@@ -1156,6 +1159,9 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 			s.notify()
 			return
 		}
+		if s.cfg.DataDir != "" {
+			ctx = context.WithValue(ctx, mirrorCacheFile{}, feedCachePathForChannel(s.cfg.DataDir, relCh))
+		}
 		res, err := FetchReleasesRoutedForChannel(ctx, mode, relCh, mirrorHint, githubHint, func(ch string, cp ChannelProbe) {
 			s.mu.Lock()
 			if ch == ChannelMirror {
@@ -1274,8 +1280,11 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 			s.stableReleases = res.Entries
 		}
 		if s.cfg.DataDir != "" && len(res.RawFeed) > 0 {
-			_ = os.MkdirAll(updatesRoot(s.cfg.DataDir), 0o700)
-			_ = os.WriteFile(feedCachePathForChannel(s.cfg.DataDir, relCh), res.RawFeed, 0o600)
+			path := feedCachePathForChannel(s.cfg.DataDir, relCh)
+			if !sameFeedFile(path, res.RawFeed) {
+				_ = os.MkdirAll(updatesRoot(s.cfg.DataDir), 0o700)
+				_ = files.WriteFileAtomic(path, res.RawFeed, 0o600)
+			}
 		}
 
 		cur := CurrentVersion()
@@ -1287,6 +1296,30 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 		s.mu.Unlock()
 		s.notify()
 	}()
+}
+
+// A revalidated response often has identical bytes. Compare in bounded
+// chunks so repeated checks do not rewrite the cache or copy the entire
+// feed. A missing, truncated or modified file must still be repaired.
+func sameFeedFile(path string, raw []byte) bool {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() != int64(len(raw)) {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var buf [16384]byte
+	for len(raw) > 0 {
+		n := min(len(buf), len(raw))
+		if _, err := io.ReadFull(f, buf[:n]); err != nil || !bytes.Equal(buf[:n], raw[:n]) {
+			return false
+		}
+		raw = raw[n:]
+	}
+	return true
 }
 
 // StartDownload starts downloading and verifying the update and reports whether it started.

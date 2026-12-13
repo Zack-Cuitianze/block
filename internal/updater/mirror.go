@@ -3,11 +3,14 @@ package updater
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/md5"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -81,6 +84,29 @@ func mirrorCurrent(ctx context.Context, ch ReleaseChannel) bool {
 	}
 	age := time.Now().Unix() - head.Checked
 	return age >= -600 && age <= 26*3600
+}
+
+// The file is local to one check and channel. Never put unsigned bytes in
+// the shared metadata cache, or reuse them for GitHub and third-party hosts.
+type mirrorCacheFile struct{}
+
+// COS uses the quoted MD5 of a single-part object as its HTTP ETag. This
+// is only a bandwidth hint. A 304 must carry an independent valid Ed25519
+// signature over exactly these bytes, and pass the usual freshness checks.
+func diskMirrorValidator(path string) cachedMetadata {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxCachedMetadataBytes {
+		return cachedMetadata{}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || int64(len(raw)) != st.Size() {
+		return cachedMetadata{}
+	}
+	h := md5.New()
+	if _, err = h.Write(raw); err != nil {
+		return cachedMetadata{}
+	}
+	return cachedMetadata{etag: `"` + hex.EncodeToString(h.Sum(nil)) + `"`, body: string(raw)}
 }
 
 func verifyMirrorFeed(ch ReleaseChannel, raw []byte, signature string) error {

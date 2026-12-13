@@ -311,6 +311,8 @@ func CandidateAssetURLsRouted(canonicalURL string, mode SourceMode, mirrorHint, 
 	}
 }
 
+const maxCachedMetadataBytes = 1 << 20
+
 // Only the fixed metadata endpoints use this cache. Keep an immutable copy of
 // the original response, never caller-owned entries or an unsigned disk file.
 type cachedMetadata struct {
@@ -462,10 +464,17 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	relCh := NormalizeReleaseChannel(string(cand.ReleaseChannel))
 	etagKey := metadataCacheKey(req.URL, relCh)
 	var cached cachedMetadata
+	fromDisk := false
 	if useETag {
 		metadataMu.Lock()
 		cached = metadataCache[etagKey]
 		metadataMu.Unlock()
+		if cached.etag == "" && cand.URL == mirrorFeed(cosHost, relCh).URL {
+			if path, _ := ctx.Value(mirrorCacheFile{}).(string); path != "" {
+				cached = diskMirrorValidator(path)
+				fromDisk = cached.etag != ""
+			}
+		}
 		if cached.etag != "" {
 			req.Header.Set("If-None-Match", cached.etag)
 		}
@@ -503,7 +512,10 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	if notModified {
 		// A 304 confirms identity only. Recheck the original signature,
 		// freshness and asset policy just as for a newly received feed.
-		raw, signature, fetchedAt = []byte(cached.body), cached.signature, cached.fetchedAt
+		raw, fetchedAt = []byte(cached.body), cached.fetchedAt
+		if !fromDisk {
+			signature = cached.signature
+		}
 	} else {
 		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 	}
@@ -527,6 +539,12 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	if cand.Kind == "feed" {
 		if host == cosHost {
 			if err := verifyMirrorFeed(relCh, raw, signature); err != nil {
+				// Some proxies omit metadata on 304. Never trust disk bytes
+				// without a fresh signature. Retry once within the same deadline.
+				if fromDisk && notModified {
+					resp.Body.Close()
+					return fetchOneCandidateDetailed(reqCtx, cand, timeout, false)
+				}
 				node.LatencyMs, node.ProbedAt = elapsedMs, time.Now()
 				node.ErrorKind, node.Error = "integrity", err.Error()
 				return nil, nil, node, err
@@ -563,10 +581,10 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 		})
 	}
 
-	if !notModified {
+	if !notModified || fromDisk {
 		etag := strings.TrimSpace(resp.Header.Get("ETag"))
 		metadataMu.Lock()
-		if etag != "" && len(etag) <= 1024 && len(raw) <= 1<<20 && len(signature) <= 1024 {
+		if etag != "" && len(etag) <= 1024 && len(raw) <= maxCachedMetadataBytes && len(signature) <= 1024 {
 			metadataCache[etagKey] = cachedMetadata{etag, signature, string(raw), fetchedAt}
 		} else {
 			delete(metadataCache, etagKey)
