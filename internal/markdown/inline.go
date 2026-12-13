@@ -4,6 +4,7 @@ import (
 	"html"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -78,9 +79,15 @@ func parseInlineWithDefsAndHooks(raw string, defs map[string]refDef, hooks *refS
 	if !hasInlineSyntaxFast(raw) {
 		return []model.Span{{Text: raw}}
 	}
-	toks := scanInlineTokensWithCtx(raw, defs, false, hooks)
+	scratch := inlineScratchPool.Get().(*inlineScratch)
+	toks := scanInlineInto(raw, defs, false, hooks, scratch)
 	resolveDelimiters(toks)
-	return emitSpans(toks)
+	spans := emitSpans(toks)
+	clear(scratch.refs[:])
+	clear(scratch.texts[:scratch.used])
+	scratch.used = 0
+	inlineScratchPool.Put(scratch)
+	return spans
 }
 
 func escapeInlineLinkBrackets(s string) string {
@@ -472,8 +479,35 @@ func (st *inlineScanState) getTagBounds() (int, int, int) {
 	return st.lastGT, st.lastDQ, st.lastSQ
 }
 
+// Only immediate span conversion borrows this fixed buffer. Source
+// mapping and nested scans can keep their tokens without aliasing it.
+type inlineScratch struct {
+	refs  [24]*inlineTok
+	texts [12]inlineTok
+	used  int
+}
+
+var inlineScratchPool = sync.Pool{New: func() any { return new(inlineScratch) }}
+
+func (w *inlineScratch) text(value string, start, end int) *inlineTok {
+	if w == nil || w.used == len(w.texts) {
+		return &inlineTok{kind: tokText, text: value, srcStart: start, srcEnd: end}
+	}
+	t := &w.texts[w.used]
+	w.used++
+	t.kind, t.text, t.srcStart, t.srcEnd = tokText, value, start, end
+	return t
+}
+
 func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hooks *refScanHooks) []*inlineTok {
+	return scanInlineInto(s, defs, inLink, hooks, nil)
+}
+
+func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refScanHooks, scratch *inlineScratch) []*inlineTok {
 	var toks []*inlineTok
+	if scratch != nil {
+		toks = scratch.refs[:0]
+	}
 	pairedUnknown := scanPairedUnknownTags(s)
 	st := newInlineScanState(s)
 	htmlLinkDepth := 0
@@ -486,22 +520,22 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 			if i+1 < n {
 				next := s[i+1]
 				if next == '\n' {
-					toks = append(toks, &inlineTok{kind: tokText, text: "\n", srcStart: i, srcEnd: i + 2})
+					toks = append(toks, scratch.text("\n", i, i+2))
 					i += 2
 					continue
 				}
 				if next == '\r' && i+2 < n && s[i+2] == '\n' {
-					toks = append(toks, &inlineTok{kind: tokText, text: "\n", srcStart: i, srcEnd: i + 3})
+					toks = append(toks, scratch.text("\n", i, i+3))
 					i += 3
 					continue
 				}
 				if isASCIIPunctByte(next) {
-					toks = append(toks, &inlineTok{kind: tokText, text: string(next), srcStart: i, srcEnd: i + 2})
+					toks = append(toks, scratch.text(string(next), i, i+2))
 					i += 2
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: "\\", srcStart: i, srcEnd: i + 1})
+			toks = append(toks, scratch.text("\\", i, i+1))
 			i++
 
 		case '`':
@@ -528,7 +562,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 				})
 				i = end + run
 			} else {
-				toks = append(toks, &inlineTok{kind: tokText, text: s[i : i+run], srcStart: i, srcEnd: i + run})
+				toks = append(toks, scratch.text(s[i:i+run], i, i+run))
 				i += run
 			}
 
@@ -541,18 +575,18 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 				if end, inner, ok := findDelimNoSpaceEnd(s, i+1, '~'); ok {
 					toks = append(toks,
 						&inlineTok{kind: tokOpenStyle, tag: "sub", isMark: model.MarkSubscript, srcStart: i, srcEnd: i + 1},
-						&inlineTok{kind: tokText, text: inner, srcStart: i + 1, srcEnd: end},
+						scratch.text(inner, i+1, end),
 						&inlineTok{kind: tokCloseStyle, tag: "sub", srcStart: end, srcEnd: end + 1},
 					)
 					i = end + 1
 					continue
 				}
-				toks = append(toks, &inlineTok{kind: tokText, text: "~", srcStart: i, srcEnd: i + 1})
+				toks = append(toks, scratch.text("~", i, i+1))
 				i++
 				continue
 			}
 			if b == '~' && run != 2 {
-				toks = append(toks, &inlineTok{kind: tokText, text: s[i : i+run], srcStart: i, srcEnd: i + run})
+				toks = append(toks, scratch.text(s[i:i+run], i, i+run))
 				i += run
 				continue
 			}
@@ -579,14 +613,14 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 				if end, inner, ok := findDelimNoSpaceEnd(s, i+1, '^'); ok {
 					toks = append(toks,
 						&inlineTok{kind: tokOpenStyle, tag: "sup", isMark: model.MarkSuperscript, srcStart: i, srcEnd: i + 1},
-						&inlineTok{kind: tokText, text: inner, srcStart: i + 1, srcEnd: end},
+						scratch.text(inner, i+1, end),
 						&inlineTok{kind: tokCloseStyle, tag: "sup", srcStart: end, srcEnd: end + 1},
 					)
 					i = end + 1
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: s[i : i+run], srcStart: i, srcEnd: i + run})
+			toks = append(toks, scratch.text(s[i:i+run], i, i+run))
 			i += run
 
 		case '$':
@@ -608,7 +642,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: s[i : i+run], srcStart: i, srcEnd: i + run})
+			toks = append(toks, scratch.text(s[i:i+run], i, i+run))
 			i += run
 
 		case '=':
@@ -635,7 +669,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: s[i : i+run], srcStart: i, srcEnd: i + run})
+			toks = append(toks, scratch.text(s[i:i+run], i, i+run))
 			i += run
 
 		case '!':
@@ -678,7 +712,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: "!", srcStart: i, srcEnd: i + 1})
+			toks = append(toks, scratch.text("!", i, i+1))
 			i++
 
 		case '[':
@@ -688,7 +722,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					fnLabel := s[i+2 : i+2+closeFn]
 					afterFn := i + 2 + closeFn + 1
 					if !strings.ContainsAny(fnLabel, " \t\r\n[]") && (afterFn >= n || s[afterFn] != '(') {
-						toks = append(toks, &inlineTok{kind: tokText, text: s[i:afterFn], srcStart: i, srcEnd: afterFn})
+						toks = append(toks, scratch.text(s[i:afterFn], i, afterFn))
 						i = afterFn
 						continue
 					}
@@ -720,7 +754,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					continue
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: "[", srcStart: i, srcEnd: i + 1})
+			toks = append(toks, scratch.text("[", i, i+1))
 			i++
 
 		case '<':
@@ -737,7 +771,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 			if i < lastGT {
 				if addr, linkURL, consumed, ok := tryParseAutolink(s[i : lastGT+1]); ok {
 					toks = append(toks, &inlineTok{kind: tokLinkOpen, style: inlineStyle{link: linkURL}, srcStart: i, srcEnd: i + 1})
-					toks = append(toks, &inlineTok{kind: tokText, text: addr, srcStart: i + 1, srcEnd: i + consumed - 1})
+					toks = append(toks, scratch.text(addr, i+1, i+consumed-1))
 					toks = append(toks, &inlineTok{kind: tokLinkClose, srcStart: i + consumed - 1, srcEnd: i + consumed})
 					i += consumed
 					continue
@@ -805,7 +839,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 							}
 							toks = append(toks, tok...)
 						} else {
-							toks = append(toks, &inlineTok{kind: tokText, text: rawTag, srcStart: i, srcEnd: i + consumed})
+							toks = append(toks, scratch.text(rawTag, i, i+consumed))
 						}
 						i += consumed
 						continue
@@ -814,16 +848,16 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 					}
 				}
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: "<", srcStart: i, srcEnd: i + 1})
+			toks = append(toks, scratch.text("<", i, i+1))
 			i++
 
 		case '&':
 			if decoded, consumed, ok := tryDecodeEntity(s[i:]); ok {
-				toks = append(toks, &inlineTok{kind: tokText, text: decoded, srcStart: i, srcEnd: i + consumed})
+				toks = append(toks, scratch.text(decoded, i, i+consumed))
 				i += consumed
 				continue
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: "&", srcStart: i, srcEnd: i + 1})
+			toks = append(toks, scratch.text("&", i, i+1))
 			i++
 
 		default:
@@ -831,7 +865,7 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 				if disp, linkURL, consumed, ok := tryParseBareAutolink(s, i); ok {
 					toks = append(toks,
 						&inlineTok{kind: tokLinkOpen, style: inlineStyle{link: linkURL}, srcStart: i, srcEnd: i},
-						&inlineTok{kind: tokText, text: disp, srcStart: i, srcEnd: i + consumed},
+						scratch.text(disp, i, i+consumed),
 						&inlineTok{kind: tokLinkClose, srcStart: i + consumed, srcEnd: i + consumed},
 					)
 					i += consumed
@@ -839,22 +873,17 @@ func scanInlineTokensWithCtx(s string, defs map[string]refDef, inLink bool, hook
 				}
 			}
 			start := i
-			_, size := utf8.DecodeRuneInString(s[i:])
-			i += size
-			for i < n {
-				nb := s[i]
-				if nb == '\\' || nb == '`' || nb == '*' || nb == '_' || nb == '~' || nb == '!' || nb == '[' || nb == '<' || nb == '&' || nb == '^' || nb == '$' || nb == '=' {
-					break
-				}
-				if !inLink && htmlLinkDepth == 0 && (nb == 'h' || nb == 'H') {
+			// Every delimiter is ASCII, so UTF-8 continuation bytes cannot start one.
+			i++
+			for i < n && !inlineSpecialTable[s[i]] {
+				if !inLink && htmlLinkDepth == 0 && (s[i] == 'h' || s[i] == 'H') {
 					if _, _, _, ok := tryParseBareAutolink(s, i); ok {
 						break
 					}
 				}
-				_, sz := utf8.DecodeRuneInString(s[i:])
-				i += sz
+				i++
 			}
-			toks = append(toks, &inlineTok{kind: tokText, text: s[start:i], srcStart: start, srcEnd: i})
+			toks = append(toks, scratch.text(s[start:i], start, i))
 		}
 	}
 	return toks
@@ -2139,7 +2168,17 @@ func emitSpans(toks []*inlineTok) []model.Span {
 	if len(toks) == 0 {
 		return nil
 	}
-	out := make([]model.Span, 0, len(toks))
+	// Delimiters and style tags seldom emit text of their own.
+	count := 0
+	for i, tok := range toks {
+		if tok.kind == tokText && i > 0 && toks[i-1].kind == tokText {
+			continue
+		}
+		if tok.text != "" || tok.kind == tokDelim && tok.count > 0 {
+			count++
+		}
+	}
+	out := make([]model.Span, 0, count)
 	var joined strings.Builder
 	var markCounts [8]int // Bold, Italic, Underline, Strike, Code, Superscript, Subscript, Math
 	var htmlStack []styleFrame
