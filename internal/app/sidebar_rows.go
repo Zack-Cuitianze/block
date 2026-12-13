@@ -73,6 +73,7 @@ func (s *SidebarUIState) syncFlatRows(entries []model.FileEntry) []flatTreeRow {
 		return s.treeRows
 	}
 	s.treeRowsKey = key
+	s.treeRowIndex = nil
 	s.treeRowsValid = true
 	s.pinRowPath = ""
 	s.pinRowIdx = -1
@@ -101,11 +102,38 @@ func (s *SidebarUIState) syncFlatRows(entries []model.FileEntry) []flatTreeRow {
 	return rows
 }
 
+// Build a path index only while a selection needs it. It follows the same
+// lifetime as the flattened rows, so a rescan or collapse invalidates both.
+func (s *SidebarUIState) cachedRows(rows []flatTreeRow) bool {
+	return s.treeRowsValid && len(rows) > 0 && len(rows) == len(s.treeRows) && &rows[0] == &s.treeRows[0]
+}
+
+func (s *SidebarUIState) selectionIndex(rows []flatTreeRow) map[string]int {
+	cached := s.cachedRows(rows)
+	if cached && s.treeRowIndex != nil {
+		return s.treeRowIndex
+	}
+	index := make(map[string]int, len(rows))
+	for i := range rows {
+		index[filepath.Clean(rows[i].Entry.Path)] = i
+	}
+	if cached {
+		s.treeRowIndex = index
+	}
+	return index
+}
+
 func (s *SidebarUIState) findFlatRowIndex(rows []flatTreeRow, path string) int {
 	if path == "" {
 		return -1
 	}
 	clean := filepath.Clean(path)
+	if s.treeRowIndex != nil && s.cachedRows(rows) {
+		if idx, ok := s.treeRowIndex[clean]; ok {
+			return idx
+		}
+		return -1
+	}
 	if s.pinRowPath == clean && s.pinRowIdx >= 0 && s.pinRowIdx < len(rows) && filepath.Clean(rows[s.pinRowIdx].Entry.Path) == clean {
 		return s.pinRowIdx
 	}

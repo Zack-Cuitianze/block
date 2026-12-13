@@ -110,6 +110,7 @@ type SidebarUIState struct {
 	treeRows         []flatTreeRow
 	treeRowsKey      sidebarRowCacheKey
 	treeRowsValid    bool
+	treeRowIndex     map[string]int
 	pinRowPath       string
 	pinRowIdx        int
 	lastPrefetchPath string
@@ -301,7 +302,7 @@ func (d treeDragItem) allPaths() []string {
 	return []string{d.Path}
 }
 
-func (d treeDragItem) sameKindSiblingsParent(entries []model.FileEntry) (parentDir string, isDir bool, ok bool) {
+func (d treeDragItem) sameKindSiblingsParent(p *SidebarProps) (parentDir string, isDir bool, ok bool) {
 	paths := d.allPaths()
 	if len(paths) == 0 {
 		return "", false, false
@@ -312,12 +313,18 @@ func (d treeDragItem) sameKindSiblingsParent(entries []model.FileEntry) (parentD
 	firstParent := filepath.Dir(filepath.Clean(paths[0]))
 	var kindSet bool
 	var wantDir bool
-	for _, p := range paths {
-		cp := filepath.Clean(p)
+	for _, path := range paths {
+		cp := filepath.Clean(path)
 		if filepath.Dir(cp) != firstParent {
 			return "", false, false
 		}
-		e := findFileEntryByPath(entries, cp)
+		var e *model.FileEntry
+		if i, ok := p.State.treeRowIndex[cp]; ok {
+			e = p.State.treeRows[i].Entry
+		} else {
+			// A folder may have collapsed during the drag.
+			e = findFileEntryByPath(p.Entries, cp)
+		}
 		if e == nil {
 			return "", false, false
 		}
@@ -750,7 +757,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				}
 				cleanNB := filepath.Clean(p.ActiveNotebook)
 				first := rows[0].Entry
-				parentDir, isDir, ok := item.sameKindSiblingsParent(p.Entries)
+				parentDir, isDir, ok := item.sameKindSiblingsParent(&p)
 				if !ok || parentDir != cleanNB || isDir != first.IsDir {
 					return false
 				}
@@ -1755,26 +1762,23 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		p.State.RevealCursor = false
 	}
 
-	// Build drag payload: dragging any row inside a multi-selection drags the
-	// entire normalized selection; otherwise drags just this single row.
-	dragPayload := treeDragItem{Path: entry.Path, IsDir: entry.IsDir}
-	if !entry.IsDir {
-		dragPayload.FilePaths = []string{entry.Path}
-	}
-	if multiSelectActive && inSelection {
-		roots := p.State.SelectedRootPaths(rows)
-		if len(roots) > 1 {
-			dragPayload.Paths = roots
-			var fps []string
-			for _, rp := range p.State.VisibleSelectedPaths(rows) {
-				if e := findFileEntryByPath(p.Entries, rp); e != nil && !e.IsDir {
-					fps = append(fps, e.Path)
-				}
-			}
-			dragPayload.FilePaths = fps
+	// Defer even normalizing the selection until a row is actually dragged.
+	// Rebuilding it for every painted row also stalls unrelated editor scrolls.
+	dragCount := 0
+	if p.State.TreeDragGate.Ready(btn, entry.Path, blockui.DefaultDragThreshold) {
+		payload := treeDragItem{Path: entry.Path, IsDir: entry.IsDir}
+		if !entry.IsDir {
+			payload.FilePaths = []string{entry.Path}
 		}
+		if multiSelectActive && inSelection {
+			if roots := p.State.SelectedRootPaths(rows); len(roots) > 1 {
+				dragCount = len(roots)
+				payload.Paths = roots
+				payload.FilePaths = p.State.visibleSelectedFiles(rows)
+			}
+		}
+		btn.Drag(payload)
 	}
-	p.State.TreeDragGate.Attach(btn, entry.Path, dragPayload, blockui.DefaultDragThreshold)
 	if !entry.IsDir {
 		// Keep the input callback small. It outlives this view pass.
 		state, path := p.State, entry.Path
@@ -1796,7 +1800,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			}
 		}
 		canMoveInto := entry.IsDir && canMovePathsToDir(paths, entry.Path)
-		sameParent, sameDirKind, sameOK := dragged.sameKindSiblingsParent(p.Entries)
+		sameParent, sameDirKind, sameOK := dragged.sameKindSiblingsParent(&p)
 		canReorder := sameOK && sameParent == filepath.Dir(cleanEntry) && sameDirKind == entry.IsDir
 		if !canMoveInto && !canReorder {
 			return false, false, false
@@ -2021,10 +2025,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
 		ui.Text(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-		if btn.Dragging() && len(dragPayload.Paths) > 1 {
+		if btn.Dragging() && dragCount > 1 {
 			ui.Box(c).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
 				Radius(theme.RadiusPill).Background(pal.Accent).Children(func() {
-				ui.Text(c, strconv.Itoa(len(dragPayload.Paths))).
+				ui.Text(c, strconv.Itoa(dragCount)).
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 					FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
 			})
@@ -2653,13 +2657,8 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			case targetPath == "":
 				items = blankTreeMenuItems(p)
 			case isBatchMenu:
-				var batchFiles []string
 				rows := p.State.syncFlatRows(p.Entries)
-				for _, sp := range p.State.VisibleSelectedPaths(rows) {
-					if e := findFileEntryByPath(p.Entries, sp); e != nil && !e.IsDir {
-						batchFiles = append(batchFiles, e.Path)
-					}
-				}
+				batchFiles := p.State.visibleSelectedFiles(rows)
 				if len(batchFiles) > 0 {
 					filesCopy := append([]string(nil), batchFiles...)
 					items = append(items,

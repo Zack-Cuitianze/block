@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"block/internal/ai"
+	"block/internal/app"
 	"block/internal/collab"
 	"block/internal/editor"
 	"block/internal/files"
@@ -75,6 +76,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	files.SetDataDirOverride(dir)
 	windowChrome()
+	selectedTree(dir)
 	modelFrames(dir)
 	typing()
 	tableFrames()
@@ -130,6 +132,31 @@ func windowChrome() {
 		})
 	}, 540, 32)
 	bench("window-icons", 100, 8<<10, time.Millisecond, func(int) { view.Frame() })
+}
+
+// Scrolling a document also repaints the sidebar. A multi-selection must
+// not rebuild the full tree index or construct a drag payload for every row.
+func selectedTree(dir string) {
+	const selected = 32
+	entries := make([]model.FileEntry, 2048)
+	paths := make([]string, selected)
+	for i := range entries {
+		name := "note-" + strconv.Itoa(i)
+		path := filepath.Join(dir, name+".md")
+		entries[i] = model.FileEntry{Path: path, Name: name, RawName: name + ".md", IsMarkdown: true}
+		if i < selected {
+			paths[i] = path
+		}
+	}
+	state := app.NewSidebarUIState()
+	state.SetSelectedPaths(paths)
+	state.RevealCursor = false
+	props := app.SidebarProps{State: state, ActiveNotebook: dir, Notebooks: []string{dir}, Entries: entries}
+	view := ui.NewTester(func(c *ui.Context) { app.RenderSidebar(c, props) }, 320, 700)
+	view.Frame()
+	view.Advance(time.Second)
+	require(view.HasText("note-1") && state.SelectedCount() == selected, "visible sidebar selection")
+	bench("sidebar-multi", 20, 48<<10, 5*time.Millisecond, func(int) { view.Frame() })
 }
 
 // Exercise the real composer and picker with a large, entirely local catalog.

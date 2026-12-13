@@ -14,7 +14,7 @@ const treeHoverExpandDelay = 550 * time.Millisecond
 func isStrictDescendant(path, ancestor string) bool {
 	cp := filepath.Clean(path)
 	ca := filepath.Clean(ancestor)
-	return cp != ca && strings.HasPrefix(cp, ca+string(filepath.Separator))
+	return len(cp) > len(ca) && cp[len(ca)] == filepath.Separator && strings.HasPrefix(cp, ca)
 }
 
 // pruneDescendantPaths cleans, deduplicates, and removes any path whose
@@ -39,19 +39,19 @@ func pruneDescendantPaths(paths []string) []string {
 	if len(cleaned) <= 1 {
 		return cleaned
 	}
-	out := make([]string, 0, len(cleaned))
+	// Only prefixes ending at separators can be ancestors. All paths are
+	// already clean and in seen, including parents that appear later.
+	out := cleaned[:0]
+nextPath:
 	for _, p := range cleaned {
-		hasAncestor := false
-		for _, other := range cleaned {
-			if isStrictDescendant(p, other) {
-				hasAncestor = true
-				break
+		for i := 0; i < len(p); i++ {
+			if p[i] == filepath.Separator && seen[p[:i]] {
+				continue nextPath
 			}
 		}
-		if !hasAncestor {
-			out = append(out, p)
-		}
+		out = append(out, p)
 	}
+	clear(cleaned[len(out):])
 	return out
 }
 
@@ -239,15 +239,14 @@ func (s *SidebarUIState) SyncSelectionWithRows(rows []flatTreeRow) {
 		return
 	}
 	if len(s.SelectedPaths) > 0 {
-		visible := make(map[string]bool, len(rows))
-		for i := range rows {
-			visible[filepath.Clean(rows[i].Entry.Path)] = true
-		}
+		visible := s.selectionIndex(rows)
 		for p := range s.SelectedPaths {
-			if !visible[p] {
+			if _, ok := visible[p]; !ok {
 				delete(s.SelectedPaths, p)
 			}
 		}
+	} else {
+		s.treeRowIndex = nil
 	}
 	if s.CursorPath != "" && s.findFlatRowIndex(rows, s.CursorPath) < 0 {
 		s.CursorPath = ""
@@ -398,6 +397,21 @@ func (s *SidebarUIState) VisibleSelectedPaths(rows []flatTreeRow) []string {
 		}
 	}
 	return out
+}
+
+// visibleSelectedFiles uses the same tree order as VisibleSelectedPaths.
+// The flattened rows already carry the file type, including nested entries.
+func (s *SidebarUIState) visibleSelectedFiles(rows []flatTreeRow) []string {
+	var paths []string
+	for _, r := range rows {
+		if !r.Entry.IsDir && s.IsSelected(r.Entry.Path) {
+			if paths == nil {
+				paths = make([]string, 0, len(s.SelectedPaths))
+			}
+			paths = append(paths, r.Entry.Path)
+		}
+	}
+	return paths
 }
 
 // SelectedRootPaths returns explicitly selected paths pruned to top-level roots

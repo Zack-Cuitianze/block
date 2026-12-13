@@ -36,8 +36,17 @@ func (g *DragGate) Reset() {
 // once the pointer has moved at least threshold DIPs (or while el is already
 // dragging). Returns whether drag is currently armed or active for this item.
 func (g *DragGate) Attach(el ui.Element, key string, value any, threshold float32) bool {
+	if !g.Ready(el, key, threshold) {
+		return false
+	}
+	el.Drag(value)
+	return true
+}
+
+// Ready tracks the same threshold as Attach without constructing a payload.
+// For expensive selections, call el.Drag with the current value only if true.
+func (g *DragGate) Ready(el ui.Element, key string, threshold float32) bool {
 	if g == nil {
-		el.Drag(value)
 		return true
 	}
 	if threshold <= 0 {
@@ -56,15 +65,10 @@ func (g *DragGate) Attach(el ui.Element, key string, value any, threshold float3
 		if !g.armed && float32(math.Hypot(float64(g.dx), float64(g.dy))) >= threshold {
 			g.armed = true
 		}
-		if g.armed || el.Dragging() {
-			el.Drag(value)
-			return true
-		}
-		return false
+		return g.armed || el.Dragging()
 	}
 	if g.key == key {
 		if el.Dragging() {
-			el.Drag(value)
 			return true
 		}
 		g.Reset()
