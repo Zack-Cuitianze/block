@@ -1,11 +1,13 @@
 package files
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,10 +19,10 @@ import (
 )
 
 const (
-	maxHistorySnapshots    = 100
-	maxMyersDiffDepth      = 1024
-	historySnapCacheMax    = 32
-	historySnapCacheBytes  = 16 << 20
+	maxHistorySnapshots   = 100
+	maxMyersDiffDepth     = 1024
+	historySnapCacheMax   = 32
+	historySnapCacheBytes = 16 << 20
 )
 
 var (
@@ -32,10 +34,8 @@ var (
 	historySnapMap   map[historySnapCacheKey]int
 	historySnapBytes int
 
-	historyIdxCachePath string
-	historyIdxCacheMod  time.Time
-	historyIdxCacheSize int64
-	historyIdxCacheData *historyIndex
+	historyIdxCache   historyJSONCache[historyIndex]
+	historyMetasCache historyJSONCache[[]model.HistorySnapshot]
 )
 
 type historySnapCacheKey struct {
@@ -89,25 +89,20 @@ func putHistorySnapCache(notePath, snapshotID, content string) {
 	if historySnapMap == nil {
 		historySnapMap = make(map[historySnapCacheKey]int, historySnapCacheMax)
 	}
+	item := historySnapCacheItem{key: key, content: content}
 	if idx, ok := historySnapMap[key]; ok {
 		historySnapBytes -= len(historySnapLRU[idx].content)
-		item := historySnapLRU[idx]
-		item.content = content
-		historySnapBytes += len(content)
 		copy(historySnapLRU[idx:], historySnapLRU[idx+1:])
 		historySnapLRU[len(historySnapLRU)-1] = item
-		for i := idx; i < len(historySnapLRU); i++ {
-			historySnapMap[historySnapLRU[i].key] = i
-		}
-		return
+	} else {
+		historySnapLRU = append(historySnapLRU, item)
 	}
-	historySnapLRU = append(historySnapLRU, historySnapCacheItem{key: key, content: content})
-	historySnapMap[key] = len(historySnapLRU) - 1
 	historySnapBytes += len(content)
 	for len(historySnapLRU) > 1 && (len(historySnapLRU) > historySnapCacheMax || historySnapBytes > historySnapCacheBytes) {
 		evicted := historySnapLRU[0]
 		delete(historySnapMap, evicted.key)
 		historySnapBytes -= len(evicted.content)
+		historySnapLRU[0] = historySnapCacheItem{}
 		historySnapLRU = historySnapLRU[1:]
 	}
 	for i := range historySnapLRU {
@@ -134,6 +129,7 @@ func evictHistorySnapCacheNote(root, notePath string, snapIDs ...string) {
 			kept = append(kept, item)
 			historySnapBytes += len(item.content)
 		}
+		clear(historySnapLRU[len(kept):])
 		historySnapLRU = kept
 		return
 	}
@@ -155,15 +151,8 @@ func evictHistorySnapCacheNote(root, notePath string, snapIDs ...string) {
 		kept = append(kept, item)
 		historySnapBytes += len(item.content)
 	}
+	clear(historySnapLRU[len(kept):])
 	historySnapLRU = kept
-}
-
-func cloneHistoryIndex(idx *historyIndex) *historyIndex {
-	cp := &historyIndex{Pages: make(map[string]string, len(idx.Pages))}
-	for k, v := range idx.Pages {
-		cp.Pages[k] = v
-	}
-	return cp
 }
 
 type historyIndex struct {
@@ -214,61 +203,78 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func loadHistoryIndexLocked() (*historyIndex, error) {
-	path := historyIndexPath()
-	info, statErr := os.Stat(path)
-	if statErr != nil {
-		if errors.Is(statErr, os.ErrNotExist) {
-			return &historyIndex{Pages: make(map[string]string)}, nil
-		}
-		return nil, statErr
+// Keep one immutable index and one active page under historyMu. The first
+// read after a write checks the actual bytes before trusting the file stamp:
+// another process may have replaced the file immediately after our rename.
+type historyJSONCache[T any] struct {
+	path    string
+	info    os.FileInfo
+	written []byte
+	value   T
+}
+
+func (c *historyJSONCache[T]) load(path string, validate func(T) error) (T, error) {
+	var value T
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return value, nil
 	}
-	if historyIdxCacheData != nil &&
-		historyIdxCachePath == path &&
-		historyIdxCacheSize == info.Size() &&
-		historyIdxCacheMod.Equal(info.ModTime()) {
-		return cloneHistoryIndex(historyIdxCacheData), nil
-	}
-	data, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return &historyIndex{Pages: make(map[string]string)}, nil
-		}
-		return nil, err
+		return value, err
 	}
-	var idx historyIndex
-	if err := json.Unmarshal(data, &idx); err != nil {
+	if c.path == path && c.info != nil && c.info.Size() == info.Size() &&
+		c.info.ModTime().Equal(info.ModTime()) && os.SameFile(c.info, info) {
+		return c.value, nil
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return value, nil
+	}
+	if err != nil {
+		return value, err
+	}
+	if c.path == path && c.written != nil && bytes.Equal(c.written, raw) {
+		value = c.value
+	} else {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return value, err
+		}
+		if validate != nil {
+			if err := validate(value); err != nil {
+				return value, err
+			}
+		}
+	}
+	*c = historyJSONCache[T]{path: path, info: info, value: value}
+	return value, nil
+}
+
+func (c *historyJSONCache[T]) save(path string, value T) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if err := writeBytesAtomic(path, raw, false); err != nil {
+		return err
+	}
+	*c = historyJSONCache[T]{path: path, written: raw, value: value}
+	return nil
+}
+
+func loadHistoryIndexLocked() (*historyIndex, error) {
+	idx, err := historyIdxCache.load(historyIndexPath(), nil)
+	if err != nil {
 		return nil, err
 	}
 	if idx.Pages == nil {
 		idx.Pages = make(map[string]string)
 	}
-	historyIdxCachePath = path
-	historyIdxCacheMod = info.ModTime()
-	historyIdxCacheSize = info.Size()
-	historyIdxCacheData = cloneHistoryIndex(&idx)
 	return &idx, nil
 }
 
 func saveHistoryIndexLocked(idx *historyIndex) error {
-	bytes, err := json.MarshalIndent(idx, "", "  ")
-	if err != nil {
-		return err
-	}
-	bytes = append(bytes, '\n')
-	path := historyIndexPath()
-	if err := writeBytesAtomic(path, bytes, false); err != nil {
-		return err
-	}
-	if info, err := os.Stat(path); err == nil {
-		historyIdxCachePath = path
-		historyIdxCacheMod = info.ModTime()
-		historyIdxCacheSize = info.Size()
-		historyIdxCacheData = cloneHistoryIndex(idx)
-	} else {
-		historyIdxCacheData = nil
-	}
-	return nil
+	return historyIdxCache.save(historyIndexPath(), *idx)
 }
 
 func allocHistoryPageIDLocked() (string, error) {
@@ -348,6 +354,7 @@ func getOrCreateHistoryPageLocked(idx *historyIndex, notePath string) (string, s
 			return "", "", dirErr
 		}
 		if key != absKey {
+			idx.Pages = maps.Clone(idx.Pages)
 			delete(idx.Pages, key)
 			idx.Pages[absKey] = id
 			if saveErr := saveHistoryIndexLocked(idx); saveErr != nil {
@@ -363,6 +370,7 @@ func getOrCreateHistoryPageLocked(idx *historyIndex, notePath string) (string, s
 	if err != nil {
 		return "", "", err
 	}
+	idx.Pages = maps.Clone(idx.Pages)
 	idx.Pages[absKey] = id
 	if saveErr := saveHistoryIndexLocked(idx); saveErr != nil {
 		delete(idx.Pages, absKey)
@@ -379,23 +387,16 @@ func loadHistoryMetasLocked(pageID string) ([]model.HistorySnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "versions.json"))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+	metas, err := historyMetasCache.load(filepath.Join(dir, "versions.json"), func(metas []model.HistorySnapshot) error {
+		for _, m := range metas {
+			if !safeHistoryComponent(m.ID) {
+				return errors.New("invalid snapshot id in versions.json")
+			}
 		}
-		return nil, err
-	}
-	var metas []model.HistorySnapshot
-	if err := json.Unmarshal(data, &metas); err != nil {
-		return nil, err
-	}
-	for _, m := range metas {
-		if !safeHistoryComponent(m.ID) {
-			return nil, errors.New("invalid snapshot id in versions.json")
-		}
-	}
-	return metas, nil
+		return nil
+	})
+	// Force append to detach before pruning or writing a new generation.
+	return metas[:len(metas):len(metas)], err
 }
 
 func saveHistoryMetasLocked(pageID string, metas []model.HistorySnapshot) error {
@@ -403,12 +404,7 @@ func saveHistoryMetasLocked(pageID string, metas []model.HistorySnapshot) error 
 	if err != nil {
 		return err
 	}
-	bytes, err := json.MarshalIndent(metas, "", "  ")
-	if err != nil {
-		return err
-	}
-	bytes = append(bytes, '\n')
-	return writeBytesAtomic(filepath.Join(dir, "versions.json"), bytes, false)
+	return historyMetasCache.save(filepath.Join(dir, "versions.json"), metas)
 }
 
 func writeSnapshotFileLocked(pageID, content string) (string, error) {
@@ -419,7 +415,6 @@ func writeSnapshotFileLocked(pageID, content string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	data := []byte(content)
 	for range 64 {
 		id := uniqueHistoryToken("v")
 		if !safeHistoryComponent(id) {
@@ -433,7 +428,7 @@ func writeSnapshotFileLocked(pageID, content string) (string, error) {
 			}
 			return "", err
 		}
-		_, writeErr := f.Write(data)
+		_, writeErr := f.WriteString(content)
 		syncErr := f.Sync()
 		closeErr := f.Close()
 		if writeErr != nil || syncErr != nil || closeErr != nil {
@@ -459,6 +454,7 @@ func removeEmptyHistoryPageLocked(idx *historyIndex, key, pageID string) {
 	}
 	if idx != nil && key != "" {
 		if _, exists := idx.Pages[key]; exists {
+			idx.Pages = maps.Clone(idx.Pages)
 			delete(idx.Pages, key)
 			_ = saveHistoryIndexLocked(idx)
 		}
@@ -493,6 +489,12 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 		return nil, err
 	}
 
+	if n := len(metas); n > 0 && metas[n-1].Size == len(content) {
+		last := metas[n-1]
+		if cached, ok := PeekHistorySnapshot(absKey, last.ID); ok && cached == content {
+			return &last, nil
+		}
+	}
 	hash := sha256Hex([]byte(content))
 	if n := len(metas); n > 0 && metas[n-1].ContentHash == hash {
 		last := metas[n-1]
@@ -706,6 +708,7 @@ func relocateHistory(fromPath, toPath string, isDir bool) error {
 		return nil
 	}
 
+	idx.Pages = maps.Clone(idx.Pages)
 	for _, e := range edits {
 		id := idx.Pages[e.oldKey]
 		delete(idx.Pages, e.oldKey)
