@@ -795,7 +795,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if m.PluginHost != nil {
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
-							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
 							baseIdx := len(settingsTabs)
 							installedHeaderRendered := false
 							renderInstalledHeader := func() {
