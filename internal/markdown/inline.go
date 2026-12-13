@@ -2404,6 +2404,15 @@ func SerializeInline(spans []model.Span) string {
 }
 
 func serializeInlineWithDefs(spans []model.Span, reservedDefs map[string]refDef) string {
+	// Plain, single-span cells and paragraphs need neither a builder nor
+	// a parse-back. Keep the writer's newline/bracket and UTF-8 handling.
+	if len(spans) == 1 {
+		text := spans[0].Text
+		if spans[0] == (model.Span{Text: text}) && !hasInlineSyntaxFast(text) &&
+			!strings.ContainsAny(text, "\n]") && utf8.ValidString(text) {
+			return text
+		}
+	}
 	norm := coalesceSpans(spans)
 	if len(norm) == 0 {
 		return ""
@@ -2417,11 +2426,7 @@ func serializeInlineWithDefs(spans []model.Span, reservedDefs map[string]refDef)
 		return mdExplicit
 	}
 	// Fallback to HTML formatting tags for non-round-tripping delimiter edge cases.
-	htmlCandidate := serializeInlineWithModeDefs(norm, true, false, reservedDefs)
-	if spansEqual(parseInlineWithDefs(htmlCandidate, reservedDefs), norm) {
-		return htmlCandidate
-	}
-	return htmlCandidate
+	return serializeInlineWithModeDefs(norm, true, false, reservedDefs)
 }
 
 type inlineWrapperKind uint8

@@ -1110,8 +1110,20 @@ func encodeTableAlignMeta(t *model.TableData) (rowAligns []model.ColAlign, cellA
 	if rows == 0 {
 		return nil, nil
 	}
-	rowAligns = make([]model.ColAlign, rows)
-	for r := 0; r < rows; r++ {
+	for r, row := range t.Rows {
+		custom := false
+		for c := range row {
+			if row[c].Align != model.ColAlignNone {
+				custom = true
+				break
+			}
+		}
+		if !custom {
+			continue
+		}
+		if rowAligns == nil {
+			rowAligns = make([]model.ColAlign, rows)
+		}
 		baseDiffs := 0
 		counts := make(map[model.ColAlign]int)
 		bestAlign := model.ColAlignNone
@@ -1260,6 +1272,18 @@ func serializeTableWithDefs(t *model.TableData, reservedDefs map[string]refDef, 
 	cols := len(t.Rows[0])
 	if len(t.Aligns) > cols {
 		cols = len(t.Aligns)
+	}
+	// Avoid repeatedly copying a large table as the output grows.
+	if len(t.Rows) >= 64 {
+		size := len(t.Rows)*(3*cols+2) + 8*cols + 2
+		for _, row := range t.Rows {
+			for c := range min(cols, len(row)) {
+				for i := range row[c].Spans {
+					size += len(row[c].Spans[i].Text)
+				}
+			}
+		}
+		out.Grow(size)
 	}
 	for r, row := range t.Rows {
 		out.WriteByte('|')
