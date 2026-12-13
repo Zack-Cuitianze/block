@@ -73,7 +73,7 @@ func main() {
 	files.SetDataDirOverride(dir)
 	windowChrome()
 	typing()
-	selectedTable()
+	tableFrames()
 	longDocument()
 	richText()
 	matching()
@@ -102,7 +102,7 @@ var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Rep
 // Include text on either side so a full selection paints both the toolbar
 // and the table. Rebuilding the entire table string per visible cell used
 // to allocate tens of MiB per frame. Do not include opening or animation.
-func selectedTable() {
+func tableFrames() {
 	codec := markdown.NewCodec()
 	doc := codec.Parse("首段\n\n" + tableSource + "\n末段")
 	require(len(doc.Blocks) == 3 && doc.Blocks[1].Table != nil && len(doc.Blocks[1].Table.Rows) == 1001, "selected table fixture")
@@ -113,6 +113,17 @@ func selectedTable() {
 	view.Advance(time.Second)
 	require(s.IsSelectionToolbarOpen(), "table selection toolbar missing")
 	bench("table-selected-frame", 8, 512<<10, 30*time.Millisecond, func(int) { view.Frame() })
+
+	// Include layout after typing. Timing only the document mutation misses
+	// reshaping 10,000 independent cells on the next frame.
+	s.FocusBlock(1)
+	s.BenchmarkInput(1, "预热")
+	view.Frame()
+	view.Advance(time.Second) // settle the focus and scroll-to-cell animation
+	bench("table-edited-frame", 8, 768<<10, 35*time.Millisecond, func(i int) {
+		s.BenchmarkInput(1, [2]string{"字", "字甲"}[i%2])
+		view.Frame()
+	})
 }
 
 func typing() {
