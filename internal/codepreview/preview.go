@@ -6,11 +6,12 @@ import (
 )
 
 func CanonicalLanguage(tag string) string {
-	fields := strings.Fields(strings.ToLower(strings.TrimSpace(tag)))
-	if len(fields) == 0 {
-		return "plaintext"
+	var lang string
+	for word := range strings.FieldsSeq(tag) {
+		lang = strings.ToLower(word)
+		break
 	}
-	switch fields[0] {
+	switch lang {
 	case "", "auto", "plaintext", "text", "plain", "txt":
 		return "plaintext"
 	case "csv":
@@ -50,7 +51,7 @@ func CanonicalLanguage(tag string) string {
 	case "yaml", "yml", "yaml-frontmatter", "frontmatter", "clash", "mihomo", "stash", "stoverride":
 		return "yaml"
 	default:
-		return fields[0]
+		return lang
 	}
 }
 
