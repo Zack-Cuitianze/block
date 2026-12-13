@@ -37,13 +37,19 @@ func NewCRDTDocument(clientID uint64, initialMD string) *CRDTDocument {
 	if clientID == 0 {
 		clientID = randomCRDTClientID()
 	}
-	doc := crdt.New(crdt.WithClientID(crdt.ClientID(clientID)), crdt.WithGC(true))
-	txt := doc.GetText(ytextRootName)
-	d := &CRDTDocument{
-		doc:      doc,
-		text:     txt,
-		revision: 1,
+	d := &CRDTDocument{revision: 1}
+	d.bind(crdt.New(crdt.WithClientID(crdt.ClientID(clientID)), crdt.WithGC(true)))
+	if initialMD != "" {
+		d.doc.Transact(func(tx *crdt.Transaction) {
+			d.text.Insert(tx, 0, initialMD, nil)
+		}, "init")
+		d.rawMD, d.lastMD = initialMD, initialMD
 	}
+	return d
+}
+
+func (d *CRDTDocument) bind(doc *crdt.Doc) {
+	d.doc, d.text = doc, doc.GetText(ytextRootName)
 	doc.OnUpdate(func(u []byte, origin any) {
 		if origin == "local" || origin == "merge-disk" {
 			cp := make([]byte, len(u))
@@ -51,13 +57,6 @@ func NewCRDTDocument(clientID uint64, initialMD string) *CRDTDocument {
 			d.pending = append(d.pending, cp)
 		}
 	})
-	if initialMD != "" {
-		doc.Transact(func(tx *crdt.Transaction) {
-			txt.Insert(tx, 0, initialMD, nil)
-		}, "init")
-		d.rawMD, d.lastMD = initialMD, initialMD
-	}
-	return d
 }
 
 // Markdown returns the current CRDT Markdown string.
@@ -119,11 +118,13 @@ func (d *CRDTDocument) LoadSnapshot(snap []byte) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.stageUpdatesLocked([][]byte{snap}); err != nil {
+		return err
+	}
 	d.revision++
-	err := crdt.ApplyUpdateV1(d.doc, snap, "init")
 	d.rawMD = d.text.ToString()
 	d.lastMD = d.rawMD
-	return err
+	return nil
 }
 
 // CommitLocalMarkdown diffs nextMD against the current CRDT text and produces
@@ -174,7 +175,41 @@ func (d *CRDTDocument) CommitLocalMarkdown(nextMD string) ([]byte, bool) {
 // ApplyRemoteUpdate integrates a decrypted Yjs V1 update from another peer.
 // Returns the updated Markdown string and whether the rendered text actually changed.
 func (d *CRDTDocument) ApplyRemoteUpdate(update []byte) (md string, changed bool, err error) {
-	return d.applyRemoteUpdates([][]byte{update})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(update) == 0 {
+		return d.rawMD, false, nil
+	}
+	d.revision++
+	if err := crdt.ApplyUpdateV1(d.doc, update, "remote"); err != nil {
+		before := d.rawMD
+		d.rawMD = d.text.ToString()
+		return before, false, err
+	}
+	return d.remoteTextLocked()
+}
+
+// A failed update may already have integrated some items. Build the join
+// state separately, including local tombstones and offline edits. Only
+// replace the document and its update listener after the whole log succeeds.
+func (d *CRDTDocument) stageUpdatesLocked(updates [][]byte) error {
+	next := crdt.New(crdt.WithClientID(d.doc.ClientID()), crdt.WithGC(true))
+	next.GetText(ytextRootName)
+	if d.revision > 1 || d.rawMD != "" {
+		local := crdt.EncodeStateAsUpdateV1(d.doc, nil)
+		if err := crdt.ApplyUpdateV1(next, local, "init"); err != nil {
+			return err
+		}
+	}
+	for _, update := range updates {
+		if len(update) != 0 {
+			if err := crdt.ApplyUpdateV1(next, update, "remote"); err != nil {
+				return err
+			}
+		}
+	}
+	d.bind(next)
+	return nil
 }
 
 // A joining peer only observes the final document. Merge the update log
@@ -183,25 +218,23 @@ func (d *CRDTDocument) ApplyRemoteUpdate(update []byte) (md string, changed bool
 func (d *CRDTDocument) applyRemoteUpdates(updates [][]byte) (string, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	before := d.rawMD
 	if len(updates) == 0 {
-		return before, false, nil
+		return d.rawMD, false, nil
 	}
 	if len(updates) > 2 {
 		if merged, err := crdt.MergeUpdatesV1(updates...); err == nil {
 			updates = [][]byte{merged}
 		}
 	}
-	d.revision++
-	for _, update := range updates {
-		if len(update) == 0 {
-			continue
-		}
-		if err := crdt.ApplyUpdateV1(d.doc, update, "remote"); err != nil {
-			d.rawMD = d.text.ToString()
-			return before, false, err
-		}
+	if err := d.stageUpdatesLocked(updates); err != nil {
+		return d.rawMD, false, err
 	}
+	d.revision++
+	return d.remoteTextLocked()
+}
+
+func (d *CRDTDocument) remoteTextLocked() (string, bool, error) {
+	before := d.rawMD
 	d.rawMD = d.text.ToString()
 	if d.rawMD == before {
 		return before, false, nil
