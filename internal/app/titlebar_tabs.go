@@ -4,11 +4,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
-	"strings"
 	"time"
 
 	"block/internal/icons"
+	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
@@ -302,59 +301,90 @@ func titlebarTabCustomIcon(p TitlebarProps, path string) (plugins.ResolvedFileIc
 	return ic, ok
 }
 
-// multiTabNaturalWidths is each pill's width with its full title (capped at tabMaxW).
-func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
-	glass := theme.GlassShellEnabled()
-	tabsKey := strings.Join(p.Tabs, "\x00")
-	iconsLen := len(p.FileIcons)
-	var collabKey string
-	if p.CollabBadge != nil {
-		buf := make([]byte, len(p.Tabs))
-		for i, path := range p.Tabs {
-			buf[i] = '0' + byte(p.CollabBadge(path))
-		}
-		collabKey = string(buf)
+// Measure a strip only when its geometry changes. Both the header and
+// the scroll view use it, including during every frame of a tab switch.
+type tabStripMetrics struct {
+	tabs     []tabMetric
+	sorted   []float32
+	notebook string
+	lang     model.LanguageMode
+	font     uint64
+	glass    bool
+}
+
+type tabMetric struct {
+	path, title, suffix, iconKey string
+	external, hasIcon, hasBadge  bool
+	width                        float32
+}
+
+func (t *tabMetric) decorations(p *TitlebarProps) (icon, badge bool) {
+	if t.iconKey != "" {
+		_, icon = p.FileIcons[t.iconKey]
 	}
-	if m := p.MenuState; m != nil && m.natWidths != nil && len(m.natWidths) == len(p.Tabs) &&
-		m.natTabsKey == tabsKey && m.natActiveTab == p.ActiveTab &&
-		m.natGlassShell == glass && m.natNotebookPath == p.NotebookPath &&
-		m.natFileIconsLen == iconsLen && m.natCollabKey == collabKey {
-		return m.natWidths
+	return icon, p.CollabBadge != nil && p.CollabBadge(t.path) != collabBadgeNone
+}
+
+func (m *tabStripMetrics) matches(p *TitlebarProps) bool {
+	if m == nil || len(m.tabs) != len(p.Tabs) || m.notebook != p.NotebookPath ||
+		m.glass != theme.GlassShellEnabled() || m.lang != theme.Language() || m.font != theme.FontEpoch() {
+		return false
+	}
+	for i, path := range p.Tabs {
+		t := &m.tabs[i]
+		if path != t.path {
+			return false
+		}
+		// An icon can move to a different file without the map changing size.
+		if icon, badge := t.decorations(p); icon != t.hasIcon || badge != t.hasBadge {
+			return false
+		}
+	}
+	return true
+}
+
+func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
+	if m := p.MenuState; m != nil && m.tabMetrics.matches(&p) {
+		return m.tabMetrics
+	}
+	m := &tabStripMetrics{
+		tabs: make([]tabMetric, len(p.Tabs)), sorted: make([]float32, len(p.Tabs)),
+		notebook: p.NotebookPath, glass: theme.GlassShellEnabled(), lang: theme.Language(), font: theme.FontEpoch(),
 	}
 	dirSuffixes := tabDirSuffixes(p.Tabs)
-	out := make([]float32, len(p.Tabs))
 	for i, path := range p.Tabs {
-		w, _ := c.MeasureText(0, ui.Span{Text: tabTitle(path), Size: theme.FontSmall, Weight: theme.WeightRegular})
+		t := &m.tabs[i]
+		t.path, t.title, t.suffix = path, tabTitle(path), dirSuffixes[path]
+		t.external = isExternalFile(path, p.NotebookPath)
+		if !t.external {
+			t.iconKey = sidebarRelPath(p.NotebookPath, path)
+		}
+		t.hasIcon, t.hasBadge = t.decorations(&p)
+		w, _ := c.MeasureText(0, ui.Span{Text: t.title, Size: theme.FontSmall, Weight: theme.WeightRegular})
 		w += theme.Space10 + theme.Space6 + tabCloseSlot + theme.Space6 + 4
-		if s := dirSuffixes[path]; s != "" {
-			sw, _ := c.MeasureText(0, ui.Span{Text: s, Size: theme.FontSmall, Weight: theme.WeightRegular})
+		if t.suffix != "" {
+			sw, _ := c.MeasureText(0, ui.Span{Text: t.suffix, Size: theme.FontSmall, Weight: theme.WeightRegular})
 			w += theme.Space6 + sw
 		}
-		if isExternalFile(path, p.NotebookPath) {
-			// Always the active layout (path button), the wider of the two, so
-			// a pill keeps its width when it gains or loses the selection.
+		if t.external {
+			// Reserve the wider active layout even for inactive external files.
 			w += theme.HeightMicro + theme.Space4 + theme.Space6 - theme.Space10
-		} else if _, ok := titlebarTabCustomIcon(p, path); ok {
+		} else if t.hasIcon {
 			w += theme.IconInline + theme.Space6
 		}
-		if p.CollabBadge != nil && p.CollabBadge(path) != collabBadgeNone {
+		if t.hasBadge {
 			w += theme.IconMicro + theme.Space6
 		}
-		if !glass {
+		if !m.glass {
 			w = min(w, tabMaxW)
 		}
-		out[i] = w
+		t.width, m.sorted[i] = w, w
 	}
-	if m := p.MenuState; m != nil {
-		m.natTabsKey = tabsKey
-		m.natActiveTab = p.ActiveTab
-		m.natGlassShell = glass
-		m.natNotebookPath = p.NotebookPath
-		m.natFileIconsLen = iconsLen
-		m.natCollabKey = collabKey
-		m.natWidths = out
+	slices.Sort(m.sorted)
+	if p.MenuState != nil {
+		p.MenuState.tabMetrics = m
 	}
-	return out
+	return m
 }
 
 func renderTabCollabBadge(c *ui.Context, state collabBadgeState) {
@@ -369,31 +399,24 @@ func renderTabCollabBadge(c *ui.Context, state collabBadgeState) {
 	icons.DrawStroke(c, icons.Collab, theme.IconMicro, tint)
 }
 
-// multiTabWidths fits pills into the tab cell: all keep their natural width when it
-// fits; otherwise only the longest ones shrink to a shared cap (min tabMinW, past
-// which the strip scrolls), so short tabs never strand space a long title needs.
-func multiTabWidths(natural []float32, centerW, ghostReserveW float32) []float32 {
-	out := append([]float32(nil), natural...)
-	if centerW <= 0 || len(natural) == 0 {
-		return out
+// A shared cap shrinks only long titles. Reuse the sorted widths for
+// resize, drag previews, and the second pass when the list button appears.
+func (m *tabStripMetrics) widthLimit(centerW, reserve float32) float32 {
+	if len(m.sorted) == 0 {
+		return 0
 	}
-	avail := centerW - multiTabStripChrome(len(natural)) - ghostReserveW
-	sorted := append([]float32(nil), natural...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-	limit := sorted[len(sorted)-1]
-	for i, w := range sorted {
-		rest := float32(len(sorted) - i)
+	if centerW <= 0 {
+		return m.sorted[len(m.sorted)-1]
+	}
+	avail := centerW - multiTabStripChrome(len(m.sorted)) - reserve
+	for i, w := range m.sorted {
+		rest := float32(len(m.sorted) - i)
 		if w*rest > avail {
-			limit = avail / rest
-			break
+			return max(tabMinW, avail/rest)
 		}
 		avail -= w
 	}
-	limit = max(limit, tabMinW)
-	for i, w := range out {
-		out[i] = min(w, limit)
-	}
-	return out
+	return m.sorted[len(m.sorted)-1]
 }
 
 func tabLabel(c *ui.Context, label string, fg ui.Color) {
@@ -432,12 +455,12 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		}
 		ghostReserveW = gw + tabStripGap
 	}
-	natural := multiTabNaturalWidths(c, p)
-	tabWs := multiTabWidths(natural, centerW, ghostReserveW)
+	metrics := measureTabStrip(c, p)
+	limit := metrics.widthLimit(centerW, ghostReserveW)
 	if m := p.MenuState; m != nil {
-		used := multiTabStripChrome(len(tabWs)) + ghostReserveW
-		for _, w := range tabWs {
-			used += w
+		used := multiTabStripChrome(len(metrics.tabs)) + ghostReserveW
+		for i := range metrics.tabs {
+			used += min(metrics.tabs[i].width, limit)
 		}
 		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
 		if m.tabsOverflow || m.TabListOpen {
@@ -445,7 +468,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			if theme.GlassShellEnabled() {
 				listW = theme.GlassCapsuleBtnSize + theme.Space2
 			}
-			tabWs = multiTabWidths(natural, centerW, ghostReserveW+listW)
+			limit = metrics.widthLimit(centerW, ghostReserveW+listW)
 		}
 	}
 	c.Key("titlebar-tab-strip")
@@ -508,12 +531,11 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			}
 			return
 		}
-		dirSuffixes := tabDirSuffixes(p.Tabs)
-		for ix, tabPath := range p.Tabs {
+		for ix := range metrics.tabs {
 			if showGhost && p.MenuState.GhostIndex == ix {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
-			renderMultiTab(c, p, ix, tabPath, dirSuffixes[tabPath], tabWs[ix], tabWs[ix] < natural[ix]-0.5, shouldReveal, middleClosePath)
+			renderMultiTab(c, p, ix, &metrics.tabs[ix], limit, shouldReveal, middleClosePath)
 		}
 		if showGhost && p.MenuState.GhostIndex >= len(p.Tabs) {
 			renderTabGhostPill(c, p, p.MenuState)
@@ -801,12 +823,13 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	}
 }
 
-func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix string, tabW float32, truncated, shouldReveal bool, middleClosePath string) {
+func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limit float32, shouldReveal bool, middleClosePath string) {
 	pal := theme.Ocean()
+	path, label, dirSuffix, external := tab.path, tab.title, tab.suffix, tab.external
+	tabW := min(tab.width, limit)
+	truncated := tabW < tab.width-0.5
 	active := path == p.ActiveTab
 	dirty := p.IsDirty != nil && p.IsDirty(path)
-	external := isExternalFile(path, p.NotebookPath)
-	label := tabTitle(path)
 	a11yLabel := label
 	if dirSuffix != "" {
 		a11yLabel = label + ", " + dirSuffix
@@ -933,7 +956,8 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 			if external && !active {
 				icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), hovered || sel.Pressed())
 			} else if !external {
-				if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
+				if tab.hasIcon {
+					customIcon := p.FileIcons[tab.iconKey]
 					pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
 						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active || hovered || sel.Pressed())
 				}

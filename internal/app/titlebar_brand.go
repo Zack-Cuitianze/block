@@ -37,8 +37,8 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 	m.tabsNeedW = 0
 	if len(p.Tabs) > 1 {
 		m.tabsNeedW = multiTabStripChrome(len(p.Tabs))
-		for _, w := range multiTabNaturalWidths(c, p) {
-			m.tabsNeedW += w
+		for _, tab := range measureTabStrip(c, p).tabs {
+			m.tabsNeedW += tab.width
 		}
 	}
 	fixed := size // drawer always available

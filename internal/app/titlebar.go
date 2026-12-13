@@ -96,13 +96,7 @@ type TabMenuState struct {
 	PluginMoreHoverSince time.Time
 	MiddleClosePath      string
 
-	natTabsKey      string
-	natActiveTab    string
-	natGlassShell   bool
-	natNotebookPath string
-	natFileIconsLen int
-	natCollabKey    string
-	natWidths       []float32
+	tabMetrics *tabStripMetrics
 
 	// Ghost slot drag-and-drop state (Ghost Slot Reflow).
 	GhostActive     bool
