@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,6 +139,7 @@ type SupervisorConfig struct {
 	AddNotebook          func(path string) error
 	ApplyNoteWrite       func(absPath, content string, write func() (bool, error)) (bool, error)
 	ApplyNoteTrash       func(pluginID, absPath string, verify, trash func() error) error
+	OpenNote             func(absPath string) error
 	OnChanged            func()
 	OnIgnoredDirsChanged func()
 	OnRedraw             func()
@@ -174,6 +176,7 @@ type Supervisor struct {
 	idleSweepInterval        time.Duration
 
 	mu                 sync.RWMutex
+	mcpNoteMu          sync.Mutex
 	viewEpoch          atomic.Uint64
 	notebookEpoch      atomic.Uint64
 	catalog            *StoreIndex
@@ -4985,4 +4988,187 @@ func (s *Supervisor) scheduleFreeOSMemoryLocked() {
 		s.mu.Unlock()
 		debug.FreeOSMemory()
 	})
+}
+
+const maxPluginURIBytes = 32 * 1024
+
+func parsePluginURI(rawURL string) (string, URIRequest, error) {
+	if rawURL == "" {
+		return "", URIRequest{}, errors.New("plugin uri is empty")
+	}
+	if len(rawURL) > maxPluginURIBytes {
+		return "", URIRequest{}, fmt.Errorf("plugin uri exceeds %d byte limit", maxPluginURIBytes)
+	}
+	if strings.ContainsAny(rawURL, "\x00\r\n") {
+		return "", URIRequest{}, errors.New("plugin uri must not contain NUL or newline characters")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", URIRequest{}, fmt.Errorf("invalid plugin uri: %w", err)
+	}
+	if u.User != nil {
+		return "", URIRequest{}, errors.New("plugin uri must not contain userinfo")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "block" && scheme != "blockmd" {
+		return "", URIRequest{}, fmt.Errorf("unsupported uri scheme %q", u.Scheme)
+	}
+	if strings.ToLower(u.Host) != "plugin" {
+		return "", URIRequest{}, fmt.Errorf("unsupported uri host %q (expected \"plugin\")", u.Host)
+	}
+	trimmed := strings.TrimPrefix(u.Path, "/")
+	parts := strings.SplitN(trimmed, "/", 3)
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", URIRequest{}, errors.New("plugin uri must match blockmd://plugin/<id>/<action>")
+	}
+	pluginID := parts[0]
+	action := parts[1]
+	subPath := ""
+	if len(parts) == 3 {
+		subPath = parts[2]
+	}
+	if !pluginIDRe.MatchString(pluginID) {
+		return "", URIRequest{}, fmt.Errorf("invalid plugin id %q in uri", pluginID)
+	}
+	if !uriActionRe.MatchString(action) {
+		return "", URIRequest{}, fmt.Errorf("invalid uri action %q", action)
+	}
+	qValues, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return "", URIRequest{}, fmt.Errorf("invalid uri query: %w", err)
+	}
+	query := make(map[string]string, len(qValues))
+	queryAll := make(map[string][]string, len(qValues))
+	for k, vals := range qValues {
+		copied := append([]string(nil), vals...)
+		queryAll[k] = copied
+		if len(copied) > 0 {
+			query[k] = copied[0]
+		} else {
+			query[k] = ""
+		}
+	}
+	return pluginID, URIRequest{
+		Action:    action,
+		RawURL:    rawURL,
+		Path:      subPath,
+		Query:     query,
+		QueryAll:  queryAll,
+		Fragment:  u.Fragment,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}, nil
+}
+
+// DispatchPluginURI validates and routes an inbound block://plugin/<id>/<action>
+// or blockmd://plugin/<id>/<action> deep link to the target plugin's plugin.uri handler.
+func (s *Supervisor) DispatchPluginURI(rawURL string) error {
+	_, err := s.DispatchPluginURIContext(context.Background(), rawURL)
+	return err
+}
+
+// DispatchPluginURIContext validates and routes an inbound plugin deep link with
+// caller-supplied context cancellation and returns the plugin's URIResult.
+func (s *Supervisor) DispatchPluginURIContext(ctx context.Context, rawURL string) (*URIResult, error) {
+	if s == nil {
+		return nil, errors.New("plugin supervisor is unavailable")
+	}
+	pluginID, req, err := parsePluginURI(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	inst, ok := s.GetInstalled(pluginID)
+	if !ok {
+		return nil, fmt.Errorf("plugin %q is not installed", pluginID)
+	}
+	if !inst.Enabled {
+		return nil, fmt.Errorf("plugin %q is disabled", pluginID)
+	}
+	if inst.Manifest.IsDeclarativeOnly() {
+		return nil, fmt.Errorf("plugin %q has no runtime entry", pluginID)
+	}
+	if !inst.Manifest.HasPermission(PermEventsURI) {
+		return nil, fmt.Errorf("plugin %q lacks permission %q", pluginID, PermEventsURI)
+	}
+	if inst.Manifest.Contributes == nil || !inst.Manifest.Contributes.hasURIHandler(req.Action) {
+		return nil, fmt.Errorf("plugin %q does not declare uri_handler %q", pluginID, req.Action)
+	}
+	if s.hidden(pluginID, "uri_handlers", req.Action) {
+		return nil, fmt.Errorf("uri_handler %q for plugin %q is disabled", req.Action, pluginID)
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	unlock, err := s.lockPluginRPCContext(callCtx, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	nbRoot := s.NotebookRoot()
+	notebookEpoch := s.notebookEpoch.Load()
+	rt, err := s.ensureRuntime(callCtx, pluginID, nbRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !rt.manifest.HasPermission(PermEventsURI) {
+		return nil, fmt.Errorf("plugin %q lacks permission %q", pluginID, PermEventsURI)
+	}
+	if rt.manifest.Contributes == nil || !rt.manifest.Contributes.hasURIHandler(req.Action) {
+		return nil, fmt.Errorf("plugin %q does not declare uri_handler %q", pluginID, req.Action)
+	}
+
+	res, err := rt.CallURI(callCtx, req)
+	if err != nil {
+		return nil, err
+	}
+	if res != nil && !rt.closed.Load() {
+		msg := res.Message
+		if msg == "" {
+			msg = res.Status
+		}
+		if msg != "" {
+			var ic *DuoIconSpec
+			if res.ShowPluginIcon == nil || *res.ShowPluginIcon {
+				cp := rt.manifest.Icon
+				ic = &cp
+			}
+			var act *ToastAction
+			var binding *ToastActionBinding
+			if res.Action != nil {
+				if cleanAct, actErr := normalizeToastAction(res.Action); actErr == nil {
+					act = cleanAct
+					binding = s.captureToastActionBinding(pluginID, rt.manifest.Version, nbRoot, notebookEpoch)
+				}
+			}
+			s.toastReq(ToastRequest{
+				PluginID:      pluginID,
+				Message:       truncateRunes(msg, 160),
+				Body:          truncateRunes(res.Body, 1000),
+				Tone:          normalizeTone(res.Tone),
+				Icon:          ic,
+				Action:        act,
+				ActionBinding: binding,
+			})
+		}
+		if res.OpenPath != "" {
+			openedNote := false
+			if rt.manifest.HasPermission(PermNotesRead) || rt.manifest.HasPermission(PermNotesWrite) {
+				if _, _, openErr := s.openValidatedNoteInEditor(nbRoot, res.OpenPath); openErr == nil {
+					openedNote = true
+				}
+			}
+			if !openedNote {
+				openLocalPathInOS(rt.cfg.DownloadsDir, res.OpenPath, false)
+			}
+		}
+		if res.RevealPath != "" {
+			openLocalPathInOS(rt.cfg.DownloadsDir, res.RevealPath, true)
+		}
+		s.notifyRedraw()
+	}
+	return res, nil
 }

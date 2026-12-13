@@ -456,6 +456,21 @@ func NewWorkspace(dataDir string) *Workspace {
 		},
 		ApplyNoteWrite: w.applyPluginNoteWrite,
 		ApplyNoteTrash: w.applyPluginNoteTrash,
+		OpenNote: func(absPath string) error {
+			if !mygo.App.IsReady() {
+				return w.OpenNote(absPath, 0)
+			}
+			ch := make(chan error, 1)
+			mygo.RunOnMain(func() {
+				if w.pluginUI != nil && w.pluginUI.systemReveal != nil {
+					w.pluginUI.systemReveal()
+				}
+				err := w.OpenNote(absPath, 0)
+				w.RequestRedraw()
+				ch <- err
+			})
+			return <-ch
+		},
 		OnIgnoredDirsChanged: func() {
 			if w.searchWin != nil {
 				w.searchWin.Invalidate()
@@ -2381,6 +2396,20 @@ func (w *Workspace) notifyPluginNoteSaved(absPath string) {
 		}
 		sup.NotifyNoteSavedFrom(source, absPath)
 	}
+}
+
+// HandlePluginURI routes an inbound block://plugin/<id>/<action>?... or
+// blockmd://plugin/<id>/<action>?... deep link to the target plugin asynchronously.
+func (w *Workspace) HandlePluginURI(rawURL string) {
+	sup := w.Plugins()
+	if sup == nil {
+		return
+	}
+	go func() {
+		if err := sup.DispatchPluginURI(rawURL); err != nil {
+			files.LogWarnf("plugin uri dispatch failed: %v", err)
+		}
+	}()
 }
 
 // openSessionPathLocked maps a plugin-supplied path to the key of an open

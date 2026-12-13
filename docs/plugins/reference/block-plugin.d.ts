@@ -568,6 +568,76 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; formats: Array<"text" | "html" | "markdown" | "image"> };
     };
+    /** Decrypt and authenticate AES-256-GCM ciphertext. */
+    "host.crypto.decrypt": {
+      params: {
+        /** Only "aes-256-gcm" is supported (default if omitted). */
+        algorithm?: "aes-256-gcm";
+        /** Base64 ciphertext including the 16-byte GCM authentication tag. */
+        ciphertext_base64: string;
+        /** Exact 12-byte Base64 nonce returned by host.crypto.encrypt. */
+        nonce_base64: string;
+        /** Exact 32-byte Base64 key; provide exactly one of key_base64 or password. */
+        key_base64?: string;
+        /** Non-empty password (requires salt_base64 and iterations); exclusive with key_base64. */
+        password?: string;
+        /** Required with password: Base64 salt returned by host.crypto.encrypt. */
+        salt_base64?: string;
+        /** Required with password: PBKDF2 iteration count (10000–600000). */
+        iterations?: number;
+        /** Optional UTF-8 AAD matching encryption (exclusive with aad_base64). */
+        aad_text?: string;
+        /** Optional Base64 AAD matching encryption (exclusive with aad_text). */
+        aad_base64?: string;
+      };
+      result: { plaintext_base64: string; plaintext_text?: string; is_utf8: boolean };
+    };
+    /** Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256. */
+    "host.crypto.derive_key": {
+      params: {
+        /** Key derivation algorithm (case-insensitive). */
+        algorithm: "pbkdf2-sha256" | "hkdf-sha256";
+        /** Password string; provide exactly one of password, key_text, or key_base64. */
+        password?: string;
+        /** UTF-8 input key; provide exactly one of password, key_text, or key_base64. */
+        key_text?: string;
+        /** Base64 input key; provide exactly one of password, key_text, or key_base64. */
+        key_base64?: string;
+        /** Optional Base64 salt; omitted generates a fresh 16-byte random salt. */
+        salt_base64?: string;
+        /** Optional UTF-8 context info for hkdf-sha256 only (exclusive with info_base64). */
+        info_text?: string;
+        /** Optional Base64 context info for hkdf-sha256 only (exclusive with info_text). */
+        info_base64?: string;
+        /** Optional PBKDF2 iteration count (10000–600000, default 210000); invalid for hkdf-sha256. */
+        iterations?: number;
+        /** Output key length in bytes (16–64, default 32). */
+        length?: number;
+      };
+      result: { algorithm: "pbkdf2-sha256" | "hkdf-sha256"; key_base64: string; key_hex: string; salt_base64: string; iterations?: number; length: number };
+    };
+    /** Encrypt data with authenticated AES-256-GCM using a host-generated random nonce. */
+    "host.crypto.encrypt": {
+      params: {
+        /** Only "aes-256-gcm" is supported (default if omitted). */
+        algorithm?: "aes-256-gcm";
+        /** UTF-8 plaintext (<= 16 MiB); provide exactly one of plaintext_text or plaintext_base64. */
+        plaintext_text?: string;
+        /** Base64 plaintext (<= 16 MiB decoded); provide exactly one of plaintext_text or plaintext_base64. */
+        plaintext_base64?: string;
+        /** Exact 32-byte Base64 key; provide exactly one of key_base64 or password. */
+        key_base64?: string;
+        /** Non-empty password (host generates fresh 16-byte salt and derives via PBKDF2-SHA256); exclusive with key_base64. */
+        password?: string;
+        /** Optional PBKDF2 iterations for password mode (10000–600000, default 210000). */
+        iterations?: number;
+        /** Optional UTF-8 additional authenticated data (<= 64 KiB, exclusive with aad_base64). */
+        aad_text?: string;
+        /** Optional Base64 additional authenticated data (<= 64 KiB, exclusive with aad_text). */
+        aad_base64?: string;
+      };
+      result: { algorithm: "aes-256-gcm"; ciphertext_base64: string; nonce_base64: string; kdf?: "pbkdf2-sha256"; salt_base64?: string; iterations?: number };
+    };
     /** Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. */
     "host.crypto.hash": {
       params: {
@@ -597,6 +667,19 @@ declare namespace BlockPlugin {
         data_base64?: string;
       };
       result: { algorithm: "sha1" | "sha256" | "sha512"; hex: string; base64: string };
+    };
+    /** Generate cryptographically secure random bytes using the host CSPRNG. */
+    "host.crypto.random_bytes": {
+      params: {
+        /** Number of random bytes (1–4096). */
+        length: number;
+      };
+      result: { base64: string; hex: string; length: number };
+    };
+    /** Generate a random RFC 4122 version 4 UUID. */
+    "host.crypto.random_uuid": {
+      params: {};
+      result: { uuid: string };
     };
     /** Parse Markdown into native blocks and insert or replace at the cursor/selection. Permission: editor:write. */
     "host.editor.insert": {

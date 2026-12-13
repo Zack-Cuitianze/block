@@ -15,7 +15,7 @@ All host ↔ plugin messages are newline-delimited UTF-8 JSON-RPC 2.0 (`\n`). `e
 The table below is generated and verified automatically by `bun run docs:sync` via `scripts/extract_host_methods` against `internal/plugins/` Go source AST—eliminating method count drift permanently:
 
 <!-- host-methods-table:start -->
-> Generated from Go source by `bun run docs:sync`: **82** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
+> Generated from Go source by `bun run docs:sync`: **87** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
 
 | Method | Required Permission / Manifest Condition | Purpose | Details |
 | --- | --- | --- | --- |
@@ -25,8 +25,13 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.ai.status` | `ai:complete` | Query whether host AI is enabled, ready, and currently streaming. | [Details](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + active user action & window focus | Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. | [Details](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + active user action & window focus | Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. | [Details](#host-clipboard-write) |
+| `host.crypto.decrypt` | None | Decrypt and authenticate AES-256-GCM ciphertext. | [Details](#host-crypto-decrypt) |
+| `host.crypto.derive_key` | None | Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256. | [Details](#host-crypto-derive-key) |
+| `host.crypto.encrypt` | None | Encrypt data with authenticated AES-256-GCM using a host-generated random nonce. | [Details](#host-crypto-encrypt) |
 | `host.crypto.hash` | None (`system:fs` when `file_path` is passed) | Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file. | [Details](#host-crypto-hash) |
 | `host.crypto.hmac` | None | Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. | [Details](#host-crypto-hmac) |
+| `host.crypto.random_bytes` | None | Generate cryptographically secure random bytes using the host CSPRNG. | [Details](#host-crypto-random-bytes) |
+| `host.crypto.random_uuid` | None | Generate a random RFC 4122 version 4 UUID. | [Details](#host-crypto-random-uuid) |
 | `host.editor.insert` | `editor:write` | Parse Markdown into native blocks and insert or replace at the cursor/selection. | [Details](#host-editor-insert) |
 | `host.editor.selection` | `editor:read` | Read the active editor selection text, note path, and focus state. | [Details](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + binary in `manifest.exec_allowlist` | Run an allowlisted executable without a shell and capture its output. | [Details](#host-exec-run) |
@@ -330,6 +335,89 @@ callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p
 
 ### `host.crypto.*`
 
+#### `host.crypto.decrypt`
+
+Decrypt and authenticate AES-256-GCM ciphertext.
+
+Permission / preconditions: None
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `algorithm` | `"aes-256-gcm"` |  | Only "aes-256-gcm" is supported (default if omitted). |
+| `ciphertext_base64` | `string` | ✓ | Base64 ciphertext including the 16-byte GCM authentication tag. |
+| `nonce_base64` | `string` | ✓ | Exact 12-byte Base64 nonce returned by host.crypto.encrypt. |
+| `key_base64` | `string` |  | Exact 32-byte Base64 key; provide exactly one of key_base64 or password. |
+| `password` | `string` |  | Non-empty password (requires salt_base64 and iterations); exclusive with key_base64. |
+| `salt_base64` | `string` |  | Required with password: Base64 salt returned by host.crypto.encrypt. |
+| `iterations` | `number` |  | Required with password: PBKDF2 iteration count (10000–600000). |
+| `aad_text` | `string` |  | Optional UTF-8 AAD matching encryption (exclusive with aad_base64). |
+| `aad_base64` | `string` |  | Optional Base64 AAD matching encryption (exclusive with aad_text). |
+
+Returns: `{ plaintext_base64: string; plaintext_text?: string; is_utf8: boolean }`
+
+- No permission required; any authentication mismatch returns -32004 (decryption failed: authentication failed); plaintext_text is included only when valid UTF-8.
+
+```js
+const dec = callHost("host.crypto.decrypt", { ciphertext_base64: enc.ciphertext_base64, nonce_base64: enc.nonce_base64, password: "pass", salt_base64: enc.salt_base64, iterations: enc.iterations });
+```
+
+#### `host.crypto.derive_key`
+
+Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256.
+
+Permission / preconditions: None
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `algorithm` | `"pbkdf2-sha256" \| "hkdf-sha256"` | ✓ | Key derivation algorithm (case-insensitive). |
+| `password` | `string` |  | Password string; provide exactly one of password, key_text, or key_base64. |
+| `key_text` | `string` |  | UTF-8 input key; provide exactly one of password, key_text, or key_base64. |
+| `key_base64` | `string` |  | Base64 input key; provide exactly one of password, key_text, or key_base64. |
+| `salt_base64` | `string` |  | Optional Base64 salt; omitted generates a fresh 16-byte random salt. |
+| `info_text` | `string` |  | Optional UTF-8 context info for hkdf-sha256 only (exclusive with info_base64). |
+| `info_base64` | `string` |  | Optional Base64 context info for hkdf-sha256 only (exclusive with info_text). |
+| `iterations` | `number` |  | Optional PBKDF2 iteration count (10000–600000, default 210000); invalid for hkdf-sha256. |
+| `length` | `number` |  | Output key length in bytes (16–64, default 32). |
+
+Returns: `{ algorithm: "pbkdf2-sha256" \| "hkdf-sha256"; key_base64: string; key_hex: string; salt_base64: string; iterations?: number; length: number }`
+
+- No permission required; pbkdf2-sha256 rejects empty salts and returns iterations.
+
+```js
+const k = callHost("host.crypto.derive_key", { algorithm: "pbkdf2-sha256", password: "secret", length: 32 });
+```
+
+#### `host.crypto.encrypt`
+
+Encrypt data with authenticated AES-256-GCM using a host-generated random nonce.
+
+Permission / preconditions: None
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `algorithm` | `"aes-256-gcm"` |  | Only "aes-256-gcm" is supported (default if omitted). |
+| `plaintext_text` | `string` |  | UTF-8 plaintext (<= 16 MiB); provide exactly one of plaintext_text or plaintext_base64. |
+| `plaintext_base64` | `string` |  | Base64 plaintext (<= 16 MiB decoded); provide exactly one of plaintext_text or plaintext_base64. |
+| `key_base64` | `string` |  | Exact 32-byte Base64 key; provide exactly one of key_base64 or password. |
+| `password` | `string` |  | Non-empty password (host generates fresh 16-byte salt and derives via PBKDF2-SHA256); exclusive with key_base64. |
+| `iterations` | `number` |  | Optional PBKDF2 iterations for password mode (10000–600000, default 210000). |
+| `aad_text` | `string` |  | Optional UTF-8 additional authenticated data (<= 64 KiB, exclusive with aad_base64). |
+| `aad_base64` | `string` |  | Optional Base64 additional authenticated data (<= 64 KiB, exclusive with aad_text). |
+
+Returns: `{ algorithm: "aes-256-gcm"; ciphertext_base64: string; nonce_base64: string; kdf?: "pbkdf2-sha256"; salt_base64?: string; iterations?: number }`
+
+- No permission required; rejects caller-supplied nonce/iv and always generates a fresh 12-byte random nonce on host; insecure ECB/CBC modes are forbidden.
+
+```js
+const enc = callHost("host.crypto.encrypt", { plaintext_text: "hello", password: "pass" });
+```
+
 #### `host.crypto.hash`
 
 Compute SHA-1, SHA-256, SHA-512, or MD5 hash of text, Base64, or a granted file.
@@ -375,6 +463,42 @@ Returns: `{ algorithm: "sha1" \| "sha256" \| "sha512"; hex: string; base64: stri
 
 ```js
 const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg });
+```
+
+#### `host.crypto.random_bytes`
+
+Generate cryptographically secure random bytes using the host CSPRNG.
+
+Permission / preconditions: None
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `length` | `number` | ✓ | Number of random bytes (1–4096). |
+
+Returns: `{ base64: string; hex: string; length: number }`
+
+- No permission required; backed by host crypto/rand for keys, salts, and tokens.
+
+```js
+const { base64: key } = callHost("host.crypto.random_bytes", { length: 32 });
+```
+
+#### `host.crypto.random_uuid`
+
+Generate a random RFC 4122 version 4 UUID.
+
+Permission / preconditions: None
+
+Params: none (`{}`)
+
+Returns: `{ uuid: string }`
+
+- No permission required; returns a lowercase 36-character RFC 4122 v4 UUID.
+
+```js
+const { uuid } = callHost("host.crypto.random_uuid", {});
 ```
 
 ### `host.editor.*`

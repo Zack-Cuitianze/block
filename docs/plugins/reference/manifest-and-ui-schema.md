@@ -60,10 +60,10 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `category` | Recommended (required for language) | 5 display tabs: `"appearance"`, `"edit"`, `"organize"`, `"ai"`, `"tools"` (default if omitted); plus `"language"` (hidden from main tabs, shown in search/installed). Retired `"sync"` / `"publish"` map to `"tools"`; official plugins must specify a current category |
 | `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Pure `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
 | `surfaces` | No | Only `["settings_page"]` or `[]` (other surfaces derive automatically from `contributes`) |
-| `permissions` | No | Deduplicated array of **30 valid permissions** across 3 tiers (see §1.2) |
+| `permissions` | No | Deduplicated array of **31 valid permissions** across 3 tiers (see §1.2) |
 | `network_domains` | No | `<= 64` entries (case-insensitive dedup) restricting `host.http.request` targets and redirects: exact host (`"api.example.com"`), explicit host:port (`"127.0.0.1:8080"`), or single-label wildcard (`"*.example.com"`, subdomains only). No scheme/path/whitespace. Runtime always blocks unspecified, link-local, and `0.0.0.0/8`; when set, non-literal/non-`localhost` domains resolving to private/loopback IPs are also blocked |
 | `exec_allowlist` | No | `<= 8` case-sensitive bare binary names from host `PATH` (`^[a-zA-Z0-9._-]+$`, no `.`/`..`/separators). Forbidden shells/interpreters (checked lowercase after stripping `.exe`/`.cmd`/`.bat`/`.com`): `sh`, `bash`, `zsh`, `dash`, `fish`, `cmd`, `powershell`, `pwsh`, `python`, `pythonw`, `py`, `pyw`, `node`, `perl`, `ruby`, `osascript`, and `^(pythonw?\|pyw?)[0-9]+(\.[0-9]+)*$` |
-| `contributes` | No | Host UI, file viewer, and language contributions (**21 types**, see §4) |
+| `contributes` | No | Host UI, URI route, file viewer, and language contributions (**22 types**, see §4) |
 | `icon` | Yes | `DuoIconSpec`: `view_box` fixed `"0 0 24 24"`, `>= 1` `stroke_paths`, optional `fill_paths`, `accent_paths` & `accent_fill_paths` (**4 layers `<= 16` paths combined**, `<= 4096` bytes total, `<= 256` commands/path starting with `M`/`m`; note `UIIcon` uses the first 3 layers only) |
 | `repo` | No | GitHub slug `"owner/repo"` (`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`), must match actual repo on Store |
 | `permission_reasons` | No | `map<Permission, LocalizedText>`, keys must be in `permissions`; `zh <= 80`, `en <= 140` runes, zero Emoji; shown in permission dialogs and Store pills |
@@ -77,13 +77,13 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 
 Top-level `ai.capabilities` accepts 1–32 entries. Unique IDs and up to 16 optional `side_effects` labels match `^[a-z][a-z0-9_-]{0,31}$`. Use a nonblank single-line `description` of up to 240 characters. `entry` accepts `settings` with `settings_page` and no command, or `command` with `command` pointing to a declared non-hidden command. `requires_configuration` is an optional boolean. Metadata cannot register actions or grant permission. Omit `ai` for older strict hosts that reject the field.
 
-### 1.2 All 30 Permissions Across 3 Tiers
+### 1.2 All 31 Permissions Across 3 Tiers
 
-1. **5 Sensitive Groups (15 permissions — prompt user on first install or escalation)**:
+1. **5 Sensitive Groups (16 permissions — prompt user on first install or escalation)**:
    - **Notes & Editor (5)**: `notes:read`, `notes:write`, `notes:path` (host absolute path in `plugin.command` `context.file`), `editor:read`, `editor:write`
    - **System Credentials (1)**: `system:secrets` (per-plugin OS keychain / credential store)
    - **Clipboard (2)**: `system:clipboard_read`, `system:clipboard_write`
-   - **System Files & External Actions (6)**: `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`
+   - **System Files & External Actions (7)**: `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
    - **Network (1)**: `network` (`host.http.request`, paired with `network_domains`)
 2. **Silent Event Subscriptions (3 permissions — no consent prompt)**:
    - `events:note_saved` (`note.saved` / `note.deleted`)
@@ -910,9 +910,9 @@ No other fields are valid for this kind.
 
 - Surface identifiers: `"settings_page"` (from `manifest.surfaces`), `"settings_section:<id>"`, `"panel:<id>"`, `"sidebar_section:<id>"`, `"dialog:<id>"`. Isolated per `(plugin_id, notebook_root, surface)`.
 - Contribution `id` must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within its category.
-- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16.
+- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
 
-### 4.2 All 21 `contributes` Types
+### 4.2 All 22 `contributes` Types
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
@@ -943,6 +943,7 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
 | `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
+| `uri_handlers` | Inbound `block://plugin/<id>/<action>?...` and `blockmd://plugin/<id>/<action>?...` routes (cap: 16; requires sensitive permission `events:uri`): `action` (`^[a-z0-9][a-z0-9_-]{0,47}$`, unique per plugin), `title` (`LocalizedText`), optional `description` (`LocalizedText`). Host rejects userinfo, URLs > 32 KiB, NULs, and undeclared actions, and delivers `{action, raw_url, path, query, query_all, fragment, timestamp}` to `plugin.uri` (optional return: `message`/`status`, `body`, `tone`, `open_path`, `reveal_path`) |
 
 ### One renderer for desktop, web and mobile collaboration
 

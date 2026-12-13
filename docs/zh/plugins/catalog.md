@@ -87,4 +87,4 @@
 | `block-tarot` | blockmd-plugins/block-tarot | `settings_page`, `ui:appearance`, `events:workspace`, `events:note_saved`, `notes:read`, `ai:complete` |
 | `block-warm-paper` | blockmd-plugins/block-warm-paper | `settings_page`, `ui:appearance` |
 
-`contributes` · `backdrops`, `block_decorators`, `commands`, `dialogs`, `editor_menu`, `file_badges`, `file_icons`, `file_viewers`, `ignored_dirs`, `languages`, `menubar_items`, `page_menu`, `panels`, `settings_sections`, `sidebar_menu`, `sidebar_sections`, `stages`, `status_items`, `tab_menu`, `themes`, `titlebar_buttons`
+`contributes` · `backdrops`, `block_decorators`, `commands`, `dialogs`, `editor_menu`, `file_badges`, `file_icons`, `file_viewers`, `ignored_dirs`, `languages`, `menubar_items`, `page_menu`, `panels`, `settings_sections`, `sidebar_menu`, `sidebar_sections`, `stages`, `status_items`, `tab_menu`, `themes`, `titlebar_buttons`, `uri_handlers`

@@ -184,6 +184,9 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			for _, v := range c.FileViewers {
 				add("viewers", v.ID, v.Title.Resolve(loc)+" · "+strings.Join(v.Extensions, ", "))
 			}
+			for _, v := range c.URIHandlers {
+				add("uri_handlers", v.Action, v.Title.Resolve(loc))
+			}
 			dirs = append(dirs, c.IgnoredDirs...)
 		}
 		slices.Sort(dirs)
@@ -471,6 +474,7 @@ func (p *displayPreferences) visibleContributions(plugin string, src *Contribute
 	c.TabMenu = visibleItems(p, plugin, "tab_menu", c.TabMenu, menuID)
 	c.Panels = visibleItems(p, plugin, "panels", c.Panels, func(v PanelContrib) string { return v.ID })
 	c.MenubarItems = visibleItems(p, plugin, "menubar", c.MenubarItems, func(v MenubarItemContrib) string { return v.ID })
+	c.URIHandlers = visibleItems(p, plugin, "uri_handlers", c.URIHandlers, func(v URIHandlerContrib) string { return v.Action })
 	if p.Hidden[displayKey(plugin, "backdrops", "*")] {
 		c.Backdrops = nil
 	}

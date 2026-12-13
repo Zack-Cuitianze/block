@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 21 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 22 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
 | Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Insertion requires `editor:write` |
+| Inbound `blockmd://plugin/<id>/<action>` link | `uri_handlers` | `plugin.uri` | Sensitive permission `events:uri` |
 
 <!-- recipe:start commands -->
 ## `commands` · Commands & Shortcuts
@@ -818,3 +819,34 @@ return{ok:true};
 });
 ```
 <!-- recipe:end block_decorators -->
+
+<!-- recipe:start uri_handlers -->
+## `uri_handlers` · Inbound URI Handlers
+**Users say**: "Let a browser bookmarklet or external app trigger my plugin via `blockmd://plugin/<id>/clip?url=...`."
+**Key points**: Cap: 16; `action` matches `^[a-z0-9][a-z0-9_-]{0,47}$` and must be unique per plugin; requires sensitive permission `events:uri`. Block routes `block://plugin/<id>/<action>` and `blockmd://plugin/<id>/<action>` to `plugin.uri({action, raw_url, path, query, query_all, fragment, timestamp})`.
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"recipe-uri-handlers","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"链接剪藏入口","en":"URI Clip Handler"},"summary":{"zh":"接收外部 blockmd:// 链接参数并提示。","en":"Receive external blockmd:// URI parameters."},
+"entry":{"js":"main.js"},"permissions":["events:uri"],
+"contributes":{"uri_handlers":[{"action":"clip","title":{"zh":"剪藏链接","en":"Clip Link"},"description":{"zh":"接收外部网页传入的 url 参数。","en":"Accept a url query parameter from external links."}}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `main.js`
+```js
+import{serve}from"/runtime/block-sdk.js";
+let en=0;const tr=(z,e)=>en?e:z;
+serve((m,p)=>{
+if(m==="plugin.initialize"){en=/^en/i.test(p?.locale||"");return{ready:true};}
+if(m==="plugin.uri"&&p?.action==="clip"){
+const u=p?.query?.url||"";
+return{ok:true,tone:"success",message:u?tr("已收到链接："+u,"Received link: "+u):tr("未提供 url 参数","Missing url parameter")};
+}
+return{ok:true};
+});
+```
+<!-- recipe:end uri_handlers -->

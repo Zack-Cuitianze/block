@@ -30,11 +30,11 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. 精确词表（AST 注入，词表外的名字会被拒绝，共 82 个 host.*）
-- 敏权(15)：ai:complete|editor:read|editor:write|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
+## 3. 精确词表（AST 注入，词表外的名字会被拒绝，共 87 个 host.*）
+- 敏权(16)：ai:complete|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - 事件(3)：events:note_saved|events:system|events:workspace（storage/ui:*/system:notify/system:badge 免声明）
 - UIItem(16)：actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(21)：backdrops(编辑区背景)|block_decorators(特殊块装饰与跨端渲染)|commands(命令/快捷键)|dialogs(弹窗)|editor_menu(编辑器右键)|file_badges(文件树角标)|file_icons(文件图标包)|file_viewers(打开某种格式)|ignored_dirs(隐藏目录)|languages(语法高亮)|menubar_items(系统菜单栏图标)|page_menu(页面⋯菜单)|panels(右侧面板)|settings_sections(设置页区块)|sidebar_menu(文件树右键)|sidebar_sections(左栏卡片)|stages(全屏网页舞台)|status_items(底部状态栏)|tab_menu(标签页右键)|themes(主题皮肤)|titlebar_buttons(顶栏按钮)
+- contributes(22)：backdrops(编辑区背景)|block_decorators(特殊块装饰与跨端渲染)|commands(命令/快捷键)|dialogs(弹窗)|editor_menu(编辑器右键)|file_badges(文件树角标)|file_icons(文件图标包)|file_viewers(打开某种格式)|ignored_dirs(隐藏目录)|languages(语法高亮)|menubar_items(系统菜单栏图标)|page_menu(页面⋯菜单)|panels(右侧面板)|settings_sections(设置页区块)|sidebar_menu(文件树右键)|sidebar_sections(左栏卡片)|stages(全屏网页舞台)|status_items(底部状态栏)|tab_menu(标签页右键)|themes(主题皮肤)|titlebar_buttons(顶栏按钮)|uri_handlers(入站链接路由)
 - blockView(file_viewers)：await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
 - blockView(stages)：await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 
@@ -79,11 +79,11 @@ serve(async(m,p)=>{
   return m==='plugin.shutdown'?{ok:true}:{handled:false};
 });
 
-## 3. Exact Vocabularies (AST-Injected; other names are rejected; 82 host.* methods)
-- Sensitive(15): ai:complete|editor:read|editor:write|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
+## 3. Exact Vocabularies (AST-Injected; other names are rejected; 87 host.* methods)
+- Sensitive(16): ai:complete|editor:read|editor:write|events:uri|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - Events(3): events:note_saved|events:system|events:workspace (storage/ui:*/system:notify/system:badge auto-granted)
 - UIItem(16): actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(21): backdrops(editor background)|block_decorators(block decorators and cross-platform rendering)|commands(commands/shortcuts)|dialogs(modal dialog)|editor_menu(editor context menu)|file_badges(file tree badge)|file_icons(file icon pack)|file_viewers(open a file format in a tab)|ignored_dirs(hidden dirs)|languages(syntax highlighting)|menubar_items(OS menubar icon)|page_menu(page ... menu)|panels(right side panel)|settings_sections(settings section)|sidebar_menu(file tree context menu)|sidebar_sections(left sidebar card)|stages(full-screen web stage)|status_items(status bar)|tab_menu(tab context menu)|themes(theme skin)|titlebar_buttons(titlebar button)
+- contributes(22): backdrops(editor background)|block_decorators(block decorators and cross-platform rendering)|commands(commands/shortcuts)|dialogs(modal dialog)|editor_menu(editor context menu)|file_badges(file tree badge)|file_icons(file icon pack)|file_viewers(open a file format in a tab)|ignored_dirs(hidden dirs)|languages(syntax highlighting)|menubar_items(OS menubar icon)|page_menu(page ... menu)|panels(right side panel)|settings_sections(settings section)|sidebar_menu(file tree context menu)|sidebar_sections(left sidebar card)|stages(full-screen web stage)|status_items(status bar)|tab_menu(tab context menu)|themes(theme skin)|titlebar_buttons(titlebar button)|uri_handlers(inbound URI route)
 - blockView(file_viewers): await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
 - blockView(stages): await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 

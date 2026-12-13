@@ -150,6 +150,32 @@ type ActionResult struct {
 	SyncedNotebooks []string       `json:"synced_notebooks,omitempty"`
 }
 
+// URIRequest carries a parsed inbound block://plugin/<id>/<action>?... or
+// blockmd://plugin/<id>/<action>?... deep link into plugin.uri.
+type URIRequest struct {
+	Action    string              `json:"action"`
+	RawURL    string              `json:"raw_url"`
+	Path      string              `json:"path"`
+	Query     map[string]string   `json:"query"`
+	QueryAll  map[string][]string `json:"query_all"`
+	Fragment  string              `json:"fragment"`
+	Timestamp string              `json:"timestamp"`
+}
+
+// URIResult captures the standard optional response returned by plugin.uri.
+type URIResult struct {
+	OK             *bool
+	Handled        *bool
+	Tone           string
+	Status         string
+	Message        string
+	Body           string
+	ShowPluginIcon *bool
+	Action         *ToastAction
+	OpenPath       string
+	RevealPath     string
+}
+
 const (
 	maxStderrBytes = 64 * 1024
 	// host.log caps so a plugin cannot flood block.log.
@@ -974,6 +1000,52 @@ func (rt *Runtime) NotifyNoteEventResult(ctx context.Context, eventName, noteboo
 		return "skipped", nil
 	}
 	return outcome, nil
+}
+
+// CallURI invokes plugin.uri on the runtime for a validated inbound URI action.
+func (rt *Runtime) CallURI(ctx context.Context, req URIRequest) (*URIResult, error) {
+	if !rt.manifest.HasPermission(PermEventsURI) {
+		return nil, fmt.Errorf("plugin %q lacks permission %q", rt.manifest.ID, PermEventsURI)
+	}
+	if !rt.manifest.Contributes.hasURIHandler(req.Action) {
+		return nil, fmt.Errorf("uri handler action %q not declared in manifest", req.Action)
+	}
+	if req.Query == nil {
+		req.Query = map[string]string{}
+	}
+	if req.QueryAll == nil {
+		req.QueryAll = map[string][]string{}
+	}
+	if strings.TrimSpace(req.Timestamp) == "" {
+		req.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
+	var rawRes struct {
+		OK             *bool        `json:"ok,omitempty"`
+		Handled        *bool        `json:"handled,omitempty"`
+		Tone           string       `json:"tone,omitempty"`
+		Status         string       `json:"status,omitempty"`
+		Message        string       `json:"message,omitempty"`
+		Body           string       `json:"body,omitempty"`
+		ShowPluginIcon *bool        `json:"show_plugin_icon,omitempty"`
+		Action         *ToastAction `json:"action,omitempty"`
+		OpenPath       string       `json:"open_path,omitempty"`
+		RevealPath     string       `json:"reveal_path,omitempty"`
+	}
+	if err := rt.call(ctx, "plugin.uri", req, &rawRes); err != nil {
+		return nil, err
+	}
+	return &URIResult{
+		OK:             rawRes.OK,
+		Handled:        rawRes.Handled,
+		Tone:           strings.TrimSpace(rawRes.Tone),
+		Status:         strings.TrimSpace(rawRes.Status),
+		Message:        strings.TrimSpace(rawRes.Message),
+		Body:           strings.TrimSpace(rawRes.Body),
+		ShowPluginIcon: rawRes.ShowPluginIcon,
+		Action:         rawRes.Action,
+		OpenPath:       strings.TrimSpace(rawRes.OpenPath),
+		RevealPath:     strings.TrimSpace(rawRes.RevealPath),
+	}, nil
 }
 
 func (rt *Runtime) markStopping() {
@@ -2019,7 +2091,13 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		"host.fs.create_asset_url":
 		return rt.dispatchFSHostMethod(method, params, action)
 
-	case "host.crypto.hash", "host.crypto.hmac":
+	case "host.crypto.hash",
+		"host.crypto.hmac",
+		"host.crypto.random_bytes",
+		"host.crypto.random_uuid",
+		"host.crypto.derive_key",
+		"host.crypto.encrypt",
+		"host.crypto.decrypt":
 		return rt.dispatchCryptoHostMethod(method, params)
 
 	case "host.http.request":

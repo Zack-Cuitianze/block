@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 06 · 21 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
+# 模板 06 · 22 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
 
 > [← 模板 05：语言与主题](05-language-and-theme.md) · [插件文档总览](../README.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 21 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 22 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@
 | 浅色/深色护眼主题皮肤 | `themes` | `host.ui.set_theme_skin`/`theme_skin_state` | 免声明（`ui:appearance`） |
 | 写作区底层铺点阵纸/水印 | `backdrops` | `host.ui.set_backdrop`/`backdrop` | 免声明（`ui:appearance`） |
 | 自定义代码块或提示卡 | `block_decorators` | 渲染器或注释签名 | 插入需 `editor:write` |
+| 外部 `blockmd://plugin/<id>/<action>` 唤起 | `uri_handlers` | `plugin.uri` | 敏感权限 `events:uri` |
 
 <!-- recipe:start commands -->
 ## `commands` · 命令/快捷键
@@ -818,3 +819,34 @@ return{ok:true};
 });
 ```
 <!-- recipe:end block_decorators -->
+
+<!-- recipe:start uri_handlers -->
+## `uri_handlers` · 入站链接路由
+**用户会这么说**：「让浏览器书签或外部应用点 `blockmd://plugin/<id>/clip?url=...` 直接唤起我的插件」。
+**要点**：上限 16；`action` 匹配 `^[a-z0-9][a-z0-9_-]{0,47}$` 且同插件唯一；必须声明敏感权限 `events:uri`。宿主将 `block://plugin/<id>/<action>` 与 `blockmd://plugin/<id>/<action>` 路由到 `plugin.uri({action, raw_url, path, query, query_all, fragment, timestamp})`。
+
+File: `manifest.json`
+```json
+{
+"app":"blockmd","schema_version":1,"id":"recipe-uri-handlers","category":"tools","version":"1.0.0","author":"Block",
+"name":{"zh":"链接剪藏入口","en":"URI Clip Handler"},"summary":{"zh":"接收外部 blockmd:// 链接参数并提示。","en":"Receive external blockmd:// URI parameters."},
+"entry":{"js":"main.js"},"permissions":["events:uri"],
+"contributes":{"uri_handlers":[{"action":"clip","title":{"zh":"剪藏链接","en":"Clip Link"},"description":{"zh":"接收外部网页传入的 url 参数。","en":"Accept a url query parameter from external links."}}]},
+"icon":{"view_box":"0 0 24 24","stroke_paths":["M6 3h9l4 4v14H6z"]}
+}
+```
+
+File: `main.js`
+```js
+import{serve}from"/runtime/block-sdk.js";
+let en=0;const tr=(z,e)=>en?e:z;
+serve((m,p)=>{
+if(m==="plugin.initialize"){en=/^en/i.test(p?.locale||"");return{ready:true};}
+if(m==="plugin.uri"&&p?.action==="clip"){
+const u=p?.query?.url||"";
+return{ok:true,tone:"success",message:u?tr("已收到链接："+u,"Received link: "+u):tr("未提供 url 参数","Missing url parameter")};
+}
+return{ok:true};
+});
+```
+<!-- recipe:end uri_handlers -->

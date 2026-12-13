@@ -15,7 +15,7 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **82** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **87** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
@@ -25,8 +25,13 @@
 | `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及当前是否正在生成。 | [详情](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。 | [详情](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。 | [详情](#host-clipboard-write) |
+| `host.crypto.decrypt` | 无需权限 | 使用 AES-256-GCM 解密并校验认证标签。 | [详情](#host-crypto-decrypt) |
+| `host.crypto.derive_key` | 无需权限 | 使用 PBKDF2-SHA256 或 HKDF-SHA256 派生对称密钥。 | [详情](#host-crypto-derive-key) |
+| `host.crypto.encrypt` | 无需权限 | 使用 AES-256-GCM 认证加密明文（随机 nonce 由宿主强制生成）。 | [详情](#host-crypto-encrypt) |
 | `host.crypto.hash` | 无需权限（传 `file_path` 需 `system:fs`） | 计算文本、Base64 或授权文件的 SHA/MD5 哈希摘要。 | [详情](#host-crypto-hash) |
 | `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。 | [详情](#host-crypto-hmac) |
+| `host.crypto.random_bytes` | 无需权限 | 使用系统安全随机源生成指定长度的随机字节。 | [详情](#host-crypto-random-bytes) |
+| `host.crypto.random_uuid` | 无需权限 | 生成随机 RFC 4122 v4 UUID。 | [详情](#host-crypto-random-uuid) |
 | `host.editor.insert` | `editor:write` | 把 Markdown 解析为原生块并在光标或选区处插入或替换。 | [详情](#host-editor-insert) |
 | `host.editor.selection` | `editor:read` | 读取当前编辑器的选中文本、活动笔记路径与聚焦状态。 | [详情](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + 程序须在 `manifest.exec_allowlist` | 无 Shell 运行白名单命令行程序并捕获输出。 | [详情](#host-exec-run) |
@@ -330,6 +335,89 @@ callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p
 
 ### `host.crypto.*`
 
+#### `host.crypto.decrypt`
+
+使用 AES-256-GCM 解密并校验认证标签。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `algorithm` | `"aes-256-gcm"` |  | 仅支持 "aes-256-gcm"（省略默认）。 |
+| `ciphertext_base64` | `string` | ✓ | 含 16 字节 GCM 标签的 Base64 密文。 |
+| `nonce_base64` | `string` | ✓ | 严格 12 字节的 Base64 nonce。 |
+| `key_base64` | `string` |  | 严格 32 字节 Base64 密钥；与 password 二选一必填。 |
+| `password` | `string` |  | 非空口令（须配合 salt_base64 与 iterations）；与 key_base64 二选一必填。 |
+| `salt_base64` | `string` |  | password 模式必填，加密时返回的 Base64 盐值。 |
+| `iterations` | `number` |  | password 模式必填，PBKDF2 轮数 10000–600000。 |
+| `aad_text` | `string` |  | 可选 UTF-8 附加认证数据（须与加密一致，与 aad_base64 互斥）。 |
+| `aad_base64` | `string` |  | 可选 Base64 附加认证数据（须与加密一致，与 aad_text 互斥）。 |
+
+返回：`{ plaintext_base64: string; plaintext_text?: string; is_utf8: boolean }`
+
+- 免权限；密钥/口令错误、密文或 AAD 任意篡改均统一返回 -32004（decryption failed: authentication failed）；仅当明文为有效 UTF-8 时提供 plaintext_text。
+
+```js
+const dec = callHost("host.crypto.decrypt", { ciphertext_base64: enc.ciphertext_base64, nonce_base64: enc.nonce_base64, password: "pass", salt_base64: enc.salt_base64, iterations: enc.iterations });
+```
+
+#### `host.crypto.derive_key`
+
+使用 PBKDF2-SHA256 或 HKDF-SHA256 派生对称密钥。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `algorithm` | `"pbkdf2-sha256" \| "hkdf-sha256"` | ✓ | 派生算法（大小写不敏感）。 |
+| `password` | `string` |  | 口令明文；与 key_text、key_base64 三选一必填。 |
+| `key_text` | `string` |  | UTF-8 输入密钥；与 password、key_base64 三选一必填。 |
+| `key_base64` | `string` |  | Base64 输入密钥；与 password、key_text 三选一必填。 |
+| `salt_base64` | `string` |  | 可选 Base64 盐值；省略时宿主自动生成 16 字节随机盐并返回。 |
+| `info_text` | `string` |  | 仅 hkdf-sha256 可选，UTF-8 上下文信息（与 info_base64 互斥）。 |
+| `info_base64` | `string` |  | 仅 hkdf-sha256 可选，Base64 上下文信息（与 info_text 互斥）。 |
+| `iterations` | `number` |  | 仅 pbkdf2-sha256 可选，迭代次数 10000–600000，默认 210000。 |
+| `length` | `number` |  | 输出密钥字节数 16–64，默认 32。 |
+
+返回：`{ algorithm: "pbkdf2-sha256" \| "hkdf-sha256"; key_base64: string; key_hex: string; salt_base64: string; iterations?: number; length: number }`
+
+- 免权限；pbkdf2-sha256 不允许空盐，iterations 仅在 pbkdf2-sha256 时返回。
+
+```js
+const k = callHost("host.crypto.derive_key", { algorithm: "pbkdf2-sha256", password: "secret", length: 32 });
+```
+
+#### `host.crypto.encrypt`
+
+使用 AES-256-GCM 认证加密明文（随机 nonce 由宿主强制生成）。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `algorithm` | `"aes-256-gcm"` |  | 仅支持 "aes-256-gcm"（省略默认）。 |
+| `plaintext_text` | `string` |  | UTF-8 明文（≤ 16 MiB）；与 plaintext_base64 二选一必填。 |
+| `plaintext_base64` | `string` |  | Base64 明文（解码后 ≤ 16 MiB）；与 plaintext_text 二选一必填。 |
+| `key_base64` | `string` |  | 严格 32 字节 Base64 密钥；与 password 二选一必填。 |
+| `password` | `string` |  | 非空口令（宿主自动生成 16 字节随机盐并经 PBKDF2-SHA256 派生）；与 key_base64 二选一必填。 |
+| `iterations` | `number` |  | 仅 password 模式可选，PBKDF2 轮数 10000–600000，默认 210000。 |
+| `aad_text` | `string` |  | 可选 UTF-8 附加认证数据（≤ 64 KiB，与 aad_base64 互斥）。 |
+| `aad_base64` | `string` |  | 可选 Base64 附加认证数据（≤ 64 KiB，与 aad_text 互斥）。 |
+
+返回：`{ algorithm: "aes-256-gcm"; ciphertext_base64: string; nonce_base64: string; kdf?: "pbkdf2-sha256"; salt_base64?: string; iterations?: number }`
+
+- 免权限；绝不接受外部传入 nonce/iv，每次调用都由宿主机 crypto/rand 生成全新 12 字节 nonce；禁止 ECB/CBC 等不安全模式。
+
+```js
+const enc = callHost("host.crypto.encrypt", { plaintext_text: "hello", password: "pass" });
+```
+
 #### `host.crypto.hash`
 
 计算文本、Base64 或授权文件的 SHA/MD5 哈希摘要。
@@ -375,6 +463,42 @@ const { hex } = callHost("host.crypto.hash", { algorithm: "sha256", text: "abc" 
 
 ```js
 const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg });
+```
+
+#### `host.crypto.random_bytes`
+
+使用系统安全随机源生成指定长度的随机字节。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `length` | `number` | ✓ | 字节数，范围 1–4096。 |
+
+返回：`{ base64: string; hex: string; length: number }`
+
+- 免权限；由宿主机 crypto/rand 生成，适合密钥、盐值与随机令牌。
+
+```js
+const { base64: key } = callHost("host.crypto.random_bytes", { length: 32 });
+```
+
+#### `host.crypto.random_uuid`
+
+生成随机 RFC 4122 v4 UUID。
+
+权限与前置条件：无需权限
+
+参数：无（传 `{}`）
+
+返回：`{ uuid: string }`
+
+- 免权限；格式为小写 36 字符 UUID v4（如 xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx）。
+
+```js
+const { uuid } = callHost("host.crypto.random_uuid", {});
 ```
 
 ### `host.editor.*`

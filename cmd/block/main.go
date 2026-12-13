@@ -185,6 +185,8 @@ func main() {
 		_ = ws.SetNotebook(notebookFlag)
 	}
 	var launchStoreLink string
+	var pendingPluginURIs []string
+	const maxPendingPluginURIs = 16
 	if launchArgs := flag.Args(); len(launchArgs) > 0 {
 		launchWD, _ := os.Getwd()
 		for _, raw := range launchArgs {
@@ -193,16 +195,21 @@ func main() {
 			}
 			lower := strings.ToLower(strings.TrimSpace(raw))
 			if strings.HasPrefix(lower, "block://") || strings.HasPrefix(lower, "blockmd://") {
-				if u, err := url.Parse(strings.TrimSpace(raw)); err == nil {
-					switch u.Host {
+				trimmed := strings.TrimSpace(raw)
+				if u, err := url.Parse(trimmed); err == nil && u.User == nil {
+					switch strings.ToLower(u.Host) {
 					case "open":
 						if p := u.Query().Get("path"); p != "" {
 							_ = ws.OpenDeepLinkedFile(p)
 						}
 					case "collab":
-						launchStoreLink = strings.TrimSpace(raw)
+						launchStoreLink = trimmed
 					case "store", "install", "settings":
-						launchStoreLink = strings.TrimSpace(raw)
+						launchStoreLink = trimmed
+					case "plugin":
+						if len(pendingPluginURIs) < maxPendingPluginURIs {
+							pendingPluginURIs = append(pendingPluginURIs, trimmed)
+						}
 					}
 				}
 				continue
@@ -621,12 +628,17 @@ func main() {
 		return win
 	}
 
+	pluginSystemAttached := false
 	handleDeepLink := func(rawURL string) {
 		u, err := url.Parse(rawURL)
-		if err != nil || u.User != nil || (u.Scheme != "block" && u.Scheme != "blockmd") {
+		if err != nil || u.User != nil {
 			return
 		}
-		switch u.Host {
+		scheme := strings.ToLower(u.Scheme)
+		if scheme != "block" && scheme != "blockmd" {
+			return
+		}
+		switch strings.ToLower(u.Host) {
 		case "quick":
 			ws.QuickNote().Show()
 		case "collab":
@@ -670,6 +682,15 @@ func main() {
 				target = strings.TrimSpace(u.Query().Get("id"))
 			}
 			ws.OpenPluginStoreSource(target)
+		case "plugin":
+			if !mygo.App.IsReady() || !pluginSystemAttached {
+				if len(pendingPluginURIs) < maxPendingPluginURIs {
+					pendingPluginURIs = append(pendingPluginURIs, rawURL)
+				}
+				return
+			}
+			revealMainWindow()
+			ws.HandlePluginURI(rawURL)
 		}
 	}
 
@@ -710,7 +731,6 @@ func main() {
 
 	mygo.App.OnOpenURL(handleDeepLink)
 	var launchNotification string
-	pluginSystemAttached := false
 	if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 		mygo.App.OnNotificationClick(func(id string) {
 			if !pluginSystemAttached {
@@ -806,6 +826,14 @@ func main() {
 			if launchNotification != "" {
 				ws.HandlePluginNotificationClick(launchNotification)
 				launchNotification = ""
+			}
+			if len(pendingPluginURIs) > 0 {
+				queued := pendingPluginURIs
+				pendingPluginURIs = nil
+				revealMainWindow()
+				for _, uri := range queued {
+					ws.HandlePluginURI(uri)
+				}
 			}
 		}
 		if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {

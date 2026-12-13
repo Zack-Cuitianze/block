@@ -37,6 +37,7 @@ const (
 	PermSystemFS       Permission = "system:fs"
 	PermSystemExec     Permission = "system:exec"
 	PermAIComplete     Permission = "ai:complete"
+	PermEventsURI      Permission = "events:uri"
 )
 
 var validPermissions = map[Permission]bool{
@@ -48,6 +49,7 @@ var validPermissions = map[Permission]bool{
 	PermSystemFS:       true,
 	PermSystemExec:     true,
 	PermAIComplete:     true,
+	PermEventsURI:      true,
 }
 
 func PermissionLabel(p Permission, locale string) string {
@@ -99,6 +101,11 @@ func PermissionLabel(p Permission, locale string) string {
 			return "AI Completion"
 		}
 		return "AI 生成"
+	case PermEventsURI:
+		if en {
+			return "External URI Links"
+		}
+		return "外部链接唤起"
 	default:
 		if l, ok := contribPermissionLabel(p, en); ok {
 			return l
@@ -158,6 +165,11 @@ func PermissionDescription(p Permission, locale string) string {
 			return "Call the configured AI model on demand to generate text or open the AI panel with a prompt."
 		}
 		return "按需调用已配置的 AI 模型生成文本，或携带提示词打开 AI 面板。"
+	case PermEventsURI:
+		if en {
+			return "Allow external websites or apps to invoke this plugin with parameters via blockmd://plugin/<id>/<action> links."
+		}
+		return "允许外部网页或应用点击 blockmd://plugin/<id>/<action> 链接唤起该插件并传入参数。"
 	default:
 		if d, ok := contribPermissionDescription(p, en); ok {
 			return d
@@ -252,6 +264,11 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 			[]string{"连接任意网站或服务器，上传或下载数据", "配合「读取笔记」时，笔记内容可能被发到外部"},
 			[]string{"Connect to any website or server to upload or download data", "Combined with Read Notes, note content could leave your computer"},
 		)
+	case PermEventsURI:
+		return pick(
+			[]string{"外部网页、邮件或其他应用中的 blockmd:// 链接可直接唤起该插件并传入参数", "若插件对外部链接参数缺少确认，可能被诱导执行写入笔记或联网操作"},
+			[]string{"Clicking a blockmd:// link in an external website, email, or app can invoke this plugin and pass parameters to it", "If the plugin does not validate or confirm parameters, a crafted link could trigger note writes or network actions"},
+		)
 	default:
 		return nil
 	}
@@ -290,7 +307,7 @@ func PermissionCategoryOf(p Permission) (PermissionCategory, bool) {
 		return PermCategoryCredentials, true
 	case PermClipboardRead, PermClipboardWrite:
 		return PermCategoryClipboard, true
-	case PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete:
+	case PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete, PermEventsURI:
 		return PermCategorySystem, true
 	case PermNetwork:
 		return PermCategoryNetwork, true
@@ -1021,7 +1038,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 		"editor_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
 		"file_badges", "file_icons", "backdrops", "block_decorators",
 		"status_items", "menubar_items", "dialogs", "languages", "themes",
-		"stages", "file_viewers",
+		"stages", "file_viewers", "uri_handlers",
 	} {
 		arr, ok := contrib[listKey].([]any)
 		if !ok {
@@ -1034,6 +1051,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 			}
 			prefix := fmt.Sprintf("contributes.%s[%d]", listKey, i)
 			normalizeLocalizedField(item, "title", prefix+".title", warnings)
+			normalizeLocalizedField(item, "description", prefix+".description", warnings)
 			normalizeLocalizedField(item, "name", prefix+".name", warnings)
 			normalizeLocalizedField(item, "tooltip", prefix+".tooltip", warnings)
 			normalizeLocalizedField(item, "text", prefix+".text", warnings)

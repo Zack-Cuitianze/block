@@ -60,10 +60,10 @@
 | `category` | 推荐（语言包必填） | 商店 5 个展示分类：`"appearance"`（外观）、`"edit"`（编辑）、`"organize"`（整理）、`"ai"`（AI）、`"tools"`（工具，未填默认）；另有 `"language"`（代码高亮，仅搜索或已安装时可见）。已停用的 `"sync"` / `"publish"` 归入 `"tools"`，官方插件须显式填写现行分类 |
 | `entry` | 非纯声明式必填 | `{"js": "main.js"}`（`.js`/`.mjs`，内置 `quickjs-ng` ES module + `/runtime/block-sdk.js`）或 `{"wasm": "plugin.wasm"}`（WASI Preview 1，`.wasm <= 32 MiB`），二选一。**已废弃并拒绝 `entry.command`（含 `null`）**。路径须插件内相对路径、无首尾空白、无任意 `..` 子串、无 `\`/`:`/符号链接。纯语言扩展、纯离线 `file_viewers` 与独立代码块渲染器可省略（`themes` 必填 `entry`） |
 | `surfaces` | 否 | 仅允许 `["settings_page"]` 或 `[]`（省略等同 `[]`）；其余表面由 `contributes` 自动派生 |
-| `permissions` | 否 | 去重字符串数组，共 **30 项**合法权限（见 §1.2） |
+| `permissions` | 否 | 去重字符串数组，共 **31 项**合法权限（见 §1.2） |
 | `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或单前缀通配（`"*.example.com"`，不含裸域），禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
 | `exec_allowlist` | 否 | `<= 8` 项（区分大小写），限制 `host.exec.run` 从宿主 `PATH` 无 Shell 启动的裸程序名（匹配 `^[a-zA-Z0-9._-]+$`，禁 `.`/`..`/路径分隔符）。硬禁解释器与 Shell（剥 `.exe`/`.cmd`/`.bat`/`.com` 按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript` 及 `^(pythonw?\|pyw?)[0-9]+(\.[0-9]+)*$` |
-| `contributes` | 否 | 宿主 UI、文件查看器与语法扩展贡献对象（共 **21 类**，见 §4） |
+| `contributes` | 否 | 宿主 UI、入站链接路由、文件查看器与语法扩展贡献对象（共 **22 类**，见 §4） |
 | `icon` | 是 | `DuoIconSpec`：`view_box` 固定 `"0 0 24 24"`，`stroke_paths` 至少 1 条，可选 `fill_paths`、`accent_paths` 与 `accent_fill_paths`（**4 层合计 `<= 16` 条**、`<= 4096` 字节，每条 path `<= 256` 段且须以 `M`/`m` 开头；注：`UIIcon` 仅前 3 层无 `accent_fill_paths`） |
 | `repo` | 否 | GitHub 仓库 `"owner/repo"`（`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`），上架商店时须与实际仓库一致 |
 | `permission_reasons` | 否 | `map<Permission, LocalizedText>`，键须已声明在 `permissions` 中；每项 `zh <= 80`、`en <= 140` 字符、禁 Emoji；在权限确认卡与商店权限胶囊悬停中展示 |
@@ -77,13 +77,13 @@
 
 顶层 `ai.capabilities` 允许 1–32 项。`id` 唯一，和可选 `side_effects` 中的每个标签都匹配 `^[a-z][a-z0-9_-]{0,31}$`，最多 16 个标签。`description` 为 1–240 字单行非空说明。`entry` 为 `settings` 时需声明 `settings_page` 且不填 `command`，为 `command` 时需填 `command` 指向已声明的非隐藏命令。`requires_configuration` 为可选布尔值。说明仅供发现，无法注册或授权操作。旧版宿主严格校验不识别该字段时省略它。
 
-### 1.2 全部 30 项权限三层分类
+### 1.2 全部 31 项权限三层分类
 
-1. **5 类敏感权限（共 15 项，首次安装或升级新增时弹用户确认卡）**：
+1. **5 类敏感权限（共 16 项，首次安装或升级新增时弹用户确认卡）**：
    - **笔记与编辑（5 项）**：`notes:read`（列举/读取/打开笔记及性能快照）、`notes:write`（写入/按版本移入回收站）、`notes:path`（在 `plugin.command` `context.file` 接收本机绝对路径）、`editor:read`（读取编辑器选区）、`editor:write`（向编辑器插入/替换内容）
    - **系统凭据（1 项）**：`system:secrets`（系统钥匙串/凭据管理器中插件隔离凭据）
    - **剪贴板（2 项）**：`system:clipboard_read`、`system:clipboard_write`
-   - **系统文件与外部操作（6 项）**：`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）
+   - **系统文件与外部操作（7 项）**：`system:trash`（经原生确认移入回收站）、`system:open`（打开链接、定位文件或经安全白名单外部打开文档）、`system:dialogs`（系统打开/保存文件与目录选择框）、`system:fs`（`host.fs.*` 授权路径读写与 `create_asset_url`）、`system:exec`（无 Shell 运行 `exec_allowlist` 程序）、`ai:complete`（调用宿主 AI 或打开 AI 面板）、`events:uri`（允许外部网页或应用经 `blockmd://plugin/<id>/<action>` 链接唤起插件并传入参数）
    - **网络访问（1 项）**：`network`（调用 `host.http.request`，配合 `network_domains` 限域）
 2. **静默事件订阅（共 3 项，按需声明、不弹确认卡）**：
    - `events:note_saved`（订阅 `note.saved` / `note.deleted`）
@@ -910,9 +910,9 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 - 表面标识：`"settings_page"`（来自 `manifest.surfaces`）、`"settings_section:<id>"`、`"panel:<id>"`、`"sidebar_section:<id>"`、`"dialog:<id>"`。宿主按 `(plugin_id, notebook_root, surface)` 独立隔离加载态、表单值、忙碌态与定时刷新。
 - 所有贡献项 `id` 须匹配 `^[a-z][a-z0-9_-]{0,31}$` 且同类唯一。
-- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16。
+- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
 
-### 4.2 全部 21 类 `contributes` 字段速查
+### 4.2 全部 22 类 `contributes` 字段速查
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
@@ -943,6 +943,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
 | `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；文件树遵循用户的「显示非 Markdown 文件」设置）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85`，宿主将自动匹配优先级限制为最高 `85`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
+| `uri_handlers` | 入站 `block://plugin/<id>/<action>?...` 与 `blockmd://plugin/<id>/<action>?...` 链接路由（上限 16，须声明敏感权限 `events:uri`）：`action`（匹配 `^[a-z0-9][a-z0-9_-]{0,47}$`，同插件唯一）、`title`（`LocalizedText`）、可选 `description`（`LocalizedText`）。宿主拒绝含 `user@`、超 32 KiB、含 NUL 及未声明 action，向 `plugin.uri` 投递 `{action, raw_url, path, query, query_all, fragment, timestamp}`（可选返回 `message`/`status`、`body`、`tone`、`open_path`、`reveal_path`） |
 
 ### 一个渲染器适配桌面、协同网页和手机
 

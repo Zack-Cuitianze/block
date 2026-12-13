@@ -584,7 +584,7 @@ func (ms *mcpServer) handleResourcesRead(w http.ResponseWriter, req mcpRPCReques
 }
 
 func mcpToolDefinitions() []map[string]any {
-	return []map[string]any{
+	defs := []map[string]any{
 		{
 			"name":        "get_plugin_guide",
 			"description": "Get single-source offline Block plugin docs by topic. Use catalog for existing plugin IDs and triggers. Use patterns to compare feasible workflows and limits, or patterns/<keyword> for a need or reference plugin such as patterns/Zotero. Pass an exact API name (host.notes.read, host.fs, UIPage, UIButton, segmented, kv) to get just that generated entry with every field, or any contributes mount-point key (panels, status_items, file_viewers, menubar_items) for its minimal runnable plugin recipe, or types for the full block-plugin.d.ts.",
@@ -687,6 +687,7 @@ func mcpToolDefinitions() []map[string]any {
 			},
 		},
 	}
+	return append(defs, mcpNoteToolDefinitions()...)
 }
 
 func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
@@ -759,6 +760,42 @@ func (s *Supervisor) callPluginTool(name string, rawArgs json.RawMessage, opts P
 			return "plugin supervisor is unavailable", true, true
 		}
 		text, isErr := s.toolOpenPluginSettings(rawArgs)
+		return text, isErr, true
+	case "list_notebooks":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolListNotebooks(rawArgs)
+		return text, isErr, true
+	case "list_notes":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolListNotes(rawArgs)
+		return text, isErr, true
+	case "search_notes":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolSearchNotes(rawArgs)
+		return text, isErr, true
+	case "read_note":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolReadNote(rawArgs)
+		return text, isErr, true
+	case "write_note":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolWriteNote(rawArgs)
+		return text, isErr, true
+	case "open_note":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolOpenNote(rawArgs)
 		return text, isErr, true
 	default:
 		return "", false, false

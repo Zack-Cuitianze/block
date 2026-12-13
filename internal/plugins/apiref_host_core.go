@@ -468,6 +468,86 @@ if (sel.text && sel.selection_token) {
 		},
 		Example: `const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg });`,
 	},
+	{
+		Method:  "host.crypto.random_bytes",
+		Summary: APIText{Zh: "使用系统安全随机源生成指定长度的随机字节。", En: "Generate cryptographically secure random bytes using the host CSPRNG."},
+		Params: []APIFieldSpec{
+			{Name: "length", Type: "number", Required: true, Note: APIText{Zh: "字节数，范围 1–4096。", En: "Number of random bytes (1–4096)."}},
+		},
+		Returns: `{ base64: string; hex: string; length: number }`,
+		Notes: []APIText{
+			{Zh: "免权限；由宿主机 crypto/rand 生成，适合密钥、盐值与随机令牌。", En: "No permission required; backed by host crypto/rand for keys, salts, and tokens."},
+		},
+		Example: `const { base64: key } = callHost("host.crypto.random_bytes", { length: 32 });`,
+	},
+	{
+		Method:  "host.crypto.random_uuid",
+		Summary: APIText{Zh: "生成随机 RFC 4122 v4 UUID。", En: "Generate a random RFC 4122 version 4 UUID."},
+		Returns: `{ uuid: string }`,
+		Notes: []APIText{
+			{Zh: "免权限；格式为小写 36 字符 UUID v4（如 xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx）。", En: "No permission required; returns a lowercase 36-character RFC 4122 v4 UUID."},
+		},
+		Example: `const { uuid } = callHost("host.crypto.random_uuid", {});`,
+	},
+	{
+		Method:  "host.crypto.derive_key",
+		Summary: APIText{Zh: "使用 PBKDF2-SHA256 或 HKDF-SHA256 派生对称密钥。", En: "Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256."},
+		Params: []APIFieldSpec{
+			{Name: "algorithm", Type: `"pbkdf2-sha256" | "hkdf-sha256"`, Required: true, Note: APIText{Zh: "派生算法（大小写不敏感）。", En: "Key derivation algorithm (case-insensitive)."}},
+			{Name: "password", Type: "string", Note: APIText{Zh: "口令明文；与 key_text、key_base64 三选一必填。", En: "Password string; provide exactly one of password, key_text, or key_base64."}},
+			{Name: "key_text", Type: "string", Note: APIText{Zh: "UTF-8 输入密钥；与 password、key_base64 三选一必填。", En: "UTF-8 input key; provide exactly one of password, key_text, or key_base64."}},
+			{Name: "key_base64", Type: "string", Note: APIText{Zh: "Base64 输入密钥；与 password、key_text 三选一必填。", En: "Base64 input key; provide exactly one of password, key_text, or key_base64."}},
+			{Name: "salt_base64", Type: "string", Note: APIText{Zh: "可选 Base64 盐值；省略时宿主自动生成 16 字节随机盐并返回。", En: "Optional Base64 salt; omitted generates a fresh 16-byte random salt."}},
+			{Name: "info_text", Type: "string", Note: APIText{Zh: "仅 hkdf-sha256 可选，UTF-8 上下文信息（与 info_base64 互斥）。", En: "Optional UTF-8 context info for hkdf-sha256 only (exclusive with info_base64)."}},
+			{Name: "info_base64", Type: "string", Note: APIText{Zh: "仅 hkdf-sha256 可选，Base64 上下文信息（与 info_text 互斥）。", En: "Optional Base64 context info for hkdf-sha256 only (exclusive with info_text)."}},
+			{Name: "iterations", Type: "number", Note: APIText{Zh: "仅 pbkdf2-sha256 可选，迭代次数 10000–600000，默认 210000。", En: "Optional PBKDF2 iteration count (10000–600000, default 210000); invalid for hkdf-sha256."}},
+			{Name: "length", Type: "number", Note: APIText{Zh: "输出密钥字节数 16–64，默认 32。", En: "Output key length in bytes (16–64, default 32)."}},
+		},
+		Returns: `{ algorithm: "pbkdf2-sha256" | "hkdf-sha256"; key_base64: string; key_hex: string; salt_base64: string; iterations?: number; length: number }`,
+		Notes: []APIText{
+			{Zh: "免权限；pbkdf2-sha256 不允许空盐，iterations 仅在 pbkdf2-sha256 时返回。", En: "No permission required; pbkdf2-sha256 rejects empty salts and returns iterations."},
+		},
+		Example: `const k = callHost("host.crypto.derive_key", { algorithm: "pbkdf2-sha256", password: "secret", length: 32 });`,
+	},
+	{
+		Method:  "host.crypto.encrypt",
+		Summary: APIText{Zh: "使用 AES-256-GCM 认证加密明文（随机 nonce 由宿主强制生成）。", En: "Encrypt data with authenticated AES-256-GCM using a host-generated random nonce."},
+		Params: []APIFieldSpec{
+			{Name: "algorithm", Type: `"aes-256-gcm"`, Note: APIText{Zh: "仅支持 \"aes-256-gcm\"（省略默认）。", En: "Only \"aes-256-gcm\" is supported (default if omitted)."}},
+			{Name: "plaintext_text", Type: "string", Note: APIText{Zh: "UTF-8 明文（≤ 16 MiB）；与 plaintext_base64 二选一必填。", En: "UTF-8 plaintext (<= 16 MiB); provide exactly one of plaintext_text or plaintext_base64."}},
+			{Name: "plaintext_base64", Type: "string", Note: APIText{Zh: "Base64 明文（解码后 ≤ 16 MiB）；与 plaintext_text 二选一必填。", En: "Base64 plaintext (<= 16 MiB decoded); provide exactly one of plaintext_text or plaintext_base64."}},
+			{Name: "key_base64", Type: "string", Note: APIText{Zh: "严格 32 字节 Base64 密钥；与 password 二选一必填。", En: "Exact 32-byte Base64 key; provide exactly one of key_base64 or password."}},
+			{Name: "password", Type: "string", Note: APIText{Zh: "非空口令（宿主自动生成 16 字节随机盐并经 PBKDF2-SHA256 派生）；与 key_base64 二选一必填。", En: "Non-empty password (host generates fresh 16-byte salt and derives via PBKDF2-SHA256); exclusive with key_base64."}},
+			{Name: "iterations", Type: "number", Note: APIText{Zh: "仅 password 模式可选，PBKDF2 轮数 10000–600000，默认 210000。", En: "Optional PBKDF2 iterations for password mode (10000–600000, default 210000)."}},
+			{Name: "aad_text", Type: "string", Note: APIText{Zh: "可选 UTF-8 附加认证数据（≤ 64 KiB，与 aad_base64 互斥）。", En: "Optional UTF-8 additional authenticated data (<= 64 KiB, exclusive with aad_base64)."}},
+			{Name: "aad_base64", Type: "string", Note: APIText{Zh: "可选 Base64 附加认证数据（≤ 64 KiB，与 aad_text 互斥）。", En: "Optional Base64 additional authenticated data (<= 64 KiB, exclusive with aad_text)."}},
+		},
+		Returns: `{ algorithm: "aes-256-gcm"; ciphertext_base64: string; nonce_base64: string; kdf?: "pbkdf2-sha256"; salt_base64?: string; iterations?: number }`,
+		Notes: []APIText{
+			{Zh: "免权限；绝不接受外部传入 nonce/iv，每次调用都由宿主机 crypto/rand 生成全新 12 字节 nonce；禁止 ECB/CBC 等不安全模式。", En: "No permission required; rejects caller-supplied nonce/iv and always generates a fresh 12-byte random nonce on host; insecure ECB/CBC modes are forbidden."},
+		},
+		Example: `const enc = callHost("host.crypto.encrypt", { plaintext_text: "hello", password: "pass" });`,
+	},
+	{
+		Method:  "host.crypto.decrypt",
+		Summary: APIText{Zh: "使用 AES-256-GCM 解密并校验认证标签。", En: "Decrypt and authenticate AES-256-GCM ciphertext."},
+		Params: []APIFieldSpec{
+			{Name: "algorithm", Type: `"aes-256-gcm"`, Note: APIText{Zh: "仅支持 \"aes-256-gcm\"（省略默认）。", En: "Only \"aes-256-gcm\" is supported (default if omitted)."}},
+			{Name: "ciphertext_base64", Type: "string", Required: true, Note: APIText{Zh: "含 16 字节 GCM 标签的 Base64 密文。", En: "Base64 ciphertext including the 16-byte GCM authentication tag."}},
+			{Name: "nonce_base64", Type: "string", Required: true, Note: APIText{Zh: "严格 12 字节的 Base64 nonce。", En: "Exact 12-byte Base64 nonce returned by host.crypto.encrypt."}},
+			{Name: "key_base64", Type: "string", Note: APIText{Zh: "严格 32 字节 Base64 密钥；与 password 二选一必填。", En: "Exact 32-byte Base64 key; provide exactly one of key_base64 or password."}},
+			{Name: "password", Type: "string", Note: APIText{Zh: "非空口令（须配合 salt_base64 与 iterations）；与 key_base64 二选一必填。", En: "Non-empty password (requires salt_base64 and iterations); exclusive with key_base64."}},
+			{Name: "salt_base64", Type: "string", Note: APIText{Zh: "password 模式必填，加密时返回的 Base64 盐值。", En: "Required with password: Base64 salt returned by host.crypto.encrypt."}},
+			{Name: "iterations", Type: "number", Note: APIText{Zh: "password 模式必填，PBKDF2 轮数 10000–600000。", En: "Required with password: PBKDF2 iteration count (10000–600000)."}},
+			{Name: "aad_text", Type: "string", Note: APIText{Zh: "可选 UTF-8 附加认证数据（须与加密一致，与 aad_base64 互斥）。", En: "Optional UTF-8 AAD matching encryption (exclusive with aad_base64)."}},
+			{Name: "aad_base64", Type: "string", Note: APIText{Zh: "可选 Base64 附加认证数据（须与加密一致，与 aad_text 互斥）。", En: "Optional Base64 AAD matching encryption (exclusive with aad_text)."}},
+		},
+		Returns: `{ plaintext_base64: string; plaintext_text?: string; is_utf8: boolean }`,
+		Notes: []APIText{
+			{Zh: "免权限；密钥/口令错误、密文或 AAD 任意篡改均统一返回 -32004（decryption failed: authentication failed）；仅当明文为有效 UTF-8 时提供 plaintext_text。", En: "No permission required; any authentication mismatch returns -32004 (decryption failed: authentication failed); plaintext_text is included only when valid UTF-8."},
+		},
+		Example: `const dec = callHost("host.crypto.decrypt", { ciphertext_base64: enc.ciphertext_base64, nonce_base64: enc.nonce_base64, password: "pass", salt_base64: enc.salt_base64, iterations: enc.iterations });`,
+	},
 
 	// -------------------------------------------------------------------------
 	// http

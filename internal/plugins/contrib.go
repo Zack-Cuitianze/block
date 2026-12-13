@@ -154,6 +154,7 @@ func DialogSurface(id string) Surface          { return Surface(SurfacePrefixDia
 func SidebarSectionSurface(id string) Surface  { return Surface(SurfacePrefixSidebarSection + id) }
 
 var contribIDRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+var uriActionRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 
 // Built-in settings tabs that accept plugin sections.
 var SettingsSectionTabs = []string{"ai", "appearance", "folders", "shortcuts"}
@@ -181,6 +182,15 @@ type Contributes struct {
 	MenubarItems     []MenubarItemContrib     `json:"menubar_items,omitempty"`
 	Languages        []LanguageContrib        `json:"languages,omitempty"`
 	FileViewers      []FileViewerContrib      `json:"file_viewers,omitempty"`
+	URIHandlers      []URIHandlerContrib      `json:"uri_handlers,omitempty"`
+}
+
+// URIHandlerContrib declares an inbound blockmd://plugin/<id>/<action>?... route
+// handled by the plugin via plugin.uri (requires sensitive permission events:uri).
+type URIHandlerContrib struct {
+	Action      string        `json:"action"`
+	Title       LocalizedText `json:"title"`
+	Description LocalizedText `json:"description,omitempty"`
 }
 
 // TitlebarButtonContrib is an icon button in the titlebar right rail. Clicking
@@ -334,11 +344,15 @@ func (c *Contributes) hasRuntimeContributions() bool {
 		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
 		len(c.Panels) > 0 || len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 || len(c.FileIcons) > 0 ||
 		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 ||
-		len(c.StatusItems) > 0 || len(c.Dialogs) > 0 || len(c.MenubarItems) > 0)
+		len(c.StatusItems) > 0 || len(c.Dialogs) > 0 || len(c.MenubarItems) > 0 || len(c.URIHandlers) > 0)
 }
 
 func (c *Contributes) empty() bool {
 	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0)
+}
+
+func (c *Contributes) hasURIHandler(action string) bool {
+	return c != nil && slices.ContainsFunc(c.URIHandlers, func(x URIHandlerContrib) bool { return x.Action == action })
 }
 
 func (c *Contributes) hasCommand(id string) bool {
@@ -680,6 +694,7 @@ var contribLimits = []struct {
 	{"dialogs", 16, func(c Contributes) int { return len(c.Dialogs) }},
 	{"languages", 16, func(c Contributes) int { return len(c.Languages) }},
 	{"file_viewers", 16, func(c Contributes) int { return len(c.FileViewers) }},
+	{"uri_handlers", 16, func(c Contributes) int { return len(c.URIHandlers) }},
 }
 
 func (m *Manifest) validateContributes() error {
@@ -1048,6 +1063,29 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		}
 		if err != nil {
 			return warnings, err
+		}
+	}
+	if len(c.URIHandlers) > 0 {
+		if !m.HasPermission(PermEventsURI) {
+			return warnings, fmt.Errorf("contributes.uri_handlers requires %q in manifest.permissions", PermEventsURI)
+		}
+		seenURIAction := map[string]bool{}
+		for _, uh := range c.URIHandlers {
+			if !uriActionRe.MatchString(uh.Action) {
+				return warnings, fmt.Errorf("contributes.uri_handlers action %q must match %s", uh.Action, uriActionRe.String())
+			}
+			if seenURIAction[uh.Action] {
+				return warnings, fmt.Errorf("contributes.uri_handlers duplicates action %q", uh.Action)
+			}
+			seenURIAction[uh.Action] = true
+			if err := checkText("contributes.uri_handlers.title", uh.Title); err != nil {
+				return warnings, err
+			}
+			if strings.TrimSpace(uh.Description.Zh) != "" || strings.TrimSpace(uh.Description.En) != "" {
+				if err := checkText("contributes.uri_handlers.description", uh.Description); err != nil {
+					return warnings, err
+				}
+			}
 		}
 	}
 	return warnings, nil
