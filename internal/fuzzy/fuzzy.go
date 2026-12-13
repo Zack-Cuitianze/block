@@ -47,226 +47,204 @@ type foldedChar struct {
 	boundary bool
 }
 
-// expandFolded converts text into folded comparison characters while keeping exact
-// original UTF-8 byte ranges. Handles Turkish İ -> i, Kelvin K -> k, long-s ſ -> s,
-// German ß/ẞ -> ss, and skips combining dot U+0307 after i.
-func expandFolded(text string) []foldedChar {
-	out := make([]foldedChar, 0, len(text))
-	var prev rune
-	var prevFolded rune
-	for bytePos, r := range text {
-		sz := utf8.RuneLen(r)
-		if sz < 0 {
-			sz = 1
+// foldRune returns the comparison rune and its multiplicity. Keep the
+// folding rules identical for full text, query strings and streaming scans.
+func foldRune(r, prev rune) (rune, int) {
+	if r < utf8.RuneSelf {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
 		}
-		byteEnd := bytePos + sz
-		// Skip combining dot above immediately following i/İ so decomposed i+U+0307 matches "i".
-		if r == '\u0307' && prevFolded == 'i' {
+		return r, 1
+	}
+	if r >= 0x4e00 && r <= 0x9fff {
+		return r, 1
+	}
+	switch r {
+	case 'ß', 'ẞ':
+		return 's', 2
+	case 'ſ':
+		return 's', 1
+	case '\u0307':
+		if prev == 'i' {
+			return 0, 0
+		}
+	case '\u0130':
+		return 'i', 1
+	case '\u212A':
+		return 'k', 1
+	}
+	return unicode.ToLower(r), 1
+}
+
+// The subsequence scorer needs random access to original rune boundaries.
+func expandFolded(text string, out []foldedChar) []foldedChar {
+	if len(text) > cap(out) {
+		if n := utf8.RuneCountInString(text); n > cap(out) {
+			out = make([]foldedChar, 0, n)
+		}
+	}
+	var prev, prevFolded rune
+	for pos, r := range text {
+		ch, n := foldRune(r, prevFolded)
+		if n == 0 {
 			continue
 		}
-		bnd := bytePos == 0 || isRuneBoundary(prev, r)
-		switch r {
-		case 'ß', 'ẞ':
-			out = append(out,
-				foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd},
-				foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: false},
-			)
-			prevFolded = 's'
-		case '\u0130': // Latin capital letter I with dot above (İ)
-			out = append(out, foldedChar{ch: 'i', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 'i'
-		case '\u212A': // Kelvin sign (K)
-			out = append(out, foldedChar{ch: 'k', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 'k'
-		case '\u017F': // Latin small letter long s (ſ)
-			out = append(out, foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 's'
-		default:
-			lr := unicode.ToLower(r)
-			out = append(out, foldedChar{ch: lr, bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = lr
+		entry := foldedChar{ch: ch, bytePos: pos, byteEnd: pos + utf8.RuneLen(r), boundary: pos == 0 || isRuneBoundary(prev, r)}
+		out = append(out, entry)
+		if n == 2 {
+			entry.boundary = false
+			out = append(out, entry)
 		}
-		prev = r
+		prev, prevFolded = r, ch
 	}
 	return out
 }
 
-func expandFoldedNeedleRunes(s string, skipSpace bool) ([]rune, bool) {
-	out := make([]rune, 0, len(s))
+func appendFoldedNeedle(out []rune, s string, skipSpace bool) ([]rune, bool) {
 	allASCIIAlnum := true
-	var prevFolded rune
+	var prev rune
 	for _, r := range s {
 		if skipSpace && unicode.IsSpace(r) {
 			continue
 		}
-		if r == '\u0307' && prevFolded == 'i' {
+		ch, n := foldRune(r, prev)
+		if n == 0 {
 			continue
 		}
-		switch r {
-		case 'ß', 'ẞ':
-			out = append(out, 's', 's')
-			prevFolded = 's'
-		case '\u0130':
-			out = append(out, 'i')
-			prevFolded = 'i'
-		case '\u212A':
-			out = append(out, 'k')
-			prevFolded = 'k'
-		case '\u017F':
-			out = append(out, 's')
-			prevFolded = 's'
-		default:
-			lr := unicode.ToLower(r)
-			out = append(out, lr)
-			prevFolded = lr
-			if lr >= utf8.RuneSelf || (!unicode.IsLetter(lr) && !unicode.IsDigit(lr)) {
-				allASCIIAlnum = false
-			}
+		if ch >= utf8.RuneSelf || !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9') {
+			allASCIIAlnum = false
 		}
+		out = append(out, ch)
+		if n == 2 {
+			out = append(out, ch)
+		}
+		prev = ch
 	}
 	return out, allASCIIAlnum
 }
 
 // FoldString returns the canonical case-folded comparison string for s
 // (mapping ß/ẞ -> ss, İ -> i, K -> k, ſ -> s, and removing combining dot after i).
-func FoldString(s string) string {
-	return foldString(s)
-}
+func FoldString(s string) string { return foldString(s) }
 
 func foldString(s string) string {
 	if IsASCII(s) {
-		return asciiLower(s)
+		return strings.ToLower(s)
 	}
-	runes, _ := expandFoldedNeedleRunes(s, false)
-	return string(runes)
-}
-
-func asciiLower(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := range len(s) {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		b.WriteByte(c)
-	}
-	return b.String()
-}
-
-func buildRuneKMPTable(pattern []rune) []int {
-	n := len(pattern)
-	lps := make([]int, n)
-	length := 0
-	for i := 1; i < n; {
-		if pattern[i] == pattern[length] {
-			length++
-			lps[i] = length
-			i++
-		} else if length != 0 {
-			length = lps[length-1]
-		} else {
-			lps[i] = 0
-			i++
-		}
-	}
-	return lps
-}
-
-func expandFoldedCtx(ctx context.Context, text string) ([]foldedChar, error) {
-	out := make([]foldedChar, 0, len(text))
 	var prev rune
-	var prevFolded rune
-	steps := 0
-	for bytePos, r := range text {
-		steps++
-		if steps&65535 == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+	var out strings.Builder
+	start := 0
+	for pos, r := range s {
+		ch, n := foldRune(r, prev)
+		if ch != r || n != 1 || r == utf8.RuneError {
+			if out.Cap() == 0 {
+				out.Grow(len(s))
 			}
+			out.WriteString(s[start:pos])
+			for range n {
+				out.WriteRune(ch)
+			}
+			_, width := utf8.DecodeRuneInString(s[pos:])
+			start = pos + width
 		}
-		sz := utf8.RuneLen(r)
-		if sz < 0 {
-			sz = 1
+		if n != 0 {
+			prev = ch
 		}
-		byteEnd := bytePos + sz
-		if r == '\u0307' && prevFolded == 'i' {
-			continue
-		}
-		bnd := bytePos == 0 || isRuneBoundary(prev, r)
-		switch r {
-		case 'ß', 'ẞ':
-			out = append(out,
-				foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd},
-				foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: false},
-			)
-			prevFolded = 's'
-		case '\u0130':
-			out = append(out, foldedChar{ch: 'i', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 'i'
-		case '\u212A':
-			out = append(out, foldedChar{ch: 'k', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 'k'
-		case '\u017F':
-			out = append(out, foldedChar{ch: 's', bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = 's'
-		default:
-			lr := unicode.ToLower(r)
-			out = append(out, foldedChar{ch: lr, bytePos: bytePos, byteEnd: byteEnd, boundary: bnd})
-			prevFolded = lr
-		}
-		prev = r
 	}
-	return out, nil
+	if start == 0 {
+		return s
+	}
+	out.WriteString(s[start:])
+	return out.String()
 }
 
-// FindFirstFoldRangeCtx finds the first case-folded byte range [start, end) of needle
-// in text in linear O(N+M) time while checking ctx cancellation periodically.
-func FindFirstFoldRangeCtx(ctx context.Context, text, needle string) (int, int, bool, error) {
-	if needle == "" || text == "" {
-		return 0, 0, false, nil
+// scanFoldMatches uses KMP with a circular buffer of source byte positions.
+// It retains only one query's worth of offsets and can stop at the first
+// result. Two s matches on ß refer to the same original byte range.
+func scanFoldMatches(ctx context.Context, text []byte, needle string, emit func(int, int) bool) error {
+	if needle == "" || len(text) == 0 {
+		return nil
 	}
-	if ctx == nil {
-		ctx = context.Background()
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return 0, 0, false, err
+	var short [64]rune
+	pattern, _ := appendFoldedNeedle(short[:0], needle, false)
+	n := len(pattern)
+	if n == 0 {
+		return nil
 	}
-	nRunes, _ := expandFoldedNeedleRunes(needle, false)
-	nLen := len(nRunes)
-	if nLen == 0 {
-		return 0, 0, false, nil
+	var local [128]int
+	work := local[:]
+	if n > len(local)/2 {
+		work = make([]int, 2*n)
 	}
-	hay, err := expandFoldedCtx(ctx, text)
-	if err != nil {
-		return 0, 0, false, err
+	prefix, positions := work[:n], work[n:2*n]
+	for i, k := 1, 0; i < n; i++ {
+		for k > 0 && pattern[i] != pattern[k] {
+			k = prefix[k-1]
+		}
+		if pattern[i] == pattern[k] {
+			k++
+		}
+		prefix[i] = k
 	}
-	hLen := len(hay)
-	if hLen < nLen {
-		return 0, 0, false, nil
-	}
-	lps := buildRuneKMPTable(nRunes)
-	j := 0
-	for i := 0; i < hLen; {
-		if i&65535 == 0 {
+	var prev rune
+	matched, cursor, nextCheck := 0, 0, 65536
+	for pos := 0; pos < len(text); {
+		if ctx != nil && pos >= nextCheck {
 			if err := ctx.Err(); err != nil {
-				return 0, 0, false, err
+				return err
+			}
+			nextCheck = pos + 65536
+		}
+		r, size := utf8.DecodeRune(text[pos:])
+		ch, copies := foldRune(r, prev)
+		if copies > 0 {
+			prev = ch
+		}
+		for range copies {
+			if matched == 0 && ch != pattern[0] {
+				continue
+			}
+			positions[cursor] = pos
+			cursor++
+			if cursor == n {
+				cursor = 0
+			}
+			for matched > 0 && ch != pattern[matched] {
+				matched = prefix[matched-1]
+			}
+			if ch == pattern[matched] {
+				matched++
+			}
+			if matched == n {
+				if !emit(positions[cursor], pos+size) {
+					return nil
+				}
+				matched = 0
 			}
 		}
-		if hay[i].ch == nRunes[j] {
-			i++
-			j++
-			if j == nLen {
-				startIdx := i - nLen
-				return hay[startIdx].bytePos, hay[i-1].byteEnd, true, nil
-			}
-		} else if j != 0 {
-			j = lps[j-1]
-		} else {
-			i++
-		}
+		pos += size
 	}
-	return 0, 0, false, nil
+	return nil
+}
+
+// FindFirstFoldRangeCtx finds the first case-folded byte range [start, end)
+// in linear time while checking cancellation periodically.
+func FindFirstFoldRangeCtx(ctx context.Context, text, needle string) (int, int, bool, error) {
+	return FindFirstFoldRangeBytesCtx(ctx, []byte(text), needle)
+}
+
+// FindFirstFoldRangeBytesCtx reads a UTF-8 search buffer without copying it.
+func FindFirstFoldRangeBytesCtx(ctx context.Context, text []byte, needle string) (start, end int, found bool, err error) {
+	err = scanFoldMatches(ctx, text, needle, func(i, j int) bool {
+		start, end, found = i, j, true
+		return false
+	})
+	return
 }
 
 // FindFoldRanges returns all non-overlapping case-folded byte ranges [start, end)
@@ -276,8 +254,8 @@ func FindFoldRanges(text, needle string) [][2]int {
 		return nil
 	}
 	if IsASCII(text) && IsASCII(needle) {
-		lowText := asciiLower(text)
-		lowNeedle := asciiLower(needle)
+		lowText := strings.ToLower(text)
+		lowNeedle := strings.ToLower(needle)
 		if len(lowText) < len(lowNeedle) {
 			return nil
 		}
@@ -296,35 +274,16 @@ func FindFoldRanges(text, needle string) [][2]int {
 		return out
 	}
 
-	nRunes, _ := expandFoldedNeedleRunes(needle, false)
-	nLen := len(nRunes)
-	if nLen == 0 {
-		return nil
-	}
-	hay := expandFolded(text)
-	hLen := len(hay)
-	if hLen < nLen {
-		return nil
-	}
-	lps := buildRuneKMPTable(nRunes)
 	var out [][2]int
-	j := 0
-	for i := 0; i < hLen; {
-		if hay[i].ch == nRunes[j] {
-			i++
-			j++
-			if j == nLen {
-				startIdx := i - nLen
-				out = append(out, [2]int{hay[startIdx].bytePos, hay[i-1].byteEnd})
-				j = 0
-			}
-		} else if j != 0 {
-			j = lps[j-1]
+	_ = scanFoldMatches(nil, []byte(text), needle, func(start, end int) bool {
+		if n := len(out); n > 0 && start <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], end)
 		} else {
-			i++
+			out = append(out, [2]int{start, end})
 		}
-	}
-	return MergeRanges(out)
+		return true
+	})
+	return out
 }
 
 // SubsequenceScore computes a fuzzy subsequence match score of needle inside haystack.
@@ -541,8 +500,8 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 		}
 	}
 
-	rawPrimary := make([]string, 0, len(primary))
-	lowPrimary := make([]string, 0, len(primary))
+	var primaryBuf [2][4]string
+	rawPrimary, lowPrimary := primaryBuf[0][:0], primaryBuf[1][:0]
 	qRunes := utf8.RuneCountInString(q)
 
 	for _, p := range primary {
@@ -591,8 +550,8 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 		return bestPinyinPrimary, true
 	}
 
-	rawSecondary := make([]string, 0, len(secondary))
-	lowSecondary := make([]string, 0, len(secondary))
+	var secondaryBuf [2][4]string
+	rawSecondary, lowSecondary := secondaryBuf[0][:0], secondaryBuf[1][:0]
 	for _, s := range secondary {
 		if s == "" {
 			continue
@@ -874,7 +833,8 @@ func scoreMatchedPath(hay []foldedChar, matchedIdx []int) int {
 }
 
 func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool) {
-	nRunes, needleASCIIAlnum := expandFoldedNeedleRunes(needle, true)
+	var localNeedle [64]rune
+	nRunes, needleASCIIAlnum := appendFoldedNeedle(localNeedle[:0], needle, true)
 	nLen := len(nRunes)
 	if nLen == 0 || text == "" {
 		return 0, nil, false
@@ -900,7 +860,8 @@ func matchSubsequence(text, needle string, wantRanges bool) (int, [][2]int, bool
 		}
 	}
 
-	hay := expandFolded(text)
+	var localHay [48]foldedChar
+	hay := expandFolded(text, localHay[:0])
 	hLen := len(hay)
 	if nLen > hLen {
 		return 0, nil, false

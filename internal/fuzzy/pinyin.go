@@ -617,7 +617,7 @@ func findBestPinyinContig(pr []pinyinRune, cq compiledPinyinQuery, allowAcronym,
 // (e.g. "zhgd" -> "账号安全归档"), guarded by a tight span cap so random scattered chars never match.
 func matchTightSubseqAcronym(pr []pinyinRune, cq compiledPinyinQuery) ([][2]int, int, bool) {
 	qn := len(cq.runes)
-	if qn < 3 || len(pr) > 96 {
+	if qn < 3 || len(pr) > 96 || qn > len(pr) {
 		return nil, 0, false
 	}
 	// Each rune in pr contributes its initial letter(s): Han -> distinct reading initials; non-Han boundary -> lower.
@@ -628,7 +628,8 @@ func matchTightSubseqAcronym(pr []pinyinRune, cq compiledPinyinQuery) ([][2]int,
 		chars    [4]rune
 		cnt      int
 	}
-	slots := make([]slot, 0, len(pr))
+	var local [32]slot
+	slots := local[:0]
 	for i, r := range pr {
 		if r.hanID != 0 {
 			var sids [8]uint16

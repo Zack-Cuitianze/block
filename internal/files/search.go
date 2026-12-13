@@ -531,7 +531,7 @@ func findFoldMatchBytesCtx(ctx context.Context, line []byte, rawNeedle, foldedNe
 	if needleIsASCII && nonASCIIIdx > 0 {
 		tailStart = max(0, nonASCIIIdx-len(foldedNeedle)+1)
 	}
-	s, e, ok, err := fuzzy.FindFirstFoldRangeCtx(ctx, string(line[tailStart:]), rawNeedle)
+	s, e, ok, err := fuzzy.FindFirstFoldRangeBytesCtx(ctx, line[tailStart:], rawNeedle)
 	if err != nil || !ok {
 		return 0, 0, false, err
 	}
