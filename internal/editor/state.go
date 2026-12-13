@@ -170,6 +170,7 @@ type Session struct {
 	hoveredBlock         int
 	selAnchor            Position
 	selHead              Position
+	selectionFormatCache selectionFormat
 	focusPending         bool
 	focusPreventScroll   bool
 	selSyncPending       bool
@@ -649,6 +650,7 @@ func (s *Session) initialSavedMarkdown() string {
 }
 
 func (s *Session) bumpDocRev() {
+	s.selectionFormatCache = selectionFormat{}
 	s.docRev++
 	s.docRevAtomic.Store(s.docRev)
 }

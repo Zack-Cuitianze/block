@@ -3838,22 +3838,57 @@ func (s *Session) ToggleMarkOnSelection(m model.Mark) {
 	}
 }
 
-func (s *Session) selectionLinkURL() string {
-	found := ""
+type selectionFormat struct {
+	start, end   Position
+	marks        model.Mark
+	link, fg, bg string
+}
+
+// Toolbar buttons share a single pass over the selection. A scroll changes
+// the anchor geometry but not the formatting. bumpDocRev clears the result
+// on edits, undo/redo and document replacement.
+func (s *Session) selectedFormat() selectionFormat {
+	a, b := s.orderedSelection()
+	if cached := s.selectionFormatCache; a != b && cached.start == a && cached.end == b {
+		return cached
+	}
+	format := selectionFormat{start: a, end: b, fg: "default", bg: "default"}
+	first := true
 	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
 		pos := 0
 		for _, sp := range *targetSpans {
-			n := len([]rune(sp.Text))
-			s0, s1 := pos, pos+n
-			pos = s1
-			if s1 > lo && s0 < hi && sp.Link != "" {
-				found = sp.Link
-				return false
+			from := pos
+			pos += utf8.RuneCountInString(sp.Text)
+			if from >= hi {
+				break
+			}
+			if pos <= lo {
+				continue
+			}
+			if first {
+				format.marks = sp.Marks
+				first = false
+			} else {
+				format.marks &= sp.Marks
+			}
+			if format.link == "" {
+				format.link = sp.Link
+			}
+			if sp.FGColor != "" {
+				format.fg = sp.FGColor
+			}
+			if sp.BGColor != "" {
+				format.bg = sp.BGColor
 			}
 		}
 		return true
 	})
-	return found
+	s.selectionFormatCache = format
+	return format
+}
+
+func (s *Session) selectionLinkURL() string {
+	return s.selectedFormat().link
 }
 
 func (s *Session) ApplyLinkOnSelection(url string) {
@@ -4034,25 +4069,8 @@ func (s *Session) ApplyLastFormatColorsOnSelection() bool {
 }
 
 func (s *Session) selectionColors() (fgName, bgName string) {
-	fgName, bgName = "default", "default"
-	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		pos := 0
-		for _, sp := range *targetSpans {
-			n := len([]rune(sp.Text))
-			s0, s1 := pos, pos+n
-			pos = s1
-			if s1 > lo && s0 < hi {
-				if sp.FGColor != "" {
-					fgName = sp.FGColor
-				}
-				if sp.BGColor != "" {
-					bgName = sp.BGColor
-				}
-			}
-		}
-		return true
-	})
-	return fgName, bgName
+	format := s.selectedFormat()
+	return format.fg, format.bg
 }
 
 func isFrontmatterBlock(idx int, b *model.Block) bool {

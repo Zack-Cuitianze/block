@@ -590,15 +590,15 @@ func splitForRoom(enabled []toolbarItemSpec, room float32) (keep int, width floa
 func (s *Session) toolbarItemActive(kind toolbarItemKind) bool {
 	switch kind {
 	case tbBold:
-		return s.selectionHasMark(model.MarkBold)
+		return s.selectedFormat().marks&model.MarkBold != 0
 	case tbItalic:
-		return s.selectionHasMark(model.MarkItalic)
+		return s.selectedFormat().marks&model.MarkItalic != 0
 	case tbUnderline:
-		return s.selectionHasMark(model.MarkUnderline)
+		return s.selectedFormat().marks&model.MarkUnderline != 0
 	case tbStrike:
-		return s.selectionHasMark(model.MarkStrike)
+		return s.selectedFormat().marks&model.MarkStrike != 0
 	case tbCode:
-		return s.selectionHasMark(model.MarkCode)
+		return s.selectedFormat().marks&model.MarkCode != 0
 	case tbPalette:
 		fg, bg := s.selectionColors()
 		return fg != "default" || bg != "default" || s.toolbarPop == "palette"
