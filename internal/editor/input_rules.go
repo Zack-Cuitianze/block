@@ -2945,13 +2945,11 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	if st, ok := s.tableInputs[key]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
 	}
-	if !batchCont {
-		if rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldDraft, "\n") {
-			s.pushCoalescedTextUndo(fmt.Sprintf("cell:%d:%d:%d", b.ID, rIdx, cIdx))
-		} else {
-			s.pushUndo()
-		}
+	undoKey := ""
+	if !batchCont && rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldDraft, "\n") {
+		undoKey = fmt.Sprintf("cell:%d:%d:%d", b.ID, rIdx, cIdx)
 	}
+	s.pushTextUndo(blockIdx, undoKey, batchCont)
 
 	cell.Spans = spliceSpansByTextEditWithEdge(cell.Spans, oldDraft, newText, caret, codeEdge)
 	if useRightBias {

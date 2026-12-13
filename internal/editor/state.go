@@ -105,7 +105,23 @@ type findMatch struct {
 	EndRune   int
 }
 
+// textUndo is relative to the adjacent state on the undo or redo stack.
+// Full snapshots still delimit every operation that changes block order.
+type textUndo struct {
+	index         int
+	block         model.Block
+	cleanRaw      string
+	cleanVerified bool
+	trailingLine  string
+}
+
+func (edit *textUndo) apply(doc *model.Doc) {
+	doc.Blocks[edit.index] = edit.block.Clone()
+	doc.CleanRaw, doc.CleanVerified, doc.TrailingLine = edit.cleanRaw, edit.cleanVerified, edit.trailingLine
+}
+
 type undoSnapshot struct {
+	text              *textUndo
 	Doc               *model.Doc
 	FocusIdx          int
 	Anchor            Position
@@ -778,6 +794,9 @@ func (s *Session) ApplySourceDoc(doc *model.Doc, recordUndo bool, dirty bool) {
 			prev.Head = Position{Block: 0, Offset: 0}
 		}
 	}
+	if !recordUndo {
+		s.expandTextUndo()
+	}
 	undo := s.undoStack
 	s.SetDoc(doc)
 	s.undoStack = undo
@@ -1189,8 +1208,39 @@ func (s *Session) cloneAnnotations(src []*model.Annotation) []*model.Annotation 
 }
 
 func (s *Session) captureUndoSnapshot() undoSnapshot {
+	snap := s.captureUndoState()
+	snap.Doc = s.doc.Clone()
+	return snap
+}
+
+func (s *Session) captureTextUndo(idx int) undoSnapshot {
+	snap := s.captureUndoState()
+	snap.text = &textUndo{
+		index:         idx,
+		block:         s.doc.Blocks[idx].Clone(),
+		cleanRaw:      s.doc.CleanRaw,
+		cleanVerified: s.doc.CleanVerified,
+		trailingLine:  s.doc.TrailingLine,
+	}
+	return snap
+}
+
+// A text input rule may turn a coalesced run into a structural change (---).
+// Expand the original point in time before changing any other block.
+func (s *Session) expandTextUndo() {
+	if len(s.undoStack) == 0 {
+		return
+	}
+	top := &s.undoStack[len(s.undoStack)-1]
+	if top.text != nil {
+		top.Doc = s.doc.Clone()
+		top.text.apply(top.Doc)
+		top.text = nil
+	}
+}
+
+func (s *Session) captureUndoState() undoSnapshot {
 	return undoSnapshot{
-		Doc:               s.doc.Clone(),
 		FocusIdx:          s.focusedBlock,
 		Anchor:            s.selAnchor,
 		Head:              s.selHead,
@@ -1210,8 +1260,9 @@ func (s *Session) captureUndoSnapshot() undoSnapshot {
 
 func (s *Session) pushUndoSnapshot(snap undoSnapshot) {
 	s.undoStack = append(s.undoStack, snap)
-	if len(s.undoStack) > 200 {
-		s.undoStack = s.undoStack[len(s.undoStack)-200:]
+	if drop := len(s.undoStack) - 200; drop > 0 {
+		clear(s.undoStack[:drop])
+		s.undoStack = s.undoStack[drop:]
 	}
 	s.redoStack = nil
 	s.lastUndoKey = ""
@@ -1224,7 +1275,15 @@ func (s *Session) pushUndo() {
 
 const textUndoCoalesceWindow = 600 * time.Millisecond
 
-func (s *Session) pushCoalescedTextUndo(key string) {
+func (s *Session) pushTextUndo(idx int, key string, continuation bool) {
+	if continuation {
+		if n := len(s.undoStack); n != 0 {
+			if edit := s.undoStack[n-1].text; edit != nil && edit.index != idx {
+				s.expandTextUndo()
+			}
+		}
+		return
+	}
 	now := time.Now()
 	if !testing.Testing() &&
 		key != "" &&
@@ -1236,33 +1295,42 @@ func (s *Session) pushCoalescedTextUndo(key string) {
 		s.lastUndoAt = now
 		return
 	}
-	s.pushUndo()
+	// The first edit of a reference-style document can rewrite clean
+	// sources throughout the note when markDirty expands definitions.
+	if strings.Contains(s.doc.CleanRaw, "]:") {
+		s.pushUndo()
+	} else {
+		s.pushUndoSnapshot(s.captureTextUndo(idx))
+	}
 	s.lastUndoKey = key
 	s.lastUndoAt = now
 }
 
 func (s *Session) Undo() bool {
-	if len(s.undoStack) == 0 {
+	return s.stepHistory(&s.undoStack, &s.redoStack)
+}
+
+func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
+	n := len(*from)
+	if n == 0 {
 		return false
+	}
+	target := (*from)[n-1]
+	var reverse undoSnapshot
+	if edit := target.text; edit != nil {
+		if edit.index >= len(s.doc.Blocks) || s.doc.Blocks[edit.index].ID != edit.block.ID {
+			return false
+		}
+		reverse = s.captureTextUndo(edit.index)
+	} else {
+		reverse = s.captureUndoSnapshot()
 	}
 	s.lastUndoKey = ""
 	s.lastUndoAt = time.Time{}
-	cur := undoSnapshot{
-		Doc:               s.doc.Clone(),
-		FocusIdx:          s.focusedBlock,
-		Anchor:            s.selAnchor,
-		Head:              s.selHead,
-		TableActiveBlock:  s.tableActiveBlock,
-		TableActiveRow:    s.tableActiveRow,
-		TableActiveCol:    s.tableActiveCol,
-		TableTextSelBlock: s.tableTextSelBlock,
-		Annotations:       s.cloneAnnotations(s.annotations),
-		FoldTails:         cloneFoldTails(s.foldTails),
-	}
-	s.redoStack = append(s.redoStack, cur)
-	prev := s.undoStack[len(s.undoStack)-1]
-	s.undoStack = s.undoStack[:len(s.undoStack)-1]
-	s.restoreSnapshot(prev)
+	*to = append(*to, reverse)
+	(*from)[n-1] = undoSnapshot{}
+	*from = (*from)[:n-1]
+	s.restoreSnapshot(target)
 	return true
 }
 
@@ -1389,6 +1457,7 @@ func (s *Session) RevertLastUndo() bool {
 	s.lastUndoKey = ""
 	s.lastUndoAt = time.Time{}
 	prev := s.undoStack[len(s.undoStack)-1]
+	s.undoStack[len(s.undoStack)-1] = undoSnapshot{}
 	s.undoStack = s.undoStack[:len(s.undoStack)-1]
 	s.redoStack = nil
 	s.restoreSnapshot(prev)
@@ -1406,32 +1475,17 @@ func (s *Session) RevertLastUndo() bool {
 }
 
 func (s *Session) Redo() bool {
-	if len(s.redoStack) == 0 {
-		return false
-	}
-	s.lastUndoKey = ""
-	s.lastUndoAt = time.Time{}
-	cur := undoSnapshot{
-		Doc:               s.doc.Clone(),
-		FocusIdx:          s.focusedBlock,
-		Anchor:            s.selAnchor,
-		Head:              s.selHead,
-		TableActiveBlock:  s.tableActiveBlock,
-		TableActiveRow:    s.tableActiveRow,
-		TableActiveCol:    s.tableActiveCol,
-		TableTextSelBlock: s.tableTextSelBlock,
-		Annotations:       s.cloneAnnotations(s.annotations),
-		FoldTails:         cloneFoldTails(s.foldTails),
-	}
-	s.undoStack = append(s.undoStack, cur)
-	next := s.redoStack[len(s.redoStack)-1]
-	s.redoStack = s.redoStack[:len(s.redoStack)-1]
-	s.restoreSnapshot(next)
-	return true
+	return s.stepHistory(&s.redoStack, &s.undoStack)
 }
 
 func (s *Session) restoreSnapshot(snap undoSnapshot) {
-	s.doc = normalizeDoc(snap.Doc)
+	if edit := snap.text; edit != nil {
+		doc := *s.doc
+		edit.apply(&doc)
+		s.doc = &doc
+	} else {
+		s.doc = normalizeDoc(snap.Doc)
+	}
 	s.focusedBlock = snap.FocusIdx
 	if s.focusedBlock >= len(s.doc.Blocks) {
 		s.focusedBlock = len(s.doc.Blocks) - 1

@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -271,24 +272,16 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	s.persistAnnotations()
 	s.rememberFolds()
 
-	prev := s.captureUndoSnapshot()
-	prevDoc := prev.Doc
 	doc = normalizeDoc(doc)
 	oldBlocks := s.doc.Blocks
 	newOf := matchExternalBlocks(oldBlocks, doc.Blocks)
-	focusKept := prev.FocusIdx >= 0 && prev.FocusIdx < len(newOf) && newOf[prev.FocusIdx] >= 0
-	focus := mapExternalIndex(prev.FocusIdx, newOf, len(doc.Blocks))
-	anchor := mapExternalPos(prev.Anchor, oldBlocks, doc.Blocks, newOf)
-	head := mapExternalPos(prev.Head, oldBlocks, doc.Blocks, newOf)
+	focusKept := s.focusedBlock >= 0 && s.focusedBlock < len(newOf) && newOf[s.focusedBlock] >= 0
+	focus := mapExternalIndex(s.focusedBlock, newOf, len(doc.Blocks))
+	anchor := mapExternalPos(s.selAnchor, oldBlocks, doc.Blocks, newOf)
+	head := mapExternalPos(s.selHead, oldBlocks, doc.Blocks, newOf)
 
-	rebasedUndo := make([]undoSnapshot, 0, len(s.undoStack))
-	for _, snap := range s.undoStack {
-		rebasedUndo = append(rebasedUndo, rebaseSnapshotForRemote(snap, prevDoc, doc))
-	}
-	rebasedRedo := make([]undoSnapshot, 0, len(s.redoStack))
-	for _, snap := range s.redoStack {
-		rebasedRedo = append(rebasedRedo, rebaseSnapshotForRemote(snap, prevDoc, doc))
-	}
+	rebasedUndo := rebaseHistory(s.undoStack, s.doc, doc, newOf)
+	rebasedRedo := rebaseHistory(s.redoStack, s.doc, doc, newOf)
 
 	s.doc = doc
 	s.focusedBlock = focus
@@ -347,88 +340,102 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	}
 }
 
-func rebaseSnapshotForRemote(snap undoSnapshot, prevDoc, newDoc *model.Doc) undoSnapshot {
-	if snap.Doc == nil || prevDoc == nil || newDoc == nil {
-		return snap
+// Rebase newest first. A text edit is relative to the next state, so an
+// unchanged block only needs a new index. A structural edit or a conflict
+// establishes a new base for the older records.
+func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew []int) []undoSnapshot {
+	out := make([]undoSnapshot, len(stack))
+	base, current, at := prevDoc, newDoc, len(stack)
+	mapping := prevToNew
+	for i := len(stack) - 1; i >= 0; i-- {
+		snap := stack[i]
+		if snap.text != nil {
+			edit := *snap.text
+			if j := mapping[edit.index]; j >= 0 {
+				edit.index, edit.block.ID = j, current.Blocks[j].ID
+				edit.cleanRaw, edit.cleanVerified = "", false
+				edit.trailingLine = current.TrailingLine
+				snap.text = &edit
+				remapSnapshot(&snap, base.Blocks, current.Blocks, mapping)
+				out[i] = snap
+				continue
+			}
+			// Only materialize the intervening edits when a peer also
+			// changed this block. Do not mutate a saved undo document.
+			doc := *base
+			doc.Blocks = slices.Clone(base.Blocks)
+			for k := at - 1; k >= i; k-- {
+				stack[k].text.apply(&doc)
+			}
+			snap.text, snap.Doc = nil, &doc
+		}
+		base, at = snap.Doc, i
+		current, mapping = rebaseSnapshotForRemote(base, prevDoc, newDoc, prevToNew)
+		snap.Doc = current
+		remapSnapshot(&snap, base.Blocks, current.Blocks, mapping)
+		out[i] = snap
 	}
-	oldSnapBlocks := snap.Doc.Blocks
-	prevBlocks := prevDoc.Blocks
-	newBlocks := newDoc.Blocks
+	return out
+}
 
-	snapToPrev := matchExternalBlocksPreserveIDs(oldSnapBlocks, prevBlocks)
-	prevToNew := matchExternalBlocksPreserveIDs(prevBlocks, newBlocks)
+func remapSnapshot(snap *undoSnapshot, before, after []model.Block, mapping []int) {
+	snap.FocusIdx = mapExternalIndex(snap.FocusIdx, mapping, len(after))
+	snap.Anchor = mapExternalPos(snap.Anchor, before, after, mapping)
+	snap.Head = mapExternalPos(snap.Head, before, after, mapping)
+}
 
-	rebasedBlocks := make([]model.Block, 0, max(len(oldSnapBlocks), len(newBlocks)))
-	appendClone := func(b model.Block) {
-		c := b
-		if len(b.Spans) > 0 {
-			c.Spans = append([]model.Span(nil), b.Spans...)
+func rebaseSnapshotForRemote(snapshot, prevDoc, newDoc *model.Doc, prevToNew []int) (*model.Doc, []int) {
+	snapToPrev := matchExternalBlocksPreserveIDs(snapshot.Blocks, prevDoc.Blocks)
+	// A block present in both the local and remote document may be the
+	// result of a local insertion or replacement. Only carry it over if
+	// it was also present in the snapshot being restored.
+	fromPrev := make([]bool, len(newDoc.Blocks))
+	for _, j := range prevToNew {
+		if j >= 0 {
+			fromPrev[j] = true
 		}
-		if b.Table != nil {
-			c.Table = b.Table.Clone()
-		}
-		if c.ID == 0 {
-			c.ID = model.NewBlockID()
-		}
-		rebasedBlocks = append(rebasedBlocks, c)
 	}
-
-	prevConsumedUntil := 0
-	newConsumedUntil := 0
-	for i := 0; i < len(oldSnapBlocks); i++ {
-		pIdx := snapToPrev[i]
-		if pIdx < 0 {
-			// Locally edited or locally deleted block since snap -> keep local undo block.
-			appendClone(oldSnapBlocks[i])
-			continue
-		}
-		// Flush any blocks remotely inserted between prevConsumedUntil..pIdx.
-		for p := prevConsumedUntil; p < pIdx; p++ {
-			if nIdx := prevToNew[p]; nIdx >= 0 && nIdx >= newConsumedUntil {
-				for nj := newConsumedUntil; nj <= nIdx; nj++ {
-					appendClone(newBlocks[nj])
-				}
-				newConsumedUntil = nIdx + 1
+	blocks := make([]model.Block, 0, max(len(snapshot.Blocks), len(newDoc.Blocks)))
+	cursor := 0
+	appendRemote := func(end int) {
+		for ; cursor < end; cursor++ {
+			if !fromPrev[cursor] {
+				blocks = append(blocks, newDoc.Blocks[cursor].Clone())
 			}
 		}
-		if nIdx := prevToNew[pIdx]; nIdx >= 0 {
-			// Unchanged remotely -> advance newConsumedUntil and keep matched block.
-			for nj := newConsumedUntil; nj <= nIdx; nj++ {
-				appendClone(newBlocks[nj])
+	}
+	nextAnchor := 0
+	for i, p := range snapToPrev {
+		switch {
+		case p < 0:
+			snapToPrev[i] = len(blocks)
+			blocks = append(blocks, snapshot.Blocks[i].Clone())
+		case prevToNew[p] >= 0:
+			j := prevToNew[p]
+			appendRemote(j)
+			snapToPrev[i] = len(blocks)
+			blocks = append(blocks, newDoc.Blocks[j].Clone())
+			cursor = j + 1
+		default:
+			// The peer changed or deleted this block. Consume its replacement
+			// up to the next unchanged block, at most once per changed run.
+			nextAnchor = max(nextAnchor, p+1)
+			for nextAnchor < len(prevToNew) && prevToNew[nextAnchor] < 0 {
+				nextAnchor++
 			}
-			newConsumedUntil = max(newConsumedUntil, nIdx+1)
-		} else {
-			// prev[pIdx] was modified or deleted remotely. Find next matched anchor in newBlocks.
-			nextAnchorNew := len(newBlocks)
-			for p2 := pIdx + 1; p2 < len(prevBlocks); p2++ {
-				if prevToNew[p2] >= 0 {
-					nextAnchorNew = prevToNew[p2]
-					break
-				}
+			end := len(newDoc.Blocks)
+			if nextAnchor < len(prevToNew) {
+				end = prevToNew[nextAnchor]
 			}
-			for nj := newConsumedUntil; nj < nextAnchorNew; nj++ {
-				appendClone(newBlocks[nj])
-			}
-			newConsumedUntil = max(newConsumedUntil, nextAnchorNew)
+			appendRemote(end)
+			snapToPrev[i] = -1
 		}
-		prevConsumedUntil = pIdx + 1
 	}
-	for nj := newConsumedUntil; nj < len(newBlocks); nj++ {
-		appendClone(newBlocks[nj])
+	appendRemote(len(newDoc.Blocks))
+	if len(blocks) == 0 {
+		blocks = append(blocks, model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph})
 	}
-	if len(rebasedBlocks) == 0 {
-		appendClone(model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph})
-	}
-	rebasedDoc := &model.Doc{
-		Blocks:       rebasedBlocks,
-		TrailingLine: newDoc.TrailingLine,
-	}
-	snapMap := matchExternalBlocksPreserveIDs(oldSnapBlocks, rebasedBlocks)
-	snap.Doc = rebasedDoc
-	snap.FocusIdx = mapExternalIndex(snap.FocusIdx, snapMap, len(rebasedBlocks))
-	snap.Anchor = mapExternalPos(snap.Anchor, oldSnapBlocks, rebasedBlocks, snapMap)
-	snap.Head = mapExternalPos(snap.Head, oldSnapBlocks, rebasedBlocks, snapMap)
-	return snap
+	return &model.Doc{Blocks: blocks, TrailingLine: newDoc.TrailingLine}, snapToPrev
 }
 
 func matchExternalBlocksPreserveIDs(aBlocks, bBlocks []model.Block) []int {

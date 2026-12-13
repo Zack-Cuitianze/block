@@ -4256,13 +4256,11 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	if st, ok := s.richInputs[b.ID]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
 	}
-	if !batchCont {
-		if rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") {
-			s.pushCoalescedTextUndo(fmt.Sprintf("blk:%d:%d", b.ID, b.Kind))
-		} else {
-			s.pushUndo()
-		}
+	undoKey := ""
+	if !batchCont && rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") {
+		undoKey = fmt.Sprintf("blk:%d:%d", b.ID, b.Kind)
 	}
+	s.pushTextUndo(idx, undoKey, batchCont)
 
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		b.SetText(newText)
@@ -5462,6 +5460,7 @@ func (s *Session) spliceBlocks(start, end int, insert []model.Block) {
 	if s.doc == nil {
 		return
 	}
+	s.expandTextUndo()
 	afterSplice := s.syncFoldTailsBeforeSplice(start, end, insert)
 	start = clampInt(start, 0, len(s.doc.Blocks))
 	end = clampInt(end, start, len(s.doc.Blocks))
