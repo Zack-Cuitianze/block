@@ -63,14 +63,21 @@ type indexedRoot struct {
 	lastUsed    time.Time
 }
 
+type rootRefresh struct {
+	done        chan struct{}
+	invalidated bool
+	files       []*indexedFile
+	changed     bool
+	err         error
+}
+
 type searchIndex struct {
-	mu          sync.RWMutex
-	roots       map[searchIndexRootKey]*indexedRoot
-	byPath      map[string]*indexedFile
-	totalBytes  int64
-	refreshing  map[searchIndexRootKey]bool
-	refreshWait map[searchIndexRootKey][]func(bool)
-	version     atomic.Uint64
+	mu         sync.RWMutex
+	roots      map[searchIndexRootKey]*indexedRoot
+	byPath     map[string]*indexedFile
+	totalBytes int64
+	refreshing map[searchIndexRootKey]*rootRefresh
+	version    atomic.Uint64
 }
 
 // SearchIndexVersion returns a monotonically increasing revision incremented
@@ -80,10 +87,9 @@ func SearchIndexVersion() uint64 {
 }
 
 var defaultSearchIdx = &searchIndex{
-	roots:       make(map[searchIndexRootKey]*indexedRoot),
-	byPath:      make(map[string]*indexedFile),
-	refreshing:  make(map[searchIndexRootKey]bool),
-	refreshWait: make(map[searchIndexRootKey][]func(bool)),
+	roots:      make(map[searchIndexRootKey]*indexedRoot),
+	byPath:     make(map[string]*indexedFile),
+	refreshing: make(map[searchIndexRootKey]*rootRefresh),
 }
 
 func searchOptsFingerprint(opts ScanOptions) string {
@@ -294,17 +300,20 @@ func collectRootSearchFiles(ctx context.Context, root string, opts ScanOptions) 
 	return out, nil
 }
 
-func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOptions, prev *indexedRoot, bodyBudget int64) (*indexedRoot, bool, error) {
+func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOptions, previous []*indexedFile, bodyBudget int64) (*indexedRoot, bool, error) {
 	discovered, err := collectRootSearchFiles(ctx, cleanRoot, opts)
 	if err != nil {
 		return nil, false, err
 	}
 	n := len(discovered)
 	files := make([]*indexedFile, n)
-	var changed atomic.Bool
-	if prev == nil || len(prev.files) != n {
-		changed.Store(true)
+	// Notifications replace the file slice, but mutate the live path map.
+	// Only read the immutable slice outside the lock. Reuse this map below.
+	byPath := make(map[string]*indexedFile, n)
+	for _, f := range previous {
+		byPath[f.path] = f
 	}
+	changed := previous == nil || len(previous) != n
 
 	var toRead []int
 	var cachedBytes atomic.Int64
@@ -313,21 +322,14 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 	}
 
 	for i, d := range discovered {
-		if prev != nil {
-			if old, ok := prev.byPath[d.fullPath]; ok &&
-				old.stem == d.stem &&
-				old.relStem == d.relStem &&
-				old.notebook == d.notebook &&
-				old.modTimeNano == d.info.ModTime().UnixNano() &&
-				old.size == d.info.Size() {
-				if old.hasData || old.tooLargeOrBinary {
-					files[i] = old
-					cachedBytes.Add(int64(len(old.data)))
-					continue
-				}
-			}
+		if old := byPath[d.fullPath]; old != nil &&
+			old.stem == d.stem && old.relStem == d.relStem && old.notebook == d.notebook &&
+			old.modTimeNano == d.info.ModTime().UnixNano() && old.size == d.info.Size() {
+			files[i] = old
+			cachedBytes.Add(int64(len(old.data)))
+			continue
 		}
-		changed.Store(true)
+		changed = true
 		toRead = append(toRead, i)
 	}
 
@@ -390,7 +392,7 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 		}
 	}
 
-	byPath := make(map[string]*indexedFile, n)
+	clear(byPath)
 	var actualBytes int64
 	for _, f := range files {
 		if f == nil {
@@ -411,13 +413,10 @@ func scanIndexedRoot(ctx context.Context, cleanRoot, optsKey string, opts ScanOp
 		bodyBytes:   actualBytes,
 		lastRefresh: now,
 		lastUsed:    now,
-	}, changed.Load(), nil
+	}, changed, nil
 }
 
-func (idx *searchIndex) storeRoot(key searchIndexRootKey, next *indexedRoot) {
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-
+func (idx *searchIndex) storeRootLocked(key searchIndexRootKey, next *indexedRoot) {
 	if old, ok := idx.roots[key]; ok {
 		idx.totalBytes -= old.bodyBytes
 		for p, f := range old.byPath {
@@ -463,27 +462,87 @@ func (idx *searchIndex) evictOverflowLocked(keep searchIndexRootKey) {
 	}
 }
 
-func (idx *searchIndex) getOrBuildRoot(ctx context.Context, cleanRoot string, opts ScanOptions) ([]*indexedFile, error) {
-	optsKey := searchOptsFingerprint(opts)
-	key := searchIndexRootKey{root: cleanRoot, optsKey: optsKey}
+func (idx *searchIndex) getOrBuildRoot(ctx context.Context, root string, opts ScanOptions) ([]*indexedFile, error) {
+	files, _, err := idx.loadRoot(ctx, root, opts, false, false)
+	return files, err
+}
 
-	idx.mu.RLock()
-	existing := idx.roots[key]
-	if existing != nil {
-		files := existing.files
-		idx.mu.RUnlock()
-		return files, nil
+// Share one scan per root between background warming, refreshes and searches.
+// A warm query may keep reading the last published slice during a refresh.
+func (idx *searchIndex) loadRoot(ctx context.Context, root string, opts ScanOptions, refresh, skipRecent bool) ([]*indexedFile, bool, error) {
+	key := searchIndexRootKey{root: root, optsKey: searchOptsFingerprint(opts)}
+	idx.mu.Lock()
+	for {
+		if r := idx.roots[key]; r != nil && (!refresh || skipRecent && time.Since(r.lastRefresh) < searchRefreshMinInterval) {
+			r.lastUsed = time.Now()
+			files := r.files
+			idx.mu.Unlock()
+			return files, false, nil
+		}
+		pending := idx.refreshing[key]
+		if pending == nil {
+			break
+		}
+		idx.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-pending.done:
+			if (pending.err == context.Canceled || pending.err == context.DeadlineExceeded) && ctx.Err() == nil {
+				// The search that began the scan went away. A live waiter can take over.
+				idx.mu.Lock()
+				continue
+			}
+			return pending.files, pending.changed, pending.err
+		}
 	}
-	usedBytes := idx.totalBytes
-	idx.mu.RUnlock()
+	job := &rootRefresh{done: make(chan struct{})}
+	idx.refreshing[key] = job
+	for {
+		job.invalidated = false
+		var previous []*indexedFile
+		otherBytes := idx.totalBytes
+		prev := idx.roots[key]
+		if prev != nil {
+			previous = prev.files
+			otherBytes -= prev.bodyBytes
+		}
+		idx.mu.Unlock()
 
-	budget := max(searchIndexMaxBytes-usedBytes, searchIndexMaxBytes/2)
-	built, _, err := scanIndexedRoot(ctx, cleanRoot, optsKey, opts, nil, budget)
-	if err != nil {
-		return nil, err
+		budget := max(searchIndexMaxBytes-otherBytes, searchIndexMaxBytes/2)
+		next, changed, err := scanIndexedRoot(ctx, root, key.optsKey, opts, previous, budget)
+		idx.mu.Lock()
+		if err == nil && job.invalidated {
+			// An in-app write or move raced the directory walk. Never let
+			// the older scan overwrite the newer notification.
+			continue
+		}
+		if err == nil {
+			if !changed && prev != nil && idx.roots[key] == prev {
+				prev.lastRefresh = next.lastRefresh
+				job.files = prev.files
+			} else {
+				idx.storeRootLocked(key, next)
+				job.files = next.files
+			}
+			if changed {
+				idx.version.Add(1)
+			}
+		}
+		job.err, job.changed = err, changed
+		delete(idx.refreshing, key)
+		close(job.done)
+		idx.mu.Unlock()
+		return job.files, job.changed, job.err
 	}
-	idx.storeRoot(key, built)
-	return built.files, nil
+}
+
+func (idx *searchIndex) invalidateScansLocked(path string) {
+	for key, job := range idx.refreshing {
+		if isPathWithinCleanRoot(path, key.root) || isPathWithinCleanRoot(key.root, path) {
+			job.invalidated = true
+		}
+	}
 }
 
 // IsSearchIndexWarm reports whether every valid non-ignored root in roots
@@ -521,24 +580,10 @@ func WarmSearchIndexAsync(roots []string, opts ScanOptions) {
 	}
 	rootsCopy := append([]string(nil), roots...)
 	go func() {
-		optsKey := searchOptsFingerprint(opts)
 		for _, root := range rootsCopy {
-			root = strings.TrimSpace(root)
-			if root == "" {
-				continue
+			if root = strings.TrimSpace(root); root != "" && !theme.IsSearchFolderIgnored(filepath.Clean(root)) {
+				_, _ = defaultSearchIdx.getOrBuildRoot(context.Background(), filepath.Clean(root), opts)
 			}
-			clean := filepath.Clean(root)
-			if theme.IsSearchFolderIgnored(clean) {
-				continue
-			}
-			key := searchIndexRootKey{root: clean, optsKey: optsKey}
-			defaultSearchIdx.mu.RLock()
-			already := defaultSearchIdx.roots[key] != nil || defaultSearchIdx.refreshing[key]
-			defaultSearchIdx.mu.RUnlock()
-			if already {
-				continue
-			}
-			RefreshSearchIndexAsync([]string{clean}, opts, nil)
 		}
 	}()
 }
@@ -561,7 +606,6 @@ func refreshSearchIndexAsync(roots []string, opts ScanOptions, skipRecent bool, 
 	if len(roots) == 0 {
 		return
 	}
-	optsKey := searchOptsFingerprint(opts)
 	seen := make(map[string]bool, len(roots))
 	var cleanRoots []string
 	for _, root := range roots {
@@ -583,38 +627,8 @@ func refreshSearchIndexAsync(roots []string, opts ScanOptions, skipRecent bool, 
 	go func() {
 		anyChanged := false
 		for _, clean := range cleanRoots {
-			key := searchIndexRootKey{root: clean, optsKey: optsKey}
-			defaultSearchIdx.mu.Lock()
-			if defaultSearchIdx.refreshing[key] {
-				defaultSearchIdx.mu.Unlock()
-				continue
-			}
-			prev := defaultSearchIdx.roots[key]
-			if skipRecent && prev != nil && time.Since(prev.lastRefresh) < searchRefreshMinInterval {
-				defaultSearchIdx.mu.Unlock()
-				continue
-			}
-			defaultSearchIdx.refreshing[key] = true
-			otherBytes := defaultSearchIdx.totalBytes
-			if prev != nil {
-				otherBytes -= prev.bodyBytes
-			}
-			defaultSearchIdx.mu.Unlock()
-
-			budget := max(searchIndexMaxBytes-otherBytes, searchIndexMaxBytes/2)
-			next, changed, err := scanIndexedRoot(context.Background(), clean, optsKey, opts, prev, budget)
-
-			defaultSearchIdx.mu.Lock()
-			delete(defaultSearchIdx.refreshing, key)
-			defaultSearchIdx.mu.Unlock()
-
-			if err == nil && next != nil {
-				defaultSearchIdx.storeRoot(key, next)
-				if changed {
-					defaultSearchIdx.version.Add(1)
-					anyChanged = true
-				}
-			}
+			_, changed, err := defaultSearchIdx.loadRoot(context.Background(), clean, opts, true, skipRecent)
+			anyChanged = anyChanged || (err == nil && changed)
 		}
 		if anyChanged && onChanged != nil {
 			onChanged()
@@ -656,6 +670,7 @@ func NotifySearchIndexFileChanged(path string, content []byte) {
 
 	defaultSearchIdx.mu.Lock()
 	defer defaultSearchIdx.mu.Unlock()
+	defaultSearchIdx.invalidateScansLocked(clean)
 
 	for _, r := range defaultSearchIdx.roots {
 		if !isPathWithinCleanRoot(clean, r.root) {
@@ -717,6 +732,7 @@ func NotifySearchIndexFileRemoved(path string) {
 
 	defaultSearchIdx.mu.Lock()
 	defer defaultSearchIdx.mu.Unlock()
+	defaultSearchIdx.invalidateScansLocked(clean)
 
 	for _, r := range defaultSearchIdx.roots {
 		removedAny := false
@@ -925,7 +941,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 							} else if ranked.titleMatch {
 								// Title matched without exact body hit; if needPass2, check Pass 2
 								// only if we want a better multi-token/pinyin snippet, otherwise keep title hit.
-								if !multiTok && (spec.pinyinMatcher == nil || !spec.pinyinMatcher.CanMatchHanInitialMask(f.hanInitialMask)) {
+								if !multiTok && !f.mayMatchPinyin(spec) {
 									if pass1Matched != nil {
 										pass1Matched[i] = true
 									}
@@ -938,7 +954,7 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 						}
 					} else {
 						// Pass 2: multi-token or strict body-pinyin fallback.
-						if !multiTok && (spec.pinyinMatcher == nil || !spec.pinyinMatcher.CanMatchHanInitialMask(f.hanInitialMask)) {
+						if !multiTok && !f.mayMatchPinyin(spec) {
 							continue
 						}
 						ranked, ok, err := inspectIndexedFilePass2(ctx, f, spec, skipBody)
@@ -1059,19 +1075,24 @@ func searchIndexedFiles(ctx context.Context, files []*indexedFile, spec searchQu
 	return out, nil
 }
 
-func indexedFileData(f *indexedFile) ([]byte, bool, bool) {
+// An uncached body has an unknown initial mask, not an empty one.
+func (f *indexedFile) mayMatchPinyin(spec searchQuerySpec) bool {
+	return spec.pinyinMatcher != nil && !f.tooLargeOrBinary && (!f.hasData || spec.pinyinMatcher.CanMatchHanInitialMask(f.hanInitialMask))
+}
+
+func indexedFileData(f *indexedFile) ([]byte, bool, bool, uint32) {
 	if f.hasData {
-		return f.data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII
+		return f.data, f.hasASCIIFoldNonASCII, f.hasCaseFoldNonASCII, f.hanInitialMask
 	}
 	if f.tooLargeOrBinary {
-		return nil, false, false
+		return nil, false, false, 0
 	}
 	raw, err := os.ReadFile(f.path)
 	if err != nil || int64(len(raw)) > maxSearchFileBytes || !utf8.Valid(raw) {
-		return nil, false, false
+		return nil, false, false, 0
 	}
-	hasAF, hasCF, _ := analyzeIndexedBytes(raw)
-	return raw, hasAF, hasCF
+	hasAF, hasCF, hanMask := analyzeIndexedBytes(raw)
+	return raw, hasAF, hasCF, hanMask
 }
 
 // findWholeFileExactMatch finds the first exact case-folded occurrence of spec
@@ -1162,7 +1183,7 @@ func inspectIndexedFilePass1(ctx context.Context, f *indexedFile, spec searchQue
 		return rankedSearchHit{}, false, false, nil
 	}
 
-	data, hasAF, hasCF := indexedFileData(f)
+	data, hasAF, hasCF, _ := indexedFileData(f)
 	if len(data) > 0 && (!skipBody || titleMatched) {
 		lnum, s, e, lb, ok, err := findWholeFileExactMatch(ctx, data, hasAF, hasCF, spec)
 		if err != nil {
@@ -1224,10 +1245,6 @@ func inspectIndexedFilePass2(ctx context.Context, f *indexedFile, spec searchQue
 	if !titleMatched && skipBody {
 		return rankedSearchHit{}, false, nil
 	}
-	data, hasAF, hasCF := indexedFileData(f)
-	hanMask := f.hanInitialMask
-	if !f.hasData && len(data) > 0 {
-		_, _, hanMask = analyzeIndexedBytes(data)
-	}
+	data, hasAF, hasCF, hanMask := indexedFileData(f)
 	return inspectSearchDataSlow(ctx, data, hasAF, hasCF, hanMask, f.path, f.stem, f.notebook, f.firstLine, titleMatched, titleTier, titleStart, titleScore, spec, skipBody)
 }
