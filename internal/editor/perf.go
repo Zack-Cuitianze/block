@@ -30,6 +30,15 @@ func (s *Session) BenchmarkViewport(width float32) float32 {
 	return s.ensureVirtIndex(s.lastVirtSig, nil).totalHeight()
 }
 
+// BenchmarkTableWidths measures the first layout, including repeated values
+// within the table but no measurements retained from previous frames.
+func (s *Session) BenchmarkTableWidths(idx int, width float32) []float32 {
+	b := &s.doc.Blocks[idx]
+	delete(s.tableColCache, b.ID)
+	widths, _ := s.resolveTableColWidths(b.ID, b.Table, width)
+	return widths
+}
+
 func (s *Session) BenchmarkCursor(offset int) (int, int, bool) {
 	s.focusedBlock = 0
 	s.selHead = Position{Block: 0, Offset: offset}

@@ -107,6 +107,10 @@ func tableFrames() {
 	doc := codec.Parse("首段\n\n" + tableSource + "\n末段")
 	require(len(doc.Blocks) == 3 && doc.Blocks[1].Table != nil && len(doc.Blocks[1].Table.Rows) == 1001, "selected table fixture")
 	s := editor.NewSession("", doc, codec, nil)
+	bench("table-first-widths", 4, 512<<10, 20*time.Millisecond, func(int) {
+		widths := s.BenchmarkTableWidths(1, 800)
+		require(len(widths) == 10 && widths[0] > 0 && widths[9] > 0, "initial column widths")
+	})
 	view := ui.NewTester(func(c *ui.Context) { s.Render(c, 800, false) }, 800, 580)
 	s.SelectAllBlocks()
 	view.Frame()
