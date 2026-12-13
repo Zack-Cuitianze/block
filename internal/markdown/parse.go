@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -58,7 +59,6 @@ func ParseMarkdown(src string) *model.Doc {
 	cleaned := strings.TrimPrefix(decoded, "\uFEFF")
 	lines := splitLinesInclusive(cleaned)
 	blocks, _, _, _ := parseBlocksAndRefDefs(cleaned, lines, false)
-	blocks = swallowSeparators(blocks)
 	hadLegacyEmptyBlock := stripLegacyEmptyBlockComments(blocks)
 	normalizeImportedStarts(blocks)
 
@@ -521,7 +521,7 @@ func parseBlocksAndRefDefs(src string, lines []string, collectHidden bool) ([]mo
 	}
 	allDefs := collectCandidateRefDefsFromLines(src, lines)
 	if len(allDefs) == 0 {
-		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil), nil, nil, nil
+		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true), nil, nil, nil
 	}
 	return parseBlocksWithCandidateRefDefs(lines, allDefs, collectHidden)
 }
@@ -538,14 +538,14 @@ func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, 
 	if collectHidden {
 		hiddenPtr = &hidden
 	}
-	blocks := parseBlocksWithLinesAt(lines, allDefs, hideAll, used, consumed, 1, 0, hiddenPtr)
+	blocks := parseBlocksWithLinesAt(lines, allDefs, hideAll, used, consumed, 1, 0, hiddenPtr, true)
 	for k := range used {
 		if !consumed[k] {
 			delete(used, k)
 		}
 	}
 	if len(used) == 0 {
-		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil), nil, nil, nil
+		return parseBlocksWithLinesAt(lines, nil, nil, nil, nil, 1, 0, nil, true), nil, nil, nil
 	}
 	if len(used) == len(allDefs) {
 		return blocks, allDefs, used, hidden
@@ -556,7 +556,7 @@ func parseBlocksWithCandidateRefDefs(lines []string, allDefs map[string]refDef, 
 		}
 	}
 	hidden = nil
-	blocks = parseBlocksWithLinesAt(lines, allDefs, used, nil, nil, 1, 0, hiddenPtr)
+	blocks = parseBlocksWithLinesAt(lines, allDefs, used, nil, nil, 1, 0, hiddenPtr, true)
 	return blocks, allDefs, used, hidden
 }
 
@@ -2963,10 +2963,10 @@ func parseBlocksWithDefsAt(src string, defs map[string]refDef, usedLabels map[st
 }
 
 func parseBlocksWithDefsAndUsedAt(src string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, startLine, depth int) []model.Block {
-	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil)
+	return parseBlocksWithLinesAt(splitLinesInclusive(src), defs, usedLabels, usedOut, nil, startLine, depth, nil, false)
 }
 
-func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int) []model.Block {
+func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int, collapse bool) []model.Block {
 	const maxBlockDepth = 48
 	if depth >= maxBlockDepth && len(lines) > 0 {
 		raw := strings.Join(lines, "")
@@ -2976,18 +2976,23 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		}}
 	}
 	capHint := len(lines)/2 + 1
-	if depth > 0 && capHint > 16 {
-		capHint = 16
-	}
+	// One code fence or table may consume thousands of lines. Sample
+	// the first few blocks before reserving the rest of a long document.
+	capHint = min(capHint, 16)
 	result := make([]model.Block, 0, capHint)
 	i := 0
 	unusedRefDefEnd := -1
 	appendBlock := func(b model.Block, count int) {
 		b.SourceLine = startLine + i
 		b.SourceEndLine = b.SourceLine + count - 1
-		result = append(result, b)
+		result = appendParsedBlocks(result, collapse, b)
 	}
 	for i < len(lines) {
+		if depth == 0 && i > 0 && len(result) == cap(result) && len(result) >= 16 {
+			remaining := len(lines) - i
+			want := int(int64(remaining) * int64(len(result)) / int64(i))
+			result = slices.Grow(result, min(remaining, want+1))
+		}
 		rawLine := lines[i]
 		line := trimLineEnding(rawLine)
 
@@ -3070,12 +3075,12 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			continue
 		}
 		if qBlocks, count, ok := parseBlockquoteBlocks(lines[i:], defs, usedOut, startLine+i, depth); ok {
-			result = append(result, qBlocks...)
+			result = appendParsedBlocks(result, collapse, qBlocks...)
 			i += count
 			continue
 		}
 		if items, count, ok := parseListItem(lines[i:], defs, usedOut, startLine+i, depth); ok {
-			result = append(result, items...)
+			result = appendParsedBlocks(result, collapse, items...)
 			i += count
 			continue
 		}
@@ -3087,7 +3092,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		if startsLT {
 			if hasASCIIPrefixFold(trimmedLeft, "<ul") || hasASCIIPrefixFold(trimmedLeft, "<ol") {
 				if listBlocks, count, ok := parseHTMLListLines(lines[i:], defs, usedOut, startLine+i); ok {
-					result = append(result, listBlocks...)
+					result = appendParsedBlocks(result, collapse, listBlocks...)
 					i += count
 					continue
 				}
@@ -3658,27 +3663,29 @@ func swallowableSeparator(this *model.Block, next *model.Block) bool {
 	return false
 }
 
-func swallowSeparators(blocks []model.Block) []model.Block {
-	kept := blocks[:0]
-	start := 0
-	for i := 1; i+1 < len(blocks); i++ {
-		if !isBlankBlock(&blocks[i]) || isBlankBlock(&blocks[i-1]) {
-			continue
-		}
-		// Only the first blank in a run can be a separator.
-		next := i + 1
-		for next < len(blocks) && isBlankBlock(&blocks[next]) {
-			next++
-		}
-		if next < len(blocks) && swallowableSeparator(&blocks[i-1], &blocks[next]) {
-			kept = append(kept, blocks[start:i]...)
-			start = i + 1
-		}
-		i = next - 1
+// Keep blank lines visible to the parser (notably before indented code).
+// Once the next nonblank block is known, only the first blank of a run
+// may be a separator. Nested fragments are normalized by the outer parse.
+func appendParsedBlocks(blocks []model.Block, collapse bool, additions ...model.Block) []model.Block {
+	if !collapse {
+		return append(blocks, additions...)
 	}
-	kept = append(kept, blocks[start:]...)
-	clear(blocks[len(kept):])
-	return kept
+	for i := range additions {
+		next := &additions[i]
+		n := len(blocks)
+		if n >= 2 && isBlankBlock(&blocks[n-1]) && !isBlankBlock(next) {
+			first := n - 1
+			for first > 0 && isBlankBlock(&blocks[first-1]) {
+				first--
+			}
+			if first > 0 && swallowableSeparator(&blocks[first-1], next) {
+				copy(blocks[first:], blocks[first+1:])
+				blocks = blocks[:n-1]
+			}
+		}
+		blocks = append(blocks, *next)
+	}
+	return blocks
 }
 
 type listNumbering struct {
