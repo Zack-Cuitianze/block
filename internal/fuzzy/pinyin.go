@@ -996,8 +996,19 @@ func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (i
 	}
 	// The matcher examines at most 2*query+4 runes. Decode just that
 	// window at viable start positions, even on a megabyte-long line.
-	var window [2*maxDPNeedle + 4]pinyinRune
 	limit := 2*len(m.cq.runes) + 4
+	// Most queries are short. Keep the stack window small on those
+	// lines instead of clearing space for the longest possible query.
+	const shortWindow = 2*10 + 4
+	if limit <= shortWindow {
+		var short [shortWindow]pinyinRune
+		return m.findInLine(ctx, line, short[:limit])
+	}
+	var full [2*maxDPNeedle + 4]pinyinRune
+	return m.findInLine(ctx, line, full[:limit])
+}
+
+func (m *BodyPinyinMatcher) findInLine(ctx context.Context, line []byte, window []pinyinRune) (int, int, bool, error) {
 	nextCheck := 4096
 	for i := 0; i < len(line); {
 		if i >= nextCheck && ctx != nil {
@@ -1007,16 +1018,33 @@ func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (i
 			nextCheck = i + 4096
 		}
 		start := i
-		r, sz := utf8.DecodeRune(line[i:])
-		i += sz
-		hid := lookupHanEntry(r)
+		r := rune(line[i])
+		var hid uint16
+		if r < utf8.RuneSelf {
+			i++
+			if r != m.q0 && (r < 'A' || r > 'Z' || r+('a'-'A') != m.q0) {
+				continue
+			}
+		} else {
+			var sz int
+			r, sz = utf8.DecodeRune(line[i:])
+			i += sz
+			hid = lookupHanEntry(r)
+		}
 		if hid != 0 {
 			if !m.canStartHan(hid) {
 				continue
 			}
 		} else {
-			if unicode.ToLower(r) != m.q0 {
-				continue
+			// The ASCII branch has already compared the first letter.
+			// Only dotted I and the Kelvin sign lowercase to ASCII.
+			if r >= utf8.RuneSelf {
+				if m.q0 < utf8.RuneSelf && r != '\u0130' && r != '\u212A' {
+					continue
+				}
+				if unicode.ToLower(r) != m.q0 {
+					continue
+				}
 			}
 			// A literal start still needs room for at least two Han.
 			if len(m.cq.runes) < 3 || i == len(line) {
@@ -1028,9 +1056,14 @@ func (m *BodyPinyinMatcher) FindFirstInLine(ctx context.Context, line []byte) (i
 		}
 		window[0] = pinyinRune{r: r, lower: m.q0, hanID: hid, bytePos: start, byteEnd: i}
 		n := 1
-		for j := i; j < len(line) && n < limit; n++ {
+		for j := i; j < len(line) && n < len(window); n++ {
 			ch, size := utf8.DecodeRune(line[j:])
-			window[n] = pinyinRune{r: ch, lower: unicode.ToLower(ch), hanID: lookupHanEntry(ch), bytePos: j, byteEnd: j + size}
+			entry := lookupHanEntry(ch)
+			lower := ch
+			if entry == 0 {
+				lower = unicode.ToLower(ch)
+			}
+			window[n] = pinyinRune{r: ch, lower: lower, hanID: entry, bytePos: j, byteEnd: j + size}
 			j += size
 		}
 		if hit, ok := matchPinyinAt(window[:n], 0, m.cq, false, true, true); ok {
