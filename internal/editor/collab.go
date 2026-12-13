@@ -438,12 +438,6 @@ func rebaseSnapshotForRemote(snapshot, prevDoc, newDoc *model.Doc, prevToNew []i
 	return &model.Doc{Blocks: blocks, TrailingLine: newDoc.TrailingLine}, snapToPrev
 }
 
-func matchExternalBlocksPreserveIDs(aBlocks, bBlocks []model.Block) []int {
-	cp := make([]model.Block, len(bBlocks))
-	copy(cp, bBlocks)
-	return matchExternalBlocks(aBlocks, cp)
-}
-
 func (s *Session) collabPeersSnapshot() []CollabPeerOverlay {
 	if s == nil {
 		return nil

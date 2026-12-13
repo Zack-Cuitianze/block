@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"block/internal/model"
@@ -120,6 +122,62 @@ func (s *Session) blockIndexByIDFresh(id model.BlockID) int {
 // (longest common subsequence by content), gives each matched new block its
 // old ID, and returns for each old block its new index or -1.
 func matchExternalBlocks(oldBlocks, newBlocks []model.Block) []int {
+	newOf := matchExternalBlocksPreserveIDs(oldBlocks, newBlocks)
+	for i, j := range newOf {
+		if j >= 0 && oldBlocks[i].ID != 0 {
+			newBlocks[j].ID = oldBlocks[i].ID
+		}
+	}
+	for j := range newBlocks {
+		if newBlocks[j].ID == 0 {
+			newBlocks[j].ID = model.NewBlockID()
+		}
+	}
+	return newOf
+}
+
+// Compare the serialized content of a block, excluding its ID, source
+// positions and other editor-only metadata. Avoid encoding ordinary blocks
+// on the unchanged edges of a document.
+func sameExternalBlock(a, b *model.Block) bool {
+	if a.Kind != b.Kind || a.Indent != b.Indent || a.QuoteDepth != b.QuoteDepth ||
+		a.ListIndex != b.ListIndex || a.Checked != b.Checked || a.Callout != b.Callout ||
+		a.DecoratorPrefix != b.DecoratorPrefix || a.DecoratorKind != b.DecoratorKind ||
+		a.Language != b.Language || a.ShowSource != b.ShowSource || a.WrapCode != b.WrapCode ||
+		a.Code != b.Code || a.ImageSrc != b.ImageSrc || a.ImageAlt != b.ImageAlt ||
+		a.ImageTitle != b.ImageTitle || a.ImageWidth != b.ImageWidth || a.ImageAlign != b.ImageAlign ||
+		a.ImageCrop != b.ImageCrop || a.ImagePoster != b.ImagePoster || !slices.Equal(a.Spans, b.Spans) {
+		return false
+	}
+	if a.Table == b.Table {
+		return true
+	}
+	x, _ := json.Marshal(a.Table)
+	y, _ := json.Marshal(b.Table)
+	return bytes.Equal(x, y)
+}
+
+func matchExternalBlocksPreserveIDs(oldBlocks, newBlocks []model.Block) []int {
+	newOf := make([]int, len(oldBlocks))
+	start, endA, endB := 0, len(oldBlocks), len(newBlocks)
+	for start < endA && start < endB && sameExternalBlock(&oldBlocks[start], &newBlocks[start]) {
+		newOf[start] = start
+		start++
+	}
+	for endA > start && endB > start && sameExternalBlock(&oldBlocks[endA-1], &newBlocks[endB-1]) {
+		endA--
+		endB--
+		newOf[endA] = endB
+	}
+	for i := start; i < endA; i++ {
+		newOf[i] = -1
+	}
+	n, m := endA-start, endB-start
+	// As before, bound the quadratic middle. A single replaced block
+	// already failed the equality comparison above.
+	if n == 0 || m == 0 || n > 4_000_000/m || n == 1 && m == 1 {
+		return newOf
+	}
 	ids := make(map[string]int)
 	sig := func(blocks []model.Block) []int {
 		out := make([]int, len(blocks))
@@ -137,72 +195,41 @@ func matchExternalBlocks(oldBlocks, newBlocks []model.Block) []int {
 		}
 		return out
 	}
-	a, b := sig(oldBlocks), sig(newBlocks)
-	newOf := make([]int, len(a))
-	for i := range newOf {
-		newOf[i] = -1
-	}
-	for _, p := range lcsPairs(a, b) {
-		newOf[p[0]] = p[1]
-	}
-	for i, j := range newOf {
-		if j >= 0 && oldBlocks[i].ID != 0 {
-			newBlocks[j].ID = oldBlocks[i].ID
+	a, b := sig(oldBlocks[start:endA]), sig(newBlocks[start:endB])
+	// LCS only needs the next row of lengths. One bit per cell records
+	// the direction for backtracking, preserving the old tie-break rule.
+	row := make([]int32, m+1)
+	down := make([]uint64, (n*m+63)/64)
+	for i := n - 1; i >= 0; i-- {
+		var diagonal int32
+		for j := m - 1; j >= 0; j-- {
+			below := row[j]
+			switch {
+			case a[i] == b[j]:
+				row[j] = diagonal + 1
+			case below >= row[j+1]:
+				k := i*m + j
+				down[k/64] |= 1 << (k % 64)
+			default:
+				row[j] = row[j+1]
+			}
+			diagonal = below
 		}
 	}
-	for j := range newBlocks {
-		if newBlocks[j].ID == 0 {
-			newBlocks[j].ID = model.NewBlockID()
+	for i, j := 0, 0; i < n && j < m; {
+		k := i*m + j
+		switch {
+		case a[i] == b[j]:
+			newOf[start+i] = start + j
+			i++
+			j++
+		case down[k/64]&(1<<(k%64)) != 0:
+			i++
+		default:
+			j++
 		}
 	}
 	return newOf
-}
-
-// lcsPairs returns matched index pairs of a longest common subsequence,
-// after trimming the common prefix and suffix. Long middles fall back to
-// matching only those.
-func lcsPairs(a, b []int) [][2]int {
-	var out [][2]int
-	p := 0
-	for p < len(a) && p < len(b) && a[p] == b[p] {
-		out = append(out, [2]int{p, p})
-		p++
-	}
-	s := 0
-	for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
-		s++
-	}
-	ma, mb := a[p:len(a)-s], b[p:len(b)-s]
-	if len(ma) > 0 && len(mb) > 0 && len(ma)*len(mb) <= 4_000_000 {
-		n, m := len(ma), len(mb)
-		dp := make([]int32, (n+1)*(m+1))
-		w := m + 1
-		for i := n - 1; i >= 0; i-- {
-			for j := m - 1; j >= 0; j-- {
-				if ma[i] == mb[j] {
-					dp[i*w+j] = dp[(i+1)*w+j+1] + 1
-				} else {
-					dp[i*w+j] = max(dp[(i+1)*w+j], dp[i*w+j+1])
-				}
-			}
-		}
-		for i, j := 0, 0; i < n && j < m; {
-			switch {
-			case ma[i] == mb[j]:
-				out = append(out, [2]int{p + i, p + j})
-				i++
-				j++
-			case dp[(i+1)*w+j] >= dp[i*w+j+1]:
-				i++
-			default:
-				j++
-			}
-		}
-	}
-	for t := s; t > 0; t-- {
-		out = append(out, [2]int{len(a) - t, len(b) - t})
-	}
-	return out
 }
 
 // mapExternalIndex maps an old block index to the new document: matched
