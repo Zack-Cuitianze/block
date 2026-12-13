@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { baseURL, encode, random, roomCrypto } from './crypto.js'
+import { baseURL, deriveGuestIdentity, encode, random, roomCrypto } from './crypto.js'
 import { editor, loadEditor, presence } from './editor.js'
 import { PreviewStore } from './previews.js'
 
@@ -12,11 +12,76 @@ const name = params.get('name') || '协同笔记'
 const root = new URL('../', location.href)
 const wsURL = new URL('ws', root)
 wsURL.protocol = root.protocol === 'https:' ? 'wss:' : 'ws:'
+
+function loadDeviceIdentity() {
+  const secretKey = 'block.collab.deviceSecret'
+  const nickKey = 'block.collab.nickname'
+  const colorKey = 'block.collab.color'
+  let secret = ''
+  let savedNick = ''
+  let savedColor = ''
+  try {
+    secret = localStorage.getItem(secretKey) || ''
+    if (!secret) {
+      secret = baseURL(random(32))
+      localStorage.setItem(secretKey, secret)
+    }
+    savedNick = (localStorage.getItem(nickKey) || '').trim()
+    savedColor = (localStorage.getItem(colorKey) || '').trim()
+    if (!/^#[0-9a-f]{6}$/i.test(savedColor)) {
+      savedColor = ['#547dd0', '#bd5d36', '#8360be', '#16806a'][random(1)[0] % 4]
+      localStorage.setItem(colorKey, savedColor)
+    }
+  } catch {
+    secret = baseURL(random(32))
+    savedColor = ['#547dd0', '#bd5d36', '#8360be', '#16806a'][random(1)[0] % 4]
+  }
+  const { guestId, guestToken } = deriveGuestIdentity(secret)
+  const fallbackName = '访客 ' + guestId.slice(-4).toUpperCase()
+  return {
+    guestId,
+    guestToken,
+    nickname: savedNick || fallbackName,
+    fallbackName,
+    colorHex: savedColor,
+    saveNickname(next) {
+      const cleaned = String(next || '').trim().slice(0, 24)
+      this.nickname = cleaned || this.fallbackName
+      try {
+        if (cleaned) localStorage.setItem(nickKey, cleaned)
+        else localStorage.removeItem(nickKey)
+      } catch {
+        /* ignore storage restrictions */
+      }
+      return this.nickname
+    },
+  }
+}
+
+function detectDeviceHint() {
+  const ua = navigator.userAgent || ''
+  let browser = '浏览器'
+  if (/Edg\//i.test(ua)) browser = 'Edge'
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome'
+  else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari'
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox'
+  let os = ''
+  if (/iPhone|iPad/i.test(ua)) os = 'iOS'
+  else if (/Android/i.test(ua)) os = 'Android'
+  else if (/Mac OS X/i.test(ua)) os = 'macOS'
+  else if (/Windows/i.test(ua)) os = 'Windows'
+  else if (/Linux/i.test(ua)) os = 'Linux'
+  return os ? `${browser} · ${os}` : browser
+}
+
+const device = loadDeviceIdentity()
+const deviceHint = detectDeviceHint()
 const peerId = `web-${baseURL(random(9))}`
 const identity = {
   peerId,
-  name: '访客 ' + peerId.slice(-4),
-  colorHex: ['#547dd0', '#bd5d36', '#8360be', '#16806a'][random(1)[0] % 4],
+  guestId: device.guestId,
+  name: device.nickname,
+  colorHex: device.colorHex,
 }
 const doc = new Y.Doc()
 const text = doc.getText('md')
@@ -230,6 +295,9 @@ function connect() {
         clientVersion: 'web',
         roomId: room,
         peerId,
+        guestId: device.guestId,
+        guestToken: device.guestToken,
+        deviceHint,
         authToken: crypt.authToken,
         requestedRole: role,
       },
@@ -260,9 +328,51 @@ function editorFailed() {
   byId('retry').hidden = false
   byId('retry').onclick = () => location.reload()
 }
+function initGuestNameControl() {
+  const btn = byId('guest-name-btn')
+  const label = byId('guest-name-label')
+  const dot = byId('guest-name-dot')
+  const input = byId('guest-name-input')
+  if (!btn || !label || !input) return
+  if (dot) dot.style.background = identity.colorHex
+  label.textContent = identity.name
+  btn.classList.remove('hidden')
+  btn.classList.add('inline-flex')
+
+  const openEdit = () => {
+    btn.hidden = true
+    input.hidden = false
+    input.value = identity.name === device.fallbackName ? '' : identity.name
+    input.focus()
+    input.select()
+  }
+  const commitEdit = (save) => {
+    if (input.hidden) return
+    if (save) {
+      identity.name = device.saveNickname(input.value)
+      label.textContent = identity.name
+      scheduleCursor()
+    }
+    input.hidden = true
+    btn.hidden = false
+  }
+  btn.addEventListener('click', openEdit)
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      commitEdit(true)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      commitEdit(false)
+    }
+  })
+  input.addEventListener('blur', () => commitEdit(true))
+}
+
 function start() {
   byId('title').textContent = name
   document.title = `${name} · Block`
+  initGuestNameControl()
   if (!room || !key) return pause('邀请链接不完整，请向发起人索取新链接。', true)
   crypt = roomCrypto(room, key, role)
   const query = new URLSearchParams({ server: root.href.slice(0, -1), room, name })

@@ -15,6 +15,16 @@ export function base(bytes) {
   return btoa(s)
 }
 export const baseURL = (bytes) => base(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+
+export function deriveGuestIdentity(deviceSecret) {
+  const idHash = sha256(encode(`block-guest-id-v1:${deviceSecret}`))
+  const tokHash = sha256(encode(`block-guest-auth-v1:${deviceSecret}`))
+  return {
+    guestId: `gst-${hex(idHash.subarray(0, 8))}`,
+    guestToken: baseURL(tokHash),
+  }
+}
 
 export function roomCrypto(room, key, role) {
   let aes, token

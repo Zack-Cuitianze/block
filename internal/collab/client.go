@@ -22,6 +22,7 @@ type RoomClientCallbacks struct {
 	OnStateChanged   func(notePath, roomID string)
 	OnAwareness      func(notePath, roomID string)
 	OnNotification   func(message, tone string)
+	OnPeerSeen       func(roomClient *RoomClient, peerID, guestID, authHash, selfName, deviceHint, colorHex string)
 }
 
 type cachedClientState struct {
@@ -44,10 +45,14 @@ type RoomClient struct {
 	roomID      string
 	keys        RoomKeys
 	defaultRole RoomRole
+	guestRules  map[string]GuestRule
 	keyEpoch    uint64
-	peerID    string
-	nickname  string
-	colorHex  string
+	peerID      string
+	guestID     string
+	guestToken  string
+	deviceHint  string
+	nickname    string
+	colorHex    string
 
 	crdt          *CRDTDocument
 	hasLocalSeed  bool   // initial Markdown or restored cache may contain offline changes
@@ -118,6 +123,7 @@ func NewRoomClient(
 		roomID:        roomID,
 		keys:          keys,
 		defaultRole:   RoleEdit,
+		guestRules:    make(map[string]GuestRule),
 		keyEpoch:      1,
 		peerID:        peerID,
 		nickname:      nickname,
@@ -294,12 +300,14 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 	now := time.Now()
 	peers := make([]PeerCursor, 0, len(rc.peers)+1)
 	peers = append(peers, PeerCursor{
-		PeerID:   rc.peerID,
-		Name:     rc.nickname,
-		ColorHex: rc.colorHex,
-		Role:     rc.keys.Role,
-		IsSelf:   true,
-		LastSeen: now,
+		PeerID:     rc.peerID,
+		GuestID:    rc.guestID,
+		DeviceHint: rc.deviceHint,
+		Name:       rc.nickname,
+		ColorHex:   rc.colorHex,
+		Role:       rc.keys.Role,
+		IsSelf:     true,
+		LastSeen:   now,
 	})
 	for _, p := range rc.peers {
 		if now.Sub(p.LastSeen) > 45*time.Second {
@@ -365,6 +373,129 @@ func (rc *RoomClient) SetNickname(name string) {
 	rc.mu.Unlock()
 }
 
+func (rc *RoomClient) SetGuestIdentity(guestID, guestToken, deviceHint string) {
+	rc.mu.Lock()
+	rc.guestID = sanitizeGuestID(guestID)
+	rc.guestToken = strings.TrimSpace(guestToken)
+	rc.deviceHint = strings.TrimSpace(deviceHint)
+	rc.mu.Unlock()
+}
+
+func (rc *RoomClient) SetGuestRules(rules map[string]GuestRule) {
+	rc.mu.Lock()
+	if rc.mode == ModePlan1Guest {
+		rc.mu.Unlock()
+		return
+	}
+	rc.guestRules = make(map[string]GuestRule, len(rules))
+	for id, r := range rules {
+		if sid := sanitizeGuestID(id); sid != "" {
+			rc.guestRules[sid] = r
+		}
+	}
+	roomID := rc.roomID
+	peerID := rc.peerID
+	epoch := rc.keyEpoch
+	phase := rc.phase
+	sendRules := make(map[string]GuestRule, len(rc.guestRules))
+	for k, v := range rc.guestRules {
+		sendRules[k] = v
+	}
+	rc.mu.Unlock()
+	if phase == PhaseConnected && len(sendRules) > 0 {
+		rc.trySendEnvelope(WireEnvelope{
+			Type:     MsgRoomPolicy,
+			RoomID:   roomID,
+			PeerID:   peerID,
+			KeyEpoch: epoch,
+			Policy:   &RoomPolicyPayload{GuestRules: sendRules},
+		})
+	}
+}
+
+func (rc *RoomClient) SetGuestRule(guestID string, rule GuestRule) {
+	sid := sanitizeGuestID(guestID)
+	if sid == "" {
+		return
+	}
+	rc.mu.Lock()
+	if rc.mode == ModePlan1Guest {
+		rc.mu.Unlock()
+		return
+	}
+	if rc.guestRules == nil {
+		rc.guestRules = make(map[string]GuestRule)
+	}
+	if rule.Policy == "" {
+		delete(rc.guestRules, sid)
+	} else {
+		rc.guestRules[sid] = rule
+	}
+	for pid, p := range rc.peers {
+		if p.GuestID == sid {
+			switch rule.Policy {
+			case GuestPolicyEdit:
+				p.Role = RoleEdit
+				rc.peers[pid] = p
+			case GuestPolicyView:
+				p.Role = RoleView
+				rc.peers[pid] = p
+			case GuestPolicyFollow, "":
+				p.Role = rc.defaultRole
+				rc.peers[pid] = p
+			}
+		}
+	}
+	roomID := rc.roomID
+	peerID := rc.peerID
+	epoch := rc.keyEpoch
+	rc.mu.Unlock()
+	rc.trySendEnvelope(WireEnvelope{
+		Type:     MsgRoomPolicy,
+		RoomID:   roomID,
+		PeerID:   peerID,
+		KeyEpoch: epoch,
+		Policy: &RoomPolicyPayload{
+			GuestRules: map[string]GuestRule{sid: rule},
+		},
+	})
+	rc.notifyStateChanged()
+}
+
+func (rc *RoomClient) KickPeer(targetPeerID, targetGuestID, reason string) {
+	rc.mu.Lock()
+	if rc.mode == ModePlan1Guest {
+		rc.mu.Unlock()
+		return
+	}
+	roomID := rc.roomID
+	peerID := rc.peerID
+	epoch := rc.keyEpoch
+	if targetPeerID != "" {
+		delete(rc.peers, targetPeerID)
+	}
+	if targetGuestID != "" {
+		for pid, p := range rc.peers {
+			if p.GuestID == targetGuestID {
+				delete(rc.peers, pid)
+			}
+		}
+	}
+	rc.mu.Unlock()
+	rc.trySendEnvelope(WireEnvelope{
+		Type:     MsgRoomPolicy,
+		RoomID:   roomID,
+		PeerID:   peerID,
+		KeyEpoch: epoch,
+		Policy: &RoomPolicyPayload{
+			KickPeerID:  targetPeerID,
+			KickGuestID: targetGuestID,
+			KickReason:  reason,
+		},
+	})
+	rc.notifyStateChanged()
+}
+
 func (rc *RoomClient) DefaultRole() RoomRole {
 	rc.mu.RLock()
 	defer rc.mu.RUnlock()
@@ -386,6 +517,15 @@ func (rc *RoomClient) SetDefaultRole(role RoomRole) {
 	}
 	changed := rc.defaultRole != role
 	rc.defaultRole = role
+	for pid, p := range rc.peers {
+		if p.GuestID != "" {
+			if r, ok := rc.guestRules[p.GuestID]; ok && (r.Policy == GuestPolicyEdit || r.Policy == GuestPolicyView) {
+				continue
+			}
+		}
+		p.Role = role
+		rc.peers[pid] = p
+	}
 	roomID := rc.roomID
 	peerID := rc.peerID
 	epoch := rc.keyEpoch
@@ -502,6 +642,7 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 	keys := rc.keys
 	epoch := rc.keyEpoch
 	peerID := rc.peerID
+	guestID := rc.guestID
 	nick := rc.nickname
 	colorHex := rc.colorHex
 	rc.mu.RUnlock()
@@ -511,6 +652,7 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 	}
 	ap := AwarenessPayload{
 		PeerID:      peerID,
+		GuestID:     guestID,
 		Name:        nick,
 		ColorHex:    colorHex,
 		Role:        keys.Role,
@@ -623,7 +765,7 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			return
 		}
 		// Terminal protocol or auth revocations do not auto-retry silently forever.
-		if code == ErrCodeProtocolIncompatible || code == ErrCodeInvalidPasscode || code == ErrCodePasscodeRotated || code == ErrCodeShareEnded || code == ErrCodeRoomNotFound {
+		if code == ErrCodeProtocolIncompatible || code == ErrCodeInvalidPasscode || code == ErrCodePasscodeRotated || code == ErrCodeShareEnded || code == ErrCodeRoomNotFound || code == ErrCodeGuestDenied {
 			rc.notifyStateChanged()
 			select {
 			case <-rc.ctx.Done():
@@ -690,7 +832,17 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	roomID := rc.roomID
 	keys := rc.keys
 	peerID := rc.peerID
+	guestID := rc.guestID
+	guestToken := rc.guestToken
+	deviceHint := rc.deviceHint
 	defaultRole := rc.defaultRole
+	var guestRules map[string]GuestRule
+	if hostToken != "" && len(rc.guestRules) > 0 {
+		guestRules = make(map[string]GuestRule, len(rc.guestRules))
+		for k, v := range rc.guestRules {
+			guestRules[k] = v
+		}
+	}
 	rc.mu.RUnlock()
 
 	wsURL, err := ToWebSocketURL(serverURL)
@@ -720,6 +872,9 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 			ClientVersion:  "1.0",
 			RoomID:         roomID,
 			PeerID:         peerID,
+			GuestID:        guestID,
+			GuestToken:     guestToken,
+			DeviceHint:     deviceHint,
 			AuthToken:      base64.RawURLEncoding.EncodeToString(keys.ActiveAuthToken()),
 			EditTokenHash:  keys.EditTokenHash,
 			ViewTokenHash:  keys.ViewTokenHash,
@@ -727,6 +882,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 			CreateIfAbsent: hostToken != "",
 			RequestedRole:  keys.Role,
 			DefaultRole:    defaultRole,
+			GuestRules:     guestRules,
 		},
 	}
 	helloBytes, _ := marshalEnvelope(helloEnv)
@@ -755,7 +911,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 			rc.serverMinProto = e.ServerMinProtocol
 			rc.serverMaxProto = e.ServerMaxProtocol
 			rc.mu.Unlock()
-		case ErrCodeInvalidPasscode, ErrCodePasscodeRotated, ErrCodeShareEnded, ErrCodeRoomNotFound:
+		case ErrCodeInvalidPasscode, ErrCodePasscodeRotated, ErrCodeShareEnded, ErrCodeRoomNotFound, ErrCodeGuestDenied:
 			rc.setPhaseError(PhaseRevoked, e.Message)
 		default:
 			rc.setPhaseError(PhaseError, e.Message)
@@ -822,7 +978,37 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	wasOfflinePending := rc.pendingOfflineOps > 0
 	freshGuest := firstJoin && !rc.hasLocalSeed && !wasOfflinePending
 	rc.pendingOfflineOps = 0
+	nowJoined := time.Now()
+	for _, pi := range ack.OnlinePeers {
+		if pi.PeerID == "" || pi.PeerID == peerID {
+			continue
+		}
+		cur := rc.peers[pi.PeerID]
+		cur.PeerID = pi.PeerID
+		if pi.GuestID != "" {
+			cur.GuestID = pi.GuestID
+		}
+		if pi.DeviceHint != "" {
+			cur.DeviceHint = pi.DeviceHint
+		}
+		if pi.Role != "" {
+			cur.Role = pi.Role
+		}
+		if cur.ColorHex == "" {
+			cur.ColorHex = PickCollaboratorColor(pi.PeerID)
+		}
+		cur.LastSeen = nowJoined
+		rc.peers[pi.PeerID] = cur
+	}
 	rc.mu.Unlock()
+
+	if hostToken != "" && rc.callbacks.OnPeerSeen != nil {
+		for _, pi := range ack.OnlinePeers {
+			if pi.PeerID != "" && pi.PeerID != peerID {
+				rc.callbacks.OnPeerSeen(rc, pi.PeerID, pi.GuestID, pi.GuestAuthHash, "", pi.DeviceHint, PickCollaboratorColor(pi.PeerID))
+			}
+		}
+	}
 
 	if (remoteChanged || firstJoin) && rc.callbacks.OnRemoteMarkdown != nil {
 		rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, rc.crdt.Markdown())
@@ -1040,6 +1226,40 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		}
 		rc.notifyStateChanged()
 
+	case MsgPeerJoined:
+		if env.PeerInfo == nil || env.PeerInfo.PeerID == "" || env.PeerInfo.PeerID == rc.peerID {
+			return "", false
+		}
+		pi := env.PeerInfo
+		rc.mu.Lock()
+		cur := rc.peers[pi.PeerID]
+		cur.PeerID = pi.PeerID
+		if pi.GuestID != "" {
+			cur.GuestID = pi.GuestID
+		}
+		if pi.DeviceHint != "" {
+			cur.DeviceHint = pi.DeviceHint
+		}
+		if pi.Role != "" {
+			cur.Role = pi.Role
+		}
+		if cur.ColorHex == "" {
+			cur.ColorHex = PickCollaboratorColor(pi.PeerID)
+		}
+		cur.LastSeen = time.Now()
+		rc.peers[pi.PeerID] = cur
+		notePath := rc.notePath
+		isHost := rc.mode != ModePlan1Guest
+		rc.mu.Unlock()
+		if isHost && rc.callbacks.OnPeerSeen != nil {
+			rc.callbacks.OnPeerSeen(rc, pi.PeerID, pi.GuestID, pi.GuestAuthHash, cur.Name, pi.DeviceHint, cur.ColorHex)
+		}
+		rc.repeatPresence()
+		if rc.callbacks.OnAwareness != nil {
+			rc.callbacks.OnAwareness(notePath, rc.roomID)
+		}
+		rc.notifyStateChanged()
+
 	case MsgAwareness:
 		if len(env.CipherPayload) == 0 {
 			return "", false
@@ -1047,6 +1267,7 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		rc.mu.RLock()
 		keys := rc.keys
 		notePath := rc.notePath
+		isHost := rc.mode != ModePlan1Guest
 		rc.mu.RUnlock()
 
 		_, plain, err := DecryptPayload(keys.E2EEKey, []byte("aware:"+rc.roomID), env.CipherPayload)
@@ -1058,9 +1279,16 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			return "", false
 		}
 		rc.mu.Lock()
-		_, known := rc.peers[ap.PeerID]
+		prev, known := rc.peers[ap.PeerID]
+		guestID := prev.GuestID
+		if guestID == "" {
+			guestID = sanitizeGuestID(ap.GuestID)
+		}
+		deviceHint := prev.DeviceHint
 		rc.peers[ap.PeerID] = PeerCursor{
 			PeerID:      ap.PeerID,
+			GuestID:     guestID,
+			DeviceHint:  deviceHint,
 			Name:        ap.Name,
 			ColorHex:    ap.ColorHex,
 			Role:        ap.Role,
@@ -1074,6 +1302,9 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			LastSeen:    time.Now(),
 		}
 		rc.mu.Unlock()
+		if isHost && guestID != "" && rc.callbacks.OnPeerSeen != nil {
+			rc.callbacks.OnPeerSeen(rc, ap.PeerID, guestID, "", ap.Name, deviceHint, ap.ColorHex)
+		}
 		if !known {
 			rc.repeatPresence()
 		}

@@ -29,6 +29,7 @@ type Manager struct {
 	tunnels         *TunnelManager
 
 	clientsByPath map[string]*RoomClient
+	guests        map[string]GuestRecord
 	callbacks     RoomClientCallbacks
 	closed        atomic.Bool
 }
@@ -42,7 +43,24 @@ func NewManager(dataDir, version string, callbacks RoomClientCallbacks) *Manager
 		version:       version,
 		cfg:           DefaultClientConfig(),
 		clientsByPath: make(map[string]*RoomClient),
-		callbacks:     callbacks,
+		guests:        make(map[string]GuestRecord),
+	}
+	m.callbacks = RoomClientCallbacks{
+		OnRemoteMarkdown: callbacks.OnRemoteMarkdown,
+		OnStateChanged:   callbacks.OnStateChanged,
+		OnAwareness:      callbacks.OnAwareness,
+		OnNotification:   callbacks.OnNotification,
+		OnPeerSeen: func(rc *RoomClient, peerID, guestID, authHash, selfName, deviceHint, colorHex string) {
+			if guestID != "" {
+				if _, ok := m.RememberGuest(guestID, authHash, selfName, deviceHint, colorHex); !ok && rc != nil {
+					rc.KickPeer(peerID, "", "访客身份校验失败")
+					return
+				}
+			}
+			if callbacks.OnPeerSeen != nil {
+				callbacks.OnPeerSeen(rc, peerID, guestID, authHash, selfName, deviceHint, colorHex)
+			}
+		},
 	}
 	m.tunnels = NewTunnelManager(func() {
 		if !m.closed.Load() && m.callbacks.OnStateChanged != nil {
@@ -50,8 +68,33 @@ func NewManager(dataDir, version string, callbacks RoomClientCallbacks) *Manager
 		}
 	})
 	m.loadConfig()
+	m.ensureDeviceSecret()
+	m.loadGuests()
 	m.tunnels.SetSessionOnly(m.cfg.SessionOnlyTun)
 	return m
+}
+
+func (m *Manager) ensureDeviceSecret() {
+	m.mu.Lock()
+	if strings.TrimSpace(m.cfg.DeviceSecret) == "" {
+		m.cfg.DeviceSecret = GenerateDeviceSecret()
+		_ = m.saveConfigLocked()
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) LocalGuestIdentity() (guestID, guestToken string) {
+	m.mu.RLock()
+	sec := m.cfg.DeviceSecret
+	m.mu.RUnlock()
+	if strings.TrimSpace(sec) == "" {
+		m.ensureDeviceSecret()
+		m.mu.RLock()
+		sec = m.cfg.DeviceSecret
+		m.mu.RUnlock()
+	}
+	gid, tok, _ := DeriveGuestIdentity(sec)
+	return gid, tok
 }
 
 func (m *Manager) Shutdown() {
@@ -409,6 +452,7 @@ func (m *Manager) StartPlan1Host(notePath, noteTitle, initialMD, customSecret st
 		nick, initialMD, m.callbacks,
 	)
 	rc.SetDefaultRole(m.DefaultRole())
+	rc.SetGuestRules(m.GuestRulesSnapshot())
 
 	return m.attach(clean, rc, true)
 }
@@ -446,6 +490,7 @@ func (m *Manager) StartShare(path, title, markdown string) (*RoomClient, error) 
 	clean := filepath.Clean(path)
 	rc := NewRoomClient(m.dataDir, clean, title, ModePlan2Connect, base, id, keys, cfg.Nickname, markdown, m.callbacks)
 	rc.SetDefaultRole(m.DefaultRole())
+	rc.SetGuestRules(m.GuestRulesSnapshot())
 	return m.attach(clean, rc, true)
 }
 
@@ -542,6 +587,8 @@ func (m *Manager) JoinInviteLink(notePath, noteTitle string, link CollabLink, ov
 		mode, link.ServerURL, link.RoomID, keys,
 		nick, "", m.callbacks,
 	)
+	gid, gtok := m.LocalGuestIdentity()
+	rc.SetGuestIdentity(gid, gtok, "Block 桌面端")
 	return m.attach(clean, rc, false)
 }
 

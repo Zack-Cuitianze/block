@@ -71,6 +71,7 @@ const (
 	MsgSyncUpdate     WireMessageType = "sync_update"
 	MsgSyncAck        WireMessageType = "sync_ack"
 	MsgAwareness      WireMessageType = "awareness"
+	MsgPeerJoined     WireMessageType = "peer_joined"
 	MsgPeerLeft       WireMessageType = "peer_left"
 	MsgPing           WireMessageType = "ping"
 	MsgPong           WireMessageType = "pong"
@@ -118,31 +119,48 @@ type WireEnvelope struct {
 	RotateKey      *RotatePayload      `json:"rotateKey,omitempty"`
 	Policy         *RoomPolicyPayload  `json:"policy,omitempty"`
 	RoleChanged    *RoleChangedPayload `json:"roleChanged,omitempty"`
+	PeerInfo       *PeerInfoPayload    `json:"peerInfo,omitempty"`
 }
 
 type HelloPayload struct {
-	ProtocolMin    string   `json:"protocolMin"`
-	ProtocolMax    string   `json:"protocolMax"`
-	ClientVersion  string   `json:"clientVersion"`
-	RoomID         string   `json:"roomId"`
-	PeerID         string   `json:"peerId"`
-	AuthToken      string   `json:"authToken"`           // base64/hex of EditToken or ViewToken (never E2EEKey)
-	EditTokenHash  string   `json:"editTokenHash"`       // SHA256(EditToken) set when creating/initializing room
-	ViewTokenHash  string   `json:"viewTokenHash"`       // SHA256(ViewToken) set when creating/initializing room
-	HostToken      string   `json:"hostToken,omitempty"` // private per-session credential, never in an invite
-	CreateIfAbsent bool     `json:"createIfAbsent"`      // host/first writer can initialize missing room
-	RequestedRole  RoomRole `json:"requestedRole"`
-	DefaultRole    RoomRole `json:"defaultRole,omitempty"` // host-configured default role for guests
-	NoteTitleHint  string   `json:"noteTitleHint,omitempty"`
+	ProtocolMin    string               `json:"protocolMin"`
+	ProtocolMax    string               `json:"protocolMax"`
+	ClientVersion  string               `json:"clientVersion"`
+	RoomID         string               `json:"roomId"`
+	PeerID         string               `json:"peerId"`
+	GuestID        string               `json:"guestId,omitempty"`
+	GuestToken     string               `json:"guestToken,omitempty"`
+	DeviceHint     string               `json:"deviceHint,omitempty"`
+	AuthToken      string               `json:"authToken"`           // base64/hex of EditToken or ViewToken (never E2EEKey)
+	EditTokenHash  string               `json:"editTokenHash"`       // SHA256(EditToken) set when creating/initializing room
+	ViewTokenHash  string               `json:"viewTokenHash"`       // SHA256(ViewToken) set when creating/initializing room
+	HostToken      string               `json:"hostToken,omitempty"` // private per-session credential, never in an invite
+	CreateIfAbsent bool                 `json:"createIfAbsent"`      // host/first writer can initialize missing room
+	RequestedRole  RoomRole             `json:"requestedRole"`
+	DefaultRole    RoomRole             `json:"defaultRole,omitempty"` // host-configured default role for guests
+	GuestRules     map[string]GuestRule `json:"guestRules,omitempty"`  // host-configured per-guest rules
+	NoteTitleHint  string               `json:"noteTitleHint,omitempty"`
 }
 
 type RoomPolicyPayload struct {
-	DefaultRole RoomRole `json:"defaultRole,omitempty"`
+	DefaultRole RoomRole             `json:"defaultRole,omitempty"`
+	GuestRules  map[string]GuestRule `json:"guestRules,omitempty"`
+	KickPeerID  string               `json:"kickPeerId,omitempty"`
+	KickGuestID string               `json:"kickGuestId,omitempty"`
+	KickReason  string               `json:"kickReason,omitempty"`
 }
 
 type RoleChangedPayload struct {
 	Role   RoomRole `json:"role"`
 	Reason string   `json:"reason,omitempty"`
+}
+
+type PeerInfoPayload struct {
+	PeerID        string   `json:"peerId"`
+	GuestID       string   `json:"guestId,omitempty"`
+	GuestAuthHash string   `json:"guestAuthHash,omitempty"`
+	DeviceHint    string   `json:"deviceHint,omitempty"`
+	Role          RoomRole `json:"role"`
 }
 
 type HelloAck struct {
@@ -159,8 +177,9 @@ type HelloAck struct {
 	KeyEpoch           uint64   `json:"keyEpoch"`
 	HasSnapshot        bool     `json:"hasSnapshot"`
 	EncryptedSnapshot  []byte   `json:"encryptedSnapshot,omitempty"`
-	EncryptedUpdates   [][]byte `json:"encryptedUpdates,omitempty"`
-	OnlinePeerIDs      []string `json:"onlinePeerIds,omitempty"`
+	EncryptedUpdates   [][]byte          `json:"encryptedUpdates,omitempty"`
+	OnlinePeerIDs      []string          `json:"onlinePeerIds,omitempty"`
+	OnlinePeers        []PeerInfoPayload `json:"onlinePeers,omitempty"`
 }
 
 type ErrorPayload struct {
@@ -181,6 +200,7 @@ type RotatePayload struct {
 // AwarenessPayload is encrypted with E2EEKey inside MsgAwareness before reaching relay!
 type AwarenessPayload struct {
 	PeerID      string   `json:"peerId"`
+	GuestID     string   `json:"guestId,omitempty"`
 	Name        string   `json:"name"`
 	ColorHex    string   `json:"colorHex"`
 	Role        RoomRole `json:"role"`
@@ -197,6 +217,8 @@ type AwarenessPayload struct {
 // PeerCursor exposes decoded live collaborator info for rendering avatars & editor carets.
 type PeerCursor struct {
 	PeerID                 string
+	GuestID                string
+	DeviceHint             string
 	Name                   string
 	ColorHex               string
 	Role                   RoomRole
@@ -513,6 +535,7 @@ type ServerProfile struct {
 // ClientConfig persists user collab settings cleanly inside <AppDataDir>/collab.json.
 type ClientConfig struct {
 	Nickname        string          `json:"nickname"`
+	DeviceSecret    string          `json:"deviceSecret,omitempty"`
 	LANAutoDiscover bool            `json:"lanAutoDiscover"`
 	E2EEEnabled     bool            `json:"e2eeEnabled"`
 	LocalSnapshot   bool            `json:"localSnapshot"`

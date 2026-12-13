@@ -37,6 +37,22 @@
         <div class="flex shrink-0 items-center gap-1.5 text-sm text-muted sm:ml-auto" role="status" aria-live="polite">
           <span id="dot" class="size-2 shrink-0 rounded-full bg-current"></span><span id="status">连接中…</span>
         </div>
+        <button
+          id="guest-name-btn"
+          type="button"
+          class="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs text-muted border border-hair hover:bg-hair cursor-pointer max-w-36"
+          title="修改我的显示名称"
+        >
+          <span id="guest-name-dot" class="size-2 rounded-full shrink-0"></span>
+          <span id="guest-name-label" class="truncate">访客</span>
+        </button>
+        <input
+          id="guest-name-input"
+          hidden
+          maxlength="24"
+          placeholder="输入昵称"
+          class="h-8 w-32 px-2.5 rounded-full text-xs bg-paper text-ink border border-link outline-none"
+        />
         <a
           id="native"
           hidden

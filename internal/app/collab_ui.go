@@ -314,6 +314,9 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 				if wc.codePath == cleanPath && wc.code.bitmap != nil {
 					estHeight = bui.MenuPx(376)
 				}
+				if snap.Mode != collab.ModePlan1Guest && len(snap.Peers) > 1 {
+					estHeight += bui.MenuPx(36 + float32(min(len(snap.Peers)-1, 4))*36)
+				}
 			}
 		}
 		otherCount := 0
@@ -411,7 +414,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 			}
 			if len(snap.Peers) == 2 {
-				heading = fmt.Sprintf(theme.Tr("正在与%s协同", "Editing with %s"), snap.Peers[1].Name)
+				heading = fmt.Sprintf(theme.Tr("正在与%s协同", "Editing with %s"), wc.mgr.DisplayNameForGuest(snap.Peers[1].GuestID, snap.Peers[1].Name))
 			} else if len(snap.Peers) > 2 {
 				heading = fmt.Sprintf(theme.Tr("%d 人正在协同", "%d people online"), len(snap.Peers))
 			}
@@ -548,6 +551,18 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 			})
 		})
+		if ready && !guest {
+			var onlineGuests []collab.PeerCursor
+			for _, p := range snap.Peers {
+				if !p.IsSelf {
+					onlineGuests = append(onlineGuests, p)
+				}
+			}
+			if len(onlineGuests) > 0 {
+				bui.MenuDivider(c, pal.Hairline, 0)
+				wc.renderOnlineGuestsSection(c, n.client, onlineGuests)
+			}
+		}
 	}
 
 	var listPaths []string
@@ -589,6 +604,145 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				wc.w.OpenSettings(wc.w.modals.CollabTab)
 			}
 		}
+	})
+}
+
+func formatGuestLastSeen(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return theme.Tr("刚刚", "Just now")
+	case d < time.Hour:
+		return fmt.Sprintf(theme.Tr("%d 分钟前", "%dm ago"), int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf(theme.Tr("%d 小时前", "%dh ago"), int(d.Hours()))
+	default:
+		return t.Local().Format("01-02 15:04")
+	}
+}
+
+func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, rc *collab.RoomClient, guests []collab.PeerCursor) {
+	pal := theme.Ocean()
+	ui.Column(c).FillWidth().Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Children(func() {
+		ui.Text(c, fmt.Sprintf(theme.Tr("在线访客（%d）", "Online Guests (%d)"), len(guests))).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).PaddingX(theme.Space4)
+		ui.Column(c).FillWidth().Gap(theme.Space4).Children(func() {
+			for i, p := range guests {
+				key := fmt.Sprintf("collab-guest-%d", i)
+				guestKey := p.GuestID
+				if guestKey == "" {
+					guestKey = p.PeerID
+				}
+				displayName := wc.mgr.DisplayNameForGuest(p.GuestID, p.Name)
+				dotColor := theme.CollabColor(p.ColorHex, pal)
+				editingThis := wc.renamingGuestID != "" && wc.renamingGuestID == guestKey
+
+				ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space4).Children(func() {
+					ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+					if editingThis {
+						autoFocus := wc.renameAutoFocus
+						wc.renameAutoFocus = false
+						frame, field := bui.TextInput(c, &wc.renameDraft, bui.TextInputOptions{
+							ID:          key + "-rename-input",
+							Placeholder: theme.Tr("输入备注名", "Add alias"),
+							AutoFocus:   autoFocus,
+							Height:      theme.HeightCompact,
+						})
+						frame.Grow(1).MinWidth(0)
+						commit := field.Submitted()
+						if bui.IconButton(c, icons.Check, bui.IconButtonOptions{
+							ID:      key + "-rename-save",
+							Variant: bui.IconPlain,
+							Tooltip: theme.Tr("保存备注", "Save alias"),
+						}).Clicked() {
+							commit = true
+						}
+						if bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+							ID:      key + "-rename-cancel",
+							Variant: bui.IconPlain,
+							Tooltip: theme.Tr("取消", "Cancel"),
+						}).Clicked() {
+							wc.renamingGuestID = ""
+							wc.renameDraft = ""
+						}
+						if commit {
+							if p.GuestID != "" {
+								wc.mgr.SetGuestAlias(p.GuestID, wc.renameDraft)
+							}
+							wc.renamingGuestID = ""
+							wc.renameDraft = ""
+						}
+						return
+					}
+
+					ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
+						ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+						if p.DeviceHint != "" {
+							ui.Text(c, p.DeviceHint).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+						}
+					})
+
+					if p.GuestID != "" {
+						if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{
+							ID:      key + "-rename",
+							Variant: bui.IconPlain,
+							Tooltip: theme.Tr("备注名称", "Rename guest"),
+						}).Clicked() {
+							wc.renamingGuestID = guestKey
+							if rec, ok := wc.mgr.GuestByID(p.GuestID); ok && rec.Alias != "" {
+								wc.renameDraft = rec.Alias
+							} else {
+								wc.renameDraft = displayName
+							}
+							wc.renameAutoFocus = true
+						}
+					}
+
+					isEdit := p.Role == collab.RoleEdit
+					roleLabel := theme.Tr("只读", "View")
+					roleStyle := bui.ButtonSecondary
+					if isEdit {
+						roleLabel = theme.Tr("可编辑", "Edit")
+						roleStyle = bui.ButtonAccentSoft
+					}
+					if p.GuestID != "" {
+						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID:          key + "-role",
+							Label:       roleLabel,
+							Style:       roleStyle,
+							Height:      theme.HeightCompact - 4,
+							PaddingX:    theme.Space8,
+							Pill:        true,
+							CompactText: true,
+						}).Clicked() {
+							nextPolicy := collab.GuestPolicyEdit
+							if isEdit {
+								nextPolicy = collab.GuestPolicyView
+							}
+							wc.mgr.SetGuestPolicy(p.GuestID, nextPolicy)
+						}
+					} else {
+						ui.Text(c, roleLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine()
+					}
+
+					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
+						ID:      key + "-kick",
+						Variant: bui.IconPlain,
+						Tooltip: theme.Tr("移出本次协同", "Remove from session"),
+						Danger:  true,
+					}).Clicked() {
+						rc.KickPeer(p.PeerID, p.GuestID, theme.Tr("发起人已将你移出本次协同", "You were removed by the host"))
+						wc.w.notify(fmt.Sprintf(theme.Tr("已将「%s」移出本次协同", "Removed “%s” from collaboration"), displayName), "success")
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -766,34 +920,193 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 		if d.problem != "" {
 			ui.Text(c, d.problem).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).FillWidth().Wrap()
 		}
-		if d.public == cfg.PublicEnabled && (!d.public || strings.TrimSpace(d.server) == cfg.PublicServer) {
+		if d.public != cfg.PublicEnabled || (d.public && strings.TrimSpace(d.server) != cfg.PublicServer) {
+			hosts := wc.mgr.HostedNotes()
+			activeClean := ""
+			if cur := w.ActiveNotePath(); cur != "" {
+				activeClean = filepath.Clean(cur)
+			}
+			restart := activeClean != "" && slices.Contains(hosts, activeClean)
+			label := theme.Tr("保存并返回", "Save and Return")
+			if restart {
+				label = theme.Tr("保存并复制新链接", "Save and Copy New Link")
+			}
+			if d.checking {
+				label = theme.Tr("正在连接…", "Connecting…")
+			}
+			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
+				if len(hosts) > 0 {
+					warning := theme.Tr("原邀请链接会失效，其他笔记将结束协同。", "Existing links will expire. Sharing will end for other notes.")
+					if restart && len(hosts) == 1 {
+						warning = theme.Tr("保存后，当前笔记的原邀请链接将失效。", "Saving will invalidate the current invitation link.")
+					}
+					ui.Text(c, warning).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
+				}
+				btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-save", Label: label, Style: bui.ButtonPrimary, Pill: true, Loading: d.checking, Height: theme.HeightLarge})
+				if btn.Clicked() || submit {
+					wc.saveSettings(d)
+				}
+			})
+		}
+		wc.renderRememberedGuestsSettings(c, d)
+	})
+}
+
+func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *collabSettings) {
+	pal := theme.Ocean()
+	allGuests := wc.mgr.ListGuests()
+	policyOptions := []bui.SelectOption{
+		{ID: "follow", Value: string(collab.GuestPolicyFollow), Label: theme.Tr("跟随分享", "Follow share")},
+		{ID: "edit", Value: string(collab.GuestPolicyEdit), Label: theme.Tr("允许编辑", "Can edit")},
+		{ID: "view", Value: string(collab.GuestPolicyView), Label: theme.Tr("总是只读", "Always view")},
+		{ID: "deny", Value: string(collab.GuestPolicyDeny), Label: theme.Tr("禁止访问", "Blocked")},
+	}
+	if d.guestDrops == nil {
+		d.guestDrops = make(map[string]*bui.DropdownSelectState)
+	}
+	header := fmt.Sprintf(theme.Tr("已记住的访客（%d）", "Remembered Guests (%d)"), len(allGuests))
+	bui.SettingsGroup(c, header, nil, func() {
+		bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			frame, _ := bui.TextInput(c, &d.guestSearch, bui.TextInputOptions{
+				ID:          "collab-guests-search",
+				Placeholder: theme.Tr("搜索备注、昵称或设备…", "Search alias, name or device…"),
+				Height:      theme.HeightCompact,
+			})
+			frame.Grow(1).MinWidth(0)
+			bui.SegmentedControlWithOptions(c, "collab-guests-filter", &d.guestFilter, []bui.SegmentOption{
+				{Label: theme.Tr("全部", "All")},
+				{Label: theme.Tr("已命名", "Named")},
+				{Label: theme.Tr("已禁止", "Blocked")},
+			}, bui.SegmentedControlOptions{TrackHeight: theme.HeightCompact})
+		})
+
+		query := strings.ToLower(strings.TrimSpace(d.guestSearch))
+		var filtered []collab.GuestRecord
+		for _, g := range allGuests {
+			if d.guestFilter == 1 && strings.TrimSpace(g.Alias) == "" {
+				continue
+			}
+			if d.guestFilter == 2 && g.Policy != collab.GuestPolicyDeny {
+				continue
+			}
+			if query != "" {
+				hay := strings.ToLower(g.Alias + " " + g.SelfName + " " + g.DeviceHint + " " + g.GuestID)
+				if !strings.Contains(hay, query) {
+					continue
+				}
+			}
+			filtered = append(filtered, g)
+		}
+
+		if len(filtered) == 0 {
+			emptyMsg := theme.Tr("暂无已记住的访客。有人打开你的协同链接后会自动记录在这里，支持备注和独立权限。", "No remembered guests yet. Visitors appear here automatically once they join a shared note.")
+			if len(allGuests) > 0 {
+				emptyMsg = theme.Tr("没有匹配的访客记录。", "No matching guests.")
+			}
+			ui.Row(c).FillWidth().Padding(theme.Space16, theme.Space12).Justify(ui.Center).Children(func() {
+				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
+			})
 			return
 		}
-		hosts := wc.mgr.HostedNotes()
-		activeClean := ""
-		if cur := w.ActiveNotePath(); cur != "" {
-			activeClean = filepath.Clean(cur)
-		}
-		restart := activeClean != "" && slices.Contains(hosts, activeClean)
-		label := theme.Tr("保存并返回", "Save and Return")
-		if restart {
-			label = theme.Tr("保存并复制新链接", "Save and Copy New Link")
-		}
-		if d.checking {
-			label = theme.Tr("正在连接…", "Connecting…")
-		}
-		ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
-			if len(hosts) > 0 {
-				warning := theme.Tr("原邀请链接会失效，其他笔记将结束协同。", "Existing links will expire. Sharing will end for other notes.")
-				if restart && len(hosts) == 1 {
-					warning = theme.Tr("保存后，当前笔记的原邀请链接将失效。", "Saving will invalidate the current invitation link.")
+
+		for _, g := range filtered {
+			rowKey := "collab-saved-guest-" + g.GuestID
+			dotColor := theme.CollabColor(g.ColorHex, pal)
+			displayName := g.DisplayName()
+			editingThis := wc.renamingGuestID == g.GuestID
+			dropState := d.guestDrops[g.GuestID]
+			if dropState == nil {
+				dropState = &bui.DropdownSelectState{Compact: true}
+				d.guestDrops[g.GuestID] = dropState
+			}
+			var metaParts []string
+			if g.Alias != "" && g.SelfName != "" && g.SelfName != g.Alias {
+				metaParts = append(metaParts, g.SelfName)
+			}
+			if g.DeviceHint != "" {
+				metaParts = append(metaParts, g.DeviceHint)
+			}
+			if seen := formatGuestLastSeen(g.LastSeenAt); seen != "" {
+				metaParts = append(metaParts, seen)
+			}
+			metaText := strings.Join(metaParts, " · ")
+
+			bui.SettingsRowFrame(ui.Row(c.Key(rowKey))).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+				if editingThis {
+					autoFocus := wc.renameAutoFocus
+					wc.renameAutoFocus = false
+					frame, field := bui.TextInput(c, &wc.renameDraft, bui.TextInputOptions{
+						ID:          rowKey + "-input",
+						Placeholder: theme.Tr("输入备注名", "Add alias"),
+						AutoFocus:   autoFocus,
+						Height:      theme.HeightCompact,
+					})
+					frame.Grow(1).MinWidth(0)
+					commit := field.Submitted()
+					if bui.IconButton(c, icons.Check, bui.IconButtonOptions{
+						ID:      rowKey + "-save",
+						Variant: bui.IconPlain,
+						Tooltip: theme.Tr("保存备注", "Save alias"),
+					}).Clicked() {
+						commit = true
+					}
+					if bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+						ID:      rowKey + "-cancel",
+						Variant: bui.IconPlain,
+						Tooltip: theme.Tr("取消", "Cancel"),
+					}).Clicked() {
+						wc.renamingGuestID = ""
+						wc.renameDraft = ""
+					}
+					if commit {
+						wc.mgr.SetGuestAlias(g.GuestID, wc.renameDraft)
+						wc.renamingGuestID = ""
+						wc.renameDraft = ""
+					}
+				} else {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+						ui.Text(c, displayName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+						if metaText != "" {
+							ui.Text(c, metaText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+						}
+					})
+					if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{
+						ID:      rowKey + "-rename",
+						Variant: bui.IconPlain,
+						Tooltip: theme.Tr("修改备注", "Rename"),
+					}).Clicked() {
+						wc.renamingGuestID = g.GuestID
+						if g.Alias != "" {
+							wc.renameDraft = g.Alias
+						} else {
+							wc.renameDraft = displayName
+						}
+						wc.renameAutoFocus = true
+					}
 				}
-				ui.Text(c, warning).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Wrap()
-			}
-			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-save", Label: label, Style: bui.ButtonPrimary, Pill: true, Loading: d.checking, Height: theme.HeightLarge})
-			if btn.Clicked() || submit {
-				wc.saveSettings(d)
-			}
-		})
+
+				policyVal := string(collab.NormalizeGuestPolicy(g.Policy))
+				if bui.DropdownSelect(c, rowKey+"-policy", &policyVal, policyOptions, dropState, theme.Tr("跟随分享", "Follow share")) {
+					wc.mgr.SetGuestPolicy(g.GuestID, collab.GuestPolicy(policyVal))
+				}
+
+				if bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
+					ID:      rowKey + "-delete",
+					Variant: bui.IconPlain,
+					Tooltip: theme.Tr("移除访客记录", "Forget guest"),
+					Danger:  true,
+				}).Clicked() {
+					if wc.renamingGuestID == g.GuestID {
+						wc.renamingGuestID = ""
+						wc.renameDraft = ""
+					}
+					delete(d.guestDrops, g.GuestID)
+					wc.mgr.DeleteGuest(g.GuestID)
+				}
+			})
+		}
 	})
 }

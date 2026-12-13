@@ -30,13 +30,16 @@ type RelayConfig struct {
 }
 
 type relayConn struct {
-	id         string
-	roomID     string
-	role       RoomRole
-	ws         *websocket.Conn
-	sendCh     chan []byte
-	done       chan struct{}
-	closedOnce sync.Once
+	id            string
+	roomID        string
+	role          RoomRole
+	guestID       string
+	guestAuthHash string
+	deviceHint    string
+	ws            *websocket.Conn
+	sendCh        chan []byte
+	done          chan struct{}
+	closedOnce    sync.Once
 }
 
 func (c *relayConn) enqueue(msg []byte) {
@@ -65,6 +68,7 @@ type activeRoom struct {
 	host        *relayConn // live only, never restored from disk
 	meta        *StoredRoomMeta
 	defaultRole RoomRole
+	guestRules  map[string]GuestRule
 	snap        []byte
 	updates     [][]byte
 	peers       map[string]*relayConn
@@ -75,6 +79,22 @@ func (rm *activeRoom) effectiveDefaultRole() RoomRole {
 		return RoleView
 	}
 	return RoleEdit
+}
+
+func (rm *activeRoom) effectiveRoleForGuest(guestID string) (role RoomRole, denied bool) {
+	if guestID != "" && rm.guestRules != nil {
+		if rule, ok := rm.guestRules[guestID]; ok {
+			switch rule.Policy {
+			case GuestPolicyDeny:
+				return RoleView, true
+			case GuestPolicyEdit:
+				return RoleEdit, false
+			case GuestPolicyView:
+				return RoleView, false
+			}
+		}
+	}
+	return rm.effectiveDefaultRole(), false
 }
 
 // RelayServer is the shared zero-knowledge relay & room kernel used identically
@@ -528,6 +548,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		rm = &activeRoom{
 			meta:        meta,
 			defaultRole: defaultRole,
+			guestRules:  make(map[string]GuestRule),
 			peers:       make(map[string]*relayConn),
 		}
 		rs.rooms[roomID] = rm
@@ -543,8 +564,29 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "无法验证发起人")
 		return
 	}
-	if isHost && (h.DefaultRole == RoleEdit || h.DefaultRole == RoleView) {
-		rm.defaultRole = h.DefaultRole
+	if isHost {
+		if h.DefaultRole == RoleEdit || h.DefaultRole == RoleView {
+			rm.defaultRole = h.DefaultRole
+		}
+		if rm.guestRules == nil {
+			rm.guestRules = make(map[string]GuestRule)
+		}
+		for gid, rule := range h.GuestRules {
+			if sid := sanitizeGuestID(gid); sid != "" {
+				rule.Policy = NormalizeGuestPolicy(rule.Policy)
+				rm.guestRules[sid] = rule
+			}
+		}
+	}
+
+	guestID := sanitizeGuestID(h.GuestID)
+	guestAuthHash := ""
+	if strings.TrimSpace(h.GuestToken) != "" {
+		guestAuthHash = HashTokenHex([]byte(strings.TrimSpace(h.GuestToken)))
+	}
+	deviceHint := strings.TrimSpace(h.DeviceHint)
+	if len([]rune(deviceHint)) > 48 {
+		deviceHint = string([]rune(deviceHint)[:48])
 	}
 
 	// Authenticate presented token against stored SHA-256 hashes (Zero-Knowledge!)
@@ -554,8 +596,24 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		if isHost {
 			grantedRole = RoleEdit
 		} else {
-			grantedRole = rm.effectiveDefaultRole()
-			if h.RequestedRole == RoleView {
+			if guestID != "" {
+				if rm.guestRules == nil {
+					rm.guestRules = make(map[string]GuestRule)
+				}
+				if existing, ok := rm.guestRules[guestID]; ok && existing.AuthHash != "" && (guestAuthHash == "" || !EqualTokenHashes(guestAuthHash, existing.AuthHash)) {
+					rs.mu.Unlock()
+					rs.sendWSErrorAndClose(ws, ErrCodeGuestDenied, "访客身份校验失败")
+					return
+				}
+			}
+			roleForGuest, denied := rm.effectiveRoleForGuest(guestID)
+			if denied {
+				rs.mu.Unlock()
+				rs.sendWSErrorAndClose(ws, ErrCodeGuestDenied, "发起人已禁止此设备访问")
+				return
+			}
+			grantedRole = roleForGuest
+			if h.RequestedRole == RoleView && (guestID == "" || rm.guestRules[guestID].Policy != GuestPolicyEdit) {
 				grantedRole = RoleView
 			}
 		}
@@ -563,12 +621,40 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		if isHost {
 			grantedRole = RoleView
 		} else {
-			grantedRole = rm.effectiveDefaultRole()
+			if guestID != "" {
+				if rm.guestRules == nil {
+					rm.guestRules = make(map[string]GuestRule)
+				}
+				if existing, ok := rm.guestRules[guestID]; ok && existing.AuthHash != "" && (guestAuthHash == "" || !EqualTokenHashes(guestAuthHash, existing.AuthHash)) {
+					rs.mu.Unlock()
+					rs.sendWSErrorAndClose(ws, ErrCodeGuestDenied, "访客身份校验失败")
+					return
+				}
+			}
+			roleForGuest, denied := rm.effectiveRoleForGuest(guestID)
+			if denied {
+				rs.mu.Unlock()
+				rs.sendWSErrorAndClose(ws, ErrCodeGuestDenied, "发起人已禁止此设备访问")
+				return
+			}
+			grantedRole = roleForGuest
 		}
 	default:
 		rs.mu.Unlock()
 		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "访问密码错误或已被房主重置")
 		return
+	}
+
+	if !isHost && guestID != "" && guestAuthHash != "" {
+		if rm.guestRules == nil {
+			rm.guestRules = make(map[string]GuestRule)
+		}
+		rule := rm.guestRules[guestID]
+		if rule.AuthHash == "" {
+			rule.Policy = NormalizeGuestPolicy(rule.Policy)
+			rule.AuthHash = guestAuthHash
+			rm.guestRules[guestID] = rule
+		}
 	}
 
 	if !isHost && rm.host == nil {
@@ -592,12 +678,15 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn := &relayConn{
-		id:     h.PeerID,
-		roomID: roomID,
-		role:   grantedRole,
-		ws:     ws,
-		sendCh: make(chan []byte, 256),
-		done:   make(chan struct{}),
+		id:            h.PeerID,
+		roomID:        roomID,
+		role:          grantedRole,
+		guestID:       guestID,
+		guestAuthHash: guestAuthHash,
+		deviceHint:    deviceHint,
+		ws:            ws,
+		sendCh:        make(chan []byte, 256),
+		done:          make(chan struct{}),
 	}
 	if isHost {
 		rm.host = conn
@@ -605,9 +694,20 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	rm.peers[conn.id] = conn
 
 	onlineIDs := make([]string, 0, len(rm.peers))
-	for pid := range rm.peers {
+	var onlinePeers []PeerInfoPayload
+	for pid, p := range rm.peers {
 		onlineIDs = append(onlineIDs, pid)
+		if isHost && p != conn {
+			onlinePeers = append(onlinePeers, PeerInfoPayload{
+				PeerID:        p.id,
+				GuestID:       p.guestID,
+				GuestAuthHash: p.guestAuthHash,
+				DeviceHint:    p.deviceHint,
+				Role:          p.role,
+			})
+		}
 	}
+	hostConn := rm.host
 	snapCopy := append([]byte(nil), rm.snap...)
 	updatesCopy := make([][]byte, len(rm.updates))
 	for i, u := range rm.updates {
@@ -615,6 +715,23 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	epoch := rm.meta.KeyEpoch
 	rs.mu.Unlock()
+
+	if !isHost && hostConn != nil && hostConn != conn {
+		if joinedMsg, jErr := marshalEnvelope(WireEnvelope{
+			Type:   MsgPeerJoined,
+			RoomID: roomID,
+			PeerID: conn.id,
+			PeerInfo: &PeerInfoPayload{
+				PeerID:        conn.id,
+				GuestID:       conn.guestID,
+				GuestAuthHash: conn.guestAuthHash,
+				DeviceHint:    conn.deviceHint,
+				Role:          conn.role,
+			},
+		}); jErr == nil {
+			hostConn.enqueue(joinedMsg)
+		}
+	}
 
 	ackBytes, err := marshalEnvelope(WireEnvelope{
 		Type:     MsgHelloAck,
@@ -637,6 +754,7 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			EncryptedSnapshot:  snapCopy,
 			EncryptedUpdates:   updatesCopy,
 			OnlinePeerIDs:      onlineIDs,
+			OnlinePeers:        onlinePeers,
 		},
 	})
 	ended := false
@@ -790,43 +908,100 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		if env.Policy == nil {
 			return
 		}
-		nextRole := env.Policy.DefaultRole
-		if nextRole != RoleEdit && nextRole != RoleView {
-			return
+		pol := env.Policy
+		type roleUpdate struct {
+			conn *relayConn
+			role RoomRole
 		}
-		var notifyPeers []*relayConn
+		var roleUpdates []roleUpdate
+		var kicked []*relayConn
+		kickReason := strings.TrimSpace(pol.KickReason)
+		if kickReason == "" {
+			kickReason = "发起人已暂停你的访问权限"
+		}
 		rs.mu.Lock()
 		rm := rs.rooms[conn.roomID]
 		if rm != nil && rm.host == conn {
-			rm.defaultRole = nextRole
-			for _, p := range rm.peers {
+			if pol.DefaultRole == RoleEdit || pol.DefaultRole == RoleView {
+				rm.defaultRole = pol.DefaultRole
+			}
+			if len(pol.GuestRules) > 0 {
+				if rm.guestRules == nil {
+					rm.guestRules = make(map[string]GuestRule)
+				}
+				for gid, rule := range pol.GuestRules {
+					sid := sanitizeGuestID(gid)
+					if sid == "" {
+						continue
+					}
+					if rule.Policy == "" {
+						delete(rm.guestRules, sid)
+					} else {
+						prev := rm.guestRules[sid]
+						if rule.AuthHash == "" {
+							rule.AuthHash = prev.AuthHash
+						}
+						rule.Policy = NormalizeGuestPolicy(rule.Policy)
+						rm.guestRules[sid] = rule
+					}
+				}
+			}
+			for pid, p := range rm.peers {
 				if p == conn {
 					continue
 				}
-				if p.role != nextRole {
-					p.role = nextRole
-					notifyPeers = append(notifyPeers, p)
+				if (pol.KickPeerID != "" && pid == pol.KickPeerID) || (pol.KickGuestID != "" && p.guestID == pol.KickGuestID) {
+					kicked = append(kicked, p)
+					delete(rm.peers, pid)
+					continue
+				}
+				targetRole, denied := rm.effectiveRoleForGuest(p.guestID)
+				if denied {
+					kicked = append(kicked, p)
+					delete(rm.peers, pid)
+					continue
+				}
+				if p.role != targetRole {
+					p.role = targetRole
+					roleUpdates = append(roleUpdates, roleUpdate{conn: p, role: targetRole})
 				}
 			}
 		}
 		rs.mu.Unlock()
-		if len(notifyPeers) > 0 {
+
+		for _, u := range roleUpdates {
 			reason := "发起人已允许编辑"
-			if nextRole == RoleView {
+			if u.role == RoleView {
 				reason = "发起人已切换为只读查看"
 			}
-			msg, err := marshalEnvelope(WireEnvelope{
+			if msg, err := marshalEnvelope(WireEnvelope{
 				Type:   MsgRoleChanged,
 				RoomID: conn.roomID,
 				RoleChanged: &RoleChangedPayload{
-					Role:   nextRole,
+					Role:   u.role,
 					Reason: reason,
 				},
+			}); err == nil {
+				u.conn.enqueue(msg)
+			}
+		}
+		if len(kicked) > 0 {
+			revokeMsg, _ := marshalEnvelope(WireEnvelope{
+				Type:   MsgRevoked,
+				RoomID: conn.roomID,
+				Error: &ErrorPayload{
+					Code:    ErrCodeGuestDenied,
+					Message: kickReason,
+				},
 			})
-			if err == nil {
-				for _, p := range notifyPeers {
-					p.enqueue(msg)
-				}
+			for _, p := range kicked {
+				p.enqueue(revokeMsg)
+				p.close()
+				rs.broadcastExcept(conn.roomID, p.id, WireEnvelope{
+					Type:   MsgPeerLeft,
+					RoomID: conn.roomID,
+					PeerID: p.id,
+				})
 			}
 		}
 

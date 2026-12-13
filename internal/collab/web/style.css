@@ -1,5 +1,6 @@
 @import 'tailwindcss' source(none);
 @source './index.html';
+@source './app.js';
 @theme {
   --color-paper: #fff;
   --color-ink: #111110;

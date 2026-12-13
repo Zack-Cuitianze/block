@@ -17,6 +17,7 @@ import (
 	"block/internal/files"
 	"block/internal/plugins"
 	"block/internal/theme"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -50,6 +51,9 @@ type workspaceCollab struct {
 	settings          *collabSettings
 	returnTo          string
 	returnOpen        bool
+	renamingGuestID   string
+	renameDraft       string
+	renameAutoFocus   bool
 }
 
 type collabNote struct {
@@ -75,6 +79,9 @@ type collabSettings struct {
 	public, checking bool
 	server, problem  string
 	cancel           context.CancelFunc
+	guestSearch      string
+	guestFilter      int
+	guestDrops       map[string]*bui.DropdownSelectState
 }
 
 func (w *Workspace) collaborationEnabled() bool {
@@ -111,6 +118,9 @@ func (wc *workspaceCollab) openPanel(active string) {
 	wc.copiedUntil = time.Time{}
 	wc.problemPath = ""
 	wc.problem = ""
+	wc.renamingGuestID = ""
+	wc.renameDraft = ""
+	wc.renameAutoFocus = false
 	wc.w.RequestRedraw()
 }
 
@@ -126,6 +136,9 @@ func (wc *workspaceCollab) closePanel() {
 	wc.copiedUntil = time.Time{}
 	wc.problemPath = ""
 	wc.problem = ""
+	wc.renamingGuestID = ""
+	wc.renameDraft = ""
+	wc.renameAutoFocus = false
 	wc.w.RequestRedraw()
 }
 
@@ -718,7 +731,7 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 					if !valid {
 						continue
 					}
-					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: p.Name, ColorHex: p.ColorHex, Anchor: anchor, Head: head, Target: p.Target, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
+					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: wc.mgr.DisplayNameForGuest(p.GuestID, p.Name), ColorHex: p.ColorHex, Anchor: anchor, Head: head, Target: p.Target, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
 				}
 				sess.SetCollabPeers(peers)
 			}
@@ -784,7 +797,11 @@ func (w *Workspace) collabSettingsChanged(open bool) {
 	if open {
 		wc := w.ensureCollab()
 		cfg := wc.mgr.Config()
-		wc.settings = &collabSettings{public: cfg.PublicEnabled, server: cfg.PublicServer}
+		wc.settings = &collabSettings{
+			public:     cfg.PublicEnabled,
+			server:     cfg.PublicServer,
+			guestDrops: make(map[string]*bui.DropdownSelectState),
+		}
 		return
 	}
 	if wc := w.collab; wc != nil {
