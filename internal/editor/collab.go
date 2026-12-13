@@ -353,6 +353,9 @@ func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew [
 			edit := *snap.text
 			if j := mapping[edit.index]; j >= 0 {
 				edit.index, edit.block.ID = j, current.Blocks[j].ID
+				if edit.cell.BlockID != 0 {
+					edit.cell.BlockID = edit.block.ID
+				}
 				edit.cleanRaw, edit.cleanVerified = "", false
 				edit.trailingLine = current.TrailingLine
 				snap.text = &edit

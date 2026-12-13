@@ -4260,7 +4260,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	if !batchCont && rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") {
 		undoKey = fmt.Sprintf("blk:%d:%d", b.ID, b.Kind)
 	}
-	s.pushTextUndo(idx, undoKey, batchCont)
+	s.pushTextUndo(idx, tableCellKey{}, undoKey, batchCont)
 
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		b.SetText(newText)

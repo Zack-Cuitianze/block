@@ -268,11 +268,8 @@ func (t *TableData) Clone() *TableData {
 	for r, row := range t.Rows {
 		out.Rows[r] = make([]TableCell, len(row))
 		for c, cell := range row {
-			out.Rows[r][c] = TableCell{
-				Spans: append([]Span(nil), cell.Spans...),
-				Align: cell.Align,
-				Tint:  cell.Tint,
-			}
+			out.Rows[r][c] = cell
+			out.Rows[r][c].Spans = append([]Span(nil), cell.Spans...)
 		}
 	}
 	return out

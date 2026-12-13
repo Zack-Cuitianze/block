@@ -110,13 +110,25 @@ type findMatch struct {
 type textUndo struct {
 	index         int
 	block         model.Block
+	cell          tableCellKey
+	cellSpans     []model.Span
 	cleanRaw      string
 	cleanVerified bool
 	trailingLine  string
 }
 
 func (edit *textUndo) apply(doc *model.Doc) {
-	doc.Blocks[edit.index] = edit.block.Clone()
+	block := edit.block.Clone()
+	if key := edit.cell; key.BlockID != 0 {
+		// Rebase can share the source table with an earlier snapshot.
+		// Copy only the path to the changed cell.
+		table := *doc.Blocks[edit.index].Table
+		table.Rows = slices.Clone(table.Rows)
+		table.Rows[key.Row] = slices.Clone(table.Rows[key.Row])
+		table.Rows[key.Row][key.Col].Spans = slices.Clone(edit.cellSpans)
+		block.Table = &table
+	}
+	doc.Blocks[edit.index] = block
 	doc.CleanRaw, doc.CleanVerified, doc.TrailingLine = edit.cleanRaw, edit.cleanVerified, edit.trailingLine
 }
 
@@ -438,6 +450,9 @@ type Session struct {
 	imgResizeCurPct        float32
 
 	// Table block UI
+	cellOffsetKey     tableCellKey
+	cellOffsetRev     uint64
+	cellOffset        int
 	tableActiveBlock  model.BlockID
 	tableActiveRow    int
 	tableActiveCol    int
@@ -1213,11 +1228,19 @@ func (s *Session) captureUndoSnapshot() undoSnapshot {
 	return snap
 }
 
-func (s *Session) captureTextUndo(idx int) undoSnapshot {
+func (s *Session) captureTextUndo(idx int, cell tableCellKey) undoSnapshot {
 	snap := s.captureUndoState()
+	block := s.doc.Blocks[idx]
+	var spans []model.Span
+	if cell.BlockID != 0 {
+		spans = slices.Clone(block.Table.Rows[cell.Row][cell.Col].Spans)
+		block.Table = nil
+	}
 	snap.text = &textUndo{
 		index:         idx,
-		block:         s.doc.Blocks[idx].Clone(),
+		block:         block.Clone(),
+		cell:          cell,
+		cellSpans:     spans,
 		cleanRaw:      s.doc.CleanRaw,
 		cleanVerified: s.doc.CleanVerified,
 		trailingLine:  s.doc.TrailingLine,
@@ -1275,10 +1298,10 @@ func (s *Session) pushUndo() {
 
 const textUndoCoalesceWindow = 600 * time.Millisecond
 
-func (s *Session) pushTextUndo(idx int, key string, continuation bool) {
+func (s *Session) pushTextUndo(idx int, cell tableCellKey, key string, continuation bool) {
 	if continuation {
 		if n := len(s.undoStack); n != 0 {
-			if edit := s.undoStack[n-1].text; edit != nil && edit.index != idx {
+			if edit := s.undoStack[n-1].text; edit != nil && (edit.index != idx || edit.cell != cell) {
 				s.expandTextUndo()
 			}
 		}
@@ -1300,7 +1323,7 @@ func (s *Session) pushTextUndo(idx int, key string, continuation bool) {
 	if strings.Contains(s.doc.CleanRaw, "]:") {
 		s.pushUndo()
 	} else {
-		s.pushUndoSnapshot(s.captureTextUndo(idx))
+		s.pushUndoSnapshot(s.captureTextUndo(idx, cell))
 	}
 	s.lastUndoKey = key
 	s.lastUndoAt = now
@@ -1321,7 +1344,13 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 		if edit.index >= len(s.doc.Blocks) || s.doc.Blocks[edit.index].ID != edit.block.ID {
 			return false
 		}
-		reverse = s.captureTextUndo(edit.index)
+		if key := edit.cell; key.BlockID != 0 {
+			t := s.doc.Blocks[edit.index].Table
+			if t == nil || key.Row >= len(t.Rows) || key.Col >= len(t.Rows[key.Row]) {
+				return false
+			}
+		}
+		reverse = s.captureTextUndo(edit.index, edit.cell)
 	} else {
 		reverse = s.captureUndoSnapshot()
 	}

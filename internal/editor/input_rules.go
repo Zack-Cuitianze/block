@@ -2907,25 +2907,25 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	if b.Kind != model.BlockTable || b.Table == nil || rIdx < 0 || rIdx >= len(b.Table.Rows) || cIdx < 0 || cIdx >= len(b.Table.Rows[rIdx]) {
 		return
 	}
+	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
+	newBase := s.cellStartOffset(b.Table, key)
 	cell := &b.Table.Rows[rIdx][cIdx]
 	oldDraft := cell.PlainText()
 	if newText == oldDraft {
 		// Still sync collapsed caret (e.g. IME committing identical text over a selection via UnmarkText).
-		newBase := tableCellStartOffset(b.Table, rIdx, cIdx)
 		s.selAnchor = Position{Block: blockIdx, Offset: newBase + anchor}
 		s.selHead = Position{Block: blockIdx, Offset: newBase + caret}
 		return
 	}
 	defer s.reuseTextEditIndexes(blockIdx, b, *b, s.docRev)
-	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
 	insStart, insLen := computeEditInsertedRange(oldDraft, newText, caret)
 
 	// Currency rollback (e.g. `$5&$10` typed char-by-char: digit immediately after `$5&$`).
 	if rolledCaret, rolled := s.tryRollbackCurrencyMathOnCell(blockIdx, rIdx, cIdx, key, oldDraft, newText, caret); rolled {
-		newBase := tableCellStartOffset(b.Table, rIdx, cIdx)
 		s.selAnchor = Position{Block: blockIdx, Offset: newBase + rolledCaret}
 		s.selHead = s.selAnchor
 		s.markDirty()
+		s.cellOffsetRev = s.docRev
 		if st, ok := s.tableInputs[key]; ok && st != nil {
 			st.Sync(cell.PlainText(), rolledCaret, rolledCaret)
 		}
@@ -2949,7 +2949,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	if !batchCont && rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldDraft, "\n") {
 		undoKey = fmt.Sprintf("cell:%d:%d:%d", b.ID, rIdx, cIdx)
 	}
-	s.pushTextUndo(blockIdx, undoKey, batchCont)
+	s.pushTextUndo(blockIdx, key, undoKey, batchCont)
 
 	cell.Spans = spliceSpansByTextEditWithEdge(cell.Spans, oldDraft, newText, caret, codeEdge)
 	if useRightBias {
@@ -2992,7 +2992,6 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 
 	b.Dirty = true
 	b.CleanSource = ""
-	newBase := tableCellStartOffset(b.Table, rIdx, cIdx)
 	if converted {
 		s.selAnchor = Position{Block: blockIdx, Offset: newBase + finalCaret}
 		s.selHead = s.selAnchor
@@ -3002,6 +3001,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 		s.selHead = Position{Block: blockIdx, Offset: newBase + caret}
 	}
 	s.markDirty()
+	s.cellOffsetRev = s.docRev
 
 	if converted {
 		s.recordCellAutoConvert(key, beforeConvertSpans, beforeConvertCaret, cell.Spans, finalCaret, isMathConvert)

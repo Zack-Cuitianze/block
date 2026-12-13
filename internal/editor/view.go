@@ -3894,7 +3894,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				},
 				OnSelect: func(anchor, caret int) {
 					s.caretHidden = false
-					curBase := tableCellStartOffset(tbl, rIdx, cIdx)
+					curBase := s.cellStartOffset(tbl, tableCellKey{BlockID: blockID, Row: rIdx, Col: cIdx})
 					prevOff := -1
 					if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset == s.selHead.Offset {
 						prevOff = s.selHead.Offset - curBase

@@ -2438,6 +2438,16 @@ func buildTableCellOffsets(tbl *model.TableData) [][]int {
 	return offsets
 }
 
+// The prefix stays valid across edits to this cell only. Moving to another
+// cell or changing the document by any other means requires a new count.
+func (s *Session) cellStartOffset(tbl *model.TableData, key tableCellKey) int {
+	if s.cellOffsetRev != s.docRev || s.cellOffsetKey != key {
+		s.cellOffset = tableCellStartOffset(tbl, key.Row, key.Col)
+		s.cellOffsetKey, s.cellOffsetRev = key, s.docRev
+	}
+	return s.cellOffset
+}
+
 func tableCellStartOffset(tbl *model.TableData, targetRow, targetCol int) int {
 	if tbl == nil {
 		return 0
