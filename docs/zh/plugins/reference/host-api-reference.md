@@ -118,7 +118,7 @@
 | `-32003` | 列举笔记失败或传入未注册笔记本路径 |
 | `-32004` | 文件系统错误（不存在、读写失败、遇到符号链接/junction、笔记超 `16 MiB`、无活动笔记、无变更日志等） |
 | `-32005` | 宿主后端/UI 回调不可用（如无界面 CLI 环境下调用 `host.notes.open`/`host.perf.snapshot`/`host.ui.open_settings`，或系统服务不可用） |
-| `-32006` | 编辑器存在未保存修改或虚拟预览、乐观并发 `expected_revision` 冲突、系统通知限流（10 秒内最多 5 条）、选择框或 `host.secrets.*` 全局单槽正忙 |
+| `-32006` | 编辑器存在未保存修改或虚拟预览、乐观并发 `expected_revision` 冲突、`expected_selection` 与当前选区或文档版本不符、系统通知限流（10 秒内最多 5 条）、选择框或 `host.secrets.*` 全局单槽正忙 |
 | `-32007` | 用户取消原生选择框/回收站确认、Block 窗口未聚焦、或在非交互上下文（非 `plugin.action`/`plugin.command`/`plugin.stage_action`）调用交互式系统 API |
 | `-32008` | 笔记本或目录根身份不匹配（`expected_root_identity` `dev:ino` 校验失败；请重调 `host.notebooks.list` 或 `host.fs.stat` 刷新） |
 | `-32601` | 未知方法名（或旧宿主不支持的新接口） |
@@ -387,7 +387,10 @@ const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k,
 - 若命令上下文目标是文件夹且未显式传 note，不会回退到其他标签页，直接报 -32004。
 
 ```js
-callHost("host.editor.insert", { text: "Updated", mode: "replace" });
+const sel = callHost("host.editor.selection", {});
+if (sel.text && sel.selection_token) {
+  callHost("host.editor.insert", { note: sel.note, text: "Updated", mode: "replace", expected_selection: sel.selection_token });
+}
 ```
 
 #### `host.editor.selection`
@@ -400,6 +403,7 @@ callHost("host.editor.insert", { text: "Updated", mode: "replace" });
 
 返回：`{ note: string; text: string; has_focus: boolean; selection_token: string }`
 
+- 异步改写前保存 selection_token，替换时作为 host.editor.insert 的 expected_selection 传回。没有令牌时只预览。
 - editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。
 
 ```js

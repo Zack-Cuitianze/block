@@ -192,6 +192,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Summary:    APIText{Zh: "读取当前编辑器的选中文本、活动笔记路径与聚焦状态。", En: "Read the active editor selection text, note path, and focus state."},
 		Returns:    "{ note: string; text: string; has_focus: boolean; selection_token: string }",
 		Notes: []APIText{
+			{Zh: "异步改写前保存 selection_token，替换时作为 host.editor.insert 的 expected_selection 传回。没有令牌时只预览。", En: "Keep selection_token before asynchronous work and pass it as expected_selection to host.editor.insert. Preview only when missing."},
 			{Zh: "editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。", En: "editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available."},
 		},
 		Example: `const sel = callHost("host.editor.selection", {});`,
@@ -211,7 +212,10 @@ var hostMethodSpecsCore = []HostMethodSpec{
 			{Zh: "插入后尝试保存。冲突报 -32006，目标不可用或活动笔记已改变报 -32004，无 UI 后端报 -32005。", En: "Attempts to save after editing. Conflict returns -32006, invalid or changed target -32004, missing UI backend -32005."},
 			{Zh: "若命令上下文目标是文件夹且未显式传 note，不会回退到其他标签页，直接报 -32004。", En: "When a command targets a folder and note is omitted, it refuses to fall back to another tab (-32004)."},
 		},
-		Example: `callHost("host.editor.insert", { text: "Updated", mode: "replace" });`,
+		Example: `const sel = callHost("host.editor.selection", {});
+if (sel.text && sel.selection_token) {
+  callHost("host.editor.insert", { note: sel.note, text: "Updated", mode: "replace", expected_selection: sel.selection_token });
+}`,
 	},
 
 	// -------------------------------------------------------------------------

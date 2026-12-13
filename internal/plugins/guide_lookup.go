@@ -42,7 +42,12 @@ func lookupFocusedGuide(name, lang string) (string, bool) {
 	}
 	if id, ok := strings.CutPrefix(name, "catalog/"); ok && pluginIDRe.MatchString(id) {
 		var matches []string
-		for _, line := range strings.Split(doc("catalog.md"), "\n") {
+		catalog := doc("catalog.md")
+		// Only the generated inventory identifies plugins. Other rows also quote commands and permissions.
+		if !strings.Contains(catalog, "\n| `"+id+"` |") {
+			return "", false
+		}
+		for _, line := range strings.Split(catalog, "\n") {
 			if strings.HasPrefix(line, "| ") && strings.Contains(line, "`"+id+"`") {
 				matches = append(matches, line)
 			}

@@ -118,7 +118,7 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `-32003` | Note listing failure or unregistered notebook path |
 | `-32004` | Filesystem error (not found, I/O error, symlink/junction rejected, note `> 16 MiB`, no active note, missing changelog) |
 | `-32005` | Host backend/UI unavailable (e.g., headless CLI calling `host.notes.open`/`host.perf.snapshot`/`host.ui.open_settings`, or missing OS service) |
-| `-32006` | Dirty editor / virtual preview, `expected_revision` conflict, notification rate limit (5 per 10s), native picker busy, or `host.secrets.*` global concurrency slot busy |
+| `-32006` | Dirty editor / virtual preview, `expected_revision` conflict, stale `expected_selection`, notification rate limit (5 per 10s), native picker busy, or `host.secrets.*` global concurrency slot busy |
 | `-32007` | User canceled native picker/trash confirmation, Block window unfocused during interactive call, or called outside interactive context (`plugin.action`/`plugin.command`/`plugin.stage_action`) |
 | `-32008` | Notebook or directory root identity mismatch (`expected_root_identity` `dev:ino` failed; refresh via `host.notebooks.list` or `host.fs.stat`) |
 | `-32601` | Unknown method (or newer RPC called on an older host) |
@@ -387,7 +387,10 @@ Returns: `{ ok: true }`
 - When a command targets a folder and note is omitted, it refuses to fall back to another tab (-32004).
 
 ```js
-callHost("host.editor.insert", { text: "Updated", mode: "replace" });
+const sel = callHost("host.editor.selection", {});
+if (sel.text && sel.selection_token) {
+  callHost("host.editor.insert", { note: sel.note, text: "Updated", mode: "replace", expected_selection: sel.selection_token });
+}
 ```
 
 #### `host.editor.selection`
@@ -400,6 +403,7 @@ Params: none (`{}`)
 
 Returns: `{ note: string; text: string; has_focus: boolean; selection_token: string }`
 
+- Keep selection_token before asynchronous work and pass it as expected_selection to host.editor.insert. Preview only when missing.
 - editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available.
 
 ```js
