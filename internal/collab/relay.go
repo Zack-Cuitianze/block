@@ -62,11 +62,19 @@ func (c *relayConn) disconnect(code int) {
 }
 
 type activeRoom struct {
-	host    *relayConn // live only, never restored from disk
-	meta    *StoredRoomMeta
-	snap    []byte
-	updates [][]byte
-	peers   map[string]*relayConn
+	host        *relayConn // live only, never restored from disk
+	meta        *StoredRoomMeta
+	defaultRole RoomRole
+	snap        []byte
+	updates     [][]byte
+	peers       map[string]*relayConn
+}
+
+func (rm *activeRoom) effectiveDefaultRole() RoomRole {
+	if rm.defaultRole == RoleView {
+		return RoleView
+	}
+	return RoleEdit
 }
 
 // RelayServer is the shared zero-knowledge relay & room kernel used identically
@@ -513,9 +521,14 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			rs.sendWSErrorAndClose(ws, ErrCodeBadRequest, "保存房间元数据失败")
 			return
 		}
+		defaultRole := RoleEdit
+		if h.DefaultRole == RoleView {
+			defaultRole = RoleView
+		}
 		rm = &activeRoom{
-			meta:  meta,
-			peers: make(map[string]*relayConn),
+			meta:        meta,
+			defaultRole: defaultRole,
+			peers:       make(map[string]*relayConn),
 		}
 		rs.rooms[roomID] = rm
 	}
@@ -530,18 +543,28 @@ func (rs *RelayServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "无法验证发起人")
 		return
 	}
+	if isHost && (h.DefaultRole == RoleEdit || h.DefaultRole == RoleView) {
+		rm.defaultRole = h.DefaultRole
+	}
 
 	// Authenticate presented token against stored SHA-256 hashes (Zero-Knowledge!)
 	var grantedRole RoomRole
 	switch {
 	case EqualTokenHashes(authHash, rm.meta.EditTokenHash):
-		if h.RequestedRole == RoleView {
-			grantedRole = RoleView
-		} else {
+		if isHost {
 			grantedRole = RoleEdit
+		} else {
+			grantedRole = rm.effectiveDefaultRole()
+			if h.RequestedRole == RoleView {
+				grantedRole = RoleView
+			}
 		}
 	case EqualTokenHashes(authHash, rm.meta.ViewTokenHash):
-		grantedRole = RoleView
+		if isHost {
+			grantedRole = RoleView
+		} else {
+			grantedRole = rm.effectiveDefaultRole()
+		}
 	default:
 		rs.mu.Unlock()
 		rs.sendWSErrorAndClose(ws, ErrCodeInvalidPasscode, "访问密码错误或已被房主重置")
@@ -691,7 +714,9 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 		rs.broadcastExcept(conn.roomID, conn.id, env)
 
 	case MsgSyncStep2, MsgSyncUpdate:
+		rs.mu.Lock()
 		if conn.role != RoleEdit {
+			rs.mu.Unlock()
 			errMsg, _ := marshalEnvelope(WireEnvelope{
 				Type:   MsgError,
 				RoomID: conn.roomID,
@@ -703,7 +728,6 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 			conn.enqueue(errMsg)
 			return
 		}
-		rs.mu.Lock()
 		rm := rs.rooms[conn.roomID]
 		if rm == nil || rm.host == nil || rm.peers[conn.id] != conn {
 			rs.mu.Unlock()
@@ -761,6 +785,50 @@ func (rs *RelayServer) handleConnMessage(conn *relayConn, env WireEnvelope) {
 			_ = rs.store.ReplaceSnapshot(rm.meta, cp)
 		}
 		rs.mu.Unlock()
+
+	case MsgRoomPolicy:
+		if env.Policy == nil {
+			return
+		}
+		nextRole := env.Policy.DefaultRole
+		if nextRole != RoleEdit && nextRole != RoleView {
+			return
+		}
+		var notifyPeers []*relayConn
+		rs.mu.Lock()
+		rm := rs.rooms[conn.roomID]
+		if rm != nil && rm.host == conn {
+			rm.defaultRole = nextRole
+			for _, p := range rm.peers {
+				if p == conn {
+					continue
+				}
+				if p.role != nextRole {
+					p.role = nextRole
+					notifyPeers = append(notifyPeers, p)
+				}
+			}
+		}
+		rs.mu.Unlock()
+		if len(notifyPeers) > 0 {
+			reason := "发起人已允许编辑"
+			if nextRole == RoleView {
+				reason = "发起人已切换为只读查看"
+			}
+			msg, err := marshalEnvelope(WireEnvelope{
+				Type:   MsgRoleChanged,
+				RoomID: conn.roomID,
+				RoleChanged: &RoleChangedPayload{
+					Role:   nextRole,
+					Reason: reason,
+				},
+			})
+			if err == nil {
+				for _, p := range notifyPeers {
+					p.enqueue(msg)
+				}
+			}
+		}
 
 	case MsgRotateKey:
 		if conn.role != RoleEdit || env.RotateKey == nil {

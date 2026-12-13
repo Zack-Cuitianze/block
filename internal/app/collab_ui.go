@@ -303,15 +303,16 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 		if !inCapsule || !theme.GlassShellEnabled() {
 			spec = spec.WithGap(bui.MenuPx(theme.Space6))
 		}
-		estHeight := bui.MenuPx(148)
+		estHeight := bui.MenuPx(190)
 		if cleanPath != "" {
 			if n := wc.notes[cleanPath]; n != nil && n.phase == collab.PhaseConnected {
-				if (wc.code.link == "" || wc.codePath != cleanPath) && n.client.Snapshot().Mode != collab.ModePlan1Guest {
+				snap := n.client.Snapshot()
+				if snap.Mode != collab.ModePlan1Guest {
 					wc.codePath = cleanPath
-					wc.code.set(wc.mgr.BuildInviteURL(n.client, collab.RoleEdit))
+					wc.code.set(wc.mgr.BuildInviteURL(n.client, snap.DefaultRole))
 				}
 				if wc.codePath == cleanPath && wc.code.bitmap != nil {
-					estHeight = bui.MenuPx(332)
+					estHeight = bui.MenuPx(376)
 				}
 			}
 		}
@@ -360,10 +361,28 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		if guest && snap.NoteTitle != "" {
 			name = snap.NoteTitle
 		}
+		defaultRole := wc.mgr.DefaultRole()
+		if n != nil && !guest {
+			defaultRole = snap.DefaultRole
+			if defaultRole != collab.RoleView {
+				defaultRole = collab.RoleEdit
+			}
+		}
+		readOnlyDefault := defaultRole == collab.RoleView
+
 		heading := fmt.Sprintf(theme.Tr("一起编辑「%s」", "Share “%s”"), name)
+		if readOnlyDefault {
+			heading = fmt.Sprintf(theme.Tr("只读共享「%s」", "Share “%s” (View)"), name)
+		}
 		desc := theme.Tr("仅同一局域网内拿到链接的人可编辑。", "Only people on this network with the link can edit.")
+		if readOnlyDefault {
+			desc = theme.Tr("仅同一局域网内拿到链接的人可只读查看。", "Only people on this network with the link can view.")
+		}
 		if public {
 			desc = theme.Tr("拿到链接的人可通过公网一起编辑。", "Anyone with the link can edit over the internet.")
+			if readOnlyDefault {
+				desc = theme.Tr("拿到链接的人可通过公网只读查看。", "Anyone with the link can view over the internet.")
+			}
 		}
 		busy := snap.Phase == collab.PhaseConnecting
 		ready := snap.Phase == collab.PhaseConnected
@@ -375,8 +394,14 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			heading = fmt.Sprintf(theme.Tr("「%s」协同中", "Sharing “%s”"), name)
 			if !guest && wc.codePath == path && wc.code.bitmap != nil {
 				desc = theme.Tr("同一局域网内，扫码或打开链接即可编辑。", "Scan or open the link on this network to edit.")
+				if readOnlyDefault {
+					desc = theme.Tr("同一局域网内，扫码或打开链接即可只读查看。", "Scan or open the link on this network to view.")
+				}
 				if public {
 					desc = theme.Tr("任何人扫码或打开链接都可通过公网编辑。", "Anyone can scan or open this link to edit online.")
+					if readOnlyDefault {
+						desc = theme.Tr("任何人扫码或打开链接都可通过公网只读查看。", "Anyone can scan or open this link to view online.")
+					}
 				}
 			}
 			if guest {
@@ -432,6 +457,38 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 				ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap()
 			})
+			if !guest {
+				roleIdx := 0
+				if readOnlyDefault {
+					roleIdx = 1
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+					ui.Text(c, theme.Tr("默认权限", "Access")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+						if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
+							{Label: theme.Tr("允许编辑", "Can edit")},
+							{Label: theme.Tr("只读", "View only")},
+						}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
+							nextRole := collab.RoleEdit
+							if roleIdx == 1 {
+								nextRole = collab.RoleView
+							}
+							wc.mgr.SetDefaultRole(nextRole)
+							if n != nil {
+								n.client.SetDefaultRole(nextRole)
+								if ready {
+									wc.codePath = path
+									wc.code.set(wc.mgr.BuildInviteURL(n.client, nextRole))
+								}
+							}
+							if wc.copiedPath == path {
+								wc.copiedPath = ""
+								wc.copiedUntil = time.Time{}
+							}
+						}
+					})
+				})
+			}
 			if ready && !guest && wc.codePath == path && wc.code.bitmap != nil {
 				ui.Row(c).FillWidth().PaddingY(theme.Space4).Justify(ui.Center).Children(func() {
 					qr := ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusMD).Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))

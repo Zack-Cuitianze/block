@@ -101,6 +101,9 @@ func (m *Manager) loadConfig() {
 	if loaded.PreferredPort <= 0 {
 		loaded.PreferredPort = DefaultRelayPort
 	}
+	if loaded.DefaultRole != RoleView {
+		loaded.DefaultRole = RoleEdit
+	}
 	if len(loaded.SavedServers) == 0 {
 		loaded.SavedServers = DefaultClientConfig().SavedServers
 	}
@@ -154,6 +157,24 @@ func (m *Manager) HostedNotes() []string {
 		}
 	}
 	return paths
+}
+
+func (m *Manager) DefaultRole() RoomRole {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.cfg.DefaultRole == RoleView {
+		return RoleView
+	}
+	return RoleEdit
+}
+
+func (m *Manager) SetDefaultRole(role RoomRole) {
+	if role != RoleView {
+		role = RoleEdit
+	}
+	m.UpdateConfig(func(c *ClientConfig) {
+		c.DefaultRole = role
+	})
 }
 
 func (m *Manager) Config() ClientConfig {
@@ -387,6 +408,7 @@ func (m *Manager) StartPlan1Host(notePath, noteTitle, initialMD, customSecret st
 		ModePlan1Host, srv.LocalBaseURL(), roomID, keys,
 		nick, initialMD, m.callbacks,
 	)
+	rc.SetDefaultRole(m.DefaultRole())
 
 	return m.attach(clean, rc, true)
 }
@@ -423,6 +445,7 @@ func (m *Manager) StartShare(path, title, markdown string) (*RoomClient, error) 
 	}
 	clean := filepath.Clean(path)
 	rc := NewRoomClient(m.dataDir, clean, title, ModePlan2Connect, base, id, keys, cfg.Nickname, markdown, m.callbacks)
+	rc.SetDefaultRole(m.DefaultRole())
 	return m.attach(clean, rc, true)
 }
 
@@ -555,6 +578,12 @@ func (m *Manager) BuildInviteURL(client *RoomClient, role RoomRole) string {
 	serverURL := m.BestInviteServerURL(client)
 	if serverURL == "" {
 		return ""
+	}
+	if role == "" {
+		role = snap.DefaultRole
+	}
+	if role != RoleView {
+		role = RoleEdit
 	}
 	secret := snap.Secret
 	if role == RoleView {

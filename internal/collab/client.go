@@ -41,9 +41,10 @@ type RoomClient struct {
 	dataDir   string
 	mode      ServerMode
 	serverURL string
-	roomID    string
-	keys      RoomKeys
-	keyEpoch  uint64
+	roomID      string
+	keys        RoomKeys
+	defaultRole RoomRole
+	keyEpoch    uint64
 	peerID    string
 	nickname  string
 	colorHex  string
@@ -116,6 +117,7 @@ func NewRoomClient(
 		serverURL:     NormalizeHTTPBaseURL(serverURL),
 		roomID:        roomID,
 		keys:          keys,
+		defaultRole:   RoleEdit,
 		keyEpoch:      1,
 		peerID:        peerID,
 		nickname:      nickname,
@@ -264,6 +266,7 @@ type ClientSnapshot struct {
 	ServerURL         string
 	RoomID            string
 	Role              RoomRole
+	DefaultRole       RoomRole
 	SafetyCode        string
 	Secret            string
 	KeyEpoch          uint64
@@ -315,6 +318,7 @@ func (rc *RoomClient) Snapshot() ClientSnapshot {
 		ServerURL:         rc.serverURL,
 		RoomID:            rc.roomID,
 		Role:              rc.keys.Role,
+		DefaultRole:       rc.defaultRole,
 		SafetyCode:        rc.keys.SafetyCode,
 		Secret:            rc.keys.Secret,
 		KeyEpoch:          rc.keyEpoch,
@@ -359,6 +363,43 @@ func (rc *RoomClient) SetNickname(name string) {
 	rc.mu.Lock()
 	rc.nickname = name
 	rc.mu.Unlock()
+}
+
+func (rc *RoomClient) DefaultRole() RoomRole {
+	rc.mu.RLock()
+	defer rc.mu.RUnlock()
+	if rc.defaultRole == RoleView {
+		return RoleView
+	}
+	return RoleEdit
+}
+
+// SetDefaultRole updates the host's default guest role and pushes it live to the relay.
+func (rc *RoomClient) SetDefaultRole(role RoomRole) {
+	if role != RoleView {
+		role = RoleEdit
+	}
+	rc.mu.Lock()
+	if rc.mode == ModePlan1Guest {
+		rc.mu.Unlock()
+		return
+	}
+	changed := rc.defaultRole != role
+	rc.defaultRole = role
+	roomID := rc.roomID
+	peerID := rc.peerID
+	epoch := rc.keyEpoch
+	rc.mu.Unlock()
+	if changed {
+		rc.trySendEnvelope(WireEnvelope{
+			Type:     MsgRoomPolicy,
+			RoomID:   roomID,
+			PeerID:   peerID,
+			KeyEpoch: epoch,
+			Policy:   &RoomPolicyPayload{DefaultRole: role},
+		})
+		rc.notifyStateChanged()
+	}
 }
 
 func sanitizeNickname(s string) string {
@@ -649,6 +690,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 	roomID := rc.roomID
 	keys := rc.keys
 	peerID := rc.peerID
+	defaultRole := rc.defaultRole
 	rc.mu.RUnlock()
 
 	wsURL, err := ToWebSocketURL(serverURL)
@@ -684,6 +726,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 			HostToken:      hostToken,
 			CreateIfAbsent: hostToken != "",
 			RequestedRole:  keys.Role,
+			DefaultRole:    defaultRole,
 		},
 	}
 	helloBytes, _ := marshalEnvelope(helloEnv)
@@ -1045,6 +1088,37 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		rc.mu.Unlock()
 		if rc.callbacks.OnAwareness != nil {
 			rc.callbacks.OnAwareness(notePath, rc.roomID)
+		}
+
+	case MsgRoleChanged:
+		if env.RoleChanged == nil {
+			return "", false
+		}
+		nextRole := env.RoleChanged.Role
+		if nextRole != RoleEdit && nextRole != RoleView {
+			return "", false
+		}
+		rc.mu.Lock()
+		isGuest := rc.mode == ModePlan1Guest
+		prevRole := rc.keys.Role
+		if isGuest {
+			rc.keys.Role = nextRole
+		}
+		rc.mu.Unlock()
+		if isGuest && prevRole != nextRole {
+			if rc.callbacks.OnNotification != nil {
+				msg := env.RoleChanged.Reason
+				if msg == "" {
+					if nextRole == RoleView {
+						msg = "发起人已切换为只读查看"
+					} else {
+						msg = "发起人已允许编辑"
+					}
+				}
+				rc.callbacks.OnNotification(msg, "info")
+			}
+			rc.SendAwareness(0, 0, 0, 0, -1, -1, "")
+			rc.notifyStateChanged()
 		}
 
 	case MsgRevoked:

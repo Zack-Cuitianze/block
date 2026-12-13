@@ -88,6 +88,11 @@ func (w *Workspace) ensureCollab() *workspaceCollab {
 			OnRemoteMarkdown: func(_, room, _ string) { wc.remote.Store(room, true); w.RequestRedraw() },
 			OnAwareness:      func(_, room string) { wc.awareness.Store(room, true); w.RequestRedraw() },
 			OnStateChanged:   func(_, _ string) { w.RequestRedraw() },
+			OnNotification: func(msg, tone string) {
+				if msg != "" {
+					w.RunOnMain(func() { w.notify(msg, tone) })
+				}
+			},
 		})
 		w.collab = wc
 	}
@@ -310,7 +315,7 @@ func (wc *workspaceCollab) copyInvite(path string, rc *collab.RoomClient) {
 	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
 	wc.setProblem("", "")
-	link := wc.mgr.BuildInviteURL(rc, collab.RoleEdit)
+	link := wc.mgr.BuildInviteURL(rc, rc.DefaultRole())
 	active := ""
 	if cur := wc.w.ActiveNotePath(); cur != "" {
 		active = filepath.Clean(cur)

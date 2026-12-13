@@ -24,7 +24,7 @@ const peers = new Set()
 const pending = new Map()
 const decoder = new TextDecoder()
 const remote = Symbol('remote')
-let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline
+let socket, crypt, launch, setEditable, nextRetry, cursorTimer, deadline, hintTimer
 let editorReady = false
 let online = false,
   finished = false,
@@ -95,10 +95,29 @@ function pause(reason, terminal = false) {
   message(terminal ? '无法继续协同' : '协同暂停', reason, !terminal)
   if (!terminal) nextRetry = setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(retries++, 4)))
 }
+function showHint(text) {
+  const el = byId('hint')
+  if (!el) return
+  clearTimeout(hintTimer)
+  el.textContent = text
+  if (text) {
+    hintTimer = setTimeout(() => {
+      el.textContent = ''
+    }, 3200)
+  }
+}
 function fail(code) {
   if (code === 'host_stopped') return pause('发起人暂时离线，恢复后会自动连接。')
   if (code === 'protocol_incompatible') return pause('请让发起人更新 Block 和协同服务。', true)
-  if (code === 'read_only_rejected') return pause('此邀请仅允许查看笔记。', true)
+  if (code === 'read_only_rejected') {
+    writable = false
+    pending.clear()
+    setEditable?.(false)
+    showHint('当前为只读权限，无法修改内容')
+    connectedStatus()
+    return
+  }
+  if (code === 'guest_denied') return pause('发起人已暂停你的访问权限。', true)
   pause('邀请已失效，请向发起人索取新链接。', true)
 }
 function apply(payload) {
@@ -108,7 +127,7 @@ function joined(ack) {
   if (!ack?.accepted || !ack.webEditor || ack.roomId !== room || ack.negotiatedProtocol !== '1.3')
     return fail('protocol_incompatible')
   epoch = ack.keyEpoch
-  writable = role === 'edit' && ack.role === 'edit'
+  writable = ack.role === 'edit'
   if (ack.encryptedSnapshot) apply(ack.encryptedSnapshot)
   for (const update of ack.encryptedUpdates ?? []) apply(update)
   for (const id of ack.onlinePeerIds ?? []) peers.add(id)
@@ -163,6 +182,23 @@ function receive(frame) {
       awareness.remove(frame.peerId)
       connectedStatus()
       break
+    case 'role_changed': {
+      const nextWritable = frame.roleChanged?.role === 'edit'
+      const changed = writable !== nextWritable
+      writable = nextWritable
+      setEditable?.(writable)
+      if (writable) {
+        for (const [id, bytes] of pending) sendUpdate(id, bytes)
+      } else {
+        pending.clear()
+      }
+      if (changed) {
+        showHint(frame.roleChanged?.reason || (writable ? '发起人已允许编辑' : '发起人已切换为只读查看'))
+      }
+      connectedStatus()
+      scheduleCursor()
+      break
+    }
     case 'awareness': {
       const cursor = JSON.parse(decoder.decode(crypt.open('aware', frame.cipherPayload)))
       if (!cursor.peerId || cursor.peerId === peerId || cursor.peerId !== frame.peerId) break

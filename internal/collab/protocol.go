@@ -80,6 +80,8 @@ const (
 	MsgPreviewRequest WireMessageType = "preview_request"
 	MsgPreview        WireMessageType = "preview"
 	MsgRequestSync    WireMessageType = "request_sync"
+	MsgRoomPolicy     WireMessageType = "room_policy"
+	MsgRoleChanged    WireMessageType = "role_changed"
 )
 
 // WireErrorCode provides machine-readable failure classifications for diagnostics & recovery.
@@ -95,24 +97,27 @@ const (
 	ErrCodeShareEnded           WireErrorCode = "share_ended"
 	ErrCodeRoomNotFound         WireErrorCode = "room_not_found"
 	ErrCodeBadRequest           WireErrorCode = "bad_request"
+	ErrCodeGuestDenied          WireErrorCode = "guest_denied"
 )
 
 // WireEnvelope is the outer WebSocket JSON message envelope.
 // Notice DocumentCipher is opaque encrypted bytes; relays forward and store it blindly.
 type WireEnvelope struct {
-	Type           WireMessageType `json:"type"`
-	Seq            uint64          `json:"seq,omitempty"`
-	RoomID         string          `json:"roomId,omitempty"`
-	PeerID         string          `json:"peerId,omitempty"`
-	KeyEpoch       uint64          `json:"keyEpoch,omitempty"`
-	SentAtUnixMs   int64           `json:"sentAtUnixMs,omitempty"`
-	CipherPayload  []byte          `json:"cipherPayload,omitempty"`  // AES-256-GCM ciphertext (never plaintext)
-	PlainStateVec  []byte          `json:"plainStateVec,omitempty"`  // CRDT state vector (clocks only, zero text)
-	EncryptedItems [][]byte        `json:"encryptedItems,omitempty"` // batch of ciphertext updates / snapshot chunks
-	Hello          *HelloPayload   `json:"hello,omitempty"`
-	HelloAck       *HelloAck       `json:"helloAck,omitempty"`
-	Error          *ErrorPayload   `json:"error,omitempty"`
-	RotateKey      *RotatePayload  `json:"rotateKey,omitempty"`
+	Type           WireMessageType     `json:"type"`
+	Seq            uint64              `json:"seq,omitempty"`
+	RoomID         string              `json:"roomId,omitempty"`
+	PeerID         string              `json:"peerId,omitempty"`
+	KeyEpoch       uint64              `json:"keyEpoch,omitempty"`
+	SentAtUnixMs   int64               `json:"sentAtUnixMs,omitempty"`
+	CipherPayload  []byte              `json:"cipherPayload,omitempty"`  // AES-256-GCM ciphertext (never plaintext)
+	PlainStateVec  []byte              `json:"plainStateVec,omitempty"`  // CRDT state vector (clocks only, zero text)
+	EncryptedItems [][]byte            `json:"encryptedItems,omitempty"` // batch of ciphertext updates / snapshot chunks
+	Hello          *HelloPayload       `json:"hello,omitempty"`
+	HelloAck       *HelloAck           `json:"helloAck,omitempty"`
+	Error          *ErrorPayload       `json:"error,omitempty"`
+	RotateKey      *RotatePayload      `json:"rotateKey,omitempty"`
+	Policy         *RoomPolicyPayload  `json:"policy,omitempty"`
+	RoleChanged    *RoleChangedPayload `json:"roleChanged,omitempty"`
 }
 
 type HelloPayload struct {
@@ -127,7 +132,17 @@ type HelloPayload struct {
 	HostToken      string   `json:"hostToken,omitempty"` // private per-session credential, never in an invite
 	CreateIfAbsent bool     `json:"createIfAbsent"`      // host/first writer can initialize missing room
 	RequestedRole  RoomRole `json:"requestedRole"`
+	DefaultRole    RoomRole `json:"defaultRole,omitempty"` // host-configured default role for guests
 	NoteTitleHint  string   `json:"noteTitleHint,omitempty"`
+}
+
+type RoomPolicyPayload struct {
+	DefaultRole RoomRole `json:"defaultRole,omitempty"`
+}
+
+type RoleChangedPayload struct {
+	Role   RoomRole `json:"role"`
+	Reason string   `json:"reason,omitempty"`
 }
 
 type HelloAck struct {
@@ -506,6 +521,7 @@ type ClientConfig struct {
 	AutoBackup      bool            `json:"autoBackup"`
 	PublicEnabled   bool            `json:"publicEnabled,omitempty"`
 	PublicServer    string          `json:"publicServer,omitempty"`
+	DefaultRole     RoomRole        `json:"defaultRole,omitempty"`
 	SavedServers    []ServerProfile `json:"savedServers,omitempty"`
 }
 
@@ -518,6 +534,7 @@ func DefaultClientConfig() ClientConfig {
 		PreferredPort:   DefaultRelayPort,
 		SessionOnlyTun:  true,
 		AutoBackup:      true,
+		DefaultRole:     RoleEdit,
 	}
 }
 
