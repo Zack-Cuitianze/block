@@ -307,12 +307,14 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	if err != nil {
 		files.LogErrorf("init shared wasm runtime failed: %v", err)
 	}
+	catalog, refreshedAt := sm.loadCatalog()
 	warmupDone := make(chan struct{})
 	s := &Supervisor{
 		store:                    sm,
 		cfg:                      cfg,
 		contrib:                  registry,
-		catalog:                  sm.LoadCachedOrSeedCatalog(),
+		catalog:                  catalog,
+		catalogRefreshedAt:       refreshedAt,
 		installed:                installed,
 		wasmEngine:               wasmEng,
 		wasmCtx:                  wasmCtx,
@@ -1433,7 +1435,7 @@ func (s *Supervisor) RefreshCatalogIfStaleAsync(maxAge time.Duration) {
 		s.mu.Unlock()
 		return
 	}
-	if maxAge > 0 && !s.catalogRefreshedAt.IsZero() && time.Since(s.catalogRefreshedAt) < maxAge {
+	if age := time.Since(s.catalogRefreshedAt); age >= 0 && age < maxAge {
 		s.mu.Unlock()
 		return
 	}
@@ -1448,7 +1450,16 @@ func (s *Supervisor) RefreshCatalogIfStaleAsync(maxAge time.Duration) {
 func (s *Supervisor) StartCatalogAutoRefresh() {
 	s.catalogAutoOnce.Do(func() {
 		go func() {
-			delay := time.NewTimer(catalogAutoRefreshDelay)
+			// Keep the periodic schedule across launches. Entering Settings
+			// still uses the shorter interactive refresh threshold.
+			s.mu.RLock()
+			age := time.Since(s.catalogRefreshedAt)
+			s.mu.RUnlock()
+			wait := catalogAutoRefreshDelay
+			if age >= 0 && age < catalogAutoRefreshInterval {
+				wait = max(wait, catalogAutoRefreshInterval-age)
+			}
+			delay := time.NewTimer(wait)
 			select {
 			case <-delay.C:
 				s.RefreshCatalogIfStaleAsync(catalogAutoRefreshMinAge)

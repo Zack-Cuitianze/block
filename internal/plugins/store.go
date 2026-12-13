@@ -564,24 +564,35 @@ func (s *StoreManager) countInstall(id string) {
 
 // LoadCachedOrSeedCatalog returns the on-disk catalog, with any registered built-in entries.
 func (s *StoreManager) LoadCachedOrSeedCatalog() *StoreIndex {
+	idx, _ := s.loadCatalog()
+	return idx
+}
+
+// Only a successfully parsed, source-specific disk cache can postpone a
+// background check. The bundled fallback never counts as a remote refresh.
+func (s *StoreManager) loadCatalog() (*StoreIndex, time.Time) {
 	seed := DefaultSeedIndex()
-	// A fresh profile can show all featured entries during the first fetch.
-	// Never let the bundled snapshot override a successful live refresh.
-	raw, _ := os.ReadFile(s.cacheIndexPath())
+	path := s.cacheIndexPath()
+	var refreshed time.Time
+	raw, readErr := os.ReadFile(path)
 	parsed, err := ParseStoreIndex(raw)
-	if err != nil && os.Getenv("BLOCKMD_STORE_URL") == "" {
+	if err == nil && readErr == nil {
+		if info, statErr := os.Stat(path); statErr == nil && !info.ModTime().After(time.Now()) {
+			refreshed = info.ModTime()
+		}
+	} else if os.Getenv("BLOCKMD_STORE_URL") == "" {
 		parsed, err = ParseStoreIndex(storedata.InitialCatalog)
 		if err == nil {
 			parsed.UpdatedAt = ""
 		}
 	}
 	if err != nil {
-		return seed
+		return seed, time.Time{}
 	}
 	if hasRegisteredBuiltinSeeds() {
-		return mergeStoreIndexes(parsed, seed)
+		return mergeStoreIndexes(parsed, seed), refreshed
 	}
-	return filterStoreIndex(parsed)
+	return filterStoreIndex(parsed), refreshed
 }
 
 func hasRegisteredBuiltinSeeds() bool {
