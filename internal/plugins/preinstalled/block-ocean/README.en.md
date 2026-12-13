@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/card-en-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="assets/card-en-light.gif">
+  <img alt="Ocean" src="assets/card-en-light.gif">
+</picture>
+
 # Ocean
 
 Ocean uses Sea Salt Blue with scenery that follows Block's light and dark modes.

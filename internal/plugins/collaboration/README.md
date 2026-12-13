@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/card-zh-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="assets/card-zh-light.gif">
+  <img alt="协同工作" src="assets/card-zh-light.gif">
+</picture>
+
 ## 邀请伙伴一起编辑
 
 安装后，打开已保存的 Markdown 笔记，在右上角选择「工具 → 协同工作 → 开启协同并复制链接」。把链接发给伙伴，对方可通过浏览器加入。

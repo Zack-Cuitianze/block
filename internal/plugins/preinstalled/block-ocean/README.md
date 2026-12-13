@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/card-zh-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="assets/card-zh-light.gif">
+  <img alt="海洋" src="assets/card-zh-light.gif">
+</picture>
+
 # 海洋
 
 [English](README.en.md)
