@@ -190,7 +190,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Method:     "host.editor.selection",
 		Permission: "editor:read",
 		Summary:    APIText{Zh: "读取当前编辑器的选中文本、活动笔记路径与聚焦状态。", En: "Read the active editor selection text, note path, and focus state."},
-		Returns:    "{ note: string; text: string; has_focus: boolean }",
+		Returns:    "{ note: string; text: string; has_focus: boolean; selection_token: string }",
 		Notes: []APIText{
 			{Zh: "editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。", En: "editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available."},
 		},
@@ -202,12 +202,13 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Summary:    APIText{Zh: "把 Markdown 解析为原生块并在光标或选区处插入或替换。", En: "Parse Markdown into native blocks and insert or replace at the cursor/selection."},
 		Params: []APIFieldSpec{
 			{Name: "text", Type: "string", Required: true, Note: APIText{Zh: "必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。", En: "Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null."}},
+			{Name: "expected_selection", Type: "string", Note: APIText{Zh: "传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串不检查。旧宿主缺少令牌时请只展示生成结果。", En: "Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens."}},
 			{Name: "note", Type: "string", Note: APIText{Zh: "目标笔记相对路径；省略时默认指向触发当前命令的笔记。", En: "Target note relative path; defaults to the note targeted by the running command."}},
 			{Name: "mode", Type: `"replace" | "insert"`, Note: APIText{Zh: "默认 \"replace\" 替换选区；\"insert\" 折叠到选区末尾插入。", En: "\"replace\" (default) replaces selection; \"insert\" collapses to selection end and inserts."}},
 		},
 		Returns: "{ ok: true }",
 		Notes: []APIText{
-			{Zh: "插入后立即落盘；编辑器有未保存修改/冲突报 -32006，目标为文件夹或非笔记报 -32004，无编辑器报 -32005。", En: "Saves immediately; returns -32006 on conflict/dirty editor, -32004 if command target is not a note, -32005 if unavailable."},
+			{Zh: "插入后尝试保存。冲突报 -32006，目标不可用或活动笔记已改变报 -32004，无 UI 后端报 -32005。", En: "Attempts to save after editing. Conflict returns -32006, invalid or changed target -32004, missing UI backend -32005."},
 			{Zh: "若命令上下文目标是文件夹且未显式传 note，不会回退到其他标签页，直接报 -32004。", En: "When a command targets a folder and note is omitted, it refuses to fall back to another tab (-32004)."},
 		},
 		Example: `callHost("host.editor.insert", { text: "Updated", mode: "replace" });`,

@@ -7,12 +7,12 @@
 | 目标 | 工具和参数 | 如何判断结果 |
 | --- | --- | --- |
 | 查本页 | `get_plugin_guide` 传 `{"topic":"catalog","locale":"zh"}` | 也可读取 MCP Resource `block://docs/zh/catalog.md` 或[原始 Markdown](https://docs.block.cooool.top/zh/plugins/catalog.md) |
-| 查已知插件 | `get_plugin_status` 传 `{"id":"block-sync"}` | 先看 `installed`、`enabled`、`dev`。按需启动的插件和纯声明包可以没有运行中的沙盒。`list_dev_plugins` 只扫描 `apps-dev/`，查全部安装项用设置里的「已安装」 |
+| 查已知插件 | `get_plugin_status` 传 `{"id":"block-sync"}` | 先看 `installed`、`enabled`、`dev`。按需启动的插件和纯声明包可以没有运行中的沙盒。`list_dev_plugins` 只扫描 `apps-dev/`，查全部安装项用 `list_installed_plugins` |
 | 打开设置 | `open_plugin_settings` 传 `{"id":"block-sync"}` | 核对 `settings_opened` 和 `settings_path`。没有 `settings_page` 时看商店详情。同步仍需用户配置并点击「立即同步」 |
 | 查实现 | `get_plugin_guide` 传 `{"topic":"commands,plugin.command,host.clipboard.write","locale":"zh"}` | 返回最小示例、宿主回调和接口字段。也可单查 `panels`、`file_viewers`、`UIPage` 或 `types` |
 | 开发和排错 | `install_dev_plugin` 传 `id` 与相对路径到文本的 `files` 映射，修改后可 `reload_plugin` 传 `id` | 安装看 `errors`、`recent_webview_errors`，状态看 `manifest_error`、`view_error`、`background_errors`、`webview_errors`、`recent_logs`。开发版可能接管同 ID 商店版，创建独立插件用新 ID |
 
-Block 的六个插件工具没有执行任意命令、模拟按钮、代填配置或按商店 ID 安装的接口。命令面板按标题搜索。设置页按钮由宿主投递 `plugin.action`，命令由宿主投递 `plugin.command`。`callHost` 只能在插件里调用宿主，`window.blockView.invoke` 把舞台动作发回自己的插件。不能把下面的 ID 当作 MCP 工具名，也不能跨插件直接调用。
+先从 `get_plugin_status` 的 `available_commands` 选取可见命令，再向 `run_plugin_command` 传 `{"id":"block-copy-path","command_id":"copy_path"}`。用户在 Block 中点「执行一次」才会运行。`pending_user_confirmation` 仅表示已请求，不能据此报告成功。设置动作、隐藏命令和舞台消息不能直接执行。设置页按钮由宿主投递 `plugin.action`，命令由宿主投递 `plugin.command`。`callHost` 只能在插件里调用宿主，`window.blockView.invoke` 把舞台动作发回自己的插件。不能把下面的 ID 当作 MCP 工具名，也不能跨插件直接调用。
 
 内置 AI 的插件工坊直连工具和外部 MCP 共用工具定义。直连桥接会自动批准声明的敏感权限，并留在 AI 面板显示结果卡。外部 MCP 按权限和来源决定是否弹确认卡。按用途声明最少权限，具体流程见[安装与调试](reference/install-debug-and-store.md)。源码见 `internal/ai/plugin_mode.go`、`internal/app/plugin_ai_bridge.go`、`internal/plugins/mcp_server.go`。
 

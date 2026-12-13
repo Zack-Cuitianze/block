@@ -139,7 +139,11 @@ function polishSelection(context) {
   if (!ready.ok) return { ok: false, tone: "warning", status: ready.status };
 
   const sel = callHost("host.editor.selection", {});
-  const raw = String(sel?.text || context?.selection || "").trim();
+  const raw = String(sel?.text || "").trim();
+  if (!sel?.selection_token || (context?.note && context.note !== sel.note) ||
+      (context?.selection && context.selection !== sel.text)) {
+    return { ok: false, tone: "warning", status: tr("无法确认原选区，请重新选择或更新 Block", "Reselect the text or update Block") };
+  }
   if (!raw) {
     return {
       ok: false,
@@ -166,7 +170,8 @@ function polishSelection(context) {
 
   callHost("host.editor.insert", {
     text: rewritten,
-    note: sel?.note || context?.note || "",
+    note: sel.note,
+    expected_selection: sel.selection_token,
     mode: "replace",
   });
   return {
@@ -357,9 +362,9 @@ serve(async (method, params) => {
 
 ## 2. Important Safeguards
 
-- **Optimistic concurrency & dirty protection**: Always pass `doc.revision` as `expected_revision` in `host.notes.write`. When the editor has unsaved edits or the file changed on disk, Block returns `-32006` so you never clobber user work.
+- **Optimistic concurrency & dirty protection**: `expected_revision` is optional. Pass the last read revision for updates or an empty string for create-only writes. When the editor has unsaved edits or the file changed on disk, Block returns `-32006` so you never clobber user work.
 - **Re-read before chained writes**: `host.notes.write` returns `{"ok": true, "changed": true|false}` without a new `revision`—re-read with `host.notes.read` before a second write.
-- **Immediate flush on selection edits**: `host.editor.insert` parses Markdown into native blocks and saves immediately, avoiding dirty-state races.
+- After AI generation pass `expected_selection` to guard the original range. On `-32006` stop, preserve edits and reselect before regenerating.
 - **AI API notes**: `host.ai.complete`'s `max_tokens` is deprecated and ignored by the host, so omit it; `host.ai.open_with_prompt` fills an empty draft for the user to review and send.
 
 ## 3. How Users Install & Invoke

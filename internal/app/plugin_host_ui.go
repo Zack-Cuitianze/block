@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1239,6 +1240,12 @@ func (h *pluginHostUI) setEditorFocus(notePath string, focused bool) {
 	h.mu.Unlock()
 }
 
+func pluginSelectionToken(sess *editor.Session) string {
+	path, rev, anchor, head, selected := sess.SelectionKey()
+	key := fmt.Sprintf("%p/%q/%d/%#v/%#v/%t", sess, path, rev, anchor, head, selected)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
 func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 	type result struct {
 		sel plugins.EditorSelection
@@ -1278,6 +1285,7 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 		h.mu.Unlock()
 		out = plugins.EditorSelection{
 			Note:     noteRel,
+			Token:    pluginSelectionToken(sess),
 			Text:     sess.SelectedMarkdownForPlugin(),
 			HasFocus: hasFocus,
 		}
@@ -1288,7 +1296,7 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 	return r.sel, r.err
 }
 
-func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, text string, checkValid func() error) error {
+func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, text, expectedSelection string, checkValid func() error) error {
 	type insertOutcome struct {
 		err                  error
 		activeTab            string
@@ -1354,6 +1362,10 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 				out.err = errors.New("active note changed")
 				return
 			}
+		}
+		if expectedSelection != "" && expectedSelection != pluginSelectionToken(sess) {
+			out.err = fmt.Errorf("selection changed: %w", plugins.ErrNoteConflict)
+			return
 		}
 		rb := sess.CaptureHostEditRollback()
 		replaceSelection := mode != "insert"

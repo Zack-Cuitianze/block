@@ -582,6 +582,7 @@ type Manifest struct {
 	ExecAllowlist     []string                     `json:"exec_allowlist,omitempty"`
 	Surfaces          []Surface                    `json:"surfaces,omitempty"`
 	Icon              DuoIconSpec                  `json:"icon"`
+	AI                *PluginAI                    `json:"ai,omitempty"`
 	Contributes       *Contributes                 `json:"contributes,omitempty"`
 }
 
@@ -1278,6 +1279,9 @@ func truncateUTF8Runes(s string, maxRunes int) string {
 
 func (m *Manifest) validateWithOptions(retiredEntry bool, opts ValidateOptions) ([]string, error) {
 	var warnings []string
+	if err := m.validateAI(); err != nil {
+		return warnings, err
+	}
 	if m.App != TargetApp {
 		return warnings, fmt.Errorf("manifest.app must be %q, got %q（应写为 \"app\": \"blockmd\"）", TargetApp, m.App)
 	}

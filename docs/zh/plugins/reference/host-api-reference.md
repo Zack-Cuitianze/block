@@ -377,12 +377,13 @@ const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k,
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `text` | `string` | ✓ | 必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。 |
+| `expected_selection` | `string` |  | 传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串不检查。旧宿主缺少令牌时请只展示生成结果。 |
 | `note` | `string` |  | 目标笔记相对路径；省略时默认指向触发当前命令的笔记。 |
 | `mode` | `"replace" \| "insert"` |  | 默认 "replace" 替换选区；"insert" 折叠到选区末尾插入。 |
 
 返回：`{ ok: true }`
 
-- 插入后立即落盘；编辑器有未保存修改/冲突报 -32006，目标为文件夹或非笔记报 -32004，无编辑器报 -32005。
+- 插入后尝试保存。冲突报 -32006，目标不可用或活动笔记已改变报 -32004，无 UI 后端报 -32005。
 - 若命令上下文目标是文件夹且未显式传 note，不会回退到其他标签页，直接报 -32004。
 
 ```js
@@ -397,7 +398,7 @@ callHost("host.editor.insert", { text: "Updated", mode: "replace" });
 
 参数：无（传 `{}`）
 
-返回：`{ note: string; text: string; has_focus: boolean }`
+返回：`{ note: string; text: string; has_focus: boolean; selection_token: string }`
 
 - editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。
 

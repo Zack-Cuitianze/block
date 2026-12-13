@@ -586,6 +586,8 @@ declare namespace BlockPlugin {
       params: {
         /** Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. */
         text: string;
+        /** Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens. */
+        expected_selection?: string;
         /** Target note relative path; defaults to the note targeted by the running command. */
         note?: string;
         /** "replace" (default) replaces selection; "insert" collapses to selection end and inserts. */
@@ -596,7 +598,7 @@ declare namespace BlockPlugin {
     /** Read the active editor selection text, note path, and focus state. Permission: editor:read. */
     "host.editor.selection": {
       params: {};
-      result: { note: string; text: string; has_focus: boolean };
+      result: { note: string; text: string; has_focus: boolean; selection_token: string };
     };
     /** Run an allowlisted executable without a shell and capture its output. Permission: system:exec. */
     "host.exec.run": {

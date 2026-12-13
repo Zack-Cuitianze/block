@@ -1458,6 +1458,7 @@ func TitlebarPillSlots(group string) []string {
 type EditorSelection struct {
 	Note     string `json:"note"`
 	Text     string `json:"text"`
+	Token    string `json:"selection_token"`
 	HasFocus bool   `json:"has_focus"`
 }
 
@@ -1648,7 +1649,7 @@ type UIHost interface {
 	// (collapses selection to end without overwriting selected text).
 	// expectedRoot and expectedNote guard against cross-notebook or cross-note
 	// races; checkValid re-verifies runtime & epoch liveness on the main thread.
-	EditorInsert(pluginID, expectedRoot, expectedNote, mode, text string, checkValid func() error) error
+	EditorInsert(pluginID, expectedRoot, expectedNote, mode, text, expectedSelection string, checkValid func() error) error
 }
 
 // ---------------------------------------------------------------------------
@@ -2749,6 +2750,10 @@ func (rt *Runtime) Command(ctx context.Context, commandID string, cc CommandCont
 // RunCommandAsync starts the plugin (if needed) and runs one command. Errors
 // and a non-empty status are shown as a toast.
 func (s *Supervisor) RunCommandAsync(pluginID, commandID string, cc CommandContext) {
+	s.runCommandAsync(pluginID, commandID, cc, nil)
+}
+
+func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandContext, approval *commandApproval) {
 	// The note and selection belong to the notebook open right now; a command
 	// still queued after a notebook switch must not run against another one.
 	nbRoot := s.NotebookRoot()
@@ -2803,6 +2808,10 @@ func (s *Supervisor) RunCommandAsync(pluginID, commandID string, cc CommandConte
 		rt, err := s.ensureRuntime(ctx, pluginID, nbRoot)
 		if err != nil {
 			report(err.Error(), "", "error", "", nil, nil, nil)
+			return
+		}
+		if approval != nil && !approval.valid(s) {
+			report(approval.expired, "", "warning", "", nil, nil, nil)
 			return
 		}
 		if !rt.manifest.HasPermission(PermEditorRead) {
@@ -3917,9 +3926,10 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 			return nil, missingPerm(PermEditorEdit), true
 		}
 		var p struct {
-			Text *string `json:"text"`
-			Note string  `json:"note"`
-			Mode string  `json:"mode"` // "" | "replace" | "insert"
+			Text              *string `json:"text"`
+			Note              string  `json:"note"`
+			ExpectedSelection string  `json:"expected_selection"`
+			Mode              string  `json:"mode"` // "" | "replace" | "insert"
 		}
 		if e := decode(&p); e != nil {
 			return nil, e, true
@@ -3971,7 +3981,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		if err := checkValid(); err != nil {
 			return nil, rpcErr(-32603, err.Error()), true
 		}
-		if err := ui.EditorInsert(m.ID, expectedRoot, expected, mode, *p.Text, checkValid); err != nil {
+		if err := ui.EditorInsert(m.ID, expectedRoot, expected, mode, *p.Text, p.ExpectedSelection, checkValid); err != nil {
 			if errors.Is(err, ErrNoteConflict) {
 				return nil, rpcErr(-32006, err.Error()), true
 			}

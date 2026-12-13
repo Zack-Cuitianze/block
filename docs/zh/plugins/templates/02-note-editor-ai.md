@@ -139,7 +139,11 @@ function polishSelection(context) {
   if (!ready.ok) return { ok: false, tone: "warning", status: ready.status };
 
   const sel = callHost("host.editor.selection", {});
-  const raw = String(sel?.text || context?.selection || "").trim();
+  const raw = String(sel?.text || "").trim();
+  if (!sel?.selection_token || (context?.note && context.note !== sel.note) ||
+      (context?.selection && context.selection !== sel.text)) {
+    return { ok: false, tone: "warning", status: tr("无法确认原选区，请重新选择或更新 Block", "Reselect the text or update Block") };
+  }
   if (!raw) {
     return {
       ok: false,
@@ -166,7 +170,8 @@ function polishSelection(context) {
 
   callHost("host.editor.insert", {
     text: rewritten,
-    note: sel?.note || context?.note || "",
+    note: sel.note,
+    expected_selection: sel.selection_token,
     mode: "replace",
   });
   return {
@@ -357,9 +362,9 @@ serve(async (method, params) => {
 
 ## 2. 关键避坑说明
 
-- **乐观并发与脏保护**：`host.notes.write` 必须传入 `host.notes.read` 返回的 `revision` 作为 `expected_revision`；若编辑器存在未保存修改或磁盘内容已被改写，宿主返回 `-32006`，提醒用户保存后重试，绝不默默覆盖用户稿件。
+- **乐观并发与脏保护**：`expected_revision` 是可选字段。更新已读笔记时传入 `host.notes.read` 返回的 `revision`，只允许新建时传空串；若编辑器存在未保存修改或磁盘内容已被改写，宿主返回 `-32006`，提醒用户保存后重试，绝不默默覆盖用户稿件。
 - **连续写入须重新读取**：`host.notes.write` 返回 `{"ok": true, "changed": true|false}`，不返回新 `revision`；连续二次写盘前务必重新 `host.notes.read`。
-- **选区替换立即落盘**：`host.editor.insert` 按 Markdown 解析为原生块并立即写盘，不会产生脏状态冲突。
+- AI 返回后用 `expected_selection` 校验原选区。发生 `-32006` 时停止替换，保留用户修改，重新选取后再生成。
 - **AI 接口行为提示**：`host.ai.complete` 的 `max_tokens` 已废弃、宿主会忽略，新代码不要传；调用 `host.ai.open_with_prompt` 会在空输入框预填草稿，由用户确认发送。
 
 ## 3. 用户如何安装与调用

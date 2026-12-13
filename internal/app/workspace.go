@@ -359,7 +359,11 @@ func NewWorkspace(dataDir string) *Workspace {
 		GetNotebooks: func() []string {
 			return w.Notebooks()
 		},
-		AddNotebook: w.RegisterNotebook,
+		AddNotebook:      w.RegisterNotebook,
+		CommandSelection: w.activeSelectionText,
+		CommandShortcut: func(plugin, command, fallback string) string {
+			return modals.EffectivePluginCommandShortcut(w.State(), plugin, command, fallback)
+		},
 		GetActiveNote: func() string {
 			return w.State().ActiveTab
 		},

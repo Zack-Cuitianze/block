@@ -69,6 +69,14 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `permission_reasons` | No | `map<Permission, LocalizedText>`, keys must be in `permissions`; `zh <= 80`, `en <= 140` runes, zero Emoji; shown in permission dialogs and Store pills |
 | `beta` | No | Boolean, default `false` (omit for stable releases; use only while UX/storage schema is unstable and real-device verification is incomplete) |
 
+### Optional `ai` capability descriptions
+
+```json
+{"ai":{"capabilities":[{"id":"sync","description":"Sync configured notebooks","entry":"settings","requires_configuration":true,"side_effects":["network","file_write"]}]}}
+```
+
+Top-level `ai.capabilities` accepts 1–32 entries. Unique IDs and up to 16 optional `side_effects` labels match `^[a-z][a-z0-9_-]{0,31}$`. Use a nonblank single-line `description` of up to 240 characters. `entry` accepts `settings` with `settings_page` and no command, or `command` with `command` pointing to a declared non-hidden command. `requires_configuration` is an optional boolean. Metadata cannot register actions or grant permission. Omit `ai` for older strict hosts that reject the field.
+
 ### 1.2 All 30 Permissions Across 3 Tiers
 
 1. **5 Sensitive Groups (15 permissions — prompt user on first install or escalation)**:

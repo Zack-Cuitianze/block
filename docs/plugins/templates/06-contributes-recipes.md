@@ -14,8 +14,8 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Top-right button & badge | `titlebar_buttons` | `host.titlebar.set_button` | Exempt (`ui:titlebar`) |
 | Page top-right ⋯ menu | `page_menu` | `plugin.command` (`note`) | Exempt (`notes:read`) |
 | Right-click selected text | `editor_menu` | `editor.selection`/`insert` | `editor:read`, `editor:write` |
-| Right-click note/folder | `sidebar_menu` | `plugin.command` (`note`/`folder`) | Exempt (`clipboard_write`) |
-| Right-click tab (incl. external) | `tab_menu` | `plugin.command` (`file`) | `notes:path`, `clipboard_write` |
+| Right-click note/folder | `sidebar_menu` | `plugin.command` (`note`/`folder`) | Copy requires `system:clipboard_write` |
+| Right-click tab (incl. external) | `tab_menu` | `plugin.command` (`file`) | `notes:path`, `system:clipboard_write` |
 | OS menu bar icon & drop | `menubar_items` | `host.menubar.set` | Exempt (`clipboard_read`) |
 | Slide open right-side panel | `panels` | `ui.open_panel`/`toggle_panel` | Exempt (`ui:panels`) |
 | Collapsible card under tree | `sidebar_sections` | `ui.refresh` (`sidebar_section:`) | Exempt (`notes:read`) |
@@ -35,7 +35,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 <!-- recipe:start commands -->
 ## `commands` · Commands & Shortcuts
 **Users say**: "Insert today's date with a shortcut" or "Add a Command Palette command."
-**Key points**: Cap: 64. All menus, titlebar buttons, and status items dispatch a `commands[].id` to `plugin.command`. Visible commands appear in **Settings -> Shortcuts**; `hidden: true` forbids `shortcut`; avoid reserved keys.
+**Key points**: Cap: 64. A `command` binding dispatches `plugin.command`. Titlebar buttons may also target a `panel` directly. Visible commands appear in **Settings -> Shortcuts**; `hidden: true` forbids `shortcut`; avoid reserved keys.
 
 File: `manifest.json`
 ```json

@@ -61,6 +61,8 @@ type PluginToolBridge interface {
 
 var pluginMCPToolNames = []string{
 	"get_plugin_guide",
+	"list_installed_plugins",
+	"run_plugin_command",
 	"list_dev_plugins",
 	"install_dev_plugin",
 	"get_plugin_status",

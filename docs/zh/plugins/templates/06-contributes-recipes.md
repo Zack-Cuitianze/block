@@ -14,8 +14,8 @@
 | 右上角顶栏按钮与角标 | `titlebar_buttons` | `host.titlebar.set_button` | 免声明（`ui:titlebar`） |
 | 笔记右上角「⋯」菜单 | `page_menu` | `plugin.command`（`note`） | 免声明（读文 `notes:read`） |
 | 选中正文右键改写 | `editor_menu` | `host.editor.selection`/`insert` | `editor:read`、`editor:write` |
-| 右键文件树笔记/目录 | `sidebar_menu` | `plugin.command`（`note`/`folder`） | 免声明（复制 `clipboard_write`） |
-| 右键标签页（含外部文件） | `tab_menu` | `plugin.command`（`file`） | `notes:path`、`clipboard_write` |
+| 右键文件树笔记/目录 | `sidebar_menu` | `plugin.command`（`note`/`folder`） | 复制需 `system:clipboard_write` |
+| 右键标签页（含外部文件） | `tab_menu` | `plugin.command`（`file`） | `notes:path`、`system:clipboard_write` |
 | 系统菜单栏常驻图标/拖放 | `menubar_items` | `host.menubar.set` | 免声明（剪贴板 `clipboard_read`） |
 | 右侧滑出工具/草稿面板 | `panels` | `host.ui.open_panel`/`toggle_panel` | 免声明（`ui:panels`） |
 | 文件树底部折叠卡片 | `sidebar_sections` | `host.ui.refresh`（`sidebar_section:`） | 免声明（列文 `notes:read`） |
@@ -35,7 +35,7 @@
 <!-- recipe:start commands -->
 ## `commands` · 命令/快捷键
 **用户会这么说**：「按快捷键在光标处插入今天日期」「命令面板加个一键动作」。
-**要点**：上限 64；所有菜单/顶栏/状态栏点击最终都触发 `commands[].id`（走 `plugin.command`）。 非隐藏命令自动进**设置 -> 快捷键**；`hidden: true` 禁设 `shortcut`；避开宿主保留键（如 `cmd-s`）。
+**要点**：上限 64；绑定 `command` 才派发 `plugin.command`，顶栏按钮也可用 `panel` 直连面板。 非隐藏命令自动进**设置 -> 快捷键**；`hidden: true` 禁设 `shortcut`；避开宿主保留键（如 `cmd-s`）。
 
 File: `manifest.json`
 ```json

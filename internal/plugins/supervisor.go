@@ -127,6 +127,8 @@ type SupervisorConfig struct {
 	HostVersion          string
 	GetNotebookRoot      func() string
 	GetNotebooks         func() []string
+	CommandSelection     func() string
+	CommandShortcut      func(string, string, string) string
 	GetActiveNote        func() string
 	GetLocale            func() string
 	GetTheme             func() string

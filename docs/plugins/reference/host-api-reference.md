@@ -377,12 +377,13 @@ Params:
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `text` | `string` | ✓ | Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. |
+| `expected_selection` | `string` |  | Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens. |
 | `note` | `string` |  | Target note relative path; defaults to the note targeted by the running command. |
 | `mode` | `"replace" \| "insert"` |  | "replace" (default) replaces selection; "insert" collapses to selection end and inserts. |
 
 Returns: `{ ok: true }`
 
-- Saves immediately; returns -32006 on conflict/dirty editor, -32004 if command target is not a note, -32005 if unavailable.
+- Attempts to save after editing. Conflict returns -32006, invalid or changed target -32004, missing UI backend -32005.
 - When a command targets a folder and note is omitted, it refuses to fall back to another tab (-32004).
 
 ```js
@@ -397,7 +398,7 @@ Permission / preconditions: `editor:read`
 
 Params: none (`{}`)
 
-Returns: `{ note: string; text: string; has_focus: boolean }`
+Returns: `{ note: string; text: string; has_focus: boolean; selection_token: string }`
 
 - editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available.
 

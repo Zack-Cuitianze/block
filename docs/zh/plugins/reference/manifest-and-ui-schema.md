@@ -69,6 +69,14 @@
 | `permission_reasons` | 否 | `map<Permission, LocalizedText>`，键须已声明在 `permissions` 中；每项 `zh <= 80`、`en <= 140` 字符、禁 Emoji；在权限确认卡与商店权限胶囊悬停中展示 |
 | `beta` | 否 | 布尔值，默认 `false`（正式版省略；仅当交互/存储仍可能不兼容大改且未完成真机验证时使用） |
 
+### 可选的 `ai` 能力说明
+
+```json
+{"ai":{"capabilities":[{"id":"sync","description":"同步已配置的笔记本","entry":"settings","requires_configuration":true,"side_effects":["network","file_write"]}]}}
+```
+
+顶层 `ai.capabilities` 允许 1–32 项。`id` 唯一，和可选 `side_effects` 中的每个标签都匹配 `^[a-z][a-z0-9_-]{0,31}$`，最多 16 个标签。`description` 为 1–240 字单行非空说明。`entry` 为 `settings` 时需声明 `settings_page` 且不填 `command`，为 `command` 时需填 `command` 指向已声明的非隐藏命令。`requires_configuration` 为可选布尔值。说明仅供发现，无法注册或授权操作。旧版宿主严格校验不识别该字段时省略它。
+
 ### 1.2 全部 30 项权限三层分类
 
 1. **5 类敏感权限（共 15 项，首次安装或升级新增时弹用户确认卡）**：

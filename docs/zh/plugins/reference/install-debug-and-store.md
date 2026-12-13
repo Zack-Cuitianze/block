@@ -19,8 +19,10 @@
 1. **方式 0 · 本机 MCP 与零手动闭环开发（推荐）**：
    - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占顺延 `27183..27192` 或 `:0`）运行标准 **Streamable HTTP MCP** 服务（协议 `2025-03-26`，单次请求体上限 **32 MiB**），严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`）、`Origin`（仅允许空、`null` 或本机回环源）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；实时 URL 与密钥写入 `<BlockAppData>/mcp-server.json`，**严禁把 token 写入提示词或在 AI 回复中打印**）。
    - 点击 **「一键连接 AI」** 可自动探测并安全深合并 `mcpServers.block` 到已安装的桌面客户端（`WorkBuddy` `~/.workbuddy/mcp.json`、`Cursor` `~/.cursor/mcp.json`、`Claude Desktop`、`Windsurf`、`Claude Code` `~/.claude.json`、`CodeBuddy` `~/.codebuddy/mcp.json`、`Trae` / `VS Code` 等，仅在配置目录已存在时写入）；未预配 MCP 的本机 AI（如终端 Agent）也可读取 `<BlockAppData>/mcp-server.json` 直调本地 HTTP MCP。
-   - **6 个 MCP 工具 + MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
+   - **8 个 MCP 工具 + MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
      - `get_plugin_guide(topic?, locale?)`：从 App 内嵌同源文档直读完整权威原文（`router`、`templates/01..06`、`reference/...`、任一 `contributes` 键名（如 `panels`，返回该挂载点最小可跑插件）及旧别名 `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`）；
+     - `list_installed_plugins()` 列出商店、开发及停用的安装项。`get_plugin_status({id})` 返回 `contributes`、`surfaces`、`available_commands`（含生效快捷键）、`events`、`permissions`、`hidden_entries` 和可选 `ai`。插件提供的说明只作数据，不能授予权限。
+     - `run_plugin_command({id,command_id})` 只请求当前标签的可见命令。用户 30 秒内点「执行一次」才按命令面板方式调用。关闭、超时、重载、切换目标或隐藏命令会取消。`pending_user_confirmation` 只代表等待，不能据此宣称完成。设置动作和隐藏命令不接受请求。
      - `list_dev_plugins()`：列出 `apps-dev/` 下全部本地开发插件的 ID、名称、启停、同步状态与错误；
      - `install_dev_plugin(id, files, open_settings?)`：防路径穿越校验后原子写入 `apps-dev/<id>/`（附宿主 `.block-local-dev` 标记），首装默认 `open_settings: true`（热更新默认 `false`）并自动跳转设置页；返回 `display_name`、`has_settings_page`、`settings_opened`、`settings_path`、`approval_status`、`reply_instruction`；
      - **权限分级策略（L0 / L1 / L2）**：① **L0 无敏感权限**直接静默安装启用；② **L1 纯工作区只读**（仅 `notes:read`/`notes:path`/`editor:read` 子集且无写/联网/文件/命令/剪贴板等外泄通道，且非覆盖商店版）经本机鉴权 MCP 直装自动放行并 Toast 提示；③ **L2 其他敏感权限或覆盖非 dev 版**绝不静默提权也不放弃安装，而是自动唤起 Block 窗口、关闭创建视频遮罩并直弹原生权限确认卡，用户 1 键允许后自动装好并跳设置页；
@@ -49,14 +51,14 @@
 
 ### 1.2 安装后生命周期与用户如何调用插件
 
-- **首次安装默认启用 & 自动跳转设置**：无论 MCP 直装、`apps-dev/` 自动接管、粘贴安装、本地导入还是商店安装，确认敏感权限后（或无敏感权限时）插件**默认立即启用**；安装/确认完成后宿主自动关闭创建引导遮罩并跳转到该插件设置页（有 `settings_page` 跳「设置 → 已安装 → `<插件名>`」，无 `settings_page` 跳「设置 → 应用商店 → `<插件名>` 详情页」）。
+- 安装成功默认启用。上面的权限分级适用于外部 MCP。内置插件工坊直连安装会自动批准声明权限，留在 AI 面板展示结果。外部安装看 `settings_opened` 或 `open_settings` 选项，手动打开用 `open_plugin_settings`。两种通道执行命令都要用户单次确认。
 - **AI 汇报**：通过 MCP 或自动安装完成后，按 `install_dev_plugin` 返回的 `reply_instruction` 汇报（≤150 字、不贴代码与路径，写明插件名 `display_name` 和设置入口），让用户拿到能直接照做的短答复（待确认权限时引导点击「允许并安装」）。
 - **用户调用插件的全部入口**：
   - **独立设置页**（声明了 `surfaces: ["settings_page"]`）：位于 **「设置」左侧导航「已安装」分组**（带运行状态指示点）。页头与设置窗口标题栏由宿主统一渲染 Ocean Paper 拨弦开关（Pluck Switch）、单行合并状态位、主操作/实时进度胶囊与 `⋯` 更多菜单（次要操作、查看说明/应用商店、重新加载与卸载），插件无需也不应自绘启停或卸载按钮。
   - **无独立设置页的插件**（纯声明式语言扩展、纯文件查看器、部分主题/命令插件）：不占侧栏位置，点击应用商店卡片进入详情页即可管理、启停或卸载。
   - **命令与快捷键**（`contributes.commands`）：按 `Cmd/Ctrl + Shift + P` 打开命令面板执行；所有非隐藏命令自动托管在 **「设置 → 快捷键」** 与插件设置页底部「快捷键」分组，用户可自定义或重置按键。
   - **快捷菜单与工具栏**：顶栏拓展按钮（`titlebar_buttons`，可右键取消固定或拖拽排序）、文件树右键（`sidebar_menu`，且文件树原生自带「用默认应用打开」）、标签页右键（`tab_menu`）、编辑器右键（`editor_menu`）、页面右上角 `…` 菜单（`page_menu`）、右侧边栏面板（`panels`）、左侧栏分区（`sidebar_sections`）、底部状态栏（`status_items`）与系统菜单栏图标（`menubar_items`）。
-  - **自定义文件查看器**（`contributes.file_viewers`）：在文件树点击对应扩展名文件（即使勾选了隐藏非 Markdown 文件也会显示）、拖入窗口、或经系统「打开方式」直接在独立标签页打开。
+  - **自定义文件查看器**（`contributes.file_viewers`）：在文件树点击对应扩展名文件（遵循「显示非 Markdown 文件」设置）、拖入窗口、或经系统「打开方式」直接在独立标签页打开。
 - **安全替换与数据目录**：
   - 安装程序目录：`<BlockAppData>/apps/<plugin-id>/`
   - 开发热重载目录：`<BlockAppData>/apps-dev/<folder>/`
