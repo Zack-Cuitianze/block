@@ -201,6 +201,7 @@ type Controller struct {
 
 	backendStatuses   map[model.BackendKind]BackendStatus
 	backendModels     map[model.BackendKind][]ModelOption
+	filteredModels    map[model.BackendKind][]ModelOption
 	modelStatus       map[model.BackendKind]string
 	modelRefreshed    map[model.BackendKind]time.Time
 	modelGeneration   map[model.BackendKind]uint64
@@ -1102,7 +1103,7 @@ func (c *Controller) SetOpen(open bool) {
 		dismissFn()
 	}
 	if shouldRefresh {
-		c.refreshVisibleModelsAsync()
+		c.refreshPanelModelsAsync(false)
 	}
 	c.requestRedraw()
 }
@@ -1134,7 +1135,7 @@ func (c *Controller) ToggleOpen() {
 	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
 	if shouldRefresh {
-		c.refreshVisibleModelsAsync()
+		c.refreshPanelModelsAsync(false)
 	}
 	c.requestRedraw()
 }
@@ -1195,7 +1196,7 @@ func (c *Controller) ToggleFullscreen() {
 		onChange(fullscreen)
 	}
 	if shouldRefresh {
-		c.refreshVisibleModelsAsync()
+		c.refreshPanelModelsAsync(false)
 	}
 	c.requestRedraw()
 }
@@ -1370,6 +1371,7 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	enabledChanged := c.providerCfg.Enabled != norm.Enabled
 	c.providerCfg = norm
 	if enabledChanged && !norm.Enabled {
+		c.panelProbedOnce = false
 		c.open = false
 		c.fullscreen = c.preferFullscreen
 		c.historyOpen = false
@@ -1691,6 +1693,17 @@ func (c *Controller) SaveBackendsConfig(cfg model.AIBackendsConfig) error {
 		c.mu.Unlock()
 		return err
 	}
+	for _, kind := range model.AllBackends {
+		if kind == model.BackendBuiltin {
+			continue
+		}
+		if prev.Adapters[string(kind)].BinaryPath != cp.Adapters[string(kind)].BinaryPath {
+			c.invalidateModelCacheLocked(kind)
+			delete(c.backendStatuses, kind)
+		} else {
+			c.rebuildVisibleModelsLocked(kind)
+		}
+	}
 	configureBackendBinaries(&c.backendsCfg)
 	c.mu.Unlock()
 	c.requestRedraw()
@@ -1833,6 +1846,7 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 		c.modelMgrOpen = false
 	}
 	c.resetAgentProbeStateLocked(kind)
+	c.invalidateModelCacheLocked(kind)
 	c.ensureValidSelectionLocked()
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
 	err := c.writeJSONFile("ai-backends.json", c.backendsCfg)

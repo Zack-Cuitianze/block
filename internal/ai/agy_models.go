@@ -492,16 +492,18 @@ func listAgyACPModels(parent context.Context) ([]ModelOption, error) {
 		return nil, err
 	}
 	stopClosing := context.AfterFunc(ctx, func() { _ = stdout.Close() })
-	defer func() {
+	finish := func() {
 		stopClosing()
 		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-	}()
+	}
 
 	conn := &acpConn{kind: model.BackendAgy, ctx: ctx, scanner: newLineReader(stdout), out: json.NewEncoder(stdin)}
 	init, session, sessionID, err := conn.open(dir, []map[string]any{})
 	if err != nil {
+		// Wait joins the stderr copy before reading the authentication result.
+		finish()
 		if strings.Contains(strings.ToLower(stderr.String()), "please sign in") {
 			return nil, errors.New(agySignInMessage())
 		}
@@ -510,6 +512,7 @@ func listAgyACPModels(parent context.Context) ([]ModelOption, error) {
 		}
 		return nil, err
 	}
+	defer finish()
 	// Close the temporary discovery session so it does not pollute session history.
 	caps, _ := init["agentCapabilities"].(map[string]any)
 	sessionCaps, _ := caps["sessionCapabilities"].(map[string]any)

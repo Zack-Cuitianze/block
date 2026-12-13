@@ -28,13 +28,9 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	}
 	c.services = cUI.Services()
 	shouldProbe := !c.panelProbedOnce && !c.mockResponder
-	if shouldProbe {
-		c.panelProbedOnce = true
-	}
 	c.mu.Unlock()
 	if shouldProbe {
-		c.probeAllBackendsAsync()
-		c.refreshVisibleModelsAsync()
+		c.PrewarmModelsAsync()
 	}
 
 	c.refreshPickerIfNeeded()
@@ -717,6 +713,60 @@ func estimateModelListHeight(opts []ModelOption, rowH, gap, padY float32, showGr
 	return h
 }
 
+// Both model pickers have fixed rows but variable provider headings. Keep the
+// keyboard target mounted across jumps so RevealOnHighlight can still find it;
+// a spacer replaces each skipped run, including any headings and list gaps.
+func renderModelRows(cUI *ui.Context, scrollY, viewport float32, cursor, count int, groupAt func(int) string, draw func(int, string, ui.ElementTransition)) {
+	firstGroup, grouped := "", false
+	for i := range count {
+		g := strings.TrimSpace(groupAt(i))
+		if g == "" {
+			continue
+		}
+		if firstGroup != "" && g != firstGroup {
+			grouped = true
+			break
+		}
+		firstGroup = g
+	}
+	const gap = theme.Space2
+	const pitch = theme.HeightControl + gap
+	const overscan = 4 * pitch
+	virtual := count > 24
+	y, skipped := float32(theme.Space6), float32(0)
+	flush := func(i int) {
+		if skipped > 0 {
+			ui.Box(cUI.Key(fmt.Sprintf("model-spacer-%d", i))).FillWidth().Height(skipped - gap).Shrink(0)
+			skipped = 0
+		}
+	}
+	lastGroup := ""
+	for i := range count {
+		header := ""
+		h := float32(pitch)
+		if grouped {
+			if g := strings.TrimSpace(groupAt(i)); g != "" && g != lastGroup {
+				lastGroup, header = g, g
+				h += modelGroupHeaderHeight(i == 0) + gap
+			}
+		}
+		top := y
+		y += h
+		if virtual && i != cursor && (y < scrollY-overscan || top > scrollY+viewport+overscan) {
+			skipped += h
+			continue
+		}
+		flush(i)
+		// Rows arriving during a wheel or keyboard scroll must not fade in late.
+		tr := ui.ElementTransition{Duration: -1, ExitDuration: -1}
+		if !virtual || (scrollY <= 0 && top < viewport) {
+			tr = probeSafeTransition(bui.CascadeItemTransition(i, false))
+		}
+		draw(i, header, tr)
+	}
+	flush(count)
+}
+
 func isModelOptionSelected(activeKind model.BackendKind, curModel, curProvider, normPrimary, optValue string, allOptions ...ModelOption) bool {
 	if curModel == optValue {
 		return true
@@ -775,7 +825,10 @@ func needsModelLabelTooltip(label string) bool {
 
 func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
-	open := c.deckOpen
+	if !c.deckOpen {
+		c.mu.RUnlock()
+		return
+	}
 	trigger := c.deckTriggerBox
 	panelBox := c.panelBox
 	visible := c.configuredBackendsLocked()
@@ -793,10 +846,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	curProvider := strings.TrimSpace(c.providerCfg.Provider)
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	c.mu.RUnlock()
-
-	if !open {
-		return
-	}
 
 	winW, winH := cUI.Size()
 	if winW <= 0 {
@@ -1214,22 +1263,19 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							})
 							return
 						}
-						showGroups := distinctModelGroups(filtered) >= 2
-						lastGroup := ""
-						for idx, m := range filtered {
-							if showGroups {
-								if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
-									lastGroup = grp
-									renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
-								}
+						groupAt := func(i int) string { return filtered[i].Group }
+						renderModelRows(cUI, c.deckScroll.Y, effectiveListH, *deckCursor, len(filtered), groupAt, func(idx int, grp string, tr ui.ElementTransition) {
+							if grp != "" {
+								renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
 							}
+							m := filtered[idx]
 							active := isModelOptionSelected(selected, curModel, curProvider, normPrimary, m.Value, models...)
 							highlighted := idx == *deckCursor
 							mID := fmt.Sprintf("ai-model-%d", idx)
 							row := ui.ButtonBase(cUI.Key(mID)).FillWidth().MinWidth(0).Height(rowH).PaddingX(rowPX).Gap(theme.Space8).
 								AlignItems(ui.Center).Radius(theme.RadiusMD).
 								Cursor(ui.CursorPointer).Label(m.Label).
-								Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
+								Transition(tr)
 							if needsModelLabelTooltip(m.Label) {
 								bui.Tooltip(cUI, row, m.Label)
 							}
@@ -1278,7 +1324,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								}
 								c.mu.Unlock()
 							}
-						}
+						})
 					})
 
 					// 4. Footer: dynamic thinking level bar (hidden when the active model is not configurable).
@@ -3160,9 +3206,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		footerH = 0
 	}
 	listViewportNoSearch := max(popH-footerH-topRailH, 64)
-	allContentH := estimateModelListHeight(choices, theme.HeightControl, theme.Space2, theme.Space6, distinctModelGroups(choices) >= 2)
 	showSearch := true // keeps the refresh button reachable even for short lists
-	_ = allContentH
 	scrollH := listViewportNoSearch
 	if showSearch {
 		scrollH = max(listViewportNoSearch-searchH, 64)
@@ -3409,27 +3453,19 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							return
 						}
 
-						filteredOpts := make([]ModelOption, len(filteredAnnot))
-						for i, entry := range filteredAnnot {
-							filteredOpts[i] = entry.opt
-						}
-						showGroupHeaders := distinctModelGroups(filteredOpts) >= 2
-						lastGroup := ""
-						for pos, entry := range filteredAnnot {
-							if showGroupHeaders {
-								if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
-									lastGroup = group
-									renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
-								}
+						groupAt := func(i int) string { return filteredAnnot[i].opt.Group }
+						renderModelRows(cUI, c.annotMenuScroll.Y, scrollH, *annotCursor, len(filteredAnnot), groupAt, func(pos int, group string, tr ui.ElementTransition) {
+							if group != "" {
+								renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
 							}
-
+							entry := filteredAnnot[pos]
 							idx, opt := entry.idx, entry.opt
 							isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value, choices...)
 							highlighted := pos == *annotCursor
 							rowID := fmt.Sprintf("annotation-model-%d", idx)
 							row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
 								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
-								Transition(probeSafeTransition(bui.CascadeItemTransition(pos, false)))
+								Transition(tr)
 							if needsModelLabelTooltip(opt.Label) {
 								bui.Tooltip(cUI, row, opt.Label)
 							}
@@ -3486,7 +3522,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								c.annotMenuOpen = false
 								c.mu.Unlock()
 							}
-						}
+						})
 					})
 
 					// 3. Bottom thinking level bar (dynamic per-model levels; hidden when not configurable).

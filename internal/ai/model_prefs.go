@@ -83,12 +83,12 @@ func removeModelID(list []string, id string) []string {
 	return out
 }
 
-func applyModelListPrefs(raw []ModelOption, hidden, pinned []string) []ModelOption {
+func applyModelListPrefs(raw []ModelOption, hidden, pinned []string, providerScoped bool) []ModelOption {
 	if len(raw) == 0 {
 		return nil
 	}
 	if len(hidden) == 0 && len(pinned) == 0 {
-		return append([]ModelOption(nil), raw...)
+		return raw
 	}
 	hiddenSet := make(map[string]struct{}, len(hidden))
 	for _, id := range hidden {
@@ -109,7 +109,12 @@ func applyModelListPrefs(raw []ModelOption, hidden, pinned []string) []ModelOpti
 	pinnedRanks := make([]int, 0, len(pinnedRank))
 	normalOut := make([]ModelOption, 0, len(raw))
 	for _, opt := range raw {
-		key := strings.TrimSpace(opt.Value)
+		key := opt.Value
+		if providerScoped {
+			// Built-in preferences use the pure ID, even after changing primary provider.
+			_, key = splitProviderModelRef(key)
+		}
+		key = strings.TrimSpace(key)
 		if _, isHidden := hiddenSet[key]; isHidden {
 			continue
 		}
@@ -133,16 +138,46 @@ func applyModelListPrefs(raw []ModelOption, hidden, pinned []string) []ModelOpti
 	return append(pinnedOut, normalOut...)
 }
 
+// The picker, composer and annotations share a read-only snapshot. Build it
+// when discovery or preferences change, never while drawing a frame.
 func (c *Controller) visibleModelsLocked(kind model.BackendKind) []ModelOption {
+	if opts, ok := c.filteredModels[kind]; ok {
+		return opts // May be empty when the user hid every model.
+	}
+	return c.backendModels[kind]
+}
+
+func (c *Controller) rebuildVisibleModelsLocked(kind model.BackendKind) {
+	delete(c.filteredModels, kind)
 	raw := c.backendModels[kind]
 	if len(raw) == 0 {
-		return nil
+		return
 	}
-	if kind != model.BackendBuiltin {
+	var visible []ModelOption
+	if kind == model.BackendBuiltin {
+		for _, prof := range c.providerCfg.Providers {
+			if len(prof.HiddenModels) != 0 || len(prof.PinnedModels) != 0 {
+				visible = c.filterProviderModelsLocked(raw)
+				break
+			}
+		}
+		if visible == nil {
+			return
+		}
+	} else {
 		opt := c.backendsCfg.Adapters[string(kind)]
-		return applyModelListPrefs(raw, opt.HiddenModels, opt.PinnedModels)
+		if len(opt.HiddenModels) == 0 && len(opt.PinnedModels) == 0 {
+			return
+		}
+		visible = applyModelListPrefs(raw, opt.HiddenModels, opt.PinnedModels, false)
 	}
+	if c.filteredModels == nil {
+		c.filteredModels = make(map[model.BackendKind][]ModelOption)
+	}
+	c.filteredModels[kind] = visible
+}
 
+func (c *Controller) filterProviderModelsLocked(raw []ModelOption) []ModelOption {
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	type provBucket struct {
 		provID string
@@ -167,52 +202,7 @@ func (c *Controller) visibleModelsLocked(kind model.BackendKind) []ModelOption {
 	out := make([]ModelOption, 0, len(raw))
 	for _, b := range buckets {
 		prof := c.providerCfg.Providers[b.provID]
-		if len(prof.HiddenModels) == 0 && len(prof.PinnedModels) == 0 {
-			out = append(out, b.opts...)
-			continue
-		}
-		// Match against pure model ID so preferences remain stable when primary provider changes.
-		hiddenSet := make(map[string]struct{}, len(prof.HiddenModels))
-		for _, id := range prof.HiddenModels {
-			if id = strings.TrimSpace(id); id != "" {
-				hiddenSet[id] = struct{}{}
-			}
-		}
-		pinnedRank := make(map[string]int, len(prof.PinnedModels))
-		for i, id := range prof.PinnedModels {
-			if id = strings.TrimSpace(id); id != "" {
-				if _, exists := pinnedRank[id]; !exists {
-					pinnedRank[id] = i
-				}
-			}
-		}
-		pinnedOpts := make([]ModelOption, 0, len(pinnedRank))
-		pinnedRanks := make([]int, 0, len(pinnedRank))
-		normalOpts := make([]ModelOption, 0, len(b.opts))
-		for _, opt := range b.opts {
-			_, pure := splitProviderModelRef(opt.Value)
-			pure = strings.TrimSpace(pure)
-			if _, isHidden := hiddenSet[pure]; isHidden {
-				continue
-			}
-			if rank, isPinned := pinnedRank[pure]; isPinned {
-				pinnedOpts = append(pinnedOpts, opt)
-				pinnedRanks = append(pinnedRanks, rank)
-			} else {
-				normalOpts = append(normalOpts, opt)
-			}
-		}
-		for i := 1; i < len(pinnedOpts); i++ {
-			curOpt, curRank := pinnedOpts[i], pinnedRanks[i]
-			j := i - 1
-			for j >= 0 && pinnedRanks[j] > curRank {
-				pinnedOpts[j+1], pinnedRanks[j+1] = pinnedOpts[j], pinnedRanks[j]
-				j--
-			}
-			pinnedOpts[j+1], pinnedRanks[j+1] = curOpt, curRank
-		}
-		out = append(out, pinnedOpts...)
-		out = append(out, normalOpts...)
+		out = append(out, applyModelListPrefs(b.opts, prof.HiddenModels, prof.PinnedModels, true)...)
 	}
 
 	if distinctModelGroups(out) <= 1 {
@@ -325,6 +315,7 @@ func (c *Controller) mergeProviderModelsIntoBuiltinLocked(provID string, pureOpt
 		}
 	}
 	c.backendModels[model.BackendBuiltin] = next
+	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 	c.modelStatus[model.BackendBuiltin] = "ready"
 	c.modelRefreshed[model.BackendBuiltin] = time.Now()
 }
@@ -353,7 +344,7 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 		return
 	}
 	if !force {
-		if at := c.providerModelAt[provID]; !at.IsZero() && time.Since(at) < modelCacheFreshFor && len(c.providerModels[provID]) > 0 {
+		if at := c.providerModelAt[provID]; !at.IsZero() && time.Since(at) < modelCacheFreshFor && c.providerModelStat[provID] == "ready" && len(c.providerModels[provID]) > 0 {
 			c.mu.Unlock()
 			return
 		}
@@ -637,6 +628,7 @@ func (c *Controller) SetProviderModelsEnabled(provID string, modelIDs []string, 
 		return err
 	}
 	c.providerCfg = cfg
+	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 	c.mu.Unlock()
 	c.requestRedraw()
 	return nil
@@ -686,6 +678,7 @@ func (c *Controller) SetProviderModelPinned(provID, modelID string, pinned bool)
 		return err
 	}
 	c.providerCfg = cfg
+	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 	c.mu.Unlock()
 	c.requestRedraw()
 	return nil
@@ -731,6 +724,7 @@ func (c *Controller) SetBackendModelsEnabled(kind model.BackendKind, modelValues
 		return err
 	}
 	c.backendsCfg = cfg
+	c.rebuildVisibleModelsLocked(kind)
 	c.mu.Unlock()
 	c.requestRedraw()
 	return nil
@@ -761,6 +755,7 @@ func (c *Controller) SetBackendModelPinned(kind model.BackendKind, modelValue st
 		return err
 	}
 	c.backendsCfg = cfg
+	c.rebuildVisibleModelsLocked(kind)
 	c.mu.Unlock()
 	c.requestRedraw()
 	return nil

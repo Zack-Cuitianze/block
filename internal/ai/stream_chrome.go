@@ -713,6 +713,7 @@ func (c *Controller) SeedModelDeckPreview() {
 		{Value: "openai::r/claude-haiku-5-5", Label: "r/claude-haiku-5-5", Group: "OpenAI 兼容"},
 		{Value: "openai::r/claude-sonnet-5-5", Label: "r/claude-sonnet-5-5", Group: "OpenAI 兼容"},
 	}
+	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 	c.modelStatus[model.BackendBuiltin] = "ok"
 	c.deckOpen = true
 }
@@ -801,7 +802,9 @@ func (c *Controller) SeedModelManagerPreview() {
 		{Value: "Claude Opus 5.5", Label: "Claude Opus 5.5"},
 		{Value: "Claude Sonnet 5.5", Label: "Claude Sonnet 5.5"},
 	}
+	c.rebuildVisibleModelsLocked(model.BackendPi)
 	c.modelStatus[model.BackendPi] = "ready"
+	c.rebuildVisibleModelsLocked(model.BackendAgy)
 	c.modelStatus[model.BackendAgy] = "ready"
 	c.annotCfg = model.AnnotationConfig{
 		Backend:  model.BackendBuiltin,
@@ -856,6 +859,7 @@ func (c *Controller) SeedAgyModelDeckPreview(modelID, thinking string) {
 		{Value: "claude-opus-5-5", Label: "Claude Opus 5.5", ThinkingManaged: true, ThinkingLevels: threeLevels},
 		{Value: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", ThinkingManaged: true, ThinkingLevels: threeLevels},
 	}
+	c.rebuildVisibleModelsLocked(model.BackendAgy)
 	c.modelStatus[model.BackendAgy] = "ready"
 	c.deckOpen = true
 }

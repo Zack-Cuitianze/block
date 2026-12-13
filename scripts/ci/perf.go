@@ -75,6 +75,7 @@ func main() {
 	defer os.RemoveAll(dir)
 	files.SetDataDirOverride(dir)
 	windowChrome()
+	modelFrames(dir)
 	typing()
 	tableFrames()
 	richTableFrame()
@@ -129,6 +130,49 @@ func windowChrome() {
 		})
 	}, 540, 32)
 	bench("window-icons", 100, 8<<10, time.Millisecond, func(int) { view.Frame() })
+}
+
+// Exercise the real composer and picker with a large, entirely local catalog.
+// Steady frames must not rebuild every model just to display one selection.
+func modelFrames(dir string) {
+	const n = 1024
+	entries := make([]map[string]string, n)
+	for i := range entries {
+		entries[i] = map[string]string{"id": fmt.Sprintf("fixture-%04d", i)}
+	}
+	body, err := json.Marshal(map[string]any{"data": entries})
+	must(err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	path := filepath.Join(dir, "local-models")
+	must(os.MkdirAll(path, 0700))
+	c := ai.NewController(path, nil, nil)
+	c.EnableMockResponder(true)
+	must(c.SaveProviderConfig(model.AIProviderConfig{
+		Enabled: true, Provider: "local", BaseURL: srv.URL + "/v1", Model: "fixture-0000",
+		Providers: map[string]model.ProviderProfile{"local": {Custom: true}},
+	}))
+	opts, err := c.RefreshBuiltinModels(nil)
+	must(err)
+	require(len(opts) == n, "local catalog")
+	must(c.SetProviderModelPinned("local", "fixture-0099", true))
+	must(c.SetProviderModelEnabled("local", "fixture-0002", false))
+	c.SetOpen(true)
+	view := ui.NewTester(c.RenderPanel, 420, 680)
+	view.Frame()
+	view.Advance(time.Second)
+	require(view.HasText("fixture-0000"), "composer selected model")
+	bench("ai-composer", 30, 48<<10, 3*time.Millisecond, func(int) { view.Frame() })
+	must(view.Click("fixture-0000"))
+	view.Advance(time.Second)
+	require(view.HasText("fixture-0001") && view.HasText("fixture-0099") && !view.HasText("fixture-0002"), "picker pinned and hidden models")
+	bench("ai-picker", 30, 48<<10, 3*time.Millisecond, func(int) { view.Frame() })
 }
 
 var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)

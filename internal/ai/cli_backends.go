@@ -381,9 +381,17 @@ func (c *Controller) probeBackendsAsync(kinds []model.BackendKind) {
 			prev, had := c.backendStatuses[k]
 			c.backendStatuses[k] = st
 			c.ensureValidSelectionLocked()
-			_, _ = c.ensureValidAnnotationConfigLocked()
+			_, needAnnot := c.ensureValidAnnotationConfigLocked()
 			changed := !had || prev != st
+			recovered := had && prev.State == BackendStateMissing && c.isBackendConfiguredLocked(k)
+			refresh := c.providerCfg.Enabled && !c.mockResponder
 			c.mu.Unlock()
+			if refresh && recovered {
+				c.refreshModelsAsync(k)
+			}
+			if refresh && needAnnot != "" && (!recovered || needAnnot != k) {
+				c.refreshAnnotationModelsAsync(needAnnot)
+			}
 			if changed {
 				c.requestRedraw()
 			}
@@ -784,7 +792,13 @@ func (c *Controller) setBackendThinkingLocked(kind model.BackendKind, level stri
 	return c.writeJSONFile("ai-backends.json", c.backendsCfg)
 }
 
-const modelCacheFreshFor = 5 * time.Second
+const (
+	modelCacheFreshFor = 5 * time.Second
+	// Passive panel reopens and expensive CLI discovery can reuse successful
+	// results for longer. Opening the picker still checks built-in providers
+	// after 5s; the refresh button always bypasses both windows.
+	modelReuseFor = time.Minute
+)
 
 func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string {
 	stored := strings.TrimSpace(c.backendModelLocked(kind))
@@ -886,6 +900,7 @@ func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {
 	c.modelGenSeq++
 	c.modelGeneration[kind] = c.modelGenSeq
 	delete(c.backendModels, kind)
+	delete(c.filteredModels, kind)
 	delete(c.modelStatus, kind)
 	delete(c.modelRefreshed, kind)
 	if kind == model.BackendBuiltin {
@@ -896,14 +911,24 @@ func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {
 	}
 }
 
+func (c *Controller) modelCacheFreshLocked(kind model.BackendKind, passive bool) bool {
+	at := c.modelRefreshed[kind]
+	if at.IsZero() || c.modelStatus[kind] != "ready" {
+		return false
+	}
+	ttl := modelCacheFreshFor
+	if (passive || kind != model.BackendBuiltin) && len(c.backendModels[kind]) != 0 {
+		ttl = modelReuseFor
+	}
+	return time.Since(at) < ttl
+}
+
 func (c *Controller) beginModelRefreshLocked(kind model.BackendKind, force bool) (uint64, bool) {
 	if c.modelStatus[kind] == "loading" {
 		return 0, false
 	}
-	if !force {
-		if at := c.modelRefreshed[kind]; !at.IsZero() && time.Since(at) < modelCacheFreshFor {
-			return 0, false
-		}
+	if !force && c.modelCacheFreshLocked(kind, false) {
+		return 0, false
 	}
 	c.modelGenSeq++
 	gen := c.modelGenSeq
@@ -917,11 +942,27 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 	if c.modelGeneration[kind] != gen {
 		return false
 	}
+	// agy's authentication probe is itself a model listing. Reuse the
+	// discovery result instead of spawning another copy of agy in parallel.
+	if kind == model.BackendAgy {
+		st, known := c.backendStatuses[kind]
+		_, overridden := c.statusOverrides[kind]
+		if known && !overridden && st.State != BackendStateMissing {
+			switch {
+			case err == nil && len(opts) != 0:
+				st.State, st.Message = BackendStateReady, ""
+			case err != nil && err.Error() == agySignInMessage():
+				st.State, st.Message = BackendStateUnauth, agySignInMessage()
+			}
+			c.backendStatuses[kind] = st
+		}
+	}
 	if err != nil {
 		c.modelStatus[kind] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
 		return true
 	}
 	c.backendModels[kind] = opts
+	c.rebuildVisibleModelsLocked(kind)
 	c.modelRefreshed[kind] = time.Now()
 	c.modelStatus[kind] = "ready"
 	if kind == model.BackendBuiltin {
@@ -1078,34 +1119,68 @@ func (c *Controller) refreshVisibleModelsAsync() {
 	}
 }
 
-// PrewarmModelsAsync probes CLI backends and fetches model lists for every
-// visible backend in the background when AI is enabled, so opening or switching
-// tabs in the model picker rarely waits on a loading skeleton.
+// PrewarmModelsAsync prepares the current conversation and default tools. Merely
+// opening a notebook should not start a separate process for every installed agent.
 func (c *Controller) PrewarmModelsAsync() {
-	if c == nil {
-		return
+	if c != nil {
+		c.refreshPanelModelsAsync(true)
 	}
+}
+
+// Opening the panel also refreshes stale lists. The picker fetches the remaining
+// choices, and Settings and Add Agent still perform full installation discovery.
+func (c *Controller) refreshPanelModelsAsync(once bool) {
 	c.mu.Lock()
-	if !c.providerCfg.Enabled || c.mockResponder || c.panelProbedOnce {
+	if !c.providerCfg.Enabled || c.mockResponder || (once && c.panelProbedOnce) {
 		c.mu.Unlock()
 		return
 	}
 	c.panelProbedOnce = true
-	// Discovery can launch several CLIs (including model and sign-in checks).
-	// Leave unconfigured tools to Settings and Add Agent. Still probe an enabled
-	// adapter even if its initial PATH lookup failed.
-	var enabled []model.BackendKind
-	for _, kind := range model.AllBackends {
-		if c.backendsCfg.Adapters[string(kind)].Added && isBackendEnabled(c.backendsCfg, kind) {
-			enabled = append(enabled, kind)
-		}
-	}
+	active, annot := c.selectedBackendLocked(), c.annotCfg.Backend
+	needActive := !c.modelCacheFreshLocked(active, true)
+	needAnnot := annot != "" && annot != active && !c.modelCacheFreshLocked(annot, true)
 	c.mu.Unlock()
 
-	go func() {
-		c.probeBackendsAsync(enabled)
-		c.refreshVisibleModelsAsync()
-	}()
+	c.probeModelBackendsAsync(active, annot)
+	if needActive {
+		c.refreshModelsAsync(active)
+	}
+	if needAnnot {
+		c.refreshAnnotationModelsAsync(annot)
+	}
+}
+
+// Only Settings and Add Agent scan unconfigured tools. Retry missing tools
+// here, since PATH can change while the notebook is open.
+func (c *Controller) probeModelBackendsAsync(kinds ...model.BackendKind) {
+	c.mu.RLock()
+	if !c.providerCfg.Enabled || c.mockResponder {
+		c.mu.RUnlock()
+		return
+	}
+	var pending []model.BackendKind
+	for _, kind := range kinds {
+		if kind == "" || kind == model.BackendBuiltin || slices.Contains(pending, kind) {
+			continue
+		}
+		opt := c.backendsCfg.Adapters[string(kind)]
+		if !opt.Added || !isBackendEnabled(c.backendsCfg, kind) {
+			continue
+		}
+		st, known := c.backendStatuses[kind]
+		if known && st.State != BackendStateMissing &&
+			(kind == model.BackendAgy || c.modelStatus[kind] == "loading" || c.modelCacheFreshLocked(kind, false)) {
+			continue
+		}
+		pending = append(pending, kind)
+	}
+	c.mu.RUnlock()
+	c.probeBackendsAsync(pending)
+}
+
+func (c *Controller) refreshPickerModelsAsync() {
+	c.probeModelBackendsAsync(model.AllBackends...)
+	c.refreshVisibleModelsAsync()
 }
 
 func (c *Controller) refreshAnnotationModelsAsync(kind model.BackendKind) {

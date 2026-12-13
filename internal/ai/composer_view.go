@@ -1149,6 +1149,8 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.Element {
 	c.mu.RLock()
 	kind := c.selectedBackendLocked()
+	// Reopening a conversation can change the agent without opening the picker.
+	needModels := !c.mockResponder && c.modelStatus[kind] == "" && len(c.backendModels[kind]) == 0
 	mdl := c.effectiveBackendModelLocked(kind)
 	mdlLbl := c.modelLabelLocked(kind, mdl)
 	tipGroup, tipModel := c.modelLabelPartsLocked(kind, mdl)
@@ -1161,6 +1163,10 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		panelW = c.panelWidth
 	}
 	c.mu.RUnlock()
+	if needModels {
+		c.probeModelBackendsAsync(kind)
+		c.refreshModelsAsync(kind)
+	}
 
 	label := backendLabel(kind)
 	if mdlLbl != "" {
@@ -1250,8 +1256,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		shouldProbe := nextOpen && !c.mockResponder
 		c.mu.Unlock()
 		if shouldProbe {
-			c.probeAllBackendsAsync()
-			c.refreshVisibleModelsAsync()
+			c.refreshPickerModelsAsync()
 		}
 	}
 	return btn

@@ -135,7 +135,7 @@ func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	shouldRefresh := c.open && !c.mockResponder
 	c.mu.Unlock()
 	if shouldRefresh {
-		c.refreshVisibleModelsAsync()
+		c.refreshPanelModelsAsync(false)
 	}
 	c.requestRedraw()
 }
