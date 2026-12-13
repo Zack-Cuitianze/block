@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"strings"
 	"time"
 
 	"block/internal/codepreview"
@@ -28,6 +29,7 @@ type virtHeightIndex struct {
 	bit      []float64                  // 1-indexed Fenwick tree of (height[i] - defaultH)
 	deltas   []float32                  // 0-indexed (height[i] - defaultH)
 	measured []uint64                   // bitset of blocks whose real layout height was measured
+	zoomRows []uint64                   // all rows except short paragraphs known to follow defaultH
 	ids      []model.BlockID            // block identity per slot, to carry heights across edits
 	rendered map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
 	drawing  map[model.BlockID]struct{}
@@ -82,6 +84,8 @@ func (v *virtHeightIndex) reset(n int, docRev uint64, virtSig float32, foldRev u
 	} else {
 		v.measured = make([]uint64, words)
 	}
+	v.zoomRows = slices.Grow(v.zoomRows[:0], words)[:words]
+	clear(v.zoomRows)
 }
 
 // rebase re-keys the index to the current document while keeping the heights of
@@ -98,7 +102,7 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 		tail++
 	}
 	oldDeltas, oldMeasured, oldDefault := v.deltas, v.measured, v.defaultH
-	keepMeasured := v.virtSig == virtSig
+	keepMeasured := v.virtSig == virtSig && oldDefault == float64(defaultH)
 	if head+tail > 0 {
 		v.deltas, v.measured = nil, nil
 	}
@@ -109,6 +113,7 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 			return false
 		}
 		v.deltas[to] = float32(h - v.defaultH)
+		v.markZoomRow(to)
 		if keepMeasured {
 			v.markMeasured(to)
 		}
@@ -146,12 +151,7 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 		}
 	}
 	if seededAny {
-		for i := 1; i <= n; i++ {
-			v.bit[i] += float64(v.deltas[i-1])
-			if j := i + i&-i; j <= n {
-				v.bit[j] += v.bit[i]
-			}
-		}
+		v.buildTree()
 	}
 	if cap(v.ids) < n {
 		v.ids = make([]model.BlockID, n)
@@ -159,6 +159,61 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 	v.ids = v.ids[:n]
 	for i := range blocks {
 		v.ids[i] = blocks[i].ID
+		if v.deltas[i] != 0 || blocks[i].Kind != model.BlockParagraph {
+			v.markZoomRow(i)
+		}
+	}
+}
+
+// buildTree expects a cleared tree and a complete set of deltas.
+func (v *virtHeightIndex) buildTree() {
+	for i := 1; i <= v.n; i++ {
+		v.bit[i] += float64(v.deltas[i-1])
+		if j := i + i&-i; j <= v.n {
+			v.bit[j] += v.bit[i]
+		}
+	}
+}
+
+func (v *virtHeightIndex) markZoomRow(idx int) {
+	v.zoomRows[idx>>6] |= uint64(1) << (uint(idx) & 63)
+}
+
+// The default height already incorporates zoom. Visit only exceptions, with
+// the same one-frame carry for measured heights as a full rebase. A carried
+// height must be reconsidered next time even if it equals the new default.
+func (s *Session) rescaleVirtIndex(defaultH float32) {
+	v := s.virtIndex
+	oldDefault := v.defaultH
+	v.defaultH = float64(defaultH)
+	clear(v.bit)
+	// Point updates win when only a few rows contribute to the tree.
+	count := 0
+	for w, mask := range v.zoomRows {
+		count += bits.OnesCount64(mask | v.measured[w])
+	}
+	sparse := count <= v.n/8
+	for w, mask := range v.zoomRows {
+		measured := v.measured[w]
+		v.zoomRows[w] = measured
+		for todo := mask | measured; todo != 0; todo &= todo - 1 {
+			i := w*64 + bits.TrailingZeros64(todo)
+			h := oldDefault + float64(v.deltas[i])
+			if !v.isMeasured(i) || h <= 0 {
+				b := &s.doc.Blocks[i]
+				h = float64(s.estimateVirtBlockHeight(b))
+				if h != v.defaultH || b.Kind != model.BlockParagraph {
+					v.markZoomRow(i)
+				}
+			}
+			v.deltas[i] = float32(h - v.defaultH)
+			if sparse {
+				v.addDelta(i, float64(v.deltas[i]))
+			}
+		}
+	}
+	if !sparse {
+		v.buildTree()
 	}
 }
 
@@ -228,10 +283,15 @@ func (v *virtHeightIndex) setHeight(idx int, h float32, measured bool) (float32,
 		return 0, false
 	}
 	v.deltas[idx] = newDelta
+	v.markZoomRow(idx)
+	v.addDelta(idx, diff)
+	return float32(diff), true
+}
+
+func (v *virtHeightIndex) addDelta(idx int, diff float64) {
 	for i := idx + 1; i <= v.n; i += i & -i {
 		v.bit[i] += diff
 	}
-	return float32(diff), true
 }
 
 // offsetY returns the Y offset of block idx relative to the top of the flow column.
@@ -332,12 +392,7 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 			}
 			return s.scale(h + 84)
 		}
-		lines := 1
-		for i := 0; i < len(b.Code); i++ {
-			if b.Code[i] == '\n' {
-				lines++
-			}
-		}
+		lines := 1 + strings.Count(b.Code, "\n")
 		est := s.scale(48) + float32(lines)*s.scale(20)
 		if codepreview.IsPreviewLanguage(canon) && !b.ShowSource && est < s.scale(180) {
 			return s.scale(180)
@@ -426,6 +481,7 @@ func (s *Session) reuseTextEditIndexes(idx int, slot *model.Block, before model.
 	}
 	// Measured rows keep their last height until layout reports the new one.
 	// Hidden rows are measured with height zero and must stay hidden.
+	v.markZoomRow(idx)
 	if !v.isMeasured(idx) {
 		v.setHeight(idx, s.estimateVirtBlockHeight(slot), false)
 	}
@@ -442,20 +498,26 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 	if s.virtIndex == nil {
 		s.virtIndex = &virtHeightIndex{}
 	}
-	if s.virtIndex.valid(n, s.docRev, virtSig, foldSig, dragKey) {
-		return s.virtIndex
+	v := s.virtIndex
+	// A float32 width signature can round two adjacent zoom levels to the
+	// same value on wide windows. Check the actual default height as well.
+	defaultH := s.defaultVirtBlockHeight()
+	sameLayout := v.valid(n, s.docRev, v.virtSig, foldSig, dragKey)
+	if sameLayout && v.virtSig == virtSig && v.defaultH == float64(defaultH) {
+		return v
 	}
 	s.settleVirtDebt()
-	// A dock resize only changes wrapping. Reuse the existing prefix sums as
-	// estimates until each visible block is measured at its new width. Keep
-	// the full rebase for zoom, edits and hidden rows (folds or dragging).
-	v := s.virtIndex
-	if frameMeta == nil && v.valid(n, s.docRev, v.virtSig, foldSig, dragKey) && v.defaultH == float64(s.defaultVirtBlockHeight()) {
+	// Width changes can reuse all estimates. Zoom only changes non-default
+	// rows. Folds, dragging and structural edits still require a full rebase.
+	if frameMeta == nil && sameLayout {
+		if v.defaultH != float64(defaultH) {
+			s.rescaleVirtIndex(defaultH)
+		}
 		v.virtSig = virtSig
 		clear(v.measured)
 		return v
 	}
-	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight(), func(idx int, b *model.Block) float32 {
+	v.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, defaultH, func(idx int, b *model.Block) float32 {
 		if frameMeta != nil && idx < len(frameMeta) && frameMeta[idx].Hidden {
 			return 0
 		}
