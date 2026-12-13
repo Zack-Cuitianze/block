@@ -21,6 +21,8 @@ const (
 	storeSourceReviewed   = "reviewed"
 	storeSourceUnreviewed = "unreviewed"
 	storeSortName         = "name"
+	storeSortUpdated      = "updated"
+	storeSortDownloads    = "downloads"
 )
 
 // storeHeaderMetrics sizes the store listing controls: full height in the
@@ -222,7 +224,9 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element, h
 		{ID: "app-store-source-reviewed", Label: theme.Tr("已审核", "Reviewed"), Checked: source == storeSourceReviewed, OnClick: pick(&ctrl.storeSource, storeSourceReviewed)},
 		{ID: "app-store-source-unreviewed", Label: theme.Tr("社区", "Community"), Checked: source == storeSourceUnreviewed, OnClick: pick(&ctrl.storeSource, storeSourceUnreviewed)},
 		{Separator: true},
-		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == "", OnClick: pick(&ctrl.storeSort, "")},
+		{ID: "app-store-sort-newest", Label: theme.Tr("最新上架", "Newest"), Checked: sortBy == "", OnClick: pick(&ctrl.storeSort, "")},
+		{ID: "app-store-sort-updated", Label: theme.Tr("最近更新", "Recently updated"), Checked: sortBy == storeSortUpdated, OnClick: pick(&ctrl.storeSort, storeSortUpdated)},
+		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == storeSortDownloads, OnClick: pick(&ctrl.storeSort, storeSortDownloads)},
 		{ID: "app-store-sort-name", Label: theme.Tr("按名称", "By name"), Checked: sortBy == storeSortName, OnClick: pick(&ctrl.storeSort, storeSortName)},
 	}
 	vpW, vpH := c.Size()
@@ -337,7 +341,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 
 		view := ctrl.storeView(locale)
 		if strings.TrimSpace(ctrl.storeQuery) == "" && ctrl.storeSource == "" && selectedCat == "" {
-			renderStoreHero(c, ctrl, locale, installingID, onSelectTab)
+			renderStoreNewArrivals(c, ctrl, view, locale, installingID, onSelectTab)
 		}
 		renderStoreCategoryTabs(c, ctrl, selectedCat, locale, view)
 
@@ -359,9 +363,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 			return
 		}
 
-		// Rank numbers only make sense while the list is ordered by downloads.
-		ranked := ctrl.storeSort != storeSortName && strings.TrimSpace(ctrl.storeQuery) == ""
-		renderStoreList(c, ctrl, list, ranked, locale, installingID, onSelectTab)
+		renderStoreList(c, ctrl, list, locale, installingID, onSelectTab)
 
 		if fileDragOver {
 			renderStoreDropOverlay(c)
@@ -407,7 +409,14 @@ func renderStoreCategoryTabs(
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
+	if ctrl.storeJumpToCatalog {
+		bar.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+		ctrl.storeJumpToCatalog = false
+	}
+	bar.Children(func() {
+		ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
+			FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
 			for _, t := range tabs {
 				tab := t
@@ -446,6 +455,17 @@ func renderStoreCategoryTabs(
 					ctrl.setStoreCategory(tab.cat)
 				}
 			}
+			ui.Box(c).Grow(1)
+			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, theme.Tr("排序", "Sort")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+				ctrl.storeSortSelect.Compact = true
+				bui.DropdownSelect(c, "app-store-sort", &ctrl.storeSort, []bui.SelectOption{
+					{Value: "", Label: theme.Tr("最新上架", "Newest")},
+					{Value: storeSortUpdated, Label: theme.Tr("最近更新", "Recently updated")},
+					{Value: storeSortDownloads, Label: theme.Tr("最多下载", "Most downloaded")},
+					{Value: storeSortName, Label: theme.Tr("按名称", "By name")},
+				}, &ctrl.storeSortSelect, "")
+			})
 		})
 	})
 }
@@ -538,7 +558,12 @@ func renderStoreCardAction(
 	busy, hasSettings bool,
 	installingID string,
 	onSelectTab func(nextTab string),
+	namespaces ...string,
 ) (actionHandled, actionHovered bool) {
+	prefix := "app-store-"
+	if len(namespaces) > 0 {
+		prefix = namespaces[0]
+	}
 	pal := theme.Ocean()
 	entry := card.entry
 	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
@@ -547,7 +572,7 @@ func renderStoreCardAction(
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)
 		disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
 		upBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
-			ID:          "app-store-update-" + entry.ID,
+			ID:          prefix + "update-" + entry.ID,
 			Label:       theme.Tr("更新", "Update"),
 			DoneLabel:   theme.Tr("已更新", "Done"),
 			CompactText: true,
@@ -569,7 +594,7 @@ func renderStoreCardAction(
 		return actionHandled, actionHovered
 	}
 	if card.isInstalled && hasSettings {
-		openBtn := storeCardActionButton(c, "app-store-open-"+entry.ID, theme.Tr("打开", "Open"), bui.ButtonSecondary, false, busy, busy)
+		openBtn := storeCardActionButton(c, prefix+"open-"+entry.ID, theme.Tr("打开", "Open"), bui.ButtonSecondary, false, busy, busy)
 		actionHovered = openBtn.Hovered()
 		if openBtn.Clicked() && !busy {
 			actionHandled = true
@@ -584,7 +609,7 @@ func renderStoreCardAction(
 		return actionHandled, actionHovered
 	}
 	if card.isInstalled {
-		ui.Row(c.Key("app-store-installed-" + entry.ID)).
+		ui.Row(c.Key(prefix + "installed-" + entry.ID)).
 			MinWidth(theme.StoreCardActionWidth).Height(theme.HeightCompact).
 			PaddingX(theme.Space6).Gap(theme.Space4).Radius(theme.RadiusMD).
 			Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -601,7 +626,7 @@ func renderStoreCardAction(
 		label = theme.Tr("安装中", "Installing")
 	}
 	disabled := installingID != "" && !busy
-	btn := storeCardActionButton(c, "app-store-install-"+entry.ID, label, bui.ButtonAccentOutline, false, disabled, busy)
+	btn := storeCardActionButton(c, prefix+"install-"+entry.ID, label, bui.ButtonAccentOutline, false, disabled, busy)
 	actionHovered = btn.Hovered()
 	if btn.Clicked() && !busy && !disabled {
 		actionHandled = true

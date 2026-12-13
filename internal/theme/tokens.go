@@ -299,6 +299,9 @@ const (
 	StoreEmptyIconGlyph    float32 = 32  // Duo icon size inside StoreEmptyIconBox
 	StoreEmptyMaxWidth     float32 = 420 // copy column width in App Store empty states
 	StoreEmptyPadY         float32 = 64  // vertical padding for App Store empty states
+	// Compact discovery cards share the existing store surfaces and icon system.
+	StoreNewCardHeight    float32 = 116
+	StoreNewCardMinWidth  float32 = 220
 	// App Store featured hero showcase metrics.
 	StoreHeroHeight        float32 = 224 // featured showcase card height
 	StoreHeroPadX          float32 = 28  // horizontal padding inside hero content

@@ -122,12 +122,12 @@ Block 应用商店采用无审批自动采集机制，**外部插件禁止向主
    - **选包顺序**：由 `blockmd-plugins/store-index`（`cmd/block-store-crawler`）拉取首个正式 Release 的首个 `.tar.gz`/`.tgz`/`.zip` 附件 → 无匹配附件时回退该 Release 的 `tarball_url` → 无可用 Release 时回退默认分支当前提交 SHA 固定的 `codeload.github.com/{repo}/tar.gz/{commit_sha}` 不可变归档。已选归档下载/解析失败直接跳过该仓库。
    - **索引校验与同步字段**：计算原始字节 `sha256`，提取 `manifest.json`（版本号以包内 `manifest.version` 为准），依次校验 `app == "blockmd"`、`id`、保留 ID（`block-diagnostics`）与 `blocklist.json` 过滤、`verified.json` 1:1 绑定、官方双语文档与显式商店分类（禁 `sync`/`publish`）、`repo` 匹配、声明式语法编译与跨仓重复 `id` 冲突，并同步 `category`、`permission_reasons`、`file_extensions`（最多 6 个标签）。
    - **双语更新日志 API**：采集器解析 Releases 中的 `## 中文` / `## English` 与 `新增功能` / `体验优化` / `问题修复` / `其他改动`，在 `store-index.json` 内联最近 5 条并在 `changelogs/<id>.json`（附 jsDelivr 镜像）提供最多 20 条历史，供商店详情页「更新日志」标签与 `host.store.changelog` 读取。
-   - **排序与下载计数**：索引 `downloads` 保留历史下载量，之后按匿名统计中的成功安装次数累计。同一安装编号下，每个插件最多计 10 次，卸载后重装计入，更新和本地导入不计入。商店默认按 `downloads` 降序排列并标名次（同值按名称、`id`）；搜索按匹配度再按下载量；筛选「按名称」不标名次。
+   - **排序与下载计数**：索引 `downloads` 保留历史下载量，之后按匿名统计中的成功安装次数累计。同一安装编号下，每个插件最多计 10 次，卸载后重装计入，更新和本地导入不计入。商店以「新上架」与紧凑目录展示插件，不标名次；默认按 `published_at`（首次成功收录时间）降序，可切换最近更新、最多下载或按名称，同值按名称、`id`，搜索优先匹配度再按所选顺序。采集器通过 `first_published` 保存仓库与插件 ID 对应的首次收录时间，更新、暂时缺席或重新上架均不重置；历史条目从索引历史回填。缺少有效时间的条目排在有时间条目之后，不进入新上架区。
    - **安装来源校验差异**：从商店安装强制校验 HTTPS（`<= 4096` 字节、无凭据与 fragment、限制重定向主机）、`sha256` 及清单 `id`/`version`/`permissions`/`repo` 一致；手动来源（粘贴、本地压缩包/目录、`apps-dev/`、从链接安装）校验清单与打包上限，不做商店 `sha256` 比对。所有来源首次请求或升级新增敏感权限时均弹确认卡片（「全部更新」先更新无新增敏感权限的插件，新增权限的留待逐项确认）。
    - **三级信任标识与权限胶囊**：应用商店按来源标注 **`Block 官方`**（`blockmd-plugins/*` + `verified.json`）、**`已审核`**（`eachann1024/*`）与 **`社区`**（第三方仓库）；详情页权限胶囊悬停优先显示 `permission_reasons`，缺省显示内置双语说明。
    - **详情页 README 与可选美术**：
      - 本地优先查根目录普通文件（中文：`README.zh.md` → `README.md` → `README.markdown` → `README.txt` → `README`；英文先查 `README.en.*` 再回退），缺失时回退 GitHub API 与 jsDelivr CDN。正文上限 `512 KiB` UTF-8，支持 GitHub `<picture>` 深浅色自适应图，媒体上限 24 项（视频最多 2 项、单图 `<= 6 MiB`、单视频 `<= 24 MiB`）。
-     - 仓库根目录可放置 `store/icon.svg`（商店与侧栏图标）与 `store/hero.svg`（推荐轮播图），无需在 `manifest.json` 声明，每文件上限 `512 KiB`；缺失时回退 `manifest.icon`。
+     - 仓库根目录可放置 `store/icon.svg`（商店与侧栏图标）与 `store/hero.svg`（兼容旧版推荐展示），无需在 `manifest.json` 声明，每文件上限 `512 KiB`；缺失时回退 `manifest.icon`。
    - **商店多源并发赛马与下架缓存**：商店目录（`store-index.json`）与插件 README/配图优先向**广州 COS 直连镜像**（`block-store-1257312034.cos.ap-guangzhou.myqcloud.com/api/store`）与**自有边缘缓存**（`block.cooool.top/api/store`）发起**前 2 源并发赛马**（每源 `5s` 超时），失败回退 jsDelivr CDN 与 GitHub Raw 并上报匿名失败统计；归档下载超时 `10s` 且必须经 `SHA-256` 校验后才允许走镜像加速。宿主将 `system_apps` 合并进 `apps` 缓存至 `apps-cache/`；`store/blocklist.json` 命中条目在商店隐藏，已装本机标「已下架」并提供一键卸载。首次离线且无缓存时仅显示已安装条目。
    - **深度链接与保留 ID**：`block://` / `blockmd://` 的 `store` / `install` 按 `repo` → `url` → `id` 取**首个非空**参数匹配商店目录条目（不自动安装，不能安装 `apps-dev` 插件）。`block-diagnostics` 为内置「性能与占用」保留 ID，全局拒绝与过滤。
 

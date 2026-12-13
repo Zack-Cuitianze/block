@@ -23,7 +23,7 @@ import (
 
 const (
 	defaultAPIBase   = "https://api.github.com"
-	maxArchiveBytes = 64 * 1024 * 1024
+	maxArchiveBytes  = 64 * 1024 * 1024
 	maxResponseBytes = 8 * 1024 * 1024
 	crawlerUserAgent = "Block-Store-Crawler/1.0 (blockmd)"
 )
@@ -156,6 +156,7 @@ func run() error {
 	// Keep the repo that already owned the ID in the previous index, so a new
 	// repo cannot hijack or knock out an existing listing by reusing its ID.
 	incumbent, counts, bundled := loadPreviousCatalog(*outPath)
+	publicationDates := loadPublicationDates(*outPath)
 	for id := range conflicts {
 		if prev := incumbent[id]; prev != "" {
 			kept := false
@@ -185,6 +186,11 @@ func run() error {
 		if incumbent[entry.ID] == normalizeKey(entry.Repo) {
 			entry.Downloads = counts[entry.ID]
 		}
+		key := normalizeKey(entry.Repo) + ":" + entry.ID
+		if publicationDates[key] == "" {
+			publicationDates[key] = nowStr
+		}
+		entry.PublishedAt = publicationDates[key]
 		filtered = append(filtered, entry)
 	}
 	if err := verified.validateApps(filtered); err != nil {
@@ -200,11 +206,12 @@ func run() error {
 
 	index := struct {
 		plugins.StoreIndex
-		SystemApps []plugins.StoreAppEntry `json:"system_apps,omitempty"`
-	}{StoreIndex: plugins.StoreIndex{
+		FirstPublished map[string]string       `json:"first_published"`
+		SystemApps     []plugins.StoreAppEntry `json:"system_apps,omitempty"`
+	}{FirstPublished: publicationDates, StoreIndex: plugins.StoreIndex{
 		App: plugins.TargetApp, SchemaVersion: plugins.CurrentSchemaVersion, Topic: plugins.PluginTopic,
 		BundledDownloads: bundled,
-		UpdatedAt: nowStr, Apps: make([]plugins.StoreAppEntry, 0, len(filtered)),
+		UpdatedAt:        nowStr, Apps: make([]plugins.StoreAppEntry, 0, len(filtered)),
 	}}
 	for _, entry := range filtered {
 		if !requiresSystemHost(entry) {
@@ -294,6 +301,27 @@ func loadPreviousCatalog(path string) (map[string]string, map[string]int, map[st
 		}
 	}
 	return owners, counts, prev.BundledDownloads
+}
+
+// Preserve listing dates independently of releases and temporarily missing repos.
+func loadPublicationDates(path string) map[string]string {
+	var prev struct {
+		plugins.StoreIndex
+		FirstPublished map[string]string       `json:"first_published"`
+		SystemApps     []plugins.StoreAppEntry `json:"system_apps"`
+	}
+	raw, _ := os.ReadFile(path)
+	_ = json.Unmarshal(raw, &prev)
+	if prev.FirstPublished == nil {
+		prev.FirstPublished = map[string]string{}
+	}
+	for _, entry := range append(prev.Apps, prev.SystemApps...) {
+		key := normalizeKey(entry.Repo) + ":" + entry.ID
+		if prev.FirstPublished[key] == "" {
+			prev.FirstPublished[key] = firstNonEmpty(entry.PublishedAt, prev.UpdatedAt)
+		}
+	}
+	return prev.FirstPublished
 }
 
 func requiresSystemHost(entry plugins.StoreAppEntry) bool {
@@ -588,26 +616,26 @@ func entryFromManifest(
 		surfs = []plugins.Surface{}
 	}
 	return plugins.StoreAppEntry{
-		App:            m.App,
-		ID:             m.ID,
-		Category:       m.EffectiveCategory(),
-		Name:           m.Name,
-		Version:        m.Version,
-		Author:         m.Author,
-		Repo:           repoSlug,
-		Summary:        m.Summary,
-		DownloadURL:    downloadURL,
-		SHA256:         shaHex,
-		Downloads:      downloads,
-		Stars:          stars,
-		Verified:       isVerified,
-		Beta:           m.Beta,
+		App:               m.App,
+		ID:                m.ID,
+		Category:          m.EffectiveCategory(),
+		Name:              m.Name,
+		Version:           m.Version,
+		Author:            m.Author,
+		Repo:              repoSlug,
+		Summary:           m.Summary,
+		DownloadURL:       downloadURL,
+		SHA256:            shaHex,
+		Downloads:         downloads,
+		Stars:             stars,
+		Verified:          isVerified,
+		Beta:              m.Beta,
 		UpdatedAt:         updatedAt,
 		Permissions:       perms,
 		PermissionReasons: plugins.ClonePermissionReasons(m.PermissionReasons),
 		Surfaces:          surfs,
-		FileExtensions: m.DisplayFileExtensions(),
-		Icon:           m.Icon,
+		FileExtensions:    m.DisplayFileExtensions(),
+		Icon:              m.Icon,
 	}
 }
 

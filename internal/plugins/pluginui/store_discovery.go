@@ -1,0 +1,127 @@
+package pluginui
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"block/internal/plugins"
+	"block/internal/theme"
+	bui "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+)
+
+// New arrivals have their own publication order, independent of directory sort.
+// Undated local/bundled entries stay in the directory, never masquerade as new.
+func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnapshot, locale, installingID string, onSelectTab func(string)) {
+	cards := make([]storeCard, 0, len(view.cards))
+	for _, card := range view.cards {
+		if stamp := storeEntryDate(card.entry, ""); !stamp.IsZero() && !stamp.After(c.Now()) {
+			cards = append(cards, card)
+		}
+	}
+	if len(cards) == 0 {
+		return
+	}
+	sort.SliceStable(cards, func(i, j int) bool {
+		a, b := storeEntryDate(cards[i].entry, ""), storeEntryDate(cards[j].entry, "")
+		if !a.Equal(b) {
+			return a.After(b)
+		}
+		return cards[i].entry.ID < cards[j].entry.ID
+	})
+	pal := theme.Ocean()
+	ui.Column(c.Key("app-store-new")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Text(c, theme.Tr("新上架", "New arrivals")).FontSize(theme.FontHeading).
+				FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID: "app-store-new-all", Label: theme.Tr("查看全部", "View all"), Style: bui.ButtonGhost,
+				Height: theme.HeightCompact, CompactText: true,
+			})
+			if btn.Clicked() {
+				ctrl.closeStoreMenus()
+				ctrl.storeSort = ""
+				ctrl.storeJumpToCatalog = true
+			}
+		})
+		grid := ui.Row(c.Key("app-store-new-grid")).FillWidth().MinWidth(0).Gap(theme.Space12)
+		width := grid.Bounds().W
+		count := min(3, len(cards))
+		if width > 0 {
+			count = min(count, max(1, int((width+theme.Space12)/(theme.StoreNewCardMinWidth+theme.Space12))))
+		}
+		grid.Children(func() {
+			for _, card := range cards[:count] {
+				renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+			}
+		})
+	})
+}
+
+func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale, installingID string, onSelectTab func(string)) {
+	pal := theme.Ocean()
+	sc := pal.StoreCard()
+	entry := card.entry
+	id := "app-store-new-card-" + entry.ID
+	box := ui.ButtonBase(c.Key(id)).Basis(0).Grow(1).MinWidth(0).Height(theme.StoreNewCardHeight).
+		Padding(theme.Space12).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(entry.Name.Resolve(locale))
+	bg := sc.BG
+	hovered, pressed := box.Hovered(), box.Pressed()
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(box)
+		bg = pal.Glass(false).SettingsCardBG
+	}
+	if hovered || pressed {
+		bg = pal.Hover.Over(bg)
+	}
+	bui.AnimateSurfaceColors(box, bg, ui.Transparent, false)
+	bui.TactileCard(box, hovered, pressed, false, false)
+	handled, actionHovered := false, false
+	box.Children(func() {
+		ui.Column(c).Fill().MinWidth(0).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
+				renderStorePluginIcon(c, ctrl, entry, theme.HeightControl, theme.StoreIconGlyphSize, theme.RadiusMD,
+					sc.IconBG, sc.IconBorder, pal.DuoIconColors(pal.Text), hovered || pressed)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
+					ui.Text(c, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0)
+					ui.Text(c, entry.Summary.Resolve(locale)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
+				})
+			})
+			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				stamp := storeEntryDate(entry, "")
+				label := storeAuthorLabel(card) + " · " + storePublicationAge(c.Now(), stamp)
+				meta := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+				bui.Tooltip(c, meta, storeAuthorLabel(card)+" · "+stamp.Local().Format("2006-01-02 15:04"))
+				hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
+				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID), hasSettings,
+					installingID, onSelectTab, "app-store-new-")
+			})
+		})
+	})
+	bui.Probe(box, id)
+	if box.Clicked() && !handled && !actionHovered {
+		ctrl.closeStoreMenus()
+		ctrl.openStoreReadme(entry, card.installed)
+		c.Invalidate()
+	}
+}
+
+func storePublicationAge(now, stamp time.Time) string {
+	age := max(now.Sub(stamp), 0)
+	if age < time.Hour {
+		return theme.Tr("刚刚上架", "Just added")
+	}
+	if age < 24*time.Hour {
+		n := int(age / time.Hour)
+		return theme.Tr(fmt.Sprintf("%d 小时前", n), fmt.Sprintf("%dh ago", n))
+	}
+	if age < 7*24*time.Hour {
+		n := int(age / (24 * time.Hour))
+		return theme.Tr(fmt.Sprintf("%d 天前", n), fmt.Sprintf("%dd ago", n))
+	}
+	return stamp.Local().Format("2006-01-02")
+}

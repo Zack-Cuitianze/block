@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"block/internal/fuzzy"
 	"block/internal/plugins"
@@ -89,11 +90,8 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 	return snap
 }
 
-// storeView returns the filtered and ranked listing. Ranking rule (mirrored in
-// docs/plugins/reference/install-debug-and-store.md): with a search query, best match first;
-// otherwise, and as the tie-breaker, most catalog downloads first, then name,
-// then id. Both labels and ranks use the same published count. Local totals
-// are already included after aggregation and must not be added again.
+// storeView keeps search relevance first, then uses the chosen catalogue order.
+// New arrivals use the first successful listing, never the latest release date.
 func (c *Controller) storeView(locale string) *storeViewSnapshot {
 	base := c.storeBase()
 	query := strings.TrimSpace(c.storeQuery)
@@ -105,6 +103,7 @@ func (c *Controller) storeView(locale string) *storeViewSnapshot {
 		card  storeCard
 		score int
 		name  string
+		date  time.Time
 	}
 	list := make([]scored, 0, len(base.items))
 	for _, it := range base.items {
@@ -142,15 +141,18 @@ func (c *Controller) storeView(locale string) *storeViewSnapshot {
 			},
 			score: score,
 			name:  strings.ToLower(entry.Name.Resolve(locale)),
+			date:  storeEntryDate(entry, c.storeSort),
 		})
 	}
-	byName := c.storeSort == storeSortName
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
 		if query != "" && a.score != b.score {
 			return a.score > b.score
 		}
-		if da, db := a.card.downloads, b.card.downloads; !byName && da != db {
+		if c.storeSort != storeSortName && c.storeSort != storeSortDownloads && !a.date.Equal(b.date) {
+			return a.date.After(b.date)
+		}
+		if da, db := a.card.downloads, b.card.downloads; c.storeSort == storeSortDownloads && da != db {
 			return da > db
 		}
 		if a.name != b.name {
@@ -172,4 +174,13 @@ func updatableStoreEntries(ctrl *Controller) []plugins.StoreAppEntry {
 		return nil
 	}
 	return ctrl.storeBase().updatable
+}
+
+func storeEntryDate(entry plugins.StoreAppEntry, order string) time.Time {
+	value := entry.PublishedAt
+	if order == storeSortUpdated {
+		value = entry.UpdatedAt
+	}
+	stamp, _ := time.Parse(time.RFC3339, value)
+	return stamp
 }

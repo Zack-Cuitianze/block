@@ -49,6 +49,7 @@ type StoreAppEntry struct {
 	Stars          int           `json:"stars,omitempty"`
 	Verified       bool          `json:"verified,omitempty"`
 	Beta           bool          `json:"beta,omitempty"`
+	PublishedAt       string                       `json:"published_at,omitempty"`
 	UpdatedAt         string                       `json:"updated_at,omitempty"`
 	Permissions       []Permission                 `json:"permissions"`
 	PermissionReasons map[Permission]LocalizedText `json:"permission_reasons,omitempty"`

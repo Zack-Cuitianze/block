@@ -7,22 +7,19 @@ import (
 	"time"
 
 	"block/internal/fuzzy"
-	"block/internal/icons"
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
-// App Store listing. When ordered by downloads, each plugin carries its rank.
+// Compact App Store directory, without leaderboard ranks.
 
 const (
-	storeRankWidth   float32 = 18
-	storeRankTopN            = 3
-	storeRowPadY             = theme.Space10
-	storeRowPadX             = theme.Space12
-	storeListPad             = theme.Space4
-	storeSkeletonRow         = 6
+	storeRowPadY     = theme.Space8
+	storeRowPadX     = theme.Space12
+	storeListPad     = theme.Space4
+	storeSkeletonRow = 6
 )
 
 func storeListFrame(c *ui.Context, id string) ui.Element {
@@ -33,31 +30,17 @@ func storeListFrame(c *ui.Context, id string) ui.Element {
 	return list.Padding(storeListPad).Radius(theme.RadiusXL).Background(theme.Ocean().StoreCard().BG)
 }
 
-func storeRowDivider(c *ui.Context, ranked bool) {
-	// Borderless layout: row spacing replaces hairline dividers.
-	_ = c
-	_ = ranked
-}
-
 func renderStoreList(
 	c *ui.Context,
 	ctrl *Controller,
 	list []storeCard,
-	ranked bool,
 	locale, installingID string,
 	onSelectTab func(nextTab string),
 ) {
 	query := strings.TrimSpace(ctrl.storeQuery)
 	storeListFrame(c, "app-store-list").Children(func() {
-		for i, card := range list {
-			if i > 0 {
-				storeRowDivider(c, ranked)
-			}
-			rank := 0
-			if ranked {
-				rank = i + 1
-			}
-			renderStoreRow(c, ctrl, card, rank, query, locale, installingID, onSelectTab)
+		for _, card := range list {
+			renderStoreRow(c, ctrl, card, query, locale, installingID, onSelectTab)
 		}
 	})
 }
@@ -66,7 +49,6 @@ func renderStoreRow(
 	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
-	rank int,
 	query, locale, installingID string,
 	onSelectTab func(nextTab string),
 ) {
@@ -106,18 +88,9 @@ func renderStoreRow(
 
 	actionHandled, actionHovered := false, false
 	row.Children(func() {
-		if rank > 0 {
-			rankColor := pal.Placeholder
-			if rank <= storeRankTopN {
-				rankColor = pal.Text
-			}
-			ui.Text(c, strconv.Itoa(rank)).Width(storeRankWidth).Shrink(0).TextAlign(ui.End).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightTitle).TextColor(rankColor).SingleLine()
-		}
 		renderStorePluginIcon(
 			c, ctrl, entry,
-			theme.StoreIconBoxSize, theme.StoreIconGlyphSize, iconRadius,
+			theme.HeightControl, theme.StoreIconGlyphSize, iconRadius,
 			iconBG, iconBorder, iconColors, hovered || pressed,
 		)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
@@ -127,19 +100,19 @@ func renderStoreRow(
 					marks = fuzzy.HighlightRanges(name, query)
 				}
 				bui.HighlightedText(c, name, marks, theme.FontBody, theme.WeightTitle, pal.Text, pal.SearchHighlight).
-					FixedLineHeight(theme.LineBody).MinWidth(0).Shrink(1)
+					FixedLineHeight(theme.LineBody).MinWidth(0).MaxWidth(theme.StoreSearchFieldWidth).Shrink(1).SingleLine().Ellipsis("…")
 				if storeAppIsBeta(entry, card.installed, card.isInstalled) {
 					bui.BetaBadge(c, true)
 				}
 				if card.installed.NeedsUpdate {
 					renderPluginUpdateRequired(c)
 				}
+				if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {
+					ui.Text(c, summary).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Basis(0).Grow(1).MinWidth(0)
+				}
 			})
-			if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {
-				ui.Text(c, summary).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
-			}
-			renderStoreRowMeta(c, card, locale, rowBG)
+			renderStoreRowMeta(c, card, locale, ctrl.storeSort == storeSortDownloads)
 		})
 		actionHandled, actionHovered = renderStoreCardAction(c, ctrl, card, busy, hasSettings, installingID, onSelectTab)
 	})
@@ -151,26 +124,24 @@ func renderStoreRow(
 	}
 }
 
-// renderStoreRowMeta renders source/author, category tag, and download count.
-func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.Color) {
-	pal := theme.Ocean()
-	catLabel := plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
-	ui.Row(c).FillWidth().MinWidth(0).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-		renderStoreSource(c, card.entry.Author, card.source, fadeBG)
-		if catLabel != "" {
-			bui.SemanticTag(c, bui.TagOptions{
-				Label:   catLabel,
-				Tone:    bui.TagNeutral,
-				Compact: true,
-			})
-		}
-		ui.Row(c).Gap(theme.Space4).Margin(0, 0, 0, theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-			icons.Draw(c, icons.Download, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(c, formatDownloadCount(card.downloads)).Font("monospace").FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
-				TextColor(pal.TextSecondary).SingleLine()
-		})
-	})
+// Source identity remains visible without repeating colored badges in every row.
+func storeAuthorLabel(card storeCard) string {
+	if card.source == storeSourceOfficial {
+		return theme.Tr("Block 官方", "Block Official")
+	}
+	if author := strings.TrimSpace(card.entry.Author); author != "" {
+		return author
+	}
+	return theme.Tr("社区", "Community")
+}
+
+func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, showDownloads bool) {
+	label := storeAuthorLabel(card) + " · " + plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
+	if showDownloads {
+		label += " · " + formatDownloadCount(card.downloads) + theme.Tr(" 次下载", " downloads")
+	}
+	ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+		TextColor(theme.Ocean().TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
 }
 
 func renderStoreSkeleton(c *ui.Context) {
@@ -187,7 +158,7 @@ func renderStoreSkeleton(c *ui.Context) {
 	}
 	ui.Column(c.Key("app-store-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).Role(ui.RoleStatus).
 		Label(theme.Tr("正在加载插件目录", "Loading plugin catalog")).Children(func() {
-		ui.Box(c).FillWidth().Height(theme.StoreHeroHeight).Radius(theme.RadiusXL).
+		ui.Box(c).FillWidth().Height(theme.StoreNewCardHeight).Radius(theme.RadiusXL).
 			Background(skelBG).Opacity(alpha)
 		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
 			ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
@@ -198,21 +169,16 @@ func renderStoreSkeleton(c *ui.Context) {
 		})
 		storeListFrame(c, "app-store-skeleton-list").Children(func() {
 			for i := range storeSkeletonRow {
-				if i > 0 {
-					storeRowDivider(c, true)
-				}
 				row := ui.Row(c.Key("app-store-skeleton-"+strconv.Itoa(i))).FillWidth().MinWidth(0).
 					Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center)
 				if theme.GlassShellEnabled() {
 					bui.GroupCardSurface(row)
 				}
 				row.Children(func() {
-					bar(storeRankWidth, theme.StoreSkeletonLineH)
-					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize).Radius(theme.RadiusLG)
+					bar(theme.HeightControl, theme.HeightControl).Radius(theme.RadiusLG)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
 						bar(0, theme.StoreSkeletonLineH).WidthPercent(30)
 						bar(0, theme.StoreSkeletonLineH).WidthPercent(70)
-						bar(0, theme.StoreSkeletonLineH).WidthPercent(40)
 					})
 					bar(theme.StoreCardActionWidth, theme.HeightCompact).Radius(theme.RadiusMD)
 				})
