@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -468,9 +469,17 @@ func (wc *workspaceCollab) mergedFolderPeers(f *collabFolder) []collab.PeerCurso
 	if selfPeer != nil {
 		out = append(out, *selfPeer)
 	}
+	guestStart := len(out)
 	for _, p := range byKey {
 		out = append(out, p)
 	}
+	sort.Slice(out[guestStart:], func(i, j int) bool {
+		a, b := out[guestStart+i], out[guestStart+j]
+		if a.GuestID != b.GuestID {
+			return a.GuestID < b.GuestID
+		}
+		return a.PeerID < b.PeerID
+	})
 	return out
 }
 

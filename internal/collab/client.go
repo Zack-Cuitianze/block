@@ -553,7 +553,7 @@ func (rc *RoomClient) SendFolderReady(targetPeerID string, seq uint64, resp Fold
 	roomID := rc.roomID
 	rc.mu.RUnlock()
 
-	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("fready:"+roomID+":"+targetPeerID), raw)
+	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("fready:"+targetPeerID+":"+roomID), raw)
 	if err != nil {
 		return err
 	}

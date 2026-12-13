@@ -599,9 +599,14 @@ function receiveFolderFrame(frame) {
       if (writable !== nextWritable) {
         writable = nextWritable
         setEditable?.(writable)
-        if (!writable) pending.clear()
+        if (writable) {
+          for (const [id, bytes] of pending) sendUpdate(id, bytes)
+        } else {
+          pending.clear()
+        }
         showHint(frame.roleChanged?.reason || (writable ? '发起人已允许编辑' : '发起人已切换为只读查看'))
         connectedStatus()
+        scheduleCursor()
       }
       break
     }
