@@ -1605,7 +1605,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	pal := theme.Ocean()
 	entry := *r.Entry
 	indent := theme.TreeRowPadLeft + float32(r.Depth)*theme.TreeIndentStep
-	rowKey := "tree-row:" + entry.Path
+	type treeRowKey string
 	glassShell := theme.GlassShellEnabled()
 
 	if p.State.RenamingPath == entry.Path {
@@ -1717,9 +1717,13 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	menuTarget := p.State.ContextOpen && (p.State.ContextPath == entry.Path || (len(p.State.ContextPaths) > 1 && inSelection))
 	iconPickerTarget := p.State.IconPickerOpen && (p.State.IconPickerAnchor == "" || p.State.IconPickerAnchor == "tree") && p.State.IconPickerPath == entry.Path
 
-	relPath := sidebarRelPath(p.ActiveNotebook, entry.Path)
+	pickerEnabled := p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil
+	var relPath string
+	if pickerEnabled || len(p.FileIcons) > 0 || len(p.FileBadges) > 0 {
+		relPath = sidebarRelPath(p.ActiveNotebook, entry.Path)
+	}
 	customIcon, hasCustomIcon := p.FileIcons[relPath]
-	pickerEnabled := p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil && relPath != ""
+	pickerEnabled = pickerEnabled && relPath != ""
 
 	rowLeftPad := indent
 	rowGap := theme.Space6
@@ -1735,7 +1739,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		rowLeftPad = indent - theme.TreeIndentStep + theme.IconRow + rowGap
 	}
 
-	c.Key(rowKey)
+	c.Key(treeRowKey(entry.Path))
 	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		FocusRing(false).Role(ui.RoleTreeItem).AccessSelected(accessSelected).Label(entry.Name)
@@ -1772,9 +1776,11 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	}
 	p.State.TreeDragGate.Attach(btn, entry.Path, dragPayload, blockui.DefaultDragThreshold)
 	if !entry.IsDir {
+		// Keep the input callback small. It outlives this view pass.
+		state, path := p.State, entry.Path
 		btn.ObserveInput(func(ev ui.InputEvent) {
 			if ev.Kind == ui.InputPointerDown && ev.Button == 2 {
-				p.State.PendingMiddleOpenPath = entry.Path
+				state.PendingMiddleOpenPath = path
 			}
 		})
 	}
@@ -2058,16 +2064,17 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 	}
 	if isDropReorder || blockui.IsProbeEnabled() {
+		accent, path := pal.Accent, entry.Path
 		btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
 			if blockui.IsProbeEnabled() {
-				blockui.RecordBounds(rowKey, rect)
+				blockui.RecordBounds("tree-row:"+path, rect)
 			}
 			if isDropReorder {
 				y := rect.Y
 				if dropAfter {
 					y = rect.Y + rect.H - 2
 				}
-				pt.Fill(ui.Rect{X: rect.X + indent, Y: y, W: max(rect.W-indent-6, 16), H: 2}, pal.Accent, 1)
+				pt.Fill(ui.Rect{X: rect.X + indent, Y: y, W: max(rect.W-indent-6, 16), H: 2}, accent, 1)
 			}
 		})
 	}

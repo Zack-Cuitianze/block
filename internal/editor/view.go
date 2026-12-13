@@ -345,7 +345,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 							return
 						}
-						hovered := s.renderBlockRowMeta(c, i, readOnly, meta)
+						hovered := s.renderBlockRowMeta(c, i, readOnly, meta, &pal)
 						if hovered {
 							nextHover = i
 						}
@@ -966,14 +966,15 @@ func (s *Session) renderBlockRow(c *ui.Context, idx int, readOnly bool) bool {
 			break
 		}
 	}
+	pal := theme.Ocean()
 	return s.renderBlockRowMeta(c, idx, readOnly, frameBlockMeta{
 		PrevVisible: prev,
 		List:        s.computeListCtx(idx),
-	})
+	}, &pal)
 }
 
-func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta frameBlockMeta) bool {
-	pal := theme.Ocean()
+// The draw callbacks for all blocks in a frame share the same palette.
+func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta frameBlockMeta, pal *theme.Palette) bool {
 	b := &s.doc.Blocks[idx]
 	id := b.ID
 
@@ -1041,10 +1042,10 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 		}
 		if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isPreviewOnlyCodeBlock(idx) {
 			left := s.leftContentGutter()
-			s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, pal)
+			s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, *pal)
 		}
 		if dragTarget {
-			s.paintBlockDropMarker(p, r, b, pal)
+			s.paintBlockDropMarker(p, r, b, *pal)
 		}
 	})
 	if s.dragActive && s.dragBlockID == id {

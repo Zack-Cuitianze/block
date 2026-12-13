@@ -826,11 +826,13 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 			Rows:      []blockui.TooltipRow{{Trigger: tip}},
 		})
 	}
-	pill.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 2 && p.MenuState != nil {
-			p.MenuState.MiddleClosePath = path
-		}
-	})
+	if menu := p.MenuState; menu != nil {
+		pill.ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputPointerDown && ev.Button == 2 {
+				menu.MiddleClosePath = path
+			}
+		})
+	}
 
 	recordTabGhostMid(p.MenuState, ix, len(p.Tabs), pill.Bounds())
 	isDraggingSelf := p.MenuState != nil && p.MenuState.GhostActive && p.MenuState.GhostSourcePath == path
