@@ -104,9 +104,14 @@ func CoreDocumentAssocExtensions() []string {
 }
 
 // DefaultRuntimeAssocExtensions returns the built-in extensions used by
-// runtime OS "Open With" synchronization (core document and built-in preview
-// formats; code and configuration formats are not registered by default).
+// runtime OS "Open With" synchronization. Windows must retain all built-in
+// formats registered by the installer, including code and configuration files;
+// otherwise the first launch removes their freshly installed Open-With entries.
+// Other platforms keep the core document and built-in preview defaults.
 func DefaultRuntimeAssocExtensions() []string {
+	if runtime.GOOS == "windows" {
+		return BuiltinAssocExtensions()
+	}
 	return CoreDocumentAssocExtensions()
 }
 
