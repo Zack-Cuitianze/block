@@ -367,9 +367,9 @@ serve(async (method, params) => {
 - After AI generation pass `expected_selection` to guard the original range. On `-32006` stop, preserve edits and reselect before regenerating.
 - **AI API notes**: `host.ai.complete`'s `max_tokens` is deprecated and ignored by the host, so omit it; `host.ai.open_with_prompt` fills an empty draft for the user to review and send.
 
-## 3. How Users Install & Invoke
+## Using the example
 
-1. **Paste to install & confirm permissions**: Open **Settings → App Store → Import & Develop → Paste AI Code to Install…**, paste the multi-file output above, click **Install**, and approve the note, editor, and AI permissions. The plugin **enables automatically on first install**.
+1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Verify AI configuration**: Make sure an AI model is configured under **Settings → AI**.
 3. **Use it**:
    - Highlight text in any note and right-click **AI Polish Selection** (or press `Cmd/Ctrl + Alt + R`);

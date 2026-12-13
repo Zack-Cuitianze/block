@@ -497,6 +497,7 @@ var knownManifestTopKeys = map[string]bool{
 	"exec_allowlist":     true,
 	"surfaces":           true,
 	"icon":               true,
+	"ai":                 true,
 	"contributes":        true,
 }
 

@@ -1926,7 +1926,13 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 			ToolName: name,
 			Done:     true,
 		}
-	case "list_dev_plugins":
+	case "run_plugin_command":
+		return model.ProcessStep{
+			ID: fmt.Sprintf("tool-%d", time.Now().UnixNano()), Kind: model.ToolKindRun,
+			Title: theme.Tr("请求执行插件命令", "Request plugin command"), Detail: fmt.Sprintf("%v / %v", args["id"], args["command_id"]),
+			ToolName: name, Done: true,
+		}
+	case "list_dev_plugins", "list_installed_plugins":
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,

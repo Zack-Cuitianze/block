@@ -22,6 +22,7 @@ const MODULAR_RAW_MD_FILES = [
   "templates/06-contributes-recipes.md",
   "reference/host-api-reference.md",
   "reference/manifest-and-ui-schema.md",
+  "reference/workflows.md",
   "reference/install-debug-and-store.md",
 ];
 
@@ -134,6 +135,7 @@ export default defineConfig({
               items: [
                 { text: "01 · Full Host API Dictionary", link: "/plugins/reference/host-api-reference" },
                 { text: "02 · Manifest & UI Schema", link: "/plugins/reference/manifest-and-ui-schema" },
+                { text: "Lifecycle & Recovery", link: "/plugins/reference/workflows" },
                 { text: "03 · Install, Debug & Store", link: "/plugins/reference/install-debug-and-store" },
               ],
             },
@@ -161,7 +163,7 @@ export default defineConfig({
       lang: "zh-CN",
       link: "/zh/",
       title: "Block 文档",
-      description: "Block 模块化插件开发文档：L0 架构总控地图、6 份零删节可运行模板与菜谱、全量 host.* API 字典、UI Schema 与零 Git 安装指南。",
+      description: "Block 插件开发指南、示例、接口、安装和发布。",
       themeConfig: {
         siteTitle: "Block 文档",
         nav: [
@@ -197,6 +199,7 @@ export default defineConfig({
               items: [
                 { text: "01 · 全量 host.* API 字典", link: "/zh/plugins/reference/host-api-reference" },
                 { text: "02 · 清单、UI 与扩展点", link: "/zh/plugins/reference/manifest-and-ui-schema" },
+                { text: "生命周期与失败恢复", link: "/zh/plugins/reference/workflows" },
                 { text: "03 · 安装、调试与公开商店", link: "/zh/plugins/reference/install-debug-and-store" },
               ],
             },
@@ -239,6 +242,7 @@ export default defineConfig({
   async buildEnd(site) {
     const rawCopies: Array<[string, string]> = [
       [aiGuide, aiGuide],
+      ["plugins/reference/block-plugin.d.ts", "plugins/reference/block-plugin.d.ts"],
       [llmsTxt, llmsTxt],
       [zhAiGuide, zhAiGuide],
       [zhLlmsTxt, zhLlmsTxt],

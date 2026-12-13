@@ -740,6 +740,28 @@ func (rt *Runtime) resolveNotebookRoot(requested string) (string, error) {
 	return "", fmt.Errorf("notebook root %q is not registered in host", requested)
 }
 
+func runtimeCapabilities(contributions, system bool) []string {
+	capabilities := []string{
+		"kv_tooltip", "treemap", "host_perf", "checklist", "form_layout", "multi_notebook",
+		"card_collapse", "metric_tone", "log_columns", "file_picker", "action_feedback", "note_revision",
+		"sidebar_sections", "file_badges", "sidebar_menu", "backdrops", "status_icon", "toast_icon",
+		"notes_open", "log_actions", "log_media", "action_progress", "panel_toggle", "editor_insert_mode", "dialog_token",
+		"checklist_add_folder", "item_icons", "tab_menu", "file_path", "log_timeline",
+		"progress_bar", "segmented_status", "toast_banner", "open_settings", "form_autosave", "button_link",
+		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline", "store_changelog", "menubar",
+	}
+	if contributions {
+		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token")
+	}
+	if system {
+		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path", "system_open_file")
+	}
+	if goruntime.GOOS == "darwin" {
+		capabilities = append(capabilities, "menubar_drop")
+	}
+	return capabilities
+}
+
 func (rt *Runtime) Initialize(ctx context.Context) error {
 	locale := rt.cfg.Locale
 	if locale == "" {
@@ -762,27 +784,7 @@ func (rt *Runtime) Initialize(ctx context.Context) error {
 	if themeName == "" {
 		themeName = "system"
 	}
-	capabilities := []string{
-		"kv_tooltip", "treemap", "host_perf", "checklist", "form_layout", "multi_notebook",
-		"card_collapse", "metric_tone", "log_columns", "file_picker", "action_feedback", "note_revision",
-		"sidebar_sections", "file_badges", "sidebar_menu", "backdrops", "status_icon", "toast_icon",
-		"notes_open", "log_actions", "log_media", "action_progress", "panel_toggle", "editor_insert_mode", "dialog_token",
-		"checklist_add_folder", "item_icons", "tab_menu", "file_path", "log_timeline",
-		"progress_bar", "segmented_status", "toast_banner", "open_settings", "form_autosave", "button_link",
-		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline",
-	}
-	if rt.cfg.ContribHost != nil {
-		capabilities = append(capabilities, "sidebar_ignored_dirs")
-	}
-	if rt.cfg.SystemIntegration {
-		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path", "system_open_file")
-	}
-	// Every desktop host has menu bar icons; only macOS takes drops on them.
-	capabilities = append(capabilities, "menubar")
-	if goruntime.GOOS == "darwin" {
-		capabilities = append(capabilities, "menubar_drop")
-	}
-	capabilities = append(capabilities, "store_changelog")
+	capabilities := runtimeCapabilities(rt.cfg.ContribHost != nil, rt.cfg.SystemIntegration)
 	params := map[string]any{
 		"plugin_id":       rt.manifest.ID,
 		"data_dir":        rt.cfg.DataDir,

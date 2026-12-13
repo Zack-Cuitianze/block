@@ -12,17 +12,17 @@
 | --- | --- | --- | --- |
 | 快捷键/命令面板操作 | `commands` | `plugin.command` | 免声明（按动作加） |
 | 右上角顶栏按钮与角标 | `titlebar_buttons` | `host.titlebar.set_button` | 免声明（`ui:titlebar`） |
-| 笔记右上角「⋯」菜单 | `page_menu` | `plugin.command`（`note`） | 免声明（读文 `notes:read`） |
+| 笔记右上角「⋯」菜单 | `page_menu` | `plugin.command`（`note`） | 读文需 `notes:read` |
 | 选中正文右键改写 | `editor_menu` | `host.editor.selection`/`insert` | `editor:read`、`editor:write` |
 | 右键文件树笔记/目录 | `sidebar_menu` | `plugin.command`（`note`/`folder`） | 复制需 `system:clipboard_write` |
 | 右键标签页（含外部文件） | `tab_menu` | `plugin.command`（`file`） | `notes:path`、`system:clipboard_write` |
-| 系统菜单栏常驻图标/拖放 | `menubar_items` | `host.menubar.set` | 免声明（剪贴板 `clipboard_read`） |
+| 系统菜单栏常驻图标/拖放 | `menubar_items` | `host.menubar.set` | 示例需 `system:clipboard_read`、`system:clipboard_write` |
 | 右侧滑出工具/草稿面板 | `panels` | `host.ui.open_panel`/`toggle_panel` | 免声明（`ui:panels`） |
-| 文件树底部折叠卡片 | `sidebar_sections` | `host.ui.refresh`（`sidebar_section:`） | 免声明（列文 `notes:read`） |
+| 文件树底部折叠卡片 | `sidebar_sections` | `host.ui.refresh`（`sidebar_section:`） | 示例需 `notes:read`、`events:workspace` |
 | 居中表单/二次确认弹窗 | `dialogs` | `host.ui.open_dialog`/`close_dialog` | 免声明（`ui:notify`） |
 | 嵌进内置设置页末尾的小卡 | `settings_sections` | `host.storage.get`/`set` | 免声明（`ui:settings`） |
-| 底部状态栏实时字数 | `status_items` | `host.status.set` | 免声明（读文 `notes:read`） |
-| 文件树笔记行尾计数角标 | `file_badges` | `host.sidebar.set_badges` | 免声明（扫文 `notes:read`） |
+| 底部状态栏实时字数 | `status_items` | `host.status.set` | 示例需 `notes:read`、`events:workspace`、`events:note_saved` |
+| 文件树笔记行尾计数角标 | `file_badges` | `host.sidebar.set_badges` | 示例需 `notes:read`、`events:note_saved` |
 | 笔记/文件夹自定义图标包 | `file_icons` | `host.sidebar.set_file_icons` | 免声明（`ui:sidebar`） |
 | 文件树和搜索隐藏目录 | `ignored_dirs` | `host.sidebar.set_ignored_dirs` | 免声明（`ui:sidebar`） |
 | 标签页预览 .csv/.epub | `file_viewers` | `window.blockView`（`readText`/`getFileUrl`） | 只读免权限免 `main.js` |
@@ -30,7 +30,7 @@
 | 特定后缀/代码块语法高亮 | `languages` | 无需 host API（纯声明式） | 必须 `permissions: []`、免 `main.js` |
 | 浅色/深色护眼主题皮肤 | `themes` | `host.ui.set_theme_skin`/`theme_skin_state` | 免声明（`ui:appearance`） |
 | 写作区底层铺点阵纸/水印 | `backdrops` | `host.ui.set_backdrop`/`backdrop` | 免声明（`ui:appearance`） |
-| 自定义代码块或提示卡 | `block_decorators` | 渲染器或注释签名 | 免声明（插入 `editor:write`） |
+| 自定义代码块或提示卡 | `block_decorators` | 渲染器或注释签名 | 插入需 `editor:write` |
 
 <!-- recipe:start commands -->
 ## `commands` · 命令/快捷键

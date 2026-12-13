@@ -1,37 +1,18 @@
-# Block Documentation
+# Block plugin development
 
-> Block (https://block.cooool.top) is a free, open-source (Apache 2.0), local-first Markdown block note-taking desktop app for macOS, Windows, and Linux. Plugins run inside an off-heap `wazero` + `quickjs-ng` sandbox (growing on demand up to 3 GiB; supports sync & `async`) or offline same-origin WebViews (`file_viewers` / `stages` with zero-copy HTTP Range streaming). Newly installed plugins enable automatically, support local MCP zero-manual development and zero-Git paste-to-install directly from AI replies, and publish to the public App Store via independent GitHub repos with the `blockmd-plugin` topic (no PR required). Generated automatically by `bun run docs:sync` (**82** AST-verified `host.*` methods, **21** `contributes` keys).
-
-## Documentation Home & Entry Points
-
-- [Documentation Center (English)](https://docs.block.cooool.top/): Main English entry point and 1+6+3 modular plugin docs
-- [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Chinese documentation home
-- [Chinese llms.txt](https://docs.block.cooool.top/zh/llms.txt): Chinese index for LLMs and coding agents
-- [AI Router Spec (plugin-dev-for-ai.md)](https://docs.block.cooool.top/plugin-dev-for-ai.md): L0 master architecture map, starter skeleton, and direct raw Markdown links to all modules
-
-## L0 · Master Map (<= 6 KB, Read First)
-
-- [Existing plugins and host dependencies](https://docs.block.cooool.top/plugins/catalog.md) Find plugin IDs, commands, actions and native features by task
-- [00 · Architecture & Router (Web)](https://docs.block.cooool.top/plugins/00-architecture-and-router) · [Raw Markdown](https://docs.block.cooool.top/plugins/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, user-intent router, and 5 zero-error rules
-
-## L1 · Complete Runnable Scenario Templates & Recipes (Zero Truncation)
-
-- [Template 01 · Zero-Dependency Single-File Tool](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md): `/* @block-plugin {...} */` paste-to-install, sync/`async`, forms, storage, toast
-- [Template 02 · Note Editor & AI Assistant](https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md): Note CRUD (`expected_revision` & dirty guard), selection edit, `host.ai.complete`, save hook
-- [Template 03 · File Tree & Native/External Open](https://docs.block.cooool.top/plugins/templates/03-file-tree-and-open.md): Non-Markdown files in tree, context menus, `host.workspace.open_file`, `host.system.open_file`, paginated `host.fs.list`
-- [Template 04 · Custom File Viewer (Any Format)](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md): Open any custom format (docx/xlsx/epub/PDF/media) in Block tabs; zero-`main.js` declarative `contributes.file_viewers` + `getFileUrl()` Range stream + `stages` + `host.fs.create_asset_url()`
-- [Template 05 · Zero-JS Language & Theme Skin](https://docs.block.cooool.top/plugins/templates/05-language-and-theme.md): Declarative `contributes.languages` + `grammars/*.json` and Ocean Paper `contributes.themes`
-- [Template 06 · Contributes Recipes (All 21 Mount Points)](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md): Minimal complete runnable plugin per `contributes` key (`manifest.json` + `main.js` + assets), sliceable by key via MCP
-
-## L2 · Exhaustive Authoritative References
-
-- [Reference 01 · Full `host.*` API Dictionary (82 methods)](https://docs.block.cooool.top/plugins/reference/host-api-reference.md): Go AST auto-synced index table, request/response JSON, relative vs absolute path rules, error codes, and minimal call snippets
-- [Reference 02 · Manifest, UI & Contributions Schema](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md): Full `manifest.json`, Local Dev Lenient vs Public Store Strict table, 16 standalone `UIItem` cards, all 21 `contributes`, and complete `window.blockView` API
-- [Reference 03 · Install, Debugging & Public Store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md): Local MCP zero-manual flow, zero-Git paste install, `.zip`/folder import, Copy Error for AI, public Store `blockmd-plugin` crawling, and `block-plugin-check`
-
-## Website & Repository Resources
-
-- [Block Website](https://block.cooool.top/en/): Product overview and downloads
-- [Website llms.txt](https://block.cooool.top/llms.txt): Product overview summary
-- [Latest Release Metadata (latest.json)](https://block.cooool.top/api/latest.json): Latest version and download metadata per platform
-- [GitHub Repository](https://github.com/eachann1024/block): Desktop source code and documentation source
+- [Start here](https://docs.block.cooool.top/plugin-dev-for-ai.md)
+- [README](https://docs.block.cooool.top/plugins/README.md)
+- [catalog](https://docs.block.cooool.top/plugins/catalog.md)
+- [00-architecture-and-router](https://docs.block.cooool.top/plugins/00-architecture-and-router.md)
+- [templates/01-single-file-tool](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md)
+- [templates/02-note-editor-ai](https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md)
+- [templates/03-file-tree-and-open](https://docs.block.cooool.top/plugins/templates/03-file-tree-and-open.md)
+- [templates/04-large-file-viewer](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md)
+- [templates/05-language-and-theme](https://docs.block.cooool.top/plugins/templates/05-language-and-theme.md)
+- [templates/06-contributes-recipes](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md)
+- [reference/host-api-reference](https://docs.block.cooool.top/plugins/reference/host-api-reference.md)
+- [reference/manifest-and-ui-schema](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md)
+- [reference/workflows](https://docs.block.cooool.top/plugins/reference/workflows.md)
+- [reference/install-debug-and-store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md)
+- [TypeScript](https://docs.block.cooool.top/plugins/reference/block-plugin.d.ts)
+- [GitHub](https://github.com/eachann1024/block)

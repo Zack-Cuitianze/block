@@ -1334,7 +1334,7 @@ declare namespace BlockPlugin {
     /** Asynchronously trigger plugin.render for an already-open surface. */
     "host.ui.refresh": {
       params: {
-        /** Surface name declared by this plugin (e.g. "settings_page", "panel:<id>", "dialog:<id>"). */
+        /** Surface name declared by this plugin (e.g. `settings_page`, `panel:<id>`, `dialog:<id>`). */
         surface: string;
       };
       result: { ok: true; skipped?: true };

@@ -65,3 +65,26 @@
 - **保存后重复运行或错误不消失**。同一路径的事件可合并或排队，插件自身写入不会回送给自己。`skipped` 保留旧失败，`pending_confirm` 由插件接管确认并清除旧失败。系统事件与保存事件的返回处理不同，详见[宿主回调与错误处理](reference/host-api-reference.md)。
 
 新插件从[挂载点示例](templates/06-contributes-recipes.md)开始，字段和权限查[清单与 UI](reference/manifest-and-ui-schema.md)。复用现有代码时以当前接口字典为准，历史仓里的旧字段可能已移除。
+
+<!-- generated:capabilities -->
+## 自动生成的能力索引
+
+由商店快照、内嵌清单和 Go 源码生成。商店只提供部分字段，当前安装的完整声明查 `get_plugin_status`。
+
+| 插件 | 来源 | 已知扩展点、页面与声明权限 |
+| --- | --- | --- |
+| `block-canvas-dots` | blockmd-plugins/block-canvas-dots | `settings_page`, `storage`, `ui:settings`, `ui:appearance` |
+| `block-collab` | 内嵌 | `settings_page` |
+| `block-copy-path` | blockmd-plugins/block-copy-path | `settings_page`, `storage`, `ui:commands`, `ui:sidebar`, `notes:path`, `system:clipboard_write` |
+| `block-file-icons` | blockmd-plugins/block-file-icons | `settings_page`, `storage`, `ui:sidebar` |
+| `block-glass-shell` | 内嵌 | `themes`, `settings_page` |
+| `block-image-host` | blockmd-plugins/block-image-host | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:fs`, `system:clipboard_read`, `system:clipboard_write`, `ui:menubar`, `ui:commands` |
+| `block-ocean` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
+| `block-poop-everywhere` | blockmd-plugins/block-poop-everywhere | `settings_page`, `storage`, `notes:read`, `notes:write`, `events:note_saved`, `system:fs`, `ui:titlebar`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `editor:read`, `editor:write`, `events:workspace` |
+| `block-solid-shell` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
+| `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved` |
+| `block-tag-manager` | itjun/block-tag-manager | `settings_page`, `notes:read`, `notes:write`, `events:note_saved`, `events:workspace` |
+| `block-tarot` | blockmd-plugins/block-tarot | `settings_page`, `ui:appearance`, `events:workspace`, `events:note_saved`, `notes:read`, `ai:complete` |
+| `block-warm-paper` | blockmd-plugins/block-warm-paper | `settings_page`, `ui:appearance` |
+
+`contributes` · `backdrops`, `block_decorators`, `commands`, `dialogs`, `editor_menu`, `file_badges`, `file_icons`, `file_viewers`, `ignored_dirs`, `languages`, `menubar_items`, `page_menu`, `panels`, `settings_sections`, `sidebar_menu`, `sidebar_sections`, `stages`, `status_items`, `tab_menu`, `themes`, `titlebar_buttons`

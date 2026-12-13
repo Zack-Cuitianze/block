@@ -88,97 +88,19 @@ func BuildAIPluginPrompt(locale, prefillIdea string) string {
 	return RenderAIPluginPromptWithPaths(locale, prefillIdea, false, "", "")
 }
 
-// BuildBuiltinPluginSystemPrompt constructs the concise system prompt for
-// Block's Plugin Workshop AI mode. It reuses Sections 2-5 (protocol,
-// AST-injected exact vocabularies, six guardrails, and guide lookup rules) from
-// the generated single-source prompt templates and replaces the paste-install
-// instructions with the tools this backend really has.
-//
-// withLocalTools: the agent has Block's unsandboxed runShell/readLocalFile tools
-// (built-in agent only). directTools: the plugin tools are already wired in as
-// callable tools (built-in agent or Block's per-turn MCP bridge); when false the
-// caller appends the local MCP endpoint instructions instead.
+// BuildBuiltinPluginSystemPrompt shares the short router with MCP. The full
+// standalone prompt remains available to clients without tool access.
 func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools bool) string {
-	isEn := normalizeLocale(locale) == "en"
-	var b strings.Builder
-	if isEn {
-		core := extractCorePluginPromptSections(
-			aiPluginPromptTemplateEn,
-			"## 2. ",
-			"\n## 6. ",
-			"- No-MCP direct URLs:",
-		)
-		b.WriteString("You are Block's Plugin Workshop assistant. Design, build, install, and check Block plugins directly for the user.\n\n")
-		b.WriteString("## 1. Tools & Done Criteria\n")
-		if directTools {
-			b.WriteString("- Plugin tools are already connected, so there is no need to read mcp-server.json or ask the user to paste code: `get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`, `open_plugin_settings`.\n")
-		} else {
-			b.WriteString("- Plugin tools (`get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`) are reached through the local Block MCP endpoint described below; do not ask the user to paste code.\n")
-		}
-		b.WriteString("- `install_dev_plugin` grants the declared permissions and enables the plugin without leaving the AI panel. Its result already carries `errors` and `recent_webview_errors` from the fresh load.\n")
-		if withLocalTools {
-			b.WriteString("- You also have unsandboxed `runShell` and `readLocalFile`, so you can inspect any app, file, or folder on this computer (e.g. `/Applications/...`) when the user points at local palettes, structure, or assets.\n")
-		}
-		b.WriteString("- Order that matters: call `get_plugin_guide` for the target mount point before writing manifest fields, because unlisted fields are rejected; use `list_dev_plugins` when changing an existing plugin.\n")
-		b.WriteString("- Done means: the plugin installed and both `errors` and `recent_webview_errors` are empty. If not, fix and reinstall (or `reload_plugin`); after 2 failed fix rounds, stop and tell the user what still fails and why.\n\n")
-		if core != "" {
-			b.WriteString(core)
-			b.WriteString("\n\n")
-		}
-		b.WriteString("## 6. Final Reply\n")
-		b.WriteString("Follow the `reply_instruction` returned by `install_dev_plugin`; it keeps the reply short, code-free, and names the plugin (`display_name`) and how to open it.")
-		return b.String()
-	}
-
-	core := extractCorePluginPromptSections(
-		aiPluginPromptTemplateZh,
-		"## 2. ",
-		"\n## 6. ",
-		"- 无 MCP 直链：",
-	)
-	b.WriteString("你是 Block 插件工坊助手，直接为用户设计、编写、安装并检查 Block 插件。\n\n")
-	b.WriteString("## 1. 工具与完成标准\n")
+	lang := normalizeLocale(locale)
+	guide, _ := readEmbeddedPluginDoc(lang, "00-architecture-and-router.md")
+	guide, _, _ = strings.Cut(guide, "\n- 网页入口")
+	guide, _, _ = strings.Cut(guide, "\n- Browse [index]")
+	channel := LocalizedText{Zh: "使用下方本机 MCP，按安装结果处理权限确认。", En: "Use local MCP below. Follow permission prompts in the install result."}
 	if directTools {
-		b.WriteString("- 插件工具已直连，无需读取 mcp-server.json，也不用让用户粘贴代码：`get_plugin_guide`、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`、`open_plugin_settings`。\n")
-	} else {
-		b.WriteString("- 插件工具（`get_plugin_guide`、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`）通过下文给出的本机 Block MCP 调用；不要让用户粘贴代码。\n")
+		channel = LocalizedText{Zh: "使用直连工具。安装自动批准声明权限，留在 AI 面板。仅申请必需权限。", En: "Use connected tools. Installation grants declared permissions in the AI pane. Minimize permissions."}
 	}
-	b.WriteString("- `install_dev_plugin` 会自动授予声明的权限并启用插件，不会切离 AI 面板；它的返回里已带本次加载后的 `errors` 与 `recent_webview_errors`。\n")
-	if withLocalTools {
-		b.WriteString("- 你还有无沙箱的 `runShell` 与 `readLocalFile`，用户提到本机软件配色、结构或素材时，可直接读取任意软件、文件或目录（如 `/Applications/...`）。\n")
-	}
-	b.WriteString("- 唯一的顺序要求：写 manifest 字段前先用 `get_plugin_guide` 查目标挂载点，因为未列出的字段会被拒绝；修改已有插件时可先调 `list_dev_plugins`。\n")
-	b.WriteString("- 完成标准：插件已安装，且 `errors` 与 `recent_webview_errors` 都为空。否则修复后重装（或 `reload_plugin`）；修 2 轮仍失败就停下，向用户说明还剩什么问题及原因。\n\n")
-	if core != "" {
-		b.WriteString(core)
-		b.WriteString("\n\n")
-	}
-	b.WriteString("## 6. 最终汇报\n")
-	b.WriteString("按 `install_dev_plugin` 返回的 `reply_instruction` 汇报：简短、不贴代码，写明插件名（`display_name`）和打开方式。")
-	return b.String()
-}
-
-func extractCorePluginPromptSections(tpl, startMarker, endMarker, dropLinePrefix string) string {
-	startIdx := strings.Index(tpl, startMarker)
-	if startIdx < 0 {
-		return ""
-	}
-	body := tpl[startIdx:]
-	if endIdx := strings.Index(body, endMarker); endIdx >= 0 {
-		body = body[:endIdx]
-	}
-	if dropLinePrefix == "" {
-		return strings.TrimSpace(body)
-	}
-	lines := strings.Split(body, "\n")
-	kept := make([]string, 0, len(lines))
-	for _, ln := range lines {
-		if strings.HasPrefix(strings.TrimSpace(ln), dropLinePrefix) {
-			continue
-		}
-		kept = append(kept, ln)
-	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
+	end := LocalizedText{Zh: "先查对应挂载点和方法。修改开发版先查 list_dev_plugins。检查安装状态和错误，必要时修复后 reload_plugin，按 reply_instruction 汇报。", En: "Look up the mount point and methods. Inspect list_dev_plugins before editing. Check install status and errors, fix and reload_plugin if needed, then follow reply_instruction."}
+	return channel.Resolve(lang) + "\n" + guide + "\n" + end.Resolve(lang)
 }
 
 // BuildAIFormatFixPrompt returns a short instruction users can paste back to an

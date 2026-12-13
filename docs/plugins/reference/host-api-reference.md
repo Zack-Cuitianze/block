@@ -499,7 +499,7 @@ Params:
 
 Returns: `{ ok: true; url: string; path: string; name: string; size: number; mime_type: string }`
 
-- Returns /__asset/<token>/<escaped-name> with HTTP Range support (no Content-Disposition: attachment); capped at 256 tokens per plugin (FIFO) and revoked on stop/unload.
+- Returns `/__asset/<token>/<escaped-name>` with HTTP Range support (no Content-Disposition: attachment); capped at 256 tokens per plugin (FIFO) and revoked on stop/unload.
 - Protected host files in data_dir are blocked (-32001); returns -32005 if asset streaming is unavailable.
 
 ```js
@@ -842,7 +842,7 @@ Params:
 Returns: `{ id: string; path: string; previous_paths: string[]; identity_verified: boolean; root_identity?: string }`
 
 - Omitting all selectors targets the active notebook; returns -32003 if none is active or the selector is unregistered.
-- Creates and returns <data_dir>/notebooks/<id> automatically.
+- Creates and returns `<data_dir>/notebooks/<id>` automatically.
 
 ```js
 const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
@@ -1773,7 +1773,7 @@ Params:
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `surface` | `string` | ✓ | Surface name declared by this plugin (e.g. "settings_page", "panel:<id>", "dialog:<id>"). |
+| `surface` | `string` | ✓ | Surface name declared by this plugin (e.g. `settings_page`, `panel:<id>`, `dialog:<id>`). |
 
 Returns: `{ ok: true; skipped?: true }`
 
@@ -1955,5 +1955,5 @@ callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
 
 ## 6. `ui_capabilities` Keys & Platform Notes
 
-- **Complete capability key list** (advertised in `plugin.initialize`): `kv_tooltip`, `treemap`, `host_perf`, `checklist`, `checklist_add_folder`, `form_layout`, `multi_notebook`, `card_collapse`, `metric_tone`, `log_columns`, `file_picker`, `action_feedback`, `action_progress`, `note_revision`, `sidebar_sections`, `file_badges`, `sidebar_menu`, `sidebar_ignored_dirs`, `backdrops`, `status_icon`, `toast_icon`, `notes_open`, `log_actions`, `log_media`, `panel_toggle`, `editor_insert_mode`, `dialog_token`, `item_icons`, `tab_menu`, `file_path`, `log_timeline`, `progress_bar`, `segmented_status`, `toast_banner`, `open_settings`, `form_autosave`, `button_link`, `save_download`, `store_changelog`, `system_integration`, `save_dialog_directory`, `reveal_path`, `menubar`, `menubar_drop` (macOS only), `fs_chunked`, `fs_create_asset_url`, `workspace_open_file`, `system_open_file`, `input_multiline`.
+- Plugins read `ui_capabilities` in `plugin.initialize`. Request `host-capabilities` alone via `get_plugin_guide` for live platform, version, capability keys, methods and permissions as JSON. `selection_token` signals guarded selection support. Availability does not grant access.
 - **Platform notes**: macOS uses Notification Center (click targets persist 7 days across restarts), Keychain, and Dock; Windows uses native notifications, Credential Manager, and taskbar badge; Linux uses desktop notifications (`actions` needed for click-through), Secret Service (must be unlocked), Unity Launcher Dock, and logind wake events. Up to 128 native notifications are tracked per run.

@@ -286,8 +286,8 @@ serve((method, params) => {
 });
 ```
 
-## Part 3 · How Users Install & Invoke
+## Using the example
 
-1. **Paste to install**: Open **Settings → App Store → Import & Develop → Paste AI Code to Install…**, paste either multi-file block above, and click **Install**. Neither plugin needs sensitive permissions, and both **enable automatically on first install**.
+1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Test syntax highlighting**: Type a ```` ```logfmt ```` fenced code block in any note or open a `.logfmt` file in Block; `.logfmt` and `.slog` also sync into your OS "Open With" menu automatically.
 3. **Toggle the theme skin**: Open **Settings → Installed → Warm Paper Theme**, flip the switch, and click **Apply**—or press `Cmd/Ctrl + Shift + P` and run **Toggle Warm Paper Theme**. Disabling or uninstalling restores the default theme immediately.

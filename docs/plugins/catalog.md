@@ -65,3 +65,26 @@ Go paths below default to `internal/plugins/`. Existing public fields, menus, gr
 - **Repeated saves or lingering failures**. Events for a path can coalesce or queue. Plugins receive no echo of their own writes. `skipped` keeps an earlier failure. `pending_confirm` transfers confirmation to the plugin and clears stale failure state. System and save events interpret results differently. See [host callbacks and error handling](reference/host-api-reference.md).
 
 Start new work with [mount-point recipes](templates/06-contributes-recipes.md) and the [manifest and UI schema](reference/manifest-and-ui-schema.md). Check older examples against the current API dictionary before reusing them.
+
+<!-- generated:capabilities -->
+## Generated capability index
+
+Generated from the store snapshot, bundled manifests and Go source. Store entries expose partial fields. Use `get_plugin_status` for the installed manifest.
+
+| Plugin | Source | Known contributions, surfaces and permissions |
+| --- | --- | --- |
+| `block-canvas-dots` | blockmd-plugins/block-canvas-dots | `settings_page`, `storage`, `ui:settings`, `ui:appearance` |
+| `block-collab` | Bundled | `settings_page` |
+| `block-copy-path` | blockmd-plugins/block-copy-path | `settings_page`, `storage`, `ui:commands`, `ui:sidebar`, `notes:path`, `system:clipboard_write` |
+| `block-file-icons` | blockmd-plugins/block-file-icons | `settings_page`, `storage`, `ui:sidebar` |
+| `block-glass-shell` | Bundled | `themes`, `settings_page` |
+| `block-image-host` | blockmd-plugins/block-image-host | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:fs`, `system:clipboard_read`, `system:clipboard_write`, `ui:menubar`, `ui:commands` |
+| `block-ocean` | Bundled | `themes`, `settings_page`, `ui:appearance` |
+| `block-poop-everywhere` | blockmd-plugins/block-poop-everywhere | `settings_page`, `storage`, `notes:read`, `notes:write`, `events:note_saved`, `system:fs`, `ui:titlebar`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `editor:read`, `editor:write`, `events:workspace` |
+| `block-solid-shell` | Bundled | `themes`, `settings_page`, `ui:appearance` |
+| `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved` |
+| `block-tag-manager` | itjun/block-tag-manager | `settings_page`, `notes:read`, `notes:write`, `events:note_saved`, `events:workspace` |
+| `block-tarot` | blockmd-plugins/block-tarot | `settings_page`, `ui:appearance`, `events:workspace`, `events:note_saved`, `notes:read`, `ai:complete` |
+| `block-warm-paper` | blockmd-plugins/block-warm-paper | `settings_page`, `ui:appearance` |
+
+`contributes` · `backdrops`, `block_decorators`, `commands`, `dialogs`, `editor_menu`, `file_badges`, `file_icons`, `file_viewers`, `ignored_dirs`, `languages`, `menubar_items`, `page_menu`, `panels`, `settings_sections`, `sidebar_menu`, `sidebar_sections`, `stages`, `status_items`, `tab_menu`, `themes`, `titlebar_buttons`

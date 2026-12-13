@@ -354,8 +354,8 @@ serve(async (method, params) => {
 });
 ```
 
-## 2. How Users Install & Invoke
+## Using the example
 
-1. **Paste to install & confirm permissions**: Open **Settings → App Store → Import & Develop → Paste AI Code to Install…**, paste the block above, click **Install**, and approve filesystem, path, and open permissions. The plugin **enables automatically on first install**.
+1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Right-click in file tree or tabs**: Right-click any PDF or document in the file tree or tab bar and choose **Open in New Block Tab** (Block's native preview) or **Open in External App** (OS default reader).
 3. **Scan external folders**: Open **Settings → Installed → Document Scanner & Quick Opener**, click **Choose Folder…** or **Scan Folder**, and click any listed document row to launch it.

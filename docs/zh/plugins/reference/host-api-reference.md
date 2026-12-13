@@ -499,7 +499,7 @@ callHost("host.fs.copy", { from: srcPath, to: dstPath, overwrite: true });
 
 返回：`{ ok: true; url: string; path: string; name: string; size: number; mime_type: string }`
 
-- 返回 /__asset/<token>/<escaped-name>，支持 HTTP Range 且无 Content-Disposition: attachment；每插件池上限 256 个（FIFO），停用/卸载自动吊销。
+- 返回 `/__asset/<token>/<escaped-name>`，支持 HTTP Range 且无 Content-Disposition: attachment；每插件池上限 256 个（FIFO），停用/卸载自动吊销。
 - 禁止为 data_dir 下受保护宿主文件签发链接（-32001）；无资产服务环境报 -32005。
 
 ```js
@@ -842,7 +842,7 @@ callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title
 返回：`{ id: string; path: string; previous_paths: string[]; identity_verified: boolean; root_identity?: string }`
 
 - 所有选择器都省略时解析当前活动笔记本；无活动笔记本或选择器未注册报 -32003。
-- 返回的 path 为 <data_dir>/notebooks/<id>，宿主会自动创建该目录。
+- 返回的 path 为 `<data_dir>/notebooks/<id>`，宿主会自动创建该目录。
 
 ```js
 const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
@@ -1773,7 +1773,7 @@ callHost("host.titlebar.set_button", { id: "sync", badge: "dot", active: true })
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `surface` | `string` | ✓ | 本插件已声明的表面名（如 "settings_page"、"panel:<id>"、"dialog:<id>"）。 |
+| `surface` | `string` | ✓ | 本插件已声明的表面名（如 `settings_page`、`panel:<id>`、`dialog:<id>`）。 |
 
 返回：`{ ok: true; skipped?: true }`
 
@@ -1955,5 +1955,5 @@ callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
 
 ## 6. `ui_capabilities` 渐进能力键与平台细节
 
-- **能力键全表**（`plugin.initialize` 传入，用于渐进降级）：`kv_tooltip`、`treemap`、`host_perf`、`checklist`、`checklist_add_folder`、`form_layout`、`multi_notebook`、`card_collapse`、`metric_tone`、`log_columns`、`file_picker`、`action_feedback`、`action_progress`、`note_revision`、`sidebar_sections`、`file_badges`、`sidebar_menu`、`sidebar_ignored_dirs`、`backdrops`、`status_icon`、`toast_icon`、`notes_open`、`log_actions`、`log_media`、`panel_toggle`、`editor_insert_mode`、`dialog_token`、`item_icons`、`tab_menu`、`file_path`、`log_timeline`、`progress_bar`、`segmented_status`、`toast_banner`、`open_settings`、`form_autosave`、`button_link`、`save_download`、`store_changelog`、`system_integration`、`save_dialog_directory`、`reveal_path`、`menubar`、`menubar_drop`（仅 macOS）、`fs_chunked`、`fs_create_asset_url`、`workspace_open_file`、`system_open_file`、`input_multiline`。
+- 插件以 `plugin.initialize.ui_capabilities` 为准。AI 用 `get_plugin_guide` 单查 `host-capabilities` 获取当前平台、宿主版本、能力键、方法和权限 JSON。`selection_token` 表示支持原选区校验。声明支持不代表插件已获得权限。
 - **平台系统集成差异**：macOS 走通知中心（点击目标跨重启保留 7 天）、钥匙串与 Dock；Windows 走系统通知、凭据管理器与任务栏角标；Linux 走桌面通知服务（支持 `actions` 才可点击）、Secret Service（需先解锁）、Unity Launcher Dock 与 logind 唤醒事件。单次运行最多保留最近 128 条插件原生通知。

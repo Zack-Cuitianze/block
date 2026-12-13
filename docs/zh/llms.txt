@@ -1,37 +1,18 @@
-# Block 文档中心
+# Block 插件开发
 
-> Block（https://block.cooool.top）是一款面向 macOS、Windows 与 Linux 的免费开源（Apache 2.0）本地优先 Markdown 块笔记软件。插件运行在内置 `wazero` + `quickjs-ng` 堆外沙盒（按需增至 3 GiB，支持同步与 `async`）或离线同源 WebView（`file_viewers` / `stages`，Range 零拷贝流）中；首次安装默认启用，支持本机 MCP 零手动直连安装、无 Git 粘贴 AI 代码一键安装，也可通过 `blockmd-plugin` Topic 独立建仓免 PR 上架商店。本文件由 `bun run docs:sync` 自动生成（当前 AST 校验 **82** 个 `host.*` 方法、**21** 类 `contributes`）。
-
-## 文档中心与总入口
-
-- [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Block 中文文档入口与 1+6+3 插件模块化体系
-- [Documentation Center (English)](https://docs.block.cooool.top/): English documentation home
-- [English llms.txt](https://docs.block.cooool.top/llms.txt): English index for LLMs and coding agents
-- [AI 精简路由规范（zh/plugin-dev-for-ai.md）](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md): L0 架构地图、最小起步骨架与全部模块原始 Markdown 直链
-
-## L0 · 总控地图（≤ 6 KB，AI 首读入口）
-
-- [已有插件、调用入口与源码边界](https://docs.block.cooool.top/zh/plugins/catalog.md) 按需求查插件 ID、命令、动作和内置能力
-- [00 · 架构总览与按需路由（网页）](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router) · [原始 Markdown](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md): 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由表与 5 条避免安装报错的规则
-
-## L1 · 完整可运行场景模板与菜谱（零删节，直接抄用）
-
-- [模板 01 · 零依赖单文件工具](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md): `/* @block-plugin {...} */` 粘贴即装、同步/`async`、表单、存储、Toast
-- [模板 02 · 笔记、选区与 AI 助手](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md): 笔记读写（`expected_revision` 与脏保护）、选区替换、`host.ai.complete`、保存钩子
-- [模板 03 · 文件树识别与原生/外部打开](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md): 非 Markdown 文件识别、右键菜单、`host.workspace.open_file`、`host.system.open_file` 与目录分页
-- [模板 04 · 自定义文件查看器（任意格式）](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md): 让 Block 打开任意格式（docx/xlsx/epub/PDF/媒体），零 `main.js` 纯声明式 `contributes.file_viewers` + `getFileUrl()` Range 流 + `stages` + `host.fs.create_asset_url()`
-- [模板 05 · 零 JS 语言高亮与主题皮肤](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md): 声明式 `contributes.languages` + `grammars/*.json` 与 Ocean Paper `contributes.themes`
-- [模板 06 · 挂载点菜谱（全 21 类 contributes）](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md): 全部 21 类挂载点逐一给出最小完整可运行插件（`manifest.json` + `main.js` + 资源），支持 MCP 按键名切片读取
-
-## L2 · 超详尽权威参考（逐字段写透）
-
-- [参考 01 · 全量 `host.*` API 字典（82 方法）](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md): Go AST 自动提取总表、请求/响应 JSON、相对 vs 绝对路径、错误码与最小调用示例
-- [参考 02 · 清单、UI 与扩展点 Schema](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md): 完整 `manifest.json`、本地宽松 vs 商店严格对照、16 种 `UIItem` 卡片、全部 21 类 `contributes` 与 `window.blockView`
-- [参考 03 · 安装、调试与公开商店](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md): 本机 MCP 零手动直连、无 Git 粘贴安装、`.zip`/目录导入、复制报错给 AI、公开商店 `blockmd-plugin` 采集与 `block-plugin-check`
-
-## 官网与仓库资源
-
-- [Block 官网](https://block.cooool.top/): 产品概览与下载入口
-- [官网 llms.txt](https://block.cooool.top/llms.txt): 官网产品摘要
-- [最新版本接口 (latest.json)](https://block.cooool.top/api/latest.json): 各平台最新版本号与下载元数据
-- [GitHub 仓库](https://github.com/eachann1024/block): Block 桌面端源码与文档源
+- [从这里开始](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md)
+- [README](https://docs.block.cooool.top/zh/plugins/README.md)
+- [catalog](https://docs.block.cooool.top/zh/plugins/catalog.md)
+- [00-architecture-and-router](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md)
+- [templates/01-single-file-tool](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md)
+- [templates/02-note-editor-ai](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md)
+- [templates/03-file-tree-and-open](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md)
+- [templates/04-large-file-viewer](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md)
+- [templates/05-language-and-theme](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md)
+- [templates/06-contributes-recipes](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md)
+- [reference/host-api-reference](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md)
+- [reference/manifest-and-ui-schema](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md)
+- [reference/workflows](https://docs.block.cooool.top/zh/plugins/reference/workflows.md)
+- [reference/install-debug-and-store](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md)
+- [TypeScript](https://docs.block.cooool.top/plugins/reference/block-plugin.d.ts)
+- [GitHub](https://github.com/eachann1024/block)

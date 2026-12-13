@@ -12,17 +12,17 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | --- | --- | --- | --- |
 | Shortcut / Command Palette | `commands` | `plugin.command` | Exempt (+ action) |
 | Top-right button & badge | `titlebar_buttons` | `host.titlebar.set_button` | Exempt (`ui:titlebar`) |
-| Page top-right ⋯ menu | `page_menu` | `plugin.command` (`note`) | Exempt (`notes:read`) |
+| Page top-right ⋯ menu | `page_menu` | `plugin.command` (`note`) | Reading notes requires `notes:read` |
 | Right-click selected text | `editor_menu` | `editor.selection`/`insert` | `editor:read`, `editor:write` |
 | Right-click note/folder | `sidebar_menu` | `plugin.command` (`note`/`folder`) | Copy requires `system:clipboard_write` |
 | Right-click tab (incl. external) | `tab_menu` | `plugin.command` (`file`) | `notes:path`, `system:clipboard_write` |
-| OS menu bar icon & drop | `menubar_items` | `host.menubar.set` | Exempt (`clipboard_read`) |
+| OS menu bar icon & drop | `menubar_items` | `host.menubar.set` | Clipboard example requires `system:clipboard_read`, `system:clipboard_write` |
 | Slide open right-side panel | `panels` | `ui.open_panel`/`toggle_panel` | Exempt (`ui:panels`) |
-| Collapsible card under tree | `sidebar_sections` | `ui.refresh` (`sidebar_section:`) | Exempt (`notes:read`) |
+| Collapsible card under tree | `sidebar_sections` | `host.ui.refresh` (`sidebar_section:`) | Example requires `notes:read`, `events:workspace` |
 | Centered form/confirm modal | `dialogs` | `ui.open_dialog`/`close_dialog` | Exempt (`ui:notify`) |
 | Card inside built-in Settings tab | `settings_sections` | `storage.get`/`set` | Exempt (`ui:settings`) |
-| Live word count in bottom bar | `status_items` | `host.status.set` | Exempt (`notes:read` + events) |
-| Trailing badge on tree notes | `file_badges` | `sidebar.set_badges` | Exempt (`notes:read` + save) |
+| Live word count in bottom bar | `status_items` | `host.status.set` | Example requires `notes:read`, `events:workspace`, `events:note_saved` |
+| Trailing badge on tree notes | `file_badges` | `sidebar.set_badges` | Example requires `notes:read`, `events:note_saved` |
 | Custom icon pack & picker | `file_icons` | `sidebar.set_file_icons` | Exempt (`ui:sidebar`) |
 | Hide folder names in tree/search | `ignored_dirs` | `sidebar.set_ignored_dirs` | Exempt (`ui:sidebar`) |
 | Open custom format in tab | `file_viewers` | `blockView` (`readText`/`getFileUrl`) | Zero perms & no `main.js` |
@@ -30,7 +30,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Syntax highlighting for files/blocks | `languages` | No host API (declarative) | `permissions: []`, no `main.js` |
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
-| Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Exempt (`editor:write`) |
+| Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Insertion requires `editor:write` |
 
 <!-- recipe:start commands -->
 ## `commands` · Commands & Shortcuts

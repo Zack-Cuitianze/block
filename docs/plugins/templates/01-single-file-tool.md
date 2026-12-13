@@ -339,8 +339,8 @@ quick-snippet-tool/
 └── README.en.md    # English README (required for official/bilingual plugins)
 ```
 
-## 3. How Users Install & Invoke
+## Using the example
 
-1. **One-click paste install**: Open **Settings → App Store**, open **Import & Develop → Paste AI Code to Install…**, paste the entire `main.js` above, and click **Install**. No sensitive permissions are required, and the plugin **enables automatically on first install**.
+1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Configure & test in Settings**: Open **Settings → Installed → Quick Snippet & Counter**, adjust the prefix/tag, and click **Run Now** in the titlebar to verify live preview, counter, history log, and toast banner.
 3. **Run from anywhere**: Press `Cmd/Ctrl + Shift + P` in any note to open the Command Palette and execute **Run Quick Snippet Tool**.

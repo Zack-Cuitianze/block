@@ -87,7 +87,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Returns: "{ id: string; path: string; previous_paths: string[]; identity_verified: boolean; root_identity?: string }",
 		Notes: []APIText{
 			{Zh: "所有选择器都省略时解析当前活动笔记本；无活动笔记本或选择器未注册报 -32003。", En: "Omitting all selectors targets the active notebook; returns -32003 if none is active or the selector is unregistered."},
-			{Zh: "返回的 path 为 <data_dir>/notebooks/<id>，宿主会自动创建该目录。", En: "Creates and returns <data_dir>/notebooks/<id> automatically."},
+			{Zh: "返回的 path 为 `<data_dir>/notebooks/<id>`，宿主会自动创建该目录。", En: "Creates and returns `<data_dir>/notebooks/<id>` automatically."},
 		},
 		Example: `const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});`,
 	},
@@ -305,7 +305,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		},
 		Returns: "{ ok: true; url: string; path: string; name: string; size: number; mime_type: string }",
 		Notes: []APIText{
-			{Zh: "返回 /__asset/<token>/<escaped-name>，支持 HTTP Range 且无 Content-Disposition: attachment；每插件池上限 256 个（FIFO），停用/卸载自动吊销。", En: "Returns /__asset/<token>/<escaped-name> with HTTP Range support (no Content-Disposition: attachment); capped at 256 tokens per plugin (FIFO) and revoked on stop/unload."},
+			{Zh: "返回 `/__asset/<token>/<escaped-name>`，支持 HTTP Range 且无 Content-Disposition: attachment；每插件池上限 256 个（FIFO），停用/卸载自动吊销。", En: "Returns `/__asset/<token>/<escaped-name>` with HTTP Range support (no Content-Disposition: attachment); capped at 256 tokens per plugin (FIFO) and revoked on stop/unload."},
 			{Zh: "禁止为 data_dir 下受保护宿主文件签发链接（-32001）；无资产服务环境报 -32005。", En: "Protected host files in data_dir are blocked (-32001); returns -32005 if asset streaming is unavailable."},
 		},
 		Example: `const { url } = callHost("host.fs.create_asset_url", { path: pdfAbsPath });`,

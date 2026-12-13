@@ -574,7 +574,7 @@ var hostMethodSpecsUI = []HostMethodSpec{
 		Method:  "host.ui.refresh",
 		Summary: APIText{Zh: "异步触发指定已打开插件表面的 plugin.render 重绘。", En: "Asynchronously trigger plugin.render for an already-open surface."},
 		Params: []APIFieldSpec{
-			{Name: "surface", Type: "string", Required: true, Note: APIText{Zh: "本插件已声明的表面名（如 \"settings_page\"、\"panel:<id>\"、\"dialog:<id>\"）。", En: "Surface name declared by this plugin (e.g. \"settings_page\", \"panel:<id>\", \"dialog:<id>\")."}},
+			{Name: "surface", Type: "string", Required: true, Note: APIText{Zh: "本插件已声明的表面名（如 `settings_page`、`panel:<id>`、`dialog:<id>`）。", En: "Surface name declared by this plugin (e.g. `settings_page`, `panel:<id>`, `dialog:<id>`)."}},
 		},
 		Returns: "{ ok: true; skipped?: true }",
 		Notes: []APIText{

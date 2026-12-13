@@ -320,8 +320,8 @@ serve((method, params) => {
 </html>
 ```
 
-## Part 3 · How Users Install & Invoke
+## Using the example
 
-1. **Paste to install**: Open **Settings → App Store → Import & Develop → Paste AI Code to Install…**, paste Pattern A or Pattern B above, and click **Install**. Pattern A requires zero permissions and **enables automatically on first install** (Pattern B prompts only for filesystem & picker permissions).
+1. Follow the [install guide](../reference/install-debug-and-store.md) with one complete example above.
 2. **Use Pattern A (tab viewer)**: Click a visible `.pdf` in the file tree or drag a PDF into Block. The native viewer opens it by default.
 3. **Use Pattern B (stage streaming)**: Press `Cmd/Ctrl + Shift + P`, run **Open Streaming Media Stage**, and select any local PDF or video to stream zero-copy via `/__asset/...`.

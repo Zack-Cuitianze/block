@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -592,7 +593,7 @@ func mcpToolDefinitions() []map[string]any {
 				"properties": map[string]any{
 					"topic": map[string]any{
 						"type":        "string",
-						"description": "Exact API name -> one generated entry listing every field (host methods like host.notes.read, namespaces like host.fs, page structures UIPage/UICard/UIButton/UIOption, control kinds like segmented/kv/log_list, permission keys, plugin.* requests); several names separated by commas return all of them in one call; types -> full block-plugin.d.ts. Any contributes key (or contributes/<key>, contributes.<key>, e.g. panels, status_items, file_viewers; panel -> panels) returns a minimal runnable plugin for that mount point. Full docs: router (overview & intent router), templates/01-single-file-tool (settings/forms/storage), templates/02-note-editor-ai (notes/selection/AI), templates/03-file-tree-and-open (file tree menu & native/OS open), templates/04-large-file-viewer (open any format like docx/xlsx/epub/PDF/media in a tab, or full-screen stages), templates/05-language-and-theme (syntax grammars & themes), templates/06-contributes-recipes (all 21 mount-point recipes), reference/host-api-reference (all host.* APIs), reference/manifest-and-ui-schema (manifest/UIItem/contributes/blockView), reference/install-debug-and-store (install/debug/store), README. Legacy aliases (file_viewer, command, host_api, manifest, install) also work. Default: router.",
+						"description": "Default router. Use host-capabilities for live JSON, capabilities, lifecycle, limits, catalog/<id>, platform/windows|linux|macos, patterns/auto-save|ai-rewrite|files|network, error/-32006, permission/notes:write, plugin.command, host.notes.read, host.fs, UIPage, kv or a contributes key like panels for one recipe. Batch up to 16 focused topics with commas. Fetch full documents separately: catalog, workflows, types, manifest, host_api, install, publish, README.",
 					},
 					"locale": map[string]any{
 						"type":        "string",
@@ -776,8 +777,20 @@ func (s *Supervisor) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) 
 	if locale == "" && s != nil {
 		locale = s.Locale()
 	}
-	_, guide := mcpPluginGuide(args.Topic, locale)
-	return guide, false
+	if s != nil && normalizeMCPGuideTopicKey(args.Topic) == "host-capabilities" {
+		methods := []string{}
+		for _, m := range allHostMethodSpecs() {
+			methods = append(methods, m.Method)
+		}
+		perms := []string{}
+		for p := range validPermissions {
+			perms = append(perms, string(p))
+		}
+		sort.Strings(perms)
+		return marshalPrettyJSON(map[string]any{"host_version": s.cfg.HostVersion, "platform": runtime.GOOS, "ui_capabilities": runtimeCapabilities(true, s.cfg.System != nil), "methods": methods, "permissions": perms, "ai_backend": s.cfg.AI != nil, "ui_backend": s.cfg.UI != nil}), false
+	}
+	topic, guide := mcpPluginGuide(args.Topic, locale)
+	return guide, topic == "not_found"
 }
 
 func devPluginStateName(st DevPluginState) string {
