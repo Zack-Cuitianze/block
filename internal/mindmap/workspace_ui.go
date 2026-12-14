@@ -321,12 +321,12 @@ func (st *BlockState) canvasHint(c *ui.Context, id string, w, h, tabsWidth float
 	}
 
 	var text string
-	glyph := icons.Icon("map-mouse")
+	glyph := icons.MapMouse
 	emphasized := false
 
 	switch {
 	case st.panState == "pan":
-		glyph = icons.Icon("map-hand")
+		glyph = icons.MapHand
 		emphasized = true
 		if st.panRight {
 			text = theme.Tr("正在平移，松开右键结束", "Panning · release right button to finish")
@@ -334,7 +334,7 @@ func (st *BlockState) canvasHint(c *ui.Context, id string, w, h, tabsWidth float
 			text = theme.Tr("正在平移，松开结束", "Panning · release to finish")
 		}
 	case st.panState == "pressed" || st.panState == "held":
-		glyph = icons.Icon("map-hand")
+		glyph = icons.MapHand
 		emphasized = true
 		if st.panRight {
 			text = theme.Tr("拖动平移，松开打开菜单", "Drag to pan, release for menu")
@@ -342,7 +342,7 @@ func (st *BlockState) canvasHint(c *ui.Context, id string, w, h, tabsWidth float
 			text = theme.Tr("拖动平移画布", "Drag to pan canvas")
 		}
 	case st.boxSelectActive():
-		glyph = icons.Icon("map-frame")
+		glyph = icons.MapFrame
 		emphasized = true
 		_, boxSet := st.boxSelectResult(st.BoxAdditive)
 		cnt := len(boxSet)
@@ -374,7 +374,7 @@ func (st *BlockState) canvasHint(c *ui.Context, id string, w, h, tabsWidth float
 			text = theme.Tr("选择主题 · Esc 取消", "Choose a topic · Esc to cancel")
 		}
 	case st.hand:
-		glyph = icons.Icon("map-hand")
+		glyph = icons.MapHand
 		text = theme.Tr("手形工具已开启，左键拖动平移", "Hand tool active · left-drag to pan")
 	default:
 		text = theme.Tr("右键新建主题，按住拖动平移", "Right-click for menu · hold & drag to pan")
@@ -624,7 +624,7 @@ func (st *BlockState) renderMarkQuickBar(c *ui.Context, id string, cb Callbacks)
 			}
 		}
 		styleLbl := theme.Tr("样式", "Style")
-		styleBtn := st.mapButton(c, "mm-mb-style-"+id, icons.Icon("map-brush"), styleLbl, st.popup == shape.Kind && !st.focusField)
+		styleBtn := st.mapButton(c, "mm-mb-style-"+id, icons.MapBrush, styleLbl, st.popup == shape.Kind && !st.focusField)
 		if styleBtn.Clicked() {
 			st.anchor = styleBtn.Bounds()
 			st.ctxDirect = false
@@ -697,8 +697,8 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				},
 			})
 		}
-		fitIcon := icons.Icon("map-fit")
-		handIcon := icons.Icon("map-hand")
+		fitIcon := icons.MapFit
+		handIcon := icons.MapHand
 		handLbl := theme.Tr("切换到手形工具", "Switch to hand tool")
 		if st.hand {
 			handLbl = theme.Tr("切换到选择", "Switch to select")
@@ -732,8 +732,8 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	if mode == "insert" {
 		n := st.selectedNode()
 		plus := icons.TbPlus
-		childIcon := icons.Icon("map-child")
-		sibIcon := icons.Icon("map-sibling")
+		childIcon := icons.MapChild
+		sibIcon := icons.MapSibling
 		items := []bui.MenuItemSpec{
 			{
 				ID:    id + "-ins-root",
@@ -784,8 +784,8 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		single := !st.hasMultiSelect()
 		var items []bui.MenuItemSpec
 		if single {
-			childIcon := icons.Icon("map-child")
-			sibIcon := icons.Icon("map-sibling")
+			childIcon := icons.MapChild
+			sibIcon := icons.MapSibling
 			sibLbl := theme.Tr("添加同级主题", "Add sibling topic")
 			if n.IsTopic() {
 				sibLbl = theme.Tr("新建中心主题", "New central topic")
@@ -841,7 +841,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				OnClick: func() { st.opToggleFold(); closePanel() },
 			})
 		}
-		brushIcon := icons.Icon("map-brush")
+		brushIcon := icons.MapBrush
 		items = append(items, bui.MenuItemSpec{
 			ID: id + "-node-style", Label: theme.Tr("主题样式", "Topic style"), Icon: &brushIcon,
 			OnClick: func() {
@@ -892,7 +892,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				},
 			})
 		}
-		brushIcon := icons.Icon("map-brush")
+		brushIcon := icons.MapBrush
 		delIcon := icons.Trash
 		items = append(items,
 			bui.MenuItemSpec{
@@ -921,7 +921,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		plus := icons.TbPlus
 		minus := icons.TbMinus
 		reset := icons.Diagram
-		fitIcon := icons.Icon("map-fit")
+		fitIcon := icons.MapFit
 		items := []bui.MenuItemSpec{
 			{ID: id + "-zm-in", Label: theme.Tr("放大", "Zoom in"), Icon: &plus, Shortcut: mmShortcutLabel("⌘+", "Ctrl+="), OnClick: func() { st.ZoomBy(1.2); closePanel() }},
 			{ID: id + "-zm-out", Label: theme.Tr("缩小", "Zoom out"), Icon: &minus, Shortcut: mmShortcutLabel("⌘−", "Ctrl+-"), OnClick: func() { st.ZoomBy(1.0 / 1.2); closePanel() }},
@@ -1137,7 +1137,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									btnH = theme.HeightControl + 16
 								}
 								btn := ui.ButtonBase(c.Key(fmt.Sprintf("%s-preset-%d", id, idx))).
-									Height(btnH).Grow(1).Width(0).Radius(theme.RadiusSM).
+									Height(btnH).Grow(1).MinWidth(0).Width(0).Radius(theme.RadiusSM).
 									Center().Cursor(ui.CursorPointer).Label(names[idx])
 								if idx == style {
 									btn.Background(pal.Selected).Border(1.2, pal.Accent)

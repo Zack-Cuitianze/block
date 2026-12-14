@@ -6358,7 +6358,7 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 			}
 		}
 		mapDivider(c)
-		style := st.mapButton(c, "mm-qb-style-"+id, "map-brush", theme.Tr("主题样式", "Topic style"), st.popup == "style")
+		style := st.mapButton(c, "mm-qb-style-"+id, icons.MapBrush, theme.Tr("主题样式", "Topic style"), st.popup == "style")
 		if style.Clicked() {
 			if st.popup == "style" {
 				st.resetTools()
@@ -6404,7 +6404,7 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			handLbl = theme.Tr("切换到选择", "Switch to select")
 			handHint = theme.Tr("点击恢复左键框选", "Click to restore box select")
 		}
-		hand := st.mapButton(c, "mm-hand-"+id, "map-hand", handLbl, st.hand)
+		hand := st.mapButton(c, "mm-hand-"+id, icons.MapHand, handLbl, st.hand)
 		if hand.Hovered() {
 			st.hoverHint = handHint
 		}
@@ -6483,7 +6483,7 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			if wide {
 				mapDivider(c)
 			}
-			if st.mapButton(c, "mm-hud-fit-"+id, "map-fit", theme.Tr("适配画布 · "+mmShortcutLabel("⌘0", "Ctrl+0"), "Fit canvas · "+mmShortcutLabel("⌘0", "Ctrl+0")), false).Clicked() {
+			if st.mapButton(c, "mm-hud-fit-"+id, icons.MapFit, theme.Tr("适配画布 · "+mmShortcutLabel("⌘0", "Ctrl+0"), "Fit canvas · "+mmShortcutLabel("⌘0", "Ctrl+0")), false).Clicked() {
 				st.FitCanvas()
 				st.focusCanvas(c, cb)
 			}

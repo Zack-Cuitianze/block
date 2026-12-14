@@ -234,6 +234,17 @@ const (
 	SettingsAI         Icon = "settings-ai"
 	SettingsFolder     Icon = "settings-folder"
 	SettingsShortcuts  Icon = "settings-shortcuts"
+
+	// MindMap canvas toolbar and context menu icons.
+	MapHand     Icon = "map-hand"
+	MapMouse    Icon = "map-mouse"
+	MapFit      Icon = "map-fit"
+	MapRelation Icon = "map-relation"
+	MapSummary  Icon = "map-summary"
+	MapFrame    Icon = "map-frame"
+	MapBrush    Icon = "map-brush"
+	MapChild    Icon = "map-child"
+	MapSibling  Icon = "map-sibling"
 )
 
 type MascotState string
