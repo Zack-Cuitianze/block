@@ -548,7 +548,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 		wc.w.OpenSettings(wc.w.modals.CollabTab)
 	}
 
-	ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space14).Gap(theme.Space10).Children(func() {
+	ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space12).Gap(theme.Space10).Children(func() {
 		ui.Row(c).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 			ic := pal.DuoIconColors(pal.TextSecondary)
 			if ready {
@@ -559,7 +559,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 			if ready && f.noteCount > 0 {
 				ui.Text(c, fmt.Sprintf(theme.Tr("%d 篇", "%d"), f.noteCount)).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			}
-			if bui.IconButton(c, icons.Settings, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
+			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
 				openSettings()
 			}
 			if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
@@ -601,9 +601,9 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 
 		if ready && wc.codePath == f.dir && wc.code.bitmap != nil {
 			ui.Row(c).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
-				Radius(theme.RadiusMD).Background(pal.Surface).Border(1, pal.Hairline).Children(func() {
+				Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 				qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
-					Radius(theme.RadiusSM).Center().Clickable().Cursor(ui.CursorPointer).
+					Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
 					Label(theme.Tr("点击放大或收起二维码", "Toggle QR size"))
 				qrBtn.Children(func() {
 					qr := ui.Image(c, wc.code.bitmap).Size(collabCompactQRSize, collabCompactQRSize).Radius(theme.RadiusSM).IgnoreInput(true)
@@ -613,7 +613,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 					wc.qrZoomed = !wc.qrZoomed
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, FillWidth: true, Truncate: true})
+					button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
 					if button.Clicked() {
 						wc.copyFolderInvite(f.dir, f.client)
 					}
@@ -637,7 +637,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 			})
 			if wc.qrZoomed {
 				ui.Column(c).FillWidth().Padding(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Surface).Border(1, pal.Hairline).Children(func() {
+					Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 					ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusSM).
 						Label(theme.Tr("手机扫码，用浏览器打开共享文件夹", "Scan to open shared folder in a browser"))
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -653,7 +653,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 				})
 			}
 		} else {
-			button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, FillWidth: true, Truncate: true})
+			button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
 			if button.Clicked() && !busy {
 				if retry {
 					f.copyOnConnect = true
@@ -688,13 +688,12 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 			endLabel = theme.Tr("取消协同", "Cancel")
 		}
 		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID:        "collab-end",
-			Label:     endLabel,
-			Leading:   &stopIcon,
-			Style:     bui.ButtonDanger,
-			Height:    theme.ModalButtonHeight,
-			FillWidth: true,
-		}).Clicked() {
+			ID:      "collab-end",
+			Label:   endLabel,
+			Leading: &stopIcon,
+			Style:   bui.ButtonDanger,
+			Height:  theme.ModalButtonHeight,
+		}).FillWidth().Clicked() {
 			wc.stopFolder(f.dir)
 			if len(wc.notes) == 0 && len(wc.folders) == 0 {
 				dismiss()
@@ -816,7 +815,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			wc.w.OpenSettings(wc.w.modals.CollabTab)
 		}
 		hostActiveCard := n != nil && !guest
-		ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space14).Gap(theme.Space10).Children(func() {
+		ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space12).Gap(theme.Space10).Children(func() {
 			ui.Row(c).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 				ic := pal.DuoIconColors(pal.TextSecondary)
 				if ready {
@@ -825,7 +824,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				icons.DrawAnimated(c, icons.Collab, theme.IconRow, ic, ready)
 				ui.Text(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 				if hostActiveCard {
-					if bui.IconButton(c, icons.Settings, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
+					if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
 						openNoteSettings()
 					}
 				}
@@ -857,9 +856,9 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 					}
 				}
 				ui.Row(c).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Surface).Border(1, pal.Hairline).Children(func() {
+					Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 					qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
-						Radius(theme.RadiusSM).Center().Clickable().Cursor(ui.CursorPointer).
+						Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
 						Label(theme.Tr("点击放大或收起二维码", "Toggle QR size"))
 					qrBtn.Children(func() {
 						qr := ui.Image(c, wc.code.bitmap).Size(collabCompactQRSize, collabCompactQRSize).Radius(theme.RadiusSM).IgnoreInput(true)
@@ -869,7 +868,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						wc.qrZoomed = !wc.qrZoomed
 					}
 					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, FillWidth: true, Truncate: true})
+						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: copyLabel, Leading: &copyIcon, Style: copyStyle, Height: theme.ModalButtonHeight, Pill: true, Truncate: true}).FillWidth()
 						if button.Clicked() {
 							wc.copyInvite(path, n.client)
 						}
@@ -894,7 +893,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				})
 				if wc.qrZoomed {
 					ui.Column(c).FillWidth().Padding(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusMD).Background(pal.Surface).Border(1, pal.Hairline).Children(func() {
+						Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 						ui.Image(c, wc.code.bitmap).Size(collabQRCodeSize, collabQRCodeSize).Radius(theme.RadiusSM).
 							Label(theme.Tr("手机扫码，用浏览器打开笔记", "Scan to open in a browser"))
 						if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -986,13 +985,12 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 					endLabel = theme.Tr("取消协同", "Cancel")
 				}
 				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:        "collab-end",
-					Label:     endLabel,
-					Leading:   &stopIcon,
-					Style:     bui.ButtonDanger,
-					Height:    theme.ModalButtonHeight,
-					FillWidth: true,
-				}).Clicked() {
+					ID:      "collab-end",
+					Label:   endLabel,
+					Leading: &stopIcon,
+					Style:   bui.ButtonDanger,
+					Height:  theme.ModalButtonHeight,
+				}).FillWidth().Clicked() {
 					wc.stop(path)
 					if len(wc.notes) == 0 && len(wc.folders) == 0 {
 						dismiss()
