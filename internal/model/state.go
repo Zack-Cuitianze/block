@@ -300,6 +300,7 @@ type AppState struct {
 	WindowGlass           *bool                          `json:"window_glass,omitempty"`
 	ShowNoteTitle         *bool                          `json:"show_note_title,omitempty"`
 	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
+	MindMapShortcutsSeen  bool                           `json:"mindmap_shortcuts_seen,omitempty"`
 	LaunchAtLogin         bool                           `json:"launch_at_login,omitempty"`
 	CloseToTray           bool                           `json:"close_to_tray,omitempty"`
 }

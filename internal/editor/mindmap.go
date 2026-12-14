@@ -50,6 +50,16 @@ func (s *Session) SetMindMapTutorialSeenFunc(fn func()) {
 	s.onMindMapTutorialSeen = fn
 }
 
+// SetMindMapShortcutsSeenFunc registers a host callback invoked when the user
+// clicks the top-level MindMap shortcuts button once so it collapses into the
+// overflow menu and persists in AppState.
+func (s *Session) SetMindMapShortcutsSeenFunc(fn func()) {
+	if s == nil {
+		return
+	}
+	s.onMindMapShortcutsSeen = fn
+}
+
 func (s *Session) effectiveMindMapConfig() mindmap.Config {
 	if s != nil && s.mindMapCfgSet {
 		return s.mindMapCfg
@@ -597,6 +607,12 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 			s.mindMapTutorialAutoShown = true
 			if s.onMindMapTutorialSeen != nil {
 				s.onMindMapTutorialSeen()
+			}
+		},
+		OnShortcutsSeen: func() {
+			s.mindMapCfg.ShortcutsSeen = true
+			if s.onMindMapShortcutsSeen != nil {
+				s.onMindMapShortcutsSeen()
 			}
 		},
 		OnRequestFocus: func() {

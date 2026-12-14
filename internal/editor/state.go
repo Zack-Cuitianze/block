@@ -408,6 +408,7 @@ type Session struct {
 	mindMapCfgSet            bool
 	mindMapTutorialAutoShown bool
 	onMindMapTutorialSeen    func()
+	onMindMapShortcutsSeen   func()
 	onNotify                 func(msg, tone string)
 
 	// Callout block UI

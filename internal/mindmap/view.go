@@ -44,6 +44,7 @@ type Callbacks struct {
 	OnDocumentScroll  func(ui.InputEvent) bool
 	OnHostNavKey      func(key ui.Key, mods ui.Modifiers) bool
 	OnTutorialSeen    func()
+	OnShortcutsSeen   func()
 	ReadOnly          bool
 }
 
@@ -158,8 +159,9 @@ type BlockState struct {
 	moreMenu         bool // The first page of the toolbar menu, before export options.
 	ExportMenuScroll ui.ScrollState
 	ExportTheme      ExportTheme
-	ShortcutsOpen    bool
-	ShortcutsScroll  ui.ScrollState
+	ShortcutsOpen      bool
+	ShortcutsScroll    ui.ScrollState
+	shortcutsSeenLocal bool
 	TutorialOpen     bool
 	TutorialFirstRun bool
 	tutorial         *tutorialPlayerState
@@ -2919,12 +2921,10 @@ func (st *BlockState) handleBlockShortcuts(c *ui.Context, fullscreen bool, cb Ca
 		c.Invalidate()
 	}
 	if toggleShortcuts {
-		st.ShortcutsOpen = !st.ShortcutsOpen
 		if st.ShortcutsOpen {
-			st.ShortcutsScroll.Y = 0
-			st.ExportMenuOpen = false
-			st.LinkNodeID = 0
-			st.ImportResult = nil
+			st.ShortcutsOpen = false
+		} else {
+			st.openShortcutsPopover()
 		}
 		c.Invalidate()
 	}
@@ -4259,7 +4259,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 
-				if st.View != ViewSource && (mapView || !st.effectiveCfg().ShowHints) {
+				if st.View != ViewSource && (mapView || !st.effectiveCfg().ShowHints) && !st.isShortcutsSeen() {
 					scOpts := bui.IconButtonOptions{
 						ID:       "mm-sc-hdr-" + id,
 						Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
@@ -4274,16 +4274,16 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 					scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
 					if scBtn.Clicked() {
-						st.ShortcutsOpen = !st.ShortcutsOpen
 						if st.ShortcutsOpen {
-							st.ShortcutsScroll.Y = 0
-							st.ExportMenuOpen = false
-							st.LinkNodeID = 0
-							st.ImportResult = nil
+							st.ShortcutsOpen = false
+						} else {
+							st.openShortcutsPopover()
 						}
+						st.markShortcutsSeen(cb)
 						if st.View == ViewMap {
 							st.focusCanvas(c, cb)
 						}
+						c.Invalidate()
 					}
 				}
 
@@ -6843,6 +6843,12 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id st
 	export := item("export", icons.Download, theme.Tr("导出与复制", "Export and copy"), "", st.OpenExportMenu)
 	export.HasSubmenu = true
 	items = append(items, export)
+	if st.shortcutsInMoreMenu() {
+		items = append(items,
+			bui.MenuItemSpec{Separator: true},
+			item("shortcuts", icons.HelpCircle, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"), st.openShortcutsPopover),
+		)
+	}
 	type cursorKey struct{}
 	cursor := ui.Local(content, cursorKey{}, func() int { return -1 })
 	bui.NavigateMenu(c, content, items, cursor)
@@ -6909,6 +6915,22 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 					if content.OverlayShortcut(0, ui.KeyLeft) {
 						goBack()
 					}
+				}
+				if st.View == ViewOutline && st.shortcutsInMoreMenu() {
+					scIcon := icons.HelpCircle
+					scRow := bui.MenuRow(c, bui.MenuItemSpec{
+						ID:       "mm-exp-sc-" + id,
+						Icon:     &scIcon,
+						Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
+						Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
+						OnClick: func() {
+							st.openShortcutsPopover()
+							st.restoreFocusAfterPopover(c, cb)
+							c.Invalidate()
+						},
+					}, false)
+					st.keepCanvasButtonFocus(c, scRow)
+					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 				}
 				// Background theme selector for raster/PDF exports.
 				ui.Text(c, theme.Tr("导出背景", "Export background")).
@@ -7424,6 +7446,38 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 }
 
 // --- Grouped Shortcut Cheat-Sheet Popover ---
+
+func (st *BlockState) isShortcutsSeen() bool {
+	if st.shortcutsSeenLocal {
+		return true
+	}
+	return st.lastCfgSet && st.lastCfg.ShortcutsSeen
+}
+
+func (st *BlockState) markShortcutsSeen(cb Callbacks) {
+	if st.isShortcutsSeen() {
+		return
+	}
+	st.shortcutsSeenLocal = true
+	if st.lastCfgSet {
+		st.lastCfg.ShortcutsSeen = true
+	}
+	if cb.OnShortcutsSeen != nil {
+		cb.OnShortcutsSeen()
+	}
+}
+
+func (st *BlockState) openShortcutsPopover() {
+	st.ShortcutsOpen = true
+	st.ShortcutsScroll.Y = 0
+	st.ExportMenuOpen = false
+	st.LinkNodeID = 0
+	st.ImportResult = nil
+}
+
+func (st *BlockState) shortcutsInMoreMenu() bool {
+	return st.View != ViewSource && (st.View == ViewMap || !st.effectiveCfg().ShowHints) && st.isShortcutsSeen()
+}
 
 func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
@@ -7969,12 +8023,10 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				TextColor(scFG).SingleLine()
 		})
 		if scBtn.Clicked() {
-			st.ShortcutsOpen = !st.ShortcutsOpen
 			if st.ShortcutsOpen {
-				st.ShortcutsScroll.Y = 0
-				st.ExportMenuOpen = false
-				st.LinkNodeID = 0
-				st.ImportResult = nil
+				st.ShortcutsOpen = false
+			} else {
+				st.openShortcutsPopover()
 			}
 			if st.EditingID != 0 {
 				if el := c.Resolve(st.EditHandle); el.Valid() {

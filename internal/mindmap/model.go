@@ -97,6 +97,7 @@ type Config struct {
 	Height        HeightMode
 	ShowHints     bool
 	TutorialSeen  bool
+	ShortcutsSeen bool
 }
 
 // DefaultConfig returns the standard enabled mindmap configuration.
@@ -107,6 +108,7 @@ func DefaultConfig() Config {
 		Height:        HeightStandard,
 		ShowHints:     false, // shortcuts live in the header ? button, no permanent hint strip
 		TutorialSeen:  true,
+		ShortcutsSeen: false,
 	}
 }
 

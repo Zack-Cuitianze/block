@@ -9428,6 +9428,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetBlockRenderers(w.Plugins().BlockRenderers())
 												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
+												activeSess.SetMindMapShortcutsSeenFunc(w.markMindMapShortcutsSeen)
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
 												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
@@ -9715,13 +9716,21 @@ func (w *Workspace) pluginEditorBackground() editor.BackgroundStyle {
 func (w *Workspace) nativeMindMapConfig() mindmap.Config {
 	cfg := mindmap.DefaultConfig()
 	cfg.Enabled = true
-	cfg.TutorialSeen = w.State().MindMapTutorialSeen
+	st := w.State()
+	cfg.TutorialSeen = st.MindMapTutorialSeen
+	cfg.ShortcutsSeen = st.MindMapShortcutsSeen
 	return cfg
 }
 
 func (w *Workspace) markMindMapTutorialSeen() {
 	w.updateStateAsync(func(s *model.AppState) {
 		s.MindMapTutorialSeen = true
+	})
+}
+
+func (w *Workspace) markMindMapShortcutsSeen() {
+	w.updateStateAsync(func(s *model.AppState) {
+		s.MindMapShortcutsSeen = true
 	})
 }
 
