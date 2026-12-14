@@ -19,10 +19,12 @@ const (
 	// Segmented control track & segment item geometry.
 
 	// Standard form input geometry.
-	InputHeight                  = HeightCompact // 28
-	InputPadX                    = Space8
-	InputMultiLinePadY           = Space6
-	InputFocusHaloSpread float32 = 3
+	InputHeight                    = HeightCompact // 28
+	InputPadX                      = Space8
+	InputMultiLinePadY             = Space6
+	InputFocusBorderSpread float32 = 1
+	InputFocusHaloBlur     float32 = 2
+	InputFocusHaloSpread   float32 = 1.5
 
 	// Compact monospace metadata chip (hostnames, versions, addresses).
 	MonoChipPadY = Space2
@@ -238,14 +240,26 @@ func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd ui.Color) {
 	return bg, bd
 }
 
-// InputFocusHalo returns the outer accent focus halo (~3px, 35% opacity) shown
-// on focused inputs for both keyboard and pointer focus.
-func (p Palette) InputFocusHalo() []Shadow {
-	alpha := float32(0.35)
+// InputFocusBorder returns the crisp accent border colour used for focused
+// inputs and inline editing fields without muddying the hue.
+func (p Palette) InputFocusBorder() ui.Color {
 	if p.Dark {
-		alpha = 0.38
+		return p.Accent.Alpha(0.78)
 	}
-	return []Shadow{{0, 0, 0, InputFocusHaloSpread, p.Accent.Alpha(alpha)}}
+	return p.Accent.Alpha(0.72)
+}
+
+// InputFocusHalo returns a zero-jitter two-layer outer focus ring: a crisp 1px
+// accent border paired with a soft feathered outer glow.
+func (p Palette) InputFocusHalo() []Shadow {
+	glowAlpha := float32(0.14)
+	if p.Dark {
+		glowAlpha = 0.18
+	}
+	return []Shadow{
+		{0, 0, 0, InputFocusBorderSpread, p.InputFocusBorder()},
+		{0, 0, InputFocusHaloBlur, InputFocusHaloSpread, p.Accent.Alpha(glowAlpha)},
+	}
 }
 
 // UpdateActionPalette holds semantic surface, badge, and high-speed progress

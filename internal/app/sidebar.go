@@ -1651,9 +1651,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		c.Key("tree-rename:" + entry.Path)
 		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, renamePad).Gap(renameGap).AlignItems(ui.Center)
 		if glassShell {
-			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
+			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(theme.GlassBorderWidth, pal.InputFocusBorder())
 		} else {
-			box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
+			box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.InputFocusBorder())
 		}
 		box.Children(func() {
 			if entry.IsDir {
@@ -1685,7 +1685,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			}
 			c.Key("tree-rename-input")
 			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-				BorderWidth(0).Background(ui.Transparent).Padding(0)
+				BorderWidth(0).Background(ui.Transparent).Padding(0).FocusRing(false)
 			if glassShell {
 				inp.MinWidth(0)
 			}

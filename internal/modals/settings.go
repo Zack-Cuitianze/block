@@ -3385,7 +3385,7 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 	borderCol := ui.Transparent
 	if recording {
 		trayBG = pal.Selected
-		borderCol = pal.Accent
+		borderCol = pal.InputFocusBorder()
 	}
 	btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightCompact).PaddingX(theme.Space6).Gap(theme.Space4).
 		AlignItems(ui.Center).Justify(ui.Center).
@@ -3398,7 +3398,7 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 	if theme.GlassShellEnabled() {
 		internalui.GlassControlSurface(btn, hovered, pressed, recording)
 		if recording {
-			btn.Border(1, pal.Accent)
+			btn.Border(1, pal.InputFocusBorder())
 		}
 	} else {
 		internalui.AnimateSurfaceColors(btn, trayBG, borderCol, true)

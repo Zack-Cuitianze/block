@@ -1154,6 +1154,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						if bui.IconButton(c, icons.Check, bui.IconButtonOptions{
 							ID:      key + "-rename-save",
 							Variant: bui.IconPlain,
+							Accent:  true,
 							Tooltip: theme.Tr("保存备注", "Save alias"),
 						}).Clicked() {
 							commit = true
@@ -1666,6 +1667,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					if bui.IconButton(c, icons.Check, bui.IconButtonOptions{
 						ID:      rowKey + "-save",
 						Variant: bui.IconPlain,
+						Accent:  true,
 						Tooltip: theme.Tr("保存备注", "Save alias"),
 					}).Clicked() {
 						commit = true
