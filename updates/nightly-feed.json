@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T14:15:01.028Z",
-  "latest_version": "1.0.1117",
-  "latest_tag": "v1.0.1117",
+  "updated_at": "2026-12-14T14:29:47.262Z",
+  "latest_version": "1.0.1118",
+  "latest_tag": "v1.0.1118",
   "releases": [
+    {
+      "version": "1.0.1118",
+      "tag": "v1.0.1118",
+      "published_at": "2026-12-14T14:29:46Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1118",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "快捷键速查：修正了快捷键速查面板的滚动条样式，并精简了列表条目。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Hotkey Cheatsheet: The scrollbar style in the shortcut quick reference is fixed, and the list has been streamlined."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1118/block-macos-arm64.dmg",
+          "size": 38696154,
+          "sha256": "adf3f786f200459e9e75a617eb5dba629485f4def628dfa34000acc899dd43b0"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1118/block-macos-x64.dmg",
+          "size": 41656431,
+          "sha256": "766892bcd244330a7e195c0b80258ebac2f0ad8d08032ce0ec9286c58bb4c262"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1118/block-windows-x64-setup.exe",
+          "size": 36849195,
+          "sha256": "2ab8da44d28473b64150b7310335bba6ea4f13483aa253beeb20bcf88a3fe7b0"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1118/block-linux-x64.deb",
+          "size": 37626190,
+          "sha256": "49ed6f4bd286dd30c9cdf7c77fa7dd53bbb0ffae64f4797ce506c407b20a4b65"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1118/block-linux-x64.AppImage",
+          "size": 46545400,
+          "sha256": "05a2dcd9c5d58fd199720798486783713107ff3ca4b9d5ba61b1a297343657fe"
+        }
+      ]
+    },
     {
       "version": "1.0.1117",
       "tag": "v1.0.1117",
@@ -34,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-macos-arm64.dmg",
-          "size": 38716957,
-          "sha256": "d7cba627af292b5612b9e8f6cd34ba945b2a626be4f03798e2a19ba4729b4040"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-macos-x64.dmg",
-          "size": 41659508,
-          "sha256": "552f55e4313e346b6f34e0649f385b1b03b5964192db866b1397187deaa0e735"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-windows-x64-setup.exe",
-          "size": 36857657,
-          "sha256": "ec4fa27d01d8654037d5c8746ab3ce492b567e0054a4f870fcaa22b781f457ef"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-linux-x64.deb",
-          "size": 37633610,
-          "sha256": "2b3bb6c6f962077d10136df8e29c5ac1e0147a11a5fa5a170e39bd4e38af8489"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-linux-x64.AppImage",
-          "size": 46557688,
-          "sha256": "18303f247d2330794b0c38d951f8c0776bceebe4e8449fdc83047ebc34fe185e"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1116",
@@ -2472,33 +2499,6 @@
         "other": [
           "Installer: macOS builds now support packaging with CGO disabled."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1067",
-      "tag": "v1.0.1067",
-      "published_at": "2026-12-08T11:02:02Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1067",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "通知设置：macOS 通知设置深链现在可直接打开 Block 自己的通知开关。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Notifications: The macOS notification settings link now opens Block’s notification toggle directly."
-        ],
-        "other": []
       },
       "assets": []
     }
