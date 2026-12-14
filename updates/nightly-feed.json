@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T10:17:35.391Z",
-  "latest_version": "1.0.1105",
-  "latest_tag": "v1.0.1105",
+  "updated_at": "2026-12-14T10:25:58.932Z",
+  "latest_version": "1.0.1106",
+  "latest_tag": "v1.0.1106",
   "releases": [
+    {
+      "version": "1.0.1106",
+      "tag": "v1.0.1106",
+      "published_at": "2026-12-14T10:25:57Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1106",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "编辑器：输入后段落底色会柔和淡化，光标居中显示，技巧块把手也做了优化。",
+          "编辑器：斜杠菜单现在会完整停留在当前行内。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Editor: After typing, paragraph background fades softly, the cursor is centered, and the tip block handle is refined.",
+          "Editor: The slash menu now stays fully within the current line."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-macos-arm64.dmg",
+          "size": 38705002,
+          "sha256": "24c421d2faa7581dc3f3a3ff1ce11c83bfd17214c8578886a5923e9dbdb1cd25"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-macos-x64.dmg",
+          "size": 41665688,
+          "sha256": "cd70af8125d496d4b80e21173cba1c55457dd496eee357be1499a34e99ced298"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-windows-x64-setup.exe",
+          "size": 36864843,
+          "sha256": "727940738486af3f74d20d34c67c68e497bb2a0790e728f82dfe250ed297eff3"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-linux-x64.deb",
+          "size": 37639808,
+          "sha256": "af6cb0b9c54dbd99f2c4c4cdd9c55e72334ccfb9e26643564d4f3556f4083c0c"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-linux-x64.AppImage",
+          "size": 46569976,
+          "sha256": "58b231ecd9d28e0d998edacbb0b7893267f977a57437051f79aae1efcfaed06b"
+        }
+      ]
+    },
     {
       "version": "1.0.1105",
       "tag": "v1.0.1105",
@@ -52,38 +112,7 @@
           "Build: Internal release script for promoting the stable channel was updated."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1105/block-macos-arm64.dmg",
-          "size": 38713265,
-          "sha256": "a8c38bcb6369335a3e967b9b350dd77a8c2de8090876557fe4c2ca323090566b"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1105/block-macos-x64.dmg",
-          "size": 41658602,
-          "sha256": "8516399f767bb4cbad89fd6a1249c87105a29ec487d22d6e085dde99ca020b46"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1105/block-windows-x64-setup.exe",
-          "size": 36859644,
-          "sha256": "fbe4c53e4e2b6d2a44899b5f1917c71be208d7be30078bc02eded0b665229ca8"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1105/block-linux-x64.deb",
-          "size": 37629738,
-          "sha256": "ee4f94e41d766085b605418bd8c0515601d7c497d42e785a6dbf979432512e15"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1105/block-linux-x64.AppImage",
-          "size": 46557688,
-          "sha256": "b8ae1fb06d4a2120cdf82528772a62c7fcdc5ebd4029961cc7292e8f21596e35"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1104",
@@ -2480,33 +2509,6 @@
           "Page Menu: “Copy Markdown” is now labeled “Copy Note.”.",
           "Sidebar: File icons inside folders now align with their parent folder icons."
         ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1056",
-      "tag": "v1.0.1056",
-      "published_at": "2026-12-08T07:32:32Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1056",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "标签栏：支持将侧边栏笔记和外部文件拖到空白标签位，以标签页方式打开。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Tabs: Users can drag sidebar notes and external files into an empty tab slot to open them as tabs."
-        ],
-        "improvements": [],
         "fixes": [],
         "other": []
       },
