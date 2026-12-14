@@ -504,8 +504,9 @@ export async function publishRelease({ skipWriteback = false, deltaManifestsDir 
       await verifyReleaseAssets(verifiedDraft, assets, assetSizes, fallbackHashes, tag);
 
       ensureTagRefMatches(tag, commit);
-      const latestReleases = getReleases();
-      const hasNewerStable = latestReleases.some((r) => {
+      // Nightlies never change the latest stable pointer. Only a stable publish
+      // needs another fresh snapshot after the uploads.
+      const hasNewerStable = !isNightly && getReleases().some((r) => {
         if (!r || r.draft || r.prerelease) return false;
         const other = versionFromTag(r.tag_name);
         return Boolean(other && compareVersions(other, version) > 0);

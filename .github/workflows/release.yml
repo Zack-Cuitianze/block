@@ -1,6 +1,4 @@
-# 不要往 GitHub Release 添加允许名单以外的附件。唯一名单是 scripts/release/allowed-assets.mjs 里的 5 个必选全量安装包与合法 .bpatch 增量补丁。
-# Do not add GitHub Release assets beyond the allowlist in scripts/release/allowed-assets.mjs (5 required installers + allowlisted .bpatch delta patches).
-
+# Release 附件只允许 scripts/release/allowed-assets.mjs 中的 5 个安装包和合法 .bpatch。
 name: Release
 run-name: >-
   ${{ github.event_name == 'workflow_dispatch' &&
@@ -12,8 +10,6 @@ on:
   push:
     branches: [main]
   schedule:
-    # 兜底补发或修复更新源；无面向用户的变化时在预检短路。
-    # 北京时间 05:37。避开整点：GitHub 整点最挤，原来的 UTC 00:00 实际常晚 6～14 小时才跑。
     - cron: '37 21 * * *'
   workflow_dispatch:
     inputs:
@@ -21,9 +17,7 @@ on:
         description: Release channel (nightly or stable)
         type: choice
         default: nightly
-        options:
-          - nightly
-          - stable
+        options: [nightly, stable]
       publish:
         description: Publish GitHub Release after building installers
         type: boolean
@@ -41,30 +35,28 @@ permissions:
   contents: read
 
 concurrency:
-  # 全流程串行分配版本号；保留多次等待中的 push，不中断正在发版的任务。
+  # 版本号仍然串行分配，保留所有排队的 push。
   group: block-release
   queue: max
 
 env:
   SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.sha }}
   CGO_ENABLED: '0'
+  RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
+  PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish == true }}
+  FORCE: ${{ inputs.force == true }}
 
 jobs:
   prepare:
-    name: Select version and release notes
+    name: Select version and commit range
     if: github.ref == 'refs/heads/main' && github.event.deleted != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 10
     outputs:
-      should_build: ${{ steps.check.outputs.should_build || steps.preflight.outputs.should_build || 'no' }}
-      publish: ${{ steps.check.outputs.publish || steps.preflight.outputs.publish || 'no' }}
-      channel: ${{ steps.check.outputs.channel || steps.preflight.outputs.channel || 'nightly' }}
-      version: ${{ steps.check.outputs.version || steps.preflight.outputs.version }}
-      release_tag: ${{ steps.check.outputs.release_tag || steps.preflight.outputs.release_tag }}
-      sync_only_tag: ${{ steps.check.outputs.sync_only_tag || steps.preflight.outputs.sync_only_tag || '' }}
+      build: ${{ steps.preflight.outputs.needs_release || 'no' }}
+      version: ${{ steps.preflight.outputs.version }}
+      release_tag: ${{ steps.preflight.outputs.release_tag }}
+      sync_only_tag: ${{ steps.preflight.outputs.sync_only_tag || '' }}
       verify_windows: ${{ steps.win_verify.outputs.run || 'no' }}
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +65,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Pin the source to a commit on main
-        shell: bash
         run: |
           if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
              ! git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"; then
@@ -81,52 +72,58 @@ jobs:
             exit 1
           fi
           git checkout --detach "$SOURCE_SHA"
-      - name: Setup Node 22
-        run: bash scripts/ci/setup-node.sh 22
       - name: Preflight release check
         id: preflight
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish == true }}
-          FORCE: ${{ inputs.force == true }}
-          BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
         run: node scripts/release/select-release.mjs --preflight
-      # 更新说明经 https://ci-ai.cooool.top（Cloudflare → VPS Magpie group/low）生成，用本 job 的 OIDC 令牌鉴权，
-      # 不加入 Tailscale、不调用户 Mac、不需要任何 Secret。
-      - name: Check commits and generate release plan
-        id: check
+      - name: Decide Windows installer verification
+        id: win_verify
         if: steps.preflight.outputs.needs_release == 'yes'
+        run: |
+          prev_tag="$(git tag --sort=-creatordate --list 'v*' | sed -n '1p')"
+          if [[ "$RELEASE_CHANNEL" == stable || -z "$prev_tag" ]] ||
+             ! git diff --quiet "$prev_tag" HEAD -- internal/installer scripts/release scripts/ci/package-installer.sh; then
+            echo 'run=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=no' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.preflight.outputs.needs_release == 'yes'
+        with:
+          name: release-preflight-${{ env.SOURCE_SHA }}
+          path: release-preflight.json
+          if-no-files-found: error
+          retention-days: 1
+
+  notes:
+    name: Generate release notes
+    needs: prepare
+    if: needs.prepare.outputs.build == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-preflight-${{ env.SOURCE_SHA }}
+      - name: Generate release plan from the selected range
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish == true }}
-          FORCE: ${{ inputs.force == true }}
-          BLOCK_USE_PREFLIGHT: "1"
-          BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
+          BLOCK_USE_PREFLIGHT: '1'
         run: node scripts/release/select-release.mjs
-      - name: Decide Windows installer verification
-        id: win_verify
-        if: steps.check.outputs.should_build == 'yes'
-        env:
-          CHANNEL: ${{ steps.check.outputs.channel || steps.preflight.outputs.channel || 'nightly' }}
-        run: |
-          if [ "$CHANNEL" = "stable" ]; then
-            echo "run=yes" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          prev_tag="$(git tag --sort=-creatordate --list 'v*' | head -n 1)"
-          if [ -z "$prev_tag" ]; then
-            echo "run=yes" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if git diff --name-only "$prev_tag"..HEAD -- internal/installer scripts/release | grep -q .; then
-            echo "run=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=no" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/upload-artifact@v4
         if: steps.check.outputs.should_build == 'yes'
         with:
@@ -135,253 +132,114 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  release-macos:
-    name: macOS arm64 & x64 DMG
-    needs: [prepare]
-    if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
+  installers:
+    name: Package ${{ matrix.target }}
+    needs: prepare
+    if: needs.prepare.outputs.build == 'yes'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: macos-arm64, runner: macos-26, arch: arm64}
+          - {target: macos-x64, runner: macos-26, arch: x64}
+          - {target: linux, runner: ubuntu-24.04, arch: x64}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
-    steps:
+    steps: &package-steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - name: Setup Node & Go
-        run: |
-          bash scripts/ci/setup-node.sh 22 &
-          pid_node=$!
-          bash scripts/ci/setup-go.sh &
-          pid_go=$!
-          wait "$pid_node"
-          wait "$pid_go"
+      - name: Setup Go
+        run: bash scripts/ci/setup-go.sh
       - name: Cache Go modules
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-mod
           key: go-mod-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
-      - name: Cache Go build
+      - name: Cache compiled packages for this target
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
+          key: release-v3-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Cache dmgbuild venv
+        if: runner.os == 'macOS'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/dmgbuild-venv
-          key: dmgbuild-1.6.5-${{ runner.os }}-${{ runner.arch }}
-      - name: Build release .app and DMG
+          key: dmgbuild-1.6.5-${{ matrix.runner }}-${{ runner.arch }}
+      - name: Build and verify installer
         env:
-          BLOCK_ARCHES: arm64,x64
+          # Keep the Go helpers and the desktop build on the same stdlib cache.
+          GOFLAGS: -trimpath
+          TARGET: ${{ matrix.target }}
+          BLOCK_ARCH: ${{ matrix.arch }}
           BLOCK_DMGBUILD_VENV: ${{ runner.temp }}/dmgbuild-venv
           BLOCK_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          BLOCK_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          BLOCK_RELEASE_CHANNEL: ${{ env.RELEASE_CHANNEL }}
           BLOCK_FEEDBACK_URL: ${{ secrets.BLOCK_FEEDBACK_URL }}
           BLOCK_FEEDBACK_CLIENT_TOKEN: ${{ secrets.BLOCK_FEEDBACK_CLIENT_TOKEN }}
-          BLOCK_REQUIRE_FEEDBACK_URL: "1"
-        run: node scripts/release/package-release.mjs
-      - name: Resolve allowlisted macOS installers
-        id: installer
-        shell: bash
+          BLOCK_REQUIRE_FEEDBACK_URL: '1'
+          VERIFY_WINDOWS: ${{ needs.prepare.outputs.verify_windows }}
         run: |
-          {
-            echo "arm64=$(node scripts/release/allowed-assets.mjs macos arm64 dmg)"
-            echo "x64=$(node scripts/release/allowed-assets.mjs macos x64 dmg)"
-          } >> "$GITHUB_OUTPUT"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            node scripts/release/package-release.mjs
+          else
+            bash scripts/ci/package-installer.sh "$TARGET"
+          fi
+      - name: Stage only allowlisted installers
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/installers"
+          stage() {
+            local name
+            name=$(node scripts/release/allowed-assets.mjs "$1" "$ARCH" "$2")
+            test -s "dist/release/$name"
+            mv "dist/release/$name" "$RUNNER_TEMP/installers/"
+          }
+          case "$TARGET" in
+            macos-*) stage macos dmg ;;
+            linux)
+              stage linux AppImage
+              stage linux deb
+              ;;
+            windows) stage windows exe ;;
+            *) exit 2 ;;
+          esac
       - uses: actions/upload-artifact@v4
         with:
-          name: block-installer-macos
-          path: |
-            dist/release/${{ steps.installer.outputs.arm64 }}
-            dist/release/${{ steps.installer.outputs.x64 }}
+          name: block-installer-${{ matrix.target }}
+          path: ${{ runner.temp }}/installers/
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
-
-  release-linux-windows:
-    name: Linux & Windows x64 installers
-    needs: [prepare]
-    if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE_SHA }}
-          persist-credentials: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/go-mod
-          key: go-mod-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
-      - name: Cache Go build
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/go-build
-          key: go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
-      - name: Cache appimagetool
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/appimagetool
-          key: appimagetool-1.9.1-x86_64
-      - name: Cache Linux packaging deb packages
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/apt-debs
-          key: apt-debs-ubuntu-24.04-patchelf-nsis-v2
-      - name: Setup Node, Go, and packaging tools
-        run: |
-          bash scripts/ci/setup-node.sh 22 &
-          pid_node=$!
-          bash scripts/ci/setup-go.sh &
-          pid_go=$!
-          (
-            missing=()
-            command -v patchelf >/dev/null 2>&1 || missing+=(patchelf)
-            command -v makensis >/dev/null 2>&1 || missing+=(nsis)
-            if [ "${#missing[@]}" -gt 0 ]; then
-              deb_dir="$RUNNER_TEMP/apt-debs"
-              mkdir -p "$deb_dir/partial"
-              apt_opts=(-o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-")
-              sudo apt-get update -qq "${apt_opts[@]}" -o APT::Get::List-Cleanup="0" || sudo apt-get update -qq "${apt_opts[@]}" -o APT::Get::List-Cleanup="0"
-              # Cryptographically bind every cached .deb filename (Package_Version_Arch.deb) and SHA-256 to the GPG-verified Ubuntu Packages index; drop any unmatched file so apt downloads fresh.
-              sudo python3 - "$deb_dir" "${apt_opts[@]}" <<'PY'
-          import glob, hashlib, os, subprocess, sys
-          deb_dir, apt_opts = sys.argv[1], sys.argv[2:]
-          debs = glob.glob(os.path.join(deb_dir, '*.deb'))
-          if debs:
-              valid = {}
-              targets = subprocess.check_output(
-                  ['apt-get', 'indextargets', *apt_opts, '--format', '$(FILENAME)', 'ShortDesc: Packages'],
-                  text=True,
-              ).splitlines()
-              for path in targets:
-                  path = path.strip()
-                  if not path or not os.path.isfile(path):
-                      continue
-                  proc = subprocess.Popen(
-                      ['/usr/lib/apt/apt-helper', 'cat-file', path],
-                      stdout=subprocess.PIPE, text=True, errors='ignore',
-                  )
-                  stanza = {}
-                  file_map = {}
-                  def flush():
-                      pkg, ver, arch, sha = stanza.get('Package'), stanza.get('Version'), stanza.get('Architecture'), stanza.get('SHA256')
-                      if pkg and ver and arch and sha:
-                          file_map[f"{pkg}_{ver.replace(':', '%3a')}_{arch}.deb"] = sha.lower()
-                      stanza.clear()
-                  for line in proc.stdout:
-                      s = line.strip()
-                      if not s:
-                          flush()
-                          continue
-                      for key in ('Package', 'Version', 'Architecture', 'SHA256'):
-                          if line.startswith(key + ': '):
-                              stanza[key] = line[len(key) + 2:].strip()
-                              break
-                  flush()
-                  if proc.wait() == 0:
-                      valid.update(file_map)
-              for deb in debs:
-                  expected = valid.get(os.path.basename(deb))
-                  h = hashlib.sha256()
-                  with open(deb, 'rb') as f:
-                      for chunk in iter(lambda: f.read(65536), b''):
-                          h.update(chunk)
-                  if not expected or h.hexdigest() != expected:
-                      os.remove(deb)
-          PY
-              sudo apt-get install -y -qq --no-install-recommends \
-                "${apt_opts[@]}" \
-                -o Dir::Cache::archives="$deb_dir" \
-                -o APT::Keep-Downloaded-Packages="true" \
-                "${missing[@]}"
-              rm -rf "$deb_dir/partial" "$deb_dir/lock"
-            fi
-          ) &
-          pid_apt=$!
-          (
-            APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
-            if ! echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c - >/dev/null 2>&1; then
-              rm -f "$RUNNER_TEMP/appimagetool"
-              curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
-                "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
-              echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
-            fi
-            chmod +x "$RUNNER_TEMP/appimagetool"
-          ) &
-          pid_app=$!
-          wait "$pid_node"
-          wait "$pid_go"
-          wait "$pid_apt"
-          wait "$pid_app"
-          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
-          echo "APPIMAGE_ARCH=x86_64" >> "$GITHUB_ENV"
-      - name: Build Linux and Windows installers
-        env:
-          BLOCK_ARCH: x64
-          BLOCK_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          BLOCK_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
-          BLOCK_FEEDBACK_URL: ${{ secrets.BLOCK_FEEDBACK_URL }}
-          BLOCK_FEEDBACK_CLIENT_TOKEN: ${{ secrets.BLOCK_FEEDBACK_CLIENT_TOKEN }}
-          BLOCK_REQUIRE_FEEDBACK_URL: "1"
-        run: |
-          node scripts/release/go-release.mjs linux amd64
-          BLOCK_REUSE_BINARY=1 node scripts/release/package-linux.mjs &
-          pid_app=$!
-          BLOCK_REUSE_BINARY=1 node scripts/release/package-native.mjs &
-          pid_deb=$!
-          BLOCK_SKIP_VERSION_SYNC=1 node scripts/release/go-release.mjs windows amd64
-          BLOCK_REUSE_BINARY=1 node scripts/release/package-windows.mjs &
-          pid_win=$!
-          wait "$pid_app"
-          wait "$pid_deb"
-          wait "$pid_win"
-      - name: Build the setup verification client
-        if: needs.prepare.outputs.verify_windows == 'yes'
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: go build -o "$RUNNER_TEMP/setup-verify/mygo-automation.exe" github.com/egoist/mygo/plugins/automation/cmd/mygo-automation
       - uses: actions/upload-artifact@v4
-        if: needs.prepare.outputs.verify_windows == 'yes'
+        if: matrix.target == 'windows' && needs.prepare.outputs.verify_windows == 'yes'
         with:
           name: setup-verify-tools
           path: ${{ runner.temp }}/setup-verify/mygo-automation.exe
           if-no-files-found: error
           retention-days: 1
-      - name: Resolve allowlisted Linux and Windows installers
-        id: installer
-        shell: bash
-        run: |
-          {
-            echo "app=$(node scripts/release/allowed-assets.mjs linux x64 AppImage)"
-            echo "deb=$(node scripts/release/allowed-assets.mjs linux x64 deb)"
-            echo "win=$(node scripts/release/allowed-assets.mjs windows x64 exe)"
-          } >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: block-installer-linux-windows-x64
-          path: |
-            dist/release/${{ steps.installer.outputs.app }}
-            dist/release/${{ steps.installer.outputs.deb }}
-            dist/release/${{ steps.installer.outputs.win }}
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
 
-  # Installs the packaged setup on real Windows through Block's own setup window
-  # (internal/installer); a setup that cannot install must never be published.
+  # A separate job lets the real Windows verification start while DMGs are still building.
+  windows:
+    name: Package Windows
+    needs: prepare
+    if: needs.prepare.outputs.build == 'yes'
+    strategy:
+      matrix:
+        include:
+          - {target: windows, runner: ubuntu-24.04, arch: x64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps: *package-steps
+
   verify-windows-installer:
     name: Verify Windows setup
-    needs: [prepare, release-linux-windows]
-    if: >-
-      needs.prepare.outputs.should_build == 'yes' &&
-      needs.prepare.outputs.verify_windows == 'yes' &&
-      github.ref == 'refs/heads/main'
+    needs: [prepare, windows]
+    if: needs.prepare.outputs.verify_windows == 'yes'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -392,7 +250,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: block-installer-linux-windows-x64
+          name: block-installer-windows
           path: ${{ runner.temp }}/setup-verify/installers
       - uses: actions/download-artifact@v4
         with:
@@ -416,15 +274,12 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [prepare, release-macos, release-linux-windows, verify-windows-installer]
-    # 必须带状态函数：否则默认的 success() 会让按条件跳过的 Windows 实装连带跳过发布。
+    needs: [prepare, notes, installers, windows, verify-windows-installer]
     if: >-
-      !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      needs.prepare.result == 'success' &&
-      needs.prepare.outputs.should_build == 'yes' &&
-      needs.release-macos.result == 'success' &&
-      needs.release-linux-windows.result == 'success' &&
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' && needs.notes.result == 'success' &&
+      needs.notes.outputs.should_build == 'yes' &&
+      needs.installers.result == 'success' && needs.windows.result == 'success' &&
       (needs.verify-windows-installer.result == 'success' ||
       (needs.verify-windows-installer.result == 'skipped' && needs.prepare.outputs.verify_windows == 'no'))
     runs-on: ubuntu-24.04
@@ -436,19 +291,32 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - name: Setup Node 22
-        run: bash scripts/ci/setup-node.sh 22
       - uses: actions/download-artifact@v4
         with:
           name: release-plan-${{ env.SOURCE_SHA }}
-          path: .
       - uses: actions/download-artifact@v4
         with:
           pattern: block-installer-*
           merge-multiple: true
           path: dist/release
+      - name: Check release plan and all five packages
+        env:
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync, readdirSync, statSync } from 'node:fs';
+          import { RELEASE_ASSETS } from './scripts/release/allowed-assets.mjs';
+          const plan = JSON.parse(readFileSync('release-plan.json'));
+          assert.equal(plan.commit, process.env.SOURCE_SHA);
+          assert.equal(plan.version, process.env.EXPECTED_VERSION);
+          assert.equal(plan.channel, process.env.RELEASE_CHANNEL);
+          assert.equal(plan.publish, process.env.PUBLISH === 'true');
+          assert.deepEqual(readdirSync('dist/release').sort(), [...RELEASE_ASSETS].sort());
+          for (const file of RELEASE_ASSETS) assert.ok(statSync(`dist/release/${file}`).size > 0);
+          JS
       - uses: actions/upload-artifact@v4
-        if: needs.prepare.outputs.publish != 'yes'
+        if: needs.notes.outputs.publish != 'yes'
         with:
           name: block-release-${{ env.SOURCE_SHA }}
           path: dist/release/
@@ -456,20 +324,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish GitHub Release
-        if: needs.prepare.outputs.publish == 'yes'
+        if: needs.notes.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node scripts/release/publish-release.mjs
       - name: Prune and verify release assets
-        if: needs.prepare.outputs.publish == 'yes'
+        if: needs.notes.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: node scripts/release/prune-release-assets.mjs
       - name: Update AUR block-bin
-        if: needs.prepare.outputs.publish == 'yes' && needs.prepare.outputs.channel == 'stable'
+        if: needs.notes.outputs.publish == 'yes' && env.RELEASE_CHANNEL == 'stable'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
@@ -479,7 +347,7 @@ jobs:
     name: Recover post-publish feed & AUR sync
     needs: [prepare]
     if: >-
-      needs.prepare.outputs.should_build != 'yes' &&
+      needs.prepare.outputs.build != 'yes' &&
       needs.prepare.outputs.sync_only_tag != '' &&
       (github.event_name != 'workflow_dispatch' || inputs.publish == true) &&
       github.ref == 'refs/heads/main'
@@ -492,8 +360,6 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - name: Setup Node 22
-        run: bash scripts/ci/setup-node.sh 22
       - name: Sync version manifests and feed files
         id: sync
         env:
@@ -505,13 +371,12 @@ jobs:
         if: steps.sync.outputs.is_stable == 'yes'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.sync_only_tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: bash scripts/release/publish-aur.sh
 
   notify-failure:
     name: Notify owner when release failed
-    needs: [prepare, release-macos, release-linux-windows, verify-windows-installer, publish, recover-post-publish]
-    # 校验用的只构建任务不改变发布告警；runner 未分配由 release-retry.yml 重试。
+    needs: [prepare, notes, installers, windows, verify-windows-installer, publish, recover-post-publish]
     if: >-
       !cancelled() &&
       (github.event_name != 'workflow_dispatch' || inputs.publish == true) &&
@@ -530,9 +395,10 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           FAILED: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'yes' || 'no' }}
           RESULTS: >-
-            选版本与更新说明=${{ needs.prepare.result }}
-            macOS=${{ needs.release-macos.result }}
-            Linux/Windows=${{ needs.release-linux-windows.result }}
+            选版本=${{ needs.prepare.result }}
+            更新说明=${{ needs.notes.result }}
+            macOS/Linux=${{ needs.installers.result }}
+            Windows=${{ needs.windows.result }}
             Windows实装=${{ needs.verify-windows-installer.result }}
             发布=${{ needs.publish.result }}
             补同步=${{ needs.recover-post-publish.result }}
