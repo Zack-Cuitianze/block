@@ -978,8 +978,12 @@ func (q *QuickNoteController) AttachDesktop() {
 			MinWidth:          quickMinWidth,
 			MinHeight:         quickMinHeight,
 			Hidden:            true,
-			Panel:             true,
+			Panel:             quickWindowUsesPanel,
 			AlwaysOnTop:       true,
+			SkipTaskbar:       true,
+			DisableMinimize:   true,
+			DisableMaximize:   true,
+			DisableFullScreen: true,
 			TitleBarStyle:     mygo.TitleBarHidden,
 			HideWindowButtons: true,
 			BackgroundColor:   "light-dark(#ffffff, #181818)",
@@ -989,8 +993,9 @@ func (q *QuickNoteController) AttachDesktop() {
 		if hasExplicit || rect.X != 0 || rect.Y != 0 {
 			win.SetBounds(rect)
 		}
-		keepWindowOnAppHide(win)
+		configureQuickWindow(win)
 		win.OnFocus(func() {
+			EnsureWindowSurfaceFocus(win)
 			q.mu.Lock()
 			sess := q.sessions[q.activeSlot]
 			q.mu.Unlock()
@@ -1027,8 +1032,7 @@ func (q *QuickNoteController) AttachDesktop() {
 		vis := q.visible
 		q.mu.Unlock()
 		if vis {
-			win.Show()
-			win.Focus()
+			showAndFocusQuickWindow(win)
 		}
 	}
 
@@ -1095,8 +1099,7 @@ func (q *QuickNoteController) Show() {
 		if offScreen || hasExplicit && (absInt(cur.X-rect.X) > 2 || absInt(cur.Y-rect.Y) > 2 || absInt(cur.Width-rect.Width) > 2 || absInt(cur.Height-rect.Height) > 2) {
 			win.SetBounds(rect)
 		}
-		win.Show()
-		win.Focus()
+		showAndFocusQuickWindow(win)
 		win.Invalidate()
 	}
 }
@@ -1381,7 +1384,7 @@ func (q *QuickNoteController) pickImagesForSlot(slot int, blockID model.BlockID,
 				q.syncSessionToDiskLocked(slot)
 				q.mu.Unlock()
 				if win != nil {
-					win.Focus()
+					focusQuickWindow(win)
 					win.Invalidate()
 				}
 			}

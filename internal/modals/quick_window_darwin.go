@@ -9,10 +9,23 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// keepWindowOnAppHide keeps the window on screen when the app is hidden
-// (⌘H, Raycast "Hide App"): Quick Note is a desktop sticky that should
-// outlive the editor window, and only its own toggle hides it.
-func keepWindowOnAppHide(win *mygo.Window) {
+const (
+	quickWindowUsesPanel               = false
+	quickCollectionCanJoinAllSpaces    = 1 << 0
+	quickCollectionTransient           = 1 << 3
+	quickCollectionIgnoresCycle        = 1 << 6
+	quickCollectionFullScreenAuxiliary = 1 << 8
+	nsAppActivateIgnoringOtherApps     = 1 << 1
+)
+
+// configureQuickWindow configures Quick Note as an activating floating window
+// on macOS: it stays on screen when the app is hidden (⌘H, Raycast "Hide App"),
+// floats across all Spaces including full-screen apps, and keeps MyGoSurfaceView
+// as first responder. Using a regular activating NSWindow (instead of a
+// non-activating NSPanel) makes Quick Note the app's main/key window while
+// editing so transient external panels like Raycast Clipboard History return
+// keyboard focus and paste directly back into Quick Note.
+func configureQuickWindow(win *mygo.Window) {
 	if win == nil || !mygo.App.IsReady() {
 		return
 	}
@@ -21,8 +34,44 @@ func keepWindowOnAppHide(win *mygo.Window) {
 		if handle == 0 {
 			return
 		}
-		objc.ID(handle).Send(objc.RegisterName("setCanHide:"), false)
+		nsWin := objc.ID(handle)
+		nsWin.Send(objc.RegisterName("setCanHide:"), false)
+		behavior := uintptr(quickCollectionCanJoinAllSpaces | quickCollectionFullScreenAuxiliary | quickCollectionIgnoresCycle | quickCollectionTransient)
+		nsWin.Send(objc.RegisterName("setCollectionBehavior:"), behavior)
+		ensureSurfaceFirstResponderMain(win)
 	})
+}
+
+// focusQuickWindow makes Quick Note key and activates Block without
+// NSApplicationActivateAllWindows so Block's main window stays behind whatever
+// app the user is working in.
+func focusQuickWindow(win *mygo.Window) {
+	if win == nil || !mygo.App.IsReady() {
+		return
+	}
+	mygo.RunOnMain(func() {
+		handle := win.NativeHandle()
+		if handle == 0 {
+			return
+		}
+		nsWin := objc.ID(handle)
+		nsWin.Send(objc.RegisterName("makeKeyAndOrderFront:"), uintptr(0))
+		currentApp := objc.Send[objc.ID](objc.ID(objc.GetClass("NSRunningApplication")), objc.RegisterName("currentApplication"))
+		if currentApp != 0 {
+			objc.Send[bool](currentApp, objc.RegisterName("activateWithOptions:"), uintptr(nsAppActivateIgnoringOtherApps))
+		}
+		ensureSurfaceFirstResponderMain(win)
+	})
+}
+
+// showAndFocusQuickWindow shows Quick Note without dragging Block's main window
+// forward, then focuses Quick Note and activates Block for single-window input.
+func showAndFocusQuickWindow(win *mygo.Window) {
+	if win == nil {
+		return
+	}
+	win.ShowInactive()
+	focusQuickWindow(win)
 }
 
 var appUnhide struct {

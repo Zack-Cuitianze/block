@@ -4,8 +4,23 @@ package modals
 
 import "github.com/egoist/mygo"
 
-// keepWindowOnAppHide is a no-op outside macOS, which has no app-level hide.
-func keepWindowOnAppHide(*mygo.Window) {}
+const quickWindowUsesPanel = true
+
+// configureQuickWindow is a no-op outside macOS.
+func configureQuickWindow(*mygo.Window) {}
+
+func focusQuickWindow(win *mygo.Window) {
+	if win != nil {
+		win.Focus()
+	}
+}
+
+func showAndFocusQuickWindow(win *mygo.Window) {
+	if win != nil {
+		win.Show()
+		win.Focus()
+	}
+}
 
 // OnAppUnhide is a no-op outside macOS.
 func OnAppUnhide(func()) {}
