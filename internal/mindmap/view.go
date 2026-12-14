@@ -237,6 +237,7 @@ type BlockState struct {
 	lastCfg                    Config
 	lastCfgSet                 bool
 	reduceMotion               bool
+	motions                    map[*Node]*nodeMotion
 
 	fsSavedInlineCam      Camera
 	fsSavedInlineCamValid bool
@@ -338,6 +339,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 }
 
 func (st *BlockState) clearTransientNodeState() {
+	st.motions = nil
 	st.endTopicDrag(false, Callbacks{})
 	st.resetTools()
 	st.LinkNodeID = 0
@@ -1515,6 +1517,56 @@ func (st *BlockState) resetDrag() {
 	st.DragPos = DropNone
 }
 
+// Use node identity so a reparse, undo or sheet switch cannot animate reused IDs.
+type nodeMotion struct {
+	born, fold, task time.Time
+	fromProgress     float32
+}
+
+const (
+	branchDuration = 210 * time.Millisecond
+	branchStagger  = 45 * time.Millisecond
+	taskDuration   = 160 * time.Millisecond
+)
+
+func (st *BlockState) motionFor(n *Node) *nodeMotion {
+	if st.motions == nil {
+		st.motions = make(map[*Node]*nodeMotion)
+	}
+	if st.motions[n] == nil {
+		st.motions[n] = &nodeMotion{}
+	}
+	return st.motions[n]
+}
+
+func (st *BlockState) setFolded(n *Node, folded bool) {
+	if n.Folded != folded {
+		n.Folded = folded
+		st.motionFor(n).fold = time.Now()
+	}
+}
+
+func (st *BlockState) advanceMotions(c *ui.Context) {
+	if len(st.motions) == 0 {
+		return
+	}
+	if st.reduceMotion || testing.Testing() || bui.IsProbeEnabled() {
+		st.motions = nil
+		return
+	}
+	now := time.Now()
+	for n, m := range st.motions {
+		if now.Sub(m.born) >= branchDuration && now.Sub(m.fold) >= branchDuration+2*branchStagger && now.Sub(m.task) >= taskDuration {
+			delete(st.motions, n)
+		}
+	}
+	if len(st.motions) > 0 {
+		c.Invalidate()
+	} else {
+		st.motions = nil
+	}
+}
+
 func (st *BlockState) opAddChild(cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
@@ -1524,7 +1576,7 @@ func (st *BlockState) opAddChild(cb Callbacks) {
 		return
 	}
 	st.pushUndo()
-	n.Folded = false
+	st.setFolded(n, false)
 	child := &Node{
 		ID:     st.allocID(),
 		Text:   theme.Tr("新节点", "New Topic"),
@@ -1986,6 +2038,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 			copy(kids[idx+2:], kids[idx+1:])
 			kids[idx+1] = cp
 			n.Parent.Children = kids
+			st.motionFor(cp).born = time.Now()
 			set[cp.ID] = true
 			if firstID == 0 {
 				firstID = cp.ID
@@ -2017,6 +2070,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 	copy(kids[idx+2:], kids[idx+1:])
 	kids[idx+1] = cp
 	n.Parent.Children = kids
+	st.motionFor(cp).born = time.Now()
 	st.setSingleSelection(cp.ID)
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
@@ -2060,7 +2114,7 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 	oldParent.Children = append(oldParent.Children[:oldIdx], oldParent.Children[oldIdx+1:]...)
 
 	if pos == DropInside {
-		target.Folded = false
+		st.setFolded(target, false)
 		dragged.Parent = target
 		target.Children = append(target.Children, dragged)
 	} else {
@@ -2077,6 +2131,7 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 		newParent.Children = kids
 		dragged.Parent = newParent
 	}
+	st.motionFor(dragged).born = time.Now()
 	st.setSingleSelection(dragged.ID)
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
@@ -2183,8 +2238,9 @@ func (st *BlockState) opPaste(c *ui.Context, cb Callbacks) bool {
 		return false
 	}
 	st.pushUndo()
-	n.Folded = false
+	st.setFolded(n, false)
 	for _, ch := range nodes {
+		st.motionFor(ch).born = time.Now()
 		st.NextID = ch.AssignIDs(st.NextID)
 		ch.Parent = n
 		n.Children = append(n.Children, ch)
@@ -2199,14 +2255,20 @@ func (st *BlockState) opExpandAll() {
 	if st.Root == nil {
 		return
 	}
-	var walk func(n *Node)
-	walk = func(n *Node) {
-		n.Folded = false
+	// The outermost opened branch drives the whole cascade.
+	var walk func(n *Node, hidden bool)
+	walk = func(n *Node, hidden bool) {
+		if hidden {
+			n.Folded = false
+		} else if n.Folded {
+			st.setFolded(n, false)
+			hidden = true
+		}
 		for _, ch := range n.Children {
-			walk(ch)
+			walk(ch, hidden)
 		}
 	}
-	walk(st.Root)
+	walk(st.Root, false)
 }
 
 func (st *BlockState) opCollapseAll() {
@@ -2216,7 +2278,11 @@ func (st *BlockState) opCollapseAll() {
 	var walk func(n *Node)
 	walk = func(n *Node) {
 		if !n.Virtual && !n.IsTopic() && len(n.Children) > 0 {
-			n.Folded = true
+			if n.Parent.IsTopic() {
+				st.setFolded(n, true)
+			} else {
+				n.Folded = true
+			}
 		}
 		for _, ch := range n.Children {
 			walk(ch)
@@ -2282,7 +2348,7 @@ func (st *BlockState) opToggleFold() {
 			return
 		}
 		for _, n := range foldable {
-			n.Folded = anyExpanded
+			st.setFolded(n, anyExpanded)
 		}
 		if anyExpanded {
 			st.pruneHiddenMultiSelect()
@@ -2293,7 +2359,7 @@ func (st *BlockState) opToggleFold() {
 	if n == nil || len(n.Children) == 0 {
 		return
 	}
-	n.Folded = !n.Folded
+	st.setFolded(n, !n.Folded)
 	if n.Folded {
 		st.pruneHiddenMultiSelect()
 	}
@@ -2358,6 +2424,12 @@ func (st *BlockState) opFlipTaskDone(n *Node, cb Callbacks) {
 		return
 	}
 	st.pushUndo()
+	now := time.Now()
+	for cur := n; cur != nil && (cur == n || cur.group); cur = cur.Parent {
+		m := st.motionFor(cur)
+		m.fromProgress = m.progress(now, cur.progress)
+		m.task = now
+	}
 	if n.group {
 		setDone(n, n.progress != 1)
 	} else {
@@ -2486,7 +2558,7 @@ func (st *BlockState) opNavigate(dir string) {
 		}
 	case "out":
 		if len(n.Children) > 0 && n.Folded {
-			n.Folded = false
+			st.setFolded(n, false)
 			st.EnsureVisiblePending = true
 			return
 		}
@@ -2605,6 +2677,9 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	st.lastKeyMod = 0
 	st.resetBoxSelect()
 	st.EditingID = n.ID
+	if fresh {
+		st.motionFor(n).born = time.Now()
+	}
 	st.EditSeq++
 	st.EditDraft = n.Text
 	st.EditCompose = ""
@@ -5010,7 +5085,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			case HitHoverFold:
 				if !cb.ReadOnly {
 					st.setSingleSelection(hit.Node.ID)
-					hit.Node.Folded = true
+					st.setFolded(hit.Node, true)
 					st.HoveredHit = HitNone
 				}
 				return true
@@ -5018,7 +5093,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.opFlipTaskDone(hit.Node, cb)
 				return true
 			case HitFoldBadge:
-				hit.Node.Folded = false
+				st.setFolded(hit.Node, false)
 				st.setSingleSelection(hit.Node.ID)
 				st.HoveredHit = HitNone
 				return true
@@ -5498,6 +5573,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 
 	// Paint native vector mindmap.
+	st.advanceMotions(c)
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 		if st.Root == nil || r.W <= 0 || r.H <= 0 {
 			return
@@ -5625,6 +5701,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			BoxSelectRect:       st.boxSelectRect(),
 			SelectedMarkID:      st.selectedMarkID,
 			FoldButtonID:        st.foldButtonID,
+		}
+		if !st.reduceMotion && !testing.Testing() && !bui.IsProbeEnabled() {
+			opt.motions = st.motions
 		}
 		if st.tool == "relation" && st.SelectedID != 0 && st.pointerIn && canvasHovered && !st.Panning {
 			opt.RelationPreviewFromID = st.SelectedID

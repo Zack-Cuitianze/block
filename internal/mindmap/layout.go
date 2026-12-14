@@ -1478,16 +1478,45 @@ func nodeFirstLineCenterY(n *Node) float32 {
 	return nodeTextCenterY(n) - textBlockH*0.5 + lineH*0.5
 }
 
+func motionPhase(now, start time.Time, duration time.Duration) float32 {
+	if start.IsZero() {
+		return 1
+	}
+	t := clampFloat32(float32(now.Sub(start))/float32(duration), 0, 1)
+	return t * t * (3 - 2*t)
+}
+
+func (m *nodeMotion) progress(now time.Time, target float32) float32 {
+	if m == nil || m.task.IsZero() {
+		return target
+	}
+	return lerpFloat32(m.fromProgress, target, motionPhase(now, m.task, taskDuration))
+}
+
+// Split the cubic at t. The growing line follows the final path on either side
+// of the topic, even as the label changes width during typing.
+func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
+	mid := (x0 + x1) * 0.5
+	if t >= 1 {
+		path.CubeTo(mid, y0, mid, y1, x1, y1)
+		return
+	}
+	ax := lerpFloat32(x0, mid, t)
+	path.CubeTo(ax, y0, lerpFloat32(ax, mid, t), lerpFloat32(y0, y1, t*t),
+		cubicBezier1D(x0, mid, mid, x1, t), cubicBezier1D(y0, y0, y1, y1, t))
+}
+
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
 type PaintOptions struct {
+	motions       map[*Node]*nodeMotion
 	SelectedID    int
 	SelectedIDs   map[int]bool
 	PeerPresences map[int][]PeerNodePresence
 	Now           time.Time
 	HoveredID     int
-	HoveredHit  HitKind
-	EditingID   int
-	Palette     theme.Palette
+	HoveredHit    HitKind
+	EditingID     int
+	Palette       theme.Palette
 	// Background fills the viewport before painting if FillBackground is true.
 	FillBackground bool
 	Background     ui.Color
@@ -1562,12 +1591,17 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 	wxToScreen := func(wx float32) float32 { return r.X + (wx-cam.X)*scale }
 	wyToScreen := func(wy float32) float32 { return r.Y + (wy-cam.Y)*scale }
+	now := opt.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 
 	p.Clip(r, 0, func() {
 		paintMarkers(p, root, pal, cam, r, opt.SelectedMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
-		var paintEdges func(n *Node)
-		paintEdges = func(n *Node) {
+		var paintEdges func(*Node, time.Time, int)
+		paintEdges = func(n *Node, opened time.Time, level int) {
+			m := opt.motions[n]
 			col := branches[n.Branch%len(branches)]
 			if draggedNode != nil && draggedNode.IsAncestorOf(n) {
 				col = col.Alpha(0.35)
@@ -1599,7 +1633,19 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				edgeMinY := min(py, ny)
 				edgeMaxY := max(py, ny)
 				if edgeMaxX >= visMinX && edgeMinX <= visMaxX && edgeMaxY >= visMinY && edgeMinY <= visMaxY {
-					midX := (px + nx) * 0.5
+					start := opened
+					if !opened.IsZero() {
+						start = opened.Add(time.Duration(min(level, 2)) * branchStagger)
+					}
+					if m != nil && m.born.After(opened) {
+						start = m.born
+					}
+					t := motionPhase(now, start, branchDuration)
+					curve, underline := t, float32(1)
+					if n.Depth > 1 && n.Decor.Style == 0 && n.ID != opt.EditingID {
+						curve = min(1, t/0.62)
+						underline = max(0, (t-0.62)/0.38)
+					}
 					var path ui.Path
 					path.Cap(ui.RoundCap).Join(ui.RoundJoin)
 					if par.Depth > 1 && par.ID == opt.EditingID {
@@ -1614,12 +1660,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					} else {
 						path.MoveTo(wxToScreen(px), wyToScreen(py))
 					}
-					path.CubeTo(
-						wxToScreen(midX), wyToScreen(py),
-						wxToScreen(midX), wyToScreen(ny),
-						wxToScreen(nx), wyToScreen(ny),
-					)
-					if n.Depth > 1 && n.Decor.Style == 0 {
+					branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
+					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 {
 						if n.ID == opt.EditingID {
 							// Tuck incoming curve cleanly into the editing chip corner to avoid double lines.
 							tuck := min(float32(6), n.W*0.5)
@@ -1633,7 +1675,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							if d > 0 {
 								endX = n.X + n.W
 							}
-							path.LineTo(wxToScreen(endX), wyToScreen(ny))
+							path.LineTo(wxToScreen(lerpFloat32(nx, endX, underline)), wyToScreen(ny))
 						}
 					}
 					sw := float32(1.6)
@@ -1642,11 +1684,15 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 					p.StrokePath(&path, max(sw*scale, 1), col)
 					isNodeSel := (n.ID == opt.SelectedID || opt.SelectedIDs[n.ID]) && n.ID != opt.EditingID
-					if n.Depth > 1 && isNodeSel {
+					if n.Depth > 1 && isNodeSel && curve >= 1 && underline > 0 {
 						var selLine ui.Path
 						selLine.Cap(ui.RoundCap)
-						selLine.MoveTo(wxToScreen(n.X+0.5), wyToScreen(ny))
-						selLine.LineTo(wxToScreen(n.X+n.W-0.5), wyToScreen(ny))
+						a, b := n.X+0.5, n.X+n.W-0.5
+						if d < 0 {
+							a, b = b, a
+						}
+						selLine.MoveTo(wxToScreen(a), wyToScreen(ny))
+						selLine.LineTo(wxToScreen(lerpFloat32(a, b, underline)), wyToScreen(ny))
 						p.StrokePath(&selLine, max(2.2*scale, 1.4), col)
 					}
 				}
@@ -1675,11 +1721,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 				return
 			}
+			if m != nil && !m.fold.IsZero() && opened.IsZero() {
+				opened, level = m.fold, -1
+			}
 			for _, ch := range n.Children {
-				paintEdges(ch)
+				paintEdges(ch, opened, level+1)
 			}
 		}
-		paintEdges(root)
+		paintEdges(root, time.Time{}, 0)
 
 		// Pass 2: Nodes, checkboxes, labels, link badges, fold badges, hover & selection rings.
 		resolveLinkStatus := func(raw string) LinkStatus {
@@ -1700,13 +1749,10 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			peers  []PeerNodePresence
 		}
 		var peerBadgeAnchors []peerBadgeAnchor
-		now := opt.Now
-		if now.IsZero() {
-			now = time.Now()
-		}
 
 		var paintNodes func(n *Node)
 		paintNodes = func(n *Node) {
+			m := opt.motions[n]
 			col := branches[n.Branch%len(branches)]
 			dimmed := draggedNode != nil && draggedNode.IsAncestorOf(n)
 			isFindMatch := opt.FindActive && opt.FindMatchIDs[n.ID]
@@ -1722,6 +1768,11 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				rect := ui.Rect{X: sx, Y: sy, W: sw, H: sh}
 
 				isEditing := n.ID == opt.EditingID
+				haloScale := float32(1)
+				if isEditing && m != nil {
+					t := motionPhase(now, m.born, branchDuration)
+					haloScale = t * (1 + 1.6*(1-t))
+				}
 				isPrimary := n.ID == opt.SelectedID && !isEditing
 				isSelected := (isPrimary || opt.SelectedIDs[n.ID]) && !isEditing
 				multiActive := len(opt.SelectedIDs) > 1
@@ -1763,7 +1814,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if hasPreset {
 					nodeRad := presetRadius(rect, presetStyle, scale)
 					if isEditing {
-						haloW := float32(3.5) * scale
+						haloW := float32(3.5) * scale * haloScale
 						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
 						haloRad := float32(0)
 						if nodeRad > 0 {
@@ -1790,7 +1841,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					switch n.Depth {
 					case 0:
 						if isEditing {
-							haloW := float32(3.5) * scale
+							haloW := float32(3.5) * scale * haloScale
 							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
 							haloAlpha := float32(0.24)
 							if pal.Dark {
@@ -1809,7 +1860,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					case 1:
 						rad := theme.RadiusMD * scale
 						if isEditing {
-							haloW := float32(3.5) * scale
+							haloW := float32(3.5) * scale * haloScale
 							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
 							haloAlpha := float32(0.22)
 							mixT := float32(0.10)
@@ -1859,7 +1910,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 								W: sw,
 								H: (n.H + layoutLeafGap) * scale,
 							}
-							haloW := float32(3.0) * scale
+							haloW := float32(3.0) * scale * haloScale
 							haloR := ui.Rect{
 								X: editLeafR.X - haloW,
 								Y: editLeafR.Y - haloW,
@@ -1952,26 +2003,30 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if darkNode(n) {
 							ink = pal.Paper
 						}
-						paintPie(p, cbR, n.progress, ink.Alpha(dimFactor))
-					} else if *n.Task {
-						acc := pal.Accent
-						if dimFactor < 1 {
-							acc = acc.Alpha(dimFactor)
-						}
-						p.Fill(cbR, acc, cbRad)
-						var ck ui.Path
-						ck.Cap(ui.RoundCap).Join(ui.RoundJoin)
-						ck.MoveTo(cbX+cbS*0.24, cbY+cbS*0.52)
-						ck.LineTo(cbX+cbS*0.43, cbY+cbS*0.71)
-						ck.LineTo(cbX+cbS*0.76, cbY+cbS*0.30)
-						p.StrokePath(&ck, max(1.5*scale, 1), pal.Paper)
+						paintPie(p, cbR, m.progress(now, n.progress), ink.Alpha(dimFactor))
 					} else {
-						p.Fill(cbR, pal.Paper, cbRad)
-						borderC := pal.TextSecondary
-						if dimFactor < 1 {
-							borderC = borderC.Alpha(dimFactor)
+						target := float32(0)
+						if *n.Task {
+							target = 1
 						}
-						p.Stroke(cbR, borderC, cbRad, max(1.2*scale, 1))
+						t := m.progress(now, target)
+						if t < 1 {
+							p.Fill(cbR, pal.Paper, cbRad)
+							p.Stroke(cbR, pal.TextSecondary.Alpha(dimFactor*(1-t)), cbRad, max(1.2*scale, 1))
+						}
+						if t > 0 {
+							acc := pal.Accent
+							p.Fill(cbR, acc.Alpha(dimFactor*min(1, t*2)), cbRad)
+							var ck ui.Path
+							ck.Cap(ui.RoundCap).Join(ui.RoundJoin)
+							ck.MoveTo(cbX+cbS*0.24, cbY+cbS*0.52)
+							a, b := min(t*3, 1), max(0, (t*3-1)*0.5)
+							ck.LineTo(cbX+cbS*(0.24+0.19*a), cbY+cbS*(0.52+0.19*a))
+							if b > 0 {
+								ck.LineTo(cbX+cbS*(0.43+0.33*b), cbY+cbS*(0.71-0.41*b))
+							}
+							p.StrokePath(&ck, max(1.5*scale, 1), pal.Paper)
+						}
 					}
 					tx += layoutTaskBox + layoutTaskGap
 				}
@@ -2130,6 +2185,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					sy := wyToScreen(fb.y)
 					sw := fb.w * scale
 					sh := fb.h * scale
+					if m != nil && !m.fold.IsZero() {
+						t := motionPhase(now, m.fold, branchDuration)
+						// A small squeeze and release around the fixed count and hit area.
+						inset := sh * (1 - t) * (0.13 - 0.28*t)
+						sy += inset
+						sh -= 2 * inset
+					}
 					rad := sh * 0.5
 					badgeR := ui.Rect{X: sx, Y: sy, W: sw, H: sh}
 					p.Fill(badgeR, fillC, rad)
