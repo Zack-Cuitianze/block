@@ -707,8 +707,11 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 			}
 		} else if blk.Table != nil {
 			if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
-				if _, _, lay, origin, okL := s.tableCellTextLayout(blk, row, col); okL && lay != nil {
-					if rects := lay.SelectionRects(relLo, relHi); len(rects) > 0 {
+				if _, cPlain, lay, origin, okL := s.tableCellTextLayout(blk, row, col); okL && lay != nil {
+					if rects := lay.SelectionRects(ui.TextInputRange{
+						Start: utf8RuneToUTF16(cPlain, relLo),
+						End:   utf8RuneToUTF16(cPlain, relHi),
+					}); len(rects) > 0 {
 						sel := ui.Rect{
 							X: origin.X + rects[0].X,
 							Y: origin.Y + rects[0].Y,

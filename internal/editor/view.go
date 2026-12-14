@@ -3070,15 +3070,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						return
 					}
 					m.Separator()
-					if canAI {
-						m.Item(theme.Tr("AI 改写", "AI Rewrite"), func() {
-							s.OpenInlineAIOnSelection()
-						})
+					if canAI && m.Item(theme.Tr("AI 改写", "AI Rewrite")).Chosen() {
+						s.OpenInlineAIOnSelection()
 					}
-					if canComment {
-						m.Item(theme.Tr("添加批注", "Add annotation"), func() {
-							s.toggleToolbarPop("comment")
-						})
+					if canComment && m.Item(theme.Tr("添加批注", "Add annotation")).Chosen() {
+						s.toggleToolbarPop("comment")
 					}
 				})
 				ta.OnPaste(func(pasted string) bool {
