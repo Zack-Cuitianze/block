@@ -461,8 +461,15 @@ func main() {
 				if ws.Modals().IsRecordingShortcut() || !modals.MarkSearchTriggered() {
 					return
 				}
+				// The nonactivating search panel can take keyboard focus while
+				// Block stays hidden (Raycast Hide App or Command-H).
+				hidden := mygo.App.IsHidden()
+				if runtime.GOOS == "darwin" && hidden {
+					ws.SearchWindow().Toggle()
+					return
+				}
 				mainWin := ws.Window()
-				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !mygo.App.IsHidden() && mainWin.IsVisible() && !mainWin.IsMinimized()
+				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !hidden && mainWin.IsVisible() && !mainWin.IsMinimized()
 				if !mainVisible {
 					ws.SearchWindow().Hide()
 					revealMainWindow()
