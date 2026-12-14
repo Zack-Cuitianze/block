@@ -285,17 +285,43 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 			alpha := float32(.06)
 			if a.Style == 2 {
 				alpha = .17
+				if selected {
+					alpha = .20
+				}
+			}
+			if selected {
+				haloW := max(float32(4)*z, 3)
+				haloOff := haloW * 0.5
+				haloR := ui.Rect{X: rect.X - haloOff, Y: rect.Y - haloOff, W: rect.W + haloOff*2, H: rect.H + haloOff*2}
+				haloAlpha := float32(0.18)
+				if pal.Dark {
+					haloAlpha = 0.24
+				}
+				p.Stroke(haloR, col.Alpha(haloAlpha), rad+haloOff, haloW)
 			}
 			p.Fill(rect, col.Alpha(alpha), rad)
 			if a.Style == 0 {
 				dashedBox(p, rect, rad, sw, col)
 			} else if a.Style == 1 {
 				p.Stroke(rect, col, rad, sw)
+			} else if selected {
+				p.Stroke(rect, col.Alpha(0.35), rad, max(1, z))
 			}
 			if selected {
-				pad := max(float32(3)*z, 2.5)
-				ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
-				p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+				dotR := max(float32(3.5)*z, 3)
+				dotOff := max(float32(2)*z, 1.5)
+				dotStroke := max(1.5*z, 1.3)
+				corners := [4][2]float32{
+					{rect.X - dotOff, rect.Y - dotOff},
+					{rect.X + rect.W + dotOff, rect.Y - dotOff},
+					{rect.X - dotOff, rect.Y + rect.H + dotOff},
+					{rect.X + rect.W + dotOff, rect.Y + rect.H + dotOff},
+				}
+				for _, pt := range corners {
+					dr := ui.Rect{X: pt[0] - dotR, Y: pt[1] - dotR, W: dotR * 2, H: dotR * 2}
+					p.Fill(dr, pal.Paper, dotR)
+					p.Stroke(dr, col, dotR, dotStroke)
+				}
 			}
 		case "summary":
 			u := b.MaxX + 9

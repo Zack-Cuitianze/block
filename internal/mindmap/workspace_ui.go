@@ -874,7 +874,11 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									Height(btnH).Grow(1).MinWidth(0).Width(0).Radius(theme.RadiusSM).
 									Center().Cursor(ui.CursorPointer).Label(names[idx])
 								if idx == style {
-									btn.Background(pal.Selected).Border(1.2, pal.Accent)
+									if mode == "frame" {
+										btn.Background(pal.Selected)
+									} else {
+										btn.Background(pal.Selected).Border(1.2, pal.Accent)
+									}
 								} else if btn.Hovered() {
 									btn.Background(pal.Hover)
 								}
@@ -882,12 +886,42 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 								btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 									box := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
 									if mode == "frame" {
-										box.H = max(20, r.H-24)
+										box = ui.Rect{X: r.X + 6, Y: r.Y + 6, W: r.W - 12, H: max(20, r.H-25)}
+										switch idx {
+										case 0:
+											p.Fill(box, previewColor.Alpha(0.06), theme.RadiusSM)
+											dashedBox(p, box, theme.RadiusSM, 1.3, previewColor)
+										case 1:
+											p.Fill(box, pal.Paper, theme.RadiusSM)
+											p.Stroke(box, previewColor, theme.RadiusSM, 1.3)
+										default:
+											p.Fill(box, previewColor.Alpha(0.18), theme.RadiusSM)
+										}
+										span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text}
+										tw, th := p.MeasureText(0, span)
+										p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
+										capCol := pal.TextSecondary
+										capWeight := theme.WeightControl
+										if idx == style {
+											capCol = pal.Text
+											capWeight = theme.WeightTitle
+										}
+										capSpan := ui.Span{Text: names[idx], Size: theme.FontMicro, Weight: capWeight, Color: capCol}
+										cw, _ := p.MeasureText(0, capSpan)
+										p.RichText(r.X+(r.W-cw)/2, box.Y+box.H+4, 0, capSpan)
+										if idx == style {
+											const badge = float32(14)
+											br := ui.Rect{X: r.X + r.W - badge - 2, Y: r.Y + 2, W: badge, H: badge}
+											p.Fill(br, pal.Text, badge/2)
+											p.Stroke(br, pal.Paper, badge/2, 1.5)
+											var ck ui.Path
+											ck.Cap(ui.RoundCap).Join(ui.RoundJoin)
+											ck.MoveTo(br.X+4.1, br.Y+7.3).LineTo(br.X+6.2, br.Y+9.5).LineTo(br.X+10.0, br.Y+4.8)
+											p.StrokePath(&ck, 1.6, pal.Paper)
+										}
+										return
 									}
 									k := idx
-									if mode == "frame" {
-										k = []int{3, 7, 1}[idx]
-									}
 									if k == 0 {
 										p.Fill(box, pal.Paper, theme.RadiusSM)
 										p.Stroke(box, previewColor, theme.RadiusSM, 1.2)
@@ -901,11 +935,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: fg}
 									tw, th := p.MeasureText(0, span)
 									p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
-									if mode == "frame" {
-										capSpan := ui.Span{Text: names[idx], Size: theme.FontMicro, Weight: theme.WeightControl, Color: pal.TextSecondary}
-										cw, _ := p.MeasureText(0, capSpan)
-										p.RichText(r.X+(r.W-cw)/2, box.Y+box.H+3, 0, capSpan)
-									}
 								})
 								if btn.Clicked() {
 									st.editAppearance(idx, -1, "", cb)
