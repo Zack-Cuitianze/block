@@ -1,0 +1,38 @@
+# 只发最新版：新的发布一进队列，就撤掉还没编译完的旧发布；已编译完的照常发出。
+# 不用 release.yml 自带的 cancel-in-progress：它会把正在上传发布的版本也砍断。
+# in_progress 用来兜住 Release Retry 重跑的旧发布（重跑不会触发 requested）。
+
+name: Release Supersede
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [requested, in_progress]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: block-release-supersede
+  cancel-in-progress: false
+
+jobs:
+  supersede:
+    name: Cancel outdated releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cancel older releases that have not finished building
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/release/supersede-release.mjs

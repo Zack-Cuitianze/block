@@ -35,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  # 版本号仍然串行分配，保留所有排队的 push。
+  # 版本号串行分配；还没编译完的旧发布由 release-supersede.yml 撤掉，只留最新的。
   group: block-release
   queue: max
 

@@ -372,10 +372,13 @@ async function main() {
     if (!releaseRun) {
       fail(`Pushed ${headSha}, but GitHub did not confirm a Release run for this SHA. Check Actions before redispatching.`);
     }
-    if (releaseRun.status === "completed" && releaseRun.conclusion !== "success") {
+    // cancelled: a newer push already took over and carries this commit and its notes.
+    const superseded = releaseRun.conclusion === "cancelled";
+    if (releaseRun.status === "completed" && releaseRun.conclusion !== "success" && !superseded) {
       fail(`Pushed ${headSha}; Release concluded ${releaseRun.conclusion}: ${releaseRun.url}`);
     }
-    const status = releaseRun.status === "completed" ? "workflow completed" : releaseRun.status;
+    const status = superseded ? "superseded by a newer release"
+      : releaseRun.status === "completed" ? "workflow completed" : releaseRun.status;
     console.log(`[ship] Release: ${releaseRun.url} (${status}; published version is assigned by Actions)`);
   }
   if (autostashConflicts.size > 0) {
