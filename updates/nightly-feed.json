@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T10:25:58.932Z",
-  "latest_version": "1.0.1106",
-  "latest_tag": "v1.0.1106",
+  "updated_at": "2026-12-14T10:36:57.772Z",
+  "latest_version": "1.0.1107",
+  "latest_tag": "v1.0.1107",
   "releases": [
+    {
+      "version": "1.0.1107",
+      "tag": "v1.0.1107",
+      "published_at": "2026-12-14T10:36:56Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1107",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "外观设置：语言和部分主题选项改为平铺显示，空间不足时主题列表会自动收起。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Appearance Settings: Language and a few theme options are now shown inline, and the theme list collapses automatically when there is not enough space."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-macos-arm64.dmg",
+          "size": 38705759,
+          "sha256": "c96207112a6268cd86c4188a4b679057e333f2376197f445219d6cae67ec77c4"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-macos-x64.dmg",
+          "size": 41667773,
+          "sha256": "4f40b3f44304c4551f60e3ba03fe2137f93bf505d6d19f5a6c8aefa8c5455e1d"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-windows-x64-setup.exe",
+          "size": 36865124,
+          "sha256": "40c0328fd2431ed2457df7ec93ab4d0bcbfd07781cbfff4f2678462ad710dea2"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-linux-x64.deb",
+          "size": 37641996,
+          "sha256": "7834f81a5cd4772c136c639d2f226fceccf2b781c62b8b7626211401ae8d5343"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-linux-x64.AppImage",
+          "size": 46569976,
+          "sha256": "04df4fcac35d818654c07a9937aa7654d163abf8d5ccdb962d9889e011496346"
+        }
+      ]
+    },
     {
       "version": "1.0.1106",
       "tag": "v1.0.1106",
@@ -32,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-macos-arm64.dmg",
-          "size": 38705002,
-          "sha256": "24c421d2faa7581dc3f3a3ff1ce11c83bfd17214c8578886a5923e9dbdb1cd25"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-macos-x64.dmg",
-          "size": 41665688,
-          "sha256": "cd70af8125d496d4b80e21173cba1c55457dd496eee357be1499a34e99ced298"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-windows-x64-setup.exe",
-          "size": 36864843,
-          "sha256": "727940738486af3f74d20d34c67c68e497bb2a0790e728f82dfe250ed297eff3"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-linux-x64.deb",
-          "size": 37639808,
-          "sha256": "af6cb0b9c54dbd99f2c4c4cdd9c55e72334ccfb9e26643564d4f3556f4083c0c"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1106/block-linux-x64.AppImage",
-          "size": 46569976,
-          "sha256": "58b231ecd9d28e0d998edacbb0b7893267f977a57437051f79aae1efcfaed06b"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1105",
@@ -2477,37 +2504,6 @@
         "new": [],
         "improvements": [
           "Interface: Redundant borders have been removed from frosted-glass capsules, file controls, and preview zoom and segmented controls."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1057",
-      "tag": "v1.0.1057",
-      "published_at": "2026-12-08T07:48:13Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1057",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "菜单：分割线现在与内容缩进对齐，并在两端淡出。",
-          "页面菜单：「复制 Markdown」现已更名为「复制笔记」。",
-          "侧边栏：文件夹内的文件图标现在与父文件夹图标对齐。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Menus: Menu dividers now align with the content and fade at both ends.",
-          "Page Menu: “Copy Markdown” is now labeled “Copy Note.”.",
-          "Sidebar: File icons inside folders now align with their parent folder icons."
         ],
         "fixes": [],
         "other": []
