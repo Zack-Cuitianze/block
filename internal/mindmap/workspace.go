@@ -40,8 +40,9 @@ type workspace struct {
 	anchor         ui.Rect
 	field          ui.Handle
 	focusField     bool
-	tabScroll      ui.ScrollState
-	menuSheetIdx   int
+	tabScroll       ui.ScrollState
+	scrollActiveTab bool
+	menuSheetIdx    int
 
 	// Right-click / hand / middle-button pan gesture state machine:
 	// "" -> "pressed" (grab hand) -> 180ms "held" (grabbing hand) -> >=4px "pan" (panning)
@@ -275,6 +276,7 @@ func (st *BlockState) activate(i int) {
 	st.clearPanGesture(false)
 	st.hand = false
 	st.active = i
+	st.scrollActiveTab = true
 	st.Root = ParseMarkdown(st.sheetSource())
 	st.NextID = maxNodeID(st.Root)
 	st.SelectedID = 0
@@ -674,6 +676,10 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 			}
 			if op == "apply" {
 				m.Text = strings.TrimSpace(st.draft)
+			} else if op == "" && (m.Kind == "summary" || m.Kind == "relation") {
+				if trimmed := strings.TrimSpace(st.draft); m.Kind == "relation" || trimmed != "" {
+					m.Text = trimmed
+				}
 			}
 		}
 	})

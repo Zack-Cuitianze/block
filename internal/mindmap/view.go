@@ -325,7 +325,8 @@ func (st *BlockState) clearTransientNodeState() {
 	st.SourceComposing = false
 	st.Measure.ClearTextOverride()
 	st.clearMultiSelect()
-	st.Panning = false
+	st.clearPanGesture(false)
+	st.resetTools()
 	st.SpaceHeld = false
 	st.SpaceUsedForPan = false
 	st.lastKeyMod = 0
@@ -3304,7 +3305,8 @@ func (st *BlockState) prepareFullscreenTransition(cb Callbacks) {
 	st.ImportResult = nil
 	st.ImportUndoBefore = ""
 	st.ImportUndoAfter = ""
-	st.Panning = false
+	st.clearPanGesture(false)
+	st.resetTools()
 	st.SpaceHeld = false
 	st.SpaceUsedForPan = false
 	st.lastKeyMod = 0
@@ -3383,6 +3385,7 @@ func (st *BlockState) finishExitAnimation() {
 	st.fsVisualProgress = 0
 	st.fsCamAnimActive = false
 	st.fsInlineJustLanded = true
+	st.showNotice(time.Now(), theme.Tr("已返回笔记", "Returned to note"))
 	if st.isInlineRendered() {
 		st.fsFocusRestorePending = true
 		st.fsFocusRestoreUntil = time.Now().Add(150 * time.Millisecond)
@@ -3462,7 +3465,8 @@ func (st *BlockState) CancelFullscreen() {
 	st.ImportResult = nil
 	st.ImportUndoBefore = ""
 	st.ImportUndoAfter = ""
-	st.Panning = false
+	st.clearPanGesture(false)
+	st.resetTools()
 	st.SpaceHeld = false
 	st.SpaceUsedForPan = false
 	st.lastKeyMod = 0
@@ -3891,14 +3895,14 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 			!(st.FindOpen && st.FindBarHandle.FocusWithin(c)) &&
 			!st.OutlineHandle.FocusWithin(c) && overlay.OverlayShortcut(0, ui.KeyEscape) {
 			switch {
-			case st.dismissTools():
-				c.Invalidate()
-			case st.BoxSelecting:
-				st.resetBoxSelect()
 			case st.Panning:
 				st.clearPanGesture(true)
+			case st.BoxSelecting:
+				st.resetBoxSelect()
 			case st.DragActive || st.DragNodeID != 0:
 				st.resetDrag()
+			case st.dismissTools():
+				c.Invalidate()
 			case st.FindOpen:
 				st.CloseFind()
 			case st.View == ViewMap && st.hasMultiSelect():
@@ -4518,6 +4522,18 @@ func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, 
 		default:
 			st.renderCanvasView(c, id, fullscreen, cb)
 		}
+		if st.View != ViewMap && st.Root != nil && !st.ShortcutsOpen {
+			bw := body.LayoutBounds().W
+			if bw <= 0 {
+				bw, _ = st.expectedCanvasSize(fullscreen)
+			}
+			bottomOff := theme.Space10
+			if st.View == ViewSource {
+				bottomOff = theme.GlassCapsuleHeight + theme.Space16
+			}
+			st.renderTabs(c, id, bw, 0, bottomOff, cb)
+			st.showTools(c, id, cb)
+		}
 
 		if st.FindOpen && st.View == ViewMap {
 			st.renderFindBar(c, id, cb)
@@ -4916,7 +4932,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.Panning = true
 						st.panButton = 0
 						st.panRight = false
-						st.panState = "pressed"
+						st.panState = ""
 						st.panPrevCam = st.Camera
 						st.panStartX, st.panStartY = ev.X, ev.Y
 						st.PanLastX, st.PanLastY = ev.X, ev.Y
@@ -5053,7 +5069,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			// Focusing a node must not change where a vertical swipe goes. A
 			// trackpad can report a small horizontal delta on every scroll event.
-			if !fullscreen {
+			if !fullscreen && !st.hand {
 				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
 					ev.DX = ev.DY
 				} else if math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
@@ -5186,19 +5202,19 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.ComposeText = ""
 					return true
 				}
-				if st.dismissTools() {
+				if st.Panning {
+					st.clearPanGesture(true)
 					return true
 				}
 				if st.BoxSelecting {
 					st.resetBoxSelect()
 					return true
 				}
-				if st.Panning {
-					st.clearPanGesture(true)
-					return true
-				}
 				if st.DragActive || st.DragNodeID != 0 {
 					st.resetDrag()
+					return true
+				}
+				if st.dismissTools() {
 					return true
 				}
 				if st.FindOpen {
@@ -5512,7 +5528,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.renderMarkQuickBar(c, id, cb)
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
-		tabsW := st.renderTabs(c, id, cw, cb)
+		tabsW := st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
 		st.renderZoomHUD(c, id, cb)
 		st.canvasHint(c, id, cw, ch, tabsW)
 	}
@@ -5999,7 +6015,7 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			st.ResetZoom()
 			return true
 		case ui.KeyT:
-			st.opToggleTask(n, cb)
+			st.toggleTasks(cb)
 			return true
 		case ui.KeySlash:
 			st.opToggleExpandCollapseAll()
@@ -6665,8 +6681,12 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 
 	col := ui.Column(c.Key("mm-src-col-" + id)).Fill()
 	col.Children(func() {
+		padBottom := padY
+		if len(st.sheets) > 0 {
+			padBottom = padY + theme.GlassCapsuleHeight + theme.Space12
+		}
 		ta := ui.TextAreaBase(c.Key("mm-src-"+id), &draft).FillWidth().Grow(1).MinHeight(0).
-			Padding(padY, padX).BorderWidth(0).Background(pal.CodeBG).
+			Padding(padY, padX, padBottom, padX).BorderWidth(0).Background(pal.CodeBG).
 			Font(codeFont).FontSize(theme.FontSmall).LineHeight(1.6).
 			TextColor(pal.CodeBlock().TextFG).
 			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central Topic\n- Branch 1")).

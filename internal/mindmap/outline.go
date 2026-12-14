@@ -323,7 +323,11 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 		focusIDAtStart = st.OutlineFocusID
 	}
 	glassShell := theme.GlassShellEnabled()
-	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX)
+	padBottom := padY
+	if len(st.sheets) > 0 {
+		padBottom = padY + theme.GlassCapsuleHeight + theme.Space16
+	}
+	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX, padBottom, padX)
 	if !glassShell {
 		scr.Background(pal.Paper)
 	}

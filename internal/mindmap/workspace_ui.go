@@ -142,12 +142,18 @@ func (st *BlockState) structureTools(c *ui.Context, id string, labels bool, cb C
 	})
 }
 
-func (st *BlockState) renderTabs(c *ui.Context, id string, w float32, cb Callbacks) float32 {
+func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bottomOffset float32, cb Callbacks) float32 {
 	if len(st.sheets) == 0 {
 		return 0
 	}
 	pad := theme.Space10
-	room := max(float32(104), w-pad*2-zoomHUDWidth(w)-12)
+	if bottomOffset <= 0 {
+		bottomOffset = pad
+	}
+	room := max(float32(104), w-pad*2-reserveRight)
+	if reserveRight > 0 {
+		room = max(float32(104), room-12)
+	}
 	maxTabW := float32(132)
 	if w < 660 {
 		maxTabW = 96
@@ -155,10 +161,15 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w float32, cb Callbac
 	maxTabW = min(maxTabW, max(72, room-48))
 	tabWidths := make([]float32, len(st.sheets))
 	var totalStripW float32
+	var activeLeft, activeW float32
 	for i := range st.sheets {
 		tw := fallbackLineWidth(st.sheetName(i), theme.FontSmall) + 38
 		tw = clampFloat32(tw, 72, maxTabW)
 		tabWidths[i] = tw
+		if i == st.active {
+			activeLeft = totalStripW
+			activeW = tw
+		}
 		totalStripW += tw
 		if i > 0 {
 			totalStripW += 2
@@ -173,7 +184,23 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w float32, cb Callbac
 		trailingW += 30
 	}
 	barW := min(room, max(96, totalStripW+trailingW))
-	bar := mapBar(ui.Row(c.Key("mm-tabs-" + id)).Absolute().Left(pad).Bottom(pad).Width(barW))
+	if st.scrollActiveTab {
+		st.scrollActiveTab = false
+		stripVisible := max(float32(48), barW-trailingW)
+		if totalStripW > stripVisible {
+			maxScroll := max(float32(0), totalStripW-stripVisible)
+			targetX := st.tabScroll.X
+			if activeLeft < targetX {
+				targetX = activeLeft
+			} else if activeLeft+activeW > targetX+stripVisible {
+				targetX = activeLeft + activeW - stripVisible
+			}
+			st.tabScroll.ScrollTo(clampFloat32(targetX, 0, maxScroll), 0, ui.Animation{})
+		} else {
+			st.tabScroll.ScrollTo(0, 0, ui.Animation{})
+		}
+	}
+	bar := mapBar(ui.Row(c.Key("mm-tabs-" + id)).Absolute().Left(pad).Bottom(bottomOffset).Width(barW))
 	bar.Children(func() {
 		strip := ui.ScrollHorizontal(c.Key("mm-sheets-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(theme.Space2).Scrollbars(false).TrackScroll(&st.tabScroll)
 		strip.HandleInput(func(ev ui.InputEvent) bool {
@@ -922,7 +949,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				Checked: idx == st.active,
 				OnClick: func() {
 					st.sheetAction("go", idx, cb)
-					st.tabScroll.ScrollTo(float32(idx)*114, 0, ui.Animation{})
 					closePanel()
 				},
 			})
@@ -954,7 +980,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						closePanel()
 					default:
 						st.sheetAction(op, i, cb)
-						st.tabScroll.ScrollTo(float32(st.active)*114, 0, ui.Animation{})
 						closePanel()
 					}
 					c.Invalidate()
@@ -1040,7 +1065,12 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						label = theme.Tr("关联说明", "Relation label")
 						placeholder = theme.Tr("输入关联说明（可留空）", "Relation label (optional)")
 					}
-					ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+						if st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
+							closePanel()
+						}
+					})
 					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
 					row.Children(func() {
 						frame, input := bui.TextInput(c, &st.draft, bui.TextInputOptions{ID: id + "-workspace-input", Label: label, Placeholder: placeholder})
@@ -1048,6 +1078,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						input.Bind(&st.field)
 						if st.focusField {
 							input.Focus()
+							st.field.SelectAll(c)
 							st.focusField = false
 						}
 						ok := st.mapButton(c, id+"-apply", icons.Check, theme.Tr("确定", "Apply"), false)
@@ -1074,7 +1105,12 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					if mode == "frame" {
 						title = theme.Tr("外框样式", "Frame style")
 					}
-					ui.Text(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ui.Text(c, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+						if st.mapButton(c, id+"-panel-close", icons.Close, theme.Tr("关闭", "Close"), false).Clicked() {
+							closePanel()
+						}
+					})
 					names := []string{
 						theme.Tr("默认", "Default"),
 						theme.Tr("浅色描边", "Tint"),

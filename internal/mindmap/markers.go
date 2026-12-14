@@ -25,7 +25,11 @@ func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Pa
 		rad = 0
 	}
 	if solidPreset(style) {
-		p.Fill(r, col.Mix(pal.Text, .48), rad)
+		mix := float32(.27)
+		if pal.Dark {
+			mix = .38
+		}
+		p.Fill(r, col.Mix(pal.Text, mix), rad)
 		return
 	}
 	bg := pal.Paper
@@ -192,8 +196,14 @@ func (st *BlockState) hitMarker(x, y float32) (mark, bool) {
 		if l.W > 0 && x >= l.X && x <= l.X+l.W && y >= l.Y && y <= l.Y+l.H {
 			return a.mark, true
 		}
-		if a.Kind == "frame" && x >= b.MinX-pad && x <= b.MaxX+pad && y >= b.MinY-pad && y <= b.MaxY+pad && min(x-b.MinX, b.MaxX-x, y-b.MinY, b.MaxY-y) <= pad {
-			return a.mark, true
+		if a.Kind == "frame" {
+			framePad := pad
+			if a.Style == 2 {
+				framePad = 12 / max(.1, st.Camera.Scale)
+			}
+			if x >= b.MinX-framePad && x <= b.MaxX+framePad && y >= b.MinY-framePad && y <= b.MaxY+framePad && min(x-b.MinX, b.MaxX-x, y-b.MinY, b.MaxY-y) <= framePad {
+				return a.mark, true
+			}
 		}
 		if a.Kind == "relation" {
 			u, v := a.at(0)
@@ -313,14 +323,23 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 		if l := a.label; l.W > 0 {
 			rect := ui.Rect{X: x(l.X), Y: y(l.Y), W: l.W * z, H: l.H * z}
 			rad := theme.RadiusMD * z
-			p.Fill(rect, pal.Paper, rad)
-			p.Stroke(rect, col, rad, sw)
-			if selected {
-				pad := max(float32(2.5)*z, 2)
-				ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
-				p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+			textCol := pal.Text
+			if a.Kind == "relation" {
+				p.Fill(rect, pal.CodeBG.Alpha(0.95), rad)
+				textCol = pal.TextSecondary
+				if selected {
+					p.Stroke(rect, pal.Accent, rad, max(1.5, 1.6*z))
+				}
+			} else {
+				p.Fill(rect, pal.Paper, rad)
+				p.Stroke(rect, col, rad, sw)
+				if selected {
+					pad := max(float32(2.5)*z, 2)
+					ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
+					p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+				}
 			}
-			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: pal.Text}
+			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: textCol}
 			w, h := p.MeasureText(0, span)
 			p.RichText(rect.X+(rect.W-w)/2, rect.Y+(rect.H-h)/2, 0, span)
 		}
