@@ -27,7 +27,7 @@ func appearancePageTitle(page string) string {
 
 func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 	pal := theme.Ocean()
-	ui.Row(c.Key("appearance-path")).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space4).Children(func() {
+	ui.Row(c.Key("appearance-path")).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space4).DragWindow().Children(func() {
 		crumb := func(id, label string, click func()) {
 			btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightCompact).PaddingX(theme.Space6).Center().Cursor(ui.CursorPointer).Label(label).Radius(theme.RadiusSM)
 			if btn.Hovered() || btn.Pressed() {
