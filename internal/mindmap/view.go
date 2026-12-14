@@ -238,6 +238,7 @@ type BlockState struct {
 	lastCfgSet                 bool
 	reduceMotion               bool
 	motions                    map[*Node]*nodeMotion
+	reflow                     mapReflow
 
 	fsSavedInlineCam      Camera
 	fsSavedInlineCamValid bool
@@ -339,6 +340,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 }
 
 func (st *BlockState) clearTransientNodeState() {
+	st.reflow.finish()
 	st.motions = nil
 	st.endTopicDrag(false, Callbacks{})
 	st.resetTools()
@@ -1521,11 +1523,13 @@ func (st *BlockState) resetDrag() {
 type nodeMotion struct {
 	born, fold, task time.Time
 	fromProgress     float32
+	closing          []branchTip
 }
 
 const (
 	branchDuration = 210 * time.Millisecond
 	branchStagger  = 45 * time.Millisecond
+	siblingStagger = 16 * time.Millisecond
 	taskDuration   = 160 * time.Millisecond
 )
 
@@ -1539,24 +1543,48 @@ func (st *BlockState) motionFor(n *Node) *nodeMotion {
 	return st.motions[n]
 }
 
+func (st *BlockState) pushTreeUndo() {
+	st.captureRows()
+	st.pushUndo()
+}
+
+func (st *BlockState) mapMotionEnabled() bool {
+	return !st.reduceMotion && !testing.Testing() && !bui.IsProbeEnabled()
+}
+
 func (st *BlockState) setFolded(n *Node, folded bool) {
 	if n.Folded != folded {
+		st.captureRows()
+		m := st.motionFor(n)
+		m.closing = nil
+		if folded && st.mapMotionEnabled() && st.View == ViewMap {
+			for _, ch := range n.Children {
+				if ch.W > 0 {
+					m.closing = append(m.closing, incomingTip(ch))
+				}
+			}
+		}
 		n.Folded = folded
-		st.motionFor(n).fold = time.Now()
+		m.fold = time.Now()
 	}
 }
 
 func (st *BlockState) advanceMotions(c *ui.Context) {
-	if len(st.motions) == 0 {
+	if len(st.motions) == 0 && len(st.reflow.rows) == 0 {
 		return
 	}
-	if st.reduceMotion || testing.Testing() || bui.IsProbeEnabled() {
+	if !st.mapMotionEnabled() {
 		st.motions = nil
+		st.reflow.finish()
 		return
 	}
 	now := time.Now()
+	if len(st.reflow.rows) > 0 {
+		st.reflow.sample(now, st.EditingID)
+		c.Invalidate()
+	}
 	for n, m := range st.motions {
-		if now.Sub(m.born) >= branchDuration && now.Sub(m.fold) >= branchDuration+2*branchStagger && now.Sub(m.task) >= taskDuration {
+		if now.Sub(m.born) >= branchDuration && now.Sub(m.fold) >= branchDuration+2*branchStagger+3*siblingStagger && now.Sub(m.task) >= taskDuration {
 			delete(st.motions, n)
 		}
 	}
@@ -1575,7 +1603,7 @@ func (st *BlockState) opAddChild(cb Callbacks) {
 	if n == nil {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	st.setFolded(n, false)
 	child := &Node{
 		ID:     st.allocID(),
@@ -1602,7 +1630,7 @@ func (st *BlockState) opAddSibling(cb Callbacks) {
 		st.opAddTopic(n, false, cb)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	idx := n.IndexInParent()
 	sib := &Node{
 		ID:     st.allocID(),
@@ -1632,7 +1660,7 @@ func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
 		st.opAddTopic(n, true, cb)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	idx := n.IndexInParent()
 	sib := &Node{
 		ID:     st.allocID(),
@@ -1656,7 +1684,7 @@ func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	if !st.Root.Virtual {
 		only := st.Root
 		forest := &Node{ID: st.allocID(), Virtual: true, Children: []*Node{only}}
@@ -1692,7 +1720,7 @@ func (st *BlockState) opAddTopicAt(wx, wy float32, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	if !st.Root.Virtual {
 		only := st.Root
 		only.PosX, only.PosY, only.HasPos = only.X+only.W/2, only.Y, true
@@ -1735,7 +1763,7 @@ func (st *BlockState) opInsertParent(cb Callbacks) {
 		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	oldParent := n.Parent
 	idx := n.IndexInParent()
 	wrapper := &Node{
@@ -1764,7 +1792,7 @@ func (st *BlockState) opPromote(cb Callbacks) {
 		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	oldParent := n.Parent
 	grand := oldParent.Parent
 	idx := n.IndexInParent()
@@ -1797,7 +1825,7 @@ func (st *BlockState) opDemote(cb Callbacks) {
 	if idx <= 0 {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	oldParent := n.Parent
 	newParent := oldParent.Children[idx-1]
 	oldParent.Children = append(oldParent.Children[:idx], oldParent.Children[idx+1:]...)
@@ -1857,7 +1885,7 @@ func (st *BlockState) opDeleteBranch(n *Node, cb Callbacks) {
 		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	parent := n.Parent
 	idx := n.IndexInParent()
 	parent.Children = append(parent.Children[:idx], parent.Children[idx+1:]...)
@@ -1920,7 +1948,7 @@ func (st *BlockState) deleteTargetNodes(targets []*Node, cb Callbacks) {
 		st.clearMultiSelect()
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 
 	nextSelID := st.rootTopicID()
 	if cur := st.Root.FindByID(st.SelectedID); cur != nil {
@@ -1997,7 +2025,7 @@ func (st *BlockState) opDeleteSingle(cb Callbacks) {
 		st.opDeleteBranch(n, cb)
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	parent := n.Parent
 	idx := n.IndexInParent()
 	promoted := make([]*Node, len(n.Children))
@@ -2024,7 +2052,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 		if len(targets) == 0 {
 			return
 		}
-		st.pushUndo()
+		st.pushTreeUndo()
 		set := make(map[int]bool, len(targets))
 		var firstID int
 		for _, n := range targets {
@@ -2058,7 +2086,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 	if n == nil || (n.IsTopic() && !st.Root.Virtual) {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	cp := n.Clone()
 	rekeyMarkers(cp)
 	cp.HasPos = false // a copied central topic finds its own free spot
@@ -2108,7 +2136,7 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 		return
 	}
 
-	st.pushUndo()
+	st.pushTreeUndo()
 	oldParent := dragged.Parent
 	oldIdx := dragged.IndexInParent()
 	oldParent.Children = append(oldParent.Children[:oldIdx], oldParent.Children[oldIdx+1:]...)
@@ -2237,7 +2265,7 @@ func (st *BlockState) opPaste(c *ui.Context, cb Callbacks) bool {
 	if len(nodes) == 0 {
 		return false
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	st.setFolded(n, false)
 	for _, ch := range nodes {
 		st.motionFor(ch).born = time.Now()
@@ -2383,7 +2411,7 @@ func (st *BlockState) opMoveSibling(delta int, cb Callbacks) {
 	if i < 0 || j < 0 || j >= len(kids) {
 		return
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	kids[i], kids[j] = kids[j], kids[i]
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
@@ -2647,8 +2675,17 @@ func (st *BlockState) ensureNodeVisible(n *Node, vw, vh float32) {
 	padY := min(float32(30)/st.Camera.Scale, visH*0.3)
 	left := n.X
 	right := n.X + n.W
-	top := n.Y - n.H/2
-	bottom := n.Y + n.H/2
+	y := n.Y
+	if !st.reflow.start.IsZero() {
+		for _, row := range st.reflow.rows {
+			if row.node == n {
+				y = row.to
+				break
+			}
+		}
+	}
+	top := y - n.H/2
+	bottom := y + n.H/2
 
 	if left < st.Camera.X+padX {
 		st.Camera.X = left - padX
@@ -5702,7 +5739,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			SelectedMarkID:      st.selectedMarkID,
 			FoldButtonID:        st.foldButtonID,
 		}
-		if !st.reduceMotion && !testing.Testing() && !bui.IsProbeEnabled() {
+		if st.mapMotionEnabled() {
 			opt.motions = st.motions
 		}
 		if st.tool == "relation" && st.SelectedID != 0 && st.pointerIn && canvasHovered && !st.Panning {

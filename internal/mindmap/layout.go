@@ -141,6 +141,99 @@ func (mc *MeasureCache) TextOverride() (int, string) {
 	return mc.overrideID, mc.overrideText
 }
 
+// Keep the displayed Y in the same runtime coordinates used by hit testing,
+// annotation bounds and connectors. Export lays out an independent clone.
+type movingRow struct {
+	node     *Node
+	from, to float32
+	dir      int
+}
+
+type mapReflow struct {
+	rows  []movingRow
+	start time.Time
+}
+
+func (st *BlockState) captureRows() {
+	if st.View != ViewMap || !st.layoutCacheValid || st.layoutCacheRoot != st.Root || !st.mapMotionEnabled() {
+		return
+	}
+	r := &st.reflow
+	if len(r.rows) > 0 && r.start.IsZero() {
+		return // One snapshot for a batch fold.
+	}
+	// Capture the displayed positions first. Even if the next change cancels
+	// the previous one, never reuse a cache containing intermediate positions.
+	if !r.start.IsZero() {
+		st.layoutCacheValid = false
+	}
+	*r = mapReflow{}
+	var visit func(*Node)
+	visit = func(n *Node) {
+		if !n.Virtual && n.W > 0 {
+			r.rows = append(r.rows, movingRow{node: n, from: n.Y, dir: n.Dir})
+		}
+		if !n.Folded {
+			for _, ch := range n.Children {
+				visit(ch)
+			}
+		}
+	}
+	visit(st.Root)
+}
+
+func (r *mapReflow) finish() {
+	if !r.start.IsZero() {
+		for _, row := range r.rows {
+			row.node.Y = row.to
+		}
+	}
+	*r = mapReflow{}
+}
+
+func (r *mapReflow) retarget(editID int) {
+	if len(r.rows) == 0 {
+		return
+	}
+	now := time.Now()
+	if r.start.IsZero() {
+		r.start = now
+	}
+	moving := r.rows[:0]
+	for _, row := range r.rows {
+		n := row.node
+		if n.ID == editID || n.Dir != row.dir || n.Y == row.from {
+			continue
+		}
+		row.to = n.Y
+		moving = append(moving, row)
+	}
+	r.rows = moving
+	if len(moving) == 0 {
+		*r = mapReflow{}
+		return
+	}
+	r.sample(now, editID)
+}
+
+func (r *mapReflow) sample(now time.Time, editID int) {
+	if r.start.IsZero() {
+		return
+	}
+	t := motionPhase(now, r.start, branchDuration)
+	if t >= 1 {
+		r.finish()
+		return
+	}
+	for i := range r.rows {
+		row := &r.rows[i]
+		if row.node.ID == editID {
+			row.from = row.to
+		}
+		row.node.Y = lerpFloat32(row.from, row.to, t)
+	}
+}
+
 // ensureLayout returns the cached world bounds for st.Root when nothing affecting
 // layout geometry has changed, avoiding O(N) re-layout on pan/zoom/hover frames.
 func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
@@ -160,9 +253,13 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 		st.layoutCacheOverrideTxt == overrideTxt &&
 		st.layoutCacheTreeHash == treeHash &&
 		st.layoutCacheNodeCount == nodeCount {
+		if st.reflow.start.IsZero() {
+			st.reflow = mapReflow{}
+		}
 		return st.layoutCacheBounds
 	}
 	bounds := ComputeLayout(st.Root, st.Layout, tm, &st.Measure)
+	st.reflow.retarget(st.EditingID)
 	st.layoutCacheValid = true
 	st.layoutCacheRoot = st.Root
 	st.layoutCacheMode = st.Layout
@@ -1493,6 +1590,22 @@ func (m *nodeMotion) progress(now time.Time, target float32) float32 {
 	return lerpFloat32(m.fromProgress, target, motionPhase(now, m.task, taskDuration))
 }
 
+type branchTip struct {
+	x, y        float32
+	dir, branch int
+}
+
+func incomingTip(n *Node) branchTip {
+	x, y := n.X, n.Y
+	if n.Dir < 0 {
+		x += n.W
+	}
+	if n.Depth > 1 && n.Decor.Style == 0 {
+		y += n.H / 2
+	}
+	return branchTip{x, y, n.Dir, n.Branch}
+}
+
 // Split the cubic at t. The growing line follows the final path on either side
 // of the topic, even as the label changes width during typing.
 func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
@@ -1619,14 +1732,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if par.Depth > 1 && par.Decor.Style == 0 {
 					py = par.Y + par.H/2
 				}
-				nx := n.X + n.W
-				if d > 0 {
-					nx = n.X
-				}
-				ny := n.Y
-				if n.Depth > 1 && n.Decor.Style == 0 {
-					ny = n.Y + n.H/2
-				}
+				tip := incomingTip(n)
+				nx, ny := tip.x, tip.y
 
 				edgeMinX := min(px, min(n.X, n.X+n.W))
 				edgeMaxX := max(px, max(n.X, n.X+n.W))
@@ -1699,6 +1806,28 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 
 			if n.Folded && len(n.Children) > 0 {
+				if m != nil && len(m.closing) > 0 {
+					remaining := 1 - motionPhase(now, m.fold, 150*time.Millisecond)
+					for _, tip := range m.closing {
+						if remaining <= 0 {
+							break
+						}
+						x, y := n.X, n.Y
+						if tip.dir > 0 {
+							x += n.W
+						}
+						if n.Depth > 1 && n.Decor.Style == 0 {
+							y += n.H / 2
+						}
+						if max(y, tip.y) < visMinY || min(y, tip.y) > visMaxY || max(x, tip.x) < visMinX || min(x, tip.x) > visMaxX {
+							continue
+						}
+						var line ui.Path
+						line.Cap(ui.RoundCap).MoveTo(wxToScreen(x), wyToScreen(y))
+						branchCurve(&line, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), remaining)
+						p.StrokePath(&line, max(1.6*scale, 1), branches[tip.branch%len(branches)].Alpha(remaining))
+					}
+				}
 				edgeX, by, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, opt.ExportMode)
 				startX := edgeX
 				if n.Depth > 1 && n.ID == opt.EditingID {
@@ -1724,8 +1853,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			if m != nil && !m.fold.IsZero() && opened.IsZero() {
 				opened, level = m.fold, -1
 			}
-			for _, ch := range n.Children {
-				paintEdges(ch, opened, level+1)
+			for i, ch := range n.Children {
+				start := opened
+				if level == -1 && !opened.IsZero() {
+					start = opened.Add(time.Duration(min(i, 3)) * siblingStagger)
+				}
+				paintEdges(ch, start, level+1)
 			}
 		}
 		paintEdges(root, time.Time{}, 0)
