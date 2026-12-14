@@ -13,9 +13,6 @@ import (
 // Reserve screen pixels for the tabs and zoom controls at every zoom level.
 func fitWorkspace(bounds Bounds, w, h float32) Camera {
 	top, bottom := float32(10), float32(52)
-	if w < 490 {
-		top = 48
-	}
 	cam := FitCamera(bounds, w, max(1, h-top-bottom), 28, 12)
 	cam.Y -= top / cam.Scale
 	return cam
@@ -62,6 +59,12 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 	}))
 }
 
+// mapBarWidth is the laid-out width of a mapBar holding icon buttons split by dividers.
+func mapBarWidth(buttons, dividers int) float32 {
+	return float32(buttons)*theme.GlassCapsuleBtnSize + float32(dividers)*(1+theme.Space4*2) +
+		float32(buttons+dividers-1)*theme.Space2 + theme.Space4*2
+}
+
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
 		return 180
@@ -70,61 +73,6 @@ func zoomHUDWidth(w float32) float32 {
 		return 120
 	}
 	return 66
-}
-
-func (st *BlockState) structureTools(c *ui.Context, id string, labels bool, cb Callbacks) {
-	pal := theme.Ocean()
-	row := mapBar(ui.Row(c.Key("mm-structure-" + id)))
-	row.Children(func() {
-		cmds := []struct {
-			kind  string
-			label string
-			hint  string
-		}{
-			{"relation", theme.Tr("关联线", "Relation"), theme.Tr("选择两个主题建立关联", "Choose two topics to connect")},
-			{"summary", theme.Tr("概要", "Summary"), theme.Tr("为一个分支或相邻同级主题添加概要", "Add a summary to a branch or adjacent siblings")},
-			{"frame", theme.Tr("外框", "Frame"), theme.Tr("框住一个分支或多个相邻主题", "Frame a branch or adjacent topics")},
-		}
-		var selMarkKind string
-		if st.selectedMarkID != "" {
-			if m, ok := st.findMark(st.selectedMarkID); ok {
-				selMarkKind = m.Kind
-			}
-		}
-		for _, cmd := range cmds {
-			key := "mm-" + cmd.kind + "-" + id
-			glyph := icons.Icon("map-" + cmd.kind)
-			active := st.tool == cmd.kind || st.popup == cmd.kind || selMarkKind == cmd.kind
-			var btn ui.Element
-			if labels {
-				btn = st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(key)).Height(theme.GlassCapsuleBtnSize).PaddingX(theme.Space8).Radius(theme.RadiusPill).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Label(cmd.label))
-				fg := pal.TextSecondary
-				if active {
-					fg = pal.Accent
-					btn.Background(pal.Selected)
-				} else if btn.Hovered() {
-					btn.Background(pal.Hover)
-				}
-				btn.Children(func() {
-					icons.Draw(c, glyph, theme.IconRow, pal.MonoIconColors(fg))
-					ui.Text(c, cmd.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-				})
-			} else {
-				btn = st.mapButton(c, key, glyph, cmd.label, active)
-			}
-			if btn.Hovered() {
-				st.hoverHint = cmd.hint
-			}
-			if btn.Clicked() {
-				st.focusCanvas(c, cb)
-				st.hand = false
-				st.anchor = btn.Bounds()
-				st.ctxDirect = false
-				st.addMarker(c.Now(), cmd.kind, cb)
-				c.Invalidate()
-			}
-		}
-	})
 }
 
 type sheetTabDrag struct {
@@ -365,10 +313,9 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 	return barW
 }
 
-func (st *BlockState) selectionBarPosition(sel *Node, btnCount int) (float32, float32, bool) {
+func (st *BlockState) selectionBarPosition(sel *Node, width float32) (float32, float32, bool) {
 	lo, hi, top, bottom := sel.X, sel.X+sel.W, sel.Y-sel.H/2, sel.Y+sel.H/2
-	multi := st.hasMultiSelect()
-	if multi {
+	if st.hasMultiSelect() {
 		for _, n := range st.selection() {
 			lo = min(lo, n.X)
 			hi = max(hi, n.X+n.W)
@@ -382,134 +329,45 @@ func (st *BlockState) selectionBarPosition(sel *Node, btnCount int) (float32, fl
 	if right < 0 || left > w || b < 0 || y > h || st.Camera.Scale <= 0 {
 		return 0, 0, false
 	}
-	width := float32(btnCount)*theme.GlassCapsuleBtnSize + float32(max(btnCount-1, 0))*theme.Space2 + 9 + theme.Space4*2
 	x := clampFloat32((left+right-width)/2, 6, max(6, w-width-6))
 	minY := float32(6)
-	if w < 490 {
-		minY = 48
-	}
 	maxY := max(minY, h-88)
 	above := y - 48
-	below := b + 42
-	if multi {
-		below = b + 14
-	}
-	midY := (y+b)/2 - theme.GlassCapsuleHeight/2
-	free := func(xx, yy float32) bool {
-		if yy < minY || yy > maxY || xx < 4 || xx+width > w-4 {
+	below := b + 14
+	// Vertical spans the bar cannot cover: every other visible topic sharing its columns.
+	const gap float32 = 6
+	var taken [][2]float32
+	walkMap(st.Root, func(n *Node) {
+		if n.Virtual || n.ID == st.SelectedID || st.SelectedIDs[n.ID] {
+			return
+		}
+		nx, ny := st.Camera.WorldToScreen(n.X, n.Y-n.H/2)
+		nb := ny + n.H*st.Camera.Scale
+		if nx < x+width && nx+n.W*st.Camera.Scale > x && nb > 0 && ny < h && isNodeVisibleInTree(n) {
+			taken = append(taken, [2]float32{ny - gap - theme.GlassCapsuleHeight, nb + gap})
+		}
+	})
+	free := func(yy float32) bool {
+		if yy < minY || yy > maxY {
 			return false
 		}
-		ok := true
-		walkMap(st.Root, func(n *Node) {
-			if !ok || !isNodeVisibleInTree(n) || n.ID == st.SelectedID || st.SelectedIDs[n.ID] {
-				return
+		for _, span := range taken {
+			if yy > span[0] && yy < span[1] {
+				return false
 			}
-			a, ny := st.Camera.WorldToScreen(n.X, n.Y-n.H/2)
-			if a < xx+width && a+n.W*st.Camera.Scale > xx && ny < yy+theme.GlassCapsuleHeight && ny+n.H*st.Camera.Scale > yy {
-				ok = false
-			}
-		})
-		return ok
+		}
+		return true
 	}
-	candidates := [][2]float32{
-		{x, above},
-		{x - 42, above},
-		{x + 42, above},
-		{x - 84, above},
-		{x + 84, above},
-		{x, below},
-		{right + 44, midY},
-		{left - 44 - width, midY},
-		{x, minY},
-		{x, maxY},
-	}
-	for _, pos := range candidates {
-		if free(pos[0], pos[1]) {
-			return pos[0], pos[1], true
+	// Stay centered over the selection and take the nearest gap, above first, so the bar never jumps sideways.
+	for d := float32(0); above-d >= minY || below+d <= maxY; d += 8 {
+		if free(above - d) {
+			return x, above - d, true
+		}
+		if free(below + d) {
+			return x, below + d, true
 		}
 	}
 	return x, clampFloat32(above, minY, maxY), true
-}
-
-// renderQuickAddButtons draws the two blue "+" buttons beside a single selected topic:
-// one on its outward branch edge to add a child, and one below it to add a sibling / central topic.
-func (st *BlockState) renderQuickAddButtons(c *ui.Context, id string, sel *Node, cb Callbacks) {
-	if sel == nil || cb.ReadOnly || st.hasMultiSelect() || st.Camera.Scale <= 0 {
-		return
-	}
-	w, h := st.LastCanvasW, st.LastCanvasH
-	left, top := st.Camera.WorldToScreen(sel.X, sel.Y-sel.H/2)
-	right, bot := st.Camera.WorldToScreen(sel.X+sel.W, sel.Y+sel.H/2)
-	cx := (left + right) * 0.5
-	cy := (top + bot) * 0.5
-	minY := float32(16)
-	if w < 490 {
-		minY = 52
-	}
-	maxY := h - 56
-
-	pal := theme.Ocean()
-	drawAdd := func(key string, x, y float32, tip, shortcut string, onClick func()) {
-		if x < 16 || x > w-16 || y < minY || y > maxY {
-			return
-		}
-		const hitSize float32 = 32
-		const dotSize float32 = 22
-		btn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(key)).
-			Absolute().Left(x-hitSize/2).Top(y-hitSize/2).Size(hitSize, hitSize).
-			Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(tip))
-		bui.TooltipShortcut(c, btn, tip, shortcut)
-		hov := btn.Hovered() || btn.Pressed()
-		circle := dotSize
-		if hov {
-			circle = 24
-		}
-		btn.Children(func() {
-			dot := ui.Box(c).Size(circle, circle).Radius(theme.RadiusPill).
-				Background(pal.Accent).Border(2, pal.CodeBG).Center()
-			if btn.Pressed() {
-				dot.Background(pal.Accent.Mix(pal.Text, 0.16))
-			}
-			dot.Children(func() {
-				icons.Draw(c, icons.TbPlus, theme.IconMicro, pal.MonoIconColors(pal.Paper))
-			})
-		})
-		if btn.Clicked() {
-			st.resetTools()
-			onClick()
-			c.Invalidate()
-		}
-	}
-
-	dir := sel.Dir
-	if dir == 0 {
-		dir = 1
-	}
-	childX := right + 20
-	if dir < 0 {
-		childX = left - 20
-	}
-	if sel.Folded && len(sel.Children) > 0 {
-		fb := nodeFoldBadgeAtScale(sel, st.Camera.Scale, false)
-		fx0, _ := st.Camera.WorldToScreen(fb.x, fb.cy)
-		fx1, _ := st.Camera.WorldToScreen(fb.x+fb.w, fb.cy)
-		if dir >= 0 {
-			childX = max(childX, fx1+18)
-		} else {
-			childX = min(childX, fx0-18)
-		}
-	}
-	drawAdd("mm-qadd-child-"+id, childX, cy, theme.Tr("添加子主题", "Add child topic"), "Tab", func() {
-		st.opAddChild(cb)
-	})
-
-	sibTip := theme.Tr("添加同级主题", "Add sibling topic")
-	if sel.IsTopic() {
-		sibTip = theme.Tr("新建中心主题", "New central topic")
-	}
-	drawAdd("mm-qadd-sibling-"+id, cx, bot+20, sibTip, "↵", func() {
-		st.opAddSibling(cb)
-	})
 }
 
 func (st *BlockState) renderMarkQuickBar(c *ui.Context, id string, cb Callbacks) {
@@ -532,11 +390,8 @@ func (st *BlockState) renderMarkQuickBar(c *ui.Context, id string, cb Callbacks)
 	if shape.Kind != "frame" {
 		btnCount = 3
 	}
-	barW := float32(btnCount)*theme.GlassCapsuleBtnSize + float32(btnCount-1)*theme.Space2 + 9 + theme.Space4*2
+	barW := mapBarWidth(btnCount, 1)
 	minY := float32(6)
-	if w < 490 {
-		minY = 48
-	}
 	x := clampFloat32((left+right-barW)/2, 6, max(6, w-barW-6))
 	y := top - 46
 	if y < minY {
@@ -640,7 +495,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		return
 	}
 
-	// --- Right-click node menu (distinct from selection bar and quick "+" buttons) ---
+	// --- Right-click node menu (distinct from the selection bar) ---
 	if mode == "ctx-node" {
 		n := st.selectedNode()
 		if n == nil {

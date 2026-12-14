@@ -73,7 +73,6 @@ const (
 	HitFoldBadge
 	HitLinkBadge
 	HitHoverFold
-	HitHoverAdd
 )
 
 // HitResult identifies the clicked mind map element.
@@ -837,28 +836,18 @@ func nodeLinkBadgeCircleAtScale(n *Node, scale float32) worldCircle {
 	return base
 }
 
-func nodeActionButtonsAtScale(n *Node, readOnly bool, scale float32) (foldBtn worldCircle, showFold bool, addBtn worldCircle, showAdd bool) {
-	if n == nil || readOnly {
+// nodeFoldButtonAtScale places the collapse (−) button on the branch edge of an expanded parent.
+// That spot only ever folds: a collapsed node shows its count capsule there instead.
+func nodeFoldButtonAtScale(n *Node, readOnly bool, scale float32) (btn worldCircle, show bool) {
+	if n == nil || readOnly || n.Folded || len(n.Children) == 0 {
 		return
 	}
 	if scale <= 0 {
 		scale = 1
 	}
-	if n.Folded && len(n.Children) > 0 {
-		// Collapsed nodes show only the fold count capsule (click to expand); never show quick-add +.
-		return
-	}
 	r := effectiveWorldRadius(layoutActionBtnR, scale, minActionBtnScreenR)
-	edgeGap := max(float32(12), r+4/scale)
 	edgeX, ay, sign := nodeAnchor(n)
-	if len(n.Children) > 0 {
-		showFold = true
-		foldBtn = worldCircle{cx: edgeX + sign*edgeGap, cy: ay, r: r}
-		return
-	}
-	showAdd = true
-	addBtn = worldCircle{cx: edgeX + sign*edgeGap, cy: ay, r: r}
-	return
+	return worldCircle{cx: edgeX + sign*max(float32(12), r+4/scale), cy: ay, r: r}, true
 }
 
 func isNodeVisibleInTree(n *Node) bool {
@@ -892,8 +881,8 @@ func hoverBridgeHit(n *Node, wx, wy, targetX, targetHalfH, hitPad float32) bool 
 	return wy >= top && wy <= bot
 }
 
-// HitTestWithActions extends HitTestAtScale by testing the floating collapse (−) or add (+)
-// action button on activeIDs (typically [HoveredID, SelectedID]) and preserving a tapered
+// HitTestWithActions extends HitTestAtScale by testing the floating collapse (−) button
+// on activeIDs (hovered node, then the node owning the selection bar) and preserving a tapered
 // hover bridge between the node edge and that button or fold capsule.
 func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, scale float32) HitResult {
 	if root == nil {
@@ -914,12 +903,8 @@ func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, sca
 			if n == nil || !isNodeVisibleInTree(n) {
 				continue
 			}
-			foldBtn, showFold, addBtn, showAdd := nodeActionButtonsAtScale(n, readOnly, scale)
-			if showFold && foldBtn.hit(wx, wy, hitPad) {
+			if btn, show := nodeFoldButtonAtScale(n, readOnly, scale); show && btn.hit(wx, wy, hitPad) {
 				return HitResult{Kind: HitHoverFold, Node: n}
-			}
-			if showAdd && addBtn.hit(wx, wy, hitPad) {
-				return HitResult{Kind: HitHoverAdd, Node: n}
 			}
 		}
 	}
@@ -938,14 +923,8 @@ func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, sca
 				if hoverBridgeHit(n, wx, wy, nearX+sign*worldH*0.5, worldH*0.5, hitPad) {
 					return HitResult{Kind: HitNone, Node: n}
 				}
-			} else if !readOnly {
-				foldBtn, showFold, addBtn, showAdd := nodeActionButtonsAtScale(n, readOnly, scale)
-				if showFold && hoverBridgeHit(n, wx, wy, foldBtn.cx, foldBtn.r, hitPad) {
-					return HitResult{Kind: HitNone, Node: n}
-				}
-				if showAdd && hoverBridgeHit(n, wx, wy, addBtn.cx, addBtn.r, hitPad) {
-					return HitResult{Kind: HitNone, Node: n}
-				}
+			} else if btn, show := nodeFoldButtonAtScale(n, readOnly, scale); show && hoverBridgeHit(n, wx, wy, btn.cx, btn.r, hitPad) {
+				return HitResult{Kind: HitNone, Node: n}
 			}
 		}
 	}
@@ -1544,9 +1523,8 @@ type PaintOptions struct {
 	RelationPreviewX      float32
 	RelationPreviewY      float32
 
-	// SuppressActionForID omits the canvas hover circle on a single-selected node
-	// because that node renders the two dedicated quick-add + buttons instead.
-	SuppressActionForID int
+	// FoldButtonID keeps the collapse (−) button visible on the selected node without hover.
+	FoldButtonID int
 }
 
 // PaintScene renders the entire mind map (edges, nodes, checkboxes, links, fold badges,
@@ -2190,22 +2168,30 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 		}
 
-		// Pass 2.5: Floating hover collapse (−) or quick-add (+) action circle.
-		if !opt.ExportMode && !opt.ReadOnly && opt.EditingID == 0 && opt.DragNodeID == 0 && opt.HoveredID != 0 && opt.HoveredID != opt.SuppressActionForID {
-			if n := root.FindByID(opt.HoveredID); n != nil && isNodeVisibleInTree(n) {
-				foldBtn, showFold, addBtn, showAdd := nodeActionButtonsAtScale(n, opt.ReadOnly, scale)
+		// Pass 2.5: Collapse (−) button on the hovered and the selected node.
+		if !opt.ExportMode && !opt.ReadOnly && opt.EditingID == 0 && opt.DragNodeID == 0 {
+			ids := [2]int{opt.FoldButtonID, opt.HoveredID}
+			if ids[0] == ids[1] {
+				ids[0] = 0
+			}
+			for _, id := range ids {
+				if id == 0 {
+					continue
+				}
+				n := root.FindByID(id)
+				if n == nil || !isNodeVisibleInTree(n) {
+					continue
+				}
+				btn, show := nodeFoldButtonAtScale(n, opt.ReadOnly, scale)
+				if !show {
+					continue
+				}
 				col := branches[n.Branch%len(branches)]
 				if n.Depth == 0 {
 					col = pal.Accent
 				}
-				if showFold {
-					hot := n.ID == opt.HoveredID && opt.HoveredHit == HitHoverFold
-					paintCanvasCircleAction(p, wxToScreen(foldBtn.cx), wyToScreen(foldBtn.cy), foldBtn.r*scale, scale, pal, col, false, hot)
-				}
-				if showAdd {
-					hot := n.ID == opt.HoveredID && opt.HoveredHit == HitHoverAdd
-					paintCanvasCircleAction(p, wxToScreen(addBtn.cx), wyToScreen(addBtn.cy), addBtn.r*scale, scale, pal, pal.Accent, true, hot)
-				}
+				hot := id == opt.HoveredID && opt.HoveredHit == HitHoverFold
+				paintFoldButton(p, wxToScreen(btn.cx), wyToScreen(btn.cy), btn.r*scale, scale, pal, bg, col, hot)
 			}
 		}
 
@@ -2419,39 +2405,26 @@ func paintLinkBadge(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette,
 	}
 }
 
-func paintCanvasCircleAction(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette, accent ui.Color, isPlus, isHot bool) {
+func paintFoldButton(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette, canvas, accent ui.Color, isHot bool) {
 	if sr <= 0 {
 		return
 	}
 	r := ui.Rect{X: cx - sr, Y: cy - sr, W: sr * 2, H: sr * 2}
-	bg := pal.Card
+	// The button sits on top of the connectors, so every state needs an opaque fill.
+	fill := pal.Card.Over(canvas)
 	border := accent.Alpha(0.55)
 	fg := pal.TextSecondary
-	if isPlus {
-		fg = accent
-	}
 	if isHot {
-		if isPlus {
-			bg = accent
-			border = accent
-			fg = pal.Paper
-		} else {
-			bg = pal.Hover
-			border = accent
-			fg = pal.Text
-		}
+		fill = pal.Hover.Over(fill)
+		border = accent
+		fg = pal.Text
 	}
-	p.Fill(r, bg, sr)
+	p.Fill(r, fill, sr)
 	p.Stroke(r, border, sr, max(1.1*scale, 1.0))
 	arm := sr * 0.44
-	sw := max(1.4*scale, 1.1)
 	var glyph ui.Path
 	glyph.Cap(ui.RoundCap)
 	glyph.MoveTo(cx-arm, cy)
 	glyph.LineTo(cx+arm, cy)
-	if isPlus {
-		glyph.MoveTo(cx, cy-arm)
-		glyph.LineTo(cx, cy+arm)
-	}
-	p.StrokePath(&glyph, sw, fg)
+	p.StrokePath(&glyph, max(1.4*scale, 1.1), fg)
 }

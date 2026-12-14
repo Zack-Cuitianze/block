@@ -69,7 +69,6 @@ type workspace struct {
 	canvasRect ui.Rect
 
 	// Dynamic hint pill overrides: toolbar hover hint and timed toast notice.
-	hoverHint   string
 	noticeText  string
 	noticeUntil time.Time
 }
