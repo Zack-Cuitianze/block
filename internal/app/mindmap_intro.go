@@ -73,6 +73,11 @@ func (w *Workspace) loadIntroFilm() {
 		case <-time.After(delay):
 		}
 		m.download.Lock()
+		if ctx.Err() != nil {
+			m.download.Unlock()
+			return
+		}
+		cleanIntroCache(cache, film.file)
 		path := film.prepare(ctx, cache)
 		m.download.Unlock()
 		if ctx.Err() == nil {
@@ -88,9 +93,15 @@ func (w *Workspace) loadIntroFilm() {
 }
 
 func (m *mindMapIntro) markShown() {
-	if !m.shown {
-		m.shown = files.WriteFileAtomic(m.marker, []byte("seen"), 0o600) == nil
+	if m.shown || m.marker == "" {
+		return
 	}
+	// A full or read-only disk must not turn each animation frame into a write.
+	if err := files.WriteFileAtomic(m.marker, []byte("seen"), 0o600); err != nil {
+		m.marker = ""
+		return
+	}
+	m.shown = true
 }
 
 func (w *Workspace) closeIntroPlayer() {
@@ -121,12 +132,21 @@ func (w *Workspace) StopMindMapIntro() {
 		go func() {
 			m.download.Lock()
 			defer m.download.Unlock()
-			for _, lang := range []model.LanguageMode{model.LangZh, model.LangEn} {
-				path := filepath.Join(dir, localizedIntroFilm(lang).file)
-				_ = os.Remove(path)
-				_ = os.Remove(path + ".part")
-			}
+			cleanIntroCache(dir, "")
 		}()
+	}
+}
+
+// Only remove this campaign's known files. Call with the download lock held
+// so an interrupted language change cannot delete the new download.
+func cleanIntroCache(dir, keep string) {
+	for _, lang := range []model.LanguageMode{model.LangZh, model.LangEn} {
+		name := localizedIntroFilm(lang).file
+		if name != keep {
+			path := filepath.Join(dir, name)
+			_ = os.Remove(path)
+			_ = os.Remove(path + ".part")
+		}
 	}
 }
 
