@@ -1117,6 +1117,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 
 				gutter := ui.Box(c.Key("gutter")).Width(s.handleWidth()).Height(0).Shrink(0).
 					Margin(0, s.rowGap(), 0, 0)
+				appUi.DisableContextMenu(gutter)
 				if hasGutterControls {
 					gutter.Children(func() {
 						btn24 := s.scale(24)
@@ -1347,6 +1348,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			if b.Kind.IsList() {
 				marker := ui.Row(c.Key("marker")).Width(markerW+indentPx).Shrink(0).
 					Padding(0, 0, 0, indentPx).AlignItems(ui.Start)
+				appUi.DisableContextMenu(marker)
 				if b.Kind != model.BlockTodo {
 					marker.Justify(ui.End)
 				}
@@ -1407,6 +1409,7 @@ func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
 	pal := theme.Ocean()
 	_, _, _, isSel := s.blockSelectionSpanRange(idx)
 	box := ui.Row(c.Key("divider")).FillWidth().Height(s.scale(18)).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	appUi.DisableContextMenu(box)
 	lineColor := pal.Hairline
 	lineH := float32(1)
 	if isFocused || isSel {
@@ -1531,6 +1534,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			hdrTop := s.calloutFirstLineCenter(fontSize, lh) - cBtnSz/2
 			hdr := ui.Row(c.Key("callout-hdr")).Absolute().Top(hdrTop).Left(s.scale(10)).Height(cBtnSz).
 				AlignItems(ui.Center)
+			appUi.DisableContextMenu(hdr)
 			hdr.Children(func() {
 				toggleMenu := func() {
 					if readOnly {
@@ -1755,6 +1759,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 	pal := theme.Ocean()
 	imagePeers := s.collabTargetPeers(s.blockIndexByID(b.ID))
 	col := ui.Column(c.Key(fmt.Sprintf("inline-imgs-%d", b.ID))).FillWidth().Gap(theme.Space8).Margin(theme.Space8, 0, 0, 0)
+	appUi.DisableContextMenu(col)
 	col.Children(func() {
 		for i := 0; i < len(items); {
 			if items[i].isBadge {
@@ -2842,6 +2847,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		}
 		hdr := ui.Row(c.Key("code-hdr")).Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(hdrRight).Height(s.scale(theme.HeightMicro)).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(s.scale(theme.Space8))
+		appUi.DisableContextMenu(hdr)
 		hdr.Children(func() {
 			left := ui.Row(c.Key("code-hdr-left")).AlignItems(ui.Center).Gap(theme.Space6)
 			left.Children(func() {
@@ -3338,6 +3344,7 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 	bar := ui.Row(c.Key(fmt.Sprintf("fold-collab-%d", headingID))).
 		FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6).
 		Margin(theme.Space4, 0, theme.Space2, 0)
+	appUi.DisableContextMenu(bar)
 	bar.Children(func() {
 		maxShow := min(len(peers), 3)
 		for _, peer := range peers[:maxShow] {
@@ -3417,6 +3424,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 		renderCSVTable := func() {
 			drawGrid := func(minW float32) {
 				grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border)
+				appUi.DisableContextMenu(grid)
 				if minW > 0 {
 					grid.MinWidth(minW)
 				} else {
@@ -3435,7 +3443,9 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 			}
 			if maxCols > 6 {
 				minW := float32(maxCols) * 80 * s.zoom()
-				appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().HandleInput(s.scrollOverStrip).Children(func() {
+				sc := appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().HandleInput(s.scrollOverStrip)
+				appUi.DisableContextMenu(sc)
+				sc.Children(func() {
 					drawGrid(minW)
 				})
 				return
@@ -3443,7 +3453,9 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 			drawGrid(0)
 		}
 		if truncated {
-			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
+			wrap := ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6)
+			appUi.DisableContextMenu(wrap)
+			wrap.Children(func() {
 				renderCSVTable()
 				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余行（仅展示前 %d 行）", "Remaining rows omitted (showing first %d rows)"), maxPreviewCSVDataRows)).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
@@ -3455,6 +3467,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 	}
 
 	box := ui.Column(c.Key("code-preview")).FillWidth().Padding(s.scale(12), s.scale(14)).Gap(s.scale(8))
+	appUi.DisableContextMenu(box)
 	if theme.GlassShellEnabled() {
 		appUi.GroupCardSurface(box).Radius(theme.RadiusMD)
 	} else {
@@ -3945,6 +3958,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			// Right add column bar sits in the right gutter so table width aligns 1:1 with other blocks.
 			if showChrome {
 				colSlot := ui.Box(c.Key("table-add-col-slot")).Absolute()
+				appUi.DisableContextMenu(colSlot)
 				slotInset := float32(0)
 				if s.minimal {
 					slotInset = s.scale(2)
@@ -3991,6 +4005,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 
 		// Bottom add row bar (reserve 20px height + 4px gap = 24px EXTEND_ROOM so blocks below never jump)
 		rowSlot := ui.Box(c.Key("table-add-row-slot")).FillWidth().Height(s.scale(20))
+		appUi.DisableContextMenu(rowSlot)
 		if showChrome {
 			rowSlot.Children(func() {
 				isRowDrag := s.isTableExtendingAxis(id, tableExtendRow)
@@ -4781,6 +4796,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	}
 
 	outer := ui.Column(c.Key("img-outer")).FillWidth().AlignItems(align)
+	appUi.DisableContextMenu(outer)
 	outer.Children(func() {
 		frameWrap := ui.Box(c.Key(fmt.Sprintf("img-wrap-%d", id)))
 		frameWrap.Children(func() {

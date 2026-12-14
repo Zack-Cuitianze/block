@@ -1025,6 +1025,7 @@ func (s *Session) renderTableBorderChrome(
 			Left(-rowW*0.5).Top(-colH*0.5).Size(rowW+s.scale(theme.Space2), colH+s.scale(theme.Space2)).
 			Radius(theme.RadiusXS).Cursor(ui.CursorPointer).KeepFocus().
 			Label(theme.Tr("整表操作", "Table options"))
+		appUi.DisableContextMenu(wb)
 		wHov := wb.Hovered()
 		wBg := tblCols.HandleBG
 		wBd := tblCols.HandleBorder
@@ -1079,6 +1080,7 @@ func (s *Session) renderTableBorderChrome(
 			Left(centerX-colW*0.5).Top(-colH*0.5).Size(colW, colH).
 			Radius(theme.RadiusXS).KeepFocus().
 			Label(fmt.Sprintf(theme.Tr("选中列 %s", "Select column %s"), colName))
+		appUi.DisableContextMenu(btn)
 		hovered := btn.Hovered()
 		pressed := btn.Pressed()
 		dx, dy, held := btn.Dragged()
@@ -1179,6 +1181,7 @@ func (s *Session) renderTableBorderChrome(
 			Left(-rowW*0.5).Top(centerY-rowH*0.5).Size(rowW, rowH).
 			Radius(theme.RadiusXS).KeepFocus().
 			Label(fmt.Sprintf(theme.Tr("选中第 %d 行", "Select row %d"), rIdx+1))
+		appUi.DisableContextMenu(btn)
 		hovered := btn.Hovered()
 		pressed := btn.Pressed()
 		dx, dy, held := btn.Dragged()
@@ -1272,6 +1275,7 @@ func (s *Session) renderTableBorderChrome(
 		seam := ui.Box(c.Key(seamID)).Absolute().
 			Left(seamX - splitHitW*0.5).Top(0).Height(gridH).Width(splitHitW).
 			Cursor(ui.CursorResizeColumn)
+		appUi.DisableContextMenu(seam)
 		dx, _, held := seam.Dragged()
 		seamHov := seam.Hovered()
 		resizingThis := s.tableResizeBlock == id && s.tableResizeCol == cIdx

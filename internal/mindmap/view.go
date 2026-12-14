@@ -3648,6 +3648,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	}
 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
+	bui.DisableContextMenu(card)
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card).Background(st.glassSurfaceBG(pal))
 	} else {

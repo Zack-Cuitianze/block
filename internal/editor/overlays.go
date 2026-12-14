@@ -3309,6 +3309,7 @@ func (s *Session) renderBlockAnnotationsFoot(c *ui.Context, b *model.Block) {
 
 	strip := ui.Column(c.Key(fmt.Sprintf("annotate-foot-%d", b.ID))).FillWidth().MinWidth(0).
 		Padding(theme.Space6, 0, botPad, 0).Gap(theme.Space6).AlignItems(ui.Start)
+	appUi.DisableContextMenu(strip)
 	strip.Children(func() {
 		if slices.ContainsFunc(anchored, func(ann *model.Annotation) bool { return len(ann.Reactions) > 0 }) {
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {

@@ -624,8 +624,11 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			if glassShell {
 				m.innerGap = max(m.innerGap, theme.GlassGroupGap)
 			}
-			outer := ui.Column(cUI).FillWidth().Padding(m.padTop, m.padX, m.padBottom, m.padX).Gap(0).Selectable()
-			bui.InputEditMenu(outer)
+			outer := ui.Column(cUI).FillWidth().Padding(m.padTop, m.padX, m.padBottom, m.padX).Gap(0)
+			if hasConv && (len(turns) > 0 || streaming) {
+				outer.Selectable()
+				bui.InputEditMenu(outer)
+			}
 			if fullscreen {
 				outer.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 			}

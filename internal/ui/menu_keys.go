@@ -82,6 +82,17 @@ func InputEditMenu(in ui.Element) {
 	ContextMenu(in, func(m *ui.Menu) { m.EditItems() })
 }
 
+// DisableContextMenu stops right-click and keyboard context-menu lookup from
+// bubbling through el to an enclosing ContextMenu or Selectable surface.
+// Descendants that declare their own ContextMenu, Editable input, or RightClicked
+// / HandleInput behavior continue to work normally.
+func DisableContextMenu(el ui.Element) ui.Element {
+	if !el.Valid() {
+		return el
+	}
+	return el.Unselectable()
+}
+
 // MenuInnerMaxHeight returns the inner scroll viewport cap for a MenuSurface
 // of outer MaxHeight maxH (accounting for top/bottom MenuPadding and 1px border).
 func MenuInnerMaxHeight(maxH float32) float32 {

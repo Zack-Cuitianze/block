@@ -386,6 +386,7 @@ func (s *Session) renderPlanReviewHeader(c *ui.Context, h *planHunk, k int) {
 	key := fmt.Sprintf("plan-review-%d-", k)
 	bar := ui.Row(c.Key(key+"bar")).FillWidth().Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		Padding(theme.Space6, theme.Space8).Gap(theme.Space6).Background(theme.Ocean().Hover)
+	appUi.DisableContextMenu(bar)
 	appUi.Probe(bar, "plan-review-bar")
 	bar.Children(func() {
 		if !pr.isCreate {

@@ -896,6 +896,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 	} else {
 		root = ui.Column(c.Key(opts.ID)).FillWidth().MinWidth(0).Background(pal.CodeBlockBG)
 	}
+	DisableContextMenu(root)
 
 	var keyScope *ui.Element
 	if opts.CaptureKeys && player != nil && !opts.HideVideo {
