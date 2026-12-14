@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T13:55:47.251Z",
-  "latest_version": "1.0.1114",
-  "latest_tag": "v1.0.1114",
+  "updated_at": "2026-12-14T14:06:53.378Z",
+  "latest_version": "1.0.1116",
+  "latest_tag": "v1.0.1116",
   "releases": [
+    {
+      "version": "1.0.1116",
+      "tag": "v1.0.1116",
+      "published_at": "2026-12-14T14:06:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1116",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "思维导图：精简了右键菜单和缩放栏，浮标工具栏的操作与右键菜单的操作现已分开。",
+          "思维导图：虚拟根节点不能再被选中，焦点离开导图时会隐藏选中浮标工具栏和快捷加号。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Mind Map: The context menu and zoom bar are streamlined, and floating toolbar actions are now separate from context menu actions.",
+          "Mind Map: The virtual root node can no longer be selected, and the selection floating toolbar and quick add button hide when focus leaves the map."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-macos-arm64.dmg",
+          "size": 38710430,
+          "sha256": "c9b5c76451ac27ebfa0ed84a22bf38445e474055fd037b8fbefd8b78c65ab98d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-macos-x64.dmg",
+          "size": 41676136,
+          "sha256": "e67b08dae36217f3e0b80344d0f378fca7d167f6b7f97c94ac3eeab81a90ccac"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-windows-x64-setup.exe",
+          "size": 36874411,
+          "sha256": "12c7da4e1d6d58c5f08c388ed6e150713d10e4c99f82d5302c4b49181d2db05e"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-linux-x64.deb",
+          "size": 37653562,
+          "sha256": "4bcb9b79d6d554806aea9eb64bee6251c28fc958d026da1982683b2f39b55b93"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-linux-x64.AppImage",
+          "size": 46578168,
+          "sha256": "655af0c9ba2df28bab3dc1d39a807ebafd7ced2f652611a78234c19e0f497c2b"
+        }
+      ]
+    },
     {
       "version": "1.0.1114",
       "tag": "v1.0.1114",
@@ -30,38 +90,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1114/block-macos-arm64.dmg",
-          "size": 38710188,
-          "sha256": "d954637cce0d942c74b5b234a8038ca71fee50805ec4d9b0ddf8e94e751108ea"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1114/block-macos-x64.dmg",
-          "size": 41675408,
-          "sha256": "6a18c451919a928381cbc71362a027f8b9c0d3a90be6e50d46928ae0d718bfc7"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1114/block-windows-x64-setup.exe",
-          "size": 36872299,
-          "sha256": "98c2466c22b444fb7a7a5235e0f812feea2531b4005bfb1107cf3d5e0cbf1713"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1114/block-linux-x64.deb",
-          "size": 37650950,
-          "sha256": "7ee35fe03d3fe88a7c11360ef194b7180df79497d0ec02f9de80f5b0abf1e801"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1114/block-linux-x64.AppImage",
-          "size": 46574072,
-          "sha256": "ea46fd6549743bff7fbd8252f95acd77608c59ada817338f623908016b2f9ac7"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1113",
@@ -2465,47 +2494,6 @@
           "Notifications: The notification bar now uses a starfall frost pill design and no longer shows tooltips."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1065",
-      "tag": "v1.0.1065",
-      "published_at": "2026-12-08T10:34:58Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1065",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "导出：导出面板新增打印操作，可在 macOS、Linux 和 Windows 上使用原生 PDF 打印。",
-          "设置：新增系统设置区，可配置开机启动和关闭至托盘，也可清除全局快捷键。"
-        ],
-        "improvements": [
-          "权限：权限指引现在会链接到相应的系统设置，密钥提示会在 30 秒后超时。",
-          "AI 对话：Linux 现在可通过系统密钥提示解锁凭据，Unix 系统上的 AI 凭据也会加密保存。",
-          "文件关联：Windows 和 Linux 现在可注册 Block 的 URI 协议；代码格式关联仅在满足条件时启用。"
-        ],
-        "fixes": [
-          "搜索：Windows 和 Linux 上的浮动搜索窗口现在可以正确获得焦点。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Export: The export panel now includes a Print action with native PDF printing on macOS, Linux, and Windows.",
-          "Settings: A new system settings section lets you configure startup launch and closing to the tray, and clear global hotkeys."
-        ],
-        "improvements": [
-          "Permissions: Permission guidance now links to the relevant OS settings, and secret prompts time out after 30 seconds.",
-          "AI Chat: Linux can now unlock credentials through the system secret prompt, and AI credentials are encrypted on Unix systems.",
-          "File Associations: Windows and Linux can now register Block URI schemes, and code format associations are enabled only when the required conditions are met."
-        ],
-        "fixes": [
-          "Search: Floating search windows now receive focus correctly on Windows and Linux."
-        ],
         "other": []
       },
       "assets": []
