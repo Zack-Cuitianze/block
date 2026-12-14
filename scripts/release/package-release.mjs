@@ -32,9 +32,9 @@ function resolveTargetArches() {
   return [process.env.BLOCK_ARCH || process.arch];
 }
 
-function runAsync(cmd, args) {
+function runAsync(cmd, args, env = process.env) {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(cmd, args, { stdio: "inherit", cwd: ROOT });
+    const child = spawn(cmd, args, { stdio: "inherit", cwd: ROOT, env });
     child.on("error", rejectPromise);
     child.on("close", (code) => {
       if (code === 0) resolvePromise();
@@ -150,16 +150,21 @@ export async function packageRelease(arches = resolveTargetArches()) {
   const version = applyReleasePlanVersion();
   mkdirSync(RELEASE_DIR, { recursive: true });
 
-  // Build the shared browser editor WASM once while warming file associations and dmgbuild,
-  // then build each arch without re-running build-web.go while overlapping DMG compression
-  // in the background with the next arch's Go compilation.
-  const webBuildPromise = buildWebAssets(ROOT);
+  // The native editor doesn't import collab. Compile its dependency graph while
+  // the matching WASM is built. Leave collab, app and final linking until after
+  // the generated web assets are in place for go:embed.
+  const preparation = [buildWebAssets(ROOT)];
+  if (process.env.GITHUB_ACTIONS === "true" && arches.length === 1) {
+    preparation.push(runAsync("go", ["build", "-trimpath", "./internal/editor"], {
+      ...process.env, CGO_ENABLED: "0", GOOS: "darwin", GOARCH: normalizeArch(arches[0]),
+    }));
+  }
   let dmgbuild;
   try {
     loadFileAssociations(ROOT);
     dmgbuild = ensureDmgbuild();
   } finally {
-    await webBuildPromise;
+    await Promise.all(preparation);
   }
   const dmgTasks = [];
   let dmgQueue = Promise.resolve();

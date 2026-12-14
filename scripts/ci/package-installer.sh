@@ -33,8 +33,11 @@ case "$target" in
   *) exit 2 ;;
 esac
 
-# Both desktop binaries embed the same web editor as the macOS bundles.
+# The native editor can compile alongside WASM. collab embeds its output, so
+# only start the final app build once the web files have been written.
+GOOS="$target" GOARCH=amd64 go build -trimpath ./internal/editor & editor_pid=$!
 go run ./scripts/build-web.go
+wait "$editor_pid"
 node scripts/release/go-release.mjs "$target" amd64
 wait "$apt_pid"
 export BLOCK_REUSE_BINARY=1
