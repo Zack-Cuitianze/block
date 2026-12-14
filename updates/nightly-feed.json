@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T13:39:32.191Z",
-  "latest_version": "1.0.1112",
-  "latest_tag": "v1.0.1112",
+  "updated_at": "2026-12-14T13:52:43.418Z",
+  "latest_version": "1.0.1113",
+  "latest_tag": "v1.0.1113",
   "releases": [
+    {
+      "version": "1.0.1113",
+      "tag": "v1.0.1113",
+      "published_at": "2026-12-14T13:52:42Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1113",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "思维导图：快捷条已精简，底部提示也更简短。"
+        ],
+        "fixes": [
+          "思维导图：预设节点的选中边框现在与节点对齐。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Mind Map: The shortcut bar is simplified, and the bottom hint is shorter."
+        ],
+        "fixes": [
+          "Mind Map: Selection borders for preset nodes now align correctly with their shapes."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1113/block-macos-arm64.dmg",
+          "size": 38710123,
+          "sha256": "b2daf41cb0691bf6839ea77ea884ce5fa2a7d8397149faab69aefdbc6dbf54f3"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1113/block-macos-x64.dmg",
+          "size": 41676177,
+          "sha256": "5b8d98397187102a651f79d4c03208531415a2dc6f2cc0204392d330df07245f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1113/block-windows-x64-setup.exe",
+          "size": 36873229,
+          "sha256": "3c5a3fcd4450a7686d3e476b29495330a9dca6f58e5d861d0e7415662bec6147"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1113/block-linux-x64.deb",
+          "size": 37652402,
+          "sha256": "18f7449cbdca95c03cc5fa587e566ff6bcab485640681c3c9e444a295943aec4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1113/block-linux-x64.AppImage",
+          "size": 46574072,
+          "sha256": "13f48e7541204dc2590b6a35da73f0fd07b53913b548d4666f922700ae563da6"
+        }
+      ]
+    },
     {
       "version": "1.0.1112",
       "tag": "v1.0.1112",
@@ -30,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1112/block-macos-arm64.dmg",
-          "size": 38720025,
-          "sha256": "65d1b648ec2cf4f00827a43b1e3895749ed742876b4f3f9a70f35b8e70fcb4bb"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1112/block-macos-x64.dmg",
-          "size": 41682731,
-          "sha256": "6899036109ad08ca5e5820424ad708b24865c1232ffeecbf7dc42d6a29a8ae56"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1112/block-windows-x64-setup.exe",
-          "size": 36885973,
-          "sha256": "9b95b98a38d2e0c4adfd8b8924e31e0c4f3029e2f62917ab3867562eaf6de87d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1112/block-linux-x64.deb",
-          "size": 37664402,
-          "sha256": "029226c69852fceea5248817e254b08cfe8da0e1e451dc689ad7ec299afebd2d"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1112/block-linux-x64.AppImage",
-          "size": 46594552,
-          "sha256": "af3fec32a47055776285fd850e10c855bf41c18b229e8d4b46a6f2a55c1ec531"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1111",
@@ -2478,33 +2509,6 @@
         ],
         "fixes": [
           "Quick Notes: The quick note window now stays on the desktop when the app is hidden."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1063",
-      "tag": "v1.0.1063",
-      "published_at": "2026-12-08T08:43:23Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1063",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "视频播放：移除播放/暂停提示条，暂停后仅在鼠标移至画面中央时显示播放键。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Video Player: The playback and pause banner has been removed, and the play button appears at the center only when the pointer moves there after pausing."
         ],
         "other": []
       },
