@@ -1173,12 +1173,12 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 											{
 												Trigger:     theme.Tr("点击", "Click"),
 												TriggerTone: appUi.TooltipToneAccent,
-												Detail:      theme.Tr("在下方插入新块", "to insert block"),
+												Detail:      theme.Tr("打开插入菜单", "to open insert menu"),
 											},
 											{
 												Trigger:     optClick,
 												TriggerTone: appUi.TooltipToneAccent,
-												Detail:      theme.Tr("在上方插入新块", "to insert block above"),
+												Detail:      theme.Tr("在上方插入空行", "to insert blank line above"),
 											},
 										},
 									}
