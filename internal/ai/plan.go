@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -541,7 +542,7 @@ func collapsePlanOps(plan *model.BatchPlan) ([]model.PlanOp, error) {
 }
 
 func (c *Controller) AcceptPlan(convID uint64, msgIdx int) error {
-	return c.applyReviewedPlan(convID, msgIdx, nil, false)
+	return c.applyReviewedPlan(convID, msgIdx, nil, false, false)
 }
 
 // AcceptEditorPlan applies only the diff selection from the linked editor preview.
@@ -552,14 +553,20 @@ func (c *Controller) AcceptEditorPlan(review *model.BatchPlan) error {
 	if review == nil || active == nil || active.Plan.ID != review.ID {
 		return errors.New(theme.Tr("计划预览已失效", "The plan preview is no longer valid"))
 	}
-	return c.applyReviewedPlan(active.ConvID, active.MsgIndex, review, false)
+	return c.applyReviewedPlan(active.ConvID, active.MsgIndex, review, false, false)
 }
 
 func (c *Controller) UndoPlan(convID uint64, msgIdx int) error {
-	return c.applyReviewedPlan(convID, msgIdx, nil, true)
+	return c.applyReviewedPlan(convID, msgIdx, nil, true, false)
 }
 
-func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.BatchPlan, undo bool) error {
+// ForceUndoPlan restores the pre-edit note content even after conflicting edits,
+// saving the current disk version to History first.
+func (c *Controller) ForceUndoPlan(convID uint64, msgIdx int) error {
+	return c.applyReviewedPlan(convID, msgIdx, nil, true, true)
+}
+
+func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.BatchPlan, undo, forceUndo bool) error {
 	c.mu.Lock()
 	conv := c.findConvLocked(convID)
 	if conv == nil || c.currentID != convID || msgIdx < 0 || msgIdx >= len(conv.Messages) || !c.providerCfg.Enabled {
@@ -567,11 +574,8 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 		return errors.New(theme.Tr("计划已失效", "The plan is no longer valid"))
 	}
 	plan := conv.Messages[msgIdx].Plan
-	wantStatus := "pending"
-	if undo {
-		wantStatus = "applied"
-	}
-	if plan == nil || plan.Status != wantStatus || c.planInFlight != "" ||
+	statusOK := plan != nil && ((undo && (plan.Status == "applied" || plan.Status == "undo_conflict")) || (!undo && plan.Status == "pending"))
+	if !statusOK || c.planInFlight != "" ||
 		(review != nil && (c.activePlan == nil || c.activePlan.ConvID != convID || c.activePlan.MsgIndex != msgIdx || review.ID != plan.ID)) {
 		c.mu.Unlock()
 		return errors.New(theme.Tr("计划无法在当前状态下执行", "The plan cannot run in its current state"))
@@ -597,6 +601,10 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 	}
 	writePlan := *plan
 	writePlan.Ops = selected
+	if plan.Expected != nil {
+		writePlan.Expected = maps.Clone(plan.Expected)
+	}
+	writePlan.ForceUndo = undo && forceUndo
 	host := c.host
 	c.planInFlight = plan.ID
 	c.mu.Unlock()
@@ -615,18 +623,27 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 	c.mu.Lock()
 	c.planInFlight = ""
 	if err != nil {
-		c.setTurnErrorLocked(c.currentID, err.Error(), false)
+		plan.LastError = err.Error()
+		plan.ConfirmForceUndo = false
+		if undo && (errors.Is(err, ErrPlanUndoConflict) || errors.Is(err, ErrPlanContentChanged) || errors.Is(err, ErrPlanLocationChanged)) {
+			plan.Status = "undo_conflict"
+		}
+		c.persistChatsLocked()
 	} else {
+		plan.LastError = ""
+		plan.ConfirmForceUndo = false
 		if undo {
 			plan.Status = "undone"
 		} else {
-			plan.Ops = selected
+			plan.Ops = writePlan.Ops
+			if writePlan.Expected != nil {
+				plan.Expected = writePlan.Expected
+			}
 			plan.Status = "applied"
 		}
 		if c.activePlan != nil && c.activePlan.Plan.ID == plan.ID {
 			c.clearActivePlanLocked()
 		}
-		c.clearTurnErrorLocked(c.currentID)
 		c.persistChatsLocked()
 	}
 	c.mu.Unlock()
@@ -645,6 +662,8 @@ func (c *Controller) DismissEditorPlan(planID string) {
 	for _, message := range conv.Messages {
 		if plan := message.Plan; plan != nil && plan.ID == planID && plan.Status == "pending" {
 			plan.Status = "rejected"
+			plan.LastError = ""
+			plan.ConfirmForceUndo = false
 			if c.activePlan != nil && c.activePlan.Plan.ID == planID {
 				c.clearActivePlanLocked()
 			}
@@ -680,6 +699,8 @@ func (c *Controller) RetryPlan(planID string) error {
 				break
 			}
 			plan.Status = "rejected"
+			plan.LastError = ""
+			plan.ConfirmForceUndo = false
 			if c.activePlan != nil && c.activePlan.Plan.ID == planID {
 				c.clearActivePlanLocked()
 			}
@@ -722,6 +743,8 @@ func (c *Controller) RejectPlan(convID uint64, msgIdx int) error {
 		return nil
 	}
 	plan.Status = "rejected"
+	plan.LastError = ""
+	plan.ConfirmForceUndo = false
 	if c.activePlan != nil && c.activePlan.ConvID == convID && c.activePlan.MsgIndex == msgIdx {
 		c.clearActivePlanLocked()
 	}

@@ -152,32 +152,66 @@ func (st *BlockState) joined(source string) string {
 	}
 	return b.String()
 }
+func normalizeSourceNewlines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
 func (st *BlockState) syncSheetSource(src string, cb Callbacks) {
+	if cb.ReadOnly {
+		return
+	}
+	if normalizeSourceNewlines(src) == normalizeSourceNewlines(st.sheetSource()) {
+		return
+	}
 	full := st.joined(src)
 	st.SyncSource(full, Config{})
 	if cb.OnChange != nil {
 		cb.OnChange(full)
 	}
 }
-func (st *BlockState) loadSheets(src string) {
+func (st *BlockState) loadSheets(src string) bool {
 	sheets := splitSheets(src)
+	activeKept := false
 	if len(st.sheets) > 0 {
-		name := st.sheets[st.active].Name
+		prevActive := st.active
+		if prevActive < 0 || prevActive >= len(st.sheets) {
+			prevActive = 0
+		}
+		name := st.sheets[prevActive].Name
 		old := make(map[string]sheet, len(st.sheets))
 		for _, prev := range st.sheets {
 			old[prev.Name] = prev
 		}
+		matchedActive := -1
 		for i := range sheets {
 			if sheets[i].Name == name {
-				st.active = i
+				matchedActive = i
 			}
-			if prev, ok := old[sheets[i].Name]; ok && prev.Source == sheets[i].Source {
-				sheets[i] = prev
+			if prev, ok := old[sheets[i].Name]; ok {
+				sheets[i].camera = prev.camera
+				sheets[i].folds = prev.folds
+				sheets[i].selPaths = prev.selPaths
+				sheets[i].selMarkID = prev.selMarkID
 			}
+		}
+		if matchedActive >= 0 {
+			st.active = matchedActive
+			activeKept = true
+		} else if prevActive == 0 && len(sheets) > 0 && (name == "" || (len(sheets) == 1 && sheets[0].Name == "")) {
+			prev := st.sheets[0]
+			sheets[0].camera = prev.camera
+			sheets[0].folds = prev.folds
+			sheets[0].selPaths = prev.selPaths
+			sheets[0].selMarkID = prev.selMarkID
+			st.active = 0
+			activeKept = true
 		}
 	}
 	st.sheets = sheets
+	if st.active < 0 {
+		st.active = 0
+	}
 	st.active = min(st.active, len(sheets)-1)
+	return activeKept
 }
 func (st *BlockState) sheetName(i int) string {
 	if s := st.sheets[i].Name; s != "" {
@@ -315,18 +349,20 @@ func (st *BlockState) activate(i int) {
 	}
 }
 func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
-	if i < 0 || i >= len(st.sheets) || cb.ReadOnly && op != "go" {
+	if i < 0 || i >= len(st.sheets) || (cb.ReadOnly && op != "go") {
 		return
 	}
 	if st.EditingID != 0 {
-		st.finishEdit(true, cb)
-	}
-	if !cb.ReadOnly && ensureTopicNames(st.Root, 0) {
-		st.commitChange(cb)
+		st.finishEdit(!cb.ReadOnly, cb)
 	}
 	st.saveViewport()
 	if op == "go" {
 		st.activate(i)
+		return
+	}
+	switch op {
+	case "new", "copy", "delete", "rename":
+	default:
 		return
 	}
 	if op == "delete" && len(st.sheets) == 1 {
@@ -338,10 +374,16 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 			return
 		}
 	}
-	if op == "rename" && strings.TrimSpace(st.draft) == "" {
-		return
+	if op == "rename" {
+		trimmed := strings.TrimSpace(st.draft)
+		if trimmed == "" || trimmed == st.sheetName(i) {
+			return
+		}
 	}
 	st.pushUndo()
+	if ensureTopicNames(st.Root, 0) {
+		st.sheets[st.active].Source = SerializeMarkdown(st.Root)
+	}
 	for j := range st.sheets {
 		st.sheets[j].Name = st.sheetName(j)
 	}
@@ -403,11 +445,11 @@ func (st *BlockState) moveSheet(from, to int, cb Callbacks) {
 	if st.EditingID != 0 {
 		st.finishEdit(true, cb)
 	}
-	if !cb.ReadOnly && ensureTopicNames(st.Root, 0) {
-		st.commitChange(cb)
-	}
 	st.saveViewport()
 	st.pushUndo()
+	if ensureTopicNames(st.Root, 0) {
+		st.sheets[st.active].Source = SerializeMarkdown(st.Root)
+	}
 	for j := range st.sheets {
 		st.sheets[j].Name = st.sheetName(j)
 	}
@@ -699,14 +741,22 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 			return
 		}
 	}
-	st.pushUndo()
+	pushed := false
+	ensurePush := func() {
+		if !pushed {
+			st.pushUndo()
+			pushed = true
+		}
+	}
 	walkMap(st.Root, func(n *Node) {
 		if st.markID == "" {
 			if n.ID == st.SelectedID || st.SelectedIDs[n.ID] {
-				if style >= 0 {
+				if style >= 0 && n.Decor.Style != style {
+					ensurePush()
 					n.Decor.Style = style
 				}
-				if tone >= 0 {
+				if tone >= 0 && n.Decor.Tone != tone {
+					ensurePush()
 					n.Decor.Tone = tone
 				}
 			}
@@ -718,25 +768,35 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 				continue
 			}
 			if op == "delete" {
+				ensurePush()
 				n.Decor.Marks = append(n.Decor.Marks[:i], n.Decor.Marks[i+1:]...)
 				break
 			}
-			if style >= 0 {
+			if style >= 0 && m.Style != style {
+				ensurePush()
 				m.Style = style
 			}
-			if tone >= 0 {
+			if tone >= 0 && m.Tone != tone {
+				ensurePush()
 				m.Tone = tone
 			}
 			if op == "apply" {
-				m.Text = strings.TrimSpace(st.draft)
+				trimmed := strings.TrimSpace(st.draft)
+				if m.Text != trimmed {
+					ensurePush()
+					m.Text = trimmed
+				}
 			} else if op == "" && (m.Kind == "summary" || m.Kind == "relation") {
-				if trimmed := strings.TrimSpace(st.draft); m.Kind == "relation" || trimmed != "" {
+				if trimmed := strings.TrimSpace(st.draft); (m.Kind == "relation" || trimmed != "") && m.Text != trimmed {
+					ensurePush()
 					m.Text = trimmed
 				}
 			}
 		}
 	})
-	st.commitChange(cb)
+	if pushed {
+		st.commitChange(cb)
+	}
 	if op == "delete" {
 		st.selectedMarkID = ""
 		st.resetTools()

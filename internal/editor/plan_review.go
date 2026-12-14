@@ -229,8 +229,12 @@ func (s *Session) syncPlanReview() {
 }
 
 // ApplyAcceptedDoc swaps in an accepted plan's document as one undo step,
-// so ⌘Z returns to the text before the plan.
+// so ⌘Z returns to the text before the plan while SetDoc preserves matched
+// block IDs (and mindmap viewport/zoom/sheet/fold state).
 func (s *Session) ApplyAcceptedDoc(doc *model.Doc) {
+	if s == nil {
+		return
+	}
 	prev := s.captureUndoSnapshot()
 	undo := s.undoStack
 	s.SetDoc(doc)

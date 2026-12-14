@@ -107,6 +107,21 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 }
 
 func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, plan *model.BatchPlan) {
+	c.mu.RLock()
+	status := plan.Status
+	summary := plan.Summary
+	lastError := plan.LastError
+	confirmForceUndo := plan.ConfirmForceUndo
+	inFlight := c.planInFlight != "" && c.planInFlight == plan.ID
+	var firstPage string
+	var isCreate bool
+	if len(plan.Ops) > 0 {
+		firstPage = plan.Ops[0].Page
+		isCreate = plan.Ops[0].Kind == model.PlanOpCreateNote
+	}
+	planRoot := plan.Root
+	c.mu.RUnlock()
+
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
 	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
 		Clip().
@@ -118,18 +133,19 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 	}
 	bui.Probe(card, "ai-plan-card")
 
-	pending := plan.Status == "pending"
-	title := plan.Summary
-	if len(plan.Ops) > 0 {
-		if name, err := noteFilename(plan.Ops[0].Page); err == nil {
+	pending := status == "pending"
+	canOpenNote := status == "applied" || status == "undo_conflict"
+	canOpen := pending || canOpenNote
+	title := summary
+	if firstPage != "" {
+		if name, err := noteFilename(firstPage); err == nil {
 			title = filepath.ToSlash(name)
 		}
 	}
-	isCreate := len(plan.Ops) > 0 && plan.Ops[0].Kind == model.PlanOpCreateNote
 
 	badge := theme.Tr("待审阅", "Pending review")
 	badgeCol := pal.Accent
-	switch plan.Status {
+	switch status {
 	case "applied":
 		badge = theme.Tr("已应用", "Applied")
 		badgeCol = pal.Success
@@ -146,9 +162,12 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 
 	card.Children(func() {
 		topBtn := ui.ButtonBase(cUI.Key("plan-open-"+cardID)).FillWidth().Padding(theme.Space2, 0).Gap(theme.Space6).
-			Column().AlignItems(ui.Start).Cursor(ui.CursorPointer).Label(title)
+			Column().AlignItems(ui.Start).Label(title)
+		if canOpen {
+			topBtn.Cursor(ui.CursorPointer)
+		}
 		titleCol, arrowCol := pal.Text, ui.Transparent
-		if (pending || plan.Status == "applied") && (topBtn.Hovered() || topBtn.Pressed()) {
+		if canOpen && (topBtn.Hovered() || topBtn.Pressed()) {
 			titleCol, arrowCol = pal.Link, pal.Link
 		}
 		bui.Probe(topBtn, cardID)
@@ -156,7 +175,7 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 					ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-					if pending || plan.Status == "applied" {
+					if canOpen {
 						ui.Text(cUI, "↗").FontSize(m.font).TextColor(arrowCol).Shrink(0)
 					}
 				})
@@ -165,11 +184,11 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 				}
 				ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
 			})
-			if plan.Summary != "" {
-				ui.Text(cUI, plan.Summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			if summary != "" {
+				ui.Text(cUI, summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 			}
 		})
-		if topBtn.Clicked() {
+		if topBtn.Clicked() && canOpen {
 			var linkedPlan *model.BatchPlan
 			c.mu.Lock()
 			host := c.host
@@ -182,32 +201,80 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 				if host.PreviewPlanInEditor(linkedPlan) == nil {
 					c.SetFullscreen(false)
 				}
-			} else if host != nil && plan.Status == "applied" && len(plan.Ops) > 0 {
-				if path, exists, err := LocatePlanNote(host, plan.Root, plan.Ops[0].Page); err == nil && exists && host.OpenNote(path, 0) == nil {
+			} else if host != nil && canOpenNote && firstPage != "" {
+				if path, exists, err := LocatePlanNote(host, planRoot, firstPage); err == nil && exists && host.OpenNote(path, 0) == nil {
 					c.SetFullscreen(false)
 				}
 			}
 		}
 
-		if plan.Status == "pending" || plan.Status == "applied" {
-			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-				switch plan.Status {
+		if lastError != "" {
+			ui.Text(cUI, lastError).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
+				TextColor(pal.Danger).
+				FillWidth().
+				MinWidth(0)
+		}
+
+		if status == "undo_conflict" && confirmForceUndo {
+			ui.Text(cUI, theme.Tr("强制还原会覆盖当前内容，执行前会自动保存当前版本到历史记录。", "Force restore overwrites current content after saving it to History.")).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).
+				FillWidth().
+				MinWidth(0)
+		}
+
+		if status == "pending" || status == "applied" || status == "undo_conflict" {
+			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Wrap().Children(func() {
+				switch status {
 				case "pending":
 					rejIc := icons.Close
-					rejectBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-reject-%d", msgIdx), theme.Tr("拒绝", "Reject"), &rejIc, bui.ButtonSecondary, false)
-					if rejectBtn.Clicked() {
+					rejectBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-reject-%d", msgIdx), theme.Tr("拒绝", "Reject"), &rejIc, bui.ButtonSecondary, inFlight)
+					if rejectBtn.Clicked() && !inFlight {
 						_ = c.RejectPlan(convID, msgIdx)
 					}
 					accIc := icons.Check
-					acceptBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-accept-%d", msgIdx), theme.Tr("接受", "Accept"), &accIc, bui.ButtonPrimary, false)
-					if acceptBtn.Clicked() {
+					acceptBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-accept-%d", msgIdx), theme.Tr("接受", "Accept"), &accIc, bui.ButtonPrimary, inFlight)
+					if acceptBtn.Clicked() && !inFlight {
 						_ = c.AcceptPlan(convID, msgIdx)
 					}
 				case "applied":
 					undoIc := icons.TbReset
-					undoBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-undo-%d", msgIdx), theme.Tr("撤销", "Undo"), &undoIc, bui.ButtonSecondary, false)
-					if undoBtn.Clicked() {
+					undoBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-undo-%d", msgIdx), theme.Tr("撤销", "Undo"), &undoIc, bui.ButtonSecondary, inFlight)
+					if undoBtn.Clicked() && !inFlight {
 						_ = c.UndoPlan(convID, msgIdx)
+					}
+				case "undo_conflict":
+					if confirmForceUndo {
+						cancelBtn := bui.BtnCancel(cUI, fmt.Sprintf("plan-force-undo-cancel-%d", msgIdx), bui.PresetOptions{Disabled: inFlight})
+						if cancelBtn.Clicked() && !inFlight {
+							c.mu.Lock()
+							plan.ConfirmForceUndo = false
+							c.mu.Unlock()
+							c.requestRedraw()
+						}
+						forceIc := icons.TbReset
+						confirmBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-force-undo-confirm-%d", msgIdx), theme.Tr("确认强制还原", "Confirm restore"), &forceIc, bui.ButtonDanger, inFlight)
+						if confirmBtn.Clicked() && !inFlight {
+							_ = c.ForceUndoPlan(convID, msgIdx)
+						}
+					} else {
+						retryIc := icons.Refresh
+						retryBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-undo-retry-%d", msgIdx), theme.Tr("重试撤销", "Retry undo"), &retryIc, bui.ButtonSecondary, inFlight)
+						if retryBtn.Clicked() && !inFlight {
+							_ = c.UndoPlan(convID, msgIdx)
+						}
+						forceIc := icons.TbReset
+						forceBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-force-undo-%d", msgIdx), theme.Tr("强制还原", "Force restore"), &forceIc, bui.ButtonDanger, inFlight)
+						bui.Tooltip(cUI, forceBtn, theme.Tr("覆盖为修改前版本（当前内容会先保存到历史记录）", "Restore pre-edit version (current content is saved to History first)"))
+						if forceBtn.Clicked() && !inFlight {
+							c.mu.Lock()
+							plan.ConfirmForceUndo = true
+							c.mu.Unlock()
+							c.requestRedraw()
+						}
 					}
 				}
 			})

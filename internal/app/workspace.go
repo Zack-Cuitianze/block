@@ -3513,6 +3513,13 @@ func (w *Workspace) PreviewPlanInEditor(plan *model.BatchPlan) error {
 }
 
 func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.BatchPlan) error {
+	if plan != nil && len(plan.Ops) > 0 {
+		if loc, _, locErr := ai.LocatePlanNote(w, plan.Root, plan.Ops[0].Page); locErr == nil {
+			for _, p := range w.aiPlanEditorPaths(loc) {
+				_ = w.flushSingleSession(p)
+			}
+		}
+	}
 	target, original, exists, err := ai.ReadPlanPreview(ctx, w, plan)
 	if err != nil {
 		return err
@@ -3526,7 +3533,7 @@ func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.Bat
 		}
 		paths := w.aiPlanEditorPaths(target)
 		for _, path := range paths {
-			if sess := w.SessionFor(path); sess != nil && sess.Dirty() {
+			if sess := w.SessionFor(path); (sess != nil && sess.Dirty()) || w.noteSourceDirty(path) {
 				return errors.New(theme.Tr("目标笔记有未保存的编辑。", "The target has unsaved edits."))
 			}
 		}
@@ -3571,11 +3578,58 @@ func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.Bat
 }
 
 func (w *Workspace) AcceptEditorBatchPlan(plan *model.BatchPlan) error {
-	return w.ai.AcceptEditorPlan(plan)
+	err := w.ai.AcceptEditorPlan(plan)
+	if err != nil {
+		w.setNotice(err.Error())
+	}
+	return err
 }
 
 func (w *Workspace) ApplyBatchPlan(plan *model.BatchPlan) error {
 	return w.executeAIPlan(plan, false)
+}
+
+func (w *Workspace) flushAIPlanTargetLocked(path string) error {
+	w.mu.RLock()
+	sess := w.sessions[path]
+	isVirtual := w.virtualPreview[path]
+	srcDirty := w.noteSourceDirtyLocked(path)
+	w.mu.RUnlock()
+	if isVirtual || (sess == nil && !srcDirty) {
+		return nil
+	}
+	if !srcDirty && (sess == nil || !sess.Dirty()) {
+		return nil
+	}
+	if err := w.flushSingleSessionLocked(path); err != nil {
+		return fmt.Errorf("%s: %w", theme.Tr("目标笔记有未保存的编辑且无法自动落盘，请先处理后重试", "The target has unsaved edits that could not be saved automatically. Resolve them before retrying"), err)
+	}
+	w.mu.RLock()
+	stillDirty := w.noteSourceDirtyLocked(path) || (w.sessions[path] != nil && w.sessions[path].Dirty())
+	w.mu.RUnlock()
+	if stillDirty {
+		return errors.New(theme.Tr("目标笔记有未保存的编辑，请先处理后重试。", "The target has unsaved edits. Save them before retrying."))
+	}
+	return nil
+}
+
+func (w *Workspace) syncNoteSourceAfterDiskWriteLocked(path, content string, docRev uint64) {
+	clean := filepath.Clean(path)
+	if w.noteSource.st == nil || filepath.Clean(w.noteSource.tab) != clean {
+		return
+	}
+	if buf := w.noteSource.st.Buffer; buf != nil {
+		buf.Reset(content)
+		buf.MarkSaved()
+		w.noteSource.codeVersion = buf.Version()
+	}
+	w.noteSource.text = content
+	w.noteSource.savedText = content
+	w.noteSource.dirty = false
+	w.noteSource.recordedUndo = false
+	if docRev != 0 {
+		w.noteSource.docRev = docRev
+	}
 }
 
 func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
@@ -3585,6 +3639,16 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
 
+	w.syncNoteSourceBuffer()
+	w.mu.Lock()
+	if w.autoSaveTimer != nil {
+		w.autoSaveTimer.Stop()
+		w.autoSaveTimer = nil
+		w.autoSaveDirtySig = 0
+	}
+	w.saveGeneration++
+	w.mu.Unlock()
+
 	var targets [][]string
 	for _, op := range plan.Ops {
 		target, _, err := ai.LocatePlanNote(w, plan.Root, op.Page)
@@ -3593,9 +3657,7 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 		}
 		paths := w.aiPlanEditorPaths(target)
 		for _, path := range paths {
-			if sess := w.SessionFor(path); sess != nil && sess.Dirty() {
-				err := errors.New(theme.Tr("目标笔记有未保存的编辑，请先处理后重试。", "The target has unsaved edits. Save them before retrying."))
-				w.setNotice(err.Error())
+			if err := w.flushAIPlanTargetLocked(path); err != nil {
 				return err
 			}
 		}
@@ -3606,6 +3668,10 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 	if undo {
 		beforeLabel = theme.Tr("撤回 AI 修改前", "Before undoing AI edit")
 		afterLabel = theme.Tr("撤回 AI 修改", "Undo AI edit")
+		if plan.ForceUndo {
+			beforeLabel = theme.Tr("强制还原前", "Before force restore")
+			afterLabel = theme.Tr("强制还原 AI 修改", "Force restore AI edit")
+		}
 	}
 	saveOriginal := func(i int, content string) error {
 		if _, err := files.RecordHistorySnapshot(targets[i][0], content, beforeLabel); err != nil {
@@ -3613,8 +3679,9 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 		}
 		return nil
 	}
-	if err := ai.ApplyPlanFiles(w, plan, undo, saveOriginal); err != nil {
-		w.setNotice(err.Error())
+	w.markSelfWriteWindow(2 * time.Second)
+	res, err := ai.ApplyPlanFiles(w, plan, undo, saveOriginal)
+	if err != nil {
 		return err
 	}
 	w.markSelfWriteWindow(2 * time.Second)
@@ -3622,40 +3689,103 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 	w.saveGeneration++
 	w.mu.Unlock()
 
+	if !undo {
+		for i := range plan.Ops {
+			op := &plan.Ops[i]
+			if i >= len(res.Contents) {
+				continue
+			}
+			// Sync actual pre/post disk contents after 3-way merge or line-ending adaptation,
+			// without clobbering op.Old on idempotent skips (ActualBefores == Contents).
+			if op.Kind == model.PlanOpReplace && i < len(res.ActualBefores) &&
+				res.ActualBefores[i] != res.Contents[i] &&
+				(res.MergedCount > 0 || res.ActualBefores[i] != op.Old) {
+				op.Old = res.ActualBefores[i]
+				if plan.Expected == nil {
+					plan.Expected = make(map[string]string, len(plan.Ops))
+				}
+				plan.Expected[op.Page] = res.ActualBefores[i]
+			}
+			if res.MergedCount > 0 || res.Contents[i] != op.New {
+				op.New = res.Contents[i]
+			}
+		}
+	}
+
 	var firstCreated string
 	for i, op := range plan.Ops {
 		paths := targets[i]
-		if undo && op.Kind == model.PlanOpCreateNote {
-			for _, target := range paths {
-				w.removeClosedOrDeletedPath(target)
-			}
-			continue
-		}
 		content := op.New
 		if undo {
 			content = op.Old
 		}
-		if op.Kind == model.PlanOpCreateNote || op.Old != op.New {
+		if i < len(res.Contents) {
+			content = res.Contents[i]
+		}
+		if undo && op.Kind == model.PlanOpCreateNote {
+			seenClean := make(map[string]bool, len(paths))
+			for _, target := range paths {
+				clean := filepath.Clean(target)
+				w.removeClosedOrDeletedPath(target)
+				if !seenClean[clean] {
+					seenClean[clean] = true
+					w.invalidateLoaderPath(clean)
+					files.NotifySearchIndexFileRemoved(clean)
+					files.ClearRecovery(clean)
+				}
+			}
+			continue
+		}
+		wrote := true
+		if i < len(res.ActualBefores) && op.Kind == model.PlanOpReplace && res.ActualBefores[i] == content {
+			wrote = false
+		}
+		if wrote {
 			_, _ = files.RecordHistorySnapshot(paths[0], content, afterLabel)
 		}
+		fp := files.TextFingerprint(content, false)
+		seenClean := make(map[string]bool, len(paths))
 		for _, target := range paths {
+			clean := filepath.Clean(target)
 			doc := w.codec.Parse(content)
 			w.mu.Lock()
 			delete(w.virtualPreview, target)
 			delete(w.surfaces, target)
 			if sess := w.sessions[target]; sess != nil {
 				sess.SetActivePlan(nil)
-				sess.SetDiskFingerprint(files.TextFingerprint(content, false))
-				if undo || op.Kind == model.PlanOpCreateNote {
-					sess.SetDoc(doc)
-				} else {
-					sess.ApplyAcceptedDoc(doc)
+				sess.SetDiskFingerprint(fp)
+				if wrote || sess.Markdown() != content {
+					if undo || op.Kind == model.PlanOpCreateNote {
+						sess.SetDoc(doc)
+					} else {
+						sess.ApplyAcceptedDoc(doc)
+					}
 				}
 				sess.MarkSaved()
+				w.syncNoteSourceAfterDiskWriteLocked(target, content, sess.DocRev())
 				w.bumpDiskWriteSeqLocked(target)
-				delete(w.lastDiskMarkdown, filepath.Clean(target))
+				delete(w.lastDiskMarkdown, clean)
+				delete(w.lastDiskCleanRev, clean)
+			} else {
+				w.syncNoteSourceAfterDiskWriteLocked(target, content, 0)
 			}
 			w.mu.Unlock()
+
+			if !seenClean[clean] {
+				seenClean[clean] = true
+				if st, stErr := os.Stat(clean); stErr == nil {
+					newID := files.FileIdentityToken(st, nil)
+					if newID == "" {
+						newID = files.PathIdentity(clean)
+					}
+					w.updateTabBindingIdentity(clean, st, newID)
+				}
+				w.invalidateLoaderPath(clean)
+				w.NotifyCollabDiskSaved(clean)
+				files.NotifySearchIndexFileChanged(clean, []byte(content))
+				w.notifyPluginNoteSaved(clean)
+				files.ClearRecovery(clean)
+			}
 		}
 		if !undo && firstCreated == "" && op.Kind == model.PlanOpCreateNote {
 			firstCreated = paths[0]
@@ -3665,6 +3795,18 @@ func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
 		_ = w.OpenNote(firstCreated, 0)
 	}
 	w.RescanNotebook()
+	switch {
+	case undo && res.MergedCount > 0:
+		w.notify(theme.Tr("已撤回 AI 修改并保留后续编辑", "Undid AI edits while keeping later changes"), "success")
+	case undo && res.AlreadyAppliedCount > 0 && res.AlreadyAppliedCount == len(plan.Ops):
+		w.notify(theme.Tr("该修改已撤回", "These changes were already undone"), "info")
+	case undo && plan.ForceUndo:
+		w.notify(theme.Tr("已强制还原到修改前版本（原版本已存入历史记录）", "Restored pre-edit version (previous content saved to History)"), "success")
+	case !undo && res.MergedCount > 0:
+		w.notify(theme.Tr("已应用 AI 修改并保留最新编辑", "Applied AI edits while keeping recent changes"), "success")
+	case !undo && res.AlreadyAppliedCount > 0 && res.AlreadyAppliedCount == len(plan.Ops):
+		w.notify(theme.Tr("目标笔记已是修改后内容", "The note already matches the proposed changes"), "info")
+	}
 	w.RequestRedraw()
 	return nil
 }

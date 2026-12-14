@@ -293,10 +293,25 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 	if st.Root != nil && st.LastSource == src {
 		return
 	}
+	hadRoot := st.Root != nil
 	foldPaths := captureFoldPaths(st.Root)
-	st.loadSheets(src)
+	if hadRoot {
+		st.saveViewport()
+	}
+	activeKept := st.loadSheets(src)
 	root := ParseMarkdown(st.sheetSource())
-	restoreFoldPaths(root, foldPaths)
+	if activeKept {
+		restoreFoldPaths(root, foldPaths)
+	} else if len(st.sheets) > 0 {
+		s := st.sheets[st.active]
+		restoreFoldPaths(root, s.folds)
+		slot := 0
+		if st.Fullscreen {
+			slot = 1
+		}
+		st.Camera = s.camera[slot]
+		st.CameraInit = st.Camera.Scale > 0
+	}
 	st.Root = root
 	st.NextID = maxNodeID(root)
 	st.LastSource = src
@@ -319,10 +334,11 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 	if st.FindOpen {
 		st.recomputeFind(false)
 	}
-	st.AutoFitPending = true
+	st.AutoFitPending = !st.CameraInit
 }
 
 func (st *BlockState) clearTransientNodeState() {
+	st.endTopicDrag(false, Callbacks{})
 	st.resetTools()
 	st.LinkNodeID = 0
 	st.LinkFocusPending = false
@@ -1324,7 +1340,7 @@ func (st *BlockState) pushUndo() {
 }
 
 func (st *BlockState) commitChange(cb Callbacks) {
-	if st.Root == nil {
+	if cb.ReadOnly || st.Root == nil {
 		return
 	}
 	st.Root = NormalizeForest(st.Root)
@@ -1382,27 +1398,30 @@ type topicDragState struct {
 	backup         []topicPosBackup
 }
 
+const topicDragThreshold = 6
+
 type topicPosBackup struct {
-	n    *Node
-	x, y float32
-	has  bool
+	n          *Node
+	x, y       float32
+	has        bool
+	pinX, pinY float32
 }
 
-// beginTopicDrag pins every central topic where it currently sits, so moving one
-// never reshuffles the auto-stacked others, and records the pre-drag snapshot.
+// beginTopicDrag records pre-drag positions so a real drag pins every central topic
+// where it currently sits without mutating HasPos on plain clicks or micro-jitter.
 func (st *BlockState) beginTopicDrag(n *Node, sx, sy float32) {
 	if st.Root == nil || !st.Root.Virtual {
 		return
 	}
 	d := topicDragState{startX: sx, startY: sy, undo: st.snapshot(), bounds: n.TopicBounds}
 	for _, t := range st.Root.Children {
-		d.backup = append(d.backup, topicPosBackup{n: t, x: t.PosX, y: t.PosY, has: t.HasPos})
-		t.PosX, t.PosY, t.HasPos = t.X+t.W/2, t.Y, true
+		px, py := t.X+t.W/2, t.Y
+		d.backup = append(d.backup, topicPosBackup{n: t, x: t.PosX, y: t.PosY, has: t.HasPos, pinX: px, pinY: py})
 		if t != n {
 			d.others = append(d.others, t.TopicBounds)
 		}
 	}
-	d.origCX, d.origCY = n.PosX, n.PosY
+	d.origCX, d.origCY = n.X+n.W/2, n.Y
 	d.lastCX, d.lastCY = d.origCX, d.origCY
 	st.TopicDragID = n.ID
 	st.TopicDragActive = false
@@ -1429,8 +1448,11 @@ func (st *BlockState) moveTopicDrag(sx, sy float32) {
 	}
 	d := &st.topicDrag
 	if !st.TopicDragActive {
-		if math.Hypot(float64(sx-d.startX), float64(sy-d.startY)) < 4 {
+		if math.Hypot(float64(sx-d.startX), float64(sy-d.startY)) < topicDragThreshold {
 			return
+		}
+		for _, b := range d.backup {
+			b.n.PosX, b.n.PosY, b.n.HasPos = b.pinX, b.pinY, true
 		}
 		st.TopicDragActive = true
 	}
@@ -1449,14 +1471,26 @@ func (st *BlockState) moveTopicDrag(sx, sy float32) {
 	n.PosX, n.PosY = cx, cy
 }
 
-// endTopicDrag commits a real move as one undo step; a plain click or a cancel
-// restores the pins exactly as they were.
+// endTopicDrag commits a real move as one undo step; a plain click, micro-jitter,
+// or cancel restores the pins exactly as they were without rewriting Markdown.
 func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
 	if st.TopicDragID == 0 {
 		return
 	}
 	d := st.topicDrag
-	moved := st.TopicDragActive && (d.lastCX != d.origCX || d.lastCY != d.origCY)
+	moved := false
+	if st.TopicDragActive {
+		worldDist := math.Hypot(float64(d.lastCX-d.origCX), float64(d.lastCY-d.origCY))
+		screenDist := worldDist
+		if st.Camera.Scale > 0 {
+			screenDist = worldDist * float64(st.Camera.Scale)
+		}
+		origRX := int(math.Round(float64(d.origCX)))
+		origRY := int(math.Round(float64(d.origCY)))
+		lastRX := int(math.Round(float64(d.lastCX)))
+		lastRY := int(math.Round(float64(d.lastCY)))
+		moved = screenDist >= topicDragThreshold && (lastRX != origRX || lastRY != origRY)
+	}
 	if commit && moved && !cb.ReadOnly {
 		st.Undo = append(st.Undo, d.undo)
 		if len(st.Undo) > 64 {
@@ -2627,7 +2661,7 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 	st.ComposeText = ""
 	st.lastKeyMod = 0
 	st.Measure.ClearTextOverride()
-	if commit && n != nil {
+	if commit && !cb.ReadOnly && n != nil {
 		trimmed := normalizeNodeText(st.EditDraft)
 		if trimmed != "" && trimmed != n.Text {
 			if !st.EditFresh {
@@ -2635,11 +2669,10 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 			}
 			n.Text = trimmed
 			st.commitChange(cb)
+		} else if n.IsTopic() && strings.TrimSpace(n.Text) == "" {
+			n.Text = defaultCentralTopicText()
+			st.commitChange(cb)
 		}
-	}
-	if n != nil && n.IsTopic() && strings.TrimSpace(n.Text) == "" {
-		n.Text = defaultCentralTopicText()
-		st.commitChange(cb)
 	}
 	st.EditFresh = false
 }
@@ -2911,7 +2944,8 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 	}
 	st.resetTools()
 	st.hand = false
-	st.finishEdit(true, cb)
+	st.finishEdit(!cb.ReadOnly, cb)
+	st.endTopicDrag(false, Callbacks{})
 	if mode != ViewMap && st.FindOpen {
 		st.CloseFind()
 	}
@@ -2942,9 +2976,6 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 		st.HintScroll.X = 0
 	}
 	st.View = mode
-	if ensureTopicNames(st.Root, 0) {
-		st.commitChange(cb)
-	}
 	st.fsCamAnimActive = false
 	if mode == ViewMap {
 		st.AutoFitPending = true
@@ -4773,7 +4804,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.releaselessMoves++
 				if st.releaselessMoves >= 2 {
 					st.releaselessMoves = 0
-					st.endTopicDrag(true, cb)
+					st.endTopicDrag(false, cb)
 					st.clearPanGesture(true)
 					st.resetBoxSelect()
 					st.resetDrag()
@@ -4869,6 +4900,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			st.LinkNodeID = 0
 			st.ComposeText = ""
 			st.lastKeyMod = 0
+			st.endTopicDrag(false, Callbacks{})
 			st.resetDrag()
 			st.resetBoxSelect()
 			if st.EditingID != 0 {
@@ -6604,11 +6636,8 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	st.LastCanvasFocused = false
 	pal := theme.Ocean()
-	draft := st.sheetSource()
-	if draft == "" && st.Root != nil {
-		draft = SerializeMarkdown(st.Root)
-	}
-	prev := draft
+	origNorm := normalizeSourceNewlines(st.sheetSource())
+	draft := origNorm
 	glassShell := theme.GlassShellEnabled()
 	padY, padX := theme.Space12, theme.Space16
 	if fullscreen {
@@ -6666,9 +6695,9 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 				if cb.ReadOnly {
 					return
 				}
-				live := k.Text()
-				if live != st.sheetSource() {
-					st.syncSheetSource(live, cb)
+				liveNorm := normalizeSourceNewlines(k.Text())
+				if liveNorm != normalizeSourceNewlines(st.sheetSource()) {
+					st.syncSheetSource(liveNorm, cb)
 				}
 			}
 			if cb.OnHostNavKey != nil && cb.OnHostNavKey(k.Key, k.Mods) {
@@ -6697,9 +6726,10 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 				paintSourcePeerOverlays(p, r, padX, padY, srcScrollY, srcDraft, srcRoot, srcFont, srcPeers, pal, now)
 			})
 		}
-		if !cb.ReadOnly && (ta.Changed() || draft != prev) {
+		draftNorm := normalizeSourceNewlines(draft)
+		if !cb.ReadOnly && ta.Changed() && draftNorm != origNorm {
 			st.lastSourceEditAt = time.Now()
-			st.syncSheetSource(draft, cb)
+			st.syncSheetSource(draftNorm, cb)
 		}
 
 		// Bottom syntax status bar with live counts, syntax warnings, and quick template inserts.

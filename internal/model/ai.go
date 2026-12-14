@@ -142,12 +142,15 @@ type PlanOp struct {
 }
 
 type BatchPlan struct {
-	ID       string            `json:"id,omitempty"`
-	Summary  string            `json:"summary,omitempty"`
-	Root     string            `json:"root"`
-	Ops      []PlanOp          `json:"ops"`
-	Expected map[string]string `json:"expected,omitempty"` // Full snapshot before modification
-	Status   string            `json:"status,omitempty"`   // "pending", "applied", "rejected"
+	ID               string            `json:"id,omitempty"`
+	Summary          string            `json:"summary,omitempty"`
+	Root             string            `json:"root"`
+	Ops              []PlanOp          `json:"ops"`
+	Expected         map[string]string `json:"expected,omitempty"` // Full snapshot before modification
+	Status           string            `json:"status,omitempty"`   // "pending", "applied", "rejected", "undone", "undo_conflict"
+	LastError        string            `json:"lastError,omitempty"`
+	ForceUndo        bool              `json:"-"`
+	ConfirmForceUndo bool              `json:"-"`
 }
 
 type ToolKind string

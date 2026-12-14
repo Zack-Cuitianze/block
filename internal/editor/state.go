@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"block/internal/codepreview"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/mindmap"
@@ -709,10 +710,126 @@ func (s *Session) Doc() *model.Doc {
 	return s.doc
 }
 
+func isMindMapBlock(b *model.Block) bool {
+	return b != nil && b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap"
+}
+
+// preserveBlockIDsOnReplace reuses BlockIDs from oldBlocks for matching blocks
+// in newBlocks (exact matches via matchExternalBlocksPreserveIDs first, then
+// pairing modified mindmap blocks so viewport/zoom/sheet/fold state survives
+// Apply and Undo) while guaranteeing unique non-zero IDs across newBlocks.
+func preserveBlockIDsOnReplace(oldBlocks, newBlocks []model.Block) {
+	if len(oldBlocks) == 0 || len(newBlocks) == 0 {
+		return
+	}
+	newOf := matchExternalBlocksPreserveIDs(oldBlocks, newBlocks)
+	usedIDs := make(map[model.BlockID]bool, len(newBlocks))
+	matchedOld := make([]bool, len(oldBlocks))
+	matchedNew := make([]bool, len(newBlocks))
+
+	assign := func(oldIdx, newIdx int) bool {
+		id := oldBlocks[oldIdx].ID
+		if id == 0 || usedIDs[id] {
+			return false
+		}
+		newBlocks[newIdx].ID = id
+		usedIDs[id] = true
+		matchedOld[oldIdx] = true
+		matchedNew[newIdx] = true
+		return true
+	}
+
+	for i, j := range newOf {
+		if j >= 0 {
+			assign(i, j)
+		}
+	}
+
+	pairMindMapsInRange := func(oLo, oHi, nLo, nHi int) {
+		var oldMM, newMM []int
+		for i := oLo; i < oHi; i++ {
+			if !matchedOld[i] && isMindMapBlock(&oldBlocks[i]) {
+				oldMM = append(oldMM, i)
+			}
+		}
+		for j := nLo; j < nHi; j++ {
+			if !matchedNew[j] && isMindMapBlock(&newBlocks[j]) {
+				newMM = append(newMM, j)
+			}
+		}
+		for k := 0; k < len(oldMM) && k < len(newMM); k++ {
+			assign(oldMM[k], newMM[k])
+		}
+	}
+
+	prevOld, prevNew := 0, 0
+	for i, j := range newOf {
+		if j < 0 {
+			continue
+		}
+		if prevOld < i && prevNew < j {
+			pairMindMapsInRange(prevOld, i, prevNew, j)
+		}
+		prevOld, prevNew = i+1, j+1
+	}
+	if prevOld < len(oldBlocks) && prevNew < len(newBlocks) {
+		pairMindMapsInRange(prevOld, len(oldBlocks), prevNew, len(newBlocks))
+	}
+	pairMindMapsInRange(0, len(oldBlocks), 0, len(newBlocks))
+
+	for j := range newBlocks {
+		if matchedNew[j] {
+			continue
+		}
+		if newBlocks[j].ID == 0 || usedIDs[newBlocks[j].ID] {
+			newBlocks[j].ID = model.NewBlockID()
+		}
+		usedIDs[newBlocks[j].ID] = true
+	}
+}
+
+func (s *Session) pruneMindMapStates() {
+	if s == nil || len(s.mindMapStates) == 0 {
+		return
+	}
+	live := make(map[model.BlockID]bool)
+	if s.doc != nil {
+		for i := range s.doc.Blocks {
+			if isMindMapBlock(&s.doc.Blocks[i]) {
+				live[s.doc.Blocks[i].ID] = true
+			}
+		}
+	}
+	for id, st := range s.mindMapStates {
+		if !live[id] {
+			if st != nil {
+				st.CancelFullscreen()
+				st.Dispose()
+			}
+			delete(s.mindMapStates, id)
+		}
+	}
+	if s.mindMapHistoryTarget != 0 && !live[s.mindMapHistoryTarget] {
+		s.mindMapHistoryTarget = 0
+	}
+}
+
 func (s *Session) SetDoc(doc *model.Doc) {
+	if s == nil {
+		return
+	}
 	s.flushAnnotationEdit()
 	s.rememberFolds()
-	s.doc = normalizeDoc(doc)
+	var oldBlocks []model.Block
+	if s.doc != nil && s.doc != doc {
+		oldBlocks = s.doc.Blocks
+	}
+	next := normalizeDoc(doc)
+	if len(oldBlocks) > 0 && len(next.Blocks) > 0 {
+		preserveBlockIDsOnReplace(oldBlocks, next.Blocks)
+	}
+	s.doc = next
+	s.pruneMindMapStates()
 	s.setDirty(false)
 	s.undoStack = nil
 	s.redoStack = nil
