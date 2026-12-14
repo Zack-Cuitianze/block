@@ -44,7 +44,8 @@ func mapBar(el ui.Element) ui.Element {
 	if theme.GlassShellEnabled() {
 		return bui.GlassCapsuleSurface(el)
 	}
-	return bui.FloatingSurface(el, bui.FloatingPopover).Radius(theme.RadiusPill)
+	pal := theme.Ocean()
+	return el.Radius(theme.RadiusPill).Background(pal.Paper).Border(1, pal.BtnBorder)
 }
 
 func mapDivider(c *ui.Context) {
@@ -444,13 +445,19 @@ func (st *BlockState) selectionBarVisible(cb Callbacks) bool {
 // renderSelectionBar is the only toolbar for the current selection, topic or annotation. It lives
 // at the top center and never follows the selection, so it can't cover the map. Folding stays on
 // the branch edge; edit, link and delete of topics stay in the right-click menu.
-func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks) {
+func (st *BlockState) renderSelectionBar(c *ui.Context, id string, inHeader bool, cb Callbacks) {
 	groups := st.topicActions(c, cb)
 	if st.selectedMarkID != "" {
 		groups = st.markActions(c, cb)
 	}
 	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Gap(theme.Space2))
-	mapBar(bar)
+	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
+	if inHeader && !theme.GlassShellEnabled() {
+		bar.AlignItems(ui.Center).Shrink(0)
+		btnSize, btnRadius = theme.HeightChrome, theme.RadiusSM
+	} else {
+		mapBar(bar)
+	}
 	bar.Children(func() {
 		for i, g := range groups {
 			if i > 0 {
@@ -462,9 +469,9 @@ func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks)
 					Label:    a.label,
 					Tooltip:  a.label,
 					Shortcut: a.shortcut,
-					Size:     theme.GlassCapsuleBtnSize,
+					Size:     btnSize,
 					IconSize: theme.IconRow,
-					Radius:   theme.RadiusPill,
+					Radius:   btnRadius,
 					Active:   a.active,
 					Danger:   a.danger,
 				}))
@@ -587,7 +594,10 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	case "sheet", "delete", "sheets", "rename":
 		spec = bui.PlaceAbove(st.anchor).InCapsule()
 	case "style", "frame", "summary", "relation":
-		spec = bui.PlaceBelow(st.anchor).InCapsule()
+		spec = bui.PlaceBelow(st.anchor)
+		if theme.GlassShellEnabled() || st.LastCanvasW < selectionBarHeaderMinW {
+			spec = spec.InCapsule()
+		}
 	}
 
 	// --- Right-click blank canvas menu ---

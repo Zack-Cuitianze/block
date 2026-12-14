@@ -4091,8 +4091,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	btnSize, btnRadius := theme.HeightChrome, theme.RadiusSM
 	if glass {
 		hdrPadX = theme.GlassShellPad
-	}
-	if mapView || glass {
 		btnSize, btnRadius = theme.GlassCapsuleBtnSize, theme.RadiusPill
 	}
 	if compact {
@@ -4115,7 +4113,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	if mapView || glass {
+	if glass {
 		hdr.Background(pal.CodeBG)
 	} else {
 		hdr.Background(pal.Paper)
@@ -4157,7 +4155,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-				if mapView || glass {
+				if glass {
 					mapBar(seg)
 				}
 				seg.Children(func() {
@@ -4228,9 +4226,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				if width >= 860 && len(cb.allPeerSelections) == 0 {
 					// Enough room on both sides: center on the window, not between the uneven side groups.
 					ui.Row(c.Key("mm-hdr-sel-" + id)).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-						AlignItems(ui.Center).Justify(ui.Center).PassThrough().Children(func() { st.renderSelectionBar(c, id, cb) })
+						AlignItems(ui.Center).Justify(ui.Center).PassThrough().Children(func() { st.renderSelectionBar(c, id, true, cb) })
 				} else {
-					st.renderSelectionBar(c, id, cb)
+					st.renderSelectionBar(c, id, true, cb)
 					if fullscreen {
 						ui.Box(c.Key("mm-hdr-drag-r-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 					}
@@ -4243,7 +4241,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		// Right: Context-aware actions tailored to the active view.
 		renderRightActions := func() {
 			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-			if mapView || glass {
+			if glass {
 				mapBar(actions)
 			}
 			renderActions := func() {
@@ -5615,7 +5613,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 	if cw < selectionBarHeaderMinW && st.selectionBarVisible(cb) {
 		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
-			Children(func() { st.renderSelectionBar(c, id, cb) })
+			Children(func() { st.renderSelectionBar(c, id, false, cb) })
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
 		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
@@ -6899,7 +6897,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 	}
 
 	anchor := st.headerMenuFallbackAnchor(c)
-	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	spec := bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	menuWidth := bui.MenuPx(228)
 
 	var moreItems []bui.MenuItemSpec
@@ -7212,7 +7210,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		}
 		spec = bui.PlaceBelow(trigger)
 	} else {
-		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
@@ -7590,7 +7588,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		if !st.isShortcutsSeen() && st.shortcutsAnchor.W > 0 && st.shortcutsAnchor.H > 0 {
 			anchor = st.shortcutsAnchor
 		}
-		spec = bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+		spec = bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
