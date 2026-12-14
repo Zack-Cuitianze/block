@@ -109,6 +109,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		}
 	}
 	query := ctrl.storeQuery
+	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).Height(hm.height).
 		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
@@ -124,12 +125,15 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 	}
 	// 玻璃顶栏里外面的胶囊本身就是搜索框：里面不再套第二个圆角底，只留放大镜和一条分隔线。
 	flatInCapsule := glassShell && inTitlebar
-	if flatInCapsule {
+	switch {
+	case flatInCapsule:
 		field.Padding(0, 0, 0, theme.Space2).Gap(theme.Space6)
-	} else {
-		field.Radius(hm.radius)
+	case glassShell:
+		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
+	default:
+		field.Radius(hm.radius).Background(bg)
 	}
-	var input, filterBtn ui.Element
+	var filterBtn ui.Element
 	field.Children(func() {
 		if flatInCapsule {
 			searchTint := pal.TextSecondary
@@ -138,11 +142,11 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			}
 			icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(searchTint))
 		}
-		input = ui.TextInput(c.Key("app-store-search"), &query).
-			Grow(1).MinWidth(0).FillHeight().
+		input := ui.TextInput(c.Key("app-store-search"), &query).
+			Grow(1).MinWidth(0).Height(hm.height).
 			Padding(0).FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).
-			Background(ui.Transparent).Border(0, ui.Transparent).FocusRing(false).
+			Background(ui.Transparent).Border(0, ui.Transparent).
 			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).
 			Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors"))
 		bui.InputEditMenu(input)
@@ -181,9 +185,6 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			ctrl.storeFilterCursor = -1
 		}
 	})
-	if !flatInCapsule {
-		bui.StyleInputFrame(field, input, theme.RadiusPill)
-	}
 	if flatInCapsule {
 		ui.Box(c).Width(1).Height(14).Shrink(0).Margin(0, theme.Space2).Background(pal.Hairline)
 	}

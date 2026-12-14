@@ -1763,17 +1763,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if hasPreset {
 					nodeRad := presetRadius(rect, presetStyle, scale)
 					if isEditing {
-						haloW := float32(2.75) * scale
+						haloW := float32(3.5) * scale
 						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
 						haloRad := float32(0)
 						if nodeRad > 0 {
 							haloRad = nodeRad + haloW
 						}
-						haloAlpha := float32(0.14)
-						if pal.Dark {
-							haloAlpha = 0.20
-						}
-						p.Fill(haloR, pal.Accent.Alpha(haloAlpha), haloRad)
+						p.Fill(haloR, pal.Accent.Alpha(0.24), haloRad)
 					}
 					paintPreset(p, rect, presetStyle, col, pal, scale)
 					if isEditing {
@@ -1794,11 +1790,11 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					switch n.Depth {
 					case 0:
 						if isEditing {
-							haloW := float32(2.75) * scale
+							haloW := float32(3.5) * scale
 							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
-							haloAlpha := float32(0.14)
+							haloAlpha := float32(0.24)
 							if pal.Dark {
-								haloAlpha = 0.20
+								haloAlpha = 0.30
 							}
 							p.Fill(haloR, pal.Accent.Alpha(haloAlpha), rootRad+haloW)
 							p.Fill(rect, pal.Text, rootRad)
@@ -1813,12 +1809,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					case 1:
 						rad := theme.RadiusMD * scale
 						if isEditing {
-							haloW := float32(2.75) * scale
+							haloW := float32(3.5) * scale
 							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
-							haloAlpha := float32(0.14)
+							haloAlpha := float32(0.22)
 							mixT := float32(0.10)
 							if pal.Dark {
-								haloAlpha = 0.20
+								haloAlpha = 0.28
 								mixT = 0.16
 							}
 							p.Fill(haloR, col.Alpha(haloAlpha), rad+haloW)
@@ -1863,17 +1859,17 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 								W: sw,
 								H: (n.H + layoutLeafGap) * scale,
 							}
-							haloW := float32(2.5) * scale
+							haloW := float32(3.0) * scale
 							haloR := ui.Rect{
 								X: editLeafR.X - haloW,
 								Y: editLeafR.Y - haloW,
 								W: editLeafR.W + haloW*2,
 								H: editLeafR.H + haloW*2,
 							}
-							haloAlpha := float32(0.14)
+							haloAlpha := float32(0.20)
 							mixT := float32(0.09)
 							if pal.Dark {
-								haloAlpha = 0.20
+								haloAlpha = 0.28
 								mixT = 0.14
 							}
 							p.Fill(haloR, col.Alpha(haloAlpha), leafRad+haloW)

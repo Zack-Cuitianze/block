@@ -3750,13 +3750,9 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		st.handleBlockShortcuts(c, false, cb)
 	}
 	pal := theme.Ocean()
-	cardFocusAlpha := float32(0.32)
-	if pal.Dark {
-		cardFocusAlpha = 0.42
-	}
 	borderCol := pal.Hairline
 	if st.lastInlineFocused {
-		borderCol = pal.Accent.Alpha(cardFocusAlpha)
+		borderCol = pal.Accent.Alpha(0.55)
 	}
 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
@@ -3776,7 +3772,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			st.inlineCardRectValid = true
 		}
 		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
-			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(cardFocusAlpha), theme.RadiusMenuG, 1)
+			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.55), theme.RadiusMenuG, 1)
 		}
 		if bui.IsProbeEnabled() {
 			bui.RecordBounds("mm-card-"+id, r)
@@ -3967,15 +3963,10 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				radius = theme.RadiusMenuG * (1 - p)
 				borderCol = pal.Glass(false).PaperBorder
 			}
-			borderAlpha := 1 - p
 			if st.fsBorderFocused {
-				focusAlpha := float32(0.32)
-				if pal.Dark {
-					focusAlpha = 0.42
-				}
 				borderCol = pal.Accent
-				borderAlpha *= focusAlpha
 			}
+			borderAlpha := 1 - p
 			overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
 				Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
 				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
@@ -4201,9 +4192,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						}
 						if active {
 							fg = pal.Accent
-							if glass {
-								fg = pal.GlassTextColor(pal.Accent, pal.Glass(false).CapsuleActiveBG)
-							}
 						}
 						sc := viewShortcutLabel(tab.mode)
 						bui.TooltipShortcut(c, btn, tab.label, sc)
@@ -7212,9 +7200,12 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
 				Bind(&st.LinkHandle).OnTextKey(bui.TakeHostChord)
 		})
-		well.MarginX(linkGutter).Height(theme.HeightControl).Radius(theme.RadiusMD)
-		bui.StyleInputFrame(well, inp, theme.RadiusPill)
+		well.MarginX(linkGutter).Height(theme.HeightControl).
+			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)
 		bui.InputEditMenu(inp)
+		if glassShell {
+			bui.GlassControlSurface(well, well.Hovered(), false, inp.Focused())
+		}
 		if st.LinkFocusPending {
 			st.LinkFocusPending = false
 			inp.Focus(ui.FocusOptions{PreventScroll: true})
@@ -7377,22 +7368,13 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 					openBtn := ui.ButtonBase(c.Key("mm-link-open-"+id)).Height(theme.HeightCompact).PaddingX(theme.Space8).
 						Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
 						Label(theme.Tr("打开", "Open"))
-					openFG := pal.Accent
 					if glassShell {
 						bui.GlassControlSurface(openBtn, openBtn.Hovered(), openBtn.Pressed(), false)
-						g := pal.Glass(false)
-						openBG := g.ControlBG
-						if openBtn.Pressed() {
-							openBG = g.CapsuleActiveBG
-						} else if openBtn.Hovered() {
-							openBG = g.ControlHoverBG
-						}
-						openFG = pal.GlassTextColor(pal.Accent, openBG)
 					} else if openBtn.Hovered() || openBtn.Pressed() {
 						openBtn.Background(pal.Hover)
 					}
 					openBtn.Children(func() {
-						ui.Text(c, theme.Tr("打开", "Open")).FontSize(theme.FontSmall).TextColor(openFG).SingleLine()
+						ui.Text(c, theme.Tr("打开", "Open")).FontSize(theme.FontSmall).TextColor(pal.Accent).SingleLine()
 					})
 					if openBtn.Clicked() {
 						st.applyLink(draftTrim, cb)
@@ -7418,18 +7400,14 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 					closeLink()
 				}
 
-				okRadius := theme.RadiusMD
-				if glassShell {
-					okRadius = theme.RadiusPill
+				okBtn := ui.ButtonBase(c.Key("mm-link-ok-" + id)).Height(theme.HeightCompact).PaddingX(theme.Space12).
+					Radius(theme.RadiusMD).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
+					Label(theme.Tr("确定", "Apply"))
+				if okBtn.Hovered() {
+					okBtn.Background(pal.AccentHover)
 				}
-				okBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:          "mm-link-ok-" + id,
-					Label:       theme.Tr("确定", "Apply"),
-					Style:       bui.ButtonPrimary,
-					Height:      theme.HeightCompact,
-					PaddingX:    theme.Space12,
-					Radius:      okRadius,
-					CompactText: true,
+				okBtn.Children(func() {
+					ui.Text(c, theme.Tr("确定", "Apply")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Paper).SingleLine()
 				})
 				if okBtn.Clicked() {
 					if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
@@ -7955,7 +7933,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			tutBD := ui.Transparent
 			if st.TutorialOpen {
 				tutBG = pal.Accent
-				tutFG = pal.AccentText
+				tutFG = pal.Paper
 				tutBD = pal.Accent
 			} else if unseen {
 				tutBG = pal.SelectionBG
@@ -7972,7 +7950,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			if glassShell {
 				bui.GlassControlSurface(tutBtn, tutBtn.Hovered(), tutBtn.Pressed(), st.TutorialOpen || unseen)
 				if st.TutorialOpen {
-					tutFG = pal.GlassTextColor(pal.Accent, pal.Glass(false).CapsuleActiveBG)
+					tutFG = pal.Accent
 				}
 			} else {
 				tutBtn.Background(tutBG).Border(1, tutBD)

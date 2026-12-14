@@ -564,15 +564,13 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 								Height(theme.HeightCompact).PaddingX(theme.Space12).Margin(0, 0, 0, theme.Space4).
 								Radius(doneRadius).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
 								Label(theme.Tr("开始使用", "Get Started"))
-							if doneBtn.Pressed() {
-								doneBtn.Background(pal.AccentPressed)
-							} else if doneBtn.Hovered() {
+							if doneBtn.Hovered() || doneBtn.Pressed() {
 								doneBtn.Background(pal.AccentHover)
 							}
 							doneBtn.Children(func() {
 								ui.Text(c, theme.Tr("开始使用", "Get Started")).
 									FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-									TextColor(pal.AccentText).SingleLine()
+									TextColor(pal.Paper).SingleLine()
 							})
 							if doneBtn.Clicked() {
 								closeAndRestore()

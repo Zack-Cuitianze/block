@@ -157,32 +157,27 @@ func FolderAddTile(c *ui.Context, id, label string, anchor *ui.Rect) (clicked bo
 func FolderInputTile(c *ui.Context, id string, draft *string, placeholder, label string) ui.Element {
 	pal := theme.Ocean()
 	var in ui.Element
-	tile := ui.Column(c.Key(id + "-tile")).
+	ui.Column(c.Key(id+"-tile")).
 		Height(theme.FolderTileHeight).
 		FillWidth().
 		Padding(theme.Space16).
 		Justify(ui.SpaceBetween).
 		Radius(theme.RadiusXL).
-		Background(pal.Card)
-	tile.Children(func() {
-		icons.Draw(c, icons.Folder, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
-		// Unstyled input: the tile itself is the field frame.
-		in = ui.TextInputBase(c.Key(id), draft).
-			Placeholder(placeholder).
-			PlaceholderColor(pal.Placeholder).
-			Label(label).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).CaretColor(pal.Accent).
-			Height(theme.LineBody).Padding(0).FocusRing(false).
-			FillWidth().MinWidth(0).AutoFocus()
-		InputEditMenu(in)
-		Probe(in, id)
-	})
-	if in.Focused() {
-		tile.Border(1, ui.Transparent)
-		ApplyInputFocusHalo(tile)
-	} else {
-		tile.Border(1, pal.InputFocusBorder())
-	}
+		Background(pal.Card).
+		Border(1, pal.Accent).
+		Children(func() {
+			icons.Draw(c, icons.Folder, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
+			// Unstyled input: the tile itself is the field frame.
+			in = ui.TextInputBase(c.Key(id), draft).
+				Placeholder(placeholder).
+				PlaceholderColor(pal.Placeholder).
+				Label(label).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(pal.Text).CaretColor(pal.Accent).
+				Height(theme.LineBody).Padding(0).FocusRing(false).
+				FillWidth().MinWidth(0).AutoFocus()
+			InputEditMenu(in)
+			Probe(in, id)
+		})
 	return in
 }

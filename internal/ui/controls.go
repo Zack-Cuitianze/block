@@ -53,9 +53,6 @@ type IconButtonOptions struct {
 	Disabled    bool
 	Loading     bool
 	Danger      bool
-	// Accent renders a solid accent confirmation button (e.g. inline ✓ submit)
-	// with AccentText glyph when enabled, falling back to a muted disabled fill.
-	Accent bool
 	// ForceHover draws the hover state (and plays the glyph's hover animation)
 	// without the pointer, e.g. for an intro when a control first appears.
 	ForceHover bool
@@ -78,8 +75,6 @@ func (o IconButtonOptions) metrics() (box, glyph, radius float32) {
 	}
 	if o.Radius > 0 {
 		radius = o.Radius
-	} else if o.Accent {
-		radius = theme.RadiusPill
 	}
 	return
 }
@@ -131,16 +126,6 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 	bdCol := ui.Transparent
 	hasBorder := false
 	switch {
-	case opts.Accent:
-		if opts.Disabled {
-			bgCol = pal.Selected
-		} else if pressed {
-			bgCol = pal.AccentPressed
-		} else if hovered {
-			bgCol = pal.AccentHover
-		} else {
-			bgCol = pal.Accent
-		}
 	case opts.Danger && pressed:
 		bgCol = pal.Danger.Alpha(0.22)
 	case opts.Danger && hovered:
@@ -162,23 +147,16 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 	}
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		if opts.Accent {
-			if opts.Disabled {
-				bgCol = g.ControlBG
-				bdCol = g.ControlBorder
-			}
-		} else {
-			bgCol = glassGhostBackground(g, hovered, pressed, opts.Active)
-			if opts.Danger && (hovered || pressed || opts.Active) {
-				bgCol = glassToneBackground(pal.Danger, hovered, pressed)
-			}
-			if opts.CardBorder {
-				bgCol = glassControlBackground(g, hovered, pressed, opts.Active)
-				bdCol = g.ControlBorder
-			}
-			if opts.Active && opts.ActiveStyle != ActiveAccentFlat {
-				bdCol = g.ListSelectedBorder
-			}
+		bgCol = glassGhostBackground(g, hovered, pressed, opts.Active)
+		if opts.Danger && (hovered || pressed || opts.Active) {
+			bgCol = glassToneBackground(pal.Danger, hovered, pressed)
+		}
+		if opts.CardBorder {
+			bgCol = glassControlBackground(g, hovered, pressed, opts.Active)
+			bdCol = g.ControlBorder
+		}
+		if opts.Active && opts.ActiveStyle != ActiveAccentFlat {
+			bdCol = g.ListSelectedBorder
 		}
 		if opts.Radius <= 0 {
 			btn.Radius(theme.RadiusPill)
@@ -195,11 +173,7 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 
 	btn.Children(func() {
 		if opts.Loading {
-			spCol := pal.Accent
-			if opts.Accent && !opts.Disabled {
-				spCol = pal.AccentText
-			}
-			sp := ui.Spinner(c).FontSize(glyphSize).TextColor(spCol)
+			sp := ui.Spinner(c).FontSize(glyphSize).TextColor(pal.Accent)
 			if a11yLabel != "" {
 				sp.Label(a11yLabel)
 			}
@@ -208,13 +182,6 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 		var ic theme.IconColors
 		lit := hovered || pressed || opts.Active
 		switch {
-		case opts.Accent:
-			if isDisabled {
-				ic = pal.MinimalIconColors(pal.TextSecondary)
-				lit = false
-			} else {
-				ic = pal.MinimalIconColors(pal.AccentText)
-			}
 		case opts.Danger && (hovered || pressed || opts.Active):
 			ic = pal.TintedIconColors(pal.Danger)
 			lit = false

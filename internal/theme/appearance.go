@@ -32,9 +32,9 @@ func AccentSwatch(accent model.AccentColor, dark bool) ui.Color {
 	switch accent {
 	case model.AccentGreen:
 		if dark {
-			return ui.Hex("#60c5b7")
+			return ui.Hex("#83d987")
 		}
-		return ui.Hex("#3e9d91")
+		return ui.Hex("#62c55f")
 	case model.AccentClay:
 		if dark {
 			return ui.Hex("#f1a17d")
@@ -62,7 +62,7 @@ func (p *Palette) applyAccent(accent model.AccentColor) {
 	} else {
 		switch accent {
 		case model.AccentGreen:
-			p.Accent, p.Link = ui.Hex("#2e7d73"), ui.Hex("#256b62")
+			p.Accent, p.Link = ui.Hex("#398844"), ui.Hex("#30743a")
 		case model.AccentClay:
 			p.Accent, p.Link = ui.Hex("#bd633c"), ui.Hex("#a04a28")
 		}

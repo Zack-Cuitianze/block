@@ -57,13 +57,12 @@ func (p Palette) Shadows(e Elevation) []Shadow {
 	case ElevationDrawer:
 		return []Shadow{{8, 0, 28, 0, black(0.18)}}
 	case ElevationPopoverFocused:
-		glowAlpha := float32(0.14)
+		ringAlpha := float32(0.14)
 		if p.Dark {
-			glowAlpha = 0.18
+			ringAlpha = 0.22
 		}
 		return []Shadow{
-			{0, 0, 0, InputFocusBorderSpread, p.InputFocusBorder()},
-			{0, 0, InputFocusHaloBlur, InputFocusHaloSpread, p.Accent.Alpha(glowAlpha)},
+			{0, 0, 0, 3, p.Accent.Alpha(ringAlpha)},
 			{0, 1, 2, 0, black(0.05)},
 			{0, 6, 20, 0, black(0.09)},
 		}

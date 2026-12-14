@@ -197,20 +197,15 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 				}
 				row := ui.Row(c.Key(key)).Size(tabWidths[i], theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).AlignItems(ui.Center).Shrink(0)
 				fg := pal.TextSecondary
-				if hasPeers {
-					if active {
+				if active {
+					if hasPeers {
 						row.Background(pal.Selected.Mix(primaryPeer.Color, 0.16))
 					} else {
-						row.Background(theme.CollabSurfaceTint(primaryPeer.ColorHex, pal, anyPeerActive))
+						row.Background(pal.Selected)
 					}
 					fg = pal.Text
-				} else if theme.GlassShellEnabled() {
-					bui.GlassBareControlSurface(row, row.Hovered() || row.FocusWithin(), false, active, !active)
-					if active {
-						fg = pal.Text
-					}
-				} else if active {
-					row.Background(pal.Selected)
+				} else if hasPeers {
+					row.Background(theme.CollabSurfaceTint(primaryPeer.ColorHex, pal, anyPeerActive))
 					fg = pal.Text
 				} else if row.Hovered() || row.FocusWithin() {
 					row.Background(pal.Hover)
@@ -821,7 +816,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 							closePanel()
 						}
 					})
-					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space6)
+					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
 					row.Children(func() {
 						frame, input := bui.TextInput(c, &st.draft, bui.TextInputOptions{ID: id + "-workspace-input", Label: label, Placeholder: placeholder})
 						frame.Grow(1).Shrink(1).MinWidth(0)
@@ -831,18 +826,8 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 							st.field.SelectAll(c)
 							st.focusField = false
 						}
-						canApply := mode == "relation" || strings.TrimSpace(st.draft) != ""
-						ok := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Check, bui.IconButtonOptions{
-							ID:       id + "-apply",
-							Label:    theme.Tr("确定", "Apply"),
-							Tooltip:  theme.Tr("确定", "Apply"),
-							Size:     theme.InputHeight,
-							IconSize: theme.IconInline,
-							Radius:   theme.RadiusPill,
-							Accent:   true,
-							Disabled: !canApply,
-						}))
-						if (input.Submitted() && !input.Composing() || ok.Clicked()) && canApply {
+						ok := st.mapButton(c, id+"-apply", icons.Check, theme.Tr("确定", "Apply"), false)
+						if (input.Submitted() && !input.Composing() || ok.Clicked()) && (mode == "relation" || strings.TrimSpace(st.draft) != "") {
 							if mode == "rename" {
 								idx := st.menuSheetIdx
 								if idx < 0 || idx >= len(st.sheets) {
@@ -905,21 +890,13 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									Center().Cursor(ui.CursorPointer).Label(names[idx])
 								if idx == style {
 									if mode == "frame" {
-										btn.Background(pal.SegmentedActiveBG()).Border(theme.GlassBorderWidth, pal.Hairline)
+										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.SelectedBorder)
 										bui.Elevate(btn, theme.ElevationRaised)
 									} else {
-										selAlpha := float32(0.11)
-										if pal.Dark {
-											selAlpha = 0.18
-										}
-										btn.Background(pal.Accent.Alpha(selAlpha)).Border(1, pal.InputFocusBorder())
+										btn.Background(pal.Selected).Border(1.2, pal.Accent)
 									}
 								} else if btn.Hovered() {
-									if theme.GlassShellEnabled() {
-										btn.Background(pal.Glass(false).MenuHoverBG)
-									} else {
-										btn.Background(pal.Hover)
-									}
+									btn.Background(pal.Hover)
 								}
 								bui.Tooltip(c, btn, names[idx])
 								btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -986,28 +963,13 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						inhBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(id+"-inherit")).
 							Height(theme.HeightCompact).PaddingX(theme.Space6).Radius(theme.RadiusSM).
 							Center().Cursor(ui.CursorPointer).Label(theme.Tr("跟随分支", "Inherit branch color")))
-						inhFG := pal.TextSecondary
 						if tone == 0 {
-							selAlpha := float32(0.11)
-							if pal.Dark {
-								selAlpha = 0.18
-							}
-							inhBG := pal.Accent.Alpha(selAlpha)
-							inhBtn.Background(inhBG).Border(1, pal.InputFocusBorder())
-							inhFG = pal.Accent
-							if theme.GlassShellEnabled() {
-								inhFG = pal.GlassTextColor(pal.Accent, inhBG)
-							}
+							inhBtn.Background(pal.Selected)
 						} else if inhBtn.Hovered() {
-							if theme.GlassShellEnabled() {
-								inhBtn.Background(pal.Glass(false).MenuHoverBG)
-							} else {
-								inhBtn.Background(pal.Hover)
-							}
-							inhFG = pal.Text
+							inhBtn.Background(pal.Hover)
 						}
 						inhBtn.Children(func() {
-							ui.Text(c, theme.Tr("跟随分支", "Inherit")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(inhFG).SingleLine()
+							ui.Text(c, theme.Tr("跟随分支", "Inherit")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 						})
 						if inhBtn.Clicked() {
 							st.editAppearance(-1, 0, "", cb)
@@ -1044,11 +1006,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						if active {
 							btn.Border(1.5, color)
 						} else if btn.Hovered() {
-							if theme.GlassShellEnabled() {
-								btn.Background(pal.Glass(false).MenuHoverBG)
-							} else {
-								btn.Background(pal.Hover)
-							}
+							btn.Background(pal.Hover)
 						}
 						if btn.Clicked() {
 							st.editAppearance(-1, idx+1, "", cb)

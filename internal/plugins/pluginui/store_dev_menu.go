@@ -221,7 +221,11 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 					PlaceholderColor(pal.Placeholder)
 			})
 			well.Height(theme.HeightControl).Radius(theme.RadiusMD).FillWidth().MinWidth(0)
-			bui.StyleInputFrame(well, in, theme.RadiusPill)
+			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
+			well.Background(inBG)
+			if in.Focused() {
+				bui.ApplyInputFocusHalo(well)
+			}
 			bui.InputEditMenu(in)
 			bui.Probe(well, "app-store-manual-input")
 			if ctrl.storeLinkFocusPending {
