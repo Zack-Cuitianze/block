@@ -1,10 +1,88 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T18:05:43.249Z",
-  "latest_version": "1.0.1123",
-  "latest_tag": "v1.0.1123",
+  "updated_at": "2026-12-14T19:31:00.119Z",
+  "latest_version": "1.0.1124",
+  "latest_tag": "v1.0.1124",
   "releases": [
+    {
+      "version": "1.0.1124",
+      "tag": "v1.0.1124",
+      "published_at": "2026-12-14T19:30:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1124",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "思维导图：第一次冷启动时在右上角预览导图，第二次冷启动按当前界面语言预载并全屏播放短片。",
+          "思维导图：短片只铺满当前 Block 窗口，不再改变系统全屏状态或桌面。",
+          "思维导图：官网和限额镜像均不可达时，可从项目仓库续传当前语言的短片。"
+        ],
+        "improvements": [
+          "全屏：灯箱、视频、AI、导出和历史记录的全屏界面现在在各主题和各平台上统一顶栏样式。",
+          "全屏：全屏窗口按钮的布局与 macOS、Windows、Linux 对齐，并修正了深色实色胶囊的凹陷样式。",
+          "AI 审阅：AI 修改审阅与思维导图现在支持三方合并和可重复执行的撤回，并修复了内容变更误报、静默写回和视口重置的问题。"
+        ],
+        "fixes": [
+          "思维导图：本地缓存文件与两条下载线路的资源名现已明确区分。"
+        ],
+        "other": [
+          "思维导图：更新了中英文短片资源。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Mindmap: The first cold launch now previews the mindmap in the upper-right corner, and the second launch plays a short intro film in fullscreen, preloaded for the current interface language.",
+          "Mindmap: The intro film now fills only the current Block window and no longer changes the system fullscreen state or the desktop.",
+          "Mindmap: If both the official site and the rate-limited mirror are unreachable, the intro film for the current language now resumes from the project repository."
+        ],
+        "improvements": [
+          "Fullscreen: Lightbox, video, AI, export, and history fullscreen views now share a unified title bar across themes and platforms.",
+          "Fullscreen: The window control buttons in fullscreen now align with macOS, Windows, and Linux layouts, and the dark solid capsule style is corrected.",
+          "AI Review: AI edit review and mindmap changes now support three-way merge and idempotent undo, with fixes for false change reports, silent write-back, and viewport resets."
+        ],
+        "fixes": [
+          "Mindmap: Local cache files and the resource names for the two download sources are now clearly separated."
+        ],
+        "other": [
+          "Mindmap: Intro film assets were updated for English and Chinese."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-macos-arm64.dmg",
+          "size": 38802544,
+          "sha256": "17ea22ea558ea32837e484312945b3465bc6cf921817854363f523954c19e4f5"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-macos-x64.dmg",
+          "size": 41773111,
+          "sha256": "ce020bbd3880b730adc9909ff4b28e2cf0402d66b033ebf218384a2d9562e14c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-windows-x64-setup.exe",
+          "size": 36963251,
+          "sha256": "9a1e8bae97b864ce518c58c4fb29c33b625fe239f11beaffb7d43a7221c39b67"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-linux-x64.deb",
+          "size": 37736226,
+          "sha256": "07395d56bc63c88654c8b129562e917cb448041a6823765fffcca4afff13ffd4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-linux-x64.AppImage",
+          "size": 46647800,
+          "sha256": "5c40b285a8347924d1446b403be4c6bf027eb8ab7632bc64a5c2e16de1c283ca"
+        }
+      ]
+    },
     {
       "version": "1.0.1123",
       "tag": "v1.0.1123",
@@ -30,106 +108,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-macos-arm64.dmg",
-          "size": 38752511,
-          "sha256": "77d0797ac42f36e446beca2be2f1d9d2c1d9138bbc2e072b1a56cefc90096dfc"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-macos-x64.dmg",
-          "size": 41739318,
-          "sha256": "b0dedcc4e880da3bbf2dc3b22ccd33f63d80971c5f0b44707ca27d3a31d65e59"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-windows-x64-setup.exe",
-          "size": 36921542,
-          "sha256": "d84fe693314b8f534b59bf258c454a98472b5ccb0e00ec623a1a69be6c595b72"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-linux-x64.deb",
-          "size": 37690710,
-          "sha256": "862bf272303e2d31efaf840942fb851fc3012d7da19f542cb044d13b72339d97"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-linux-x64.AppImage",
-          "size": 46602744,
-          "sha256": "952191b00bb1bf4d4042a22e9e181498561efe0a89188e3ee8ba415354f2a8a4"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1122",
-          "from_sha256": "bfc313c1c8c844fafbb2e0eec6c725173e33958375d6fab242b2ae589b04a875",
-          "to_sha256": "952191b00bb1bf4d4042a22e9e181498561efe0a89188e3ee8ba415354f2a8a4",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1122-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-linux-x64-delta-1.0.1122-to-1.0.1123.bpatch",
-          "size": 28066789,
-          "sha256": "f53118db5df00dd1b3e92b0392324f846c07ee650876f6c841ccdd64186bb944"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1121",
-          "from_sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531",
-          "to_sha256": "952191b00bb1bf4d4042a22e9e181498561efe0a89188e3ee8ba415354f2a8a4",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1121-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-linux-x64-delta-1.0.1121-to-1.0.1123.bpatch",
-          "size": 28821597,
-          "sha256": "9cf48bf3bc31d8f19bc26fada724b0fd4c1c47c470292e40de0fbf0866ca78c4"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1088",
-          "from_sha256": "d240fa4758d096c8feeef5deaa43f64373f0041dd289828712e9c3b6b8b97ed3",
-          "to_sha256": "952191b00bb1bf4d4042a22e9e181498561efe0a89188e3ee8ba415354f2a8a4",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-linux-x64-delta-1.0.1088-to-1.0.1123.bpatch",
-          "size": 31698037,
-          "sha256": "cdfb6b98f54b03c83cec284e486083c268128ab1d632e9ecdb83509879504351"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1122",
-          "from_sha256": "85e08fd04391297f77652a1c425c349c895c1465432c5340c6e5abfed203d424",
-          "to_sha256": "315181b66f53efaa793bc9e55945e96ce96e2000a6d8056758d55b8491b95f58",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1122-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-windows-x64-delta-1.0.1122-to-1.0.1123.bpatch",
-          "size": 10849021,
-          "sha256": "3624e05256a06f0e250281f7bf7cb988919f8bb8667cd651800b36c12bbb9a2d"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1121",
-          "from_sha256": "9cb4f34da699c53ea7977df827ae2e2f10f1746ca531258887595a6fef0b6322",
-          "to_sha256": "315181b66f53efaa793bc9e55945e96ce96e2000a6d8056758d55b8491b95f58",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1121-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-windows-x64-delta-1.0.1121-to-1.0.1123.bpatch",
-          "size": 11665189,
-          "sha256": "f4f2d688fb7d5c3891b408f45e1c8313ec871c217bc4c43dd4eaf2f8b2fdf27f"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1088",
-          "from_sha256": "35c84975c42c79f7b6123a0a52254a897a915ee95970ff0022f66449519ae987",
-          "to_sha256": "315181b66f53efaa793bc9e55945e96ce96e2000a6d8056758d55b8491b95f58",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1088-to-1.0.1123.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1123/block-windows-x64-delta-1.0.1088-to-1.0.1123.bpatch",
-          "size": 18469073,
-          "sha256": "fbfeb0d5a720e361e757dfc665295a177952ab6defcad825ab4408a71546c966"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1122",
@@ -2595,49 +2574,6 @@
         ],
         "other": [
           "Area: Build preserves local feedback service configuration in worktree and isolated archive builds."
-        ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1073",
-      "tag": "v1.0.1073",
-      "published_at": "2026-12-09T06:48:03Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1073",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "PDF 查看器：现在可以在原生查看器中打开 PDF 文件。"
-        ],
-        "improvements": [
-          "文件打开：内置预览器现在会自动关联其支持的文件类型，文件类型注册也已统一管理。",
-          "插件接口：插件现在可以提供文件查看器，每个查看器标签页都运行在独立沙箱中，并对文件关联检查增加了保护。"
-        ],
-        "fixes": [
-          "编辑器：删除块时，更新图片工具栏或块行不再导致应用崩溃。",
-          "批注：编辑器现在会在块渲染结束后更新下方块的批注，避免在渲染期间改写批注。"
-        ],
-        "other": [
-          "安装包：磁盘映像背景现在标明了三个安装步骤。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "PDF Viewer: Block can now open PDF files in a native viewer."
-        ],
-        "improvements": [
-          "File Opening: Built-in previews now automatically associate with their supported file types, and file type registration is unified.",
-          "Plugin API: Plugins can provide file viewers, each viewer tab runs in its own sandbox, and file association checks are guarded."
-        ],
-        "fixes": [
-          "Editor: Deleting blocks no longer causes a crash when image toolbars or block rows need updating.",
-          "Comments: The editor now updates annotations below a block after rendering, avoiding annotation changes during the block render loop."
-        ],
-        "other": [
-          "Installer: The disk image background now labels the three installation steps."
         ]
       },
       "assets": []
