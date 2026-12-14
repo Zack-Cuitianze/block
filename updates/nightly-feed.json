@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T10:36:57.772Z",
-  "latest_version": "1.0.1107",
-  "latest_tag": "v1.0.1107",
+  "updated_at": "2026-12-14T10:49:42.027Z",
+  "latest_version": "1.0.1108",
+  "latest_tag": "v1.0.1108",
   "releases": [
+    {
+      "version": "1.0.1108",
+      "tag": "v1.0.1108",
+      "published_at": "2026-12-14T10:49:40Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1108",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "设置：浅色和深色主题现在始终通过下拉菜单选择。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Settings: The light and dark theme choices now always use a dropdown selector."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-macos-arm64.dmg",
+          "size": 38704528,
+          "sha256": "ae51acbf9c26a4354b1f1f2f8fa43df38868dedb1e1b01da5057f1652810aba3"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-macos-x64.dmg",
+          "size": 41665727,
+          "sha256": "2ad0bab44b686ad247bcc57af1015a09ce2b97651ff40b3214b772194a27ec2e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-windows-x64-setup.exe",
+          "size": 36864495,
+          "sha256": "b9797210b1ddb5b3cd1fa74ae7e405e952b656554eceef7a2d8d76a765b44375"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-linux-x64.deb",
+          "size": 37640032,
+          "sha256": "2fc566c31bff5a90d478fcf00564755cec48db1cd54f9ea1815aa6c3fde753fe"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-linux-x64.AppImage",
+          "size": 46578168,
+          "sha256": "00cccf4a648272dbf5192681f6665c4f5fc84a6865ba62e57e95d069b934c375"
+        }
+      ]
+    },
     {
       "version": "1.0.1107",
       "tag": "v1.0.1107",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-macos-arm64.dmg",
-          "size": 38705759,
-          "sha256": "c96207112a6268cd86c4188a4b679057e333f2376197f445219d6cae67ec77c4"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-macos-x64.dmg",
-          "size": 41667773,
-          "sha256": "4f40b3f44304c4551f60e3ba03fe2137f93bf505d6d19f5a6c8aefa8c5455e1d"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-windows-x64-setup.exe",
-          "size": 36865124,
-          "sha256": "40c0328fd2431ed2457df7ec93ab4d0bcbfd07781cbfff4f2678462ad710dea2"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-linux-x64.deb",
-          "size": 37641996,
-          "sha256": "7834f81a5cd4772c136c639d2f226fceccf2b781c62b8b7626211401ae8d5343"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1107/block-linux-x64.AppImage",
-          "size": 46569976,
-          "sha256": "04df4fcac35d818654c07a9937aa7654d163abf8d5ccdb962d9889e011496346"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1106",
@@ -2477,33 +2504,6 @@
         "new": [],
         "improvements": [
           "Input Fields: Text fields now have consistent spacing from their borders across dialogs and panels."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1058",
-      "tag": "v1.0.1058",
-      "published_at": "2026-12-08T07:52:48Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1058",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "界面样式：毛玻璃胶囊、文件相关控件以及预览缩放和分段控件的多余边框已移除。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Interface: Redundant borders have been removed from frosted-glass capsules, file controls, and preview zoom and segmented controls."
         ],
         "fixes": [],
         "other": []
