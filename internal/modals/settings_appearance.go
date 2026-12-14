@@ -195,7 +195,9 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 					for col := 0; col < cols; col++ {
 						i := start + col
 						if i >= len(choices) {
-							ui.Box(c).Grow(1).Basis(0)
+							// Flex distributes space after padding and borders; reserve the
+							// same inset in empty cells to align the last row.
+							ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(theme.Space8).Border(theme.GlassBorderWidth, ui.Transparent)
 							continue
 						}
 						choice := choices[i]
