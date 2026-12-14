@@ -26,7 +26,7 @@ func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMo
 	return modes[active], changed
 }
 
-func (m *Manager) appearanceThemes(c *ui.Context) {
+func (m *Manager) appearanceThemes(c *ui.Context, width float32) {
 	var keys [2]string
 	var choices []bui.SelectOption
 	if m.PluginHost != nil {
@@ -39,7 +39,7 @@ func (m *Manager) appearanceThemes(c *ui.Context) {
 			label = theme.Tr("深色主题", "Dark theme")
 		}
 		bui.SettingsRow(c, label, func() {
-			if bui.DropdownSelect(c, id, &keys[i], options, &m.themePickers[i], "") && m.PluginHost != nil {
+			if themeChoice(c, id, label, width, &keys[i], options, &m.themePickers[i]) && m.PluginHost != nil {
 				m.themePickError = m.PluginHost.SelectTheme(i == 1, keys[i]) != nil
 			}
 		})
@@ -50,6 +50,32 @@ func (m *Manager) appearanceThemes(c *ui.Context) {
 				FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
 		})
 	}
+}
+
+func themeChoice(c *ui.Context, id, label string, width float32, key *string, options []bui.SelectOption, picker *bui.DropdownSelectState) bool {
+	if len(options) <= 3 {
+		needed, _ := c.MeasureText(0, ui.Span{Text: label, Size: theme.FontBody})
+		needed += 2 * theme.Space16
+		active := 0
+		segments := make([]bui.SegmentOption, len(options))
+		for i, opt := range options {
+			if opt.Value == *key {
+				active = i
+			}
+			w, _ := c.MeasureText(0, ui.Span{Text: opt.Label, Size: theme.FontBody})
+			needed += max(2*theme.HeightCompact, w+2*theme.Space12)
+			segments[i] = bui.SegmentOption{ID: id + "-" + opt.ID, Label: opt.Label}
+		}
+		if needed <= width {
+			picker.Open = false
+			if bui.SettingsSegmented(c, id, &active, segments) {
+				*key = options[active].Value
+				return true
+			}
+			return false
+		}
+	}
+	return bui.DropdownSelect(c, id, key, options, picker, "")
 }
 
 func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {

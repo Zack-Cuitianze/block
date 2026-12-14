@@ -201,7 +201,6 @@ type Manager struct {
 	searchIgnorePicker     internalui.DropdownSelectState
 	themePickers           [2]internalui.DropdownSelectState
 	themePickError         bool
-	languagePicker         internalui.DropdownSelectState
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
 	searchIgnoreLoaded     string
@@ -422,7 +421,6 @@ func (m *Manager) OpenSettings(tab string) {
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
 	m.themePickers = [2]internalui.DropdownSelectState{}
 	m.themePickError = false
-	m.languagePicker = internalui.DropdownSelectState{FitTrigger: true, Borderless: true}
 	m.regexRuleError = ""
 	m.settingsOpen = true
 	m.refreshDefaultMarkdownAppAsync()
@@ -1289,8 +1287,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			m.fontPickerOpen = ""
 		case m.themePickers[0].Open || m.themePickers[1].Open:
 			m.themePickers[0].Open, m.themePickers[1].Open = false, false
-		case m.languagePicker.Open:
-			m.languagePicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
 		case m.folderRuleAdding:
@@ -1320,7 +1316,6 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
 	m.themePickers[0].Open, m.themePickers[1].Open = false, false
-	m.languagePicker.Open = false
 	m.settingsTab = tab
 	m.syncStoreVisible()
 	if previous == tab && IsStoreTab(tab) && m.PluginHost != nil && !m.PluginHost.StoreListing(tab) {
@@ -1402,18 +1397,21 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c)
+			m.appearanceThemes(c, width)
 		})
 
 		appearanceGroup := func() {
 			showGlass := theme.WindowGlassSupported()
 			language := func() {
-				lang := string(theme.Language())
-				if internalui.DropdownSelect(c, "settings-lang-seg", &lang, []internalui.SelectOption{
-					{ID: "settings-lang-zh", Value: string(model.LangZh), Label: "简体中文"},
-					{ID: "settings-lang-en", Value: string(model.LangEn), Label: "English"},
-				}, &m.languagePicker, "") {
-					picked := model.LanguageMode(lang)
+				active := 0
+				if theme.Language() == model.LangEn {
+					active = 1
+				}
+				if internalui.SettingsSegmented(c, "settings-lang-seg", &active, []internalui.SegmentOption{
+					{ID: "settings-lang-zh", Label: "简体中文"},
+					{ID: "settings-lang-en", Label: "English"},
+				}) {
+					picked := []model.LanguageMode{model.LangZh, model.LangEn}[active]
 					theme.SetLanguage(picked)
 					m.mutateState(func(s *model.AppState) {
 						s.Language = picked
