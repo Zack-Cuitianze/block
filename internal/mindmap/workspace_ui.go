@@ -64,7 +64,7 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 }
 
 // Below this width the header has no room for the selection bar; it drops to the top of the canvas.
-const selectionBarHeaderMinW float32 = 440
+const selectionBarHeaderMinW float32 = 540
 
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
@@ -578,7 +578,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 	spec := bui.PlaceBelow(st.anchor)
 	switch mode {
-	case "ctx-blank", "ctx-node":
+	case "ctx-blank", "ctx-node", "ctx-mark":
 		if st.ctxDirect {
 			spec = bui.PlaceAtPoint(st.anchor.X, st.anchor.Y)
 		} else {
@@ -667,6 +667,55 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			},
 		})
 		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-node", Spec: spec, Width: bui.MenuPx(204), Items: items, OnDismiss: closePanel})
+		return
+	}
+
+	// --- Right-click mark menu ---
+	if mode == "ctx-mark" {
+		m, ok := st.findMark(st.selectedMarkID)
+		if !ok {
+			closePanel()
+			return
+		}
+		labelName := theme.Tr("关联线", "Relation")
+		if m.Kind == "summary" {
+			labelName = theme.Tr("概要", "Summary")
+		} else if m.Kind == "frame" {
+			labelName = theme.Tr("外框", "Frame")
+		}
+		var items []bui.MenuItemSpec
+		if m.Kind != "frame" {
+			editIcon := icons.Pencil
+			items = append(items, bui.MenuItemSpec{
+				ID: id + "-mark-edit", Label: theme.Tr("编辑", "Edit ") + labelName, Icon: &editIcon,
+				OnClick: func() {
+					st.openMark(m)
+					st.focusField = true
+					c.Invalidate()
+				},
+			})
+		}
+		brushIcon := icons.MapBrush
+		delIcon := icons.Trash
+		items = append(items,
+			bui.MenuItemSpec{
+				ID: id + "-mark-style", Label: labelName + theme.Tr("样式", " style"), Icon: &brushIcon,
+				OnClick: func() {
+					st.openMark(m)
+					st.focusField = false
+					c.Invalidate()
+				},
+			},
+			bui.MenuItemSpec{Separator: true},
+			bui.MenuItemSpec{
+				ID: id + "-mark-remove", Label: theme.Tr("移除", "Remove ") + labelName, Icon: &delIcon, Danger: true,
+				OnClick: func() {
+					st.deleteSelectedMark(cb)
+					closePanel()
+				},
+			},
+		)
+		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-mark", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
 		return
 	}
 
@@ -885,7 +934,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 								idx := i
 								btnH := theme.HeightControl + 6
 								if mode == "frame" {
-									btnH = theme.HeightControl + 16
+									btnH = theme.HeightControl + 22
 								}
 								btn := ui.ButtonBase(c.Key(fmt.Sprintf("%s-preset-%d", id, idx))).
 									Height(btnH).Grow(1).MinWidth(0).Width(0).Radius(theme.RadiusSM).
@@ -895,7 +944,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.SelectedBorder)
 										bui.Elevate(btn, theme.ElevationRaised)
 									} else {
-										btn.Background(pal.Selected).Border(1.2, pal.Accent)
+										btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
 									}
 								} else if btn.Hovered() {
 									btn.Background(pal.Hover)
@@ -904,7 +953,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 								btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 									box := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
 									if mode == "frame" {
-										box = ui.Rect{X: r.X + 6, Y: r.Y + 6, W: r.W - 12, H: max(20, r.H-25)}
+										box = ui.Rect{X: r.X + 6, Y: r.Y + 6, W: r.W - 12, H: max(22, r.H-28)}
 										switch idx {
 										case 0:
 											p.Fill(box, previewColor.Alpha(0.06), theme.RadiusSM)
@@ -924,9 +973,11 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 											capCol = pal.Text
 											capWeight = theme.WeightTitle
 										}
-										capSpan := ui.Span{Text: names[idx], Size: theme.FontMicro, Weight: capWeight, Color: capCol}
-										cw, _ := p.MeasureText(0, capSpan)
-										p.RichText(r.X+(r.W-cw)/2, box.Y+box.H+4, 0, capSpan)
+										capSpan := ui.Span{Text: names[idx], Size: theme.FontSmall, Weight: capWeight, Color: capCol}
+										cw, ch := p.MeasureText(0, capSpan)
+										labelAreaTop := box.Y + box.H
+										labelAreaH := (r.Y + r.H) - labelAreaTop
+										p.RichText(r.X+(r.W-cw)/2, labelAreaTop+max(2, (labelAreaH-ch)/2), 0, capSpan)
 										return
 									}
 									k := idx
@@ -997,12 +1048,15 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 							Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).Label(label)
 						bui.Tooltip(c, btn, label)
 						btn.Children(func() {
-							dot := ui.Box(c).Size(24, 24).Radius(theme.RadiusPill).
-								Background(pal.Paper.Mix(color, 0.28)).Border(1.5, color).Center()
 							if active {
+								dot := ui.Box(c).Size(20, 20).Radius(theme.RadiusPill).
+									Background(pal.Paper.Mix(color, 0.32)).Center()
 								dot.Children(func() {
 									icons.Draw(c, icons.Check, theme.IconMicro, pal.MonoIconColors(pal.Text))
 								})
+							} else {
+								ui.Box(c).Size(22, 22).Radius(theme.RadiusPill).
+									Background(pal.Paper.Mix(color, 0.28)).Border(1.2, color)
 							}
 						})
 						if active {

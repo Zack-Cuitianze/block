@@ -158,16 +158,17 @@ type BlockState struct {
 	FindHandle       ui.Handle
 	FindBarHandle    ui.Handle
 
-	ExportMenuOpen      bool
-	moreMenu            bool // The first page of the toolbar menu, before export options.
-	exportAnchor        ui.Rect
-	ExportMenuScroll    ui.ScrollState
-	ExportTheme         ExportTheme
-	ShortcutsOpen       bool
-	shortcutsAnchor     ui.Rect
-	shortcutsFromBottom bool
-	ShortcutsScroll     ui.ScrollState
-	shortcutsSeenLocal  bool
+	ExportMenuOpen       bool
+	moreMenu             bool // The first page of the toolbar menu, before export options.
+	exportAnchor         ui.Rect
+	ExportMenuScroll     ui.ScrollState
+	ExportTheme          ExportTheme
+	ShortcutsOpen        bool
+	shortcutsAnchor      ui.Rect
+	shortcutsFromBottom  bool
+	ShortcutsScroll      ui.ScrollState
+	shortcutsSeenLocal   bool
+	shortcutsPendingSeen bool
 	TutorialOpen     bool
 	TutorialFirstRun bool
 	tutorial         *tutorialPlayerState
@@ -4085,13 +4086,16 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if fullscreen {
 		width, _ = c.Size()
 	}
-	compact := width < 760
+	compact := width < 520
 	hdrPadX, hdrGap := theme.Space6, theme.Space6
-	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
+	btnSize, btnRadius := theme.HeightChrome, theme.RadiusSM
 	if glass {
 		hdrPadX = theme.GlassShellPad
 	}
-	if width < 520 {
+	if mapView || glass {
+		btnSize, btnRadius = theme.GlassCapsuleBtnSize, theme.RadiusPill
+	}
+	if compact {
 		hdrPadX, hdrGap = theme.Space4, theme.Space4
 		btnSize = theme.HeightMicro
 	}
@@ -4111,7 +4115,14 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	hdr.Background(pal.CodeBG)
+	if mapView || glass {
+		hdr.Background(pal.CodeBG)
+	} else {
+		hdr.Background(pal.Paper)
+		hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
+		})
+	}
 	renderFullscreenBtn := func() {
 		fsIcon := icons.Maximize
 		fsTip := theme.Tr("全屏", "Fullscreen")
@@ -4146,7 +4157,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-				mapBar(seg)
+				if mapView || glass {
+					mapBar(seg)
+				}
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -4157,23 +4170,17 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						{ViewOutline, icons.ListBullet, theme.Tr("大纲", "Outline")},
 						{ViewSource, icons.Source, theme.Tr("源码", "Source")},
 					}
-					// Reserve one label slot so switching tabs doesn't
-					// make the capsule resize between short and long view names.
-					var labelWidth float32
-					for _, tab := range tabs {
-						w, _ := c.MeasureText(0, ui.Span{Text: tab.label, Size: theme.FontSmall, Weight: theme.WeightControl})
-						labelWidth = max(labelWidth, w)
-					}
-					activeWidth := 2*theme.Space8 + theme.IconInline + theme.Space4 + float32(math.Ceil(float64(labelWidth)))
 					for _, tab := range tabs {
 						active := st.View == tab.mode
-						tabWidth := btnSize
-						if active {
-							tabWidth = activeWidth
-						}
+						showLabel := active && !compact
 						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
-							Size(tabWidth, btnSize).Center().Radius(btnRadius).
-							Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
+							Height(btnSize).Radius(btnRadius).
+							AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
+						if showLabel {
+							btn.PaddingX(theme.Space8)
+						} else {
+							btn.Size(btnSize, btnSize).Center()
+						}
 						hov := btn.Hovered()
 						prs := btn.Pressed()
 						fg := pal.TextSecondary
@@ -4193,15 +4200,12 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							}
 							bui.AnimateSurfaceColors(btn, bg, border, active)
 						}
-						if active {
-							fg = pal.Accent
-						}
 						sc := viewShortcutLabel(tab.mode)
 						bui.TooltipShortcut(c, btn, tab.label, sc)
 						st.keepCanvasButtonFocus(c, btn)
 						btn.Children(func() {
 							icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
-							if active {
+							if showLabel {
 								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 							}
 						})
@@ -4239,9 +4243,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		// Right: Context-aware actions tailored to the active view.
 		renderRightActions := func() {
 			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-			mapBar(actions)
-			if compact {
-				actions.Shrink(1).MinWidth(0).Clip()
+			if mapView || glass {
+				mapBar(actions)
 			}
 			renderActions := func() {
 				// Undo / Redo chrome buttons in Map and Outline views (tucked into More menu on narrow Map widths).
@@ -4318,6 +4321,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 
+				if st.shortcutsPendingSeen && !st.ShortcutsOpen {
+					st.shortcutsPendingSeen = false
+					st.markShortcutsSeen(cb)
+				}
 				if st.View != ViewSource && (mapView || !st.effectiveCfg().ShowHints) && !st.isShortcutsSeen() {
 					scOpts := bui.IconButtonOptions{
 						ID:       "mm-sc-hdr-" + id,
@@ -4338,14 +4345,16 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if scBtn.Clicked() {
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
+							st.shortcutsPendingSeen = false
+							st.markShortcutsSeen(cb)
 						} else {
 							if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
 								st.shortcutsAnchor = b
 							}
 							st.shortcutsFromBottom = false
 							st.openShortcutsPopover()
+							st.shortcutsPendingSeen = true
 						}
-						st.markShortcutsSeen(cb)
 						if st.View == ViewMap {
 							st.focusCanvas(c, cb)
 						}
@@ -4381,21 +4390,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 
 				renderFullscreenBtn()
 			}
-			actions.Children(func() {
-				if !compact {
-					renderActions()
-					return
-				}
-				type actionScrollKey struct{}
-				state := ui.Local(actions, actionScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
-				strip := ui.ScrollHorizontal(c.Key("mm-act-scroll-" + id)).FillHeight().Shrink(1).MinWidth(0).
-					Gap(theme.Space2).AlignItems(ui.Center).Scrollbars(false).TrackScroll(state)
-				strip.HandleInput(st.stripScroll(state, cb))
-				if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
-					maskHorizontalScrollEdge(strip, state, pal.Text)
-				}
-				strip.Children(renderActions)
-			})
+			actions.Children(renderActions)
 		}
 
 		// Collaborator presence chips inside MindMap header (click to switch sheet & jump/center on peer's node).
@@ -5081,6 +5076,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 							st.popup = "ctx-node"
 						case hasMark && !cb.ReadOnly:
 							st.selectMark(hitMark.ID)
+							st.ctxDirect = true
+							st.anchor = ui.Rect{X: cbRect.X + ev.X, Y: cbRect.Y + ev.Y}
+							st.popup = "ctx-mark"
 						default:
 							st.setSingleSelection(0)
 							st.selectedMarkID = ""
@@ -5620,7 +5618,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
-		showTabs := fullscreen || st.lastInlineFocused || len(cb.allPeerSelections) > 0 ||
+		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
 			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
 		if showTabs {
 			st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
@@ -7256,12 +7254,9 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
 				Bind(&st.LinkHandle).OnTextKey(bui.TakeHostChord)
 		})
-		well.MarginX(linkGutter).Height(theme.HeightControl).
-			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)
+		well.MarginX(linkGutter).Height(theme.HeightControl).Radius(theme.RadiusMD)
+		bui.StyleInputFrame(well, inp, theme.RadiusPill)
 		bui.InputEditMenu(inp)
-		if glassShell {
-			bui.GlassControlSurface(well, well.Hovered(), false, inp.Focused())
-		}
 		if st.LinkFocusPending {
 			st.LinkFocusPending = false
 			inp.Focus(ui.FocusOptions{PreventScroll: true})
@@ -7517,6 +7512,10 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	pal := theme.Ocean()
 	closeShortcuts := func() {
 		st.ShortcutsOpen = false
+		if st.shortcutsPendingSeen {
+			st.shortcutsPendingSeen = false
+			st.markShortcutsSeen(cb)
+		}
 		st.restoreFocusAfterPopover(c, cb)
 		c.Invalidate()
 	}
@@ -7608,11 +7607,11 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		panel.HandleInput(swallowScroll)
 		scrollMaxH := max(layout.MaxHeight-padY*2-(theme.HeightMicro+theme.Space2)-theme.Space8-2, 80)
 		panel.Children(func() {
-			hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
+			hdr := ui.Row(c.Key("mm-sc-pop-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 			hdr.Children(func() {
 				ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
 					FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
-				hdrRight := ui.Row(c.Key("mm-sc-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
+				hdrRight := ui.Row(c.Key("mm-sc-pop-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				hdrRight.Children(func() {
 					tutLink := ui.ButtonBase(c.Key("mm-sc-tut-" + id)).
 						Height(theme.HeightMicro + theme.Space2).PaddingX(theme.Space6).Radius(theme.RadiusSM).
