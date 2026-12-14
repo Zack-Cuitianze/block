@@ -56,6 +56,7 @@ type workspaceCollab struct {
 	renamingGuestID   string
 	renameDraft       string
 	renameAutoFocus   bool
+	qrZoomed          bool
 }
 
 type collabFolder struct {
@@ -145,6 +146,7 @@ func (wc *workspaceCollab) openPanel(active string) {
 	}
 	wc.code = inviteCode{}
 	wc.codePath = ""
+	wc.qrZoomed = false
 	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
 	wc.problemPath = ""
@@ -169,6 +171,7 @@ func (wc *workspaceCollab) openFolderPanel(dir string) {
 	}
 	wc.code = inviteCode{}
 	wc.codePath = ""
+	wc.qrZoomed = false
 	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
 	wc.problemPath = ""
@@ -188,6 +191,7 @@ func (wc *workspaceCollab) closePanel() {
 	wc.keepPanelOnSwitch = false
 	wc.code = inviteCode{}
 	wc.codePath = ""
+	wc.qrZoomed = false
 	wc.copiedPath = ""
 	wc.copiedUntil = time.Time{}
 	wc.problemPath = ""
