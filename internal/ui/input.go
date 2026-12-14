@@ -68,7 +68,7 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 		h = theme.InputHeight
 	}
 	frame.Height(h).Radius(theme.RadiusSM)
-	styleInputWell(frame, in, pal, theme.RadiusPill)
+	StyleInputFrame(frame, in, theme.RadiusPill)
 	if opts.Disabled {
 		frame.Opacity(theme.DisabledOpacity)
 	}
@@ -102,31 +102,37 @@ func InputWell(c *ui.Context, key string, padLeft, padRight float32, build func(
 	return well, in
 }
 
-// styleInputWell paints the standard input frame on well from the state of the
-// input it hosts: the same surface styleInputSurface gives a bare input.
-func styleInputWell(well, in ui.Element, pal theme.Palette, glassRadius float32) {
-	focused, hovered := in.Focused(), well.Hovered()
+// StyleInputFrame paints the standard Block input frame (surface, border,
+// placeholder contrast, and soft focus border + halo) onto frame based on the
+// state of the hosted input element in (which may be frame itself for a bare
+// input/textarea). Use this with InputWell so all custom inputs share one style.
+func StyleInputFrame(frame, in ui.Element, glassRadius float32) ui.Element {
+	pal := theme.Ocean()
+	focused, hovered := in.Focused(), frame.Hovered()
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
 		disabled := in.IsDisabled()
 		focused = focused && !disabled
-		bg := glassControlBackground(g, hovered && !disabled, false, false)
+		bg := glassControlBackground(g, (hovered || focused) && !disabled, false, false)
 		bd := g.ControlBorder
 		if focused {
-			bd = pal.GlassTextColor(pal.Accent, bg)
+			// Keep the 0.5px border slot transparent so layout never shifts;
+			// ApplyInputFocusHalo paints the crisp 1px soft stroke and glow.
+			bd = ui.Transparent
 		} else if hovered && !disabled {
 			bd = g.ControlBorder.Mix(pal.Text, 0.10)
 		}
-		glassSurfaceFill(well.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
+		glassSurfaceFill(frame.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
 			Border(theme.GlassBorderWidth, bd)
 		in.PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
 	} else {
 		bg, bd := pal.InputSurfaceColors(focused, hovered)
-		AnimateSurfaceColors(well, bg, bd, false)
+		AnimateSurfaceColors(frame, bg, bd, false)
 	}
 	if focused {
-		ApplyInputFocusHalo(well)
+		ApplyInputFocusHalo(frame)
 	}
+	return frame
 }
 
 // TextArea renders a multi-line form field sharing TextInput's RadiusSM corners,
@@ -172,31 +178,5 @@ func StyleTextArea(in ui.Element, height float32) ui.Element {
 	if height > 0 {
 		in.Height(height)
 	}
-	return styleInputSurface(in, pal, theme.RadiusListG)
-}
-
-func styleInputSurface(in ui.Element, pal theme.Palette, glassRadius float32) ui.Element {
-	focused, hovered := in.Focused(), in.Hovered()
-	if theme.GlassShellEnabled() {
-		g := pal.Glass(false)
-		disabled := in.IsDisabled()
-		focused = focused && !disabled
-		bg := glassControlBackground(g, hovered && !disabled, false, false)
-		bd := g.ControlBorder
-		if focused {
-			bd = pal.GlassTextColor(pal.Accent, bg)
-		} else if hovered && !disabled {
-			bd = g.ControlBorder.Mix(pal.Text, 0.10)
-		}
-		glassSurfaceFill(in.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
-			Border(theme.GlassBorderWidth, bd).
-			PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
-	} else {
-		bg, bd := pal.InputSurfaceColors(focused, hovered)
-		AnimateSurfaceColors(in, bg, bd, false)
-	}
-	if focused {
-		ApplyInputFocusHalo(in)
-	}
-	return in
+	return StyleInputFrame(in, in, theme.RadiusListG)
 }

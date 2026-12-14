@@ -238,14 +238,25 @@ func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd ui.Color) {
 	return bg, bd
 }
 
-// InputFocusHalo returns the outer accent focus halo (~3px, 35% opacity) shown
-// on focused inputs for both keyboard and pointer focus.
-func (p Palette) InputFocusHalo() []Shadow {
-	alpha := float32(0.35)
+// InputFocusBorder returns a soft, translucent accent stroke for focused inputs.
+func (p Palette) InputFocusBorder() ui.Color {
 	if p.Dark {
-		alpha = 0.38
+		return p.Accent.Alpha(0.62)
 	}
-	return []Shadow{{0, 0, 0, InputFocusHaloSpread, p.Accent.Alpha(alpha)}}
+	return p.Accent.Alpha(0.48)
+}
+
+// InputFocusHalo returns a crisp 1px soft accent stroke paired with a subtle
+// feathered outer glow shown on focused inputs for both keyboard and pointer focus.
+func (p Palette) InputFocusHalo() []Shadow {
+	haloAlpha := float32(0.11)
+	if p.Dark {
+		haloAlpha = 0.16
+	}
+	return []Shadow{
+		{0, 0, 0, 1, p.InputFocusBorder()},
+		{0, 0, 2, 1.5, p.Accent.Alpha(haloAlpha)},
+	}
 }
 
 // UpdateActionPalette holds semantic surface, badge, and high-speed progress

@@ -869,13 +869,9 @@ func renderItem(
 				})
 				well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
 			}
-			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
-			well.Background(inBG)
-			if in.Focused() {
-				bui.ApplyInputFocusHalo(well)
-				if bindings != nil && bindings.SetInputFocus != nil {
-					bindings.SetInputFocus(item.ID)
-				}
+			bui.StyleInputFrame(well, in, theme.RadiusPill)
+			if in.Focused() && bindings != nil && bindings.SetInputFocus != nil {
+				bindings.SetInputFocus(item.ID)
 			}
 			if item.Kind == plugins.KindSecret && !secretShown {
 				in.Password()
