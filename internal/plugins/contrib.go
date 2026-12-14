@@ -1330,9 +1330,9 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 		Zh:    "AI Agent",
 		En:    "AI Agent",
 		Group: TitlebarGroupMarkdown,
-		Icon:  icons.Sparkles,
+		Icon:  icons.AIAssistant,
 		Controls: []TitlebarControlDef{
-			{ID: TitlebarSlotAI, Kind: TitlebarControlIcon, Icon: icons.Sparkles, Zh: "AI Agent", En: "AI Agent"},
+			{ID: TitlebarSlotAI, Kind: TitlebarControlIcon, Icon: icons.AIAssistant, Zh: "AI Agent", En: "AI Agent"},
 		},
 	},
 	{

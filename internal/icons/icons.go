@@ -82,6 +82,7 @@ const (
 	FolderPlus       Icon = "folder-plus"
 	Pencil           Icon = "pencil"
 	Sparkles         Icon = "sparkles"
+	AIAssistant      Icon = "ai-assistant"
 	Star             Icon = "star"
 	Pin              Icon = "pin"
 	Close            Icon = "close"

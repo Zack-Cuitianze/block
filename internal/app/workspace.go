@@ -10600,7 +10600,7 @@ func (w *Workspace) renderStartActions(c *ui.Context, st model.AppState, paneW f
 					w.modals.OpenSearch(false)
 				}
 			case "ai":
-				if w.ai.Enabled() && action("start-ai", "AI Agent", icons.Sparkles, modals.EffectiveShortcut(st, "toggle_ai")) {
+				if w.ai.Enabled() && action("start-ai", "AI Agent", icons.AIAssistant, modals.EffectiveShortcut(st, "toggle_ai")) {
 					w.ToggleAIPanel()
 				}
 			case "new-folder":
