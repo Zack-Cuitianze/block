@@ -122,7 +122,7 @@ export async function loadEditor() {
   }
 }
 
-export function editor(text, awareness, previews, launch, ready, failed, onSummaries) {
+export function editor(text, awareness, previews, launch, ready, failed, onSummaries, selfPeerId = '') {
   const dock = document.getElementById('dock'),
     tools = document.getElementById('tools')
   const undo = tools.querySelector('[data-action=undo]'),
@@ -155,6 +155,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
       document: () => currentText.toString(),
       ready(fn) {
         receive = fn
+        if (selfPeerId) fn('self', selfPeerId)
         fn('access', writable)
         fn('document', currentText.toString())
         currentAwareness.attach((...args) => receive?.(...args))

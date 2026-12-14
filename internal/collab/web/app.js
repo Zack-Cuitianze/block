@@ -276,7 +276,7 @@ function renderPeerChips() {
     btn.type = 'button'
     btn.title = item.title
     btn.className =
-      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs border border-hair hover:bg-hair cursor-pointer transition-colors max-w-52 shrink-0'
+      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs border border-hair hover:bg-hair cursor-pointer transition-colors max-w-72 shrink-0'
     btn.style.borderColor = `${item.colorHex}66`
     btn.style.backgroundColor = `${item.colorHex}${item.editing ? '1c' : '0f'}`
     const dot = document.createElement('span')
@@ -384,6 +384,7 @@ function joined(ack) {
         peerSummaries = sums || {}
         renderPeerChips()
       },
+      peerId,
     )
   }
   setEditable(writable)

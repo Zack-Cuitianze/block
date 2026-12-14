@@ -1221,8 +1221,13 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 			if _, ok := wc.awareness.LoadAndDelete(s.RoomID); ok || changed || reattached || remote || n.lastPeerRev != sess.DocRev() {
 				n.lastPeerRev = sess.DocRev()
 				var peers []editor.CollabPeerOverlay
+				var selfPeerID string
 				for _, p := range s.Peers {
-					if p.IsSelf || s.Phase != collab.PhaseConnected {
+					if p.IsSelf {
+						selfPeerID = p.PeerID
+						continue
+					}
+					if s.Phase != collab.PhaseConnected {
 						continue
 					}
 					anchor, head, valid := rc.ResolveSelection(p)
@@ -1246,6 +1251,7 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 						LastSeen:  p.LastSeen,
 					})
 				}
+				sess.SetCollabLocalClientID(selfPeerID)
 				sess.SetCollabPeers(peers)
 			}
 		} else {

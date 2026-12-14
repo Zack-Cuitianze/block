@@ -39,6 +39,7 @@ type guest struct {
 	lightAccent, darkAccent string
 	catalog                 *blockview.Catalog
 	peers                   []editor.CollabPeerOverlay
+	selfID                  string
 	jumpPeerID              string
 	lastSummaries           string
 	actions                 []string
@@ -114,6 +115,10 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 			}
 			g.peers = peers
 		}
+	case "self":
+		if len(args) > 1 {
+			g.selfID = args[1].String()
+		}
 	case "jumpPeer":
 		if len(args) > 1 {
 			g.jumpPeerID = args[1].String()
@@ -182,6 +187,9 @@ func (g *guest) render(c *ui.Context) {
 		s.SetRemoteBlocks(*g.catalog, g.fetch)
 		s.SetBlockDecorators(editor.BlockDecorators(g.catalog.Decorations))
 		g.catalog = nil
+	}
+	if g.selfID != "" {
+		s.SetCollabLocalClientID(g.selfID)
 	}
 	if g.peers != nil {
 		s.SetCollabPeers(g.peers)

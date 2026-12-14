@@ -28,6 +28,8 @@ type NoteCandidate struct {
 // Callbacks bridges mindmap block actions back to the host editor and workspace.
 type Callbacks struct {
 	PeerSelections    []PeerSelection
+	LocalClientID     string
+	allPeerSelections []PeerSelection
 	outlinePeers      map[int][]PeerNodePresence
 	OnChange          func(newMarkdown string)
 	OnUndo            func()
@@ -258,6 +260,10 @@ type BlockState struct {
 	fsHeaderH              float32
 	fsEscHintStart         time.Time
 	fsEscHintShown         bool
+
+	peerNodeLocks  map[int]PeerNodePresence
+	allSheetPeers  map[int][]PeerSelection
+	sheetRootCache map[string]*Node
 }
 
 // NewBlockState initializes a new BlockState with defaults from cfg.
@@ -1623,6 +1629,10 @@ func (st *BlockState) opInsertParent(cb Callbacks) {
 	if n == nil || n.IsTopic() {
 		return
 	}
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	st.pushUndo()
 	oldParent := n.Parent
 	idx := n.IndexInParent()
@@ -1648,6 +1658,10 @@ func (st *BlockState) opPromote(cb Callbacks) {
 	if n == nil || n.IsTopic() || n.Parent.IsTopic() {
 		return
 	}
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	st.pushUndo()
 	oldParent := n.Parent
 	grand := oldParent.Parent
@@ -1671,6 +1685,10 @@ func (st *BlockState) opDemote(cb Callbacks) {
 	}
 	n := st.selectedNode()
 	if n == nil || n.IsTopic() {
+		return
+	}
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	idx := n.IndexInParent()
@@ -1730,6 +1748,10 @@ func (st *BlockState) opDeleteBranch(n *Node, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil || !isDeletable(n) {
 		return
 	}
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	st.pushUndo()
 	parent := n.Parent
 	idx := n.IndexInParent()
@@ -1768,6 +1790,12 @@ func (st *BlockState) opDeleteMulti(cb Callbacks) {
 func (st *BlockState) deleteTargetNodes(targets []*Node, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil || len(targets) == 0 {
 		return
+	}
+	for _, n := range targets {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
 	}
 	delSet := make(map[int]bool, len(targets))
 	topicDel := 0
@@ -1856,6 +1884,10 @@ func (st *BlockState) opDeleteSingle(cb Callbacks) {
 	if n == nil || n.IsTopic() {
 		return
 	}
+	if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	if len(n.Children) == 0 {
 		st.opDeleteBranch(n, cb)
 		return
@@ -1939,6 +1971,10 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 
 func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil || dragged == nil || target == nil || dragged.IsTopic() || dragged == target {
+		return
+	}
+	if lock, ok := st.lockedInSubtree(dragged); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	if dragged.IsAncestorOf(target) {
@@ -2043,6 +2079,12 @@ func (st *BlockState) opCut(c *ui.Context, cb Callbacks) bool {
 		if len(targets) == 0 {
 			return false
 		}
+		for _, t := range targets {
+			if lock, ok := st.lockedInSubtree(t); ok {
+				st.notifyNodeLocked(c.Now(), lock)
+				return true
+			}
+		}
 		text := serializeNodesForClipboard(targets)
 		if text == "" {
 			// Single empty-text leaf: encode as a list item so cut still copies what it removes.
@@ -2058,6 +2100,12 @@ func (st *BlockState) opCut(c *ui.Context, cb Callbacks) bool {
 	n := st.selectedNode()
 	if n == nil {
 		return false
+	}
+	if !n.IsTopic() {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(c.Now(), lock)
+			return true
+		}
 	}
 	if !st.opCopy(c) {
 		return false
@@ -2206,6 +2254,10 @@ func (st *BlockState) opMoveSibling(delta int, cb Callbacks) {
 	if n == nil || (n.IsTopic() && !st.Root.Virtual) {
 		return
 	}
+	if lock, ok := st.lockedInSubtree(n); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	kids := n.Parent.Children
 	i := n.IndexInParent()
 	j := i + delta
@@ -2226,6 +2278,10 @@ func (st *BlockState) opToggleTask(n *Node, cb Callbacks) {
 		st.toggleTasks(cb)
 		return
 	}
+	if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	st.pushUndo()
 	if n.Task == nil {
 		n.Task = BoolPtr(false)
@@ -2237,6 +2293,15 @@ func (st *BlockState) opToggleTask(n *Node, cb Callbacks) {
 
 func (st *BlockState) opFlipTaskDone(n *Node, cb Callbacks) {
 	if cb.ReadOnly || n == nil || n.Task == nil && !n.group {
+		return
+	}
+	if n.group {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
+	} else if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	st.pushUndo()
@@ -2476,6 +2541,10 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	if n == nil {
 		return
 	}
+	if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	st.cancelViewFocus()
 	st.clearMultiSelect()
 	st.SpaceHeld = false
@@ -2498,6 +2567,10 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 
 func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	if n == nil {
+		return
+	}
+	if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	st.cancelViewFocus()
@@ -2646,6 +2719,10 @@ func (st *BlockState) openNodeLink(now time.Time, n *Node, cb Callbacks) {
 
 func (st *BlockState) beginLinkEdit(n *Node) {
 	if n == nil {
+		return
+	}
+	if lock, ok := st.lockedByPeer(n.ID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	st.cancelViewFocus()
@@ -3634,7 +3711,10 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	st.inlineRenderedThisFrame = true
 	st.inlineRenderedLastFrame = true
 	st.SyncSource(source, cfg)
-	cb.PeerSelections = st.sheetPeers(cb.PeerSelections)
+	cb.allPeerSelections = cb.PeerSelections
+	st.allSheetPeers = st.peersBySheet(cb.allPeerSelections)
+	cb.PeerSelections = st.sheetPeers(cb.allPeerSelections)
+	st.refreshPeerLocks(cb.PeerSelections, cb.LocalClientID, c.Now(), cb)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
@@ -3742,7 +3822,10 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	}
 	st.tabFocusClaimedThisFrame = false
 	st.SyncSource(source, cfg)
-	cb.PeerSelections = st.sheetPeers(cb.PeerSelections)
+	cb.allPeerSelections = cb.PeerSelections
+	st.allSheetPeers = st.peersBySheet(cb.allPeerSelections)
+	cb.PeerSelections = st.sheetPeers(cb.allPeerSelections)
+	st.refreshPeerLocks(cb.PeerSelections, cb.LocalClientID, c.Now(), cb)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
@@ -4317,9 +4400,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			})
 		}
 
-		// Collaborator presence chips inside MindMap header (click to jump/center on peer's node).
+		// Collaborator presence chips inside MindMap header (click to switch sheet & jump/center on peer's node).
 		renderPeerChips := func() {
-			if len(cb.PeerSelections) == 0 || compact {
+			if len(cb.allPeerSelections) == 0 || compact {
 				return
 			}
 			now := time.Now()
@@ -4332,26 +4415,44 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			}
 			chips := ui.Row(c.Key("mm-peers-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(1).MinWidth(0).Clip()
 			chips.Children(func() {
-				show := cb.PeerSelections
+				show := cb.allPeerSelections
 				extra := 0
 				if len(show) > maxChips {
 					extra = len(show) - maxChips
 					show = show[:maxChips]
 				}
 				for _, peer := range show {
-					parsed, _ := parseMindMapTarget(peer.Target)
+					sheetIdx, parsed, _ := parseMindMapTargetWithSheet(peer.Target)
 					pres := PeerNodePresence{PeerSelection: peer, Mode: parsed.mode}
 					editing := isMindMapPeerActivelyEditing(pres)
-					hint := mindMapPeerModeHint(pres)
+					locking := isMindMapPeerLocking(pres)
+					sum, hasSum := st.DescribeTarget(peer.Target)
 					label := mindMapPeerDisplayName(peer.Name)
-					if hint != "" {
+					if hasSum {
+						if len(st.sheets) > 1 || sheetIdx != st.active {
+							label += " · " + truncateRunes(sum.SheetName, 8)
+						}
+						if sum.HasNode && sum.NodeText != "" {
+							label += " · " + truncateRunes(sum.NodeText, 8)
+						} else if hint := mindMapPeerModeHint(pres); hint != "" {
+							label += " · " + hint
+						}
+					} else if hint := mindMapPeerModeHint(pres); hint != "" {
 						label += " · " + hint
+					}
+					tip := theme.Tr("点击定位到协作者位置", "Click to jump to collaborator")
+					if hasSum {
+						if sum.HasNode && sum.NodeText != "" {
+							tip = fmt.Sprintf(theme.Tr("点击定位到「%s」中的「%s」", "Click to jump to \"%s\" in \"%s\""), sum.SheetName, sum.NodeText)
+						} else {
+							tip = fmt.Sprintf(theme.Tr("点击切换到「%s」", "Click to switch to \"%s\""), sum.SheetName)
+						}
 					}
 					chipBtn := ui.ButtonBase(c.Key("mm-peer-chip-"+id+"-"+peer.ClientID)).
 						Height(theme.HeightMicro).
 						Padding(0, theme.Space6).
 						Radius(theme.RadiusPill).
-						Background(theme.CollabSurfaceTint(peer.ColorHex, pal, editing)).
+						Background(theme.CollabSurfaceTint(peer.ColorHex, pal, editing || locking)).
 						Border(1, peer.Color.Alpha(0.55)).
 						AlignItems(ui.Center).
 						Gap(theme.Space4).
@@ -4362,10 +4463,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if chipBtn.Hovered() {
 						chipBtn.Background(peer.Color.Alpha(0.22)).Border(1, peer.Color)
 					}
-					bui.Tooltip(c, chipBtn, theme.Tr("点击定位到协作者位置", "Click to jump to collaborator"))
+					bui.Tooltip(c, chipBtn, tip)
 					chipBtn.Children(func() {
 						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(peer.Color).Shrink(0)
-						if editing {
+						if editing || locking {
 							dot.Border(theme.Space2, peer.Color.Alpha(0.28+0.35*pulse))
 						}
 						ui.Text(c, label).
@@ -4397,7 +4498,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				renderRightActions()
 			})
 		} else {
-			if len(cb.PeerSelections) > 0 && !compact {
+			if len(cb.allPeerSelections) > 0 && !compact {
 				rightWrap := ui.Row(c.Key("mm-hdr-right-wrap-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(1).MinWidth(0)
 				rightWrap.Children(func() {
 					renderPeerChips()
@@ -4733,6 +4834,13 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					dx := float64(ev.X - st.DragStartX)
 					dy := float64(ev.Y - st.DragStartY)
 					if math.Hypot(dx, dy) >= 6 {
+						if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil {
+							if lock, ok := st.lockedInSubtree(dragged); ok {
+								st.resetDrag()
+								st.notifyNodeLocked(c.Now(), lock)
+								return true
+							}
+						}
 						st.DragActive = true
 					}
 				}
@@ -4909,6 +5017,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 				if hit.Node.IsTopic() && ev.Clicks <= 1 && !st.fsAnimActive {
 					if !cb.ReadOnly && st.Root.Virtual {
+						if lock, ok := st.lockedInSubtree(hit.Node); ok {
+							st.notifyNodeLocked(c.Now(), lock)
+							return true
+						}
 						// Several central topics: press-and-drag moves this whole tree.
 						st.beginTopicDrag(hit.Node, ev.X, ev.Y)
 					} else {
@@ -5097,6 +5209,15 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			if ev.Text != "" && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) != 0 {
 				return false
+			}
+			if ev.Text != "" {
+				if sel := st.selectedNode(); sel != nil {
+					if lock, ok := st.lockedByPeer(sel.ID); ok {
+						st.ComposeText = ""
+						st.notifyNodeLocked(c.Now(), lock)
+						return true
+					}
+				}
 			}
 			st.ComposeText = ev.Text
 			return true
@@ -5324,7 +5445,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		case HitNode:
 			if !cb.ReadOnly && st.Root != nil {
 				if hn := st.Root.FindByID(st.HoveredID); hn != nil {
-					canvas.Cursor(ui.CursorGrab)
+					if lock, locked := st.lockedByPeer(hn.ID); locked {
+						canvas.Cursor(ui.CursorDefault)
+						st.hoverHint = fmt.Sprintf(theme.Tr("%s 正在编辑此节点，已锁定", "%s is editing this node (locked)"), mindMapPeerDisplayName(lock.Name))
+					} else {
+						canvas.Cursor(ui.CursorGrab)
+					}
 				} else {
 					canvas.Cursor(ui.CursorDefault)
 				}
@@ -5340,7 +5466,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 	var quickNode *Node
 	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
-		quickNode = st.Root.FindByID(st.SelectedID)
+		if cand := st.Root.FindByID(st.SelectedID); cand != nil {
+			if _, locked := st.lockedByPeer(cand.ID); !locked {
+				quickNode = cand
+			}
+		}
 	}
 	quickActive := fullscreen || st.lastInlineFocused || (st.popup == "style" && !st.ctxDirect)
 	showQuickChrome := quickActive && quickNode != nil && !quickNode.Virtual && quickNode.W > 0 && quickNode.H > 0 && !st.hand && (st.tool == "" || st.tool == "relation") && st.ComposeText == "" && (st.popup == "" || (st.popup == "style" && !st.ctxDirect))
@@ -5506,7 +5636,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.renderMarkQuickBar(c, id, cb)
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
-		showTabs := fullscreen || st.lastInlineFocused ||
+		showTabs := fullscreen || st.lastInlineFocused || len(cb.allPeerSelections) > 0 ||
 			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
 		if showTabs {
 			st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)

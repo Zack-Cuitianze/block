@@ -329,6 +329,12 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	if op == "delete" && len(st.sheets) == 1 {
 		return
 	}
+	if op == "delete" {
+		if peer, locked := st.lockedSheetPeer(i); locked {
+			st.showNotice(time.Now(), fmt.Sprintf(theme.Tr("%s 正在此画布编辑，暂不可删除", "%s is editing this sheet; delete locked"), mindMapPeerDisplayName(peer.Name)))
+			return
+		}
+	}
 	if op == "rename" && strings.TrimSpace(st.draft) == "" {
 		return
 	}
@@ -466,6 +472,10 @@ func (st *BlockState) toggleTasks(cb Callbacks) {
 	if cb.ReadOnly || len(nodes) == 0 {
 		return
 	}
+	if lock, ok := st.lockedInSelection(false); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	unset := true
 	for _, n := range nodes {
 		unset = unset && n.Task != nil
@@ -599,6 +609,11 @@ func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 		st.resetTools()
 		return
 	}
+	if lock, ok := st.lockedInSelection(false); ok {
+		st.resetTools()
+		st.notifyNodeLocked(now, lock)
+		return
+	}
 	if len(nodes) == 0 || (kind == "relation" && len(nodes) == 1) {
 		st.selectedMarkID = ""
 		st.popup = ""
@@ -671,6 +686,12 @@ func (st *BlockState) openMark(m mark) {
 func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 	if cb.ReadOnly {
 		return
+	}
+	if st.markID == "" {
+		if lock, ok := st.lockedInSelection(false); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
 	}
 	st.pushUndo()
 	walkMap(st.Root, func(n *Node) {

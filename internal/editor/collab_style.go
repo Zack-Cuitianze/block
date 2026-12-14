@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/codepreview"
+	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -87,35 +88,39 @@ func CollabActivityLabel(peer CollabPeerOverlay, contextHint string, now time.Ti
 		return contextHint
 	}
 	t := peer.Target
+	if mmMode, ok := mindmap.ParseTargetMode(t); ok {
+		switch mmMode {
+		case "edit":
+			return theme.Tr("编辑节点", "Editing node")
+		case "outedit":
+			return theme.Tr("大纲编辑", "Editing outline")
+		case "link":
+			return theme.Tr("编辑链接", "Editing link")
+		case "drag":
+			return theme.Tr("拖拽节点", "Moving node")
+		case "src":
+			if editing {
+				return theme.Tr("导图源码·编辑中", "Source · editing")
+			}
+			return theme.Tr("导图源码", "Source")
+		case "out":
+			if editing {
+				return theme.Tr("大纲·编辑中", "Outline · editing")
+			}
+			return theme.Tr("导图大纲", "Outline")
+		default:
+			if editing {
+				return theme.Tr("编辑导图", "Editing map")
+			}
+			return theme.Tr("导图", "Map")
+		}
+	}
 	switch {
 	case strings.HasPrefix(t, "title:"):
 		if editing {
 			return theme.Tr("编辑标题", "Editing title")
 		}
 		return theme.Tr("标题", "Title")
-	case strings.HasPrefix(t, "mm:edit:"):
-		return theme.Tr("编辑节点", "Editing node")
-	case strings.HasPrefix(t, "mm:outedit:"):
-		return theme.Tr("大纲编辑", "Editing outline")
-	case strings.HasPrefix(t, "mm:link:"):
-		return theme.Tr("编辑链接", "Editing link")
-	case strings.HasPrefix(t, "mm:drag:"):
-		return theme.Tr("拖拽节点", "Moving node")
-	case strings.HasPrefix(t, "mm:src:"):
-		if editing {
-			return theme.Tr("导图源码·编辑中", "Source · editing")
-		}
-		return theme.Tr("导图源码", "Source")
-	case strings.HasPrefix(t, "mm:out:"):
-		if editing {
-			return theme.Tr("大纲·编辑中", "Outline · editing")
-		}
-		return theme.Tr("导图大纲", "Outline")
-	case strings.HasPrefix(t, "mm:"):
-		if editing {
-			return theme.Tr("编辑导图", "Editing map")
-		}
-		return theme.Tr("导图", "Map")
 	case strings.HasPrefix(t, "table:resize:"):
 		return theme.Tr("调整列宽", "Resizing col")
 	case strings.HasPrefix(t, "table:drag:"):
@@ -169,19 +174,10 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 		return theme.Tr("正在编写 · 批注", "Editing · Note")
 	case strings.HasPrefix(t, "annot:"):
 		return theme.Tr("查看 · 批注", "Viewing · Note")
-	case strings.HasPrefix(t, "mm:edit:"):
-		return theme.Tr("正在编写 · 思维导图节点", "Editing · Mind Map")
-	case strings.HasPrefix(t, "mm:outedit:"):
-		return theme.Tr("正在编写 · 导图大纲", "Editing · Map Outline")
-	case strings.HasPrefix(t, "mm:link:"):
-		return theme.Tr("正在编辑 · 导图链接", "Editing · Map Link")
-	case strings.HasPrefix(t, "mm:drag:"):
-		return theme.Tr("正在调整 · 思维导图", "Moving · Mind Map")
-	case strings.HasPrefix(t, "mm:src:"):
-		return verb + " · " + theme.Tr("导图源码", "Map Source")
-	case strings.HasPrefix(t, "mm:out:"):
-		return verb + " · " + theme.Tr("导图大纲", "Map Outline")
 	case strings.HasPrefix(t, "mm:"):
+		if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
+			return summary
+		}
 		return verb + " · " + theme.Tr("思维导图", "Mind Map")
 	case strings.HasPrefix(t, "table:"):
 		if s != nil && s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) && s.doc.Blocks[blockIdx].Table != nil {
@@ -245,6 +241,9 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 		canon := codepreview.CanonicalLanguage(b.Language)
 		switch canon {
 		case "mindmap":
+			if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
+				return summary
+			}
 			return verb + " · " + theme.Tr("思维导图", "Mind Map")
 		case "mermaid":
 			return verb + " · Mermaid"
@@ -272,6 +271,50 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 		}
 		return verb + " · " + theme.Tr("正文", "Text")
 	}
+}
+
+func (s *Session) describeMindMapSummary(peer CollabPeerOverlay, blockIdx int, editing bool) (string, bool) {
+	if s == nil || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
+		return "", false
+	}
+	b := &s.doc.Blocks[blockIdx]
+	if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
+		return "", false
+	}
+	var (
+		sum mindmap.TargetSummary
+		ok  bool
+	)
+	if st := s.mindMapStates[b.ID]; st != nil && st.LastSource == b.Code {
+		sum, ok = st.DescribeTarget(peer.Target)
+	}
+	if !ok {
+		sum, ok = mindmap.DescribeTarget(b.Code, peer.Target)
+	}
+	if !ok {
+		return "", false
+	}
+	action := theme.Tr("查看", "Viewing")
+	if editing {
+		action = theme.Tr("正在编写", "Editing")
+	}
+	switch sum.Mode {
+	case "edit", "outedit":
+		action = theme.Tr("正在编写", "Editing")
+	case "link":
+		action = theme.Tr("正在编辑", "Editing")
+	case "drag":
+		action = theme.Tr("正在拖拽", "Moving")
+	}
+	sheet := truncateCollabRunes(sum.SheetName, 10)
+	if sum.HasNode && sum.NodeText != "" {
+		node := truncateCollabRunes(sum.NodeText, 10)
+		return fmt.Sprintf("%s · %s · %s", action, sheet, node), true
+	}
+	if sheet != "" {
+		return fmt.Sprintf("%s · %s · %s", action, theme.Tr("思维导图", "Mind Map"), sheet), true
+	}
+	return action + " · " + theme.Tr("思维导图", "Mind Map"), true
 }
 
 func (s *Session) peerRuneOffsetInBlock(peer CollabPeerOverlay, idx int) int {

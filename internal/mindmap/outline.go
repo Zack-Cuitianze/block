@@ -271,6 +271,10 @@ func (st *BlockState) commitOutlineLiveText(nodeID int, raw string, cb Callbacks
 	if cb.ReadOnly || st.Root == nil || nodeID == 0 {
 		return
 	}
+	if lock, ok := st.lockedByPeer(nodeID); ok {
+		st.notifyNodeLocked(time.Now(), lock)
+		return
+	}
 	n := st.Root.FindByID(nodeID)
 	if n == nil {
 		return
@@ -558,7 +562,8 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			Label(theme.Tr("中心主题", "Central topic"))
 		bui.InputEditMenu(ta)
 		bui.Probe(ta, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
-		if cb.ReadOnly {
+		_, titleLocked := st.lockedByPeer(rootID)
+		if cb.ReadOnly || titleLocked {
 			ta.ReadOnly(true)
 		}
 
@@ -900,7 +905,8 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					Label(theme.Tr("大纲节点", "Outline item"))
 				bui.InputEditMenu(ta)
 				bui.Probe(ta, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
-				if cb.ReadOnly {
+				_, rowLocked := st.lockedByPeer(node.ID)
+				if cb.ReadOnly || rowLocked {
 					ta.ReadOnly(true)
 				}
 
@@ -1574,6 +1580,10 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		if target == nil {
 			return
 		}
+		if lock, ok := st.lockedByPeer(target.ID); ok {
+			st.notifyNodeLocked(c.Now(), lock)
+			return
+		}
 		live := normalizeNodeLineEndings(act.text)
 		if live != target.Text {
 			st.pushUndo()
@@ -1588,6 +1598,17 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 	node := activeRoot.FindByID(act.nodeID)
 	if node == nil || node == activeRoot {
 		return
+	}
+	if act.kind != outlineActToggleFold {
+		if act.kind == outlineActDeleteNode || act.kind == outlineActIndent || act.kind == outlineActOutdent || act.kind == outlineActMoveUp || act.kind == outlineActMoveDown {
+			if lock, ok := st.lockedInSubtree(node); ok {
+				st.notifyNodeLocked(c.Now(), lock)
+				return
+			}
+		} else if lock, ok := st.lockedByPeer(node.ID); ok {
+			st.notifyNodeLocked(c.Now(), lock)
+			return
+		}
 	}
 	live := normalizeNodeLineEndings(act.text)
 

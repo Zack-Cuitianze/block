@@ -6,6 +6,7 @@ import (
 	bui "block/internal/ui"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -106,11 +107,19 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 			(st.menuSheetIdx == i && (st.popup == "sheet" || st.popup == "rename" || st.popup == "delete")))
 		tabShowMore[i] = hasMore
 		textW := fallbackLineWidth(st.sheetName(i), theme.FontSmall)
+		peerExtra := float32(0)
+		if nPeers := len(st.allSheetPeers[i]); nPeers > 0 {
+			if nPeers == 1 {
+				peerExtra = 12
+			} else {
+				peerExtra = 18
+			}
+		}
 		var tw float32
 		if hasMore {
-			tw = clampFloat32(textW+theme.Space10+theme.GlassCapsuleBtnSize, 64, maxTabW)
+			tw = clampFloat32(textW+peerExtra+theme.Space10+theme.GlassCapsuleBtnSize, 64, maxTabW+peerExtra)
 		} else {
-			tw = clampFloat32(textW+theme.Space10*2, 48, maxTabW)
+			tw = clampFloat32(textW+peerExtra+theme.Space10*2, 48, maxTabW+peerExtra)
 		}
 		tabWidths[i] = tw
 		if i == st.active {
@@ -163,14 +172,40 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		})
 		strip.Children(func() {
 			pal := theme.Ocean()
+			now := c.Now()
+			if now.IsZero() {
+				now = time.Now()
+			}
+			pulse := mindMapPulseFactor(now)
 			for i := range st.sheets {
 				name := st.sheetName(i)
 				key := fmt.Sprintf("mm-sheet-%s-%d", id, i)
 				active := i == st.active
+				sPeers := st.allSheetPeers[i]
+				hasPeers := len(sPeers) > 0
+				var primaryPeer PeerSelection
+				anyPeerActive := false
+				if hasPeers {
+					primaryPeer = sPeers[0]
+					for _, sp := range sPeers {
+						if sp.Editing || isMindMapPeerTargetLocking(sp) {
+							anyPeerActive = true
+							primaryPeer = sp
+							break
+						}
+					}
+				}
 				row := ui.Row(c.Key(key)).Size(tabWidths[i], theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).AlignItems(ui.Center).Shrink(0)
 				fg := pal.TextSecondary
 				if active {
-					row.Background(pal.Selected)
+					if hasPeers {
+						row.Background(pal.Selected.Mix(primaryPeer.Color, 0.16))
+					} else {
+						row.Background(pal.Selected)
+					}
+					fg = pal.Text
+				} else if hasPeers {
+					row.Background(theme.CollabSurfaceTint(primaryPeer.ColorHex, pal, anyPeerActive))
 					fg = pal.Text
 				} else if row.Hovered() || row.FocusWithin() {
 					row.Background(pal.Hover)
@@ -219,14 +254,28 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 						}
 					}
 				}
-				if dropEdge != 0 {
+				if dropEdge != 0 || hasPeers {
 					edge := dropEdge
+					peerHighlight := hasPeers
+					pPeer := primaryPeer
+					pActive := anyPeerActive
 					row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						x := r.X
-						if edge > 0 {
-							x = r.X + r.W - 2
+						if peerHighlight && r.W > 2 && r.H > 2 {
+							fr := ui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: r.W - 1.5, H: r.H - 1.5}
+							if pActive {
+								p.Stroke(fr, theme.CollabGlowColor(pPeer.ColorHex, pal, true), theme.RadiusPill, 2.2+0.8*pulse)
+								p.Stroke(fr, pPeer.Color, theme.RadiusPill, 1.5)
+							} else {
+								p.Stroke(fr, pPeer.Color.Alpha(0.75), theme.RadiusPill, 1.25)
+							}
 						}
-						p.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(4, r.H-8)}, pal.Accent, 1)
+						if edge != 0 {
+							x := r.X
+							if edge > 0 {
+								x = r.X + r.W - 2
+							}
+							p.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(4, r.H-8)}, pal.Accent, 1)
+						}
 					})
 				}
 				row.Children(func() {
@@ -236,12 +285,40 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 						padRight = theme.GlassCapsuleBtnSize
 						justify = ui.Start
 					}
+					padLeft := theme.Space10
+					if hasPeers {
+						padLeft = theme.Space8
+					}
 					btn := ui.ButtonBase(c.Key(key+"-switch")).
 						Grow(1).Shrink(1).MinWidth(0).FillHeight().
 						Radius(theme.RadiusPill).
-						Padding(0, padRight, 0, theme.Space10).
-						AlignItems(ui.Center).Justify(justify).
+						Padding(0, padRight, 0, padLeft).
+						AlignItems(ui.Center).Justify(justify).Gap(theme.Space4).
 						Label(name).Cursor(ui.CursorPointer)
+					if hasPeers {
+						var tipLines []string
+						for _, sp := range sPeers {
+							pName := mindMapPeerDisplayName(sp.Name)
+							sum, okSum := st.DescribeTarget(sp.Target)
+							_, parsed, _ := parseMindMapTargetWithSheet(sp.Target)
+							verb := theme.Tr("查看", "Viewing")
+							if isMindMapPeerTargetLocking(sp) {
+								if parsed.mode == "drag" {
+									verb = theme.Tr("拖拽中", "Moving")
+								} else {
+									verb = theme.Tr("正在编辑", "Editing")
+								}
+							} else if sp.Editing {
+								verb = theme.Tr("正在编写", "Editing")
+							}
+							if okSum && sum.HasNode && sum.NodeText != "" {
+								tipLines = append(tipLines, fmt.Sprintf("%s · %s「%s」", pName, verb, sum.NodeText))
+							} else {
+								tipLines = append(tipLines, fmt.Sprintf("%s · %s", pName, verb))
+							}
+						}
+						bui.Tooltip(c, btn, strings.Join(tipLines, "\n"))
+					}
 					if canDrag {
 						st.tabDragGate.Attach(btn, key, sheetTabDrag{blockID: id, idx: i}, 8)
 						if btn.Dragging() {
@@ -249,6 +326,20 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 						}
 					}
 					btn.Children(func() {
+						if hasPeers {
+							dots := ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0)
+							dots.Children(func() {
+								limit := min(len(sPeers), 2)
+								for j := range limit {
+									sp := sPeers[j]
+									spActive := sp.Editing || isMindMapPeerTargetLocking(sp)
+									d := ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(sp.Color).Shrink(0)
+									if spActive {
+										d.Border(1.5, sp.Color.Alpha(0.32+0.35*pulse))
+									}
+								}
+							})
+						}
 						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
 					if !cb.ReadOnly && btn.DoubleClicked() {
@@ -288,6 +379,21 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		if overflow {
 			mapDivider(c)
 			listBtn := st.mapButton(c, "mm-sheet-list-"+id, icons.ChevronUp, theme.Tr("切换画布", "Switch sheet"), st.popup == "sheets")
+			var otherSheetColor ui.Color
+			hasOtherPeer := false
+			for sIdx, sps := range st.allSheetPeers {
+				if sIdx != st.active && len(sps) > 0 {
+					otherSheetColor = sps[0].Color
+					hasOtherPeer = true
+					break
+				}
+			}
+			if hasOtherPeer {
+				dotCol := otherSheetColor
+				listBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(ui.Rect{X: r.X + r.W - 7, Y: r.Y + 2, W: 5, H: 5}, dotCol, theme.RadiusPill)
+				})
+			}
 			if listBtn.Clicked() {
 				if st.popup == "sheets" {
 					st.resetTools()
@@ -561,18 +667,30 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			if idx == st.active {
 				icon = icons.Check
 			}
+			peerHint := ""
+			if sps := st.allSheetPeers[idx]; len(sps) > 0 {
+				pName := mindMapPeerDisplayName(sps[0].Name)
+				if len(sps) > 1 {
+					peerHint = fmt.Sprintf("%s +%d", pName, len(sps)-1)
+				} else if isMindMapPeerTargetLocking(sps[0]) {
+					peerHint = pName + " · " + theme.Tr("编辑中", "Editing")
+				} else {
+					peerHint = pName
+				}
+			}
 			items = append(items, bui.MenuItemSpec{
-				ID:      fmt.Sprintf("%s-sheets-%d", id, idx),
-				Label:   name,
-				Icon:    &icon,
-				Checked: idx == st.active,
+				ID:       fmt.Sprintf("%s-sheets-%d", id, idx),
+				Label:    name,
+				Shortcut: peerHint,
+				Icon:     &icon,
+				Checked:  idx == st.active,
 				OnClick: func() {
 					st.sheetAction("go", idx, cb)
 					closePanel()
 				},
 			})
 		}
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-sheets-menu", Spec: spec, Width: bui.MenuPx(220), Items: items, OnDismiss: closePanel})
+		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-sheets-menu", Spec: spec, Width: bui.MenuPx(248), Items: items, OnDismiss: closePanel})
 		return
 	}
 

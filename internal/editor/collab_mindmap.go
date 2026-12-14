@@ -33,11 +33,15 @@ func (s *Session) collabMindMapPeers(idx int) []mindmap.PeerSelection {
 	now := time.Now()
 	var selections []mindmap.PeerSelection
 	for _, peer := range s.collabBlockPeers(idx) {
-		if strings.HasPrefix(peer.Target, "mm:") {
+		target := peer.Target
+		if target == "" {
+			target = "mm:canvas"
+		}
+		if strings.HasPrefix(target, "mm:") {
 			selections = append(selections, mindmap.PeerSelection{
 				ClientID: peer.ClientID,
 				Name:     peer.DisplayName(),
-				Target:   peer.Target,
+				Target:   target,
 				Color:    theme.CollabColor(peer.ColorHex, pal),
 				ColorHex: peer.ColorHex,
 				Editing:  peer.IsActivelyEditing(now),

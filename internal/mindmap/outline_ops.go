@@ -2,6 +2,7 @@ package mindmap
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -184,6 +185,12 @@ func (st *BlockState) outlineRangeDelete(activeRoot *Node, tops []*Node, cb Call
 	if cb.ReadOnly || len(tops) == 0 {
 		return
 	}
+	for _, n := range tops {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
+	}
 	del := make(map[int]bool, len(tops))
 	for _, n := range tops {
 		del[n.ID] = true
@@ -243,6 +250,12 @@ func (st *BlockState) outlineRangeShift(activeRoot *Node, indent bool, cb Callba
 	tops := st.outlineRangeTops(activeRoot)
 	if len(tops) == 0 {
 		return
+	}
+	for _, n := range tops {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
 	}
 	pushed := false
 	push := func() {
@@ -304,6 +317,12 @@ func (st *BlockState) outlineRangeMove(activeRoot *Node, up bool, cb Callbacks) 
 	if len(tops) == 0 {
 		return
 	}
+	for _, n := range tops {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
+			return
+		}
+	}
 	par := tops[0].Parent
 	first := tops[0].IndexInParent()
 	for i, n := range tops {
@@ -343,6 +362,10 @@ func (st *BlockState) outlinePasteLines(c *ui.Context, act *outlineAction, activ
 	}
 	node := activeRoot.FindByID(act.nodeID)
 	if node == nil {
+		return
+	}
+	if lock, ok := st.lockedByPeer(node.ID); ok {
+		st.notifyNodeLocked(c.Now(), lock)
 		return
 	}
 	nodes := ParseClipboardNodes(c.Services().ReadClipboard())
@@ -413,6 +436,10 @@ func (st *BlockState) outlineDrop(act *outlineAction, cb Callbacks) {
 	target := st.Root.FindByID(act.selStart)
 	pos := DragDropPos(act.selEnd)
 	if !outlineCanDrop(dragged, target) {
+		return
+	}
+	if lock, ok := st.lockedInSubtree(dragged); ok {
+		st.notifyNodeLocked(time.Now(), lock)
 		return
 	}
 	if target.IsTopic() {

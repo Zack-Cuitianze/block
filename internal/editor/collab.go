@@ -36,6 +36,7 @@ type CollabPeerOverlay struct {
 
 type collabSessionState struct {
 	readOnly          bool
+	localClientID     string
 	peers             []CollabPeerOverlay
 	mapped            []collabMappedPeer
 	mapRev            uint64
@@ -130,6 +131,34 @@ func (s *Session) IsCollabReadOnly() bool {
 	ro := st != nil && st.readOnly
 	collabMu.RUnlock()
 	return ro
+}
+
+// SetCollabLocalClientID records the local collaborator's peer ID for deterministic conflict resolution.
+func (s *Session) SetCollabLocalClientID(id string) {
+	if s == nil {
+		return
+	}
+	st := getCollabState(s, id != "")
+	if st == nil {
+		return
+	}
+	collabMu.Lock()
+	st.localClientID = id
+	collabMu.Unlock()
+}
+
+func (s *Session) collabLocalClientID() string {
+	if s == nil {
+		return ""
+	}
+	collabMu.RLock()
+	st := collabSessions[s]
+	var id string
+	if st != nil {
+		id = st.localClientID
+	}
+	collabMu.RUnlock()
+	return id
 }
 
 // SetCollabPeers updates active remote peer cursors/selections shown inside the editor.
@@ -1250,10 +1279,21 @@ func (s *Session) JumpToCollabPeer(clientID string) bool {
 				}
 			}
 			s.JumpToBlock(idx)
-			// If jumping to a mindmap block where the peer has a node target, focus/center that node too.
-			if s.isMindMapBlock(idx) && strings.HasPrefix(peer.Target, "mm:") {
-				if st := s.mindMapStates[s.doc.Blocks[idx].ID]; st != nil {
-					st.FocusPeerTarget(peer.Target)
+			// If jumping to a mindmap block where the peer has a node/sheet target, switch sheet and center that node too.
+			if s.isMindMapBlock(idx) {
+				b := &s.doc.Blocks[idx]
+				st := s.mindMapState(b.ID)
+				if st != nil {
+					if st.LastSource != b.Code {
+						st.SyncSource(b.Code, s.effectiveMindMapConfig())
+					}
+					target := peer.Target
+					if target == "" {
+						target = "mm:canvas"
+					}
+					if strings.HasPrefix(target, "mm:") {
+						st.FocusPeerTarget(target)
+					}
 				}
 			}
 			s.requestRedraw()

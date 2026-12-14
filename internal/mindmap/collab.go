@@ -34,12 +34,53 @@ type PeerNodePresence struct {
 	FoldedHint bool // true when bubbled up from a collapsed descendant
 }
 
+// TargetSummary describes a collaborator's resolved sheet, mode, and node label.
+type TargetSummary struct {
+	SheetIdx   int
+	SheetName  string
+	SheetCount int
+	Mode       string // "map", "edit", "link", "drag", "out", "outedit", "src", "canvas"
+	NodeText   string
+	HasNode    bool
+}
+
 type parsedMindMapTarget struct {
 	mode       string
 	paths      []string
 	selAnchor  int
 	selHead    int
 	hasTextPos bool
+}
+
+func parseMindMapTargetWithSheet(target string) (int, parsedMindMapTarget, bool) {
+	sheetIdx := 0
+	if rest, ok := strings.CutPrefix(target, "mm:sheet:"); ok {
+		raw, body, hasBody := strings.Cut(rest, ":")
+		if !hasBody {
+			return 0, parsedMindMapTarget{}, false
+		}
+		i, err := strconv.Atoi(raw)
+		if err != nil || i < 0 {
+			return 0, parsedMindMapTarget{}, false
+		}
+		sheetIdx = i
+		target = "mm:" + body
+	}
+	parsed, ok := parseMindMapTarget(target)
+	if !ok {
+		return 0, parsedMindMapTarget{}, false
+	}
+	return sheetIdx, parsed, true
+}
+
+// ParseTargetMode extracts the semantic mind-map mode ("map", "edit", "outedit",
+// "link", "drag", "src", "out", "canvas") regardless of whether a sheet prefix is present.
+func ParseTargetMode(target string) (string, bool) {
+	_, parsed, ok := parseMindMapTargetWithSheet(target)
+	if !ok {
+		return "", false
+	}
+	return parsed.mode, true
 }
 
 func parseMindMapTarget(target string) (parsedMindMapTarget, bool) {
@@ -49,6 +90,9 @@ func parseMindMapTarget(target string) (parsedMindMapTarget, bool) {
 	}
 	var out parsedMindMapTarget
 	switch {
+	case rest == "canvas":
+		out.mode = "canvas"
+		return out, true
 	case strings.HasPrefix(rest, "src:"):
 		out.mode = "src"
 		body := strings.TrimPrefix(rest, "src:")
@@ -259,7 +303,7 @@ func (st *BlockState) sheetPeers(peers []PeerSelection) []PeerSelection {
 		if rest, ok := strings.CutPrefix(p.Target, "mm:sheet:"); ok {
 			raw, body, ok := strings.Cut(rest, ":")
 			i, err := strconv.Atoi(raw)
-			if !ok || err != nil {
+			if !ok || err != nil || i < 0 {
 				continue
 			}
 			index = i
@@ -272,8 +316,178 @@ func (st *BlockState) sheetPeers(peers []PeerSelection) []PeerSelection {
 	return out
 }
 
+// peersBySheet groups all collaborator selections in this mind map by 0-based sheet index.
+func (st *BlockState) peersBySheet(peers []PeerSelection) map[int][]PeerSelection {
+	if len(peers) == 0 {
+		return nil
+	}
+	out := make(map[int][]PeerSelection)
+	for _, p := range peers {
+		idx := 0
+		if rest, ok := strings.CutPrefix(p.Target, "mm:sheet:"); ok {
+			raw, _, hasBody := strings.Cut(rest, ":")
+			i, err := strconv.Atoi(raw)
+			if !hasBody || err != nil || i < 0 {
+				continue
+			}
+			idx = i
+		}
+		if len(st.sheets) > 0 && idx >= len(st.sheets) {
+			idx = len(st.sheets) - 1
+		}
+		out[idx] = append(out[idx], p)
+	}
+	return out
+}
+
+func formatNodeSummaryText(raw string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(raw, "\r", " "), "\n", " "))
+	if s == "" {
+		return ""
+	}
+	return truncateRunes(s, 14)
+}
+
+func defaultSheetLabel(i int) string {
+	return fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), i+1)
+}
+
+// resolveExactNodeByPath walks the exact dot path ignoring fold state.
+func resolveExactNodeByPath(root *Node, path string) *Node {
+	if root == nil || path == "" {
+		return nil
+	}
+	nodes := Topics(root)
+	var cur *Node
+	for _, part := range strings.Split(path, ".") {
+		i, err := strconv.ParseUint(part, 10, 31)
+		if err != nil || int(i) >= len(nodes) {
+			return nil
+		}
+		cur = nodes[i]
+		nodes = cur.Children
+	}
+	return cur
+}
+
+func (st *BlockState) sheetRootForSummary(idx int) *Node {
+	if st == nil || idx < 0 || idx >= len(st.sheets) {
+		return nil
+	}
+	if idx == st.active && st.Root != nil {
+		return st.Root
+	}
+	src := st.sheets[idx].Source
+	if st.sheetRootCache != nil {
+		if cached, ok := st.sheetRootCache[src]; ok {
+			return cached
+		}
+	}
+	root := ParseMarkdown(src)
+	if st.sheetRootCache == nil {
+		st.sheetRootCache = make(map[string]*Node, len(st.sheets))
+	} else if len(st.sheetRootCache) > 32 {
+		clear(st.sheetRootCache)
+	}
+	st.sheetRootCache[src] = root
+	return root
+}
+
+// DescribeTarget resolves a mind-map collab target into human-readable sheet + node labels using live BlockState.
+func (st *BlockState) DescribeTarget(target string) (TargetSummary, bool) {
+	if st == nil || len(st.sheets) == 0 {
+		return TargetSummary{}, false
+	}
+	sheetIdx, parsed, ok := parseMindMapTargetWithSheet(target)
+	if !ok {
+		if target == "" {
+			return TargetSummary{
+				SheetIdx:   0,
+				SheetName:  st.sheetName(0),
+				SheetCount: len(st.sheets),
+				Mode:       "canvas",
+			}, true
+		}
+		return TargetSummary{}, false
+	}
+	if sheetIdx >= len(st.sheets) {
+		sheetIdx = len(st.sheets) - 1
+	}
+	sum := TargetSummary{
+		SheetIdx:   sheetIdx,
+		SheetName:  st.sheetName(sheetIdx),
+		SheetCount: len(st.sheets),
+		Mode:       parsed.mode,
+	}
+	if len(parsed.paths) > 0 {
+		root := st.sheetRootForSummary(sheetIdx)
+		n := resolveExactNodeByPath(root, parsed.paths[0])
+		if n == nil {
+			n, _ = resolveNodeByPath(root, parsed.paths[0])
+		}
+		if n != nil {
+			if txt := formatNodeSummaryText(n.Text); txt != "" {
+				sum.NodeText = txt
+				sum.HasNode = true
+			}
+		}
+	}
+	return sum, true
+}
+
+// DescribeTarget resolves a mind-map collab target directly from raw Markdown block source.
+func DescribeTarget(source, target string) (TargetSummary, bool) {
+	sheets := splitSheets(source)
+	if len(sheets) == 0 {
+		return TargetSummary{}, false
+	}
+	sheetIdx, parsed, ok := parseMindMapTargetWithSheet(target)
+	if !ok {
+		if target == "" {
+			name := sheets[0].Name
+			if name == "" {
+				name = defaultSheetLabel(0)
+			}
+			return TargetSummary{
+				SheetIdx:   0,
+				SheetName:  name,
+				SheetCount: len(sheets),
+				Mode:       "canvas",
+			}, true
+		}
+		return TargetSummary{}, false
+	}
+	if sheetIdx >= len(sheets) {
+		sheetIdx = len(sheets) - 1
+	}
+	name := sheets[sheetIdx].Name
+	if name == "" {
+		name = defaultSheetLabel(sheetIdx)
+	}
+	sum := TargetSummary{
+		SheetIdx:   sheetIdx,
+		SheetName:  name,
+		SheetCount: len(sheets),
+		Mode:       parsed.mode,
+	}
+	if len(parsed.paths) > 0 {
+		root := ParseMarkdown(sheets[sheetIdx].Source)
+		n := resolveExactNodeByPath(root, parsed.paths[0])
+		if n == nil {
+			n, _ = resolveNodeByPath(root, parsed.paths[0])
+		}
+		if n != nil {
+			if txt := formatNodeSummaryText(n.Text); txt != "" {
+				sum.NodeText = txt
+				sum.HasNode = true
+			}
+		}
+	}
+	return sum, true
+}
+
 func (st *BlockState) localCollabTarget() (string, bool) {
-	if st == nil || !st.lastHasFocus || st.Root == nil {
+	if st == nil || st.Root == nil || (!st.lastHasFocus && !st.lastInlineFocused && !st.Fullscreen) {
 		return "", false
 	}
 	switch st.View {
@@ -308,11 +522,16 @@ func (st *BlockState) localCollabTarget() (string, bool) {
 				return "mm:out:" + p, false
 			}
 		}
-		return "", false
+		return "mm:canvas", false
 
 	default: // ViewMap
 		if st.EditingID != 0 {
 			if p := nodePathOf(st.Root, st.EditingID); p != "" {
+				return "mm:edit:" + p, true
+			}
+		}
+		if st.ComposeText != "" && st.SelectedID != 0 {
+			if p := nodePathOf(st.Root, st.SelectedID); p != "" {
 				return "mm:edit:" + p, true
 			}
 		}
@@ -326,11 +545,16 @@ func (st *BlockState) localCollabTarget() (string, bool) {
 				return "mm:drag:" + p, true
 			}
 		}
+		if st.TopicDragActive && st.TopicDragID != 0 {
+			if p := nodePathOf(st.Root, st.TopicDragID); p != "" {
+				return "mm:drag:" + p, true
+			}
+		}
 		paths := st.encodeSelectedPaths(st.SelectedID, st.SelectedIDs)
 		if paths != "" {
 			return "mm:map:" + paths, false
 		}
-		return "", false
+		return "mm:canvas", false
 	}
 }
 
@@ -385,13 +609,26 @@ func resolveNodeByPath(root *Node, path string) (node *Node, folded bool) {
 	return cur, false
 }
 
-// FocusPeerTarget centers the canvas or focuses the outline row for a remote collaborator's target.
+// FocusPeerTarget switches sheets if needed and centers the canvas or focuses the outline row for a remote collaborator's target.
 func (st *BlockState) FocusPeerTarget(target string) bool {
 	if st == nil || st.Root == nil {
 		return false
 	}
-	parsed, ok := parseMindMapTarget(target)
-	if !ok || len(parsed.paths) == 0 {
+	sheetIdx, parsed, ok := parseMindMapTargetWithSheet(target)
+	if !ok {
+		return false
+	}
+	switched := false
+	if len(st.sheets) > 0 && sheetIdx >= 0 && sheetIdx < len(st.sheets) && sheetIdx != st.active {
+		st.saveViewport()
+		st.activate(sheetIdx)
+		switched = true
+	}
+	if len(parsed.paths) == 0 {
+		if switched {
+			st.AutoFitPending = true
+			return true
+		}
 		return false
 	}
 	// Walk full path and expand folded ancestors so the collaborator's node is revealed.
@@ -409,7 +646,7 @@ func (st *BlockState) FocusPeerTarget(target string) bool {
 		nodes = targetNode.Children
 	}
 	if targetNode == nil {
-		return false
+		return switched
 	}
 	st.SelectedID = targetNode.ID
 	st.SelectedIDs = nil
@@ -462,13 +699,13 @@ func mindMapPeerModeHint(p PeerNodePresence) string {
 	}
 	switch p.Mode {
 	case "edit":
-		return theme.Tr("编辑中", "Editing")
+		return theme.Tr("编辑中 · 已锁定", "Editing · Locked")
 	case "outedit":
-		return theme.Tr("大纲·编辑中", "Outline · editing")
+		return theme.Tr("大纲编辑 · 已锁定", "Outline · Locked")
 	case "link":
-		return theme.Tr("编辑链接", "Link")
+		return theme.Tr("编辑链接 · 已锁定", "Link · Locked")
 	case "drag":
-		return theme.Tr("拖拽中", "Moving")
+		return theme.Tr("拖拽中 · 已锁定", "Moving · Locked")
 	case "src":
 		if p.Editing {
 			return theme.Tr("源码·编辑中", "Source · editing")
@@ -507,6 +744,206 @@ func isMindMapPeerActivelyEditing(p PeerNodePresence) bool {
 	return p.Editing || p.Mode == "edit" || p.Mode == "outedit" || p.Mode == "link" || p.Mode == "drag"
 }
 
+// isMindMapPeerLocking reports whether a remote peer currently holds an exclusive node-level edit lock.
+func isMindMapPeerLocking(p PeerNodePresence) bool {
+	if p.ReadOnly {
+		return false
+	}
+	return p.Mode == "edit" || p.Mode == "outedit" || p.Mode == "link" || p.Mode == "drag"
+}
+
+// isMindMapPeerTargetLocking reports whether a raw PeerSelection holds a node-level lock on any sheet.
+func isMindMapPeerTargetLocking(p PeerSelection) bool {
+	if p.ReadOnly {
+		return false
+	}
+	_, parsed, ok := parseMindMapTargetWithSheet(p.Target)
+	if !ok {
+		return false
+	}
+	return parsed.mode == "edit" || parsed.mode == "outedit" || parsed.mode == "link" || parsed.mode == "drag"
+}
+
+// refreshPeerLocks builds the active-sheet node lock table from remote peers and yields
+// local editing deterministically if both sides entered the same node simultaneously.
+func (st *BlockState) refreshPeerLocks(currentSheetPeers []PeerSelection, localClientID string, now time.Time, cb Callbacks) {
+	if st == nil {
+		return
+	}
+	if st.Root == nil || len(currentSheetPeers) == 0 {
+		if len(st.peerNodeLocks) > 0 {
+			clear(st.peerNodeLocks)
+		}
+		return
+	}
+	if st.peerNodeLocks == nil {
+		st.peerNodeLocks = make(map[int]PeerNodePresence)
+	} else {
+		clear(st.peerNodeLocks)
+	}
+	for _, peer := range currentSheetPeers {
+		if peer.ReadOnly {
+			continue
+		}
+		parsed, ok := parseMindMapTarget(peer.Target)
+		if !ok || len(parsed.paths) == 0 {
+			continue
+		}
+		pres := PeerNodePresence{
+			PeerSelection: peer,
+			Mode:          parsed.mode,
+			SelAnchor:     parsed.selAnchor,
+			SelHead:       parsed.selHead,
+			HasTextPos:    parsed.hasTextPos,
+		}
+		if !isMindMapPeerLocking(pres) {
+			continue
+		}
+		for _, path := range parsed.paths {
+			n := resolveExactNodeByPath(st.Root, path)
+			if n == nil {
+				continue
+			}
+			prev, exists := st.peerNodeLocks[n.ID]
+			if !exists || (peer.ClientID != "" && peer.ClientID < prev.ClientID) {
+				st.peerNodeLocks[n.ID] = pres
+			}
+		}
+	}
+	if len(st.peerNodeLocks) == 0 {
+		return
+	}
+	// Deterministic concurrent-edit tie-breaker: lower ClientID retains the lock;
+	// higher ClientID (or unknown local ID) yields cleanly to prevent conflicts.
+	shouldYield := func(lock PeerNodePresence) bool {
+		if localClientID == "" || lock.ClientID == "" {
+			return true
+		}
+		return localClientID > lock.ClientID
+	}
+	if st.EditingID != 0 {
+		if lock, ok := st.peerNodeLocks[st.EditingID]; ok && shouldYield(lock) {
+			st.finishEdit(false, cb)
+			st.notifyNodeLocked(now, lock)
+		}
+	}
+	if st.LinkNodeID != 0 {
+		if lock, ok := st.peerNodeLocks[st.LinkNodeID]; ok && shouldYield(lock) {
+			st.LinkNodeID = 0
+			st.LinkFocusPending = false
+			st.LinkComposing = false
+			st.LinkBrokenNotice = false
+			st.LinkHandle.CancelFocus()
+			st.notifyNodeLocked(now, lock)
+		}
+	}
+	if st.DragNodeID != 0 {
+		if n := st.Root.FindByID(st.DragNodeID); n != nil {
+			if lock, ok := st.lockedInSubtree(n); ok && shouldYield(lock) {
+				st.resetDrag()
+				st.notifyNodeLocked(now, lock)
+			}
+		}
+	}
+	if st.TopicDragID != 0 {
+		if n := st.Root.FindByID(st.TopicDragID); n != nil {
+			if lock, ok := st.lockedInSubtree(n); ok && shouldYield(lock) {
+				st.endTopicDrag(false, cb)
+				st.notifyNodeLocked(now, lock)
+			}
+		}
+	}
+}
+
+func (st *BlockState) lockedByPeer(nodeID int) (PeerNodePresence, bool) {
+	if st == nil || nodeID == 0 || len(st.peerNodeLocks) == 0 {
+		return PeerNodePresence{}, false
+	}
+	lock, ok := st.peerNodeLocks[nodeID]
+	return lock, ok
+}
+
+func (st *BlockState) lockedInSubtree(n *Node) (PeerNodePresence, bool) {
+	if st == nil || n == nil || len(st.peerNodeLocks) == 0 {
+		return PeerNodePresence{}, false
+	}
+	if lock, ok := st.peerNodeLocks[n.ID]; ok {
+		return lock, true
+	}
+	for _, ch := range n.Children {
+		if lock, ok := st.lockedInSubtree(ch); ok {
+			return lock, true
+		}
+	}
+	return PeerNodePresence{}, false
+}
+
+func (st *BlockState) lockedInSelection(includeSubtree bool) (PeerNodePresence, bool) {
+	if st == nil || len(st.peerNodeLocks) == 0 {
+		return PeerNodePresence{}, false
+	}
+	for _, n := range st.selection() {
+		if includeSubtree {
+			if lock, ok := st.lockedInSubtree(n); ok {
+				return lock, true
+			}
+		} else if lock, ok := st.lockedByPeer(n.ID); ok {
+			return lock, true
+		}
+	}
+	return PeerNodePresence{}, false
+}
+
+func (st *BlockState) lockedSheetPeer(sheetIdx int) (PeerSelection, bool) {
+	if st == nil || len(st.allSheetPeers) == 0 {
+		return PeerSelection{}, false
+	}
+	for _, p := range st.allSheetPeers[sheetIdx] {
+		if isMindMapPeerTargetLocking(p) {
+			return p, true
+		}
+	}
+	return PeerSelection{}, false
+}
+
+func (st *BlockState) notifyNodeLocked(now time.Time, lock PeerNodePresence) {
+	if st == nil {
+		return
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	name := mindMapPeerDisplayName(lock.Name)
+	var msg string
+	switch lock.Mode {
+	case "drag":
+		msg = fmt.Sprintf(theme.Tr("%s 正在拖拽此节点，已锁定", "%s is moving this node (locked)"), name)
+	case "link":
+		msg = fmt.Sprintf(theme.Tr("%s 正在编辑此节点链接，已锁定", "%s is editing this node's link (locked)"), name)
+	default:
+		msg = fmt.Sprintf(theme.Tr("%s 正在编辑此节点，已锁定", "%s is editing this node (locked)"), name)
+	}
+	st.showNotice(now, msg)
+}
+
+// paintMiniLockIcon draws a crisp padlock glyph using ui.Painter primitives.
+func paintMiniLockIcon(p *ui.Painter, x, y, size float32, col ui.Color) {
+	if p == nil || size <= 2 {
+		return
+	}
+	bw := size * 0.78
+	bh := size * 0.54
+	bx := x + (size-bw)*0.5
+	by := y + size - bh
+	sw := size * 0.48
+	sh := size * 0.46
+	sx := x + (size-sw)*0.5
+	sy := y + 0.5
+	stroke := max(size*0.14, 1.1)
+	p.Stroke(ui.Rect{X: sx, Y: sy, W: sw, H: sh + bh*0.35}, col, sw*0.5, stroke)
+	p.Fill(ui.Rect{X: bx, Y: by, W: bw, H: bh}, col, max(1.2, size*0.16))
+}
+
 // paintNodePeerRings draws refined soft surface tint + outer glow + crisp border around a mind-map node.
 func paintNodePeerRings(p *ui.Painter, r ui.Rect, radius, step float32, peers []PeerNodePresence, pal theme.Palette, now time.Time) {
 	if p == nil || len(peers) == 0 {
@@ -516,9 +953,10 @@ func paintNodePeerRings(p *ui.Painter, r ui.Rect, radius, step float32, peers []
 	for i := range limit {
 		peer := peers[i]
 		editing := isMindMapPeerActivelyEditing(peer)
+		locking := isMindMapPeerLocking(peer) && !peer.FoldedHint
 		col := peer.Color
 		if i == 0 {
-			p.Fill(r, theme.CollabSurfaceTint(peer.ColorHex, pal, editing), radius)
+			p.Fill(r, theme.CollabSurfaceTint(peer.ColorHex, pal, editing || locking), radius)
 		}
 		r.X -= step
 		r.Y -= step
@@ -529,13 +967,13 @@ func paintNodePeerRings(p *ui.Painter, r ui.Rect, radius, step float32, peers []
 		}
 		radius = max(0, radius+step)
 		haloW := float32(2.6)
-		if editing {
+		if editing || locking {
 			haloW = 2.6 + 1.2*mindMapPulseFactor(now)
 		}
-		p.Stroke(r, theme.CollabGlowColor(peer.ColorHex, pal, editing), radius, haloW)
+		p.Stroke(r, theme.CollabGlowColor(peer.ColorHex, pal, editing || locking), radius, haloW)
 		strokeW := float32(1.5)
-		if editing {
-			strokeW = 1.9
+		if editing || locking {
+			strokeW = 2.0
 		}
 		p.Stroke(r, col, radius, strokeW)
 	}
@@ -557,6 +995,7 @@ func paintMindMapPeerBadge(
 	col := peer.Color
 	ink := theme.CollabBadgeForeground(col)
 	editing := isMindMapPeerActivelyEditing(peer)
+	locking := isMindMapPeerLocking(peer) && !peer.FoldedHint
 	label := mindMapPeerDisplayName(peer.Name)
 	if hint := mindMapPeerModeHint(peer); hint != "" {
 		label += " · " + hint
@@ -566,7 +1005,9 @@ func paintMindMapPeerBadge(
 	const padX float32 = 6
 	const padY float32 = 2.5
 	dotBlockW := float32(8)
-	if editing {
+	if locking {
+		dotBlockW = 12
+	} else if editing {
 		dotBlockW = 14
 	}
 	pillW := padX + dotBlockW + tw + padX
@@ -588,7 +1029,7 @@ func paintMindMapPeerBadge(
 		y = min(max(y, minY), maxY)
 	}
 	pillR := ui.Rect{X: x, Y: y, W: pillW, H: pillH}
-	if editing {
+	if editing || locking {
 		pulse := mindMapPulseFactor(now)
 		halo := ui.Rect{X: pillR.X - 1.5, Y: pillR.Y - 1.5, W: pillR.W + 3, H: pillR.H + 3}
 		p.Fill(halo, col.Alpha(0.18+0.16*pulse), theme.RadiusPill)
@@ -597,7 +1038,9 @@ func paintMindMapPeerBadge(
 	p.Stroke(pillR, theme.CollabBadgeBorder(col, pal), theme.RadiusPill, 0.75)
 
 	cy := pillR.Y + pillR.H*0.5
-	if editing {
+	if locking {
+		paintMiniLockIcon(p, pillR.X+padX-0.5, cy-4.5, 9, ink)
+	} else if editing {
 		basePhase := float64(now.UnixMilli()%900) / 900.0 * 2.0 * math.Pi
 		for i := range 3 {
 			wave := float32(0.45 + 0.55*math.Sin(basePhase-float64(i)*1.05))
