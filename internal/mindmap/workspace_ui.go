@@ -6,7 +6,6 @@ import (
 	bui "block/internal/ui"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -301,130 +300,6 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		}
 	})
 	return barW
-}
-
-func (st *BlockState) canvasHint(c *ui.Context, id string, w, h, tabsWidth float32) {
-	if st.View != ViewMap || st.popup != "" || st.EditingID != 0 || st.LinkNodeID != 0 || st.FindOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
-		return
-	}
-	now := c.Now()
-	if now.IsZero() {
-		now = time.Now()
-	}
-	if st.noticeText != "" && !st.noticeUntil.IsZero() {
-		if now.Before(st.noticeUntil) {
-			c.After(st.noticeUntil.Sub(now) + 16*time.Millisecond)
-		} else {
-			st.noticeText = ""
-			st.noticeUntil = time.Time{}
-		}
-	}
-
-	var text string
-	glyph := icons.MapMouse
-	emphasized := false
-
-	switch {
-	case st.panState == "pan":
-		glyph = icons.MapHand
-		emphasized = true
-		if st.panRight {
-			text = theme.Tr("正在平移，松开右键结束", "Panning · release right button to finish")
-		} else {
-			text = theme.Tr("正在平移，松开结束", "Panning · release to finish")
-		}
-	case st.panState == "pressed" || st.panState == "held":
-		glyph = icons.MapHand
-		emphasized = true
-		if st.panRight {
-			text = theme.Tr("拖动平移，松开打开菜单", "Drag to pan, release for menu")
-		} else {
-			text = theme.Tr("拖动平移画布", "Drag to pan canvas")
-		}
-	case st.boxSelectActive():
-		glyph = icons.MapFrame
-		emphasized = true
-		_, boxSet := st.boxSelectResult(st.BoxAdditive)
-		cnt := len(boxSet)
-		if cnt == 0 {
-			if selID, _ := st.boxSelectResult(st.BoxAdditive); selID != 0 {
-				cnt = 1
-			}
-		}
-		text = fmt.Sprintf(theme.Tr("已框选 %d 个主题，松开完成", "%d topics selected · release to finish"), cnt)
-	case st.noticeText != "":
-		text = st.noticeText
-	case st.hoverHint != "":
-		text = st.hoverHint
-	case st.tool != "":
-		glyph = icons.Icon("map-" + st.tool)
-		emphasized = true
-		switch st.tool {
-		case "relation":
-			if st.SelectedID != 0 {
-				text = theme.Tr("点选目标主题，Esc 取消", "Click destination topic · Esc to cancel")
-			} else {
-				text = theme.Tr("点选起点，再选择目标主题", "Click source topic, then destination")
-			}
-		case "summary":
-			text = theme.Tr("点选要添加概要的分支", "Click a branch to add summary")
-		case "frame":
-			text = theme.Tr("点选要添加外框的分支", "Click a branch to add frame")
-		default:
-			text = theme.Tr("选择主题 · Esc 取消", "Choose a topic · Esc to cancel")
-		}
-	case st.hand:
-		glyph = icons.MapHand
-		text = theme.Tr("手形工具已开启，左键拖动平移", "Hand tool active · left-drag to pan")
-	default:
-		text = theme.Tr("右键新建主题，按住拖动平移", "Right-click for menu · hold & drag to pan")
-	}
-
-	edge := theme.Space10
-	leftEdge := tabsWidth + edge + 8
-	rightEdge := w - zoomHUDWidth(w) - edge - 8
-	space := rightEdge - leftEdge
-	above := space < 244
-
-	// Avoid overlapping the transient fullscreen "Esc to exit" banner with the idle hint.
-	idleOnly := !emphasized && st.noticeText == "" && st.hoverHint == "" && !st.hand
-	if idleOnly && st.Fullscreen && !st.fsAnimActive && !st.fsEscHintShown {
-		return
-	}
-	// Avoid crowding ultra-compact inline cards with the ambient idle hint when lifted above the bars.
-	if above && idleOnly && h < 260 {
-		return
-	}
-
-	bottom := float32(16)
-	if above {
-		bottom = 52
-	}
-	pal := theme.Ocean()
-	fg := pal.TextSecondary
-	bg := pal.CodeBG.Alpha(0.92)
-	if emphasized {
-		fg = pal.Accent
-		bg = pal.Selected
-	}
-	pill := ui.Row(c.Key("mm-drag-hint-" + id)).Absolute().Bottom(bottom).IgnoreInput(true)
-	if above {
-		pill.Left(0).Right(0).Justify(ui.Center)
-	} else {
-		pill.Left(leftEdge).Width(space).Justify(ui.Center)
-	}
-	pill.Children(func() {
-		badge := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Padding(theme.Space4, theme.Space10).Radius(theme.RadiusPill).Background(bg)
-		if emphasized {
-			badge.Border(1, pal.Accent.Alpha(0.28))
-		}
-		badge.Children(func() {
-			if glyph != "" && st.noticeText == "" && st.hoverHint == "" {
-				icons.Draw(c, glyph, theme.IconMicro, pal.MonoIconColors(fg))
-			}
-			ui.Text(c, text).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-		})
-	})
 }
 
 func (st *BlockState) selectionBarPosition(sel *Node, btnCount int) (float32, float32, bool) {

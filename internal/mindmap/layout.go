@@ -1757,8 +1757,19 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				pad := float32(3) * scale
 				ringR := ui.Rect{X: sx - pad, Y: sy - pad, W: sw + pad*2, H: sh + pad*2}
 				rootRad := min(sh*0.5, layoutRootH*0.5*scale)
+				hasPreset := n.Decor.Style > 0 || (n.Depth == 0 && n.Decor.Tone > 0)
+				presetStyle := n.Decor.Style
+				if hasPreset && presetStyle == 0 {
+					presetStyle = 4
+				}
 				ringRad := theme.RadiusLG * scale
-				if n.Depth == 0 {
+				if hasPreset {
+					if pr := presetRadius(rect, presetStyle, scale); pr > 0 {
+						ringRad = pr + pad
+					} else {
+						ringRad = 0
+					}
+				} else if n.Depth == 0 {
 					ringRad = rootRad + pad
 				}
 
@@ -1771,21 +1782,31 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					dimFactor = 0.28
 				}
 
-				if n.Decor.Style > 0 || n.Depth == 0 && n.Decor.Tone > 0 {
-					style := n.Decor.Style
-					if style == 0 {
-						style = 4
-					}
+				if hasPreset {
+					nodeRad := presetRadius(rect, presetStyle, scale)
 					if isEditing {
 						haloW := float32(3.5) * scale
 						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
-						p.Fill(haloR, pal.Accent.Alpha(0.24), ringRad+haloW)
+						haloRad := float32(0)
+						if nodeRad > 0 {
+							haloRad = nodeRad + haloW
+						}
+						p.Fill(haloR, pal.Accent.Alpha(0.24), haloRad)
 					}
-					paintPreset(p, rect, style, col, pal, scale)
+					paintPreset(p, rect, presetStyle, col, pal, scale)
 					if isEditing {
-						p.Stroke(rect, pal.Accent, ringRad, max(1.5*scale, 1.2))
-					} else if isSelected || isHovered {
-						p.Stroke(ringR, pal.Accent, ringRad, max(1, scale*1.5))
+						p.Stroke(rect, pal.Accent, nodeRad, max(1.5*scale, 1.2))
+					} else if isSelected {
+						ringStroke := pal.Accent
+						if multiActive && !isPrimary {
+							ringStroke = pal.Accent.Alpha(0.75)
+						}
+						if dimFactor < 1 {
+							ringStroke = ringStroke.Alpha(0.45)
+						}
+						p.Stroke(ringR, ringStroke, ringRad, max(1.6*scale, 1.2))
+					} else if isHovered {
+						p.Stroke(ringR, pal.Accent.Alpha(0.45), ringRad, max(1, scale*1.2))
 					}
 				} else {
 					switch n.Depth {
@@ -2062,7 +2083,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 
 				// Root node uses an outset selection pill ring; depth >= 1 uses soft selection tint.
-				if isSelected && n.Depth == 0 {
+				if isSelected && n.Depth == 0 && !hasPreset {
 					ringStroke := pal.Accent
 					if multiActive && !isPrimary {
 						ringStroke = pal.Accent.Alpha(0.75)

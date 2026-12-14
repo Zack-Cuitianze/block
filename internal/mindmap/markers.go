@@ -16,14 +16,18 @@ func dashedBox(p *ui.Painter, r ui.Rect, radius, width float32, col ui.Color) {
 	path.MoveTo(x+d, y).LineTo(u-d, y).QuadTo(u, y, u, y+d).LineTo(u, v-d).QuadTo(u, v, u-d, v).LineTo(x+d, v).QuadTo(x, v, x, v-d).LineTo(x, y+d).QuadTo(x, y, x+d, y).Close().Dash(0, width*3, width*2)
 	p.StrokePath(&path, width, col)
 }
-func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Palette, z float32) {
-	rad := theme.RadiusMD * z
+func presetRadius(r ui.Rect, style int, z float32) float32 {
 	switch style {
 	case 4, 6:
-		rad = r.H / 2
+		return r.H / 2
 	case 5, 7:
-		rad = 0
+		return 0
+	default:
+		return theme.RadiusMD * z
 	}
+}
+func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Palette, z float32) {
+	rad := presetRadius(r, style, z)
 	if solidPreset(style) {
 		mix := float32(.27)
 		if pal.Dark {

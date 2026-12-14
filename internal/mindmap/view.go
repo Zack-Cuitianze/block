@@ -5529,9 +5529,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.renderMarkQuickBar(c, id, cb)
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
-		tabsW := st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
+		st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
 		st.renderZoomHUD(c, id, cb)
-		st.canvasHint(c, id, cw, ch, tabsW)
 	}
 	st.showTools(c, id, cb)
 
@@ -6261,7 +6260,7 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 	multi := st.hasMultiSelect()
 	btnCount := 2
 	if !multi {
-		btnCount = 5 // edit, task, link, style, more
+		btnCount = 3 // task, link, style
 		if len(sel.Children) > 0 {
 			btnCount++ // fold/unfold
 		}
@@ -6315,9 +6314,6 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 			}
 		}
 
-		if !multi {
-			renderPillBtn("mm-qb-edit-"+id, icons.Pencil, theme.Tr("编辑主题 · F2", "Edit topic · F2"), false, false, func() { st.beginEdit(sel, false) })
-		}
 		all := true
 		for _, n := range st.selection() {
 			all = all && n.Task != nil
@@ -6370,20 +6366,6 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 				st.popup = "style"
 			}
 			c.Invalidate()
-		}
-		if !multi {
-			more := st.mapButton(c, "mm-qb-more-"+id, icons.More, theme.Tr("更多操作", "More actions"), st.popup == "ctx-node" && !st.ctxDirect)
-			if more.Clicked() {
-				if st.popup == "ctx-node" && !st.ctxDirect {
-					st.resetTools()
-				} else {
-					st.resetTools()
-					st.anchor = more.Bounds()
-					st.ctxDirect = false
-					st.popup = "ctx-node"
-				}
-				c.Invalidate()
-			}
 		}
 	})
 }
