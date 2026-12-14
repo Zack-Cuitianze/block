@@ -4057,7 +4057,6 @@ func (st *BlockState) renderFullscreenEscHint(c *ui.Context, id string, cfg Conf
 func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
 	glass := theme.GlassShellEnabled()
-	narrow := !fullscreen && st.inlineCardRectValid && st.inlineCardRect.W > 0 && st.inlineCardRect.W < 520
 	mapView := st.View == ViewMap
 	width, _ := st.expectedCanvasSize(fullscreen)
 	if fullscreen {
@@ -4135,16 +4134,23 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						{ViewOutline, icons.ListBullet, theme.Tr("大纲", "Outline")},
 						{ViewSource, icons.Source, theme.Tr("源码", "Source")},
 					}
+					// Reserve one label slot so switching tabs doesn't
+					// make the capsule resize between short and long view names.
+					var labelWidth float32
+					for _, tab := range tabs {
+						w, _ := c.MeasureText(0, ui.Span{Text: tab.label, Size: theme.FontSmall, Weight: theme.WeightControl})
+						labelWidth = max(labelWidth, w)
+					}
+					activeWidth := 2*theme.Space8 + theme.IconInline + theme.Space4 + float32(math.Ceil(float64(labelWidth)))
 					for _, tab := range tabs {
 						active := st.View == tab.mode
-						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
-							Height(btnSize).PaddingX(theme.Space8).Radius(btnRadius).
-							AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
-						if compact {
-							btn.Size(btnSize, btnSize).PaddingX(0).Center()
-						} else if narrow {
-							btn.PaddingX(theme.Space6)
+						tabWidth := btnSize
+						if active {
+							tabWidth = activeWidth
 						}
+						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
+							Size(tabWidth, btnSize).Center().Radius(btnRadius).
+							Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
 						hov := btn.Hovered()
 						prs := btn.Pressed()
 						fg := pal.TextSecondary
@@ -4172,7 +4178,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						st.keepCanvasButtonFocus(c, btn)
 						btn.Children(func() {
 							icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
-							if !compact {
+							if active {
 								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 							}
 						})
