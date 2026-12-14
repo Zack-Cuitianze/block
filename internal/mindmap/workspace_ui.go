@@ -874,7 +874,11 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						step = 3
 					}
 					for j := 0; j < len(names); j += step {
-						ui.Row(c).FillWidth().Gap(theme.Space4).Children(func() {
+						row := ui.Row(c).FillWidth().Gap(theme.Space4)
+						if mode == "frame" {
+							row.Padding(3).Gap(3).Radius(theme.RadiusMD).Background(pal.SegmentedTrackBG())
+						}
+						row.Children(func() {
 							for i := j; i < min(j+step, len(names)); i++ {
 								idx := i
 								btnH := theme.HeightControl + 6
@@ -886,7 +890,8 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									Center().Cursor(ui.CursorPointer).Label(names[idx])
 								if idx == style {
 									if mode == "frame" {
-										btn.Background(pal.Selected)
+										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.Border)
+										bui.Elevate(btn, theme.ElevationRaised)
 									} else {
 										btn.Background(pal.Selected).Border(1.2, pal.Accent)
 									}
@@ -920,16 +925,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 										capSpan := ui.Span{Text: names[idx], Size: theme.FontMicro, Weight: capWeight, Color: capCol}
 										cw, _ := p.MeasureText(0, capSpan)
 										p.RichText(r.X+(r.W-cw)/2, box.Y+box.H+4, 0, capSpan)
-										if idx == style {
-											const badge = float32(14)
-											br := ui.Rect{X: r.X + r.W - badge - 2, Y: r.Y + 2, W: badge, H: badge}
-											p.Fill(br, pal.Text, badge/2)
-											p.Stroke(br, pal.Paper, badge/2, 1.5)
-											var ck ui.Path
-											ck.Cap(ui.RoundCap).Join(ui.RoundJoin)
-											ck.MoveTo(br.X+4.1, br.Y+7.3).LineTo(br.X+6.2, br.Y+9.5).LineTo(br.X+10.0, br.Y+4.8)
-											p.StrokePath(&ck, 1.6, pal.Paper)
-										}
 										return
 									}
 									k := idx

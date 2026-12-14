@@ -285,43 +285,34 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 			alpha := float32(.06)
 			if a.Style == 2 {
 				alpha = .17
-				if selected {
-					alpha = .20
-				}
-			}
-			if selected {
-				haloW := max(float32(4)*z, 3)
-				haloOff := haloW * 0.5
-				haloR := ui.Rect{X: rect.X - haloOff, Y: rect.Y - haloOff, W: rect.W + haloOff*2, H: rect.H + haloOff*2}
-				haloAlpha := float32(0.18)
-				if pal.Dark {
-					haloAlpha = 0.24
-				}
-				p.Stroke(haloR, col.Alpha(haloAlpha), rad+haloOff, haloW)
 			}
 			p.Fill(rect, col.Alpha(alpha), rad)
 			if a.Style == 0 {
 				dashedBox(p, rect, rad, sw, col)
 			} else if a.Style == 1 {
 				p.Stroke(rect, col, rad, sw)
-			} else if selected {
-				p.Stroke(rect, col.Alpha(0.35), rad, max(1, z))
 			}
 			if selected {
-				dotR := max(float32(3.5)*z, 3)
-				dotOff := max(float32(2)*z, 1.5)
-				dotStroke := max(1.5*z, 1.3)
-				corners := [4][2]float32{
-					{rect.X - dotOff, rect.Y - dotOff},
-					{rect.X + rect.W + dotOff, rect.Y - dotOff},
-					{rect.X - dotOff, rect.Y + rect.H + dotOff},
-					{rect.X + rect.W + dotOff, rect.Y + rect.H + dotOff},
+				pad := max(float32(6)*z, 5)
+				boxR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
+				guideAlpha := float32(0.20)
+				if pal.Dark {
+					guideAlpha = 0.26
 				}
-				for _, pt := range corners {
-					dr := ui.Rect{X: pt[0] - dotR, Y: pt[1] - dotR, W: dotR * 2, H: dotR * 2}
-					p.Fill(dr, pal.Paper, dotR)
-					p.Stroke(dr, col, dotR, dotStroke)
-				}
+				dashedBox(p, boxR, rad+pad*0.5, max(1, z), pal.Text.Alpha(guideAlpha))
+
+				bx, by := boxR.X-1, boxR.Y-1
+				bu, bv := boxR.X+boxR.W+1, boxR.Y+boxR.H+1
+				arm := min(max(float32(9)*z, 7.5), boxR.W*0.35, boxR.H*0.35)
+				cr := min(max(float32(5)*z, 4), arm*0.65)
+				bw := max(1.8, 2.0*z)
+				var corners ui.Path
+				corners.Cap(ui.RoundCap).Join(ui.RoundJoin)
+				corners.MoveTo(bx, by+arm).LineTo(bx, by+cr).QuadTo(bx, by, bx+cr, by).LineTo(bx+arm, by)
+				corners.MoveTo(bu-arm, by).LineTo(bu-cr, by).QuadTo(bu, by, bu, by+cr).LineTo(bu, by+arm)
+				corners.MoveTo(bx, bv-arm).LineTo(bx, bv-cr).QuadTo(bx, bv, bx+cr, bv).LineTo(bx+arm, bv)
+				corners.MoveTo(bu-arm, bv).LineTo(bu-cr, bv).QuadTo(bu, bv, bu, bv-cr).LineTo(bu, bv-arm)
+				p.StrokePath(&corners, bw, pal.Text)
 			}
 		case "summary":
 			u := b.MaxX + 9
