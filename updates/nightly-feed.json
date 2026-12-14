@@ -1,10 +1,74 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T15:09:41.468Z",
-  "latest_version": "1.0.1119",
-  "latest_tag": "v1.0.1119",
+  "updated_at": "2026-12-14T15:14:25.770Z",
+  "latest_version": "1.0.1120",
+  "latest_tag": "v1.0.1120",
   "releases": [
+    {
+      "version": "1.0.1120",
+      "tag": "v1.0.1120",
+      "published_at": "2026-12-14T15:14:24Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1120",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "思维导图：协作时可以看到其他人正在查看的具体画布，正在编辑的节点会高亮显示。",
+          "思维导图：新增节点级编辑锁定，同一节点同一时间只能由一人编辑。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "思维导图：适配主线移除悬停提示的变化。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Mind Map: Collaborators can now see which specific canvas others are viewing, and the node being worked on is highlighted.",
+          "Mind Map: Node-level editing locks are added, so only one person can edit a given node at a time."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Mind Map: Adjusted the view to match the upstream removal of the hover hint."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-macos-arm64.dmg",
+          "size": 38734877,
+          "sha256": "f3248ccbd31b36c67b22198a162c6a4cdf0e74c0559b27366c27c60486c0d381"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-macos-x64.dmg",
+          "size": 41696820,
+          "sha256": "84814f4d93978272c272a1488549cfa8a666308339d82ecbef238d770efcfa45"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-windows-x64-setup.exe",
+          "size": 36902574,
+          "sha256": "72f320e559c4f395b5c9c3d0b9ba37f43c3b3ec3dab55514a4ab85f4dd77c703"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-linux-x64.deb",
+          "size": 37681406,
+          "sha256": "642cd72d70b86d1ff39de5871ee37338db6b0a21c1b9597b1554fac3ec3d90f0"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-linux-x64.AppImage",
+          "size": 46610936,
+          "sha256": "10fe40d83e940daa59b8c7a7974b47ae286c060da6a0f655499ceea0afd7b5ef"
+        }
+      ]
+    },
     {
       "version": "1.0.1119",
       "tag": "v1.0.1119",
@@ -40,38 +104,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1119/block-macos-arm64.dmg",
-          "size": 38699268,
-          "sha256": "f825f9393e0fa64a22478c622a0d54d0ac436511e88f0147497133144f77dd1f"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1119/block-macos-x64.dmg",
-          "size": 41655866,
-          "sha256": "3976ce1fb63303dd5397571c7068220ff63c815f99a79f922ca4fdf028649959"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1119/block-windows-x64-setup.exe",
-          "size": 36855309,
-          "sha256": "e5c9dcfa379ae2eb1517333132f0e5c5c0ea21572ad49e6d62ebef1d5b0d817a"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1119/block-linux-x64.deb",
-          "size": 37631024,
-          "sha256": "9e3926d56a80911f11c6be1199b076bb49663f313458f48aa3408d14253685cf"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1119/block-linux-x64.AppImage",
-          "size": 46545400,
-          "sha256": "c5dd841f665415c2e6ae6b071ad69970e295a3f3bb71ddbd4bf5214215998e90"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1118",
@@ -2468,37 +2501,6 @@
         "improvements": [],
         "fixes": [
           "Shortcuts: Plugin shortcuts now reach the host when a text field has focus, so Copy Path works in the search bar."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1069",
-      "tag": "v1.0.1069",
-      "published_at": "2026-12-08T14:14:02Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1069",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "界面：应用各处的列表行选中与悬停效果，以及滚动区域上下渐隐效果，现在保持一致。"
-        ],
-        "fixes": [
-          "快捷键：查找栏、行内 AI 或斜杠菜单打开时，插件快捷键（如复制路径）现在可以正常使用。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Interface: Selected and hovered list rows, along with scroll edge fades, now look consistent across the app."
-        ],
-        "fixes": [
-          "Shortcuts: Plugin shortcuts, such as Copy Path, now work while the find bar, inline AI, or slash menu is open."
         ],
         "other": []
       },
