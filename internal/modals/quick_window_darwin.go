@@ -74,47 +74,33 @@ func showAndFocusQuickWindow(win *mygo.Window) {
 	focusQuickWindow(win)
 }
 
-var appUnhide struct {
-	once     sync.Once
-	block    objc.Block
-	token    objc.ID
-	forPanel bool // main thread only
+var appVisibility struct {
+	once   sync.Once
+	blocks [2]objc.Block
+	tokens [2]objc.ID
 }
 
-// UnhideForPanel converts an app-wide hide into a hidden workspace before
-// either floating window takes focus. Even a nonactivating panel can cause
-// AppKit to restore all hidden windows when ordered front.
-func UnhideForPanel(main *mygo.Window) bool {
-	appUnhide.forPanel = true
-	defer func() { appUnhide.forPanel = false }()
-	app := objc.ID(objc.GetClass("NSApplication")).Send(objc.RegisterName("sharedApplication"))
-	app.Send(objc.RegisterName("unhideWithoutActivation"))
-	if main == nil || main.IsDestroyed() || main.IsMinimized() || !main.IsVisible() {
-		return false
-	}
-	main.Hide()
-	return true
-}
-
-// OnAppUnhide raises the workspace on a normal return to Block. Skip the
-// synchronous notification from UnhideForPanel before deferring the callback.
-func OnAppUnhide(fn func()) {
-	if fn == nil || !mygo.App.IsReady() {
+// ObserveAppVisibility runs willHide before AppKit captures the windows to
+// restore, and didUnhide on the next turn after it finishes restoring them.
+func ObserveAppVisibility(willHide, didUnhide func()) {
+	if !mygo.App.IsReady() {
 		return
 	}
-	appUnhide.once.Do(func() {
+	appVisibility.once.Do(func() {
 		mygo.RunOnMain(func() {
-			// Deferred one turn: AppKit is still restoring windows while it posts.
-			appUnhide.block = objc.NewBlock(func(_ objc.Block, _ objc.ID) {
-				if !appUnhide.forPanel {
-					go mygo.RunOnMain(fn)
-				}
-			})
-			name := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "NSApplicationDidUnhideNotification")
 			center := objc.ID(objc.GetClass("NSNotificationCenter")).Send(objc.RegisterName("defaultCenter"))
-			appUnhide.token = center.Send(objc.RegisterName("addObserverForName:object:queue:usingBlock:"), name, uintptr(0), uintptr(0), appUnhide.block)
-			if appUnhide.token != 0 {
-				appUnhide.token.Send(objc.RegisterName("retain"))
+			appVisibility.blocks[0] = objc.NewBlock(func(_ objc.Block, _ objc.ID) {
+				willHide()
+			})
+			appVisibility.blocks[1] = objc.NewBlock(func(_ objc.Block, _ objc.ID) {
+				go mygo.RunOnMain(didUnhide)
+			})
+			for i, notification := range []string{"NSApplicationWillHideNotification", "NSApplicationDidUnhideNotification"} {
+				name := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), notification)
+				token := center.Send(objc.RegisterName("addObserverForName:object:queue:usingBlock:"), name, uintptr(0), uintptr(0), appVisibility.blocks[i])
+				if token != 0 {
+					appVisibility.tokens[i] = token.Send(objc.RegisterName("retain"))
+				}
 			}
 		})
 	})

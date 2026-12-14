@@ -22,8 +22,5 @@ func showAndFocusQuickWindow(win *mygo.Window) {
 	}
 }
 
-// UnhideForPanel is a no-op outside macOS.
-func UnhideForPanel(*mygo.Window) bool { return false }
-
-// OnAppUnhide is a no-op outside macOS.
-func OnAppUnhide(func()) {}
+// ObserveAppVisibility is a no-op outside macOS.
+func ObserveAppVisibility(func(), func()) {}

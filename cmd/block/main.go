@@ -442,17 +442,15 @@ func main() {
 		}
 		mygo.App.SetMenu(app.BuildMenuBar(buildShortcutsMap(cur), actions))
 	}
-	// Keep subsequent hotkeys in floating windows until the user returns
-	// to the workspace. Closing or minimizing a window is a separate case.
-	var hiddenForPanel bool
+	// AppKit may unhide Block asynchronously even for a nonactivating panel.
+	// Remember the shortcut until the workspace is explicitly shown again.
+	var hiddenByApp, panelRequested bool
 	preparePanel := func() bool {
-		if runtime.GOOS == "darwin" && mygo.App.IsHidden() {
-			if modals.UnhideForPanel(ws.Window()) {
-				hiddenForPanel = true
-			}
+		if hiddenByApp || (runtime.GOOS == "darwin" && mygo.App.IsHidden()) {
+			panelRequested = true
 			return true
 		}
-		return hiddenForPanel
+		return false
 	}
 
 	syncMenuAndHotkeys := func(cur model.AppState) {
@@ -608,7 +606,7 @@ func main() {
 		app.InitWindowGlass(win, winOpts.Vibrancy)
 		app.InitTrafficLights(win, trafficPt.X, trafficPt.Y)
 		ws.AttachWindow(win)
-		win.OnShow(func() { hiddenForPanel = false })
+		win.OnShow(func() { hiddenByApp, panelRequested = false, false })
 		win.OnBlur(func() {
 			if !isQuitting {
 				app.ScheduleMemoryRelease(3 * time.Second)
@@ -871,26 +869,27 @@ func main() {
 		}
 		ws.QuickNote().AttachDesktop()
 		ws.SearchWindow().AttachDesktop()
-		if !hiddenFlag {
-			// Cmd-Tab can activate Block without another unhide after a panel
-			// was dismissed. Quick Note also activates Block to receive input.
-			mygo.App.OnDidBecomeActive(func() {
-				if hiddenForPanel && !ws.QuickNote().IsVisible() && !ws.SearchWindow().IsVisible() {
+		if runtime.GOOS == "darwin" && !hiddenFlag {
+			// Order the workspace out before macOS hides the app. Otherwise
+			// ordering either floating window front restores the workspace too.
+			modals.ObserveAppVisibility(func() {
+				panelRequested = false
+				w := ws.Window()
+				if w != nil && !w.IsDestroyed() && w.IsVisible() && !w.IsMinimized() {
+					hiddenByApp = true
+					w.Hide()
+				}
+			}, func() {
+				if hiddenByApp && !panelRequested && !mygo.App.IsHidden() {
 					openMainWindow()
 				}
 			})
-			modals.OnAppUnhide(func() {
-				if hiddenForPanel {
+			// Cmd-Tab can activate Block without another unhide after a panel
+			// was dismissed. Quick Note itself activates Block to receive input.
+			mygo.App.OnDidBecomeActive(func() {
+				if hiddenByApp && !ws.QuickNote().IsVisible() && !ws.SearchWindow().IsVisible() {
 					openMainWindow()
-					return
 				}
-				w := ws.Window()
-				if w == nil || w.IsDestroyed() || !w.IsVisible() || w.IsMinimized() {
-					return
-				}
-				w.Show()
-				w.Focus()
-				modals.EnsureWindowSurfaceFocus(w)
 			})
 		}
 		syncMenuAndHotkeys(ws.State())
