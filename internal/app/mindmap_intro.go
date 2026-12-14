@@ -143,11 +143,9 @@ func (w *Workspace) playIntroFilm(c *ui.Context) {
 		w.notify(theme.Tr("无法播放思维导图短片", "Unable to play the mind map film"), "error")
 		return
 	}
-	m.theater.Enter()
-	if !m.theater.Active {
-		player.Close()
-		return
-	}
+	// Cover only Block's current content area. Leave the OS window (including
+	// an already fullscreen window) untouched on both entry and exit.
+	m.theater = bui.VideoTheaterState{Active: true}
 	m.player = player
 	player.SetMuted(false).SetLoop(false).Play()
 	c.Invalidate()
