@@ -333,7 +333,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	}
 	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX, padBottom, padX)
 	if !glassShell {
-		scr.Background(pal.Paper)
+		scr.Background(pal.CodeBG)
 	}
 	// Inline outlines use normal nested scrolling, including handoff to the
 	// note at either end. Only fullscreen owns the entire gesture.
@@ -425,10 +425,10 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 
 	if glassShell && !c.Preferences().ReduceTransparency {
 		if st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.Paper).Height(theme.Space16).ZIndex(0)
+			bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.CodeBG).Height(theme.Space16).ZIndex(0)
 		}
 		if st.OutlineScroll.MaxY-st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.Paper, theme.Space16)
+			bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.CodeBG, theme.Space16)
 		}
 	}
 

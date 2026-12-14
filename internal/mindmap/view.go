@@ -223,6 +223,7 @@ type BlockState struct {
 	inlineCardRectValid bool
 	lastInlineFocused   bool
 
+	firstInlineAt              time.Time
 	inlineBodyMountedThisFrame bool
 	inlineRenderedThisFrame    bool
 	inlineRenderedLastFrame    bool
@@ -3419,7 +3420,9 @@ func (st *BlockState) EnterFullscreen(cb Callbacks) {
 	st.fsEscHintShown = false
 	st.RequestFocus(true)
 
-	if st.shouldAnimateFullscreen() {
+	// Avoid resizing the overlay and camera every frame during initial loading.
+	warm := !st.firstInlineAt.IsZero() && time.Since(st.firstInlineAt) >= time.Second
+	if (warm || st.fsAnimActive) && st.shouldAnimateFullscreen() {
 		fromP := float32(0)
 		if st.fsAnimActive {
 			fromP = clampFloat32(st.fsVisualProgress, 0, 1)
@@ -3708,6 +3711,9 @@ func lerpCameraViewport(from, to Camera, fromW, fromH, toW, toH, curW, curH, t f
 // RenderInline renders the map and reports whether the pointer is over its live card.
 func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg Config, focused bool, cb Callbacks) bool {
 	st.tabFocusClaimedThisFrame = false
+	if st.firstInlineAt.IsZero() {
+		st.firstInlineAt = time.Now()
+	}
 	st.inlineRenderedThisFrame = true
 	st.inlineRenderedLastFrame = true
 	st.SyncSource(source, cfg)
@@ -3732,7 +3738,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
 	bui.DisableContextMenu(card)
 	if theme.GlassShellEnabled() {
-		bui.GroupCardSurface(card).Background(st.glassSurfaceBG(pal))
+		bui.GroupCardSurface(card).Background(pal.CodeBG)
 	} else {
 		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, borderCol)
 	}
@@ -3789,6 +3795,8 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		if st.IsFullscreenOverlayActive() {
 			// Fullscreen was just toggled on during header click; defer body/hint rendering
 			// to RenderFullscreen in this frame so ui.Handle/ScrollState are never bound twice.
+			// Keep the transition origin and document scroll height stable.
+			ui.Box(c).Height(st.inlinePlaceholderInnerHeight(cfg) - mindMapHeaderHeight()).Shrink(0)
 			c.Invalidate()
 			return
 		}
@@ -3910,10 +3918,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	tb := bui.TitleBar(c)
 	st.fsHeaderH = max(tb.Height, mindMapHeaderHeight())
 
-	overlayBG := pal.Paper
-	if theme.GlassShellEnabled() {
-		overlayBG = st.glassSurfaceBG(pal)
-	}
+	overlayBG := pal.CodeBG
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
 	ui.Overlay(c, func() {
 		var overlay ui.Element
@@ -4058,27 +4063,15 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if fullscreen {
 		width, _ = c.Size()
 	}
-	compact := glass && narrow
-	if glass && fullscreen {
-		winW, _ := c.Size()
-		if winW > 0 {
-			compact = winW < 520
-		} else if st.editorBoundsValid {
-			compact = st.editorBounds.W < 520
-		}
-	}
+	compact := width < 760
 	hdrPadX, hdrGap := theme.Space6, theme.Space6
-	btnSize, btnRadius := theme.HeightChrome, theme.RadiusSM
+	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
 	if glass {
 		hdrPadX = theme.GlassShellPad
-		btnSize, btnRadius = theme.GlassCapsuleBtnSize, theme.RadiusPill
-		if compact {
-			hdrPadX, hdrGap = theme.Space4, theme.Space4
-			btnSize = theme.IconButtonBox
-		}
 	}
-	if mapView {
-		compact = width < 760
+	if width < 520 {
+		hdrPadX, hdrGap = theme.Space4, theme.Space4
+		btnSize = theme.HeightMicro
 	}
 	hdrH := mindMapHeaderHeight()
 	var tb ui.TitleBar
@@ -4096,19 +4089,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	if mapView {
-		hdr.Background(pal.CodeBG)
-		btnRadius = theme.RadiusPill
-		btnSize = theme.GlassCapsuleBtnSize
-		if width < 520 {
-			btnSize = theme.HeightMicro
-		}
-	} else if !glass {
-		hdr.Background(pal.Paper)
-		hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
-		})
-	}
+	hdr.Background(pal.CodeBG)
 	renderFullscreenBtn := func() {
 		fsIcon := icons.Maximize
 		fsTip := theme.Tr("全屏", "Fullscreen")
@@ -4143,15 +4124,11 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-				if mapView {
-					mapBar(seg)
-				} else if glass {
-					bui.GlassCapsuleSurface(seg).PaddingX(theme.Space4)
-				}
+				mapBar(seg)
 				// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
 				// the same way browsers surface tab numbers.
 				scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
-				showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact && (!mapView || width > 1050)
+				showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact && width > 1050
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -4191,7 +4168,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							}
 							bui.AnimateSurfaceColors(btn, bg, border, active)
 						}
-						if active && mapView {
+						if active {
 							fg = pal.Accent
 						}
 						sc := viewShortcutLabel(tab.mode)
@@ -4208,8 +4185,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 								bui.Keycap(c, sc)
 							}
 						})
-						if btn.Clicked() {
-							st.SwitchView(tab.mode, true, cb)
+						if btn.Clicked() && !active {
+							// Apply before the next header so every tab and the body see one view.
+							st.pendingView = tab.mode
+							c.Invalidate()
 						}
 					}
 				})
@@ -4240,13 +4219,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		// Right: Context-aware actions tailored to the active view.
 		renderRightActions := func() {
 			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-			if mapView {
-				mapBar(actions)
-			} else if glass {
-				bui.GlassCapsuleSurface(actions).PaddingX(theme.Space4)
-				if compact {
-					actions.Shrink(1).MinWidth(0).Clip()
-				}
+			mapBar(actions)
+			if compact {
+				actions.Shrink(1).MinWidth(0).Clip()
 			}
 			renderActions := func() {
 				// Undo / Redo chrome buttons in Map and Outline views (tucked into More menu on narrow Map widths).
@@ -4576,22 +4551,11 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 
 // --- Body Area (Map / Outline / Source + Floating Overlays) ---
 
-func (st *BlockState) glassSurfaceBG(pal theme.Palette) ui.Color {
-	if st.View == ViewOutline {
-		return pal.Paper
-	}
-	return pal.CodeBG
-}
-
 func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
 	body := ui.Box(c.Key("mm-body-" + id)).FillWidth().Clip()
 	if !theme.GlassShellEnabled() {
-		bodyBG := pal.CodeBG
-		if st.View == ViewOutline {
-			bodyBG = pal.Paper
-		}
-		body.Background(bodyBG)
+		body.Background(pal.CodeBG)
 	}
 	if fullscreen {
 		body.Grow(1).MinHeight(0)
