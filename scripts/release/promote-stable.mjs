@@ -359,7 +359,7 @@ async function main() {
   }
 
   if (candidates.length === 0) {
-    summary(`当前没有比最新稳定版 (${latestStable?.tag_name || "无"}) 更新的每日版，跳过升级。`);
+    summary(`当前没有比最新稳定版 (${latestStable?.tag_name || "无"}) 更新的长青版，跳过升级。`);
     writeOutputs({ promoted: "no", release_tag: latestStable?.tag_name || "", version: latestStableVer || "" });
     return;
   }
@@ -369,7 +369,7 @@ async function main() {
     if (mature.length === 0) {
       const newest = immature[0];
       const ageLabel = newest && newest.ageHours >= 0 ? `${newest.ageHours.toFixed(1)} 小时` : "未知时长";
-      summary(`最近一个每日版 ${newest?.release?.tag_name || "未知"} 已发布 ${ageLabel}，未满 3 天，跳过升级。`);
+      summary(`最近一个长青版 ${newest?.release?.tag_name || "未知"} 已发布 ${ageLabel}，未满 3 天，跳过升级。`);
       writeOutputs({ promoted: "no", release_tag: latestStable?.tag_name || "", version: latestStableVer || "" });
       return;
     }
@@ -415,11 +415,11 @@ async function main() {
   }
 
   for (const reason of skippedReasons) {
-    summary(`跳过每日版 ${reason}`);
+    summary(`跳过长青版 ${reason}`);
   }
 
   if (!selected) {
-    const msg = "没有找到符合发布健康标准的每日版，本次不升级稳定版。";
+    const msg = "没有找到符合发布健康标准的长青版，本次不升级稳定版。";
     if (requestedTag) {
       throw new Error(skippedReasons[0] || msg);
     }
@@ -436,7 +436,7 @@ async function main() {
   });
 
   if (dryRun) {
-    summary(`[dry-run] 将把每日版 ${tag} (${commit.slice(0, 7)}) 升为稳定版。`);
+    summary(`[dry-run] 将把长青版 ${tag} (${commit.slice(0, 7)}) 升为稳定版。`);
     writeOutputs({ promoted: "no", release_tag: tag, version });
     return;
   }
@@ -496,7 +496,7 @@ async function main() {
     missing_linux_win_targets: missingLinuxWin.join(","),
     missing_macos_targets: missingMacos.join(","),
   });
-  summary(`已将每日版 ${tag} 升为稳定版（上一稳定版：${prevStableForDelta?.tag_name || "无"}）。`);
+  summary(`已将长青版 ${tag} 升为稳定版（上一稳定版：${prevStableForDelta?.tag_name || "无"}）。`);
   if (missingLinuxWin.length > 0 || missingMacos.length > 0) {
     summary(
       `检测到缺少从 ${prevStableForDelta?.tag_name} 到 ${tag} 的增量补丁（Linux/Windows: ${missingLinuxWin.join(", ") || "无"}；macOS: ${missingMacos.join(", ") || "无"}），将按需补齐并刷新 feed。`,

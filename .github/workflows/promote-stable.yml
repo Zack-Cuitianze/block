@@ -2,7 +2,7 @@ name: Promote Stable
 
 on:
   schedule:
-    # 每天检查一次；脚本只挑选发布已满 3 天（留 2 小时缓冲）的健康每日版升为稳定版。
+    # 每天检查一次；脚本只挑选发布已满 3 天（留 2 小时缓冲）的健康长青版升为稳定版。
     - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
