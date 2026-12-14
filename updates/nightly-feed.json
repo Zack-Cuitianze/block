@@ -1,10 +1,118 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T15:49:42.927Z",
-  "latest_version": "1.0.1121",
-  "latest_tag": "v1.0.1121",
+  "updated_at": "2026-12-14T16:19:26.337Z",
+  "latest_version": "1.0.1122",
+  "latest_tag": "v1.0.1122",
   "releases": [
+    {
+      "version": "1.0.1122",
+      "tag": "v1.0.1122",
+      "published_at": "2026-12-14T16:19:25Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1122",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "AI 对话：顶栏和起始页的 AI 助手改用独立的对话搭档图标。",
+          "主题：强调色色球移入下拉菜单选项中，所选色球也会显示在下拉触发器内。",
+          "外观设置：明色和暗色主题的色球更易区分，玻璃外壳增加了柔和的弧面反光；主题预览会根据外壳材质和底色自动匹配，无需选择插件。",
+          "设置：输入框的聚焦边框和光晕更加柔和。"
+        ],
+        "improvements": [
+          "思维导图：视图切换栏只展开当前视图名称，其他视图仅显示图标。",
+          "思维导图：视图切换栏不再在按住 Cmd 时显示快捷键提示。",
+          "思维导图：框选样式改用中性角标与分段式轨道，激活的样式段使用选中边框色。",
+          "思维导图：启动时全屏过渡更稳定，视图切换更顺畅，大纲背景保持统一。",
+          "主题：青野绿升级为海雾青碧，并统一全局柔光聚焦环、浮层确认按钮与导图配色。",
+          "速记：空行提示在英文界面下不再显示中文逗号键帽。",
+          "菜单：全局弹出菜单的间距和定位保持一致，思维导图菜单离触发按钮更近。",
+          "思维导图：视图切换栏恢复中性紧凑样式，样式面板、标记右键菜单、多画布栏和速查锚点已恢复正常。",
+          "侧栏：玻璃底栏中的笔记本切换器不再被截断，文件树键盘导航光标已补回。"
+        ],
+        "fixes": [
+          "思维导图：选中后的工具栏固定在顶栏中间，不再随主题变化。",
+          "思维导图：全屏时各视图切换都固定在左侧，退出全屏后统一显示在右上角。",
+          "思维导图：取消选中后切换视图，不再自动选中中心主题或显示工具栏。",
+          "思维导图：禁止删除唯一的中心主题，并确保所有中心主题名称非空。",
+          "编辑器：修正空行加号按钮的悬停提示文案。",
+          "设置：设置侧栏的展开与窄窗自动收起逻辑已与主界面对齐。",
+          "编辑器：拖选单个块时会显示工具栏。",
+          "插件：多行输入框修正了药丸形圆角，聚焦边框保持一致。",
+          "外观设置：修正了顶栏的面包屑导航。"
+        ],
+        "other": [
+          "功能位置：撤回此前对青野绿、海雾青碧、柔光聚焦环及思维导图配色的改动。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "AI Chat: The assistant now uses a dedicated conversation-partner icon in the title bar and on the start page.",
+          "Themes: Accent color swatches now appear inside the dropdown menu options, and the selected swatch is shown in the dropdown trigger.",
+          "Appearance Settings: Light and dark theme swatches are easier to tell apart, and glass shells have a subtle curved highlight. Theme previews automatically match the shell material and base color without requiring a plugin to be selected.",
+          "Settings: Input fields have a softer focus border and glow."
+        ],
+        "improvements": [
+          "Mindmap: The view switcher expands only the current view's name, while other views show icons only.",
+          "Mindmap: The view switcher no longer shows Cmd-key shortcut hints.",
+          "Mindmap: Frame selection now uses neutral corner brackets and a segmented track, and the active style segment uses the selected border color.",
+          "Mindmap: Fullscreen transitions on launch and view switching are more stable, and the outline background is now consistent.",
+          "Themes: The Qingye green accent has been upgraded to Haiwu Qingbi (sea-mist teal), with a unified soft focus ring, overlay confirm buttons, and mindmap colors across the app.",
+          "Quick Notes: The empty-line hint no longer shows the Chinese comma keycap in English.",
+          "Menus: Global popup menus share consistent spacing and positioning, and the Mind Map menu sits closer to its trigger button.",
+          "Mind Map: The view switcher bar returns to its neutral compact style, and the style panel, marker context menu, multi-canvas bar, and quick-reference anchors are restored.",
+          "Sidebar: The notebook switcher in the glass bottom bar is no longer truncated, and keyboard navigation in the file tree shows its cursor again."
+        ],
+        "fixes": [
+          "Mindmap: The toolbar for a selected item now stays pinned at the top center and no longer changes with the theme.",
+          "Mindmap: View switching stays on the left in full screen, and after exiting full screen it appears in the top-right corner.",
+          "Mindmap: Switching views after deselecting no longer automatically selects the central topic or shows the toolbar.",
+          "Mindmap: The only central topic can no longer be deleted, and all central topics now have non-empty names.",
+          "Editor: The hover tooltip on the plus button in empty lines has been corrected.",
+          "Settings: The sidebar's expand and auto-collapse behavior in narrow windows now matches the main interface.",
+          "Editor: Dragging to select a single block now shows the toolbar.",
+          "Plugins: Multi-line input boxes have corrected pill-shaped corners and a consistent focus border.",
+          "Appearance Settings: The breadcrumb in the title bar is corrected."
+        ],
+        "other": [
+          "Reverted: Area: Previous changes to the Qingye green, sea mist cyan, soft focus ring, and Mind Map color scheme have been undone."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1122/block-macos-arm64.dmg",
+          "size": 38758723,
+          "sha256": "faa9ee912bf5d6c91c627a0d9cab15e94223a6f65eb37a8f1cfc64da464b09a4"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1122/block-macos-x64.dmg",
+          "size": 41735428,
+          "sha256": "77378d502f647b72e3901aae081635d48a69a710b203ac255724f363f47c7287"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1122/block-windows-x64-setup.exe",
+          "size": 36909183,
+          "sha256": "b1cb3a12a03f7e365bce522f17f29b05a09b5a0f8ef258f63ac0ab503a2dfcac"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1122/block-linux-x64.deb",
+          "size": 37689708,
+          "sha256": "d5739f5e944d839c96363a8a3b29110b7a95b11b60d2ffd2c26de5e06811b1b4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1122/block-linux-x64.AppImage",
+          "size": 46602744,
+          "sha256": "bfc313c1c8c844fafbb2e0eec6c725173e33958375d6fab242b2ae589b04a875"
+        }
+      ]
+    },
     {
       "version": "1.0.1121",
       "tag": "v1.0.1121",
@@ -34,106 +142,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-macos-arm64.dmg",
-          "size": 38743987,
-          "sha256": "080b10ccb6bd8c4f682a032ba22a3d2eb2f3b6a85cfbee60262a071bc8c5252f"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-macos-x64.dmg",
-          "size": 41717070,
-          "sha256": "7e1a8a650c228ff7011e77ffa992361894c1d3b8502473a1f24f7045d42caee2"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-windows-x64-setup.exe",
-          "size": 36912786,
-          "sha256": "acc8625108e72e9fc0a36726a488fd0e5dc8d0b89c47aeb6ac65173d2081e303"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64.deb",
-          "size": 37679300,
-          "sha256": "bcd688820c54a24a760b096472fc708c3afae2e5b4c9290321fa87b28dbd9978"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64.AppImage",
-          "size": 46602744,
-          "sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1120",
-          "from_sha256": "10fe40d83e940daa59b8c7a7974b47ae286c060da6a0f655499ceea0afd7b5ef",
-          "to_sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1120-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64-delta-1.0.1120-to-1.0.1121.bpatch",
-          "size": 28685469,
-          "sha256": "50a9d60baaf9b264fda000d8ae534030f609da2cf247e0ef15ca8d9e80c44224"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1119",
-          "from_sha256": "c5dd841f665415c2e6ae6b071ad69970e295a3f3bb71ddbd4bf5214215998e90",
-          "to_sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1119-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64-delta-1.0.1119-to-1.0.1121.bpatch",
-          "size": 28926557,
-          "sha256": "aacca9529d42d71585d1b2466804995f3e0acb994cd77696c1519caa0fed9c33"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1085",
-          "from_sha256": "c814bf9fd0ce381ed462805a1add58b24ed1f2c002c090b06527f754b8907d19",
-          "to_sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1085-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64-delta-1.0.1085-to-1.0.1121.bpatch",
-          "size": 31697057,
-          "sha256": "9452f186e87e5392c8ecdf8905c6c9b0d0212acd104d340febc3fa2de5e637d2"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1120",
-          "from_sha256": "fe95d71ac3e6b1fc8655443d1d026cd24691672fb9997ab3225545707e21d77c",
-          "to_sha256": "9cb4f34da699c53ea7977df827ae2e2f10f1746ca531258887595a6fef0b6322",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1120-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-windows-x64-delta-1.0.1120-to-1.0.1121.bpatch",
-          "size": 10892601,
-          "sha256": "9d2e07feabe5c13143bc1dd563c16a78db75a639e6631f207574ce792f234ae2"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1119",
-          "from_sha256": "6f7f4ba88b5ebc2f8fdd84939e9717d5f7ea375090220cc3fec2e01bd8e9a423",
-          "to_sha256": "9cb4f34da699c53ea7977df827ae2e2f10f1746ca531258887595a6fef0b6322",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1119-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-windows-x64-delta-1.0.1119-to-1.0.1121.bpatch",
-          "size": 11369325,
-          "sha256": "4250799472a153e868e7b68f5d246db79912632102d65b7e7327013dd959867d"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1085",
-          "from_sha256": "473d0cf4348bd54f89df90b6eed5ce6336f690b202f18ad87c4ed839527666a5",
-          "to_sha256": "9cb4f34da699c53ea7977df827ae2e2f10f1746ca531258887595a6fef0b6322",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1085-to-1.0.1121.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-windows-x64-delta-1.0.1085-to-1.0.1121.bpatch",
-          "size": 18634641,
-          "sha256": "d599b54850de3e170b7e0eedb5c1d9408e58f4208523b2c05670db0c652bb1db"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1120",
@@ -2544,37 +2553,6 @@
           "Installer: The macOS default Markdown app integration now supports packaging with CGO disabled.",
           "Installer: Windows delta generation now extracts the updated executable from the installer."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1071",
-      "tag": "v1.0.1071",
-      "published_at": "2026-12-08T14:38:28Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1071",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "右上角停靠栏：新增悬浮停靠栏，提示消息现在会显示在这里。"
-        ],
-        "improvements": [
-          "右上角停靠栏：查找栏现在会显示在这里。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Corner Dock: The top-right overlay dock now hosts toast notifications."
-        ],
-        "improvements": [
-          "Corner Dock: Find bars now appear in the top-right dock."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
