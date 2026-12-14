@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T10:49:42.027Z",
-  "latest_version": "1.0.1108",
-  "latest_tag": "v1.0.1108",
+  "updated_at": "2026-12-14T11:02:14.262Z",
+  "latest_version": "1.0.1109",
+  "latest_tag": "v1.0.1109",
   "releases": [
+    {
+      "version": "1.0.1109",
+      "tag": "v1.0.1109",
+      "published_at": "2026-12-14T11:02:13Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1109",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "插件商店：已移除 Poop Everywhere 插件。"
+        ],
+        "fixes": [
+          "编辑器：非文本控件和没有特殊功能的高级块不再显示默认右键菜单。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Plugin Store: The Poop Everywhere plugin has been removed."
+        ],
+        "fixes": [
+          "Editor: The default right-click menu no longer appears on non-text controls or on advanced blocks that have no special features."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-macos-arm64.dmg",
+          "size": 38709198,
+          "sha256": "9163d5151a2da45615f49a2c6eb061c500bb2ff5614c636398f4b8a74828dd97"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-macos-x64.dmg",
+          "size": 41672634,
+          "sha256": "c7931fc92c970ce231d220013702af7d3b0400e649940991691acc14b9b229b0"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-windows-x64-setup.exe",
+          "size": 36866192,
+          "sha256": "9926b919cb2da80ffabf345b4a448e61a1fdfd027b7611337df2f107a115bc96"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-linux-x64.deb",
+          "size": 37644362,
+          "sha256": "b0f4d05f724d2cacae9fc85ca0c8d62a3ed1458b76b92babe4941ec73656ba9a"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-linux-x64.AppImage",
+          "size": 46565880,
+          "sha256": "c84bc464ddcd0ac1561f7e915d4a2c43f6be7b240db156bb1b3ca571699cc984"
+        }
+      ]
+    },
     {
       "version": "1.0.1108",
       "tag": "v1.0.1108",
@@ -30,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-macos-arm64.dmg",
-          "size": 38704528,
-          "sha256": "ae51acbf9c26a4354b1f1f2f8fa43df38868dedb1e1b01da5057f1652810aba3"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-macos-x64.dmg",
-          "size": 41665727,
-          "sha256": "2ad0bab44b686ad247bcc57af1015a09ce2b97651ff40b3214b772194a27ec2e"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-windows-x64-setup.exe",
-          "size": 36864495,
-          "sha256": "b9797210b1ddb5b3cd1fa74ae7e405e952b656554eceef7a2d8d76a765b44375"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-linux-x64.deb",
-          "size": 37640032,
-          "sha256": "2fc566c31bff5a90d478fcf00564755cec48db1cd54f9ea1815aa6c3fde753fe"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1108/block-linux-x64.AppImage",
-          "size": 46578168,
-          "sha256": "00cccf4a648272dbf5192681f6665c4f5fc84a6865ba62e57e95d069b934c375"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1107",
@@ -2477,33 +2508,6 @@
         "new": [],
         "improvements": [
           "Video: Cover frame extraction now uses a shared cache, and cover previews are available across all five platforms."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1059",
-      "tag": "v1.0.1059",
-      "published_at": "2026-12-08T08:03:23Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1059",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "输入框：多个弹窗和面板中的文字现在与边框保持适当留白。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Input Fields: Text fields now have consistent spacing from their borders across dialogs and panels."
         ],
         "fixes": [],
         "other": []
