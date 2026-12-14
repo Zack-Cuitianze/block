@@ -54,14 +54,17 @@ func DropdownSelect(
 	pal := theme.Ocean()
 	curVal := *value
 	activeLabel := placeholder
+	var activeSwatch ui.Color
 	for _, opt := range options {
 		if opt.Value == curVal {
 			activeLabel = opt.Label
+			activeSwatch = opt.Swatch
 			break
 		}
 	}
 	if activeLabel == "" && len(options) > 0 {
 		activeLabel = options[0].Label
+		activeSwatch = options[0].Swatch
 	}
 
 	open := state.Open
@@ -88,6 +91,9 @@ func DropdownSelect(
 	if state.FitTrigger {
 		textW, _ := c.MeasureText(0, ui.Span{Text: activeLabel, Size: theme.FontBody})
 		chrome := theme.Space12 + theme.Space8 + theme.IconInline + theme.Space10
+		if activeSwatch.A > 0 {
+			chrome += theme.IconInline + theme.Space8
+		}
 		btn.Width(float32(math.Ceil(float64(textW))) + chrome + theme.Space2).Shrink(0)
 	} else if state.Compact {
 		btn.Width(compactSelectWidth(c, options, placeholder)).Shrink(0)
@@ -132,6 +138,9 @@ func DropdownSelect(
 	})
 
 	btn.Children(func() {
+		if activeSwatch.A > 0 {
+			ui.Box(c).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(activeSwatch).Shrink(0)
+		}
 		ui.Text(c, activeLabel).
 			FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).
