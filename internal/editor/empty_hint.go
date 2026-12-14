@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"time"
+
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
@@ -66,24 +68,27 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 	}
 }
 
-func (s *Session) paintEmptyHintBand(wrap ui.Element, hint *emptyHintSpec, fontSize, lh float32) {
-	if s.minimal || hint == nil || hint.Armed {
-		return
+// Paint on the row behind the handle and marker, without changing text bounds.
+func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, pal theme.Palette) {
+	alpha := float32(0.55)
+	if empty {
+		alpha = 1
 	}
-	pal := theme.Ocean()
-	linePx := fontSize * lh
-	bleed := s.bandBleed()
-	extraH := s.scale(4)
-	wrap.Draw(func(p *ui.Painter, r ui.Rect) {
-		bandH := linePx + extraH
-		band := ui.Rect{
-			X: r.X - bleed,
-			Y: r.Y + (linePx-bandH)*0.5,
-			W: r.W + 2*bleed,
-			H: bandH,
+	alpha = line.AnimateTo("writing-band", alpha, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.CubicBezier(0.2, 0.8, 0.25, 1)})
+	fill := pal.HintBand.Alpha(alpha)
+	bleed := s.bandBleed() + s.scale(2)
+	left := s.handleWidth() - s.scale(24+5)
+	// On indented rows, keep the band clear of ancestor guides.
+	if b.Indent > 0 || b.Kind.IsHeading() {
+		left = s.leftContentGutter() + float32(min(max(b.Indent, 0), 12))*s.indentStep() - bleed
+	}
+	pad := s.scale(2)
+	line.Draw(func(p *ui.Painter, r ui.Rect) {
+		band := ui.Rect{X: r.X + left, Y: r.Y - pad, W: max(0, r.W-left+bleed), H: r.H + 2*pad}
+		p.Fill(band, fill, theme.RadiusSM)
+		if empty {
+			appUi.RecordBounds("empty-line-band", band)
 		}
-		p.Fill(band, pal.HintBand, theme.RadiusSM)
-		appUi.RecordBounds("empty-line-band", band)
 	})
 }
 
@@ -97,7 +102,7 @@ func (s *Session) renderEmptyHintRow(c *ui.Context, hint *emptyHintSpec, fontSiz
 		hintCol = pal.Danger
 	}
 	linePx := fontSize * lh
-	hintRow := ui.Row(c.Key("empty-hint-row")).Absolute().Top(0).Left(s.bandBleed()).Right(0).Height(linePx).
+	hintRow := ui.Row(c.Key("empty-hint-row")).Absolute().Top(0).Left(0).Right(0).Height(linePx).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).IgnoreInput(true)
 	hintRow.Children(func() {
 		txt := ui.Text(c, hint.Text).FontSize(fontSize).FontWeight(weight).TextColor(hintCol).SingleLine()

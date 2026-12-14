@@ -1371,7 +1371,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				if isCollapsedDrag {
 					s.renderCollapsedDragBlock(c, idx, b)
 				} else {
-					s.renderBlockBody(c, idx, b, isFocused, isHovered, readOnly, deleteArmed)
+					s.renderBlockBody(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 				}
 			})
 		})
@@ -1380,7 +1380,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	return isHovered
 }
 
-func (s *Session) renderBlockBody(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
+func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
 	switch b.Kind {
 	case model.BlockDivider:
 		s.renderDividerBlock(c, idx, isFocused)
@@ -1391,7 +1391,7 @@ func (s *Session) renderBlockBody(c *ui.Context, idx int, b *model.Block, isFocu
 	case model.BlockCode, model.BlockRawHTML:
 		s.renderCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 	default:
-		s.renderRichTextBlock(c, idx, b, isFocused, isHovered, readOnly, deleteArmed)
+		s.renderRichTextBlock(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 	}
 	if !s.minimal {
 		if b.Kind.IsHeading() && s.folded[b.ID] {
@@ -1474,7 +1474,7 @@ func (s *Session) textMetrics(kind model.BlockKind) (fontSize float32, weight in
 	return fontSize * s.zoom(), weight, lh
 }
 
-func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
+func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
 	pal := theme.Ocean()
 	dark := pal.Dark
 	fontSize, weight, lh := s.textMetrics(b.Kind)
@@ -1528,7 +1528,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 			}
 			cBtnSz := s.scale(26)
 			// 图标与首行文字垂直居中对齐
-			hdrTop := s.scale(10) + (fontSize*lh-cBtnSz)/2
+			hdrTop := s.calloutFirstLineCenter(fontSize, lh) - cBtnSz/2
 			hdr := ui.Row(c.Key("callout-hdr")).Absolute().Top(hdrTop).Left(s.scale(10)).Height(cBtnSz).
 				AlignItems(ui.Center)
 			hdr.Children(func() {
@@ -1577,7 +1577,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 		inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 		showInlineDiff := s.blockHasInlineRewrite(idx) && s.annotInlineEditBlock != b.ID
 		if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) && !showInlineDiff {
-			s.renderEditableTextBlock(c, idx, b, fontSize, weight, lh, deleteArmed)
+			s.renderEditableTextBlock(c, line, idx, b, fontSize, weight, lh, deleteArmed)
 			s.renderInlineSpanImages(c, b, readOnly)
 			return
 		}
@@ -1894,7 +1894,7 @@ func spanLinkAtOffset(b *model.Block, off int) string {
 	return ""
 }
 
-func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
+func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
 	pal := theme.Ocean()
 	origPlain := b.PlainText()
 	draft := origPlain
@@ -1913,7 +1913,15 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 	if showEmptyHint && !st.Composing() {
 		hint = s.emptyHintFor(b, deleteArmed)
 	}
-	s.paintEmptyHintBand(wrap, hint, fontSize, lh)
+	multiSel := s.hasMultiBlockSelection()
+	bands := s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment")
+	// Keep the writing surface independent of the placeholder, including IME preedit.
+	if showEmptyHint && c.WindowActive() && !s.minimal && !s.embedded && !s.notePreview &&
+		!isDecorated && b.QuoteDepth == 0 && !deleteArmed && !s.dragActive &&
+		!s.hasNonEmptySelection() && len(bands) == 0 && s.jump.block != b.ID &&
+		(b.Kind == model.BlockParagraph || b.Kind.IsList() || (b.Kind.IsHeading() && origPlain == "")) {
+		s.paintWritingBand(line, b, origPlain == "" && !st.Composing(), pal)
+	}
 
 	wrap.Children(func() {
 		s.renderEmptyHintRow(c, hint, fontSize, weight, lh)
@@ -1932,7 +1940,6 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 			s.selSyncPending = false
 		}
 		carryX, carry := s.takeCarryColumn(syncSel)
-		multiSel := s.hasMultiBlockSelection()
 		var multiSelRange [2]int
 		if multiSel {
 			if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
@@ -1986,7 +1993,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 			FocusPending:  s.focusPending,
 			Anchor:        s.selAnchor.Offset,
 			Caret:         s.selHead.Offset,
-			Bands:         s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment"),
+			Bands:         bands,
 			Links:         blockLinks,
 			CodeRanges:    richCodeRanges,
 			CodeBG:        pal.InlineCodeBG,
@@ -2883,7 +2890,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						if hint := s.collabCodeHeaderHint(idx, b, cp, now); hint != "" {
 							lbl += " · " + hint
 						}
-						chip := ui.Row(c.Key("code-peer-" + cp.ClientID)).
+						chip := ui.Row(c.Key("code-peer-"+cp.ClientID)).
 							Height(buttonH).
 							Padding(0, theme.Space6).
 							Radius(theme.RadiusPill).

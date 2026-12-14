@@ -88,6 +88,9 @@ type blockMenuState struct {
 	ActiveIndex   int
 	PointerActive bool
 	Scroll        ui.ScrollState
+	revealActive  bool
+	lastScrollY   float32
+	snapAt        time.Time
 	TriggerRect   ui.Rect
 }
 

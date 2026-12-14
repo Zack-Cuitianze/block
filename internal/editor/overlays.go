@@ -1867,6 +1867,35 @@ func boolToWeight(on bool) int {
 
 // --- 3. Slash & Handle Block Menu Overlay (with internal scroll containment) ---
 
+// Keep native wheel/trackpad scrolling continuous, then settle on a full row.
+// Keyboard navigation must reveal the active command even across separators.
+func (m *blockMenuState) alignSlashScroll(c *ui.Context, entries []blockMenuItem, height, pitch float32) {
+	y := m.Scroll.Y
+	if m.revealActive && !m.PointerActive && m.ActiveIndex >= 0 && m.ActiveIndex < len(entries) {
+		row := 0
+		for _, item := range entries[:m.ActiveIndex] {
+			if !item.Separator {
+				row++
+			}
+		}
+		top := float32(row) * pitch
+		y = min(top, max(y, top+editorMenuRowHeight()-height))
+	} else {
+		now := c.Now()
+		if y != m.lastScrollY {
+			m.lastScrollY = y
+			m.snapAt = now.Add(100 * time.Millisecond)
+		}
+		if now.Before(m.snapAt) {
+			c.After(m.snapAt.Sub(now))
+			return
+		}
+	}
+	m.Scroll.Y = float32(math.Round(float64(y/pitch))) * pitch
+	m.lastScrollY = m.Scroll.Y
+	m.snapAt = time.Time{}
+}
+
 func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 	if s.blockMenu == nil {
 		return
@@ -1924,6 +1953,17 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		}
 	}
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
+	innerH := appUi.MenuInnerMaxHeight(maxH)
+	gap := appUi.MenuPx(theme.MenuGap)
+	pitch := editorMenuRowHeight() + gap
+	// In long slash menus dividers share the inter-row gap so both ends
+	// of the viewport can land on whole commands at any menu scale.
+	snapRows := menu.Mode == menuSlash && estH+2 > maxH && innerH >= editorMenuRowHeight()
+	if snapRows {
+		visible := min(itemCount, int((innerH+gap)/pitch))
+		innerH = appUi.MenuListHeight(visible, editorMenuRowHeight())
+		estH = innerH + 2*appUi.MenuPx(theme.MenuPadding) + 2
+	}
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
@@ -1973,13 +2013,19 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		s.recordOverlayPanel("block-menu", shell)
 
 		shell.Children(func() {
-			sc := appUi.Scroll(c.Key("block-menu-scroll"), &menu.Scroll).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH))
+			if snapRows {
+				menu.alignSlashScroll(c, entries, innerH, pitch)
+			}
+			menu.revealActive = false
+			sc := appUi.Scroll(c.Key("block-menu-scroll"), &menu.Scroll).FillWidth().MaxHeight(innerH)
 			sc.Children(func() {
 				list := ui.Column(c.Key("block-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
 				list.Children(func() {
 					for i, item := range entries {
 						if item.Separator {
-							appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
+							if !snapRows {
+								appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
+							}
 							continue
 						}
 						cmd := item.Kind
@@ -2011,6 +2057,12 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 								}
 							},
 						}, !menu.PointerActive && i == menu.ActiveIndex)
+						if snapRows && i > 0 && entries[i-1].Separator {
+							inset, col := appUi.MenuPx(theme.MenuSeparatorInset), theme.Ocean().MenuSeparator
+							row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+								p.Fill(ui.Rect{X: r.X + inset, Y: r.Y - (gap+1)/2, W: max(0, r.W-2*inset), H: 1}, col, 0)
+							})
+						}
 						if menu.PointerActive && row.Hovered() && !item.Disabled {
 							menu.ActiveIndex = i
 						}

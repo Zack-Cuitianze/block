@@ -79,6 +79,10 @@ func (s *Session) outerFlowWidth() float32 {
 	return s.standardWidth() + s.leftContentGutter() + s.rightContentInset()
 }
 
+func (s *Session) calloutFirstLineCenter(fontSize, lh float32) float32 {
+	return s.scale(10) + fontSize*lh/2
+}
+
 func (s *Session) blockHandleTopScaled(b *model.Block, topGap float32) float32 {
 	z := s.zoom()
 	stripH := 24 * z
@@ -91,7 +95,8 @@ func (s *Session) blockHandleTopScaled(b *model.Block, topGap float32) float32 {
 	case b.Kind == model.BlockImage:
 		return 4 * z
 	case b.Kind == model.BlockCallout:
-		return max(8*z, -topGap)
+		fontSize, _, lh := s.textMetrics(b.Kind)
+		return max(s.calloutFirstLineCenter(fontSize, lh)-stripH/2, -topGap)
 	case b.Kind == model.BlockDivider:
 		return max((18*z-stripH)*0.5, -topGap)
 	case b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML:

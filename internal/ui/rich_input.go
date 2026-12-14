@@ -2274,9 +2274,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 				y := fallbackY + (fallbackH-h)*0.5
 				for _, ln := range lines {
 					if midY >= ln.Rect.Y && midY <= ln.Rect.Y+ln.Rect.H {
-						ty := ln.Baseline - 0.95*opts.FontSize
-						hiY := max(ln.Rect.Y+ln.Rect.H-h, ln.Rect.Y)
-						return min(max(ty, ln.Rect.Y), hiY)
+						return ln.Rect.Y + (ln.Rect.H-h)*0.5
 					}
 				}
 				return y
@@ -2294,6 +2292,10 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 			caretX := cr.X - 1
 			if opts.CaretPos > 0 && cr.X > 1 {
 				caretX = cr.X - 0.5
+				// Leave the slash trigger readable without shifting the insertion point.
+				if opts.CaretPos == 1 && (text == "/" || text == "、") {
+					caretX = cr.X + 1.5
+				}
 			}
 			for _, codeRange := range opts.CodeRanges {
 				if codeRange.End <= codeRange.Start {

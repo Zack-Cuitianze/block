@@ -58,32 +58,6 @@ func (s *Session) onGutterInput(ev ui.InputEvent) {
 	s.typingPointer = &ui.Point{X: ev.X, Y: ev.Y}
 }
 
-func blockHandleTop(b *model.Block, topGap float32) float32 {
-	if b == nil {
-		return 0
-	}
-	const stripH float32 = 24
-	switch {
-	case b.Kind == model.BlockTable:
-		return (tableMinRowHeight - stripH) * 0.5
-	case b.Kind == model.BlockImage:
-		return 4
-	case b.Kind == model.BlockCallout:
-		return max(8, -topGap)
-	case b.Kind == model.BlockDivider:
-		return max((18-stripH)*0.5, -topGap)
-	case b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML:
-		return max(5, -topGap)
-	default:
-		fontSize, _, lh := blockTextMetrics(b.Kind)
-		top := (fontSize*lh - stripH) * 0.5
-		if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
-			top += 2
-		}
-		return max(top, -topGap)
-	}
-}
-
 func (s *Session) resetBlockDrag() {
 	s.dragBlockID = 0
 	s.dragOverIdx = -1

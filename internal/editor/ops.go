@@ -5920,6 +5920,7 @@ func (s *Session) stepSlashMenu(down bool) bool {
 		cur = (cur + step + n) % n
 		if !entries[cur].Separator && !entries[cur].Disabled {
 			s.blockMenu.ActiveIndex = cur
+			s.blockMenu.revealActive = true
 			s.blockMenu.PointerActive = false
 			return true
 		}
