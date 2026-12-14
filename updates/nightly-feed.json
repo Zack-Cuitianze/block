@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T20:19:32.566Z",
-  "latest_version": "1.0.1126",
-  "latest_tag": "v1.0.1126",
+  "updated_at": "2026-12-14T20:25:24.276Z",
+  "latest_version": "1.0.1127",
+  "latest_tag": "v1.0.1127",
   "releases": [
+    {
+      "version": "1.0.1127",
+      "tag": "v1.0.1127",
+      "published_at": "2026-12-14T20:25:23Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1127",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "AI 审阅：新增原地思维导图 Diff 视图，并支持跨多个页面审阅变更。"
+        ],
+        "improvements": [],
+        "fixes": [
+          "全局唤出：macOS 上通过 Raycast 或 ⌘H 隐藏 Block 后，全局快捷键只切换搜索浮窗，唤出速记或搜索时主窗口保持隐藏。隐藏应用时会先收起主窗口，避免系统在唤出小窗时自动恢复它。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "AI Review: Added an in-place mind map diff view and review of changes across multiple pages."
+        ],
+        "improvements": [],
+        "fixes": [
+          "Global Shortcut: On macOS, after Block is hidden with Raycast or ⌘H, the global shortcut now only toggles the search window, and the main window stays hidden when Quick Notes or Search opens. Hiding the app also collapses the main window first, so the system no longer restores it when a quick window appears."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1127/block-macos-arm64.dmg",
+          "size": 39032630,
+          "sha256": "ad7a6189ca3f50cdd0f92a6b6e301bbec7f92262cadd2c4b5573d7ce387e639c"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1127/block-macos-x64.dmg",
+          "size": 42052755,
+          "sha256": "9250d89ac3eaf2a9b2b5e3745de2c36aa41db502548fb8e48ba8162953e6a384"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1127/block-windows-x64-setup.exe",
+          "size": 37202401,
+          "sha256": "af7b08990ab2374415ac02554473fb23c387ceb9a93c90139d10218cb45cae8c"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1127/block-linux-x64.deb",
+          "size": 37988190,
+          "sha256": "9af83760890058739fafd2628a24e9ccc29350720250a02e8e42bafc5722be1f"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1127/block-linux-x64.AppImage",
+          "size": 46877176,
+          "sha256": "13c1b154aaaf2619532a8e05190aad55c11018c9a41ea79562247125e167e93e"
+        }
+      ]
+    },
     {
       "version": "1.0.1126",
       "tag": "v1.0.1126",
@@ -38,38 +100,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1126/block-macos-arm64.dmg",
-          "size": 38876923,
-          "sha256": "3fb699ae5513a0a5ed1dcd489ac5028981b8eb98b7759fc2f90cba5396fd4937"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1126/block-macos-x64.dmg",
-          "size": 41813296,
-          "sha256": "cd7181f09554555a2a317fc4836aa91ec04b737e830f900bbbceceb8d575b2e7"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1126/block-windows-x64-setup.exe",
-          "size": 37003656,
-          "sha256": "4cef5ca0e45228af5e0a96be60fc68e5420618cc8aab5c74dd2a16ae966b484b"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1126/block-linux-x64.deb",
-          "size": 37785088,
-          "sha256": "41578ccec7abae00f493fe0cbe4ec688fcc7bcad673dba98d9906d4990ccd409"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1126/block-linux-x64.AppImage",
-          "size": 46688760,
-          "sha256": "1eb4fb6987fe842c33f466b8809ff85c8adf652151926c2afcbdf6763418813d"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1125",
@@ -2481,41 +2512,6 @@
           "Plugin API: Plugin documentation now covers same-origin plugins, and plugin installation can run automatically without manual setup."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1076",
-      "tag": "v1.0.1076",
-      "published_at": "2026-12-09T14:08:02Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1076",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "侧边栏：右键菜单更加精简并会保持在窗口可视范围内，移动项目时其相对资源也会一并迁移。"
-        ],
-        "fixes": [
-          "PDF 工具栏：浮动工具栏停靠后，其中的控件现在可以正常点击。",
-          "标题栏：窗口较窄时会自动隐藏品牌字标，避免侧栏收起图标被裁切。",
-          "标题栏：现在会根据实际可用宽度显示品牌字标，有空间时即可显示。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Sidebar: Context menus are streamlined and stay within the viewport, and moving items also relocates their relative assets."
-        ],
-        "fixes": [
-          "PDF Toolbar: The floating toolbar dock now allows its controls to be clicked.",
-          "Title Bar: The brand wordmark now hides in narrow windows to prevent clipping of the sidebar collapse icon.",
-          "Title Bar: The brand wordmark now appears whenever the available width allows it."
-        ],
         "other": []
       },
       "assets": []
