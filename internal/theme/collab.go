@@ -29,7 +29,45 @@ func CollabSelectionColor(hexStr string, pal Palette) ui.Color {
 	if pal.Dark {
 		return c.Alpha(0.28)
 	}
-	return c.Alpha(0.20)
+	return c.Alpha(0.18)
+}
+
+// CollabSurfaceTint returns a subtle translucent fill for blocks, cells, and nodes focused by a collaborator.
+func CollabSurfaceTint(hexStr string, pal Palette, editing bool) ui.Color {
+	c := CollabColor(hexStr, pal)
+	if pal.Dark {
+		if editing {
+			return c.Alpha(0.18)
+		}
+		return c.Alpha(0.11)
+	}
+	if editing {
+		return c.Alpha(0.11)
+	}
+	return c.Alpha(0.06)
+}
+
+// CollabGlowColor returns a soft outer halo color distinguishing remote presence from local selection rings.
+func CollabGlowColor(hexStr string, pal Palette, editing bool) ui.Color {
+	c := CollabColor(hexStr, pal)
+	if pal.Dark {
+		if editing {
+			return c.Alpha(0.36)
+		}
+		return c.Alpha(0.22)
+	}
+	if editing {
+		return c.Alpha(0.28)
+	}
+	return c.Alpha(0.16)
+}
+
+// CollabBadgeBorder returns a subtle crisp border around a collaborator pill badge.
+func CollabBadgeBorder(bg ui.Color, pal Palette) ui.Color {
+	if pal.Dark {
+		return pal.Paper.Alpha(0.22)
+	}
+	return bg.Alpha(0.28)
 }
 
 // CollabBadgeForeground returns a legible foreground ink color over the collaborator color badge.

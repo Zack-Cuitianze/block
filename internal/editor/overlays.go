@@ -2380,6 +2380,13 @@ func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation,
 		appUi.AnimateSurfaceColors(card.Radius(theme.RadiusLG), pal.Menu, borderCol, true)
 	}
 	appUi.Probe(card, "annotation-card-"+ann.ID)
+	if annPeers := s.collabAnnotationPeers(ann.ID); len(annPeers) > 0 {
+		now := time.Now()
+		card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			paintCollabCardFrame(p, r, theme.RadiusLG, annPeers, pal, now, false)
+			paintCollabBadgeRow(p, r.X+r.W-6, r.Y+4, r, annPeers, nil, pal, now, true)
+		})
+	}
 	card.Children(func() {
 		switch {
 		case editing:

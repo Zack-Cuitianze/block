@@ -10,7 +10,8 @@ export function presence(doc, changed) {
   const peers = new Map()
   let local = {},
     receive,
-    scheduled = false
+    scheduled = false,
+    editStopTimer = null
   function relative(index) {
     return base(
       Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, index))),
@@ -27,18 +28,23 @@ export function presence(doc, changed) {
     queueMicrotask(() => {
       scheduled = false
       const rows = []
+      const now = Date.now()
       for (const [clientID, p] of peers) {
         try {
           const head = absolute(p.caretRelPos)
-          if (head == null) continue
+          if (head == null && !String(p.target || '').startsWith('title:')) continue
+          const isEditing = Boolean(p.editing) && (!p._receivedAt || now - p._receivedAt <= 3400)
           rows.push({
             clientID,
             name: String(p.name || '访客').slice(0, 32),
             colorHex: /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#547dd0',
-            anchor: absolute(p.selRelPos) ?? head,
+            anchor: head == null ? 0 : (absolute(p.selRelPos) ?? head),
             target: typeof p.target === 'string' ? p.target : '',
-            head,
+            head: head ?? 0,
             readOnly: p.role === 'view',
+            editing: isEditing,
+            editingAtMs: isEditing ? now : 0,
+            activity: typeof p.activity === 'string' ? p.activity : '',
           })
         } catch {
           /* An expired relative position has no visible cursor. */
@@ -53,14 +59,30 @@ export function presence(doc, changed) {
       receive = fn
       refresh()
     },
-    move(anchor, head, target) {
-      local = head < 0 ? {} : { caretRelPos: relative(head), selRelPos: relative(anchor), target }
+    move(anchor, head, target, editing = false, activity = '') {
+      clearTimeout(editStopTimer)
+      const isEditing = Boolean(editing)
+      const now = Date.now()
+      const basePos = head < 0 ? {} : { caretRelPos: relative(head), selRelPos: relative(anchor), target }
+      local = {
+        ...basePos,
+        editing: isEditing,
+        editingAtMs: isEditing ? now : 0,
+        activity: typeof activity === 'string' ? activity : '',
+      }
+      if (isEditing) {
+        editStopTimer = setTimeout(() => {
+          local = { ...local, editing: false, editingAtMs: 0 }
+          changed()
+        }, 2600)
+      }
       changed()
     },
     cursor: () => local,
+    list: () => [...peers.values()],
     receive(peer) {
       const joined = !peers.has(peer.peerId)
-      peers.set(peer.peerId, peer)
+      peers.set(peer.peerId, { ...peer, _receivedAt: Date.now() })
       refresh()
       return joined
     },
@@ -100,7 +122,7 @@ export async function loadEditor() {
   }
 }
 
-export function editor(text, awareness, previews, launch, ready, failed) {
+export function editor(text, awareness, previews, launch, ready, failed, onSummaries) {
   const dock = document.getElementById('dock'),
     tools = document.getElementById('tools')
   const undo = tools.querySelector('[data-action=undo]'),
@@ -156,6 +178,13 @@ export function editor(text, awareness, previews, launch, ready, failed) {
         }, local)
       },
       cursor: (...args) => currentAwareness.move(...args),
+      summaries(raw) {
+        if (onSummaries) {
+          try {
+            onSummaries(JSON.parse(raw))
+          } catch {}
+        }
+      },
       history(value) {
         history = value
         updateButtons()
@@ -198,6 +227,9 @@ export function editor(text, awareness, previews, launch, ready, failed) {
     writable = enabled
     receive?.('access', writable)
     updateButtons()
+  }
+  setEditable.jumpPeer = (clientID) => {
+    if (clientID) receive?.('jumpPeer', clientID)
   }
   setEditable.rebind = (nextText, nextAwareness) => {
     currentText.unobserve(onTextObserve)

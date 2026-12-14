@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"block/internal/theme"
@@ -1485,10 +1486,11 @@ func nodeFirstLineCenterY(n *Node) float32 {
 
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
 type PaintOptions struct {
-	SelectedID  int
-	SelectedIDs map[int]bool
-	PeerColors  map[int][]ui.Color
-	HoveredID   int
+	SelectedID    int
+	SelectedIDs   map[int]bool
+	PeerPresences map[int][]PeerNodePresence
+	Now           time.Time
+	HoveredID     int
 	HoveredHit  HitKind
 	EditingID   int
 	Palette     theme.Palette
@@ -1685,6 +1687,16 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				return LinkStatusExternal
 			}
 			return LinkStatusValid
+		}
+
+		type peerBadgeAnchor struct {
+			bounds ui.Rect
+			peers  []PeerNodePresence
+		}
+		var peerBadgeAnchors []peerBadgeAnchor
+		now := opt.Now
+		if now.IsZero() {
+			now = time.Now()
 		}
 
 		var paintNodes func(n *Node)
@@ -2008,12 +2020,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 					p.Stroke(ringR, ringStroke, ringRad, max(1.6*scale, 1.2))
 				}
-				if colors := opt.PeerColors[n.ID]; len(colors) > 0 {
+				if peers := opt.PeerPresences[n.ID]; len(peers) > 0 && !opt.ExportMode {
 					bounds, radius := ringR, ringRad
 					if n.Depth > 1 {
 						bounds, radius = leafR, leafRad
 					}
-					strokePeerSelections(p, bounds, radius, 2, colors)
+					paintNodePeerRings(p, bounds, radius, 2, peers, pal, now)
+					peerBadgeAnchors = append(peerBadgeAnchors, peerBadgeAnchor{bounds: bounds, peers: peers})
 				}
 				if opt.DragNodeID != 0 && n.ID == opt.DragTargetID && opt.DragPos == DropInside {
 					if n.Depth > 1 {
@@ -2070,6 +2083,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					badgeR := ui.Rect{X: sx, Y: sy, W: sw, H: sh}
 					p.Fill(badgeR, fillC, rad)
 					p.Stroke(badgeR, strokeC, rad, strokeW)
+					if peers := opt.PeerPresences[n.ID]; len(peers) > 0 && !opt.ExportMode {
+						for _, fp := range peers {
+							if fp.FoldedHint {
+								p.Stroke(ui.Rect{X: badgeR.X - 1.5, Y: badgeR.Y - 1.5, W: badgeR.W + 3, H: badgeR.H + 3}, fp.Color, rad+1.5, 1.6)
+								break
+							}
+						}
+					}
 
 					scx := sx + sw*0.5
 					scy := sy + sh*0.5
@@ -2084,6 +2105,17 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 		}
 		paintNodes(root)
+
+		// Pass 2.4: Floating collaborator pill badges above nodes (drawn above all edges & nodes).
+		if !opt.ExportMode && len(peerBadgeAnchors) > 0 {
+			for _, anc := range peerBadgeAnchors {
+				badgeY := anc.bounds.Y - 21
+				if badgeY < r.Y+4 {
+					badgeY = anc.bounds.Y + anc.bounds.H + 4
+				}
+				paintMindMapPeerBadgeRow(p, anc.bounds.X, badgeY, r, anc.peers, pal, now, false)
+			}
+		}
 
 		// Pass 2.5: Floating hover collapse (−) or quick-add (+) action circle.
 		if !opt.ExportMode && !opt.ReadOnly && opt.EditingID == 0 && opt.DragNodeID == 0 && opt.HoveredID != 0 {

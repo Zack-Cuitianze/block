@@ -1041,9 +1041,12 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 			p.Stroke(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusSM, theme.JumpHighlightBorderW)
 			appUi.RecordBounds("outline-target-highlight", band)
 		}
-		if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isPreviewOnlyCodeBlock(idx) {
+		if b.Kind == model.BlockCode && len(s.collabPeersSnapshot()) > 0 && s.isMindMapBlock(idx) {
 			left := s.leftContentGutter()
 			s.paintCollabObject(p, ui.Rect{X: r.X + left, Y: r.Y + topGap, W: r.W - left - rightPad, H: r.H - topGap}, idx, theme.RadiusSM, *pal)
+		}
+		if blockPeers := s.collabBlockPeers(idx); len(blockPeers) > 0 {
+			paintCollabGutterRail(p, r, s.leftContentGutter(), topGap, blockPeers, *pal, time.Now())
 		}
 		if dragTarget {
 			s.paintBlockDropMarker(p, r, b, *pal)
@@ -1391,6 +1394,11 @@ func (s *Session) renderBlockBody(c *ui.Context, idx int, b *model.Block, isFocu
 		s.renderRichTextBlock(c, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 	}
 	if !s.minimal {
+		if b.Kind.IsHeading() && s.folded[b.ID] {
+			if hiddenPeers := s.collabFoldedSectionPeers(idx); len(hiddenPeers) > 0 {
+				s.renderFoldedCollabPeersBar(c, b.ID, hiddenPeers)
+			}
+		}
 		s.renderBlockAnnotationsFoot(c, b)
 	}
 }
@@ -1476,12 +1484,15 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 	if b.Kind == model.BlockQuote && qDepth < 1 {
 		qDepth = 1
 	}
+	isCardContainer := false
 	if dec, kind, ok := s.matchBlockDecorator(b); ok {
 		st := pal.Callout(decoratorCalloutKind(dec, kind))
 		wrap.Padding(s.scale(6), s.scale(12)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
+		isCardContainer = true
 	} else if b.Kind == model.BlockCallout {
 		st := calloutTone(b.Callout, dark)
 		wrap.Padding(s.scale(10), s.scale(16), s.scale(10), s.scale(44)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
+		isCardContainer = true
 	} else if qDepth > 0 {
 		qStep := s.scale(16)
 		qBarW := max(2, s.scale(3))
@@ -1494,6 +1505,15 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 					bx := r.X + float32(d)*qStep
 					p.Fill(ui.Rect{X: bx, Y: r.Y, W: qBarW, H: r.H}, qbCol, 0)
 				}
+			})
+		}
+	}
+	if isCardContainer {
+		if cardPeers := s.collabBlockPeers(idx); len(cardPeers) > 0 {
+			now := time.Now()
+			wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				paintCollabCardFrame(p, r, theme.RadiusMD, cardPeers, pal, now, false)
+				paintCollabBadgeRow(p, r.X+r.W-6, r.Y+4, r, cardPeers, nil, pal, now, true)
 			})
 		}
 	}
@@ -2775,17 +2795,31 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	}
 	card := ui.Column(c.Key("code-card")).FillWidth().Radius(cardRadius).
 		Background(pal.CodeBlockBG).Padding(padTop, s.scale(12), padBottom, s.scale(12)).Gap(s.scale(8))
+	codePeers := s.collabBlockPeers(idx)
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
-	if (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly) {
+	localCodeFrame := (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly)
+	if localCodeFrame || len(codePeers) > 0 {
 		accent := pal.Accent
 		tintFill := codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))
 		selTint := pal.SelectionBG.Alpha(0.22)
+		now := time.Now()
 		card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if r.W > 1 && r.H > 1 {
+			if r.W <= 1 || r.H <= 1 {
+				return
+			}
+			if localCodeFrame {
 				if tintFill {
 					p.Fill(r, selTint, cardRadius)
 				}
 				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent, cardRadius, 1)
+			}
+			if len(codePeers) > 0 {
+				paintCollabCardFrame(p, r, cardRadius, codePeers, pal, now, false)
+				if frontmatter {
+					paintCollabBadgeRow(p, r.X+r.W-s.scale(10), r.Y+s.scale(6), r, codePeers, func(peer CollabPeerOverlay) string {
+						return s.collabCodeHeaderHint(idx, b, peer, now)
+					}, pal, now, true)
+				}
 			}
 		})
 	}
@@ -2838,6 +2872,42 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				right.MinWidth(0).Shrink(1)
 			}
 			right.Children(func() {
+				if !frontmatter && len(codePeers) > 0 {
+					now := time.Now()
+					pulse := collabPulseFactor(now)
+					maxChips := min(len(codePeers), 2)
+					for _, cp := range codePeers[:maxChips] {
+						col := theme.CollabColor(cp.ColorHex, pal)
+						editing := cp.IsActivelyEditing(now)
+						lbl := cp.DisplayName()
+						if hint := s.collabCodeHeaderHint(idx, b, cp, now); hint != "" {
+							lbl += " · " + hint
+						}
+						chip := ui.Row(c.Key("code-peer-" + cp.ClientID)).
+							Height(buttonH).
+							Padding(0, theme.Space6).
+							Radius(theme.RadiusPill).
+							Background(theme.CollabSurfaceTint(cp.ColorHex, pal, editing)).
+							Border(1, col.Alpha(0.55)).
+							AlignItems(ui.Center).
+							Gap(theme.Space4).
+							Shrink(0)
+						chip.Children(func() {
+							dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
+							if editing {
+								dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
+							}
+							ui.Text(c, lbl).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+						})
+					}
+					if len(codePeers) > maxChips {
+						ui.Box(c).Height(buttonH).Padding(0, theme.Space6).Radius(theme.RadiusPill).
+							Background(pal.Hover).Center().Shrink(0).Children(func() {
+							ui.Text(c, fmt.Sprintf("+%d", len(codePeers)-maxChips)).
+								FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						})
+					}
+				}
 				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
 				if showControls || previewable {
 					copyGlyph := icons.Copy
@@ -2912,7 +2982,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		if custom != nil {
 			s.renderPluginPreview(c, idx, b, custom, readOnly)
 		} else if previewable {
-			s.renderCodePreview(c, id, canon, b.Code)
+			s.renderCodePreview(c, idx, b, canon, b.Code)
 		}
 
 		// Source code editor or syntax-highlighted view
@@ -3254,13 +3324,69 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 	return entry
 }
 
-func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src string) {
+func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.BlockID, peers []CollabPeerOverlay) {
+	pal := theme.Ocean()
+	now := time.Now()
+	pulse := collabPulseFactor(now)
+	bar := ui.Row(c.Key(fmt.Sprintf("fold-collab-%d", headingID))).
+		FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6).
+		Margin(theme.Space4, 0, theme.Space2, 0)
+	bar.Children(func() {
+		maxShow := min(len(peers), 3)
+		for _, peer := range peers[:maxShow] {
+			col := theme.CollabColor(peer.ColorHex, pal)
+			editing := peer.IsActivelyEditing(now)
+			status := theme.Tr("在折叠章节中", "in folded section")
+			if editing {
+				status = theme.Tr("正在折叠章节中编写", "editing inside")
+			}
+			btn := ui.ButtonBase(c.Key(fmt.Sprintf("fold-peer-%d-%s", headingID, peer.ClientID))).
+				Height(theme.HeightMicro).
+				Padding(0, theme.Space8).
+				Radius(theme.RadiusPill).
+				Background(theme.CollabSurfaceTint(peer.ColorHex, pal, editing)).
+				Border(1, col.Alpha(0.55)).
+				AlignItems(ui.Center).
+				Gap(theme.Space4).
+				Cursor(ui.CursorPointer).
+				KeepFocus().
+				Label(peer.DisplayName() + " " + status)
+			if btn.Hovered() {
+				btn.Background(col.Alpha(0.22)).Border(1, col)
+			}
+			btn.Children(func() {
+				dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
+				if editing {
+					dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
+				}
+				ui.Text(c, peer.DisplayName()+" · "+status).
+					FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+			})
+			if btn.Clicked() {
+				s.JumpToCollabPeer(peer.ClientID)
+			}
+		}
+		if len(peers) > maxShow {
+			ui.Box(c).Height(theme.HeightMicro).Padding(0, theme.Space6).Radius(theme.RadiusPill).
+				Background(pal.Hover).Center().Children(func() {
+				ui.Text(c, fmt.Sprintf("+%d", len(peers)-maxShow)).
+					FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+			})
+		}
+	})
+}
+
+func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, canon, src string) {
 	const (
 		maxPreviewMermaidEdges = 120
 	)
+	id := b.ID
 	pal := theme.Ocean()
+	now := time.Now()
 	f14 := s.scale(14)
 	prev := s.cachedCodePreviewFor(id, canon, src)
+	previewPeers := s.collabCodePreviewPeers(idx, b)
+
 	if canon == "csv" && len(prev.csvRows) > 0 {
 		rows := prev.csvRows
 		truncated := prev.csvTruncated
@@ -3271,6 +3397,15 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 		maxCols := 0
 		for _, row := range rows {
 			maxCols = max(maxCols, len(row))
+		}
+		type csvCellKey struct{ r, c int }
+		csvCellPeers := make(map[csvCellKey][]CollabPeerOverlay)
+		for _, pp := range previewPeers {
+			if pp.hasOff {
+				if rr, cc, ok := csvCellAtOffset(src, pp.runeOff); ok && rr >= 0 && rr < len(rows) && cc >= 0 && cc < maxCols {
+					csvCellPeers[csvCellKey{r: rr, c: cc}] = append(csvCellPeers[csvCellKey{r: rr, c: cc}], pp.peer)
+				}
+			}
 		}
 		renderCSVTable := func() {
 			drawGrid := func(minW float32) {
@@ -3283,7 +3418,13 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 				if appUi.IsProbeEnabled() {
 					appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
 				}
-				renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
+				renderPlainTableRowsDecorated(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell }, func(r, col int, cellEl ui.Element) {
+					if ps := csvCellPeers[csvCellKey{r: r, c: col}]; len(ps) > 0 {
+						cellEl.DrawOver(func(p *ui.Painter, rect ui.Rect) {
+							paintCollabCSVCell(p, rect, ps, r, col, pal, now)
+						})
+					}
+				})
 			}
 			if maxCols > 6 {
 				minW := float32(maxCols) * 80 * s.zoom()
@@ -3315,6 +3456,15 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 	if appUi.IsProbeEnabled() {
 		appUi.Probe(box, fmt.Sprintf("code-preview-%d", id))
 	}
+	if canon == "latex" && len(previewPeers) > 0 {
+		var mathPeers []CollabPeerOverlay
+		for _, pp := range previewPeers {
+			mathPeers = append(mathPeers, pp.peer)
+		}
+		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			paintCollabCardFrame(p, r, theme.RadiusSM, mathPeers, pal, now, true)
+		})
+	}
 
 	box.Children(func() {
 		switch canon {
@@ -3336,6 +3486,18 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 				ui.Text(c, errMsg).FontSize(f14).TextColor(pal.Danger)
 				return
 			}
+			edgePeers := make(map[int][]CollabPeerOverlay)
+			nodePeers := make(map[string][]CollabPeerOverlay)
+			for _, pp := range previewPeers {
+				if pp.hasOff {
+					eIdx, nID := mermaidTargetAtOffset(src, pp.runeOff, nodes, edges)
+					if eIdx >= 0 {
+						edgePeers[eIdx] = append(edgePeers[eIdx], pp.peer)
+					} else if nID != "" {
+						nodePeers[nID] = append(nodePeers[nID], pp.peer)
+					}
+				}
+			}
 			if len(edges) > 0 {
 				renderEdges := edges
 				omitted := 0
@@ -3344,15 +3506,20 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 					renderEdges = renderEdges[:maxPreviewMermaidEdges]
 				}
 				for eIdx, e := range renderEdges {
-					row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap()
+					row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap().Padding(theme.Space2, theme.Space4)
+					if eps := edgePeers[eIdx]; len(eps) > 0 {
+						row.FillWidth().DrawOver(func(p *ui.Painter, r ui.Rect) {
+							paintCollabPreviewRow(p, r, eps, pal, now)
+						})
+					}
 					row.Children(func() {
-						mermaidNodeBox(c, labels[e.From], f14)
+						mermaidNodeBox(c, labels[e.From], f14, nodePeers[e.From], pal, now)
 						arrow := "→"
 						if e.Label != "" {
 							arrow = fmt.Sprintf("— %s →", e.Label)
 						}
 						ui.Text(c, arrow).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
-						mermaidNodeBox(c, labels[e.To], f14)
+						mermaidNodeBox(c, labels[e.To], f14, nodePeers[e.To], pal, now)
 					})
 				}
 				if omitted > 0 {
@@ -3363,7 +3530,7 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()
 				row.Children(func() {
 					for _, n := range nodes {
-						mermaidNodeBox(c, labels[n], f14)
+						mermaidNodeBox(c, labels[n], f14, nodePeers[n], pal, now)
 					}
 				})
 			}
@@ -3371,9 +3538,15 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 	})
 }
 
-func mermaidNodeBox(c *ui.Context, label string, fontSize float32) {
-	pal := theme.Ocean()
-	ui.Box(c).Padding(6, 12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent).Children(func() {
+func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) {
+	el := ui.Box(c).Padding(6, 12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent)
+	if len(peers) > 0 {
+		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			paintCollabCardFrame(p, r, theme.RadiusSM, peers, pal, now, true)
+			paintCollabBadgeRow(p, r.X, r.Y-19, ui.Rect{}, peers, nil, pal, now, false)
+		})
+	}
+	el.Children(func() {
 		ui.Text(c, label).FontSize(fontSize).FontWeight(theme.WeightControl).TextColor(pal.Text)
 	})
 }

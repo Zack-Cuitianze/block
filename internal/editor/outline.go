@@ -849,6 +849,51 @@ func (s *Session) pointerInElement(el ui.Element) bool {
 	return over && pt.X >= r.X && pt.X <= r.X+r.W && pt.Y >= r.Y && pt.Y <= r.Y+r.H
 }
 
+func (s *Session) collabOutlinePeersByItem(items []model.OutlineItem) map[int][]CollabPeerOverlay {
+	if s == nil || len(items) == 0 {
+		return nil
+	}
+	all := s.collabAllBlockPeers()
+	if len(all) == 0 {
+		return nil
+	}
+	out := make(map[int][]CollabPeerOverlay)
+	for blkIdx, peers := range all {
+		if blkIdx < 0 || len(peers) == 0 {
+			continue
+		}
+		sec := -1
+		for i, it := range items {
+			if it.BlockIndex <= blkIdx {
+				sec = i
+			} else {
+				break
+			}
+		}
+		if sec >= 0 {
+			out[sec] = append(out[sec], peers...)
+		}
+	}
+	return out
+}
+
+func renderOutlinePeerDots(c *ui.Context, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) {
+	if len(peers) == 0 {
+		return
+	}
+	pulse := collabPulseFactor(now)
+	maxDots := min(len(peers), 3)
+	ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0).Children(func() {
+		for _, peer := range peers[:maxDots] {
+			col := theme.CollabColor(peer.ColorHex, pal)
+			dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
+			if peer.IsActivelyEditing(now) {
+				dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
+			}
+		}
+	})
+}
+
 func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
 	cardIdx := outlineIndexByBlockID(items, s.outlineCardBlockID)
 	if cardIdx < 0 {
@@ -886,6 +931,9 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 			})
 			ui.Text(c, fmt.Sprintf("%d / %d", cardIdx+1, len(items))).
 				FontSize(fontMeta).TextColor(pal.TextSecondary).Grow(1).SingleLine()
+			if secPeers := s.collabOutlinePeersByItem(items)[cardIdx]; len(secPeers) > 0 {
+				renderOutlinePeerDots(c, secPeers, pal, time.Now())
+			}
 
 			expandBtn := appUi.IconButton(c, icons.AiList, appUi.IconButtonOptions{
 				ID:       "outline-expand-btn",
@@ -1082,6 +1130,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				}
 				activeBarW := appUi.MenuPx(theme.OutlineActiveBarWidth)
 				activeBarH := appUi.MenuPx(theme.OutlineActiveBarHeight)
+				outlinePeers := s.collabOutlinePeersByItem(items)
+				outlineNow := time.Now()
 				for _, origIdx := range filtered {
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
@@ -1135,6 +1185,9 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 							TextColor(textCol).Grow(1).SingleLine()
 						if glassShell {
 							title.MinWidth(0).Shrink(1).Ellipsis("…")
+						}
+						if rowPeers := outlinePeers[origIdx]; len(rowPeers) > 0 {
+							renderOutlinePeerDots(c, rowPeers, pal, outlineNow)
 						}
 					})
 					appUi.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
@@ -1203,17 +1256,22 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 	appUi.Probe(rail, "outline-rail")
 
 	var hoveredBlockID model.BlockID
+	tickPeers := s.collabOutlinePeersByItem(items)
+	tickNow := time.Now()
+	tickPulse := collabPulseFactor(tickNow)
 	rail.Children(func() {
 		for _, origIdx := range ticks {
 			item := items[origIdx]
 			isActive := origIdx == activeIdx
 			isHover := origIdx == hoverIdx
+			secPeers := tickPeers[origIdx]
 			tickBtn := ui.ButtonBase(c.Key(origIdx)).
 				FillWidth().
 				Height(theme.OutlineTickHitHeight).
 				Padding(0, theme.OutlineTickHitPadX).
 				AlignItems(ui.Center).
 				Justify(ui.Start).
+				Gap(theme.Space4).
 				Cursor(ui.CursorPointer).
 				KeepFocus().
 				FocusRing(false).
@@ -1240,6 +1298,14 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 				w := appUi.SpringTo(barBox, "w", barW)
 				barBox.Width(w)
 				appUi.AnimateSurfaceColors(barBox, barCol, ui.Transparent, false)
+				if len(secPeers) > 0 {
+					p0 := secPeers[0]
+					pCol := theme.CollabColor(p0.ColorHex, pal)
+					dot := ui.Box(c).Size(theme.Space4, theme.Space4).Radius(theme.RadiusPill).Background(pCol).Shrink(0)
+					if p0.IsActivelyEditing(tickNow) {
+						dot.Border(1, pCol.Alpha(0.35+0.35*tickPulse))
+					}
+				}
 			})
 			appUi.Probe(tickBtn, fmt.Sprintf("outline-bar-%d", origIdx))
 			if tickBtn.Clicked() {

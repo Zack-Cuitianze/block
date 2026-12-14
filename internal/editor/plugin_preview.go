@@ -149,6 +149,14 @@ func (s *Session) remoteImage(src string) (ui.ImageSource, bool) {
 func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e *previewEntry, readOnly bool) {
 	v := e.view
 	pal := theme.Ocean()
+	now := time.Now()
+	previewPeers := s.collabCodePreviewPeers(idx, b)
+	linePeers := make(map[int][]CollabPeerOverlay)
+	for _, pp := range previewPeers {
+		if pp.hasOff && pp.line > 0 {
+			linePeers[pp.line] = append(linePeers[pp.line], pp.peer)
+		}
+	}
 	if v.Title != "" {
 		ui.Text(c, v.Title).FontSize(s.scale(theme.FontEditor)).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth()
 	}
@@ -158,38 +166,55 @@ func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e 
 	lines := strings.Split(b.Code, "\n")
 	for i, row := range v.Rows {
 		id := fmt.Sprintf("preview-row-%d-%d", b.ID, i)
+		rowPeers := linePeers[row.Line]
 		if row.Task {
+			if row.Line < 1 || row.Line > len(lines) {
+				continue
+			}
 			line := lines[row.Line-1]
 			m := blockview.TaskPattern.FindStringSubmatchIndex(line)
 			if m == nil {
 				continue
 			}
 			checked := line[m[4]] != ' '
-			if bui.Checkbox(c, id, row.Label, &checked, readOnly) && !readOnly {
-				mark := " "
-				if checked {
-					mark = "x"
-				}
-				lines[row.Line-1] = line[:m[4]] + mark + line[m[5]:]
-				s.applyBlockTextEdit(idx, strings.Join(lines, "\n"), 0)
+			taskWrap := ui.Row(c.Key(id + "-wrap")).FillWidth().AlignItems(ui.Center).Padding(theme.Space2, theme.Space4)
+			if len(rowPeers) > 0 {
+				taskWrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					paintCollabPreviewRow(p, r, rowPeers, pal, now)
+				})
 			}
+			taskWrap.Children(func() {
+				if bui.Checkbox(c, id, row.Label, &checked, readOnly) && !readOnly {
+					mark := " "
+					if checked {
+						mark = "x"
+					}
+					lines[row.Line-1] = line[:m[4]] + mark + line[m[5]:]
+					s.applyBlockTextEdit(idx, strings.Join(lines, "\n"), 0)
+				}
+			})
 			continue
 		}
-		el := ui.Row(c.Key(id)).FillWidth().AlignItems(ui.Center).Gap(theme.Space8)
+		el := ui.Row(c.Key(id)).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Padding(theme.Space2, theme.Space4)
+		if len(rowPeers) > 0 {
+			el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				paintCollabPreviewRow(p, r, rowPeers, pal, now)
+			})
+		}
 		if row.Line > 0 && !readOnly {
 			el.Cursor(ui.CursorPointer)
 		}
 		el.Children(func() {
 			ui.Text(c, row.Label).FontSize(s.scale(theme.FontBody)).TextColor(pal.Text).Grow(1).Shrink(1).MinWidth(0)
 			value := row.Value
-			if row.Line > 0 && value == "" {
+			if row.Line > 0 && row.Line <= len(lines) && value == "" {
 				value = lines[row.Line-1]
 			}
 			if value != "" && value != row.Label {
 				ui.Text(c, value).FontSize(s.scale(theme.FontBody)).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0)
 			}
 		})
-		if row.Line > 0 && !readOnly && el.Clicked() {
+		if row.Line > 0 && row.Line <= len(lines) && !readOnly && el.Clicked() {
 			b.ShowSource = true
 			off := len([]rune(strings.Join(lines[:row.Line], "\n")))
 			s.selHead = Position{Block: idx, Offset: off}

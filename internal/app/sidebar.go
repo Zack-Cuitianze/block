@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"block/internal/collab"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/model"
@@ -372,6 +373,7 @@ type SidebarProps struct {
 	CollabState            func(path string) collabBadgeState
 	CollabDirState         func(dir string) collabBadgeState
 	CollabDirCount         func(dir string) int
+	CollabPeers            func(path string) []collab.PeerCursor
 	CollabFolderActive     func(dir string) bool
 	CollabFolderCanCopy    func(dir string) bool
 	CollabCanCopyLink      func(path string) bool
@@ -2046,6 +2048,21 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			cState = p.CollabState(cleanEntry)
 		} else if entry.IsDir && p.CollabDirState != nil && (!r.Expanded || (p.CollabFolderActive != nil && p.CollabFolderActive(cleanEntry))) {
 			cState = p.CollabDirState(cleanEntry)
+		}
+		if !entry.IsDir && p.CollabPeers != nil {
+			if rowPeers := p.CollabPeers(cleanEntry); len(rowPeers) > 0 {
+				now := time.Now()
+				maxDots := min(len(rowPeers), 3)
+				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0).Children(func() {
+					for _, rp := range rowPeers[:maxDots] {
+						col := theme.CollabColor(rp.ColorHex, pal)
+						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
+						if rp.IsActivelyEditing(now) {
+							dot.Border(theme.Space2, col.Alpha(0.35))
+						}
+					}
+				})
+			}
 		}
 		if cState != collabBadgeNone {
 			tint := pal.Accent

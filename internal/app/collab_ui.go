@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"block/internal/collab"
+	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/theme"
@@ -191,6 +192,22 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 		rows := []bui.TooltipRow{first}
 		if active {
 			rows[0].Badge = p.CollabStatusText
+			now := time.Now()
+			var editingNames []string
+			for _, peer := range p.CollabPeers {
+				if !peer.IsSelf && peer.IsActivelyEditing(now) {
+					n := strings.TrimSpace(peer.Name)
+					if n == "" {
+						n = theme.Tr("访客", "Guest")
+					}
+					editingNames = append(editingNames, n)
+				}
+			}
+			if len(editingNames) > 0 {
+				rows = append(rows, bui.TooltipRow{
+					Detail: fmt.Sprintf(theme.Tr("%s 正在编写", "%s editing"), strings.Join(editingNames, "、")),
+				})
+			}
 			if p.CollabActive && p.CollabTotalCount > 1 {
 				rows = append(rows, bui.TooltipRow{
 					Detail: fmt.Sprintf(theme.Tr("另有 %d 篇笔记正在协同", "%d other notes sharing"), p.CollabTotalCount-1),
@@ -468,7 +485,23 @@ func (wc *workspaceCollab) mergedFolderPeers(f *collabFolder) []collab.PeerCurso
 				if p.Role != "" {
 					prev.Role = p.Role
 				}
+				if p.Editing || (!prev.Editing && !p.EditingAt.IsZero()) {
+					prev.Editing = p.Editing
+					prev.EditingAt = p.EditingAt
+				}
+				if p.Activity != "" {
+					prev.Activity = p.Activity
+				}
+				if rel, err := filepath.Rel(f.dir, childPath); err == nil && !strings.HasPrefix(rel, "..") {
+					prev.ActiveRelPath = filepath.ToSlash(rel)
+				}
 				byKey[k] = prev
+			}
+			if !ok {
+				if rel, err := filepath.Rel(f.dir, childPath); err == nil && !strings.HasPrefix(rel, "..") {
+					p.ActiveRelPath = filepath.ToSlash(rel)
+					byKey[k] = p
+				}
 			}
 		}
 	}
@@ -674,7 +707,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 		}
 		if len(onlineGuests) > 0 {
 			bui.MenuDivider(c, pal.Hairline, 0)
-			wc.renderOnlineGuestsSection(c, onlineGuests, func(peerID, guestID, reason string) {
+			wc.renderOnlineGuestsSection(c, onlineGuests, f.dir, func(peerID, guestID, reason string) {
 				wc.kickFolderPeer(f, peerID, guestID, reason)
 			})
 		}
@@ -971,7 +1004,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			}
 			if len(onlineGuests) > 0 {
 				bui.MenuDivider(c, pal.Hairline, 0)
-				wc.renderOnlineGuestsSection(c, onlineGuests, func(peerID, guestID, reason string) {
+				wc.renderOnlineGuestsSection(c, onlineGuests, "", func(peerID, guestID, reason string) {
 					n.client.KickPeer(peerID, guestID, reason)
 				})
 			}
@@ -1075,8 +1108,17 @@ func formatGuestLastSeen(t time.Time) string {
 	}
 }
 
-func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []collab.PeerCursor, onKick func(peerID, guestID, reason string)) {
+func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []collab.PeerCursor, folderDir string, onKick func(peerID, guestID, reason string)) {
 	pal := theme.Ocean()
+	now := time.Now()
+	var activeSess *editor.Session
+	var activeSummaries map[string]string
+	if activePath := wc.w.ActiveNotePath(); activePath != "" {
+		if n := wc.notes[filepath.Clean(activePath)]; n != nil && n.session != nil {
+			activeSess = n.session
+			activeSummaries = activeSess.CollabPeerSummaries(now)
+		}
+	}
 	ui.Column(c).FillWidth().Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Children(func() {
 		ui.Text(c, fmt.Sprintf(theme.Tr("在线访客（%d）", "Online Guests (%d)"), len(guests))).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -1091,9 +1133,13 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 				displayName := wc.mgr.DisplayNameForGuest(p.GuestID, p.Name)
 				dotColor := theme.CollabColor(p.ColorHex, pal)
 				editingThis := wc.renamingGuestID != "" && wc.renamingGuestID == guestKey
+				isEditing := p.IsActivelyEditing(now)
 
 				ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space4).Children(func() {
-					ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+					dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+					if isEditing {
+						dot.Border(theme.Space2, dotColor.Alpha(0.35))
+					}
 					if editingThis {
 						autoFocus := wc.renameAutoFocus
 						wc.renameAutoFocus = false
@@ -1130,14 +1176,60 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						return
 					}
 
-					ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
-						ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
-						if p.DeviceHint != "" {
-							ui.Text(c, p.DeviceHint).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+					var subtitle string
+					inCurrentNote := activeSummaries[p.PeerID] != ""
+					if inCurrentNote {
+						subtitle = activeSummaries[p.PeerID]
+					} else if p.ActiveRelPath != "" {
+						noteName := strings.TrimSuffix(filepath.Base(p.ActiveRelPath), filepath.Ext(p.ActiveRelPath))
+						if isEditing {
+							subtitle = fmt.Sprintf(theme.Tr("正在「%s」编写", "Editing \"%s\""), noteName)
+						} else {
+							subtitle = fmt.Sprintf(theme.Tr("查看「%s」", "Viewing \"%s\""), noteName)
 						}
+					} else if isEditing {
+						subtitle = theme.Tr("正在编写", "Editing")
+					}
+					if p.DeviceHint != "" {
+						if subtitle != "" {
+							subtitle += " · " + p.DeviceHint
+						} else {
+							subtitle = p.DeviceHint
+						}
+					}
+					canJump := inCurrentNote || (folderDir != "" && p.ActiveRelPath != "")
+					infoBtn := ui.ButtonBase(c.Key(key+"-jump")).Grow(1).MinWidth(0).Radius(theme.RadiusSM).
+						Padding(theme.Space2, theme.Space4).AlignItems(ui.Center).Label(displayName)
+					if canJump {
+						infoBtn.Cursor(ui.CursorPointer)
+						if infoBtn.Hovered() {
+							infoBtn.Background(pal.Hover)
+						}
+						bui.Tooltip(c, infoBtn, theme.Tr("点击跳转到该协作者位置", "Click to jump to collaborator"))
+					}
+					infoBtn.Children(func() {
+						ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
+							ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+							if subtitle != "" {
+								subCol := pal.TextSecondary
+								if isEditing {
+									subCol = dotColor
+								}
+								ui.Text(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(subCol).SingleLine().Ellipsis("…")
+							}
+						})
 					})
+					if canJump && infoBtn.Clicked() {
+						if inCurrentNote && activeSess != nil {
+							activeSess.JumpToCollabPeer(p.PeerID)
+						} else if folderDir != "" && p.ActiveRelPath != "" {
+							targetPath := filepath.Join(folderDir, filepath.FromSlash(p.ActiveRelPath))
+							_ = wc.w.OpenNote(targetPath, 0)
+						}
+						wc.closePanel()
+					}
 
 					if p.GuestID != "" {
 						if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{

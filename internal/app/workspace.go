@@ -10122,6 +10122,7 @@ func (w *Workspace) renderSidebarColumn(
 		CollabState:            w.collabBadgeForPath,
 		CollabDirState:         w.collabBadgeForDir,
 		CollabDirCount:         w.collabCountUnderDir,
+		CollabPeers:            w.collabPeersForPath,
 		CollabFolderActive:     w.collabFolderActive,
 		CollabFolderCanCopy:    w.collabFolderCanCopyLink,
 		CollabCanCopyLink:      w.collabCanCopyLink,

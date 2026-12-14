@@ -60,15 +60,19 @@ type workspaceCollab struct {
 }
 
 type collabFolder struct {
-	dir             string
-	client          *collab.RoomClient
-	startedAt       time.Time
-	phase           collab.ConnectionPhase
-	copyOnConnect   bool
-	lastScanAt      time.Time
-	lastManifestSig string
-	noteCount       int
-	childPaths      map[string]bool
+	dir              string
+	client           *collab.RoomClient
+	startedAt        time.Time
+	phase            collab.ConnectionPhase
+	copyOnConnect    bool
+	lastScanAt       time.Time
+	lastManifestSig  string
+	noteCount        int
+	childPaths       map[string]bool
+	lastSelfRelPath  string
+	lastSelfEditing  bool
+	lastSelfActivity string
+	lastPresenceAt   time.Time
 }
 
 type collabNote struct {
@@ -82,6 +86,8 @@ type collabNote struct {
 	lastStatAt             time.Time
 	lastDiskMD             string
 	lastTarget             string
+	lastEditing            bool
+	lastActivity           string
 	cursorWakePending      bool
 	lastAnchor, lastHead   int
 	copyOnConnect, joining bool
@@ -1221,9 +1227,24 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 					}
 					anchor, head, valid := rc.ResolveSelection(p)
 					if !valid {
-						continue
+						if !strings.HasPrefix(p.Target, "title:") {
+							continue
+						}
+						anchor, head = 0, 0
 					}
-					peers = append(peers, editor.CollabPeerOverlay{ClientID: p.PeerID, Name: wc.mgr.DisplayNameForGuest(p.GuestID, p.Name), ColorHex: p.ColorHex, Anchor: anchor, Head: head, Target: p.Target, ReadOnly: p.Role == collab.RoleView, LastSeen: p.LastSeen})
+					peers = append(peers, editor.CollabPeerOverlay{
+						ClientID:  p.PeerID,
+						Name:      wc.mgr.DisplayNameForGuest(p.GuestID, p.Name),
+						ColorHex:  p.ColorHex,
+						Anchor:    anchor,
+						Head:      head,
+						Target:    p.Target,
+						ReadOnly:  p.Role == collab.RoleView,
+						Editing:   p.Editing,
+						EditingAt: p.EditingAt,
+						Activity:  p.Activity,
+						LastSeen:  p.LastSeen,
+					})
 				}
 				sess.SetCollabPeers(peers)
 			}
@@ -1243,11 +1264,87 @@ func (wc *workspaceCollab) syncNotes(tabs []string, active string) {
 	}
 }
 
+func (w *Workspace) collabPeersForPath(path string) []collab.PeerCursor {
+	if w.collab == nil || path == "" {
+		return nil
+	}
+	clean := filepath.Clean(path)
+	seen := make(map[string]collab.PeerCursor)
+	if n := w.collab.notes[clean]; n != nil && n.phase == collab.PhaseConnected {
+		for _, p := range n.client.Snapshot().Peers {
+			if p.IsSelf {
+				continue
+			}
+			k := p.GuestID
+			if k == "" {
+				k = p.PeerID
+			}
+			seen[k] = p
+		}
+	}
+	for dir, f := range w.collab.folders {
+		if f.phase != collab.PhaseConnected || !isSameOrDescendant(clean, dir) {
+			continue
+		}
+		rel, err := filepath.Rel(dir, clean)
+		if err != nil {
+			continue
+		}
+		slashRel := filepath.ToSlash(rel)
+		for _, p := range f.client.Snapshot().Peers {
+			if p.IsSelf || p.ActiveRelPath != slashRel {
+				continue
+			}
+			k := p.GuestID
+			if k == "" {
+				k = p.PeerID
+			}
+			if _, exists := seen[k]; !exists {
+				seen[k] = p
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]collab.PeerCursor, 0, len(seen))
+	for _, p := range seen {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PeerID < out[j].PeerID })
+	return out
+}
+
 func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 	if w.collab == nil || sess == nil || path == "" {
 		return
 	}
-	n := w.collab.notes[filepath.Clean(path)]
+	clean := filepath.Clean(path)
+	loc := sess.CollabLocalState()
+
+	// Broadcast the host's active note and editing status to any covering shared folder room,
+	// even if no guest has opened this specific child note yet.
+	for dir, f := range w.collab.folders {
+		if f.phase != collab.PhaseConnected || !isSameOrDescendant(clean, dir) {
+			continue
+		}
+		rel, err := filepath.Rel(dir, clean)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		slashRel := filepath.ToSlash(rel)
+		if slashRel != f.lastSelfRelPath || loc.Editing != f.lastSelfEditing || loc.Activity != f.lastSelfActivity {
+			if time.Since(f.lastPresenceAt) >= 120*time.Millisecond || slashRel != f.lastSelfRelPath {
+				f.lastSelfRelPath = slashRel
+				f.lastSelfEditing = loc.Editing
+				f.lastSelfActivity = loc.Activity
+				f.lastPresenceAt = time.Now()
+				f.client.SendFolderPresence(slashRel, loc.Editing, loc.Activity)
+			}
+		}
+	}
+
+	n := w.collab.notes[clean]
 	if n == nil || n.joining || sess != n.session {
 		return
 	}
@@ -1265,8 +1362,7 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 	if n.phase != collab.PhaseConnected {
 		return
 	}
-	blk, off, aIdx, aOff, head, anchor, target := sess.CollabSelectionInfo()
-	if anchor == n.lastAnchor && head == n.lastHead && target == n.lastTarget {
+	if loc.U16Anchor == n.lastAnchor && loc.U16Head == n.lastHead && loc.Target == n.lastTarget && loc.Editing == n.lastEditing && loc.Activity == n.lastActivity {
 		return
 	}
 	// A click can be the last frame. Schedule the trailing update even when idle.
@@ -1278,8 +1374,9 @@ func (w *Workspace) syncCollabFrame(sess *editor.Session, path string) {
 		return
 	}
 	n.cursorWakePending = false
-	n.lastAnchor, n.lastHead, n.lastTarget, n.lastCursorAt = anchor, head, target, time.Now()
-	n.client.SendAwareness(blk, off, aIdx, aOff, head, anchor, target)
+	n.lastAnchor, n.lastHead, n.lastTarget = loc.U16Anchor, loc.U16Head, loc.Target
+	n.lastEditing, n.lastActivity, n.lastCursorAt = loc.Editing, loc.Activity, time.Now()
+	n.client.SendAwareness(loc.BlockIdx, loc.FocusOff, loc.AnchorIdx, loc.AnchorOff, loc.U16Head, loc.U16Anchor, loc.Target, loc.Editing, loc.Activity)
 }
 
 func (w *Workspace) collabSettingsChanged(open bool) {

@@ -29,6 +29,8 @@ type guest struct {
 	source       string
 	writable     bool
 	target       string
+	editing      bool
+	activity     string
 	anchor, head int
 	history      int
 	// WebSocket callbacks only enqueue state. Update the live session on
@@ -37,6 +39,8 @@ type guest struct {
 	lightAccent, darkAccent string
 	catalog                 *blockview.Catalog
 	peers                   []editor.CollabPeerOverlay
+	jumpPeerID              string
+	lastSummaries           string
 	actions                 []string
 	scroll                  []ui.InputEvent
 	previews                map[int]chan []byte
@@ -101,10 +105,18 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 	case "peers":
 		var peers []editor.CollabPeerOverlay
 		if json.Unmarshal([]byte(args[1].String()), &peers) == nil {
+			now := time.Now()
 			for i := range peers {
-				peers[i].LastSeen = time.Now()
+				peers[i].LastSeen = now
+				if peers[i].Editing {
+					peers[i].EditingAt = now
+				}
 			}
 			g.peers = peers
+		}
+	case "jumpPeer":
+		if len(args) > 1 {
+			g.jumpPeerID = args[1].String()
 		}
 	case "catalog":
 		var cat blockview.Catalog
@@ -175,6 +187,10 @@ func (g *guest) render(c *ui.Context) {
 		s.SetCollabPeers(g.peers)
 		g.peers = nil
 	}
+	if g.jumpPeerID != "" {
+		s.JumpToCollabPeer(g.jumpPeerID)
+		g.jumpPeerID = ""
+	}
 	s.SetCollabReadOnly(!g.writable)
 	for _, ev := range g.scroll {
 		s.ForwardDocumentScroll(ev)
@@ -222,9 +238,16 @@ func (g *guest) render(c *ui.Context) {
 		g.history = history
 		g.page.Call("history", history)
 	}
-	_, _, _, _, head, anchor, target := s.CollabSelectionInfo()
-	if anchor != g.anchor || head != g.head || target != g.target {
-		g.anchor, g.head, g.target = anchor, head, target
-		g.page.Call("cursor", anchor, head, target)
+	loc := s.CollabLocalState()
+	if loc.U16Anchor != g.anchor || loc.U16Head != g.head || loc.Target != g.target || loc.Editing != g.editing || loc.Activity != g.activity {
+		g.anchor, g.head, g.target, g.editing, g.activity = loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity
+		g.page.Call("cursor", loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity)
+	}
+	if raw, err := json.Marshal(s.CollabPeerSummaries(time.Now())); err == nil {
+		sumStr := string(raw)
+		if sumStr != g.lastSummaries {
+			g.lastSummaries = sumStr
+			g.page.Call("summaries", sumStr)
+		}
 	}
 }

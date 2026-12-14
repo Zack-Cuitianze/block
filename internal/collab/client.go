@@ -85,6 +85,8 @@ type RoomClient struct {
 	sendCh          chan []byte
 	peers           map[string]PeerCursor
 	presence        []byte
+	lastPresence    *AwarenessPayload
+	lastEditSentAt  time.Time
 	isFolder        bool
 	folderManifest  []byte
 	previewProvider PreviewProvider
@@ -707,8 +709,8 @@ func (rc *RoomClient) ResolveSelection(p PeerCursor) (anchor, head int, ok bool)
 	return anchor, head, true
 }
 
-// SendAwareness encrypts cursor & selection coordinates + relative position and broadcasts to peers.
-func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff, globalU16Caret, globalU16Anchor int, target string) {
+// SendAwareness encrypts cursor & selection coordinates + relative position + live activity and broadcasts to peers.
+func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff, globalU16Caret, globalU16Anchor int, target string, editing bool, activity string) {
 	rc.mu.RLock()
 	phase := rc.phase
 	keys := rc.keys
@@ -722,6 +724,8 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 	if phase != PhaseConnected {
 		return
 	}
+	now := time.Now()
+	nowMs := now.UnixMilli()
 	ap := AwarenessPayload{
 		PeerID:      peerID,
 		GuestID:     guestID,
@@ -733,7 +737,12 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 		AnchorIdx:   anchorIdx,
 		AnchorOff:   anchorOff,
 		Target:      target,
-		UpdatedAtMs: time.Now().UnixMilli(),
+		Editing:     editing,
+		Activity:    activity,
+		UpdatedAtMs: nowMs,
+	}
+	if editing {
+		ap.EditingAtMs = nowMs
 	}
 	if globalU16Caret >= 0 {
 		ap.CaretRelPos = rc.crdt.EncodeRelativeCursor(globalU16Caret)
@@ -747,8 +756,69 @@ func (rc *RoomClient) SendAwareness(blockIdx, focusOffset, anchorIdx, anchorOff,
 	if err != nil {
 		return
 	}
+	apCopy := ap
 	rc.mu.Lock()
 	rc.presence = enc
+	rc.lastPresence = &apCopy
+	if editing {
+		rc.lastEditSentAt = now
+	}
+	rc.mu.Unlock()
+	rc.trySendEnvelope(WireEnvelope{
+		Type:          MsgAwareness,
+		RoomID:        rc.roomID,
+		PeerID:        peerID,
+		KeyEpoch:      epoch,
+		CipherPayload: enc,
+	})
+}
+
+// SendFolderPresence broadcasts which note in a shared folder the local user is viewing or editing.
+func (rc *RoomClient) SendFolderPresence(activeRelPath string, editing bool, activity string) {
+	rc.mu.RLock()
+	phase := rc.phase
+	keys := rc.keys
+	epoch := rc.keyEpoch
+	peerID := rc.peerID
+	guestID := rc.guestID
+	nick := rc.nickname
+	colorHex := rc.colorHex
+	rc.mu.RUnlock()
+
+	if phase != PhaseConnected {
+		return
+	}
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	ap := AwarenessPayload{
+		PeerID:        peerID,
+		GuestID:       guestID,
+		Name:          nick,
+		ColorHex:      colorHex,
+		Role:          keys.Role,
+		Editing:       editing,
+		Activity:      activity,
+		ActiveRelPath: activeRelPath,
+		UpdatedAtMs:   nowMs,
+	}
+	if editing {
+		ap.EditingAtMs = nowMs
+	}
+	raw, err := json.Marshal(ap)
+	if err != nil {
+		return
+	}
+	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("aware:"+rc.roomID), raw)
+	if err != nil {
+		return
+	}
+	apCopy := ap
+	rc.mu.Lock()
+	rc.presence = enc
+	rc.lastPresence = &apCopy
+	if editing {
+		rc.lastEditSentAt = now
+	}
 	rc.mu.Unlock()
 	rc.trySendEnvelope(WireEnvelope{
 		Type:          MsgAwareness,
@@ -1134,7 +1204,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		}
 	}
 
-	rc.SendAwareness(0, 0, 0, 0, -1, -1, "")
+	rc.SendAwareness(0, 0, 0, 0, -1, -1, "", false, "")
 	rc.notifyStateChanged()
 
 	connCtx, connCancel := context.WithCancel(rc.ctx)
@@ -1271,7 +1341,28 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 func (rc *RoomClient) repeatPresence() {
 	rc.mu.RLock()
 	enc, epoch := rc.presence, rc.keyEpoch
+	keys := rc.keys
+	last := rc.lastPresence
+	lastEdit := rc.lastEditSentAt
 	rc.mu.RUnlock()
+	if last != nil {
+		ap := *last
+		ap.UpdatedAtMs = time.Now().UnixMilli()
+		if ap.Editing && time.Since(lastEdit) > 2600*time.Millisecond {
+			ap.Editing = false
+			ap.EditingAtMs = 0
+		}
+		if raw, err := json.Marshal(ap); err == nil {
+			if reEnc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("aware:"+rc.roomID), raw); err == nil {
+				enc = reEnc
+				rc.mu.Lock()
+				rc.presence = reEnc
+				apCopy := ap
+				rc.lastPresence = &apCopy
+				rc.mu.Unlock()
+			}
+		}
+	}
 	if len(enc) > 0 {
 		rc.trySendEnvelope(WireEnvelope{Type: MsgAwareness, RoomID: rc.roomID, PeerID: rc.peerID, KeyEpoch: epoch, CipherPayload: enc})
 	}
@@ -1395,21 +1486,36 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			guestID = sanitizeGuestID(ap.GuestID)
 		}
 		deviceHint := prev.DeviceHint
+		now := time.Now()
+		var editingAt time.Time
+		if ap.Editing {
+			editingAt = now
+		} else if !prev.EditingAt.IsZero() && now.Sub(prev.EditingAt) <= 3200*time.Millisecond && ap.EditingAtMs > 0 {
+			editingAt = prev.EditingAt
+		}
+		activeRelPath := ap.ActiveRelPath
+		if activeRelPath == "" && prev.ActiveRelPath != "" && !rc.isFolder {
+			activeRelPath = prev.ActiveRelPath
+		}
 		rc.peers[ap.PeerID] = PeerCursor{
-			PeerID:      ap.PeerID,
-			GuestID:     guestID,
-			DeviceHint:  deviceHint,
-			Name:        ap.Name,
-			ColorHex:    ap.ColorHex,
-			Role:        ap.Role,
-			BlockIdx:    ap.BlockIdx,
-			FocusOffset: ap.FocusOffset,
-			AnchorIdx:   ap.AnchorIdx,
-			AnchorOff:   ap.AnchorOff,
-			caretRelPos: ap.CaretRelPos,
-			selRelPos:   ap.SelRelPos,
-			Target:      ap.Target,
-			LastSeen:    time.Now(),
+			PeerID:        ap.PeerID,
+			GuestID:       guestID,
+			DeviceHint:    deviceHint,
+			Name:          ap.Name,
+			ColorHex:      ap.ColorHex,
+			Role:          ap.Role,
+			BlockIdx:      ap.BlockIdx,
+			FocusOffset:   ap.FocusOffset,
+			AnchorIdx:     ap.AnchorIdx,
+			AnchorOff:     ap.AnchorOff,
+			caretRelPos:   ap.CaretRelPos,
+			selRelPos:     ap.SelRelPos,
+			Target:        ap.Target,
+			Editing:       ap.Editing,
+			EditingAt:     editingAt,
+			Activity:      ap.Activity,
+			ActiveRelPath: activeRelPath,
+			LastSeen:      now,
 		}
 		rc.mu.Unlock()
 		if isHost && guestID != "" && rc.callbacks.OnPeerSeen != nil {
@@ -1458,7 +1564,7 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 				}
 				rc.callbacks.OnNotification(msg, "info")
 			}
-			rc.SendAwareness(0, 0, 0, 0, -1, -1, "")
+			rc.SendAwareness(0, 0, 0, 0, -1, -1, "", false, "")
 			rc.notifyStateChanged()
 		}
 

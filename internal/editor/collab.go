@@ -20,25 +20,38 @@ import (
 
 // CollabPeerOverlay describes one remote collaborator's live cursor/selection in canonical Markdown UTF-16 coordinates.
 type CollabPeerOverlay struct {
-	ClientID string
-	Name     string
-	ColorHex string
-	Target   string
-	Anchor   int
-	Head     int
-	ReadOnly bool
-	LastSeen time.Time
+	ClientID    string    `json:"clientID"`
+	Name        string    `json:"name"`
+	ColorHex    string    `json:"colorHex"`
+	Target      string    `json:"target"`
+	Anchor      int       `json:"anchor"`
+	Head        int       `json:"head"`
+	ReadOnly    bool      `json:"readOnly"`
+	Editing     bool      `json:"editing,omitempty"`
+	EditingAtMs int64     `json:"editingAtMs,omitempty"`
+	Activity    string    `json:"activity,omitempty"`
+	EditingAt   time.Time `json:"-"`
+	LastSeen    time.Time `json:"-"`
 }
 
 type collabSessionState struct {
-	readOnly bool
-	peers    []CollabPeerOverlay
-	mapped   []collabMappedPeer
-	mapRev   uint64
-	cursor   collabCursor
-	docRev   uint64
-	mdCache  string
-	blkSpans []collabBlockSpan
+	readOnly          bool
+	peers             []CollabPeerOverlay
+	mapped            []collabMappedPeer
+	mapRev            uint64
+	blockPeers        map[int][]CollabPeerOverlay
+	blockPeersRev     uint64
+	cursor            collabCursor
+	docRev            uint64
+	mdCache           string
+	blkSpans          []collabBlockSpan
+	lastLocalRev      uint64
+	lastLocalEditAt   time.Time
+	lastTitleDraft    string
+	lastAnnotText     string
+	lastMindMapDraft  string
+	pulseWakePending  bool
+	localEditWakeSent bool
 }
 
 type collabMappedPeer struct {
@@ -133,6 +146,7 @@ func (s *Session) SetCollabPeers(peers []CollabPeerOverlay) {
 	collabMu.Lock()
 	st.peers = cp
 	st.mapped = nil
+	st.blockPeers = nil
 	collabMu.Unlock()
 }
 
@@ -209,57 +223,219 @@ func (s *Session) CollabCursorUTF16() (anchor, head int, ok bool) {
 
 // CollabSelectionInfo anchors nested objects to Markdown, independent of zoom and layout.
 func (s *Session) CollabSelectionInfo() (blockIdx, focusOff, anchorIdx, anchorOff, u16Head, u16Anchor int, target string) {
-	if s != nil && s.doc != nil && s.lightbox.Open {
+	loc := s.CollabLocalState()
+	return loc.BlockIdx, loc.FocusOff, loc.AnchorIdx, loc.AnchorOff, loc.U16Head, loc.U16Anchor, loc.Target
+}
+
+// CollabLocalState returns the local collaborator's fine-grained position, target, and active editing state.
+func (s *Session) CollabLocalState() CollabLocalPresence {
+	if s == nil {
+		return CollabLocalPresence{U16Head: -1, U16Anchor: -1}
+	}
+	now := time.Now()
+	st := getCollabState(s, true)
+	rev := s.DocRev()
+	editingNow := false
+
+	collabMu.Lock()
+	if st.lastLocalRev == 0 {
+		st.lastLocalRev = rev
+	} else if rev != st.lastLocalRev {
+		st.lastLocalRev = rev
+		st.lastLocalEditAt = now
+		editingNow = true
+	}
+	if s.inlineTitleWasFocused && s.inlineTitleDraft != st.lastTitleDraft {
+		st.lastTitleDraft = s.inlineTitleDraft
+		st.lastLocalEditAt = now
+		editingNow = true
+	}
+	if s.editingAnnotID != "" && s.editingAnnotText != st.lastAnnotText {
+		st.lastAnnotText = s.editingAnnotText
+		st.lastLocalEditAt = now
+		editingNow = true
+	}
+	// Track live MindMap inline node draft typing before Enter commits to the document.
+	if s.doc != nil && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) && s.isMindMapBlock(s.focusedBlock) {
+		if mmSt := s.mindMapStates[s.doc.Blocks[s.focusedBlock].ID]; mmSt != nil {
+			draftSig := fmt.Sprintf("%d:%s:%s", mmSt.EditingID, mmSt.EditDraft, mmSt.EditCompose)
+			if mmSt.EditingID != 0 {
+				if draftSig != st.lastMindMapDraft {
+					st.lastMindMapDraft = draftSig
+					st.lastLocalEditAt = now
+				}
+				editingNow = true
+			} else if mmSt.LinkNodeID != 0 || (mmSt.DragActive && mmSt.DragNodeID != 0) || mmSt.SourceComposing {
+				st.lastLocalEditAt = now
+				editingNow = true
+			}
+		}
+	}
+	if s.imgResizeBlock != 0 || s.tableResizeBlock != 0 || s.tableDragBlock != 0 || s.tableExtend != nil ||
+		s.imagePopKind == "crop" || s.imagePopKind == "alt" || s.editingAnnotID != "" || s.inlineTitleComposing || s.frameCodeComposing {
+		st.lastLocalEditAt = now
+		editingNow = true
+	}
+	if !editingNow && !st.lastLocalEditAt.IsZero() && now.Sub(st.lastLocalEditAt) < collabLocalEditHold {
+		editingNow = true
+	}
+	if editingNow && !st.localEditWakeSent {
+		st.localEditWakeSent = true
+		delay := collabLocalEditHold + 120*time.Millisecond
+		time.AfterFunc(delay, func() {
+			collabMu.Lock()
+			if cur := collabSessions[s]; cur != nil {
+				cur.localEditWakeSent = false
+			}
+			collabMu.Unlock()
+			s.requestRedraw()
+		})
+	}
+	collabMu.Unlock()
+
+	if s.doc != nil && s.lightbox.Open {
 		entries := s.collectDocMedia()
 		if i := s.lightbox.Index; i >= 0 && i < len(entries) {
 			entry := entries[i]
 			idx := entry.blockIdx
 			if idx >= 0 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].ID == entry.blockID {
 				pos := s.collabBlockSpans()[idx].u16Start
-				target := "block"
+				target := "image:lightbox"
 				if s.doc.Blocks[idx].Kind != model.BlockImage {
 					target = "image:" + blockview.AssetKey(entry.src)
 				}
-				return idx, 0, idx, 0, pos, pos, target
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: target, Editing: false, Activity: "lightbox"}
 			}
 		}
 	}
-	if s != nil && s.inlineTitleWasFocused && s.canShowInlineTitle() {
-		return 0, 0, 0, 0, 0, 0, fmt.Sprintf("title:%d:%d", s.inlineTitleSelStart, s.inlineTitleSelEnd)
+	if s.inlineTitleWasFocused && s.canShowInlineTitle() {
+		return CollabLocalPresence{
+			Target:   fmt.Sprintf("title:%d:%d", s.inlineTitleSelStart, s.inlineTitleSelEnd),
+			Editing:  editingNow,
+			Activity: "title",
+		}
 	}
-	if s != nil && s.doc != nil {
-		// Grips keep the previous text focus while their menu is open.
-		if s.tableMenuBlock != 0 {
-			if idx := s.blockIndexByID(s.tableMenuBlock); idx >= 0 {
-				if target := s.collabTableTarget(idx); target != "" {
-					pos := s.collabBlockSpans()[idx].u16Start
-					return idx, 0, idx, 0, pos, pos, target
+	if s.doc != nil {
+		// Fullscreen MindMap takes precedence even if document focus moved.
+		for i := range s.doc.Blocks {
+			if s.isMindMapBlock(i) {
+				if mmSt := s.mindMapStates[s.doc.Blocks[i].ID]; mmSt != nil && mmSt.Fullscreen {
+					if target, mmEditing := s.collabMindMapTarget(i); target != "" {
+						pos := s.collabBlockSpans()[i].u16Start
+						return CollabLocalPresence{BlockIdx: i, AnchorIdx: i, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow || mmEditing, Activity: "mindmap"}
+					}
 				}
 			}
 		}
+
+		// Active or editing annotation anchored to its start block.
+		if annID := s.editingAnnotID; annID != "" {
+			if idx := s.annotationAnchorBlockIdx(annID); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "annot:edit:" + annID, Editing: true, Activity: "commenting"}
+			}
+		} else if annID := s.activeAnnotID; annID != "" {
+			if idx := s.annotationAnchorBlockIdx(annID); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "annot:view:" + annID, Editing: false, Activity: "commenting"}
+			}
+		}
+		// Active callout style menu or code language menu.
+		if s.calloutMenuBlock != 0 {
+			if idx := s.blockIndexByID(s.calloutMenuBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "callout:menu", Editing: true, Activity: "menu"}
+			}
+		}
+		if s.codeLangMenuBlock != 0 {
+			if idx := s.blockIndexByID(s.codeLangMenuBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "code:lang", Editing: true, Activity: "menu"}
+			}
+		}
+		if s.imagePopBlock != 0 {
+			if idx := s.blockIndexByID(s.imagePopBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				kind := s.imagePopKind
+				if kind == "" {
+					kind = "more"
+				}
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "image:" + kind, Editing: kind == "crop" || kind == "alt" || kind == "size", Activity: kind}
+			}
+		}
+		if s.imgResizeBlock != 0 {
+			if idx := s.blockIndexByID(s.imgResizeBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: "image:resize", Editing: true, Activity: "resizing"}
+			}
+		}
+		// Table handle menu / column resize / row-col drag.
+		if tblBlk := s.tableMenuBlock; tblBlk != 0 {
+			if idx := s.blockIndexByID(tblBlk); idx >= 0 {
+				if target := s.collabTableTarget(idx); target != "" {
+					pos := s.collabBlockSpans()[idx].u16Start
+					return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow, Activity: "table"}
+				}
+			}
+		}
+		if s.tableResizeBlock != 0 {
+			if idx := s.blockIndexByID(s.tableResizeBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: fmt.Sprintf("table:resize:%d", max(s.tableResizeCol, 0)), Editing: true, Activity: "resizing"}
+			}
+		}
+		if s.tableDragBlock != 0 && (s.tableDragKind == "row" || s.tableDragKind == "col") {
+			if idx := s.blockIndexByID(s.tableDragBlock); idx >= 0 {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: fmt.Sprintf("table:drag:%s:%d", s.tableDragKind, max(s.tableDragIndex, 0)), Editing: true, Activity: "dragging"}
+			}
+		}
+
 		idx := s.focusedBlock
 		if s.hasNonEmptySelection() && s.selAnchor.Block == s.selHead.Block {
 			idx = s.selHead.Block
 		}
 		if idx >= 0 && idx < len(s.doc.Blocks) && !s.hasMultiBlockSelection() {
-			target = s.collabMindMapTarget(idx)
-			if target == "" {
-				target = s.collabTableTarget(idx)
-			}
-			if target == "" {
-				target = s.collabObjectTarget(idx)
-			}
-			if target != "" {
+			if target, mmEditing := s.collabMindMapTarget(idx); target != "" {
 				pos := s.collabBlockSpans()[idx].u16Start
-				return idx, 0, idx, 0, pos, pos, target
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow || mmEditing, Activity: "mindmap"}
+			}
+			if target := s.collabTableTarget(idx); target != "" {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow, Activity: "table"}
+			}
+			if target := s.collabObjectTarget(idx); target != "" {
+				pos := s.collabBlockSpans()[idx].u16Start
+				return CollabLocalPresence{BlockIdx: idx, AnchorIdx: idx, U16Head: pos, U16Anchor: pos, Target: target, Editing: editingNow, Activity: "object"}
 			}
 		}
 	}
 	u16A, u16H, ok := s.CollabCursorUTF16()
 	if !ok {
-		return 0, 0, 0, 0, -1, -1, ""
+		return CollabLocalPresence{U16Head: -1, U16Anchor: -1}
 	}
-	return s.focusedBlock, s.selHead.Offset, s.selAnchor.Block, s.selAnchor.Offset, u16H, u16A, ""
+	return CollabLocalPresence{
+		BlockIdx:  s.focusedBlock,
+		FocusOff:  s.selHead.Offset,
+		AnchorIdx: s.selAnchor.Block,
+		AnchorOff: s.selAnchor.Offset,
+		U16Head:   u16H,
+		U16Anchor: u16A,
+		Editing:   editingNow,
+		Activity:  "text",
+	}
+}
+
+func (s *Session) annotationAnchorBlockIdx(annotID string) int {
+	if s == nil || s.doc == nil || annotID == "" {
+		return -1
+	}
+	for i := range s.annotations {
+		if s.annotations[i].ID == annotID {
+			return s.blockIndexByID(s.annotations[i].StartBlockID)
+		}
+	}
+	return -1
 }
 
 func (s *Session) markCollabInlineImage(box ui.Element, peers []CollabPeerOverlay, src string, pal theme.Palette) {
@@ -267,12 +443,22 @@ func (s *Session) markCollabInlineImage(box ui.Element, peers []CollabPeerOverla
 		return
 	}
 	target := "image:" + blockview.AssetKey(src)
+	var matched []CollabPeerOverlay
 	for _, peer := range peers {
 		if peer.Target == target {
-			box.Border(theme.Space2, theme.CollabColor(peer.ColorHex, pal))
-			return
+			matched = append(matched, peer)
 		}
 	}
+	if len(matched) == 0 {
+		return
+	}
+	now := time.Now()
+	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		paintCollabCardFrame(p, r, theme.RadiusSM, matched, pal, now, false)
+		paintCollabBadgeRow(p, r.X+r.W-4, r.Y+4, r, matched, func(peer CollabPeerOverlay) string {
+			return theme.Tr("灯箱查看", "Lightbox")
+		}, pal, now, true)
+	})
 }
 
 func (s *Session) collabAtomicBlock(idx int) bool {
@@ -372,6 +558,14 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	s.undoStack = rebasedUndo
 	s.redoStack = rebasedRedo
 	s.bumpDocRev()
+	// Remote merges must not trigger local "actively editing" presence.
+	collabMu.Lock()
+	if st := collabSessions[s]; st != nil {
+		st.lastLocalRev = s.DocRev()
+		st.mapped = nil
+		st.blockPeers = nil
+	}
+	collabMu.Unlock()
 	s.publishSharedLayouts()
 	if diskMarkdown != "" {
 		s.savedMarkdown = diskMarkdown
@@ -917,19 +1111,208 @@ func drawCollabCodeBands(p *ui.Painter, r ui.Rect, layout *ui.TextLayout, text s
 	}
 }
 
+// collabAllBlockPeers maps every active remote collaborator (both text-offset and target-anchored)
+// to their current block index for block-level rails, folded sections, outline markers, and off-screen indicators.
+func (s *Session) collabAllBlockPeers() map[int][]CollabPeerOverlay {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return nil
+	}
+	rev := s.DocRev()
+	collabMu.RLock()
+	st := collabSessions[s]
+	if st == nil || len(st.peers) == 0 {
+		collabMu.RUnlock()
+		return nil
+	}
+	if st.blockPeersRev == rev && st.blockPeers != nil {
+		out := st.blockPeers
+		collabMu.RUnlock()
+		return out
+	}
+	peers := st.peers
+	collabMu.RUnlock()
+
+	spans := s.collabBlockSpans()
+	out := make(map[int][]CollabPeerOverlay, len(peers))
+	for _, peer := range peers {
+		if strings.HasPrefix(peer.Target, "title:") {
+			out[-1] = append(out[-1], peer)
+			continue
+		}
+		if peer.Head < 0 {
+			continue
+		}
+		idx := -1
+		if peer.Target != "" {
+			for i, sp := range spans {
+				if peer.Head == sp.u16Start {
+					idx = i
+					break
+				}
+			}
+		}
+		if idx < 0 {
+			if mappedIdx, _, ok := collabMDU16ToBlockRune(spans, s.doc, peer.Head); ok {
+				idx = mappedIdx
+			}
+		}
+		if idx >= 0 && idx < len(s.doc.Blocks) {
+			out[idx] = append(out[idx], peer)
+		}
+	}
+	collabMu.Lock()
+	if len(st.peers) > 0 && &st.peers[0] == &peers[0] {
+		st.blockPeers, st.blockPeersRev = out, rev
+	}
+	collabMu.Unlock()
+	return out
+}
+
+func (s *Session) collabBlockPeers(idx int) []CollabPeerOverlay {
+	all := s.collabAllBlockPeers()
+	if len(all) == 0 {
+		return nil
+	}
+	return all[idx]
+}
+
+// collabFoldedSectionPeers returns all remote peers currently positioned inside a folded heading section.
+func (s *Session) collabFoldedSectionPeers(headingIdx int) []CollabPeerOverlay {
+	if s == nil || s.doc == nil || headingIdx < 0 || headingIdx >= len(s.doc.Blocks) {
+		return nil
+	}
+	b := &s.doc.Blocks[headingIdx]
+	if !b.Kind.IsHeading() || !s.folded[b.ID] {
+		return nil
+	}
+	all := s.collabAllBlockPeers()
+	if len(all) == 0 {
+		return nil
+	}
+	level := b.Kind.HeadingLevel()
+	var out []CollabPeerOverlay
+	for i := headingIdx + 1; i < len(s.doc.Blocks); i++ {
+		nb := &s.doc.Blocks[i]
+		if nb.Kind.IsHeading() && nb.Kind.HeadingLevel() <= level {
+			break
+		}
+		if ps := all[i]; len(ps) > 0 {
+			out = append(out, ps...)
+		}
+	}
+	return out
+}
+
+// CollabPeerSummaries returns a map of clientID -> human-readable live module & activity summary.
+func (s *Session) CollabPeerSummaries(now time.Time) map[string]string {
+	all := s.collabAllBlockPeers()
+	if len(all) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(all))
+	for idx, peers := range all {
+		for _, peer := range peers {
+			out[peer.ClientID] = s.CollabPeerModuleSummary(peer, idx, now)
+		}
+	}
+	return out
+}
+
+// JumpToCollabPeer scrolls and reveals the remote collaborator's current block/heading/title.
+func (s *Session) JumpToCollabPeer(clientID string) bool {
+	if s == nil || s.doc == nil || clientID == "" {
+		return false
+	}
+	all := s.collabAllBlockPeers()
+	for idx, peers := range all {
+		for _, peer := range peers {
+			if peer.ClientID != clientID {
+				continue
+			}
+			if idx < 0 {
+				// Inline title at top of note.
+				s.bodyScroll.Y = 0
+				s.requestRedraw()
+				return true
+			}
+			if idx >= len(s.doc.Blocks) {
+				return false
+			}
+			// Expand any ancestor folded heading concealing this block.
+			if s.isBlockHiddenByFold(idx) {
+				for h := idx - 1; h >= 0; h-- {
+					if s.doc.Blocks[h].Kind.IsHeading() && s.folded[s.doc.Blocks[h].ID] {
+						delete(s.folded, s.doc.Blocks[h].ID)
+						if !s.isBlockHiddenByFold(idx) {
+							break
+						}
+					}
+				}
+			}
+			s.JumpToBlock(idx)
+			// If jumping to a mindmap block where the peer has a node target, focus/center that node too.
+			if s.isMindMapBlock(idx) && strings.HasPrefix(peer.Target, "mm:") {
+				if st := s.mindMapStates[s.doc.Blocks[idx].ID]; st != nil {
+					st.FocusPeerTarget(peer.Target)
+				}
+			}
+			s.requestRedraw()
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) scheduleCollabPulseTick(now time.Time) {
+	if s == nil {
+		return
+	}
+	peers := s.collabPeersSnapshot()
+	anyEditing := false
+	for _, p := range peers {
+		if p.IsActivelyEditing(now) {
+			anyEditing = true
+			break
+		}
+	}
+	if !anyEditing {
+		return
+	}
+	collabMu.Lock()
+	st := collabSessions[s]
+	if st == nil || st.pulseWakePending {
+		collabMu.Unlock()
+		return
+	}
+	st.pulseWakePending = true
+	collabMu.Unlock()
+	time.AfterFunc(85*time.Millisecond, func() {
+		collabMu.Lock()
+		if cur := collabSessions[s]; cur != nil {
+			cur.pulseWakePending = false
+		}
+		collabMu.Unlock()
+		s.requestRedraw()
+	})
+}
+
 func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 || s.previewMedia != nil || s.lightbox.Open {
 		return
 	}
-	peers := s.collabMappedPeers()
-	if len(peers) == 0 {
+	allPeers := s.collabPeersSnapshot()
+	if len(allPeers) == 0 {
 		return
 	}
 	vp := s.scrollRect
 	if vp.W <= 0 || vp.H <= 0 {
 		return
 	}
+	now := time.Now()
+	s.scheduleCollabPulseTick(now)
 	pal := theme.Ocean()
+	peers := s.collabMappedPeers()
+
 	type caretVisual struct {
 		peer  CollabPeerOverlay
 		rect  ui.Rect
@@ -951,6 +1334,9 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 		var layout *ui.TextLayout
 		var plain string
 		if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
+			if s.isPreviewOnlyCodeBlock(bIdx) {
+				continue
+			}
 			if st := s.activeCodeView(blk); st != nil {
 				ch := &st.chunks[st.chunkIndexForRune(rOff)]
 				if !ch.painted {
@@ -965,9 +1351,21 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 				layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
 			}
 		} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
-			plain = blk.PlainText()
+			origPlain := blk.PlainText()
+			plain = origPlain
+			spans := blk.Spans
+			if dec, _, ok := s.matchBlockDecorator(blk); ok {
+				disp := decoratorDisplayText(origPlain, dec)
+				if disp != origPlain {
+					if pos := strings.Index(origPlain, disp); pos > 0 {
+						rOff = max(0, rOff-utf8.RuneCountInString(origPlain[:pos]))
+					}
+					plain = disp
+					spans = nil
+				}
+			}
 			fontSize, weight, lh := s.textMetrics(blk.Kind)
-			layout = s.cachedShapeBlock(blk.ID, plain, blk.Spans, bIdx, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
+			layout = s.cachedShapeBlock(blk.ID, plain, spans, bIdx, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
 		}
 		if layout == nil {
 			continue
@@ -996,51 +1394,208 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 			ink:   theme.CollabBadgeForeground(col),
 		})
 	}
-	if len(visuals) == 0 {
+
+	// Collect off-screen collaborators (above / below current viewport) so no peer ever disappears silently.
+	type offscreenPeer struct {
+		peer     CollabPeerOverlay
+		blockIdx int
+		summary  string
+	}
+	// Compute visible block index span so virtualized off-screen blocks resolve above vs below cleanly.
+	firstVisIdx, lastVisIdx := -1, -1
+	for i := range s.doc.Blocks {
+		if r, ok := s.blockRect(s.doc.Blocks[i].ID); ok && r.H > 0 {
+			if r.Y+r.H >= vp.Y && r.Y <= vp.Y+vp.H {
+				if firstVisIdx < 0 {
+					firstVisIdx = i
+				}
+				lastVisIdx = i
+			}
+		}
+	}
+	var abovePeers, belowPeers []offscreenPeer
+	allByBlock := s.collabAllBlockPeers()
+	for idx, ps := range allByBlock {
+		var rect ui.Rect
+		var hasRect bool
+		if idx < 0 {
+			rect = s.inlineTitleRect
+			hasRect = rect.H > 0
+			if !hasRect && s.bodyScroll.Y > 40 {
+				rect = ui.Rect{X: vp.X, Y: vp.Y - 100, W: vp.W, H: 20}
+				hasRect = true
+			}
+		} else if idx < len(s.doc.Blocks) {
+			visIdx := idx
+			if s.isBlockHiddenByFold(idx) {
+				for h := idx - 1; h >= 0; h-- {
+					if s.doc.Blocks[h].Kind.IsHeading() && s.folded[s.doc.Blocks[h].ID] {
+						visIdx = h
+						break
+					}
+				}
+			}
+			rect, hasRect = s.blockRect(s.doc.Blocks[visIdx].ID)
+			if !hasRect {
+				if firstVisIdx >= 0 && visIdx < firstVisIdx {
+					rect = ui.Rect{X: vp.X, Y: vp.Y - 100, W: vp.W, H: 20}
+					hasRect = true
+				} else if lastVisIdx >= 0 && visIdx > lastVisIdx {
+					rect = ui.Rect{X: vp.X, Y: vp.Y + vp.H + 100, W: vp.W, H: 20}
+					hasRect = true
+				}
+			}
+		}
+		if !hasRect {
+			continue
+		}
+		isAbove := rect.Y+rect.H < vp.Y+4
+		isBelow := rect.Y > vp.Y+vp.H-4
+		if !isAbove && !isBelow {
+			continue
+		}
+		for _, peer := range ps {
+			item := offscreenPeer{
+				peer:     peer,
+				blockIdx: idx,
+				summary:  s.CollabPeerModuleSummary(peer, idx, now),
+			}
+			if isAbove {
+				abovePeers = append(abovePeers, item)
+			} else {
+				belowPeers = append(belowPeers, item)
+			}
+		}
+	}
+	sort.Slice(abovePeers, func(i, j int) bool { return abovePeers[i].peer.ClientID < abovePeers[j].peer.ClientID })
+	sort.Slice(belowPeers, func(i, j int) bool { return belowPeers[i].peer.ClientID < belowPeers[j].peer.ClientID })
+
+	if len(visuals) == 0 && len(abovePeers) == 0 && len(belowPeers) == 0 {
 		return
 	}
-	ui.Overlay(c, func() {
-		for _, v := range visuals {
-			name := strings.TrimSpace(v.peer.Name)
-			if name == "" {
-				name = "协作者"
-			}
-			if v.peer.ReadOnly {
-				name += " · 只读"
-			}
-			keyBase := fmt.Sprintf("collab-caret-%s", v.peer.ClientID)
-			// Vertical caret bar.
-			ui.Box(c.Key(keyBase + "-bar")).
-				Absolute().
-				Left(v.rect.X).
-				Top(v.rect.Y).
-				Width(theme.Space2).
-				Height(v.rect.H).
-				Radius(theme.RadiusXS).
-				Background(v.color).
-				IgnoreInput(true)
 
-			// Collaborator flag label anchored snugly above or below caret.
-			labelTop := v.rect.Y - appUi.MenuPx(14)
-			if labelTop < vp.Y+theme.Space2 {
-				labelTop = v.rect.Y + v.rect.H + theme.Space2
-			}
-			ui.Row(c.Key(keyBase+"-tag")).
+	ui.Overlay(c, func() {
+		// Track placed tag rects so two peers on the same line never overlap.
+		var placedTags []ui.Rect
+		for _, v := range visuals {
+			editing := v.peer.IsActivelyEditing(now)
+			keyBase := fmt.Sprintf("collab-caret-%s", v.peer.ClientID)
+			// Vertical caret with soft editing glow + crisp top cap.
+			caretBox := ui.Box(c.Key(keyBase + "-bar")).
 				Absolute().
-				Left(clampFloat32(v.rect.X, vp.X+theme.Space4, max(vp.X+theme.Space4, vp.X+vp.W-appUi.MenuPx(140)))).
-				Top(labelTop).
-				Padding(0, theme.Space4).
-				Radius(theme.RadiusXS).
-				Background(v.color).
-				AlignItems(ui.Center).
-				IgnoreInput(true).
-				Children(func() {
-					ui.Text(c, name).
-						FontSize(theme.FontMicro).
-						FontWeight(theme.WeightControl).
-						TextColor(v.ink).
-						SingleLine()
-				})
+				Left(v.rect.X - 3).
+				Top(v.rect.Y - 2).
+				Width(8).
+				Height(v.rect.H + 4).
+				IgnoreInput(true)
+			col := v.color
+			caretH := v.rect.H
+			caretBox.Draw(func(p *ui.Painter, r ui.Rect) {
+				cx := r.X + 3
+				cy := r.Y + 2
+				if editing {
+					pulse := collabPulseFactor(now)
+					p.Fill(ui.Rect{X: cx - 2, Y: cy - 1, W: 6, H: caretH + 2}, col.Alpha(0.16+0.14*pulse), theme.RadiusXS)
+				}
+				p.Fill(ui.Rect{X: cx, Y: cy, W: 2, H: caretH}, col, theme.RadiusPill)
+				// Subtle top teardrop cap
+				p.Fill(ui.Rect{X: cx - 1.5, Y: cy - 1.5, W: 5, H: 5}, col, theme.RadiusPill)
+			})
+
+			// Collaborator pill badge anchored snugly above or below caret, avoiding collisions.
+			badgeH := float32(18)
+			labelTop := v.rect.Y - badgeH - 2
+			if labelTop < vp.Y+theme.Space4 {
+				labelTop = v.rect.Y + v.rect.H + 3
+			}
+			labelLeft := clampFloat32(v.rect.X-2, vp.X+theme.Space4, max(vp.X+theme.Space4, vp.X+vp.W-180))
+			estRect := ui.Rect{X: labelLeft, Y: labelTop, W: 112, H: badgeH}
+			for _, prev := range placedTags {
+				if estRect.X < prev.X+prev.W+4 && estRect.X+estRect.W+4 > prev.X &&
+					estRect.Y < prev.Y+prev.H+2 && estRect.Y+estRect.H+2 > prev.Y {
+					estRect.Y = prev.Y - badgeH - 2
+					if estRect.Y < vp.Y+theme.Space4 {
+						estRect.Y = prev.Y + prev.H + 2
+					}
+				}
+			}
+			placedTags = append(placedTags, estRect)
+			peerCopy := v.peer
+			tagBox := ui.Box(c.Key(keyBase + "-tag")).
+				Absolute().
+				Left(vp.X).
+				Top(vp.Y).
+				Width(vp.W).
+				Height(vp.H).
+				IgnoreInput(true)
+			anchorX, anchorY := estRect.X, estRect.Y
+			tagBox.Draw(func(p *ui.Painter, _ ui.Rect) {
+				paintCollabBadge(p, anchorX, anchorY, vp, peerCopy, "", pal, now, false)
+			})
 		}
+
+		// Render clickable off-screen collaborator jump pills (top / bottom edge of editor viewport).
+		renderOffscreenStrip := func(stripKey string, items []offscreenPeer, topEdge bool) {
+			if len(items) == 0 {
+				return
+			}
+			maxItems := min(len(items), 3)
+			topPos := vp.Y + theme.Space8
+			if !topEdge {
+				topPos = vp.Y + vp.H - theme.HeightCompact - theme.Space8
+			}
+			strip := ui.Row(c.Key(stripKey)).
+				Absolute().
+				Left(vp.X + theme.Space12).
+				Top(topPos).
+				Width(max(vp.W-theme.Space24, 0)).
+				Justify(ui.End).
+				AlignItems(ui.Center).
+				Gap(theme.Space6).
+				PassThrough()
+			strip.Children(func() {
+				for _, item := range items[:maxItems] {
+					col := theme.CollabColor(item.peer.ColorHex, pal)
+					editing := item.peer.IsActivelyEditing(now)
+					arrow := "↑"
+					if !topEdge {
+						arrow = "↓"
+					}
+					btnID := fmt.Sprintf("%s-%s", stripKey, item.peer.ClientID)
+					btn := ui.ButtonBase(c.Key(btnID)).
+						Height(theme.HeightCompact).
+						Padding(0, theme.Space8).
+						Radius(theme.RadiusPill).
+						Background(pal.Menu).
+						Border(1, col.Alpha(0.55)).
+						AlignItems(ui.Center).
+						Gap(theme.Space4).
+						Cursor(ui.CursorPointer).
+						KeepFocus().
+						Label(item.peer.DisplayName() + " " + item.summary)
+					if btn.Hovered() {
+						btn.Background(pal.Hover).Border(1, col)
+					}
+					appUi.Elevate(btn, theme.ElevationPopover)
+					btn.Children(func() {
+						ui.Text(c, arrow).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
+						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
+						if editing {
+							pulse := collabPulseFactor(now)
+							dot.Border(theme.Space2, col.Alpha(0.25+0.35*pulse))
+						}
+						ui.Text(c, item.peer.DisplayName()).
+							FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+						ui.Text(c, item.summary).
+							FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+					})
+					if btn.Clicked() {
+						s.JumpToCollabPeer(item.peer.ClientID)
+					}
+				}
+			})
+		}
+		renderOffscreenStrip("collab-offscreen-above", abovePeers, true)
+		renderOffscreenStrip("collab-offscreen-below", belowPeers, false)
 	})
 }

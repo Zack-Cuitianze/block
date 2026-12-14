@@ -27,9 +27,9 @@ type NoteCandidate struct {
 
 // Callbacks bridges mindmap block actions back to the host editor and workspace.
 type Callbacks struct {
-	PeerSelections    []PeerSelection
-	outlinePeerColors map[int][]ui.Color
-	OnChange          func(newMarkdown string)
+	PeerSelections []PeerSelection
+	outlinePeers   map[int][]PeerNodePresence
+	OnChange       func(newMarkdown string)
 	OnUndo            func()
 	OnRedo            func()
 	CanUndo           func() bool
@@ -190,6 +190,10 @@ type BlockState struct {
 
 	SourceComposing   bool
 	SourceCopiedUntil time.Time
+	SourceSelAnchor   int
+	SourceSelHead     int
+	lastSourceEditAt  time.Time
+	lastOutlineEditAt time.Time
 
 	// Block-scoped chords (⌘1/2/3 views, ⌘⇧↵ fullscreen, ⌘⇧/ help) captured inside text
 	// fields are queued here and applied by handleBlockShortcuts next frame.
@@ -3547,7 +3551,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	pal := theme.Ocean()
 	borderCol := pal.Hairline
 	if st.lastInlineFocused {
-		borderCol = pal.Accent
+		borderCol = pal.Accent.Alpha(0.55)
 	}
 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
@@ -3566,7 +3570,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			st.inlineCardRectValid = true
 		}
 		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
-			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent, theme.RadiusMenuG, 1)
+			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.55), theme.RadiusMenuG, 1)
 		}
 		if bui.IsProbeEnabled() {
 			bui.RecordBounds("mm-card-"+id, r)
@@ -4183,12 +4187,93 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		})
 		}
 
+		// Collaborator presence chips inside MindMap header (click to jump/center on peer's node).
+		renderPeerChips := func() {
+			if len(cb.PeerSelections) == 0 || compact {
+				return
+			}
+			now := time.Now()
+			pulse := mindMapPulseFactor(now)
+			maxChips := 2
+			if fullscreen {
+				maxChips = 4
+			}
+			chips := ui.Row(c.Key("mm-peers-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(1).MinWidth(0)
+			chips.Children(func() {
+				show := cb.PeerSelections
+				extra := 0
+				if len(show) > maxChips {
+					extra = len(show) - maxChips
+					show = show[:maxChips]
+				}
+				for _, peer := range show {
+					parsed, _ := parseMindMapTarget(peer.Target)
+					pres := PeerNodePresence{PeerSelection: peer, Mode: parsed.mode}
+					editing := isMindMapPeerActivelyEditing(pres)
+					hint := mindMapPeerModeHint(pres)
+					label := mindMapPeerDisplayName(peer.Name)
+					if hint != "" {
+						label += " · " + hint
+					}
+					chipBtn := ui.ButtonBase(c.Key("mm-peer-chip-" + id + "-" + peer.ClientID)).
+						Height(theme.HeightMicro).
+						Padding(0, theme.Space6).
+						Radius(theme.RadiusPill).
+						Background(theme.CollabSurfaceTint(peer.ColorHex, pal, editing)).
+						Border(1, peer.Color.Alpha(0.55)).
+						AlignItems(ui.Center).
+						Gap(theme.Space4).
+						Cursor(ui.CursorPointer).
+						KeepFocus().
+						Shrink(0).
+						Label(label)
+					if chipBtn.Hovered() {
+						chipBtn.Background(peer.Color.Alpha(0.22)).Border(1, peer.Color)
+					}
+					bui.Tooltip(c, chipBtn, theme.Tr("点击定位到协作者位置", "Click to jump to collaborator"))
+					chipBtn.Children(func() {
+						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(peer.Color).Shrink(0)
+						if editing {
+							dot.Border(theme.Space2, peer.Color.Alpha(0.28+0.35*pulse))
+						}
+						ui.Text(c, label).
+							FontSize(theme.FontMicro).
+							FontWeight(theme.WeightControl).
+							TextColor(pal.Text).
+							SingleLine()
+					})
+					if chipBtn.Clicked() {
+						if st.FocusPeerTarget(peer.Target) {
+							c.Invalidate()
+						}
+					}
+				}
+				if extra > 0 {
+					ui.Box(c).Height(theme.HeightMicro).Padding(0, theme.Space6).Radius(theme.RadiusPill).
+						Background(pal.Hover).Center().Shrink(0).Children(func() {
+						ui.Text(c, fmt.Sprintf("+%d", extra)).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					})
+				}
+			})
+		}
+
 		if fullscreen {
 			fsRight := ui.Row(c.Key("mm-hdr-fs-right-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
-				AlignItems(ui.Center).Justify(ui.End).DragWindow()
-			fsRight.Children(renderRightActions)
+				AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).DragWindow()
+			fsRight.Children(func() {
+				renderPeerChips()
+				renderRightActions()
+			})
 		} else {
-			renderRightActions()
+			if len(cb.PeerSelections) > 0 && !compact {
+				rightWrap := ui.Row(c.Key("mm-hdr-right-wrap-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(1).MinWidth(0)
+				rightWrap.Children(func() {
+					renderPeerChips()
+					renderRightActions()
+				})
+			} else {
+				renderRightActions()
+			}
 		}
 	})
 }
@@ -5193,10 +5278,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			selID, selIDs = st.boxSelectResult(st.BoxAdditive)
 		}
 		opt := PaintOptions{
-			SelectedID:  selID,
-			SelectedIDs: selIDs,
-			PeerColors:  resolvePeerSelections(st.Root, cb.PeerSelections),
-			HoveredID:   hoveredID,
+			SelectedID:    selID,
+			SelectedIDs:   selIDs,
+			PeerPresences: resolvePeerPresences(st.Root, cb.PeerSelections),
+			Now:           time.Now(),
+			HoveredID:     hoveredID,
 			HoveredHit:  hoveredHit,
 			EditingID:   paintEditID,
 			Palette:     pal,
@@ -6427,7 +6513,23 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 			return false
 		}))
 		bui.AutoHideScrollbars(c, ta, &st.SourceScroll)
+		if ta.Focused() {
+			a, h := ta.TextAnchorCaret()
+			st.SourceSelAnchor, st.SourceSelHead = a, h
+		}
+		if len(cb.PeerSelections) > 0 {
+			srcPeers := cb.PeerSelections
+			srcDraft := draft
+			srcRoot := st.Root
+			srcScrollY := st.SourceScroll.Y
+			srcFont := ui.Font{Family: codeFont, Size: theme.FontSmall, LineHeight: 1.6}
+			now := time.Now()
+			ta.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				paintSourcePeerOverlays(p, r, padX, padY, srcScrollY, srcDraft, srcRoot, srcFont, srcPeers, pal, now)
+			})
+		}
 		if !cb.ReadOnly && (ta.Changed() || draft != prev) {
+			st.lastSourceEditAt = time.Now()
 			st.SyncSource(draft, Config{})
 			if cb.OnChange != nil {
 				cb.OnChange(draft)

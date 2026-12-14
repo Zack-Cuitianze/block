@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"block/internal/icons"
@@ -291,7 +292,7 @@ func (st *BlockState) commitOutlineLiveText(nodeID int, raw string, cb Callbacks
 func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	st.LastCanvasFocused = false
 	st.OutlineComposing = false
-	cb.outlinePeerColors = resolvePeerSelections(st.Root, cb.PeerSelections)
+	cb.outlinePeers = resolvePeerPresences(st.Root, cb.PeerSelections)
 	pal := theme.Ocean()
 	activeRoot := st.outlineActiveRoot()
 	if activeRoot == nil {
@@ -532,12 +533,13 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 		}
 	}
 
-	if colors := cb.outlinePeerColors[rootID]; dropInside || len(colors) > 0 {
+	if peers := cb.outlinePeers[rootID]; dropInside || len(peers) > 0 {
+		now := time.Now()
 		titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if dropInside && r.W > 1 && r.H > 1 {
 				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), theme.RadiusSM, 1)
 			}
-			strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
+			paintOutlinePeerRow(p, r, peers, pal, now)
 		})
 	}
 	titleRow.Children(func() {
@@ -722,6 +724,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 		if !cb.ReadOnly && ta.Changed() {
 			next := normalizeNodeLineEndings(draft)
 			if next != activeRoot.Text {
+				st.lastOutlineEditAt = time.Now()
 				if st.OutlineUndoNodeID != rootID {
 					st.pushUndo()
 					st.OutlineUndoNodeID = rootID
@@ -778,7 +781,8 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					}
 				}
 			}
-			colors := cb.outlinePeerColors[node.ID]
+			peers := cb.outlinePeers[node.ID]
+			now := time.Now()
 			if inRange && theme.GlassShellEnabled() {
 				g := pal.Glass(false)
 				row.Background(g.ListSelectedBG)
@@ -787,7 +791,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						half := theme.GlassBorderWidth * 0.5
 						p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.RadiusSM, theme.GlassBorderWidth)
 					}
-					strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
+					paintOutlinePeerRow(p, r, peers, pal, now)
 				})
 			} else if inRange {
 				row.Background(pal.EditorSelectionBG())
@@ -801,9 +805,9 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				row.Background(pal.Hover.Over(pal.Paper).Alpha(0.55))
 			}
 
-			if len(colors) > 0 && !(inRange && theme.GlassShellEnabled()) {
+			if len(peers) > 0 && !(inRange && theme.GlassShellEnabled()) {
 				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					strokePeerSelections(p, r, theme.RadiusSM, -2, colors)
+					paintOutlinePeerRow(p, r, peers, pal, now)
 				})
 			}
 			row.Children(func() {
@@ -1076,6 +1080,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				}
 
 				if !cb.ReadOnly && ta.Changed() {
+					st.lastOutlineEditAt = time.Now()
 					st.clearOutlineRange()
 					next := normalizeNodeLineEndings(draft)
 					if done, stripped, matched := matchOutlineTodoPrefix(next); node.Task == nil && matched {

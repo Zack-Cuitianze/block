@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"block/internal/theme"
@@ -332,6 +333,8 @@ func (s *Session) updateInlineTitleScrolledPast() {
 
 func (s *Session) drawCollabTitleSelection(p *ui.Painter, r ui.Rect, pal theme.Palette) {
 	var layout *ui.TextLayout
+	now := time.Now()
+	var titlePeers []CollabPeerOverlay
 	for _, peer := range s.collabPeersSnapshot() {
 		var start, end int
 		if !strings.HasPrefix(peer.Target, "title:") || r.W <= 0 {
@@ -340,6 +343,7 @@ func (s *Session) drawCollabTitleSelection(p *ui.Painter, r ui.Rect, pal theme.P
 		if _, err := fmt.Sscanf(peer.Target, "title:%d:%d", &start, &end); err != nil {
 			continue
 		}
+		titlePeers = append(titlePeers, peer)
 		if layout == nil {
 			layout = ui.ShapeText(s.inlineTitleDraft, s.inlineTitleFont(), r.W)
 			if layout == nil {
@@ -354,8 +358,26 @@ func (s *Session) drawCollabTitleSelection(p *ui.Painter, r ui.Rect, pal theme.P
 			band.Y += r.Y
 			p.Fill(band, theme.CollabSelectionColor(peer.ColorHex, pal), theme.RadiusXS)
 		}
+		col := theme.CollabColor(peer.ColorHex, pal)
+		editing := peer.IsActivelyEditing(now)
 		caret := layout.Caret(h)
-		p.Fill(ui.Rect{X: r.X + caret.X, Y: r.Y + caret.Y, W: theme.Space2, H: caret.H}, theme.CollabColor(peer.ColorHex, pal), 0)
+		cx := r.X + caret.X
+		cy := r.Y + caret.Y
+		if editing {
+			pulse := collabPulseFactor(now)
+			p.Fill(ui.Rect{X: cx - 2, Y: cy - 1, W: 6, H: caret.H + 2}, col.Alpha(0.16+0.14*pulse), theme.RadiusXS)
+		}
+		p.Fill(ui.Rect{X: cx, Y: cy, W: theme.Space2, H: caret.H}, col, theme.RadiusPill)
+		p.Fill(ui.Rect{X: cx - 1.5, Y: cy - 1.5, W: 5, H: 5}, col, theme.RadiusPill)
+		badgeY := cy - 20
+		if badgeY < r.Y+2 {
+			badgeY = min(cy+caret.H+2, r.Y+r.H-18)
+		}
+		paintCollabBadge(p, cx-2, badgeY, r, peer, "", pal, now, false)
+	}
+	if len(titlePeers) > 0 {
+		// Subtle presence rail on the left of the inline title.
+		paintCollabGutterRail(p, r, 0, 2, titlePeers, pal, now)
 	}
 }
 

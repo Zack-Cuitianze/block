@@ -380,6 +380,10 @@ func tableGridCell(c *ui.Context, row, col int, width float32, fixedWidth bool) 
 }
 
 func renderPlainTableRows[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string) {
+	renderPlainTableRowsDecorated(c, grid, rows, fontSize, zoom, cellText, nil)
+}
+
+func renderPlainTableRowsDecorated[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string, decorate func(r, col int, cell ui.Element)) {
 	cols := 0
 	for _, row := range rows {
 		cols = max(cols, len(row))
@@ -397,8 +401,12 @@ func renderPlainTableRows[T any](c *ui.Context, grid ui.Element, rows [][]T, fon
 					if col < len(row) {
 						text = cellText(row[col])
 					}
-					tableGridCell(c, r, col, 1, false).Padding(theme.Space6*zoom, theme.Space8*zoom).
-						Background(bg).Children(func() {
+					cellEl := tableGridCell(c, r, col, 1, false).Padding(theme.Space6*zoom, theme.Space8*zoom).
+						Background(bg)
+					if decorate != nil {
+						decorate(r, col, cellEl)
+					}
+					cellEl.Children(func() {
 						ui.Text(c, text).FontSize(fontSize).FontWeight(weight).TextColor(pal.Text).FillWidth()
 					})
 				}

@@ -111,7 +111,7 @@ let online = false,
   retries = 0
 
 // Folder root session state (only active when scope=folder).
-let folderSocket, folderCrypt, folderRetry, folderDeadline
+let folderSocket, folderCrypt, folderRetry, folderDeadline, folderPresenceTimer, presenceDecayTimer
 let folderOnline = false
 let folderEpoch = 0
 let folderOpenSeq = 0
@@ -119,6 +119,8 @@ let folderManifest = null
 let folderSidebarOpen = window.innerWidth >= 640
 const collapsedDirs = new Set()
 let pendingRelPath = ''
+let peerSummaries = {}
+const folderPeerPresence = new Map()
 
 const previews = new PreviewStore((reqSeq, reqKey) =>
   send('preview_request', {
@@ -186,18 +188,110 @@ function sendUpdate(id, bytes) {
 }
 
 function scheduleCursor() {
+  if (isFolderMode && folderOnline) scheduleFolderPresence()
   if (cursorTimer || !online) return
   cursorTimer = setTimeout(() => {
     cursorTimer = null
     if (!online) return
+    const cur = awareness.cursor()
     const cursor = {
       ...identity,
       role: writable ? 'edit' : 'view',
-      ...awareness.cursor(),
+      ...cur,
       updatedAtMs: Date.now(),
     }
     send('awareness', { cipherPayload: crypt.seal('aware', epoch, encode(JSON.stringify(cursor))) })
   }, 65)
+}
+
+function scheduleFolderPresence() {
+  if (!isFolderMode || !folderOnline || folderPresenceTimer) return
+  folderPresenceTimer = setTimeout(() => {
+    folderPresenceTimer = null
+    if (!folderOnline) return
+    const cur = awareness.cursor()
+    const payload = {
+      ...identity,
+      role: writable ? 'edit' : 'view',
+      activeRelPath: activeRelPath || pendingRelPath || '',
+      editing: Boolean(cur.editing),
+      editingAtMs: cur.editing ? Date.now() : 0,
+      activity: cur.activity || '',
+      updatedAtMs: Date.now(),
+    }
+    sendFolder('awareness', { cipherPayload: folderCrypt.seal('aware', folderEpoch, encode(JSON.stringify(payload))) })
+  }, 100)
+}
+
+function armPresenceDecay() {
+  clearTimeout(presenceDecayTimer)
+  presenceDecayTimer = setTimeout(() => {
+    renderPeerChips()
+    updateFolderPresenceDots()
+  }, 3500)
+}
+
+function renderPeerChips() {
+  const container = byId('peer-chips')
+  if (!container) return
+  const now = Date.now()
+  const activePeers = awareness.list()
+  const items = []
+  const seenIds = new Set()
+  for (const p of activePeers) {
+    seenIds.add(p.peerId)
+    const isEditing = Boolean(p.editing) && (!p._receivedAt || now - p._receivedAt <= 3400)
+    const summary = peerSummaries[p.peerId] || (isEditing ? '正在编写' : p.role === 'view' ? '只读查看' : '查看中')
+    items.push({
+      peerId: p.peerId,
+      name: String(p.name || '协作者').slice(0, 14),
+      colorHex: /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#3b82f6',
+      editing: isEditing,
+      summary,
+      onClick: () => setEditable?.jumpPeer?.(p.peerId),
+      title: `点击定位到 ${p.name || '协作者'} 的位置`,
+    })
+  }
+  if (isFolderMode && items.length < 2) {
+    for (const [fid, fp] of folderPeerPresence) {
+      if (seenIds.has(fid) || !fp.activeRelPath || fp.activeRelPath === activeRelPath) continue
+      const isEditing = Boolean(fp.editing) && (!fp._receivedAt || now - fp._receivedAt <= 3400)
+      const base = fp.activeRelPath.split('/').pop()?.replace(/\.(md|markdown|mdx)$/i, '') || fp.activeRelPath
+      items.push({
+        peerId: fid,
+        name: String(fp.name || '协作者').slice(0, 12),
+        colorHex: /^#[0-9a-f]{6}$/i.test(fp.colorHex) ? fp.colorHex : '#3b82f6',
+        editing: isEditing,
+        summary: isEditing ? `正在「${base}」编写` : `查看「${base}」`,
+        onClick: () => openFolderNote(fp.activeRelPath),
+        title: `点击切换到「${base}」`,
+      })
+      if (items.length >= 2) break
+    }
+  }
+  container.innerHTML = ''
+  if (items.length === 0) return
+  for (const item of items.slice(0, 2)) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.title = item.title
+    btn.className =
+      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs border border-hair hover:bg-hair cursor-pointer transition-colors max-w-52 shrink-0'
+    btn.style.borderColor = `${item.colorHex}66`
+    btn.style.backgroundColor = `${item.colorHex}${item.editing ? '1c' : '0f'}`
+    const dot = document.createElement('span')
+    dot.className = 'size-2 rounded-full shrink-0' + (item.editing ? ' animate-pulse' : '')
+    dot.style.background = item.colorHex
+    const nameEl = document.createElement('span')
+    nameEl.className = 'font-medium text-ink truncate max-w-20'
+    nameEl.textContent = item.name
+    const sumEl = document.createElement('span')
+    sumEl.className = 'text-[11px] text-muted truncate'
+    sumEl.textContent = item.summary
+    btn.append(dot, nameEl, sumEl)
+    btn.addEventListener('click', item.onClick)
+    container.appendChild(btn)
+  }
 }
 
 function closeNoteSocket() {
@@ -210,7 +304,9 @@ function closeNoteSocket() {
   online = false
   previews.pause()
   peers.clear()
+  peerSummaries = {}
   awareness.remove()
+  renderPeerChips()
 }
 
 function pause(reason, terminal = false) {
@@ -284,6 +380,10 @@ function joined(ack) {
         connectedStatus()
       },
       editorFailed,
+      (sums) => {
+        peerSummaries = sums || {}
+        renderPeerChips()
+      },
     )
   }
   setEditable(writable)
@@ -322,8 +422,10 @@ function receive(frame) {
       break
     case 'peer_left':
       peers.delete(frame.peerId)
+      delete peerSummaries[frame.peerId]
       awareness.remove(frame.peerId)
       connectedStatus()
+      renderPeerChips()
       break
     case 'role_changed': {
       const nextWritable = frame.roleChanged?.role === 'edit'
@@ -350,6 +452,8 @@ function receive(frame) {
         scheduleCursor()
         connectedStatus()
       }
+      if (cursor.editing) armPresenceDecay()
+      renderPeerChips()
       break
     }
   }
@@ -507,9 +611,12 @@ function renderFolderTree() {
       dot.dataset.dot = '1'
       dot.className = 'size-1.5 rounded-full shrink-0 ' + (isActive ? 'bg-link' : 'bg-muted/40')
       const label = document.createElement('span')
-      label.className = 'truncate'
+      label.className = 'truncate flex-1 min-w-0'
       label.textContent = entry.name
-      btn.append(dot, label)
+      const peerSlot = document.createElement('span')
+      peerSlot.dataset.peers = '1'
+      peerSlot.className = 'flex items-center gap-1 shrink-0'
+      btn.append(dot, label, peerSlot)
       btn.addEventListener('click', () => {
         openFolderNote(entry.relPath)
         if (window.innerWidth < 640) {
@@ -521,6 +628,35 @@ function renderFolderTree() {
     tree.appendChild(btn)
   }
   tree.scrollTop = prevScroll
+  updateFolderPresenceDots()
+}
+
+function updateFolderPresenceDots() {
+  const tree = byId('folder-tree')
+  if (!tree) return
+  const now = Date.now()
+  const byRel = new Map()
+  for (const [, p] of folderPeerPresence) {
+    if (!p.activeRelPath) continue
+    if (!byRel.has(p.activeRelPath)) byRel.set(p.activeRelPath, [])
+    byRel.get(p.activeRelPath).push(p)
+  }
+  for (const btn of tree.querySelectorAll('button[data-rel-path]')) {
+    const slot = btn.querySelector('[data-peers]')
+    if (!slot) continue
+    const list = byRel.get(btn.dataset.relPath) || []
+    slot.innerHTML = ''
+    for (const p of list.slice(0, 3)) {
+      const isEditing = Boolean(p.editing) && (!p._receivedAt || now - p._receivedAt <= 3400)
+      const col = /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#3b82f6'
+      const dot = document.createElement('span')
+      dot.className = 'size-2 rounded-full shrink-0' + (isEditing ? ' animate-pulse ring-2' : '')
+      dot.style.background = col
+      if (isEditing) dot.style.boxShadow = `0 0 0 2px ${col}44`
+      dot.title = `${p.name || '协作者'} · ${isEditing ? '正在编写' : '正在查看'}`
+      slot.appendChild(dot)
+    }
+  }
 }
 
 function openFolderNote(relPath) {
@@ -572,6 +708,7 @@ function switchToChildNote(resp) {
 
   updateFolderActiveHighlight()
   updateFolderBreadcrumb()
+  scheduleFolderPresence()
   connect(isFolderMode && editorReady)
 }
 
@@ -624,6 +761,7 @@ function receiveFolderFrame(frame) {
       if (activeRelPath) {
         openFolderNote(activeRelPath)
       }
+      scheduleFolderPresence()
     }
     return
   }
@@ -640,6 +778,22 @@ function receiveFolderFrame(frame) {
       switchToChildNote(resp)
       break
     }
+    case 'awareness': {
+      if (!frame.cipherPayload) break
+      const cursor = JSON.parse(decoder.decode(folderCrypt.open('aware', frame.cipherPayload)))
+      if (!cursor.peerId || cursor.peerId === peerId || cursor.peerId !== frame.peerId) break
+      folderPeerPresence.set(cursor.peerId, { ...cursor, _receivedAt: Date.now() })
+      if (cursor.editing) armPresenceDecay()
+      updateFolderPresenceDots()
+      renderPeerChips()
+      break
+    }
+    case 'peer_left':
+      if (frame.peerId && folderPeerPresence.delete(frame.peerId)) {
+        updateFolderPresenceDots()
+        renderPeerChips()
+      }
+      break
     case 'role_changed': {
       const nextWritable = frame.roleChanged?.role === 'edit'
       if (writable !== nextWritable) {
@@ -804,7 +958,10 @@ function start() {
     }
     if (isFolderMode && folderOnline) {
       sendFolder('ping', { sentAtUnixMs: Date.now() })
+      scheduleFolderPresence()
+      updateFolderPresenceDots()
     }
+    renderPeerChips()
   }, 10000)
 
   window.addEventListener('offline', () => {

@@ -203,19 +203,23 @@ type RotatePayload struct {
 
 // AwarenessPayload is encrypted with E2EEKey inside MsgAwareness before reaching relay!
 type AwarenessPayload struct {
-	PeerID      string   `json:"peerId"`
-	GuestID     string   `json:"guestId,omitempty"`
-	Name        string   `json:"name"`
-	ColorHex    string   `json:"colorHex"`
-	Role        RoomRole `json:"role"`
-	BlockIdx    int      `json:"blockIdx"`
-	FocusOffset int      `json:"focusOffset"` // rune offset inside block
-	AnchorIdx   int      `json:"anchorIdx"`
-	AnchorOff   int      `json:"anchorOff"`
-	CaretRelPos []byte   `json:"caretRelPos,omitempty"` // Yjs RelativePosition in whole MD
-	Target      string   `json:"target,omitempty"`
-	SelRelPos   []byte   `json:"selRelPos,omitempty"`
-	UpdatedAtMs int64    `json:"updatedAtMs"`
+	PeerID        string   `json:"peerId"`
+	GuestID       string   `json:"guestId,omitempty"`
+	Name          string   `json:"name"`
+	ColorHex      string   `json:"colorHex"`
+	Role          RoomRole `json:"role"`
+	BlockIdx      int      `json:"blockIdx"`
+	FocusOffset   int      `json:"focusOffset"` // rune offset inside block
+	AnchorIdx     int      `json:"anchorIdx"`
+	AnchorOff     int      `json:"anchorOff"`
+	CaretRelPos   []byte   `json:"caretRelPos,omitempty"` // Yjs RelativePosition in whole MD
+	Target        string   `json:"target,omitempty"`
+	SelRelPos     []byte   `json:"selRelPos,omitempty"`
+	Editing       bool     `json:"editing,omitempty"`
+	EditingAtMs   int64    `json:"editingAtMs,omitempty"`
+	Activity      string   `json:"activity,omitempty"`
+	ActiveRelPath string   `json:"activeRelPath,omitempty"`
+	UpdatedAtMs   int64    `json:"updatedAtMs"`
 }
 
 // PeerCursor exposes decoded live collaborator info for rendering avatars & editor carets.
@@ -232,8 +236,23 @@ type PeerCursor struct {
 	AnchorOff              int
 	caretRelPos, selRelPos []byte // Resolved against the current document when painting.
 	Target                 string
+	Editing                bool
+	EditingAt              time.Time
+	Activity               string
+	ActiveRelPath          string
 	IsSelf                 bool
 	LastSeen               time.Time
+}
+
+// IsActivelyEditing reports whether this collaborator is currently typing or modifying content.
+func (p PeerCursor) IsActivelyEditing(now time.Time) bool {
+	if !p.Editing {
+		return false
+	}
+	if p.EditingAt.IsZero() {
+		return now.Sub(p.LastSeen) <= 3500*time.Millisecond
+	}
+	return now.Sub(p.EditingAt) <= 3200*time.Millisecond
 }
 
 // CollaboratorPalette lists accessible high-contrast cursor colors paired with Ocean Paper.
