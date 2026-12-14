@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T19:31:00.119Z",
-  "latest_version": "1.0.1124",
-  "latest_tag": "v1.0.1124",
+  "updated_at": "2026-12-14T19:38:34.353Z",
+  "latest_version": "1.0.1125",
+  "latest_tag": "v1.0.1125",
   "releases": [
+    {
+      "version": "1.0.1125",
+      "tag": "v1.0.1125",
+      "published_at": "2026-12-14T19:38:33Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1125",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "思维导图介绍：切换语言时会清理旧的介绍短片和未完成的下载，磁盘写入失败时不再反复重试。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Mind Map Intro: Old intro clips and unfinished downloads are now cleared when the language changes, and failed disk writes no longer trigger repeated retries."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1125/block-macos-arm64.dmg",
+          "size": 38802371,
+          "sha256": "e5fc958ff1d040b901b62edf203aa2d1591b44ecd0cb8eda9dbb14748d015d9d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1125/block-macos-x64.dmg",
+          "size": 41774082,
+          "sha256": "400e2348e3cc2ca9e3ed25471ac78e5d163ec0253249fac8eb7534407cd5599a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1125/block-windows-x64-setup.exe",
+          "size": 36963331,
+          "sha256": "8304ca665c917c68722f0f35ec86a7e45634e9997e99097a9b4fd0fe533e0a66"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1125/block-linux-x64.deb",
+          "size": 37736070,
+          "sha256": "89bff0cfd2fc48cd0e2e6627123dd99244534ca6185d1d868e56c838bfc33ba7"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1125/block-linux-x64.AppImage",
+          "size": 46639608,
+          "sha256": "c1e335a5827327a60e03add85244d7041f9ca59fcde91dac4596a567c6a80da3"
+        }
+      ]
+    },
     {
       "version": "1.0.1124",
       "tag": "v1.0.1124",
@@ -50,38 +108,7 @@
           "Mindmap: Intro film assets were updated for English and Chinese."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-macos-arm64.dmg",
-          "size": 38802544,
-          "sha256": "17ea22ea558ea32837e484312945b3465bc6cf921817854363f523954c19e4f5"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-macos-x64.dmg",
-          "size": 41773111,
-          "sha256": "ce020bbd3880b730adc9909ff4b28e2cf0402d66b033ebf218384a2d9562e14c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-windows-x64-setup.exe",
-          "size": 36963251,
-          "sha256": "9a1e8bae97b864ce518c58c4fb29c33b625fe239f11beaffb7d43a7221c39b67"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-linux-x64.deb",
-          "size": 37736226,
-          "sha256": "07395d56bc63c88654c8b129562e917cb448041a6823765fffcca4afff13ffd4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1124/block-linux-x64.AppImage",
-          "size": 46647800,
-          "sha256": "5c40b285a8347924d1446b403be4c6bf027eb8ab7632bc64a5c2e16de1c283ca"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1123",
@@ -2500,81 +2527,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1074",
-      "tag": "v1.0.1074",
-      "published_at": "2026-12-09T10:20:43Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1074",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "功能位置：反馈面板提供聊天式反馈交流，支持发送截图和查看作者回复。",
-          "功能位置：侧边栏支持右键文件夹新建文件夹，也可通过顶部加号直接新建页面。",
-          "功能位置：插件商店在创建插件流程中复制 AI 提示词后，会打开循环播放的教学视频。",
-          "功能位置：编辑器支持在笔记顶部添加行内标题，并可直接重命名笔记。",
-          "功能位置：插件开发新增一键连接内置本机 MCP 服务的入口，并提供 28 秒教学视频。"
-        ],
-        "improvements": [
-          "功能位置：插件开发为 WebAssembly 运行时使用堆外内存，本地开发支持更宽松的版本轨道，并优化 AI 辅助的商店体验和插件文档。",
-          "功能位置：反馈面板的输入框改为紧凑的单行布局，并使用紧凑标签；图片缩略图保持原有比例。",
-          "功能位置：反馈面板支持粘贴图片和文件；诊断日志新增环境信息、用户操作记录、界面卡顿和崩溃摘要，并折叠重复的插件活动记录。",
-          "功能位置：插件商店的来源标签改为“官方”。",
-          "功能位置：插件商店优先使用 Block 边缘缓存，并匿名上报失败统计。",
-          "功能位置：应用界面将中点分隔符替换为语义标签。",
-          "功能位置：插件商店新增广州镜像，并发请求以更快返回商店内容。",
-          "功能位置：插件商店改为从多个来源并发加载插件详情、README 内容和图片。",
-          "功能位置：插件教学视频现在与实际的设置界面和已安装插件界面一致，鼠标交互节奏也更快。",
-          "功能位置：插件商店将创建插件视频弹窗底部的按钮合并为一个智能主按钮。",
-          "功能位置：反馈面板将日志预览的返回操作移至顶栏，并重新设计日志脱敏开关栏。"
-        ],
-        "fixes": [
-          "功能位置：插件商店标题栏保持单行显示，本地压缩包和文件夹导入支持更宽松的开发轨道。",
-          "功能位置：插件商店修复了创建插件视频弹窗退出时可能残留旧界面元素的问题。",
-          "功能位置：编辑器优化行内标题的占位提示、校验、换行和键盘操作。",
-          "功能位置：插件教学将步骤角标移至左上角，避免与弹窗关闭按钮重叠。",
-          "功能位置：右侧面板切换时可原地交接，不再先收起当前面板。"
-        ],
-        "other": [
-          "功能位置：构建在 worktree 和隔离归档构建中保留本地反馈服务配置。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Area: Feedback panel now provides a chat style way to send feedback, share screenshots, and read author replies.",
-          "Area: Sidebar lets users create a folder by right clicking a folder, and create a page with the top plus button.",
-          "Area: Plugin Store opens a looping video guide after users copy the AI prompt in the Create Plugin flow.",
-          "Area: Editor lets users add an inline title at the top of a note and rename the note directly.",
-          "Area: Plugin Development adds a one click connection to the built in local MCP service and a 28 second tutorial video."
-        ],
-        "improvements": [
-          "Area: Plugin Development uses off heap memory for the WebAssembly runtime, accepts a more lenient local development track, and improves the AI assisted store experience and plugin documentation.",
-          "Area: Feedback composer uses a compact, single line input with compact chips, and image thumbnails preserve their aspect ratio.",
-          "Area: Feedback panel accepts pasted images and files; diagnostic logs now include environment details, user actions, UI stalls, and crash summaries, and fold repetitive plugin activity.",
-          "Area: Plugin Store now labels the source “Official.”.",
-          "Area: Plugin Store prefers Block’s edge cache and reports anonymous failure statistics.",
-          "Area: App Interface replaces middle dot separators with semantic tags.",
-          "Area: Plugin Store adds a Guangzhou mirror and races concurrent requests to return store content sooner.",
-          "Area: Plugin Store loads plugin details, README content, and images from multiple sources concurrently.",
-          "Area: Plugin Guide now matches the actual Settings and installed plugin screens, and its mouse interactions move faster.",
-          "Area: Plugin Store combines the Create Plugin video modal’s bottom buttons into a single smart primary button.",
-          "Area: Feedback panel moves the log preview’s back control to the top bar and redesigns the log redaction controls."
-        ],
-        "fixes": [
-          "Area: Plugin Store keeps the store header on one row and accepts local archives and folders on a more lenient development track.",
-          "Area: Plugin Store fixes an exit transition that could retain outdated interface elements in the Create Plugin video modal.",
-          "Area: Editor improves the inline title’s placeholder, validation, wrapping, and keyboard flow.",
-          "Area: Plugin Guide moves the step indicator to the upper left so it clears the modal’s close button.",
-          "Area: Right Dock switches between panels in place without first closing the current panel."
-        ],
-        "other": [
-          "Area: Build preserves local feedback service configuration in worktree and isolated archive builds."
-        ]
       },
       "assets": []
     }
