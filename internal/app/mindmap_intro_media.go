@@ -6,12 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
 	"block/internal/model"
+	"block/internal/updater"
+)
+
+type introSource uint8
+
+const (
+	introSite introSource = iota
+	introMirror
+	introRepository
 )
 
 type introFilm struct {
@@ -53,11 +63,11 @@ func (f introFilm) prepare(ctx context.Context, dir string) string {
 		return ""
 	}
 	part := path + ".part"
-	for _, backup := range []bool{false, true} {
+	for _, source := range [...]introSource{introSite, introMirror, introRepository} {
 		if ctx.Err() != nil {
 			return ""
 		}
-		if f.valid(part) || f.fetch(ctx, part, backup) == nil && f.valid(part) {
+		if f.valid(part) || f.fetch(ctx, part, source) == nil && f.valid(part) {
 			if ctx.Err() == nil && os.Rename(part, path) == nil {
 				return path
 			}
@@ -70,7 +80,7 @@ func (f introFilm) prepare(ctx context.Context, dir string) string {
 	return ""
 }
 
-func (f introFilm) fetch(ctx context.Context, part string, backup bool) error {
+func (f introFilm) fetch(ctx context.Context, part string, source introSource) error {
 	var offset int64
 	if info, err := os.Lstat(part); err == nil {
 		if !info.Mode().IsRegular() {
@@ -80,9 +90,14 @@ func (f introFilm) fetch(ctx context.Context, part string, backup bool) error {
 			offset = info.Size()
 		}
 	}
-	// Both public downloads and the private mirror use the product prefix.
 	asset := "block-" + f.file
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://block.cooool.top/assets/"+asset, nil)
+	url := "https://block.cooool.top/assets/" + asset
+	if source == introRepository {
+		// The mirror ticket also needs the site. If that hostname is unreachable,
+		// this last path is independent of it. assets/remote is never embedded.
+		url = "https://api.github.com/repos/" + updater.PublicRepo + "/contents/assets/remote/" + f.file + "?ref=main"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
@@ -90,15 +105,25 @@ func (f introFilm) fetch(ctx context.Context, part string, backup bool) error {
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
-	timeout := 30 * time.Second
-	if backup {
+	timeout := 45 * time.Second
+	switch source {
+	case introSite:
+		timeout = 30 * time.Second
+	case introRepository:
+		req.Header.Set("Accept", "application/vnd.github.raw+json")
+	case introMirror:
 		// The site admits only mainland requests with available COS budget.
 		req.Header.Set("X-Block-Fallback", "cos")
-		timeout = 50 * time.Second
 	}
-	client := http.Client{Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	// Limit dead routes without penalizing downloads that are already moving.
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 6 * time.Second}).DialContext
+	tr.TLSHandshakeTimeout = 6 * time.Second
+	tr.ResponseHeaderTimeout = 8 * time.Second
+	defer tr.CloseIdleConnections()
+	client := http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		u := next.URL
-		if !backup || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
+		if source != introMirror || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
 			u.Host != "block-store-1257312034.cos.ap-guangzhou.myqcloud.com" ||
 			u.Path != "/api/store/desktop/stable/intro/"+asset {
 			return http.ErrUseLastResponse
