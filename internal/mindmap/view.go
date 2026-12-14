@@ -3649,10 +3649,7 @@ func (st *BlockState) ExitFullscreen(cb Callbacks) {
 }
 
 func mindMapHeaderHeight() float32 {
-	if theme.GlassShellEnabled() {
-		return theme.GlassCapsuleHeight + 2*theme.GlassShellPad
-	}
-	return theme.HeightLarge
+	return theme.GlassCapsuleHeight + 2*theme.GlassShellPad
 }
 
 func mindMapHintBandHeight() float32 {
@@ -3764,7 +3761,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card).Background(pal.CodeBG)
 	} else {
-		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, borderCol)
+		card.Radius(theme.RadiusMenuG).Background(pal.CodeBG).Border(1, borderCol)
 	}
 	if cr := card.LayoutBounds(); cr.W > 0 && cr.H > 0 {
 		st.inlineCardRect = cr
@@ -4087,12 +4084,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		width, _ = c.Size()
 	}
 	compact := width < 520
-	hdrPadX, hdrGap := theme.Space6, theme.Space6
-	btnSize, btnRadius := theme.HeightChrome, theme.RadiusSM
-	if glass {
-		hdrPadX = theme.GlassShellPad
-		btnSize, btnRadius = theme.GlassCapsuleBtnSize, theme.RadiusPill
-	}
+	hdrPadX, hdrGap := theme.GlassShellPad, theme.Space6
+	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
 	if compact {
 		hdrPadX, hdrGap = theme.Space4, theme.Space4
 		btnSize = theme.HeightMicro
@@ -4113,14 +4106,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	if glass {
-		hdr.Background(pal.CodeBG)
-	} else {
-		hdr.Background(pal.Paper)
-		hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
-		})
-	}
+	hdr.Background(pal.CodeBG)
 	renderFullscreenBtn := func() {
 		fsIcon := icons.Maximize
 		fsTip := theme.Tr("全屏", "Fullscreen")
@@ -4155,9 +4141,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-				if glass {
-					mapBar(seg)
-				}
+				mapBar(seg)
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -4189,14 +4173,12 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							bui.GlassBareControlSurface(btn, hov, prs, active, !active)
 						} else {
 							bg := ui.Transparent
-							border := ui.Transparent
 							if active {
 								bg = pal.Selected
-								border = pal.SelectedBorder
 							} else if hov || prs {
 								bg = pal.Hover
 							}
-							bui.AnimateSurfaceColors(btn, bg, border, active)
+							bui.AnimateSurfaceColors(btn, bg, ui.Transparent, active)
 						}
 						sc := viewShortcutLabel(tab.mode)
 						bui.TooltipShortcut(c, btn, tab.label, sc)
@@ -4226,9 +4208,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				if width >= 860 && len(cb.allPeerSelections) == 0 {
 					// Enough room on both sides: center on the window, not between the uneven side groups.
 					ui.Row(c.Key("mm-hdr-sel-" + id)).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-						AlignItems(ui.Center).Justify(ui.Center).PassThrough().Children(func() { st.renderSelectionBar(c, id, true, cb) })
+						AlignItems(ui.Center).Justify(ui.Center).PassThrough().Children(func() { st.renderSelectionBar(c, id, cb) })
 				} else {
-					st.renderSelectionBar(c, id, true, cb)
+					st.renderSelectionBar(c, id, cb)
 					if fullscreen {
 						ui.Box(c.Key("mm-hdr-drag-r-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 					}
@@ -4241,9 +4223,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		// Right: Context-aware actions tailored to the active view.
 		renderRightActions := func() {
 			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-			if glass {
-				mapBar(actions)
-			}
+			mapBar(actions)
 			renderActions := func() {
 				// Undo / Redo chrome buttons in Map and Outline views (tucked into More menu on narrow Map widths).
 				showHistory := st.View != ViewSource && !cb.ReadOnly && (!mapView || width >= 710)
@@ -5613,7 +5593,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 	if cw < selectionBarHeaderMinW && st.selectionBarVisible(cb) {
 		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
-			Children(func() { st.renderSelectionBar(c, id, false, cb) })
+			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
 		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
@@ -6897,7 +6877,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 	}
 
 	anchor := st.headerMenuFallbackAnchor(c)
-	spec := bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	menuWidth := bui.MenuPx(228)
 
 	var moreItems []bui.MenuItemSpec
@@ -7210,7 +7190,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		}
 		spec = bui.PlaceBelow(trigger)
 	} else {
-		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
@@ -7588,7 +7568,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		if !st.isShortcutsSeen() && st.shortcutsAnchor.W > 0 && st.shortcutsAnchor.H > 0 {
 			anchor = st.shortcutsAnchor
 		}
-		spec = bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+		spec = bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
