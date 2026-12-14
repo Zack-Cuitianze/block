@@ -120,8 +120,9 @@ func (s *Session) renderEmptyHintRow(c *ui.Context, hint *emptyHintSpec, fontSiz
 				if s.minimal {
 					appUi.Keycap(c, "/")
 				} else {
-					for _, capLbl := range []string{"/", "、"} {
-						appUi.Keycap(c, capLbl)
+					appUi.Keycap(c, "/")
+					if !theme.IsEn() {
+						appUi.Keycap(c, "、")
 					}
 					ui.Text(c, theme.Tr("菜单", "Menu")).FontSize(s.scale(theme.FontSmall)).TextColor(hintCol).SingleLine()
 				}
