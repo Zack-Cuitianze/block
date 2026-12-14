@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"block/internal/theme"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,6 +44,7 @@ type workspace struct {
 	tabScroll       ui.ScrollState
 	scrollActiveTab bool
 	menuSheetIdx    int
+	tabDragGate     bui.DragGate
 
 	// Right-click / hand / middle-button pan gesture state machine:
 	// "" -> "pressed" (grab hand) -> 180ms "held" (grabbing hand) -> >=4px "pan" (panning)
@@ -374,15 +376,6 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 		i = min(i, len(st.sheets)-1)
 	case "rename":
 		st.sheets[i].Name = unique(strings.TrimSpace(st.draft), i)
-	case "left", "right":
-		j := i - 1
-		if op == "right" {
-			j = i + 1
-		}
-		if j >= 0 && j < len(st.sheets) {
-			st.sheets[i], st.sheets[j] = st.sheets[j], st.sheets[i]
-			i = j
-		}
 	}
 	st.activate(i)
 	st.LastSource = st.joined(st.sheetSource())
@@ -392,6 +385,40 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	if op == "new" {
 		st.setSingleSelection(st.rootTopicID())
 		st.beginEdit(FirstTopic(st.Root), true)
+	}
+}
+
+func (st *BlockState) moveSheet(from, to int, cb Callbacks) {
+	if cb.ReadOnly || from < 0 || from >= len(st.sheets) || to < 0 || to >= len(st.sheets) || from == to {
+		return
+	}
+	if st.EditingID != 0 {
+		st.finishEdit(true, cb)
+	}
+	st.saveViewport()
+	st.pushUndo()
+	for j := range st.sheets {
+		st.sheets[j].Name = st.sheetName(j)
+	}
+	moved := st.sheets[from]
+	if from < to {
+		copy(st.sheets[from:to], st.sheets[from+1:to+1])
+	} else {
+		copy(st.sheets[to+1:from+1], st.sheets[to:from])
+	}
+	st.sheets[to] = moved
+	nextActive := st.active
+	if st.active == from {
+		nextActive = to
+	} else if from < st.active && st.active <= to {
+		nextActive--
+	} else if to <= st.active && st.active < from {
+		nextActive++
+	}
+	st.activate(nextActive)
+	st.LastSource = st.joined(st.sheetSource())
+	if cb.OnChange != nil {
+		cb.OnChange(st.LastSource)
 	}
 }
 

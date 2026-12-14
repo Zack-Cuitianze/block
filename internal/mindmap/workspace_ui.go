@@ -124,21 +124,12 @@ func (st *BlockState) structureTools(c *ui.Context, id string, labels bool, cb C
 				c.Invalidate()
 			}
 		}
-		mapDivider(c)
-		addBtn := st.mapButton(c, "mm-add-topic-"+id, icons.TbPlus, theme.Tr("添加主题", "Add topic"), st.popup == "insert")
-		if addBtn.Clicked() {
-			if st.popup == "insert" {
-				st.resetTools()
-			} else {
-				st.resetTools()
-				st.hand = false
-				st.anchor = addBtn.Bounds()
-				st.popup = "insert"
-			}
-			st.focusCanvas(c, cb)
-			c.Invalidate()
-		}
 	})
+}
+
+type sheetTabDrag struct {
+	blockID string
+	idx     int
 }
 
 func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bottomOffset float32, cb Callbacks) float32 {
@@ -237,6 +228,59 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 					row.Background(pal.Hover)
 				}
 				showMore := tabShowMore[i]
+				canDrag := !cb.ReadOnly && len(st.sheets) > 1
+				var dropEdge int // -1: left edge, +1: right edge, 0: none
+				if canDrag {
+					if dragged, over := ui.DragOver[sheetTabDrag](row); over && dragged.blockID == id {
+						before := true
+						if px, _, ok := row.PointerPosition(); ok {
+							if bw := row.Bounds().W; bw > 0 {
+								before = px < bw*0.5
+							}
+						}
+						insertAt := i
+						if !before {
+							insertAt = i + 1
+						}
+						if insertAt != dragged.idx && insertAt != dragged.idx+1 {
+							if before {
+								dropEdge = -1
+							} else {
+								dropEdge = 1
+							}
+						}
+					}
+					if dropped, ok := ui.Drop[sheetTabDrag](row); ok && dropped.blockID == id {
+						before := true
+						if px, _, ok := row.PointerPosition(); ok {
+							if bw := row.Bounds().W; bw > 0 {
+								before = px < bw*0.5
+							}
+						}
+						to := i
+						if !before {
+							to = i + 1
+						}
+						if dropped.idx < to {
+							to--
+						}
+						if to != dropped.idx {
+							st.resetTools()
+							st.moveSheet(dropped.idx, to, cb)
+							c.Invalidate()
+						}
+					}
+				}
+				if dropEdge != 0 {
+					edge := dropEdge
+					row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+						x := r.X
+						if edge > 0 {
+							x = r.X + r.W - 2
+						}
+						p.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(4, r.H-8)}, pal.Accent, 1)
+					})
+				}
 				row.Children(func() {
 					padRight := theme.Space10
 					justify := ui.Center
@@ -250,6 +294,12 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 						Padding(0, padRight, 0, theme.Space10).
 						AlignItems(ui.Center).Justify(justify).
 						Label(name).Cursor(ui.CursorPointer)
+					if canDrag {
+						st.tabDragGate.Attach(btn, key, sheetTabDrag{blockID: id, idx: i}, 8)
+						if btn.Dragging() {
+							row.Opacity(0.45)
+						}
+					}
 					btn.Children(func() {
 						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
@@ -549,22 +599,20 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	if mode == "" {
 		return
 	}
-	if cb.ReadOnly && mode != "zoom" && mode != "sheets" {
+	if cb.ReadOnly && mode != "sheets" {
 		return
 	}
 	closePanel := func() { st.resetTools(); st.focusCanvas(c, cb); c.Invalidate() }
 
 	spec := bui.PlaceBelow(st.anchor)
 	switch mode {
-	case "ctx-blank", "ctx-node", "ctx-mark":
+	case "ctx-blank", "ctx-node":
 		if st.ctxDirect {
 			spec = bui.PlaceAtPoint(st.anchor.X, st.anchor.Y)
 		} else {
 			spec = bui.PlaceBelow(st.anchor)
 		}
-	case "sheet", "delete", "sheets", "zoom", "style":
-		spec = bui.PlaceAbove(st.anchor)
-	case "rename":
+	case "sheet", "delete", "sheets", "style", "rename":
 		spec = bui.PlaceAbove(st.anchor)
 	}
 
@@ -592,53 +640,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		return
 	}
 
-	// --- Insert menu from top "+" button ---
-	if mode == "insert" {
-		n := st.selectedNode()
-		plus := icons.TbPlus
-		childIcon := icons.MapChild
-		sibIcon := icons.MapSibling
-		items := []bui.MenuItemSpec{
-			{
-				ID:    id + "-ins-root",
-				Label: theme.Tr("新建中心主题", "New central topic"),
-				Icon:  &plus,
-				OnClick: func() {
-					st.resetTools()
-					st.opAddTopic(nil, false, cb)
-					c.Invalidate()
-				},
-			},
-			{
-				ID:       id + "-ins-child",
-				Label:    theme.Tr("添加子主题", "Add child topic"),
-				Icon:     &childIcon,
-				Shortcut: "Tab",
-				Disabled: n == nil,
-				OnClick: func() {
-					st.resetTools()
-					st.opAddChild(cb)
-					c.Invalidate()
-				},
-			},
-			{
-				ID:       id + "-ins-sibling",
-				Label:    theme.Tr("添加同级主题", "Add sibling topic"),
-				Icon:     &sibIcon,
-				Shortcut: "↵",
-				Disabled: n == nil || n.IsTopic(),
-				OnClick: func() {
-					st.resetTools()
-					st.opAddSibling(cb)
-					c.Invalidate()
-				},
-			},
-		}
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-insert", Spec: spec, Width: bui.MenuPx(212), Items: items, OnDismiss: closePanel})
-		return
-	}
-
-	// --- Right-click node menu (distinct from the selection floating bar) ---
+	// --- Right-click node menu (distinct from selection bar and quick "+" buttons) ---
 	if mode == "ctx-node" {
 		n := st.selectedNode()
 		if n == nil {
@@ -648,12 +650,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		single := !st.hasMultiSelect()
 		var items []bui.MenuItemSpec
 		if single {
-			childIcon := icons.MapChild
-			sibIcon := icons.MapSibling
-			sibLbl := theme.Tr("添加同级主题", "Add sibling topic")
-			if n.IsTopic() {
-				sibLbl = theme.Tr("新建中心主题", "New central topic")
-			}
 			editIcon := icons.Pencil
 			hasLink := strings.TrimSpace(n.Link) != ""
 			linkWarn := hasLink && st.resolveLinkStatusCached(c.Now(), n.Link, cb) == LinkStatusBroken
@@ -667,15 +663,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				linkLbl = theme.Tr("编辑链接", "Edit link")
 			}
 			items = append(items,
-				bui.MenuItemSpec{
-					ID: id + "-node-child", Label: theme.Tr("添加子主题", "Add child topic"), Icon: &childIcon, Shortcut: "Tab",
-					OnClick: func() { st.resetTools(); st.opAddChild(cb); c.Invalidate() },
-				},
-				bui.MenuItemSpec{
-					ID: id + "-node-sibling", Label: sibLbl, Icon: &sibIcon, Shortcut: "↵",
-					OnClick: func() { st.resetTools(); st.opAddSibling(cb); c.Invalidate() },
-				},
-				bui.MenuItemSpec{Separator: true},
 				bui.MenuItemSpec{
 					ID: id + "-node-edit", Label: theme.Tr("编辑主题", "Edit topic"), Icon: &editIcon, Shortcut: "F2",
 					OnClick: func() { st.resetTools(); st.beginEdit(n, false); c.Invalidate() },
@@ -705,72 +692,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				c.Invalidate()
 			},
 		})
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-node", Spec: spec, Width: bui.MenuPx(218), Items: items, OnDismiss: closePanel})
-		return
-	}
-
-	// --- Right-click mark menu ---
-	if mode == "ctx-mark" {
-		m, ok := st.findMark(st.selectedMarkID)
-		if !ok {
-			closePanel()
-			return
-		}
-		labelName := theme.Tr("关联线", "Relation")
-		if m.Kind == "summary" {
-			labelName = theme.Tr("概要", "Summary")
-		} else if m.Kind == "frame" {
-			labelName = theme.Tr("外框", "Frame")
-		}
-		var items []bui.MenuItemSpec
-		if m.Kind != "frame" {
-			editIcon := icons.Pencil
-			items = append(items, bui.MenuItemSpec{
-				ID: id + "-mark-edit", Label: theme.Tr("编辑", "Edit ") + labelName, Icon: &editIcon,
-				OnClick: func() {
-					st.openMark(m)
-					st.focusField = true
-					c.Invalidate()
-				},
-			})
-		}
-		brushIcon := icons.MapBrush
-		delIcon := icons.Trash
-		items = append(items,
-			bui.MenuItemSpec{
-				ID: id + "-mark-style", Label: labelName + theme.Tr("样式", " style"), Icon: &brushIcon,
-				OnClick: func() {
-					st.openMark(m)
-					st.focusField = false
-					c.Invalidate()
-				},
-			},
-			bui.MenuItemSpec{Separator: true},
-			bui.MenuItemSpec{
-				ID: id + "-mark-remove", Label: theme.Tr("移除", "Remove ") + labelName, Icon: &delIcon, Danger: true,
-				OnClick: func() {
-					st.deleteSelectedMark(cb)
-					closePanel()
-				},
-			},
-		)
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-mark", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
-		return
-	}
-
-	// --- Zoom percentage popup menu ---
-	if mode == "zoom" {
-		plus := icons.TbPlus
-		minus := icons.TbMinus
-		reset := icons.Diagram
-		fitIcon := icons.MapFit
-		items := []bui.MenuItemSpec{
-			{ID: id + "-zm-in", Label: theme.Tr("放大", "Zoom in"), Icon: &plus, Shortcut: mmShortcutLabel("⌘+", "Ctrl+="), OnClick: func() { st.ZoomBy(1.2); closePanel() }},
-			{ID: id + "-zm-out", Label: theme.Tr("缩小", "Zoom out"), Icon: &minus, Shortcut: mmShortcutLabel("⌘−", "Ctrl+-"), OnClick: func() { st.ZoomBy(1.0 / 1.2); closePanel() }},
-			{ID: id + "-zm-100", Label: theme.Tr("实际大小", "Actual size"), Icon: &reset, Shortcut: "100%", OnClick: func() { st.ResetZoom(); closePanel() }},
-			{ID: id + "-zm-fit", Label: theme.Tr("适配画布", "Fit canvas"), Icon: &fitIcon, Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"), OnClick: func() { st.FitCanvas(); closePanel() }},
-		}
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-zoom-menu", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
+		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-node", Spec: spec, Width: bui.MenuPx(204), Items: items, OnDismiss: closePanel})
 		return
 	}
 
@@ -834,9 +756,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		} else {
 			add("rename", theme.Tr("重命名", "Rename"), icons.Pencil, false)
 			add("copy", theme.Tr("创建副本", "Duplicate"), icons.Copy, false)
-			items = append(items, bui.MenuItemSpec{Separator: true})
-			add("left", theme.Tr("向左移动", "Move left"), icons.ArrowLeft, i == 0)
-			add("right", theme.Tr("向右移动", "Move right"), icons.ArrowRight, i+1 == len(st.sheets))
 			items = append(items, bui.MenuItemSpec{Separator: true})
 			add("confirm", theme.Tr("删除画布", "Delete sheet"), icons.Trash, len(st.sheets) == 1)
 		}
@@ -1046,13 +965,6 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						})
 						if inhBtn.Clicked() {
 							st.editAppearance(-1, 0, "", cb)
-						}
-						if mode != "style" {
-							remBtn := st.mapButton(c, id+"-remove", icons.Trash, theme.Tr("移除标记", "Remove annotation"), false)
-							if remBtn.Clicked() {
-								st.editAppearance(-1, -1, "delete", cb)
-								closePanel()
-							}
 						}
 					})
 				})

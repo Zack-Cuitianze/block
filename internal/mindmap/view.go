@@ -4139,8 +4139,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			if fullscreen {
 				ui.Box(c.Key("mm-hdr-drag-l-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 			}
-			showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "" || st.popup == "insert") &&
-				(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+			showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "") &&
+				(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "")
 			if showStructure && width >= 490 {
 				st.structureTools(c, id, width >= 890, cb)
 			}
@@ -5001,9 +5001,6 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 							st.popup = "ctx-node"
 						case hasMark && !cb.ReadOnly:
 							st.selectMark(hitMark.ID)
-							st.ctxDirect = true
-							st.anchor = ui.Rect{X: cbRect.X + ev.X, Y: cbRect.Y + ev.Y}
-							st.popup = "ctx-mark"
 						default:
 							st.setSingleSelection(0)
 							st.selectedMarkID = ""
@@ -5522,8 +5519,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "" || st.popup == "insert") &&
-		(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+	showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "") &&
+		(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "")
 	if showStructure && cw < 490 {
 		ui.Row(c.Key("mm-narrow-tools-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() { st.structureTools(c, id, false, cb) })
 	}
@@ -6386,15 +6383,13 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		pctBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-hud-zpct-"+id)).
 			Height(buttonH).MinWidth(46).PaddingX(theme.Space4).
 			Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).Shrink(0).
-			Label(theme.Tr("缩放比例", "Zoom level")))
+			Label(theme.Tr("实际大小", "Actual size")))
 		if glassShell {
-			bui.GlassBareControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), st.popup == "zoom", true)
-		} else if st.popup == "zoom" {
-			pctBtn.Background(pal.Selected)
+			bui.GlassBareControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false, true)
 		} else if pctBtn.Hovered() || pctBtn.Pressed() {
 			pctBtn.Background(pal.Hover)
 		}
-		bui.Tooltip(c, pctBtn, theme.Tr("缩放比例", "Zoom options"))
+		bui.Tooltip(c, pctBtn, theme.Tr("重置为 100%", "Reset to 100%"))
 		pctBtn.Children(func() {
 			bui.ApplyUIFontFeatures(
 				ui.Text(c, fmt.Sprintf("%d%%", scalePct)).
@@ -6403,13 +6398,9 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			)
 		})
 		if pctBtn.Clicked() {
-			if st.popup == "zoom" {
-				st.resetTools()
-			} else {
-				st.resetTools()
-				st.anchor = pctBtn.Bounds()
-				st.popup = "zoom"
-			}
+			st.resetTools()
+			st.ResetZoom()
+			st.focusCanvas(c, cb)
 			c.Invalidate()
 		}
 
