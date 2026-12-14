@@ -2921,6 +2921,7 @@ func (st *BlockState) handleBlockShortcuts(c *ui.Context, fullscreen bool, cb Ca
 	if toggleShortcuts {
 		st.ShortcutsOpen = !st.ShortcutsOpen
 		if st.ShortcutsOpen {
+			st.ShortcutsScroll.Y = 0
 			st.ExportMenuOpen = false
 			st.LinkNodeID = 0
 			st.ImportResult = nil
@@ -4275,6 +4276,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if scBtn.Clicked() {
 						st.ShortcutsOpen = !st.ShortcutsOpen
 						if st.ShortcutsOpen {
+							st.ShortcutsScroll.Y = 0
 							st.ExportMenuOpen = false
 							st.LinkNodeID = 0
 							st.ImportResult = nil
@@ -7443,78 +7445,45 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	groups := []scGroup{
 		{
-			title: theme.Tr("编辑历史", "History"),
-			items: []scEntry{
-				{[]string{theme.Tr("鼠标后退键", "Mouse Back"), k("⌘Z", "Ctrl+Z")}, theme.Tr("撤销", "Undo")},
-				{[]string{theme.Tr("鼠标前进键", "Mouse Forward"), k("⌘⇧Z", "Ctrl+Y / Ctrl+Shift+Z")}, theme.Tr("重做", "Redo")},
-			},
-		},
-		{
-			title: theme.Tr("视图与全局", "Views & Window"),
-			items: []scEntry{
-				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / Outline / Source")},
-				{[]string{k("⌘⇧↵", "Ctrl+Shift+Enter")}, theme.Tr("进入 / 退出全屏", "Toggle fullscreen")},
-				{[]string{k("⌘⇧L", "Ctrl+Shift+L")}, theme.Tr("切换左右 / 平衡布局", "Toggle layout")},
-				{[]string{k("⌘⇧/", "Ctrl+Shift+/")}, theme.Tr("打开 / 关闭快捷键速查", "Toggle shortcuts")},
-				{[]string{"Esc"}, theme.Tr("取消 / 关闭弹窗 / 退全屏", "Cancel / close / exit fullscreen")},
-			},
-		},
-		{
-			title: theme.Tr("建树与编辑", "Tree & Editing"),
+			title: theme.Tr("建树与结构", "Tree & Structure"),
 			items: []scEntry{
 				{[]string{k("Tab", "Tab / Ins")}, theme.Tr("添加子节点", "Add child")},
-				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点（中心主题上即新建中心主题）", "Add sibling below (new central topic on a central topic)")},
+				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点", "Add sibling below")},
 				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("上方同级节点", "Add sibling above")},
 				{[]string{k("⇧Tab", "Shift+Tab")}, theme.Tr("插入父节点", "Insert parent")},
-				{[]string{"F2", k("⌘E", "Ctrl+E")}, theme.Tr("重命名 / 编辑节点", "Rename / edit topic")},
-				{[]string{k("⇧↵", "Shift+Enter"), k("⌥↵", "Alt+Enter")}, theme.Tr("编辑态内换行", "Newline while editing")},
-				{[]string{k("⌫", "Del")}, theme.Tr("删除所选分支", "Delete branch")},
-				{[]string{k("⇧⌫", "Shift+Del"), k("⌥⌫", "Alt+Del")}, theme.Tr("仅删节点（保留子级）", "Delete single node")},
+				{[]string{k("⇧⌫", "Shift+Del")}, theme.Tr("仅删节点（保留子级）", "Delete node, keep children")},
+				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移动", "Move sibling up / down")},
+				{[]string{k("⌥←→", "Alt+←→")}, theme.Tr("升级 / 降级节点", "Promote / demote")},
 			},
 		},
 		{
-			title: theme.Tr("层级与选中", "Structure & Selection"),
+			title: theme.Tr("折叠、任务与链接", "Fold, Tasks & Links"),
 			items: []scEntry{
-				{[]string{k("⌥↑↓", "Alt+↑↓")}, theme.Tr("同级上下移动", "Move up / down")},
-				{[]string{k("⌥←→", "Alt+←→")}, theme.Tr("升级 / 降级节点", "Promote / demote")},
-				{[]string{k("⌘A", "Ctrl+A")}, theme.Tr("全选可见节点", "Select all nodes")},
+				{[]string{theme.Tr("空格", "Space"), k("⌘.", "Ctrl+.")}, theme.Tr("折叠 / 展开分支", "Fold / unfold branch")},
+				{[]string{k("⌘⇧.", "Ctrl+Shift+.")}, theme.Tr("全部折叠 / 展开", "Fold / unfold all")},
+				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("设为 / 取消任务", "Toggle task")},
+				{[]string{k("⌘↵", "Ctrl+Enter")}, theme.Tr("切换任务完成", "Toggle task done")},
+				{[]string{k("⌘L", "Ctrl+L")}, theme.Tr("编辑节点链接", "Edit link")},
+				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开节点链接", "Open link")},
+			},
+		},
+		{
+			title: theme.Tr("选中与视图", "Selection & Views"),
+			items: []scEntry{
 				{[]string{k("⌘⇧A", "Ctrl+Shift+A")}, theme.Tr("选中同级节点", "Select siblings")},
 				{[]string{k("⌘⌥A", "Ctrl+Alt+A")}, theme.Tr("选中当前分支", "Select subtree")},
-				{[]string{k("⌘C / X / V", "Ctrl+C / X / V")}, theme.Tr("复制 / 剪切 / 粘贴分支", "Copy / cut / paste")},
-				{[]string{k("⌘D", "Ctrl+D")}, theme.Tr("创建分支副本", "Duplicate branch")},
+				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / Outline / Source")},
+				{[]string{k("⌘⇧L", "Ctrl+Shift+L")}, theme.Tr("切换左右 / 平衡布局", "Toggle layout")},
+				{[]string{k("⌘⇧↵", "Ctrl+Shift+Enter")}, theme.Tr("进入 / 退出全屏", "Toggle fullscreen")},
+				{[]string{k("⌘0", "Ctrl+0")}, theme.Tr("适配画布", "Fit to view")},
 			},
 		},
 		{
 			title: theme.Tr("大纲", "Outline"),
 			items: []scEntry{
-				{[]string{k("↵", "Enter"), "Tab", k("⇧Tab", "Shift+Tab")}, theme.Tr("新行 / 缩进 / 反缩进", "New row / indent / outdent")},
-				{[]string{k("⇧↑↓", "Shift+↑↓")}, theme.Tr("多行选中（再按 ⌫ Tab ⌥↑↓ ⌘C 批量操作）", "Select rows (then ⌫ Tab ⌥↑↓ ⌘C)")},
-				{[]string{theme.Tr("拖圆点", "Drag dot")}, theme.Tr("调整顺序和层级（往右拖成子项）", "Reorder / nest (drag right to nest)")},
-				{[]string{theme.Tr("点圆点", "Click dot")}, theme.Tr("聚焦此分支，Esc 返回", "Zoom in, Esc to go back")},
-				{[]string{k("⌘V", "Ctrl+V")}, theme.Tr("粘贴多行文本自动拆成多条", "Multi-line paste splits into rows")},
-			},
-		},
-		{
-			title: theme.Tr("任务、链接、查找与画布", "Tasks, Links, Find & Canvas"),
-			items: []scEntry{
-				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("设为 / 取消任务", "Toggle task")},
-				{[]string{k("⌘↵", "Ctrl+Enter")}, theme.Tr("切换任务完成", "Toggle done")},
-				{[]string{k("⌘L", "Ctrl+L")}, theme.Tr("编辑节点链接", "Edit link")},
-				{[]string{k("⌥↵", "Alt+Enter")}, theme.Tr("打开节点链接", "Open link")},
-				{[]string{theme.Tr("空格", "Space"), k("⌘.", "Ctrl+.")}, theme.Tr("折叠 / 展开分支", "Fold / unfold branch")},
-				{[]string{k("⌘⌥/", "Ctrl+Alt+/"), k("⌘⇧.", "Ctrl+Shift+.")}, theme.Tr("全部折叠 / 展开", "Fold / unfold all")},
-				{[]string{k("⌘F", "Ctrl+F")}, theme.Tr("画布内查找", "Find in canvas")},
-				{[]string{k("⌘G / ⌘⇧G", "F3 / Shift+F3")}, theme.Tr("查找下一个 / 上一个", "Next / previous match")},
-				{[]string{k("⌘+ / ⌘-", "Ctrl+= / Ctrl+-")}, theme.Tr("放大 / 缩小画布", "Zoom in / out")},
-				{[]string{k("⌘0", "Ctrl+0")}, theme.Tr("适配画布", "Fit to view")},
-				{[]string{k("⌘⇧0", "Ctrl+Shift+0")}, theme.Tr("还原 100% 缩放", "Reset zoom 100%")},
-				{[]string{"Home / End"}, theme.Tr("跳到中心主题 / 末梢节点", "Central / last topic")},
-				{[]string{"PageUp / PageDown"}, theme.Tr("纵向翻页平移画布", "Page canvas up / down")},
-				{[]string{theme.Tr("拖动空白", "Drag blank")}, theme.Tr("框选节点", "Box select")},
-				{[]string{k("⇧/⌘+单击", "Shift/Ctrl+Click")}, theme.Tr("加选 / 减选节点", "Toggle selection")},
-				{[]string{theme.Tr("右键点空白", "Right-click blank")}, theme.Tr("新建中心主题 / 适配画布", "New central topic / Fit")},
-				{[]string{theme.Tr("右键点节点", "Right-click topic")}, theme.Tr("节点操作菜单", "Topic context menu")},
-				{[]string{theme.Tr("按住右键拖动", "Hold right-drag")}, theme.Tr("平移画布", "Pan canvas")},
+				{[]string{k("⇧↑↓", "Shift+↑↓")}, theme.Tr("多行选中批量操作", "Multi-select rows")},
+				{[]string{theme.Tr("拖圆点", "Drag dot")}, theme.Tr("调整顺序或右拖成子项", "Reorder or drag right to nest")},
+				{[]string{theme.Tr("点圆点", "Click dot")}, theme.Tr("聚焦此分支（Esc 返回）", "Zoom into branch (Esc back)")},
 			},
 		},
 	}
@@ -7529,6 +7498,11 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	if st.LastCanvasW > 0 {
 		panelWidth = min(panelWidth, max(st.LastCanvasW-2*theme.Space10, 1))
 	}
+	const padX = theme.Space12
+	padY := theme.Space12
+	if glassShell {
+		padY = theme.Space10
+	}
 	panel := ui.Column(c.Key("mm-sc-pop-" + id)).Absolute().Right(theme.Space10)
 	panel.HandleInput(swallowScroll)
 	if glassShell {
@@ -7539,13 +7513,10 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	} else {
 		panel.Top(theme.Space8).TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()) // opened from the header ? button
 	}
-	panel.Width(panelWidth).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8)
-	if glassShell {
-		panel.Padding(theme.Space8)
-	}
+	panel.Width(panelWidth).MaxHeight(maxPopH).Padding(padY, 0).Gap(theme.Space8)
 	bui.FloatingSurface(panel, bui.FloatingPopover)
 	panel.Children(func() {
-		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
+		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 		hdr.Children(func() {
 			ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
 				FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
@@ -7587,12 +7558,27 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		})
 
 		scr := bui.Scroll(c.Key("mm-sc-scroll-"+id), &st.ShortcutsScroll).FillWidth().Grow(1).MinHeight(0)
+		sb := bui.StandardScrollbarStyle(pal)
+		sb.TrackWidth, sb.ThumbWidth, sb.Radius, sb.Square, sb.Flush = padX, 3, 1.5, false, false
+		if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			sb.ThumbWidth = theme.Space4
+			sb.Radius = theme.Space2
+			sb.Thumb = pal.TextSecondary
+			sb.Hover = pal.Text
+			sb.Active = pal.Text
+		} else {
+			sb.Thumb = pal.ScrollThumb
+			sb.Hover = pal.ScrollThumbHover
+			sb.Active = pal.TextSecondary.Alpha(0.75)
+		}
+		scr.ScrollbarStyle(sb)
+		bui.ScrollEdgeFade(scr, &st.ShortcutsScroll, 0)
 		containListScroll(scr, &st.ShortcutsScroll)
 		scr.Children(func() {
-			list := ui.Column(c).FillWidth().Gap(theme.Space16).PaddingX(theme.Space6)
+			list := ui.Column(c).FillWidth().Gap(theme.Space12).Padding(theme.Space2, padX, theme.Space4, padX)
 			list.Children(func() {
 				for _, g := range groups {
-					grp := ui.Column(c).FillWidth().Gap(theme.Space8)
+					grp := ui.Column(c).FillWidth().Gap(theme.Space6)
 					grp.Children(func() {
 						ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
 							TextColor(pal.TextSecondary).SingleLine()
@@ -7985,6 +7971,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		if scBtn.Clicked() {
 			st.ShortcutsOpen = !st.ShortcutsOpen
 			if st.ShortcutsOpen {
+				st.ShortcutsScroll.Y = 0
 				st.ExportMenuOpen = false
 				st.LinkNodeID = 0
 				st.ImportResult = nil
