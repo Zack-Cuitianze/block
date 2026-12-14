@@ -4125,10 +4125,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 				mapBar(seg)
-				// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
-				// the same way browsers surface tab numbers.
-				scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
-				showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact && width > 1050
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -4172,17 +4168,12 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							fg = pal.Accent
 						}
 						sc := viewShortcutLabel(tab.mode)
-						if !showDigits {
-							bui.TooltipShortcut(c, btn, tab.label, sc)
-						}
+						bui.TooltipShortcut(c, btn, tab.label, sc)
 						st.keepCanvasButtonFocus(c, btn)
 						btn.Children(func() {
 							icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
 							if !compact {
 								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-							}
-							if showDigits {
-								bui.Keycap(c, sc)
 							}
 						})
 						if btn.Clicked() && !active {
