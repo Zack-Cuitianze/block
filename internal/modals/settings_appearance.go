@@ -218,7 +218,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 									bui.Probe(btn, id)
 									hover := btn.Hovered() || btn.Pressed()
 									btn.Draw(func(p *ui.Painter, r ui.Rect) {
-										paintSwatch(p, r, theme.PreviewSkin(dark, choice.Skin), pal, active, hover, dark)
+										paintSwatch(p, r, choice.Swatch(dark), pal, active, hover, dark)
 									})
 									bui.Tooltip(c, btn, label)
 									if btn.Clicked() && !active && m.PluginHost != nil {

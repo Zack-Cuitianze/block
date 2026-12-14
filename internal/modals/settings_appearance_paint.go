@@ -53,9 +53,7 @@ func paintMode(p *ui.Painter, r ui.Rect, mode model.ThemeMode, pair [2]theme.Pal
 	p.Stroke(r, theme.Ocean().Hairline, theme.RadiusMD, theme.GlassBorderWidth)
 }
 
-// A swatch is made only from the preset's resolved colors, including inherited
-// values. Use the same highlights on every swatch so palettes are comparable.
-func paintSwatch(p *ui.Painter, r ui.Rect, s, pal theme.Palette, active, hover, dark bool) {
+func paintSwatch(p *ui.Painter, r ui.Rect, s theme.SkinSwatch, pal theme.Palette, active, hover, dark bool) {
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	circle := func(x, y, r float32) ui.Rect { return ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r} }
 	radius := min(r.W, r.H)/2 - theme.Space8
@@ -71,15 +69,29 @@ func paintSwatch(p *ui.Painter, r ui.Rect, s, pal theme.Palette, active, hover, 
 	}
 	p.Fill(circle(x, y, radius+theme.Space2), pal.Paper, radius+theme.Space2)
 	disc := circle(x, y, radius)
-	p.Clip(disc, radius, func() {
-		p.Fill(disc, s.Paper, radius)
-		glow := func(dx, dy float32, color ui.Color, opacity float32) {
-			rad := radius * 1.6
-			p.FillRadialGradient(circle(x+dx*radius, y+dy*radius, rad), ui.RadialGradient{Radius: rad, Stops: []ui.GradientStop{{At: 0, Color: color.Alpha(opacity)}, {At: 1, Color: color.Alpha(0)}}}, rad)
-		}
-		glow(-.54, .66, s.Shell.Mix(s.Accent, .25), .92)
-		glow(.62, -.54, s.Sidebar.Mix(s.TextSecondary, .28), .94)
-	})
+	p.FillGradient(disc, ui.LinearGradient{Angle: 148, Stops: []ui.GradientStop{
+		{At: 0, Color: s.Top}, {At: .44, Color: s.Body},
+		{At: .78, Color: s.Depth}, {At: 1, Color: s.Light},
+	}}, radius)
+	if s.Glass {
+		white := theme.OceanLight.Paper
+		// Curved window reflection and a narrow refracted rim. Keep both
+		// inside the sample so the selection ring stays independent.
+		p.Clip(disc, radius, func() {
+			rad := radius * 1.52
+			p.FillRadialGradient(circle(x-radius*.52, y-radius*1.43, rad), ui.RadialGradient{
+				Radius: rad, Stops: []ui.GradientStop{
+					{At: 0, Color: white.Alpha(.06)}, {At: .68, Color: white.Alpha(.14)},
+					{At: .96, Color: white.Alpha(.42)}, {At: 1, Color: white.Alpha(0)},
+				},
+			}, rad)
+			p.FillRadialGradient(disc, ui.RadialGradient{Radius: radius, Stops: []ui.GradientStop{
+				{At: 0, Color: s.Light.Alpha(0)}, {At: .69, Color: s.Light.Alpha(0)},
+				{At: .89, Color: s.Light.Alpha(.56)}, {At: .96, Color: white.Alpha(.85)},
+				{At: 1, Color: s.Depth.Alpha(.7)},
+			}}, radius)
+		})
+	}
 	p.Stroke(disc, pal.Hairline, radius, theme.GlassBorderWidth)
 	if !active {
 		return
