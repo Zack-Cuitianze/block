@@ -290,6 +290,24 @@ func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]f
 	p.Stroke(box, m.rim.Alpha(hover), radii[0], 1)
 }
 
+// SolidCapsuleColors returns the fill and border for a floating pill capsule
+// rendered over CodeBG / tinted canvas surfaces in solid (classic) shells.
+// In light mode it stays crisp paper white; in dark mode it lifts gently above
+// CodeBG instead of sinking into the darker Paper tone.
+func SolidCapsuleColors(pal theme.Palette) (bg, border ui.Color) {
+	if pal.Dark {
+		return pal.CodeBG.Mix(pal.Text, 0.06), pal.Hairline
+	}
+	return pal.Paper, pal.BtnBorder
+}
+
+// SolidCapsuleSurface styles a floating pill capsule in solid (classic) shells
+// with clean hairline edges and no drop shadow.
+func SolidCapsuleSurface(el ui.Element) ui.Element {
+	bg, border := SolidCapsuleColors(theme.Ocean())
+	return el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).Background(bg).Border(1, border)
+}
+
 // GlassToolbarCapsuleSurface styles the window titlebar's capsules: the glass
 // lights its rim while the pointer is over it, without intercepting window
 // drags on the capsule's padding or gaps.

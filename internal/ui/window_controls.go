@@ -24,9 +24,17 @@ type WindowControlHooks struct {
 }
 
 var (
-	windowControlsMu    sync.RWMutex
-	windowControlsHooks *WindowControlHooks
+	windowControlsMu        sync.RWMutex
+	windowControlsHooks     *WindowControlHooks
+	fullWindowCapsuleChrome atomic.Bool
 )
+
+// SetFullWindowCapsuleChrome records whether a full-window capsule header (such
+// as fullscreen mindmap) currently owns the window's top bar. In solid shells
+// this lifts the system/drawn controls onto the 52px capsule midline (Y=26).
+func SetFullWindowCapsuleChrome(active bool) {
+	fullWindowCapsuleChrome.Store(active)
+}
 
 // CustomWindowControls reports whether the main window draws its own
 // minimize / maximize / close buttons instead of the system's.
@@ -61,6 +69,11 @@ func windowControlsGeometry() (btn, padX, gap, top, right, h float32, capsule bo
 		return theme.GlassCapsuleBtnSize, theme.Space4, theme.Space2,
 			inset, inset, theme.GlassCapsuleHeight, true
 	}
+	if fullWindowCapsuleChrome.Load() {
+		inset := theme.GlassShellPad
+		return theme.GlassCapsuleBtnSize, theme.Space4, theme.Space2,
+			inset, inset, theme.GlassCapsuleHeight, true
+	}
 	return theme.ChromeBoxSize, 0, theme.Space2,
 		(theme.TitleBarHeight - theme.ChromeBoxSize) / 2, theme.Space8, theme.ChromeBoxSize, false
 }
@@ -78,6 +91,10 @@ func MainTitleBarGeometry() (height, trafficX, centerY float32) {
 	if theme.GlassShellEnabled() {
 		const glassTrafficX = 22 // 14 points inside the sidebar slab
 		return theme.GlassTitlebarHeight, glassTrafficX, theme.GlassShellPad + theme.GlassTitlebarHeight/2
+	}
+	if fullWindowCapsuleChrome.Load() {
+		h := theme.GlassCapsuleHeight + 2*theme.GlassShellPad
+		return h, theme.Space16, h / 2
 	}
 	return theme.TitleBarHeight, theme.TrafficX, theme.TitleBarHeight / 2
 }
@@ -124,10 +141,7 @@ func TitleBar(c *ui.Context) ui.TitleBar {
 		return tb
 	}
 	tb.Right = windowControlsInset()
-	band := theme.TitleBarHeight
-	if theme.GlassShellEnabled() {
-		band = theme.GlassTitlebarHeight
-	}
+	band := WindowTitleBarHeight()
 	tb.Height = max(tb.Height, band)
 	tb.Bottom = max(tb.Bottom, band)
 	return tb
@@ -152,7 +166,11 @@ func RenderWindowControls(c *ui.Context) {
 		row := ui.Row(c).Absolute().Top(top).Right(right).Height(height).
 			PaddingX(padX).Gap(gap).AlignItems(ui.Center).ZIndex(100)
 		if capsule {
-			row = GlassToolbarCapsuleSurface(row)
+			if theme.GlassShellEnabled() {
+				row = GlassToolbarCapsuleSurface(row)
+			} else {
+				row = SolidCapsuleSurface(row)
+			}
 		}
 		Probe(row, "window-controls")
 		row.Children(func() {

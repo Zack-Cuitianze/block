@@ -213,6 +213,7 @@ type BlockState struct {
 	viewFocusPending         bool
 	viewFocusPreventScroll   bool
 	tabFocusClaimedThisFrame bool
+	selectionBarInHeader     bool
 
 	CanvasHandle  ui.Handle
 	OutlineHandle ui.Handle
@@ -3936,8 +3937,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	if winW > 0 && winH > 0 {
 		st.fsWinW, st.fsWinH = winW, winH
 	}
-	tb := bui.TitleBar(c)
-	st.fsHeaderH = max(tb.Height, mindMapHeaderHeight())
+	st.fsHeaderH = mindMapFullscreenHeaderMetrics(c, winW, theme.GlassShellPad).hdrH
 
 	overlayBG := pal.CodeBG
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
@@ -4061,16 +4061,66 @@ func (st *BlockState) renderFullscreenEscHint(c *ui.Context, id string, cfg Conf
 	} else if cfg.ShowHints && st.View != ViewSource {
 		bottomOffset = mindMapHintBandHeight() + theme.Space12
 	}
+	hintBG, hintBorder := bui.SolidCapsuleColors(pal)
 	ui.Row(c.Key("mm-fs-esc-hint-" + id)).Absolute().Left(0).Right(0).Bottom(bottomOffset).
 		Justify(ui.Center).IgnoreInput(true).Children(func() {
 		ui.Row(c).Padding(theme.Space4, theme.Space12).Radius(theme.RadiusPill).
-			Background(pal.Menu.Alpha(0.92*alpha)).Border(1, pal.Hairline.Alpha(alpha)).
+			Background(hintBG.Alpha(0.92*alpha)).Border(1, hintBorder.Alpha(alpha)).
 			AlignItems(ui.Center).Children(func() {
 			ui.Text(c, theme.Tr("Esc 退出全屏", "Esc to exit")).
 				FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 				TextColor(pal.TextSecondary.Alpha(alpha)).SingleLine()
 		})
 	})
+}
+
+type mindMapHeaderMetrics struct {
+	hdrH     float32
+	leftPad  float32
+	rightPad float32
+	availW   float32
+}
+
+// mindMapFullscreenHeaderMetrics aligns the fullscreen header capsules with
+// system or custom window controls across macOS (traffic lights), Windows
+// (custom top-right capsule), and Linux (GTK CSD on either side, or none).
+func mindMapFullscreenHeaderMetrics(c *ui.Context, width, basePad float32) mindMapHeaderMetrics {
+	tb := bui.TitleBar(c)
+	baseH := mindMapHeaderHeight()
+	hdrH := max(tb.Height, baseH)
+	edgeInset := max(basePad, (hdrH-theme.GlassCapsuleHeight)/2)
+	if !theme.IsMacOS() && !bui.WindowControlsDrawn() && (tb.Left > 0 || tb.Right > 0) && tb.Height > 0 && tb.Height < baseH {
+		// Linux GTK buttons centered in a shorter bar (e.g. 36px): trim top
+		// padding to 6px so capsules sit close to the native controls' midline.
+		hdrH = theme.GlassCapsuleHeight + 2*theme.Space6
+		edgeInset = max(basePad, theme.Space6)
+	}
+	leftPad := edgeInset
+	if tb.Left > 0 {
+		if bui.MacTrafficLightClear() {
+			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+		} else {
+			leftPad = max(edgeInset, tb.Left+theme.Space12)
+		}
+	}
+	rightPad := edgeInset
+	if tb.Right > 0 {
+		if bui.WindowControlsDrawn() {
+			rightPad = tb.Right + theme.Space8
+		} else {
+			rightPad = max(edgeInset, tb.Right+theme.Space12)
+		}
+	}
+	availW := width
+	if availW > 0 {
+		availW = max(0, availW-tb.Left-tb.Right)
+	}
+	return mindMapHeaderMetrics{
+		hdrH:     hdrH,
+		leftPad:  leftPad,
+		rightPad: rightPad,
+		availW:   availW,
+	}
 }
 
 // --- Header Bar ---
@@ -4083,23 +4133,27 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	if fullscreen {
 		width, _ = c.Size()
 	}
-	compact := width < 520
 	hdrPadX, hdrGap := theme.GlassShellPad, theme.Space6
 	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
+	hdrH := mindMapHeaderHeight()
+	leftPad, rightPad, availW := hdrPadX, hdrPadX, width
+	if fullscreen {
+		m := mindMapFullscreenHeaderMetrics(c, width, hdrPadX)
+		hdrH, leftPad, rightPad, availW = m.hdrH, m.leftPad, m.rightPad, m.availW
+	}
+	compact := availW < 520
 	if compact {
 		hdrPadX, hdrGap = theme.Space4, theme.Space4
 		btnSize = theme.HeightMicro
+		if !fullscreen {
+			leftPad, rightPad = hdrPadX, hdrPadX
+		}
 	}
-	hdrH := mindMapHeaderHeight()
-	var tb ui.TitleBar
-	if fullscreen {
-		tb = bui.TitleBar(c)
-		hdrH = max(tb.Height, hdrH)
-	}
+	st.selectionBarInHeader = availW >= selectionBarHeaderMinW
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
 	if fullscreen {
-		hdr.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left).HandleInput(swallowScroll)
+		hdr.Padding(0, rightPad, 0, leftPad).HandleInput(swallowScroll)
 	} else {
 		hdr.PaddingX(hdrPadX)
 	}
@@ -4204,8 +4258,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			if fullscreen {
 				ui.Box(c.Key("mm-hdr-drag-l-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 			}
-			if width >= selectionBarHeaderMinW && st.selectionBarVisible(cb) {
-				if width >= 860 && len(cb.allPeerSelections) == 0 {
+			if st.selectionBarInHeader && st.selectionBarVisible(cb) {
+				if availW >= 860 && len(cb.allPeerSelections) == 0 {
 					// Enough room on both sides: center on the window, not between the uneven side groups.
 					ui.Row(c.Key("mm-hdr-sel-" + id)).Absolute().Left(0).Right(0).Top(0).Bottom(0).
 						AlignItems(ui.Center).Justify(ui.Center).PassThrough().Children(func() { st.renderSelectionBar(c, id, cb) })
@@ -4226,7 +4280,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			mapBar(actions)
 			renderActions := func() {
 				// Undo / Redo chrome buttons in Map and Outline views (tucked into More menu on narrow Map widths).
-				showHistory := st.View != ViewSource && !cb.ReadOnly && (!mapView || width >= 710)
+				showHistory := st.View != ViewSource && !cb.ReadOnly && (!mapView || availW >= 710)
 				if showHistory {
 					st.renderHeaderHistoryBtn(c, "mm-undo-"+id, false, st.canUndo(cb), btnSize, btnRadius, theme.Tr("撤销", "Undo"), mmShortcutLabel("⌘Z", "Ctrl+Z"), func() {
 						st.opUndo(cb)
@@ -5591,7 +5645,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	if cw < selectionBarHeaderMinW && st.selectionBarVisible(cb) {
+	if !st.selectionBarInHeader && st.selectionBarVisible(cb) {
 		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
 			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}

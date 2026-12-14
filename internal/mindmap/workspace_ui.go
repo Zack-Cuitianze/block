@@ -44,8 +44,7 @@ func mapBar(el ui.Element) ui.Element {
 	if theme.GlassShellEnabled() {
 		return bui.GlassCapsuleSurface(el)
 	}
-	pal := theme.Ocean()
-	return el.Radius(theme.RadiusPill).Background(pal.Paper).Border(1, pal.BtnBorder)
+	return bui.SolidCapsuleSurface(el)
 }
 
 func mapDivider(c *ui.Context) {
@@ -198,9 +197,12 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 				}
 				row := ui.Row(c.Key(key)).Size(tabWidths[i], theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).AlignItems(ui.Center).Shrink(0)
 				fg := pal.TextSecondary
+				hov := row.Hovered() || row.FocusWithin()
 				if active {
 					if hasPeers {
 						row.Background(pal.Selected.Mix(primaryPeer.Color, 0.16))
+					} else if theme.GlassShellEnabled() {
+						bui.GlassBareControlSurface(row, hov, false, true, false)
 					} else {
 						row.Background(pal.Selected)
 					}
@@ -208,8 +210,12 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 				} else if hasPeers {
 					row.Background(theme.CollabSurfaceTint(primaryPeer.ColorHex, pal, anyPeerActive))
 					fg = pal.Text
-				} else if row.Hovered() || row.FocusWithin() {
-					row.Background(pal.Hover)
+				} else if hov {
+					if theme.GlassShellEnabled() {
+						bui.GlassBareControlSurface(row, true, false, false, true)
+					} else {
+						row.Background(pal.Hover)
+					}
 				}
 				showMore := tabShowMore[i]
 				canDrag := !cb.ReadOnly && len(st.sheets) > 1

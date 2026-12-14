@@ -8383,6 +8383,13 @@ func (w *Workspace) Render(c *ui.Context) {
 	if c.Zoom() != appZoom {
 		c.SetZoom(appZoom)
 	}
+	mindMapFS := false
+	if !w.modals.IsSettingsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && w.ActiveSurface() == nil {
+		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapFullscreen() {
+			mindMapFS = true
+		}
+	}
+	blockui.SetFullWindowCapsuleChrome(mindMapFS)
 	syncTrafficLights(appZoom)
 	theme.SetZoom(zoom)
 
