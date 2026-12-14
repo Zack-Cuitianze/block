@@ -1,7 +1,6 @@
 package mindmap
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -526,7 +525,28 @@ func ParseMarkdown(src string) *Node {
 	if inner, ok := extractFencedMindMap(src); ok {
 		src = inner
 	}
-	lines := strings.Split(splitSheets(src)[0].Source, "\n")
+	// Static renderers (whole-note export and shared previews) have no sheet
+	// selector. Stack all topics in order and isolate IDs of duplicated marks.
+	sheets := splitSheets(src)
+	if len(sheets) > 1 {
+		forest := &Node{Virtual: true}
+		for i, s := range sheets {
+			root := ParseMarkdown(s.Source)
+			walkMap(root, func(n *Node) {
+				for j := range n.Decor.Marks {
+					n.Decor.Marks[j].ID = strconv.Itoa(i) + ":" + n.Decor.Marks[j].ID
+				}
+			})
+			for _, topic := range Topics(root) {
+				topic.HasPos = false
+				forest.Children = append(forest.Children, topic)
+			}
+		}
+		forest.RepairParents(nil)
+		forest.AssignIDs(0)
+		return forest
+	}
+	lines := strings.Split(sheets[0].Source, "\n")
 
 	type stackEntry struct {
 		node    *Node
@@ -645,12 +665,18 @@ func ParseMarkdown(src string) *Node {
 	}
 	root.RepairParents(nil)
 	root.AssignIDs(0)
+	updateProgress(root)
 	return root
 }
 
 // topicPosPrefix marks the invisible position comment trailing a central topic heading:
 // "# 我的 <!-- @pos 120,340 -->". Markdown renderers hide it; Block reads it back.
 const topicPosPrefix = "<!-- @pos "
+
+func IsSheetHeader(line string) bool {
+	var label string
+	return decodeAnnotation(strings.TrimSpace(line), sheetPrefix, &label) && strings.TrimSpace(label) != ""
+}
 
 func stripTopicPos(line string) string {
 	rest, _, _, _ := splitTopicPos(line)
@@ -1044,21 +1070,7 @@ func parseInlineLink(s string) (text, link string) {
 	return decodeNodeLineBreaks(strings.TrimSpace(rawText)), strings.TrimSpace(rawLink)
 }
 
-// --- Tree Snapshot & Fold State Preservation ---
-
-func marshalSnapshot(root *Node) []byte {
-	b, _ := json.Marshal(root)
-	return b
-}
-
-func unmarshalSnapshot(b []byte) *Node {
-	var root Node
-	if err := json.Unmarshal(b, &root); err != nil {
-		return nil
-	}
-	root.RepairParents(nil)
-	return &root
-}
+// --- Fold State Preservation ---
 
 // applyFoldPaths preserves folded node states across re-parses using slash-joined text paths.
 func captureFoldPaths(root *Node) map[string]bool {

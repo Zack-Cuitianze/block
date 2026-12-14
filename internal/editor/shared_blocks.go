@@ -180,7 +180,7 @@ func sharedMindMap(blk model.Block) *blockview.View {
 	view := &blockview.View{Title: root.Text, Mime: "image/png"}
 	var lines []int
 	for i, line := range strings.Split(blk.Code, "\n") {
-		if strings.TrimSpace(line) != "" {
+		if strings.TrimSpace(line) != "" && !mindmap.IsSheetHeader(line) {
 			lines = append(lines, i+1)
 		}
 	}

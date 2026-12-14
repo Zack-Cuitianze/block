@@ -3574,6 +3574,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	st.inlineRenderedThisFrame = true
 	st.inlineRenderedLastFrame = true
 	st.SyncSource(source, cfg)
+	cb.PeerSelections = st.sheetPeers(cb.PeerSelections)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
@@ -3680,6 +3681,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	}
 	st.tabFocusClaimedThisFrame = false
 	st.SyncSource(source, cfg)
+	cb.PeerSelections = st.sheetPeers(cb.PeerSelections)
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion

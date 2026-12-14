@@ -848,7 +848,15 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					markCell := ui.Row(c.Key(fmt.Sprintf("mm-out-mk-%s-%d", id, node.ID))).
 						Size(outlineMarkSlotW, theme.LineTitle).Center().Shrink(0)
 					markCell.Children(func() {
-						if node.Task != nil {
+						if node.group {
+							label := fmt.Sprintf(theme.Tr("已完成 %.0f%%", "%.0f%% complete"), node.progress*100)
+							pie := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-progress-%s-%d", id, node.ID))).Size(theme.IconRow, theme.IconRow).Disabled(cb.ReadOnly).KeepFocus().Cursor(ui.CursorPointer).Label(label)
+							pie.DrawOver(func(p *ui.Painter, r ui.Rect) { paintPie(p, r, node.progress, pal.Text) })
+							bui.Tooltip(c, pie, label)
+							if pie.Clicked() {
+								st.opFlipTaskDone(node, cb)
+							}
+						} else if node.Task != nil {
 							st.renderOutlineCheckbox(c, id, node, cb)
 						} else {
 							st.renderOutlineBullet(c, id, node, depth, hasKids, focused)

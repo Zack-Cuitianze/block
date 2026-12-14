@@ -168,6 +168,10 @@ func (st *BlockState) activate(i int) {
 	st.NextID = maxNodeID(st.Root)
 	st.SelectedID = 0
 	st.OutlineZoomID = 0
+	st.OutlineFocusID = 0
+	st.OutlineSelNodeID = 0
+	st.outlineRangeSet = nil
+	st.SourceSelAnchor, st.SourceSelHead = 0, 0
 	st.OutlineUndoNodeID = 0
 	st.fsSavedInlineCamValid = false
 	st.fsCamAnimActive = false
@@ -259,20 +263,19 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 		st.beginEdit(FirstTopic(st.Root), true)
 	}
 }
+
+type workspaceSnapshot struct {
+	Sheets []sheet
+	Active int
+	Root   *Node
+}
+
 func (st *BlockState) snapshot() []byte {
-	data, _ := json.Marshal(struct {
-		Sheets []sheet
-		Active int
-		Root   *Node
-	}{st.sheets, st.active, st.Root})
+	data, _ := json.Marshal(workspaceSnapshot{st.sheets, st.active, st.Root})
 	return data
 }
 func (st *BlockState) restoreSnapshot(data []byte) *Node {
-	var snap struct {
-		Sheets []sheet
-		Active int
-		Root   *Node
-	}
+	var snap workspaceSnapshot
 	if json.Unmarshal(data, &snap) != nil || snap.Root == nil {
 		return nil
 	}

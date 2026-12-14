@@ -146,7 +146,7 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette, visit
 		return nil, 0, 0, errors.New("cannot render nil mindmap")
 	}
 	if layout != LayoutRight && layout != LayoutBoth {
-		layout = LayoutRight
+		layout = DefaultConfig().DefaultLayout
 	}
 	if pal.Paper.A == 0 && pal.Text.A == 0 {
 		pal = theme.Ocean()

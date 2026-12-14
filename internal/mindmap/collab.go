@@ -240,13 +240,46 @@ func nodePathToSourceLine(src string, root *Node, targetPath string) int {
 // CollabTarget encodes the local user's mind-map view mode, fine-grained node/source selection,
 // and active editing state so all three views (Map / Outline / Source) stay mutually visible.
 func (st *BlockState) CollabTarget() (string, bool) {
+	target, editing := st.localCollabTarget()
+	if target != "" && st.active != 0 {
+		return fmt.Sprintf("mm:sheet:%d:%s", st.active, strings.TrimPrefix(target, "mm:")), editing
+	}
+	return target, editing
+}
+
+// Keep the original wire format for sheet zero. Identical node paths on
+// different sheets must never highlight or focus each other.
+func (st *BlockState) sheetPeers(peers []PeerSelection) []PeerSelection {
+	if len(peers) == 0 {
+		return nil
+	}
+	out := make([]PeerSelection, 0, len(peers))
+	for _, p := range peers {
+		index := 0
+		if rest, ok := strings.CutPrefix(p.Target, "mm:sheet:"); ok {
+			raw, body, ok := strings.Cut(rest, ":")
+			i, err := strconv.Atoi(raw)
+			if !ok || err != nil {
+				continue
+			}
+			index = i
+			p.Target = "mm:" + body
+		}
+		if index == st.active {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (st *BlockState) localCollabTarget() (string, bool) {
 	if st == nil || !st.lastHasFocus || st.Root == nil {
 		return "", false
 	}
 	switch st.View {
 	case ViewSource:
 		a, h := max(st.SourceSelAnchor, 0), max(st.SourceSelHead, 0)
-		nodePath := sourceOffsetToNodePath(st.LastSource, st.Root, h)
+		nodePath := sourceOffsetToNodePath(st.sheetSource(), st.Root, h)
 		editing := st.SourceComposing || !st.lastSourceEditAt.IsZero() && time.Since(st.lastSourceEditAt) < 2500*time.Millisecond
 		if nodePath != "" {
 			return fmt.Sprintf("mm:src:%d:%d:%s", a, h, nodePath), editing
