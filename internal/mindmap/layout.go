@@ -43,8 +43,9 @@ func (b Bounds) Width() float32  { return b.MaxX - b.MinX }
 func (b Bounds) Height() float32 { return b.MaxY - b.MinY }
 
 // Camera maps world coordinates to screen coordinates:
-//   screenX = (worldX - X) * Scale
-//   screenY = (worldY - Y) * Scale
+//
+//	screenX = (worldX - X) * Scale
+//	screenY = (worldY - Y) * Scale
 type Camera struct {
 	X     float32
 	Y     float32
@@ -209,8 +210,18 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 		mixUint64(uint64(n.ID))
 		mixString(n.Text)
 		mixString(n.Link)
+		mixUint64(uint64(n.Decor.Tone))
+		mixUint64(uint64(n.Decor.Style))
+		for _, m := range n.Decor.Marks {
+			mixString(m.ID)
+			mixString(m.Text)
+			mixString(m.Kind)
+		}
 		var flags uint64
 		if n.Task != nil {
+			if *n.Task {
+				flags |= 1 << 4
+			}
 			flags |= 1 << 0
 		}
 		if n.Folded {
@@ -258,19 +269,19 @@ func (mc *MeasureCache) MeasureNodeSize(n *Node, tm TextMeasurer) (float32, floa
 	}
 	hasLink := strings.TrimSpace(n.Link) != ""
 	if mc == nil {
-		return estimateNodeSizeText(text, n.Depth, n.Task != nil, hasLink, tm)
+		return estimateNodeSizeText(text, n.Depth, n.Task != nil || n.group, hasLink, tm)
 	}
 	if mc.sizes == nil {
 		mc.sizes = make(map[measureKey]nodeSize, 64)
 	}
-	k := measureKey{text: text, depth: min(n.Depth, 2), hasTask: n.Task != nil, hasLink: hasLink}
+	k := measureKey{text: text, depth: min(n.Depth, 2), hasTask: n.Task != nil || n.group, hasLink: hasLink}
 	if sz, ok := mc.sizes[k]; ok {
 		return sz.w, sz.h
 	}
 	if len(mc.sizes) > 8192 {
 		clear(mc.sizes)
 	}
-	w, h := estimateNodeSizeText(text, n.Depth, n.Task != nil, hasLink, tm)
+	w, h := estimateNodeSizeText(text, n.Depth, k.hasTask, hasLink, tm)
 	if tm != nil {
 		mc.sizes[k] = nodeSize{w: w, h: h}
 	}
@@ -382,14 +393,18 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	}
 	tm = validMeasurer(tm)
 	if root.Virtual {
-		return computeForestLayout(root, mode, tm, mc)
+		return includeMarkers(root, computeForestLayout(root, mode, tm, mc))
 	}
+	updateProgress(root)
 
 	// Pass 1: annotate Depth, Branch, W, H.
 	var prep func(n, parent *Node, depth, branch int)
 	prep = func(n, parent *Node, depth, branch int) {
 		n.Parent = parent
 		n.Depth = depth
+		if n.Decor.Tone > 0 && n.Decor.Tone <= 6 {
+			branch = n.Decor.Tone - 1
+		}
 		n.Branch = branch
 		n.W, n.H = mc.MeasureNodeSize(n, tm)
 		for i, ch := range n.Children {
@@ -517,7 +532,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	if bounds.MinX > bounds.MaxX {
 		return Bounds{}
 	}
-	return bounds
+	return includeMarkers(root, bounds)
 }
 
 // Camera zoom range: 5% to 800%.
@@ -1020,7 +1035,7 @@ func hitTestCoreAtScale(root *Node, wx, wy, scale float32) HitResult {
 		top := n.Y - n.H/2 - 2
 		bot := n.Y + n.H/2 + 3
 		if wx >= n.X-2 && wx <= n.X+n.W+2 && wy >= top && wy <= bot {
-			if n.Task != nil {
+			if n.Task != nil || n.group {
 				tx := nodeContentLeft(n)
 				ty := nodeFirstLineCenterY(n)
 				if wx >= tx-3 && wx <= tx+layoutTaskBox+4 && wy >= ty-layoutTaskBox/2-3 && wy <= ty+layoutTaskBox/2+3 {
@@ -1559,6 +1574,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	wyToScreen := func(wy float32) float32 { return r.Y + (wy-cam.Y)*scale }
 
 	p.Clip(r, 0, func() {
+		paintMarkers(p, root, pal, cam, r)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
 		var paintEdges func(n *Node)
 		paintEdges = func(n *Node) {
@@ -1576,7 +1592,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					px = par.X + par.W
 				}
 				py := par.Y
-				if par.Depth > 1 {
+				if par.Depth > 1 && par.Decor.Style == 0 {
 					py = par.Y + par.H/2
 				}
 				nx := n.X + n.W
@@ -1584,7 +1600,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					nx = n.X
 				}
 				ny := n.Y
-				if n.Depth > 1 {
+				if n.Depth > 1 && n.Decor.Style == 0 {
 					ny = n.Y + n.H/2
 				}
 
@@ -1613,7 +1629,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						wxToScreen(midX), wyToScreen(ny),
 						wxToScreen(nx), wyToScreen(ny),
 					)
-					if n.Depth > 1 {
+					if n.Depth > 1 && n.Decor.Style == 0 {
 						if n.ID == opt.EditingID {
 							// Tuck incoming curve cleanly into the editing chip corner to avoid double lines.
 							tuck := min(float32(6), n.W*0.5)
@@ -1743,121 +1759,132 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					dimFactor = 0.28
 				}
 
-				switch n.Depth {
-				case 0:
-					if isEditing {
-						haloW := float32(3.5) * scale
-						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
-						haloAlpha := float32(0.24)
-						if pal.Dark {
-							haloAlpha = 0.30
-						}
-						p.Fill(haloR, pal.Accent.Alpha(haloAlpha), rootRad+haloW)
-						p.Fill(rect, pal.Text, rootRad)
-						p.Stroke(rect, pal.Accent, rootRad, max(1.5*scale, 1.2))
-					} else {
-						rootBG := pal.Text
-						if dimFactor < 1 {
-							rootBG = rootBG.Alpha(dimFactor)
-						}
-						p.Fill(rect, rootBG, rootRad)
+				if !isEditing && (n.Decor.Style > 0 || n.Depth == 0 && n.Decor.Tone > 0) {
+					style := n.Decor.Style
+					if style == 0 {
+						style = 4
 					}
-				case 1:
-					rad := theme.RadiusMD * scale
-					if isEditing {
-						haloW := float32(3.5) * scale
-						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
-						haloAlpha := float32(0.22)
-						mixT := float32(0.10)
-						if pal.Dark {
-							haloAlpha = 0.28
-							mixT = 0.16
+					paintPreset(p, rect, style, col, pal, scale)
+					if isSelected || isHovered {
+						p.Stroke(ringR, pal.Accent, ringRad, max(1, scale*1.5))
+					}
+				} else {
+					switch n.Depth {
+					case 0:
+						if isEditing {
+							haloW := float32(3.5) * scale
+							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
+							haloAlpha := float32(0.24)
+							if pal.Dark {
+								haloAlpha = 0.30
+							}
+							p.Fill(haloR, pal.Accent.Alpha(haloAlpha), rootRad+haloW)
+							p.Fill(rect, pal.Text, rootRad)
+							p.Stroke(rect, pal.Accent, rootRad, max(1.5*scale, 1.2))
+						} else {
+							rootBG := pal.Text
+							if dimFactor < 1 {
+								rootBG = rootBG.Alpha(dimFactor)
+							}
+							p.Fill(rect, rootBG, rootRad)
 						}
-						p.Fill(haloR, col.Alpha(haloAlpha), rad+haloW)
-						p.Fill(rect, pal.Card.Mix(col, mixT), rad)
-						p.Stroke(rect, col, rad, max(1.6*scale, 1.2))
-					} else {
-						fillCol := col.Alpha(0.13)
-						strokeCol := col
-						strokeW := max(1.2*scale, 1)
-						if isSelected {
-							fillCol = pal.SelectionBG
-							strokeCol = pal.Accent
-							strokeW = max(1.5*scale, 1.2)
+					case 1:
+						rad := theme.RadiusMD * scale
+						if isEditing {
+							haloW := float32(3.5) * scale
+							haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
+							haloAlpha := float32(0.22)
+							mixT := float32(0.10)
+							if pal.Dark {
+								haloAlpha = 0.28
+								mixT = 0.16
+							}
+							p.Fill(haloR, col.Alpha(haloAlpha), rad+haloW)
+							p.Fill(rect, pal.Card.Mix(col, mixT), rad)
+							p.Stroke(rect, col, rad, max(1.6*scale, 1.2))
+						} else {
+							fillCol := col.Alpha(0.13)
+							strokeCol := col
+							strokeW := max(1.2*scale, 1)
+							if isSelected {
+								fillCol = pal.SelectionBG
+								strokeCol = pal.Accent
+								strokeW = max(1.5*scale, 1.2)
+								if multiActive {
+									if isPrimary {
+										strokeW = max(1.9*scale, 1.5)
+									} else {
+										strokeCol = pal.Accent.Alpha(0.70)
+									}
+								}
+								if dimFactor < 1 {
+									fillCol = fillCol.Alpha(0.45)
+									strokeCol = strokeCol.Alpha(0.45)
+								}
+							} else {
+								if isHovered {
+									fillCol = col.Alpha(0.22)
+								}
+								if dimFactor < 1 {
+									fillCol = col.Alpha(0.06)
+									strokeCol = col.Alpha(dimFactor)
+								}
+							}
+							p.Fill(rect, fillCol, rad)
+							p.Stroke(rect, strokeCol, rad, strokeW)
+						}
+					default:
+						if isEditing {
+							editLeafR := ui.Rect{
+								X: sx,
+								Y: sy - layoutLeafGap*scale,
+								W: sw,
+								H: (n.H + layoutLeafGap) * scale,
+							}
+							haloW := float32(3.0) * scale
+							haloR := ui.Rect{
+								X: editLeafR.X - haloW,
+								Y: editLeafR.Y - haloW,
+								W: editLeafR.W + haloW*2,
+								H: editLeafR.H + haloW*2,
+							}
+							haloAlpha := float32(0.20)
+							mixT := float32(0.09)
+							if pal.Dark {
+								haloAlpha = 0.28
+								mixT = 0.14
+							}
+							p.Fill(haloR, col.Alpha(haloAlpha), leafRad+haloW)
+							p.Fill(editLeafR, pal.Card.Mix(col, mixT), leafRad)
+							p.Stroke(editLeafR, col, leafRad, max(1.5*scale, 1.1))
+						} else if isSelected {
+							selBG := pal.SelectionBG
+							strokeCol := pal.Accent.Alpha(0.75)
+							strokeW := max(1.1*scale, 1.0)
 							if multiActive {
 								if isPrimary {
-									strokeW = max(1.9*scale, 1.5)
+									strokeCol = pal.Accent
+									strokeW = max(1.4*scale, 1.1)
 								} else {
-									strokeCol = pal.Accent.Alpha(0.70)
+									strokeCol = pal.Accent.Alpha(0.65)
 								}
 							}
 							if dimFactor < 1 {
-								fillCol = fillCol.Alpha(0.45)
+								selBG = selBG.Alpha(0.45)
 								strokeCol = strokeCol.Alpha(0.45)
 							}
-						} else {
-							if isHovered {
-								fillCol = col.Alpha(0.22)
+							p.Fill(leafR, selBG, leafRad)
+							p.Stroke(leafR, strokeCol, leafRad, strokeW)
+						} else if isHovered {
+							hoverAlpha := float32(0.06)
+							if pal.Dark {
+								hoverAlpha = 0.08
 							}
-							if dimFactor < 1 {
-								fillCol = col.Alpha(0.06)
-								strokeCol = col.Alpha(dimFactor)
-							}
+							p.Fill(leafR, pal.Text.Alpha(hoverAlpha), leafRad)
 						}
-						p.Fill(rect, fillCol, rad)
-						p.Stroke(rect, strokeCol, rad, strokeW)
 					}
-				default:
-					if isEditing {
-						editLeafR := ui.Rect{
-							X: sx,
-							Y: sy - layoutLeafGap*scale,
-							W: sw,
-							H: (n.H + layoutLeafGap) * scale,
-						}
-						haloW := float32(3.0) * scale
-						haloR := ui.Rect{
-							X: editLeafR.X - haloW,
-							Y: editLeafR.Y - haloW,
-							W: editLeafR.W + haloW*2,
-							H: editLeafR.H + haloW*2,
-						}
-						haloAlpha := float32(0.20)
-						mixT := float32(0.09)
-						if pal.Dark {
-							haloAlpha = 0.28
-							mixT = 0.14
-						}
-						p.Fill(haloR, col.Alpha(haloAlpha), leafRad+haloW)
-						p.Fill(editLeafR, pal.Card.Mix(col, mixT), leafRad)
-						p.Stroke(editLeafR, col, leafRad, max(1.5*scale, 1.1))
-					} else if isSelected {
-						selBG := pal.SelectionBG
-						strokeCol := pal.Accent.Alpha(0.75)
-						strokeW := max(1.1*scale, 1.0)
-						if multiActive {
-							if isPrimary {
-								strokeCol = pal.Accent
-								strokeW = max(1.4*scale, 1.1)
-							} else {
-								strokeCol = pal.Accent.Alpha(0.65)
-							}
-						}
-						if dimFactor < 1 {
-							selBG = selBG.Alpha(0.45)
-							strokeCol = strokeCol.Alpha(0.45)
-						}
-						p.Fill(leafR, selBG, leafRad)
-						p.Stroke(leafR, strokeCol, leafRad, strokeW)
-					} else if isHovered {
-						hoverAlpha := float32(0.06)
-						if pal.Dark {
-							hoverAlpha = 0.08
-						}
-						p.Fill(leafR, pal.Text.Alpha(hoverAlpha), leafRad)
-					}
-				}
 
+				}
 				// Find match highlight fill & active match focus ring.
 				if isFindMatch && !isEditing {
 					hlFill := pal.FindMatch
@@ -1895,14 +1922,20 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 				tx := nodeContentLeft(n)
 				ty := nodeTextCenterY(n)
-				if n.Task != nil {
+				if n.Task != nil || n.group {
 					cbCenterY := nodeFirstLineCenterY(n)
 					cbX := wxToScreen(tx)
 					cbY := wyToScreen(cbCenterY - layoutTaskBox/2)
 					cbS := layoutTaskBox * scale
 					cbR := ui.Rect{X: cbX, Y: cbY, W: cbS, H: cbS}
 					cbRad := float32(3.5) * scale
-					if *n.Task {
+					if n.group {
+						ink := pal.Text
+						if darkNode(n) {
+							ink = pal.Paper
+						}
+						paintPie(p, cbR, n.progress, ink.Alpha(dimFactor))
+					} else if *n.Task {
 						acc := pal.Accent
 						if dimFactor < 1 {
 							acc = acc.Alpha(dimFactor)
@@ -1927,7 +1960,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 				if !isEditing {
 					txtColor := pal.Text
-					if n.Depth == 0 {
+					if darkNode(n) {
 						txtColor = pal.Paper
 					} else if hasLink {
 						if linkStatus == LinkStatusBroken {
@@ -1980,7 +2013,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							}
 							tw, th := p.MeasureText(0, sp)
 							drawX := wxToScreen(tx)
-							if n.Task == nil {
+							if n.Task == nil && !n.group {
 								if hasLink {
 									availW := max((textAreaRight-tx)*scale, tw)
 									drawX = wxToScreen(tx) + (availW-tw)*0.5

@@ -329,9 +329,19 @@ func loadSVG(rel string) *ui.SVG {
 	return loadSVGWithStroke(rel, strokeBucketDefault)
 }
 
+func mapGlyph(path string) []byte {
+	return []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="black" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" d="` + path + `"/></svg>`)
+}
+
 var inlineIconSVGs = map[string][]byte{
-	"icons/pin.fill.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="black" fill-rule="evenodd" stroke="none"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/></g></svg>`),
-	"icons/pin.line.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/><path d="M11 13L4.5 19.5"/></g></svg>`),
+	"icons/map-hand.line.svg":     mapGlyph("M7 12V5a1.7 1.7 0 0 1 3.4 0v5M10.4 7V3.8a1.7 1.7 0 0 1 3.4 0V10M13.8 7V5a1.7 1.7 0 0 1 3.4 0v6M17.2 9V8a1.7 1.7 0 0 1 3.4 0v6q0 8-7 8-4 0-6-3l-5-7q-1-3 2-2L7 13"),
+	"icons/map-fit.line.svg":      mapGlyph("M3 8V5q0-2 2-2h3M16 3h3q2 0 2 2v3M21 16v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M7 8h10v8H7z"),
+	"icons/map-relation.line.svg": mapGlyph("M2 11h3v3H2zM4 10C5 1 19 2 19 15M15 12l4 5 4-5"),
+	"icons/map-summary.line.svg":  mapGlyph("M3 3q4 0 4 4v2q0 3 3 3-3 0-3 3v2q0 4-4 4M13 9h8v7h-8z"),
+	"icons/map-frame.line.svg":    mapGlyph("M7 4H5q-3 0-3 3M10 4h4M17 4h2q3 0 3 3M22 10v4M22 17q0 3-3 3h-2M14 20h-4M7 20H5q-3 0-3-3M2 14v-4"),
+	"icons/map-brush.line.svg":    mapGlyph("M14 3l7 7-4 4-7-7zM11 6l-6 6 2 2-4 4q-1 3 2 3l5-4 2 2 6-6M10 9l5 5"),
+	"icons/pin.fill.svg":          []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="black" fill-rule="evenodd" stroke="none"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/></g></svg>`),
+	"icons/pin.line.svg":          []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/><path d="M11 13L4.5 19.5"/></g></svg>`),
 }
 
 func loadSVGWithStroke(rel string, bucket strokeBucket) *ui.SVG {

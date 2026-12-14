@@ -25,7 +25,7 @@ type tutorialChapter struct {
 }
 
 var tutorialChapters = []tutorialChapter{
-	{StartSec: 0.0, EndSec: 2.2, Zh: "平移", En: "Pan", KeyZh: "空格+拖动", KeyEn: "Space+Drag"},
+	{StartSec: 0.0, EndSec: 2.2, Zh: "平移", En: "Pan", KeyZh: "右键拖动", KeyEn: "Right-drag"},
 	{StartSec: 2.2, EndSec: 4.4, Zh: "建树", En: "Create", KeyZh: "Tab / ↵", KeyEn: "Tab / Enter"},
 	{StartSec: 4.4, EndSec: 6.6, Zh: "移动", En: "Move", KeyZh: "⌥↑↓←→", KeyEn: "Alt+↑↓←→"},
 	{StartSec: 6.6, EndSec: 8.4, Zh: "折叠", En: "Fold", KeyZh: "空格", KeyEn: "Space"},

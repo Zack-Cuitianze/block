@@ -104,7 +104,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		Enabled:       false,
-		DefaultLayout: LayoutRight,
+		DefaultLayout: LayoutBoth,
 		Height:        HeightStandard,
 		ShowHints:     false, // shortcuts live in the header ? button, no permanent hint strip
 		TutorialSeen:  true,
@@ -125,6 +125,9 @@ func (cfg Config) InlineHeightDIP() float32 {
 
 // Node represents a single topic in a mind map tree.
 type Node struct {
+	Decor    decoration `json:"decor,omitempty"`
+	group    bool
+	progress float32
 	ID       int     `json:"id"`
 	Text     string  `json:"t"`
 	Link     string  `json:"l,omitempty"`
@@ -140,16 +143,16 @@ type Node struct {
 	HasPos bool    `json:"hp,omitempty"`
 
 	// Runtime layout fields (not serialized).
-	TopicBounds Bounds `json:"-"` // laid-out extent of a central topic's tree (multi-topic maps)
-	Parent *Node   `json:"-"`
-	Depth  int     `json:"-"`
-	Branch int     `json:"-"`
-	Dir    int     `json:"-"` // +1 right, -1 left
-	X      float32 `json:"-"`
-	Y      float32 `json:"-"`
-	W      float32 `json:"-"`
-	H      float32 `json:"-"`
-	SubH   float32 `json:"-"`
+	TopicBounds Bounds  `json:"-"` // laid-out extent of a central topic's tree (multi-topic maps)
+	Parent      *Node   `json:"-"`
+	Depth       int     `json:"-"`
+	Branch      int     `json:"-"`
+	Dir         int     `json:"-"` // +1 right, -1 left
+	X           float32 `json:"-"`
+	Y           float32 `json:"-"`
+	W           float32 `json:"-"`
+	H           float32 `json:"-"`
+	SubH        float32 `json:"-"`
 }
 
 // ImportReport summarizes an external mind map file import, including any
@@ -187,6 +190,7 @@ func (n *Node) Clone() *Node {
 		return nil
 	}
 	cp := &Node{
+		Decor:   decoration{Style: n.Decor.Style, Tone: n.Decor.Tone, Marks: append([]mark(nil), n.Decor.Marks...)},
 		ID:      n.ID,
 		Text:    n.Text,
 		Link:    n.Link,
@@ -522,7 +526,7 @@ func ParseMarkdown(src string) *Node {
 	if inner, ok := extractFencedMindMap(src); ok {
 		src = inner
 	}
-	lines := strings.Split(src, "\n")
+	lines := strings.Split(splitSheets(src)[0].Source, "\n")
 
 	type stackEntry struct {
 		node    *Node
@@ -551,6 +555,7 @@ func ParseMarkdown(src string) *Node {
 		if strings.TrimSpace(rawLine) == "" {
 			continue
 		}
+		rawLine, decor := splitDecoration(rawLine)
 		trimmed := strings.TrimSpace(rawLine)
 
 		// Heading line: # ...
@@ -559,7 +564,7 @@ func ParseMarkdown(src string) *Node {
 			task, restText := parseTaskPrefix(rest)
 			if root == nil {
 				text, link := parseInlineLink(restText)
-				root = &Node{Text: text, Link: link, Task: task, PosX: posX, PosY: posY, HasPos: hasPos}
+				root = &Node{Decor: decor, Text: text, Link: link, Task: task, PosX: posX, PosY: posY, HasPos: hasPos}
 				stack = []stackEntry{{node: root, indent: -1, heading: lvl}}
 				topLevel = lvl
 				continue
@@ -573,7 +578,7 @@ func ParseMarkdown(src string) *Node {
 				}
 				stack = []stackEntry{{node: root, indent: -1, heading: 0}}
 				text, link := parseInlineLink(restText)
-				node := &Node{Text: text, Link: link, Task: task, Parent: root, PosX: posX, PosY: posY, HasPos: hasPos}
+				node := &Node{Decor: decor, Text: text, Link: link, Task: task, Parent: root, PosX: posX, PosY: posY, HasPos: hasPos}
 				root.Children = append(root.Children, node)
 				stack = append(stack, stackEntry{node: node, indent: -1, heading: lvl})
 				continue
@@ -584,7 +589,7 @@ func ParseMarkdown(src string) *Node {
 			}
 			parent := stack[len(stack)-1].node
 			text, link := parseInlineLink(restText)
-			node := &Node{Text: text, Link: link, Task: task, Parent: parent}
+			node := &Node{Decor: decor, Text: text, Link: link, Task: task, Parent: parent}
 			parent.Children = append(parent.Children, node)
 			stack = append(stack, stackEntry{node: node, indent: -1, heading: lvl})
 			continue
@@ -602,6 +607,7 @@ func ParseMarkdown(src string) *Node {
 			}
 			parent := stack[len(stack)-1].node
 			node := &Node{
+				Decor:  decor,
 				Text:   text,
 				Link:   link,
 				Task:   task,
@@ -684,7 +690,9 @@ func SerializeMarkdown(root *Node) string {
 			md := SerializeMarkdown(topic)
 			if topic.HasPos {
 				head, tail, _ := strings.Cut(md, "\n")
+				head, decor := splitDecoration(head)
 				md = fmt.Sprintf("%s %s%d,%d -->", head, topicPosPrefix, int(math.Round(float64(topic.PosX))), int(math.Round(float64(topic.PosY))))
+				md += decor.suffix()
 				if tail != "" {
 					md += "\n" + tail
 				}
@@ -715,7 +723,7 @@ func SerializeSubtreeMarkdown(n *Node) string {
 	if n == nil {
 		return ""
 	}
-	if len(n.Children) == 0 && n.Task == nil && strings.TrimSpace(n.Link) == "" {
+	if len(n.Children) == 0 && n.Task == nil && strings.TrimSpace(n.Link) == "" && n.Decor.suffix() == "" {
 		return encodeNodeLineBreaks(n.Text)
 	}
 	return SerializeSubtreeListItemMarkdown(n)
@@ -758,7 +766,8 @@ func ParseClipboardNodes(src string) []*Node {
 	virtualRoot := &Node{}
 	stack := []stackEntry{{node: virtualRoot, indent: -1, heading: 0}}
 
-	for _, rawLine := range strings.Split(src, "\n") {
+	for _, rawLine := range strings.Split(splitSheets(src)[0].Source, "\n") {
+		rawLine, decor := splitDecoration(rawLine)
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == "" {
 			continue
@@ -770,7 +779,7 @@ func ParseClipboardNodes(src string) []*Node {
 				stack = stack[:len(stack)-1]
 			}
 			parent := stack[len(stack)-1].node
-			node := &Node{Text: text, Link: link, Task: task, Parent: parent}
+			node := &Node{Decor: decor, Text: text, Link: link, Task: task, Parent: parent}
 			parent.Children = append(parent.Children, node)
 			stack = append(stack, stackEntry{node: node, indent: -1, heading: lvl})
 			continue
@@ -782,7 +791,7 @@ func ParseClipboardNodes(src string) []*Node {
 				stack = stack[:len(stack)-1]
 			}
 			parent := stack[len(stack)-1].node
-			node := &Node{Text: text, Link: link, Task: task, Parent: parent}
+			node := &Node{Decor: decor, Text: text, Link: link, Task: task, Parent: parent}
 			parent.Children = append(parent.Children, node)
 			stack = append(stack, stackEntry{node: node, indent: indent, heading: 0})
 			continue
@@ -804,6 +813,7 @@ func ParseClipboardNodes(src string) []*Node {
 	for _, ch := range virtualRoot.Children {
 		ch.RepairParents(nil)
 	}
+	rekeyMarkers(virtualRoot)
 	return virtualRoot.Children
 }
 
@@ -845,7 +855,15 @@ func writeNodeMarkdown(b *strings.Builder, marker string, n *Node) {
 		b.WriteByte(' ')
 		b.WriteString(text)
 	}
+	b.WriteString(n.Decor.suffix())
 	b.WriteByte('\n')
+}
+
+func (d decoration) suffix() string {
+	if d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
+		return ""
+	}
+	return " " + annotation(nodePrefix, d)
 }
 
 func formatNodeText(n *Node) string {
