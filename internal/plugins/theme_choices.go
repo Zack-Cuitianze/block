@@ -38,11 +38,24 @@ func offersThemes(a InstalledApp) bool {
 	return !a.NeedsUpdate && a.Manifest.HasPermission(PermUIAppearance) && a.Manifest.Contributes != nil && len(a.Manifest.Contributes.Themes) > 0
 }
 
-func (s *Supervisor) ThemeChoices() ([]DisplayEntry, [2]string, [2]*theme.ThemeSkinSpec) {
+// Keep previews with the installed manifest snapshot. Never read plugin files
+// while drawing, and never activate a plugin just to show its colors.
+func cacheThemePreviews(a InstalledApp) {
+	for i := range a.Manifest.Contributes.Themes {
+		t := &a.Manifest.Contributes.Themes[i]
+		spec, err := readPluginThemeSkin(a.InstallDir, t.File, nil, true)
+		if err != nil {
+			continue
+		}
+		t.preview = spec
+	}
+}
+
+func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	loc := s.Locale()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var options []DisplayEntry
+	var options []theme.SkinChoice
 	for _, a := range s.installed {
 		m := a.Manifest
 		if !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
@@ -56,11 +69,11 @@ func (s *Supervisor) ThemeChoices() ([]DisplayEntry, [2]string, [2]*theme.ThemeS
 			if !a.Enabled {
 				label += theme.Tr("（选择并启用）", " (Enable)")
 			}
-			options = append(options, DisplayEntry{ID: m.ID + "/" + t.ID, Label: label})
+			options = append(options, theme.SkinChoice{ID: m.ID + "/" + t.ID, Label: label, Skin: t.preview})
 		}
 	}
 	pair := s.displayPrefs().Themes
-	return options, [2]string{pair.key(false), pair.key(true)}, [2]*theme.ThemeSkinSpec{pair.skin(false), pair.skin(true)}
+	return options, [2]string{pair.key(false), pair.key(true)}
 }
 
 func (s *Supervisor) SelectTheme(dark bool, key string) error {

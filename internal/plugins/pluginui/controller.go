@@ -237,16 +237,11 @@ func (c *Controller) InstalledCount() int {
 	return n
 }
 
-func (c *Controller) ThemeChoices() ([]bui.SelectOption, [2]string, [2]*theme.ThemeSkinSpec) {
+func (c *Controller) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	if c.sup == nil {
-		return nil, [2]string{}, [2]*theme.ThemeSkinSpec{}
+		return nil, [2]string{}
 	}
-	entries, keys, skins := c.sup.ThemeChoices()
-	var choices []bui.SelectOption
-	for _, e := range entries {
-		choices = append(choices, bui.SelectOption{ID: "theme-" + e.ID, Value: e.ID, Label: e.Label})
-	}
-	return choices, keys, skins
+	return c.sup.ThemeChoices()
 }
 func (c *Controller) SelectTheme(dark bool, key string) error {
 	if c.sup == nil {

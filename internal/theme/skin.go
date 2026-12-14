@@ -462,6 +462,12 @@ func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 	return out
 }
 
+// SkinChoice describes a selectable preset, independent of the current window.
+type SkinChoice struct {
+	ID, Label string
+	Skin      *ThemeSkinSpec
+}
+
 // PreviewSkin resolves a settings thumbnail without changing the active window.
 func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
 	base := OceanLight
@@ -481,7 +487,12 @@ func PreviewSkin(dark bool, skin *ThemeSkinSpec) Palette {
 	if skin == nil {
 		return base
 	}
-	return resolveSkinPalette(base, "", skin, accent)
+	paper := resolveSkinPalette(base, "paper", skin, accent)
+	if skin.ChromeDark || len(skin.Surfaces["chrome"]) > 0 || len(skin.Surfaces["paper"]) > 0 {
+		chrome := resolveSkinPalette(base, "chrome", skin, accent)
+		paper.Sidebar, paper.Shell, paper.Selected = chrome.Sidebar, chrome.Shell, chrome.Selected
+	}
+	return paper
 }
 
 func resolveSkinPalette(base Palette, normSurface string, skin *ThemeSkinSpec, accent model.AccentColor) Palette {

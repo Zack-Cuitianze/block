@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"block/internal/theme"
-	bui "block/internal/ui"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,7 +51,7 @@ type PluginCommandShortcut struct {
 
 // PluginSettingsHost decouples Settings UI chrome from the App Store and plugin sandbox.
 type PluginSettingsHost interface {
-	ThemeChoices() ([]bui.SelectOption, [2]string, [2]*theme.ThemeSkinSpec)
+	ThemeChoices() ([]theme.SkinChoice, [2]string)
 	SelectTheme(dark bool, key string) error
 	SyncTheme()
 	SettingsTabChanged(previous, current string)

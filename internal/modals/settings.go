@@ -199,7 +199,8 @@ type Manager struct {
 	folderRuleDraft        string
 	folderRuleAdding       bool
 	searchIgnorePicker     internalui.DropdownSelectState
-	themePickers           [2]internalui.DropdownSelectState
+	appearancePage         string
+	accentPicker           internalui.DropdownSelectState
 	themePickError         bool
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
@@ -419,7 +420,7 @@ func (m *Manager) OpenSettings(tab string) {
 	m.folderRuleError = ""
 	m.folderRuleAdding = false
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
-	m.themePickers = [2]internalui.DropdownSelectState{}
+	m.setAppearancePage("")
 	m.themePickError = false
 	m.regexRuleError = ""
 	m.settingsOpen = true
@@ -1015,7 +1016,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 
 // RenderSettingsTitlebarLeading lets the active plugin/store tab render its own
 // breadcrumb inside the window titlebar. Returns true if handled.
-func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context) bool {
+func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context, toggleNav func()) bool {
+	if m.settingsOpen && m.ActiveSettingsTab() == "appearance" {
+		m.appearanceBreadcrumb(c, toggleNav)
+		return true
+	}
 	if !m.settingsOpen || m.PluginHost == nil {
 		return false
 	}
@@ -1155,6 +1160,17 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 
 	scrollID, scroll := "settings-scroll", &m.settingsScroll
 	contentWidth, padBottom := theme.SettingsContentMaxWidth, theme.SettingsPagePadBottom
+	var choices []theme.SkinChoice
+	var keys [2]string
+	if tab == "appearance" {
+		contentWidth = 688
+		if m.appearancePage == "" {
+			choices, keys = m.appearanceChoices()
+			if len(choices) >= 4 {
+				contentWidth = min(1030, float32(len(choices))*208)
+			}
+		}
+	}
 	if IsStoreTab(tab) {
 		scrollID, scroll = "settings-store-detail-scroll", &m.storeDetailScroll
 	}
@@ -1248,7 +1264,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 					case "ai":
 						m.renderSettingsAITab(c)
 					case "appearance":
-						m.renderSettingsAppearanceTab(c)
+						m.renderSettingsAppearanceTab(c, choices, keys)
 					case "folders":
 						m.renderSettingsFoldersTab(c)
 					case "shortcuts":
@@ -1285,8 +1301,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		switch {
 		case m.fontPickerOpen != "":
 			m.fontPickerOpen = ""
-		case m.themePickers[0].Open || m.themePickers[1].Open:
-			m.themePickers[0].Open, m.themePickers[1].Open = false, false
+		case m.accentPicker.Open:
+			m.accentPicker.Open = false
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
 		case m.folderRuleAdding:
@@ -1296,6 +1312,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		case m.CloseSettingsTitlebarOverlays():
 		case drawerOpen && onDismissDrawer != nil:
 			onDismissDrawer()
+		case m.appearancePage != "":
+			m.setAppearancePage("")
 		default:
 			m.CloseSettings()
 		}
@@ -1315,7 +1333,9 @@ func (m *Manager) selectSettingsTab(tab string) {
 	m.shortcutConflictNotice = ""
 	m.fontPickerOpen = ""
 	m.searchIgnorePicker.Open = false
-	m.themePickers[0].Open, m.themePickers[1].Open = false, false
+	if previous == "appearance" || tab == "appearance" {
+		m.setAppearancePage("")
+	}
 	m.settingsTab = tab
 	m.syncStoreVisible()
 	if previous == tab && IsStoreTab(tab) && m.PluginHost != nil && !m.PluginHost.StoreListing(tab) {
@@ -1362,19 +1382,21 @@ func (m *Manager) renderSettingsAITab(c *ui.Context) {
 	})
 }
 
-func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
+func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.SkinChoice, keys [2]string) {
 	pal := theme.Ocean()
 	st := m.currentState()
 
 	body := ui.Column(c.Key("settings-appearance-body")).FillWidth().MinWidth(0).Gap(settingsGroupGap())
 	width := body.Bounds().W
 	body.Children(func() {
-		internalui.SettingsGroup(c.Key("settings-theme"), theme.Tr("主题", "Theme"), nil, func() {
+		switch m.appearancePage {
+		case "":
+			preview := selectedPreviews(choices, keys)
 			curTheme := st.Theme
 			if curTheme == "" {
 				curTheme = theme.CurrentThemeMode()
 			}
-			if picked, changed := appearanceModePicker(c, curTheme); changed {
+			if picked, changed := appearanceModePicker(c, curTheme, preview, width); changed {
 				sysDark := c.Theme().Dark
 				if mygo.App.IsReady() {
 					sysDark = mygo.Theme.IsDark()
@@ -1397,10 +1419,12 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c)
-		})
-
-		appearanceGroup := func() {
+			m.appearanceThemes(c, width, choices, keys)
+			m.appearanceLinks(c, st)
+			if m.PluginHost != nil {
+				m.PluginHost.RenderSettingsSections(c, "appearance", m.selectSettingsTab)
+			}
+		case "system":
 			showGlass := theme.WindowGlassSupported()
 			language := func() {
 				active := 0
@@ -1473,45 +1497,108 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				}
 			}
 			internalui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
-				if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
-					internalui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() { m.appearanceAccent(c, st) })
-				}
 				internalui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
 				if showGlass {
 					internalui.SettingsRow(c, glassLabel, glass)
 				}
 				internalui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
 			})
-		}
 
-		// Card 2: Editor Typography & Fonts (app_settings_tabs.rs:67-70).
-		edFont, cdFont, lh := theme.Typography()
-		if strings.TrimSpace(st.EditorFont) != "" {
-			edFont = st.EditorFont
-		}
-		if strings.TrimSpace(st.CodeFont) != "" {
-			cdFont = st.CodeFont
-		}
-		if st.LineHeight != "" {
-			lh = st.LineHeight
-		}
-		curEpoch := theme.FontEpoch()
-		if len(m.fontFamilies) == 0 || m.fontFamiliesEpoch != curEpoch {
-			m.fontFamilies = filterEditorFontFamilies(ui.FontFamilies(), edFont, cdFont)
-			m.fontFamiliesEpoch = curEpoch
-		}
-		isDefaultBody := strings.TrimSpace(edFont) == ""
-		edDisplay := strings.TrimSpace(edFont)
-		if isDefaultBody {
-			edDisplay = defaultBodyFontPrimary(m.fontFamilies)
-		}
-		cdDisplay := strings.TrimSpace(cdFont)
-		if cdDisplay == "" {
-			cdDisplay = resolvedCodeFontName(m.fontFamilies)
-		}
+			internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
+				internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
+					m.defaultMdAppMu.Lock()
+					checked := m.defaultMdAppChecked
+					isDefault := m.defaultMdAppIsDefault
+					busy := m.defaultMdAppBusy
+					m.defaultMdAppMu.Unlock()
 
-		editorGroup := func() {
-			internalui.SettingsGroup(c, theme.Tr("编辑器", "Editor"), nil, func() {
+					if !checked {
+						ui.Text(c, theme.Tr("检查中…", "Checking…")).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						return
+					}
+					if busy {
+						busyLabel := theme.Tr("设置中…", "Setting…")
+						if runtime.GOOS == "windows" {
+							busyLabel = theme.Tr("正在打开…", "Opening…")
+						}
+						ui.Text(c, busyLabel).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						return
+					}
+					if isDefault {
+						icons.Draw(c, icons.Check, theme.IconInline, pal.MonoIconColors(pal.TextSecondary))
+						ui.Text(c, theme.Tr("已设为默认", "Default")).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						return
+					}
+					if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as Default"), nil).Clicked() {
+						m.setDefaultMarkdownAppAsync()
+					}
+				})
+
+				if runtime.GOOS != "darwin" {
+					autoStartOn := st.LaunchAtLogin
+					autoStartLabel := theme.Tr("开机自启动", "Launch at Login")
+					internalui.SettingsRow(c, autoStartLabel, func() {
+						if internalui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
+							on := autoStartOn
+							if err := systemintegration.SetAutoStart(on); err != nil {
+								files.LogWarnf("set auto start (%v) failed: %v", on, err)
+							} else {
+								m.mutateState(func(s *model.AppState) {
+									s.LaunchAtLogin = on
+								})
+							}
+						}
+					})
+				}
+
+				if !theme.IsMacOS() {
+					closeToTrayOn := st.CloseToTray
+					closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep Running in Background on Close")
+					internalui.SettingsRow(c, closeToTrayLabel, func() {
+						if internalui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
+							on := closeToTrayOn
+							m.mutateState(func(s *model.AppState) {
+								s.CloseToTray = on
+							})
+						}
+					})
+				}
+			})
+
+		case "fonts":
+			edFont, cdFont, lh := theme.Typography()
+			if strings.TrimSpace(st.EditorFont) != "" {
+				edFont = st.EditorFont
+			}
+			if strings.TrimSpace(st.CodeFont) != "" {
+				cdFont = st.CodeFont
+			}
+			if st.LineHeight != "" {
+				lh = st.LineHeight
+			}
+			curEpoch := theme.FontEpoch()
+			if len(m.fontFamilies) == 0 || m.fontFamiliesEpoch != curEpoch {
+				m.fontFamilies = filterEditorFontFamilies(ui.FontFamilies(), edFont, cdFont)
+				m.fontFamiliesEpoch = curEpoch
+			}
+			isDefaultBody := strings.TrimSpace(edFont) == ""
+			edDisplay := strings.TrimSpace(edFont)
+			if isDefaultBody {
+				edDisplay = defaultBodyFontPrimary(m.fontFamilies)
+			}
+			cdDisplay := strings.TrimSpace(cdFont)
+			if cdDisplay == "" {
+				cdDisplay = resolvedCodeFontName(m.fontFamilies)
+			}
+
+			appearanceTypeSample(c, st, lh)
+			internalui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & Typography"), nil, func() {
 				internalui.SettingsRow(c, theme.Tr("正文字体", "Body Font"), func() {
 					m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
 				})
@@ -1553,79 +1640,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				})
 			})
 		}
-		appearanceColumns(c, width, appearanceGroup, editorGroup)
 
-		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
-			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
-				m.defaultMdAppMu.Lock()
-				checked := m.defaultMdAppChecked
-				isDefault := m.defaultMdAppIsDefault
-				busy := m.defaultMdAppBusy
-				m.defaultMdAppMu.Unlock()
-
-				if !checked {
-					ui.Text(c, theme.Tr("检查中…", "Checking…")).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-					return
-				}
-				if busy {
-					busyLabel := theme.Tr("设置中…", "Setting…")
-					if runtime.GOOS == "windows" {
-						busyLabel = theme.Tr("正在打开…", "Opening…")
-					}
-					ui.Text(c, busyLabel).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-					return
-				}
-				if isDefault {
-					ui.Text(c, theme.Tr("已是默认", "Default")).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-					return
-				}
-				if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as Default"), nil).Clicked() {
-					m.setDefaultMarkdownAppAsync()
-				}
-			})
-
-			if runtime.GOOS != "darwin" {
-				autoStartOn := st.LaunchAtLogin
-				autoStartLabel := theme.Tr("开机自启动", "Launch at Login")
-				internalui.SettingsRow(c, autoStartLabel, func() {
-					if internalui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
-						on := autoStartOn
-						if err := systemintegration.SetAutoStart(on); err != nil {
-							files.LogWarnf("set auto start (%v) failed: %v", on, err)
-						} else {
-							m.mutateState(func(s *model.AppState) {
-								s.LaunchAtLogin = on
-							})
-						}
-					}
-				})
-			}
-
-			if !theme.IsMacOS() {
-				closeToTrayOn := st.CloseToTray
-				closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep Running in Background on Close")
-				internalui.SettingsRow(c, closeToTrayLabel, func() {
-					if internalui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
-						on := closeToTrayOn
-						m.mutateState(func(s *model.AppState) {
-							s.CloseToTray = on
-						})
-					}
-				})
-			}
-		})
-
-		if m.PluginHost != nil {
-			m.PluginHost.RenderSettingsSections(c, "appearance", m.selectSettingsTab)
-		}
 	})
-	_ = pal
 }
 
 func (m *Manager) renderSettingsAboutTab(c *ui.Context) {

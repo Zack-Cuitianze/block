@@ -3749,12 +3749,12 @@ func (w *Workspace) OpenSettings(tab string) {
 	w.historyView.Close()
 	if !wasOpen {
 		w.mu.Lock()
-		w.settingsNavHidden = false
+		w.settingsNavHidden = tab == "" || tab == "appearance"
 		vpW := w.effectiveViewportWidthLocked(0)
 		sbW := theme.SettingsSidebarWidth(ClampSidebarWidth(w.sidebarWidth), vpW)
 		// On narrow viewports where Settings cannot dock the navigation column,
 		// open it as a floating card first so the user sees it before hiding.
-		w.sidebarPinned = sbW+SettingsFloor > vpW+0.5
+		w.sidebarPinned = !w.settingsNavHidden && sbW+SettingsFloor > vpW+0.5
 		w.mu.Unlock()
 		w.clearSidebarExpandCue()
 	}
@@ -8819,7 +8819,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				SidebarWidth:             dockedSidebarWidth,
 				InSettings:               inSettings,
 				SettingsTabLabel:         w.modals.ActiveSettingsTabTitle(),
-				RenderSettingsLeading:    w.modals.RenderSettingsTitlebarLeading,
+				RenderSettingsLeading: func(c *ui.Context) bool {
+					return w.modals.RenderSettingsTitlebarLeading(c, func() { w.ToggleSidebar(vpW) })
+				},
 				RenderSettingsTrailing:   settingsTrailing,
 				SettingsTrailingIsField:  settingsTrailing != nil && w.modals.SettingsTitlebarTrailingIsField(),
 				SettingsStoreDetail:      settingsTrailing != nil && modals.IsStoreTab(w.modals.ActiveSettingsTab()) && !w.modals.SettingsTitlebarTrailingIsField(),

@@ -326,9 +326,10 @@ type DialogContrib struct {
 
 // ThemeContrib declares a declarative theme skin JSON file that a plugin can toggle at runtime.
 type ThemeContrib struct {
-	ID    string        `json:"id"`
-	Title LocalizedText `json:"title"`
-	File  string        `json:"file"`
+	preview *theme.ThemeSkinSpec
+	ID      string        `json:"id"`
+	Title   LocalizedText `json:"title"`
+	File    string        `json:"file"`
 }
 
 // ThemeSkinState tracks a plugin's persisted theme skin activation state.
@@ -1109,10 +1110,10 @@ func validateThemeFilePath(raw string) (string, error) {
 }
 
 func loadPluginThemeSkin(pluginDir, relPath string) (*theme.ThemeSkinSpec, error) {
-	return readPluginThemeSkin(pluginDir, relPath, nil)
+	return readPluginThemeSkin(pluginDir, relPath, nil, false)
 }
 
-func readPluginThemeSkin(pluginDir, relPath string, checks *skinImageChecks) (*theme.ThemeSkinSpec, error) {
+func readPluginThemeSkin(pluginDir, relPath string, checks *skinImageChecks, preview bool) (*theme.ThemeSkinSpec, error) {
 	clean, err := validateThemeFilePath(relPath)
 	if err != nil {
 		return nil, err
@@ -1130,6 +1131,18 @@ func readPluginThemeSkin(pluginDir, relPath string, checks *skinImageChecks) (*t
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", clean, err)
 	}
+	if preview {
+		// Only the scene name affects accent inheritance. Never decode icons,
+		// illustrations or scene assets while enumerating installed themes.
+		if spec.Light["Paper"] != "" && spec.Dark["Paper"] != "" && spec.Light["Accent"] == "" && spec.Dark["Accent"] == "" {
+			file := strings.TrimSuffix(clean, path.Ext(clean)) + ".ui.json"
+			var metadata struct{ Sidebar struct{ Scene string } }
+			if data, err := readPluginFile(root, file, maxThemeSkinFileBytes); err == nil && json.Unmarshal(data, &metadata) == nil {
+				spec.OfferedUI.Sidebar.Scene = metadata.Sidebar.Scene
+			}
+		}
+		return spec, nil
+	}
 	spec.UI, err = readSkinUI(root, clean, checks)
 	if err != nil {
 		return nil, fmt.Errorf("%s UI: %w", clean, err)
@@ -1144,7 +1157,7 @@ func ValidatePluginThemes(pluginDir string, m *Manifest) error {
 	}
 	checks := &skinImageChecks{seen: make(map[[32]byte]bool), slots: make(chan struct{}, 3)}
 	for _, th := range m.Contributes.Themes {
-		if _, err := readPluginThemeSkin(pluginDir, th.File, checks); err != nil {
+		if _, err := readPluginThemeSkin(pluginDir, th.File, checks, false); err != nil {
 			checks.wg.Wait()
 			return fmt.Errorf("themes %q: %w", th.ID, err)
 		}

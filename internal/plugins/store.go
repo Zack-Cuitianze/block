@@ -944,6 +944,9 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			nativeCollaboration: isNativeCollaboration(m.ID, dir),
 			InstalledAt: pluginInstalledAt(dir),
 		}
+		if offersThemes(app) {
+			cacheThemePreviews(app)
+		}
 		if app.nativeCollaboration {
 			app.Manifest.Name = collaborationEntry.Name
 		}

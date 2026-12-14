@@ -1,109 +1,239 @@
 package modals
 
 import (
+	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
-func appearanceModePicker(c *ui.Context, current model.ThemeMode) (model.ThemeMode, bool) {
-	modes := []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark}
-	active := 0
-	for i, mode := range modes {
-		if mode == current {
-			active = i
-		}
-	}
-	changed := false
-	bui.SettingsRow(c, theme.Tr("外观模式", "Appearance mode"), func() {
-		changed = bui.SettingsSegmented(c, "settings-theme-seg", &active, []bui.SegmentOption{
-			{ID: "settings-theme-system", Label: theme.Tr("跟随系统", "System")},
-			{ID: "settings-theme-light", Label: theme.Tr("浅色", "Light")},
-			{ID: "settings-theme-dark", Label: theme.Tr("深色", "Dark")},
-		})
-	})
-	return modes[active], changed
+func (m *Manager) setAppearancePage(page string) {
+	m.fontPickerOpen = ""
+	m.accentPicker = bui.DropdownSelectState{FitTrigger: true, Borderless: true}
+	m.appearancePage = page
+	m.settingsScroll.ScrollTo(0, 0, ui.Animation{})
 }
 
-func (m *Manager) appearanceThemes(c *ui.Context) {
-	var keys [2]string
-	var choices []bui.SelectOption
-	if m.PluginHost != nil {
-		choices, keys, _ = m.PluginHost.ThemeChoices()
+func appearancePageTitle(page string) string {
+	switch page {
+	case "fonts":
+		return theme.Tr("字体与排版", "Fonts & Typography")
+	case "system":
+		return theme.Tr("界面与系统", "Interface & System")
 	}
-	options := append([]bui.SelectOption{{ID: "theme-default", Label: theme.Tr("默认", "Default")}}, choices...)
-	for i, id := range []string{"settings-theme-light-choice", "settings-theme-dark-choice"} {
-		label := theme.Tr("浅色主题", "Light theme")
-		if i == 1 {
-			label = theme.Tr("深色主题", "Dark theme")
-		}
-		bui.SettingsRow(c, label, func() {
-			if bui.DropdownSelect(c, id, &keys[i], options, &m.themePickers[i], "") && m.PluginHost != nil {
-				m.themePickError = m.PluginHost.SelectTheme(i == 1, keys[i]) != nil
-			}
-		})
-	}
-	if m.themePickError {
-		bui.SettingsRowFrame(ui.Row(c)).Children(func() {
-			ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).
-				FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
-		})
-	}
+	return theme.Tr("外观", "Appearance")
 }
 
-func (m *Manager) appearanceAccent(c *ui.Context, st model.AppState) {
+func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 	pal := theme.Ocean()
-	options := []struct {
-		color     model.AccentColor
-		id, label string
-	}{
-		{model.AccentBlue, "settings-accent-blue", theme.Tr("海洋蓝", "Ocean")},
-		{model.AccentGreen, "settings-accent-green", theme.Tr("青野绿", "Meadow")},
-		{model.AccentClay, "settings-accent-clay", theme.Tr("陶土橙", "Clay")},
-	}
-	for _, opt := range options {
-		if opt.color == st.AccentColor {
-			ui.Text(c, opt.label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-		}
-	}
-	ui.Row(c.Key("settings-accent")).AlignItems(ui.Center).Children(func() {
-		for _, opt := range options {
-			color := theme.AccentSwatch(opt.color, pal.Dark)
-			btn := ui.ButtonBase(c.Key(opt.id)).Size(theme.HeightControl+theme.Space8, theme.HeightControl+theme.Space8).Center().Cursor(ui.CursorPointer).Label(opt.label)
-			ring := ui.Transparent
-			if st.AccentColor == opt.color {
-				ring = color
-			} else if btn.Hovered() || btn.Pressed() {
-				ring = color.Alpha(.42)
+	ui.Row(c.Key("appearance-path")).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space4).Children(func() {
+		crumb := func(id, label string, click func()) {
+			btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightCompact).PaddingX(theme.Space6).Center().Cursor(ui.CursorPointer).Label(label).Radius(theme.RadiusSM)
+			if btn.Hovered() || btn.Pressed() {
+				btn.Background(pal.Hover)
 			}
-			bui.Probe(btn, opt.id)
-			btn.Children(func() {
-				ui.Box(c).Size(theme.HeightControl, theme.HeightControl).Radius(theme.RadiusPill).Border(theme.Space2, ring).Center().Children(func() {
-					ui.Box(c).Size(theme.Space20, theme.Space20).Radius(theme.RadiusPill).Background(color)
-				})
-			})
-			bui.Tooltip(c, btn, opt.label)
-			if btn.Clicked() && st.AccentColor != opt.color {
-				m.mutateState(func(s *model.AppState) { s.AccentColor = opt.color })
+			bui.Probe(btn, id)
+			btn.Children(func() { ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(pal.TextSecondary) })
+			if btn.Clicked() {
+				click()
 			}
+			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine()
 		}
+		crumb("settings-appearance-nav", theme.Tr("设置", "Settings"), toggleNav)
+		if m.appearancePage != "" {
+			crumb("settings-appearance-back", appearancePageTitle(""), func() { m.setAppearancePage("") })
+		}
+		ui.Text(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 	})
 }
 
-// Keep both groups wide enough for English labels and a three-way control.
-func appearanceColumns(c *ui.Context, width float32, columns ...func()) {
-	if width < 786 {
-		ui.Column(c).FillWidth().Gap(settingsGroupGap()).Children(func() {
-			for _, render := range columns {
-				render()
+func (m *Manager) appearanceLinks(c *ui.Context, st model.AppState) {
+	pal := theme.Ocean()
+	group := ui.Column(c.Key("appearance-options")).FillWidth().MinWidth(0)
+	if !theme.GlassShellEnabled() {
+		group.PaddingX(theme.Space16).Background(pal.SettingsBG).Radius(theme.RadiusMenuG).Border(theme.GlassBorderWidth, pal.Hairline)
+	}
+	group.Children(func() {
+		bui.SettingsGroup(c, "", nil, func() {
+			if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
+				bui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() {
+					ui.Box(c).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(theme.AccentSwatch(st.AccentColor, pal.Dark))
+					value := string(st.AccentColor)
+					if bui.DropdownSelect(c, "settings-accent", &value, []bui.SelectOption{
+						{ID: "settings-accent-blue", Value: string(model.AccentBlue), Label: theme.Tr("海洋蓝", "Ocean")},
+						{ID: "settings-accent-green", Value: string(model.AccentGreen), Label: theme.Tr("青野绿", "Meadow")},
+						{ID: "settings-accent-clay", Value: string(model.AccentClay), Label: theme.Tr("陶土橙", "Clay")},
+					}, &m.accentPicker, "") {
+						m.mutateState(func(s *model.AppState) { s.AccentColor = model.AccentColor(value) })
+					}
+				})
+			}
+			for _, page := range []string{"fonts", "system"} {
+				id, label := "settings-appearance-"+page, appearancePageTitle(page)
+				btn := bui.SettingsRowFrame(ui.ButtonBase(c.Key(id))).Height(theme.SettingsListRowHeight).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(label)
+				fg := pal.TextSecondary
+				if btn.Hovered() || btn.Pressed() {
+					fg = pal.Accent
+				}
+				bui.Probe(btn, id)
+				btn.Children(func() {
+					ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(pal.Text)
+					ui.Row(c).MinWidth(0).Shrink(1).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+						if page == "fonts" {
+							font, _, line := theme.Typography()
+							if font == "" {
+								font = theme.Tr("默认", "Default")
+							}
+							height := theme.Tr("标准", "Standard")
+							switch line {
+							case model.LineHeightTight:
+								height = theme.Tr("紧凑", "Compact")
+							case model.LineHeightLoose:
+								height = theme.Tr("宽松", "Relaxed")
+							}
+							ui.Text(c, font+" · "+height).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).TextColor(fg)
+						}
+						icons.Draw(c, icons.ChevronRight, theme.IconInline, pal.MonoIconColors(fg))
+					})
+				})
+				if btn.Clicked() {
+					m.setAppearancePage(page)
+					m.requestRedraw()
+				}
 			}
 		})
-		return
+	})
+}
+
+func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightMode) {
+	pal := theme.Ocean()
+	bui.SettingsGroup(c, theme.Tr("排版预览", "Preview"), nil, func() {
+		ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Padding(theme.Space20).Gap(theme.Space6).Children(func() {
+			if st.ShowNoteTitleOn() {
+				ui.Text(c, theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			}
+			ui.Text(c, theme.Tr("清晨六点，山谷还浸在雾里。\n沿着小路向前走，第一缕光落在屋顶。", "At six the valley is still in mist.\nThe first light falls on the rooftops.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+			ui.Text(c, `const sunrise = "06:12";`).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+		})
+	})
+}
+
+func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
+	choices := []theme.SkinChoice{{Label: theme.Tr("默认", "Default")}}
+	if m.PluginHost == nil {
+		return choices, [2]string{}
 	}
-	ui.Row(c).FillWidth().Gap(theme.Space24).Children(func() {
-		for _, render := range columns {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(render)
+	presets, keys := m.PluginHost.ThemeChoices()
+	return append(choices, presets...), keys
+}
+
+func selectedPreviews(choices []theme.SkinChoice, keys [2]string) (out [2]theme.Palette) {
+	for i, key := range keys {
+		var skin *theme.ThemeSkinSpec
+		for _, choice := range choices {
+			if choice.ID == key {
+				skin = choice.Skin
+				break
+			}
 		}
+		out[i] = theme.PreviewSkin(i == 1, skin)
+	}
+	return
+}
+
+func appearanceModePicker(c *ui.Context, current model.ThemeMode, preview [2]theme.Palette, width float32) (model.ThemeMode, bool) {
+	pal := theme.Ocean()
+	picked := current
+	h := min(float32(132), max(float32(88), width*.192))
+	ui.Column(c.Key("settings-mode")).FillWidth().Children(func() {
+		bui.SettingsSectionTitle(c, theme.Tr("配色模式", "Color mode"), nil)
+		ui.Row(c).FillWidth().Gap(theme.Space12).Children(func() {
+			for i, mode := range []model.ThemeMode{model.ThemeSystem, model.ThemeLight, model.ThemeDark} {
+				label := []string{theme.Tr("跟随系统", "System"), theme.Tr("浅色", "Light"), theme.Tr("深色", "Dark")}[i]
+				id := "settings-theme-" + string(mode)
+				btn := ui.ButtonBase(c.Key(id)).Grow(1).Basis(0).MinWidth(0).Height(h+theme.SettingsListRowHeight).Padding(theme.Space8, theme.Space8, 0, theme.Space8).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(label)
+				bg, edge, fg := pal.SettingsBG, pal.Hairline, pal.TextSecondary
+				if current == mode {
+					bg, edge, fg = pal.Selected.Over(pal.Paper), pal.SelectedBorder, pal.Text
+				} else if btn.Hovered() || btn.Pressed() {
+					bg = pal.Hover.Over(bg)
+				}
+				btn.Background(bg).Border(theme.GlassBorderWidth, edge)
+				bui.Probe(btn, id)
+				btn.Children(func() {
+					ui.Column(c).Fill().AlignItems(ui.Center).Children(func() {
+						ui.Box(c).FillWidth().Height(h).Draw(func(p *ui.Painter, r ui.Rect) { paintMode(p, r, mode, preview) })
+						ui.Row(c).Grow(1).Center().Children(func() {
+							t := ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(fg)
+							if current == mode {
+								t.FontWeight(theme.WeightTitle)
+							}
+						})
+					})
+				})
+				if btn.Clicked() {
+					picked = mode
+				}
+			}
+		})
+	})
+	return picked, picked != current
+}
+
+func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme.SkinChoice, keys [2]string) {
+	pal := theme.Ocean()
+	cols := min(len(choices), max(1, int((width+theme.Space12)/190)))
+	if width <= 0 {
+		cols = min(3, len(choices))
+	}
+	ui.Column(c.Key("settings-theme")).FillWidth().Children(func() {
+		bui.SettingsSectionTitle(c, theme.Tr("主题", "Themes"), nil)
+		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
+			for start := 0; start < len(choices); start += cols {
+				ui.Row(c).FillWidth().Gap(theme.Space12).Children(func() {
+					for col := 0; col < cols; col++ {
+						i := start + col
+						if i >= len(choices) {
+							ui.Box(c).Grow(1).Basis(0)
+							continue
+						}
+						choice := choices[i]
+						ui.Column(c.Key("theme-tile-"+choice.ID)).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Padding(theme.Space16, theme.Space8, theme.Space12, theme.Space8).Background(pal.SettingsBG).Border(theme.GlassBorderWidth, pal.Hairline).Radius(theme.RadiusMenuG).Children(func() {
+							ui.Row(c).Gap(theme.Space8).Children(func() {
+								for side, key := range keys {
+									dark := side == 1
+									id, label := "settings-theme-light-", theme.Tr("浅色", "Light")
+									if dark {
+										id, label = "settings-theme-dark-", theme.Tr("深色", "Dark")
+									}
+									id += choice.ID
+									if choice.ID == "" {
+										id += "default"
+									}
+									label += " · " + choice.Label
+									active := choice.ID == key
+									btn := ui.ButtonBase(c.Key(id)).Size(72, 72).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(label)
+									bui.Probe(btn, id)
+									hover := btn.Hovered() || btn.Pressed()
+									btn.Draw(func(p *ui.Painter, r ui.Rect) {
+										paintSwatch(p, r, theme.PreviewSkin(dark, choice.Skin), pal, active, hover, dark)
+									})
+									bui.Tooltip(c, btn, label)
+									if btn.Clicked() && !active && m.PluginHost != nil {
+										m.themePickError = m.PluginHost.SelectTheme(dark, choice.ID) != nil
+										m.requestRedraw()
+									}
+								}
+							})
+							ui.Text(c, choice.Label).MinWidth(0).MaxWidth(max(1, (width+theme.Space12)/float32(cols)-theme.Space12-theme.Space20)).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
+						})
+					}
+				})
+			}
+			if m.themePickError {
+				ui.Text(c, theme.Tr("无法应用主题，请重试。", "Could not apply theme. Please try again.")).FontSize(theme.FontSmall).TextColor(pal.Danger)
+			}
+		})
 	})
 }
