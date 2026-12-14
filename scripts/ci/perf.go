@@ -204,9 +204,9 @@ func modelFrames(dir string) {
 
 var tableSource = "|a|b|c|d|e|f|g|h|i|j|\n|-|-|-|-|-|-|-|-|-|-|\n" + strings.Repeat("|甲|乙|丙|丁|戊|己|庚|辛|壬|癸|\n", 1000)
 
-// Include text on either side so a full selection paints both the toolbar
-// and the table. Rebuilding the entire table string per visible cell used
-// to allocate tens of MiB per frame. Do not include opening or animation.
+// Exercise full-document table selection and the toolbar for a single cell.
+// Rebuilding the entire table string per visible cell used to allocate
+// tens of MiB per frame. Do not include opening or animation.
 func tableFrames() {
 	codec := markdown.NewCodec()
 	doc := codec.Parse("首段\n\n" + tableSource + "\n末段")
@@ -220,8 +220,14 @@ func tableFrames() {
 	s.SelectAllBlocks()
 	view.Frame()
 	view.Advance(time.Second)
-	require(s.IsSelectionToolbarOpen(), "table selection toolbar missing")
+	require(!s.IsSelectionToolbarOpen(), "full-document selection must not show the toolbar")
 	bench("table-selected-frame", 8, 96<<10, 30*time.Millisecond, func(int) { view.Frame() })
+
+	s.SelectRange(1, 0, 1, 1) // select the first header cell's text, not the entire table
+	view.Frame()
+	view.Advance(time.Second)
+	require(s.IsSelectionToolbarOpen(), "single-cell selection toolbar missing")
+	bench("table-cell-selected-frame", 8, 96<<10, 30*time.Millisecond, func(int) { view.Frame() })
 
 	// Include layout after typing. Timing only the document mutation misses
 	// reshaping 10,000 independent cells on the next frame.
