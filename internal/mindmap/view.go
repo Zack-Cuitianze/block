@@ -5445,9 +5445,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		case HitNode:
 			if !cb.ReadOnly && st.Root != nil {
 				if hn := st.Root.FindByID(st.HoveredID); hn != nil {
-					if lock, locked := st.lockedByPeer(hn.ID); locked {
+					if _, locked := st.lockedByPeer(hn.ID); locked {
 						canvas.Cursor(ui.CursorDefault)
-						st.hoverHint = fmt.Sprintf(theme.Tr("%s 正在编辑此节点，已锁定", "%s is editing this node (locked)"), mindMapPeerDisplayName(lock.Name))
 					} else {
 						canvas.Cursor(ui.CursorGrab)
 					}
