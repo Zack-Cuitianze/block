@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T14:06:53.378Z",
-  "latest_version": "1.0.1116",
-  "latest_tag": "v1.0.1116",
+  "updated_at": "2026-12-14T14:15:01.028Z",
+  "latest_version": "1.0.1117",
+  "latest_tag": "v1.0.1117",
   "releases": [
+    {
+      "version": "1.0.1117",
+      "tag": "v1.0.1117",
+      "published_at": "2026-12-14T14:14:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1117",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "思维导图：画布标签现在可以通过拖拽调整顺序。"
+        ],
+        "improvements": [
+          "思维导图：重复的功能入口已合并，每项功能现在只需在一处即可找到。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Mind Maps: Canvas tabs can now be reordered by dragging."
+        ],
+        "improvements": [
+          "Mind Maps: Duplicate feature entry points have been consolidated, so each function is now available from a single place."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-macos-arm64.dmg",
+          "size": 38716957,
+          "sha256": "d7cba627af292b5612b9e8f6cd34ba945b2a626be4f03798e2a19ba4729b4040"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-macos-x64.dmg",
+          "size": 41659508,
+          "sha256": "552f55e4313e346b6f34e0649f385b1b03b5964192db866b1397187deaa0e735"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-windows-x64-setup.exe",
+          "size": 36857657,
+          "sha256": "ec4fa27d01d8654037d5c8746ab3ce492b567e0054a4f870fcaa22b781f457ef"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-linux-x64.deb",
+          "size": 37633610,
+          "sha256": "2b3bb6c6f962077d10136df8e29c5ac1e0147a11a5fa5a170e39bd4e38af8489"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1117/block-linux-x64.AppImage",
+          "size": 46557688,
+          "sha256": "18303f247d2330794b0c38d951f8c0776bceebe4e8449fdc83047ebc34fe185e"
+        }
+      ]
+    },
     {
       "version": "1.0.1116",
       "tag": "v1.0.1116",
@@ -32,38 +94,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-macos-arm64.dmg",
-          "size": 38710430,
-          "sha256": "c9b5c76451ac27ebfa0ed84a22bf38445e474055fd037b8fbefd8b78c65ab98d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-macos-x64.dmg",
-          "size": 41676136,
-          "sha256": "e67b08dae36217f3e0b80344d0f378fca7d167f6b7f97c94ac3eeab81a90ccac"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-windows-x64-setup.exe",
-          "size": 36874411,
-          "sha256": "12c7da4e1d6d58c5f08c388ed6e150713d10e4c99f82d5302c4b49181d2db05e"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-linux-x64.deb",
-          "size": 37653562,
-          "sha256": "4bcb9b79d6d554806aea9eb64bee6251c28fc958d026da1982683b2f39b55b93"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1116/block-linux-x64.AppImage",
-          "size": 46578168,
-          "sha256": "655af0c9ba2df28bab3dc1d39a807ebafd7ced2f652611a78234c19e0f497c2b"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1114",
@@ -2467,33 +2498,6 @@
         "fixes": [
           "Notifications: The macOS notification settings link now opens Block’s notification toggle directly."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1066",
-      "tag": "v1.0.1066",
-      "published_at": "2026-12-08T10:53:54Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1066",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "通知栏：采用星霜胶囊样式，不再显示工具提示。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Notifications: The notification bar now uses a starfall frost pill design and no longer shows tooltips."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
