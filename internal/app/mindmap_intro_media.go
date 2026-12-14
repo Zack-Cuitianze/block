@@ -22,9 +22,9 @@ type introFilm struct {
 
 func localizedIntroFilm(lang model.LanguageMode) introFilm {
 	if lang == model.LangEn {
-		return introFilm{"block-mindmap-v1-en.mp4", 9719528, "e7c8394f2b7e59802beb9f35a0dcd8261bf7c1bd36d781c3009363c9e7e45bba"}
+		return introFilm{"mindmap-v1-en.mp4", 9719528, "e7c8394f2b7e59802beb9f35a0dcd8261bf7c1bd36d781c3009363c9e7e45bba"}
 	}
-	return introFilm{"block-mindmap-v1-zh.mp4", 9735783, "d28b14f2db9016b3407e092d0d77cd85e970f57e752f36d1606128518baa0c42"}
+	return introFilm{"mindmap-v1-zh.mp4", 9735783, "d28b14f2db9016b3407e092d0d77cd85e970f57e752f36d1606128518baa0c42"}
 }
 
 func (f introFilm) valid(path string) bool {
@@ -80,7 +80,9 @@ func (f introFilm) fetch(ctx context.Context, part string, backup bool) error {
 			offset = info.Size()
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://block.cooool.top/assets/"+f.file, nil)
+	// Both public downloads and the private mirror use the product prefix.
+	asset := "block-" + f.file
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://block.cooool.top/assets/"+asset, nil)
 	if err != nil {
 		return err
 	}
@@ -98,7 +100,7 @@ func (f introFilm) fetch(ctx context.Context, part string, backup bool) error {
 		u := next.URL
 		if !backup || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
 			u.Host != "block-store-1257312034.cos.ap-guangzhou.myqcloud.com" ||
-			u.Path != "/api/store/desktop/stable/intro/"+f.file {
+			u.Path != "/api/store/desktop/stable/intro/"+asset {
 			return http.ErrUseLastResponse
 		}
 		next.Header.Del("X-Block-Fallback")
