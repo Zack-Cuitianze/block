@@ -882,7 +882,7 @@ func hoverBridgeHit(n *Node, wx, wy, targetX, targetHalfH, hitPad float32) bool 
 }
 
 // HitTestWithActions extends HitTestAtScale by testing the floating collapse (−) button
-// on activeIDs (hovered node, then the node owning the selection bar) and preserving a tapered
+// on activeIDs (hovered node, then the single selected node) and preserving a tapered
 // hover bridge between the node edge and that button or fold capsule.
 func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, scale float32) HitResult {
 	if root == nil {

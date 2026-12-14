@@ -14,6 +14,9 @@ import (
 // Reserve screen pixels for the tabs and zoom controls at every zoom level.
 func fitWorkspace(bounds Bounds, w, h float32) Camera {
 	top, bottom := float32(10), float32(52)
+	if w < selectionBarHeaderMinW {
+		top = 48
+	}
 	cam := FitCamera(bounds, w, max(1, h-top-bottom), 28, 12)
 	cam.Y -= top / cam.Scale
 	return cam
@@ -60,11 +63,8 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 	}))
 }
 
-// mapBarWidth is the laid-out width of a mapBar holding icon buttons split by dividers.
-func mapBarWidth(buttons, dividers int) float32 {
-	return float32(buttons)*theme.GlassCapsuleBtnSize + float32(dividers)*(1+theme.Space4*2) +
-		float32(buttons+dividers-1)*theme.Space2 + theme.Space4*2
-}
+// Below this width the header has no room for the selection bar; it drops to the top of the canvas.
+const selectionBarHeaderMinW float32 = 440
 
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
@@ -419,140 +419,151 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 	return barW
 }
 
-func (st *BlockState) selectionBarPosition(sel *Node, width float32) (float32, float32, bool) {
-	lo, hi, top, bottom := sel.X, sel.X+sel.W, sel.Y-sel.H/2, sel.Y+sel.H/2
-	if st.hasMultiSelect() {
-		for _, n := range st.selection() {
-			lo = min(lo, n.X)
-			hi = max(hi, n.X+n.W)
-			top = min(top, n.Y-n.H/2)
-			bottom = max(bottom, n.Y+n.H/2)
-		}
-	}
-	left, y := st.Camera.WorldToScreen(lo, top)
-	right, b := st.Camera.WorldToScreen(hi, bottom)
-	w, h := st.LastCanvasW, st.LastCanvasH
-	if right < 0 || left > w || b < 0 || y > h || st.Camera.Scale <= 0 {
-		return 0, 0, false
-	}
-	x := clampFloat32((left+right-width)/2, 6, max(6, w-width-6))
-	minY := float32(6)
-	maxY := max(minY, h-88)
-	above := y - 48
-	below := b + 14
-	// Vertical spans the bar cannot cover: every other visible topic sharing its columns.
-	const gap float32 = 6
-	var taken [][2]float32
-	walkMap(st.Root, func(n *Node) {
-		if n.Virtual || n.ID == st.SelectedID || st.SelectedIDs[n.ID] {
-			return
-		}
-		nx, ny := st.Camera.WorldToScreen(n.X, n.Y-n.H/2)
-		nb := ny + n.H*st.Camera.Scale
-		if nx < x+width && nx+n.W*st.Camera.Scale > x && nb > 0 && ny < h && isNodeVisibleInTree(n) {
-			taken = append(taken, [2]float32{ny - gap - theme.GlassCapsuleHeight, nb + gap})
-		}
-	})
-	free := func(yy float32) bool {
-		if yy < minY || yy > maxY {
-			return false
-		}
-		for _, span := range taken {
-			if yy > span[0] && yy < span[1] {
-				return false
-			}
-		}
-		return true
-	}
-	// Stay centered over the selection and take the nearest gap, above first, so the bar never jumps sideways.
-	for d := float32(0); above-d >= minY || below+d <= maxY; d += 8 {
-		if free(above - d) {
-			return x, above - d, true
-		}
-		if free(below + d) {
-			return x, below + d, true
-		}
-	}
-	return x, clampFloat32(above, minY, maxY), true
+type selectionAction struct {
+	key             string
+	icon            icons.Icon
+	label, shortcut string
+	active, danger  bool
+	run             func(btn ui.Element)
 }
 
-func (st *BlockState) renderMarkQuickBar(c *ui.Context, id string, cb Callbacks) {
-	if cb.ReadOnly || st.selectedMarkID == "" || st.Root == nil || st.Camera.Scale <= 0 {
-		return
+func (st *BlockState) selectionBarVisible(cb Callbacks) bool {
+	if cb.ReadOnly || st.View != ViewMap || st.Root == nil || (!st.Fullscreen && !st.lastInlineFocused && st.popup == "" && st.tool == "") {
+		return false
 	}
-	shape := findMarkerShape(st.Root, st.selectedMarkID)
-	if shape == nil {
-		st.selectedMarkID = ""
-		return
+	if st.selectedMarkID != "" {
+		return findMarkerShape(st.Root, st.selectedMarkID) != nil
 	}
-	wr := shape.anchorWorldRect()
-	left, top := st.Camera.WorldToScreen(wr.X, wr.Y)
-	right, bot := st.Camera.WorldToScreen(wr.X+wr.W, wr.Y+wr.H)
-	w, h := st.LastCanvasW, st.LastCanvasH
-	if right < 0 || left > w || bot < 0 || top > h {
-		return
+	if st.selectedNode() == nil {
+		return false
 	}
-	btnCount := 2
-	if shape.Kind != "frame" {
-		btnCount = 3
+	_, locked := st.lockedInSelection(false)
+	return !locked
+}
+
+// renderSelectionBar is the only toolbar for the current selection, topic or annotation. It lives
+// at the top center and never follows the selection, so it can't cover the map. Folding stays on
+// the branch edge; edit, link and delete of topics stay in the right-click menu.
+func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks) {
+	groups := st.topicActions(c, cb)
+	if st.selectedMarkID != "" {
+		groups = st.markActions(c, cb)
 	}
-	barW := mapBarWidth(btnCount, 1)
-	minY := float32(6)
-	x := clampFloat32((left+right-barW)/2, 6, max(6, w-barW-6))
-	y := top - 46
-	if y < minY {
-		y = min(bot+12, max(minY, h-88))
-	}
-	pal := theme.Ocean()
-	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-mark-bar-"+id)).
-		Absolute().Left(x).Top(y).Shrink(0).AlignItems(ui.Center).Gap(theme.Space2))
+	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Gap(theme.Space2))
 	mapBar(bar)
 	bar.Children(func() {
-		if shape.Kind != "frame" {
-			editLbl := theme.Tr("编辑概要", "Edit summary")
-			if shape.Kind == "relation" {
-				editLbl = theme.Tr("编辑关联线说明", "Edit relation label")
+		for i, g := range groups {
+			if i > 0 {
+				mapDivider(c)
 			}
-			editBtn := st.mapButton(c, "mm-mb-edit-"+id, icons.Pencil, editLbl, st.popup == shape.Kind && st.focusField)
-			if editBtn.Clicked() {
-				st.anchor = editBtn.Bounds()
-				st.ctxDirect = false
-				st.openMark(shape.mark)
-				st.focusField = true
-				c.Invalidate()
+			for _, a := range g {
+				btn := st.keepCanvasButtonFocus(c, bui.IconButton(c, a.icon, bui.IconButtonOptions{
+					ID:       "mm-qb-" + a.key + "-" + id,
+					Label:    a.label,
+					Tooltip:  a.label,
+					Shortcut: a.shortcut,
+					Size:     theme.GlassCapsuleBtnSize,
+					IconSize: theme.IconRow,
+					Radius:   theme.RadiusPill,
+					Active:   a.active,
+					Danger:   a.danger,
+				}))
+				if btn.Clicked() {
+					if st.EditingID != 0 {
+						st.finishEdit(true, cb)
+					}
+					a.run(btn)
+					c.Invalidate()
+				}
 			}
-		}
-		styleLbl := theme.Tr("样式", "Style")
-		styleBtn := st.mapButton(c, "mm-mb-style-"+id, icons.MapBrush, styleLbl, st.popup == shape.Kind && !st.focusField)
-		if styleBtn.Clicked() {
-			st.anchor = styleBtn.Bounds()
-			st.ctxDirect = false
-			st.openMark(shape.mark)
-			st.focusField = false
-			c.Invalidate()
-		}
-		mapDivider(c)
-		delBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-mb-del-"+id)).
-			Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).
-			Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).
-			Label(theme.Tr("移除标记", "Remove annotation")))
-		bui.Tooltip(c, delBtn, theme.Tr("移除标记", "Remove annotation"))
-		fg := pal.Danger
-		if fg.A == 0 {
-			fg = pal.Warning
-		}
-		if delBtn.Hovered() || delBtn.Pressed() {
-			delBtn.Background(fg.Alpha(0.14))
-		}
-		delBtn.Children(func() {
-			icons.Draw(c, icons.Trash, theme.IconRow, pal.MonoIconColors(fg))
-		})
-		if delBtn.Clicked() {
-			st.deleteSelectedMark(cb)
-			st.focusCanvas(c, cb)
-			c.Invalidate()
 		}
 	})
+}
+
+func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAction {
+	nodes := st.selection()
+	var groups [][]selectionAction
+	if !st.hasMultiSelect() {
+		sibling := theme.Tr("添加同级主题", "Add sibling topic")
+		if n := st.selectedNode(); n != nil && n.IsTopic() {
+			sibling = theme.Tr("新建中心主题", "New central topic")
+		}
+		groups = append(groups, []selectionAction{
+			{key: "child", icon: icons.MapChild, label: theme.Tr("添加子主题", "Add child topic"), shortcut: "Tab",
+				run: func(ui.Element) { st.resetTools(); st.opAddChild(cb) }},
+			{key: "sibling", icon: icons.MapSibling, label: sibling, shortcut: mmShortcutLabel("↵", "Enter"),
+				run: func(ui.Element) { st.resetTools(); st.opAddSibling(cb) }},
+		})
+	}
+
+	allTasks := true
+	for _, n := range nodes {
+		allTasks = allTasks && n.Task != nil
+	}
+	taskLabel := theme.Tr("设为任务", "Set as task")
+	if allTasks {
+		taskLabel = theme.Tr("取消任务", "Remove task")
+	}
+	groups = append(groups, []selectionAction{
+		{key: "task", icon: icons.Todo, label: taskLabel, active: allTasks,
+			run: func(ui.Element) { st.toggleTasks(cb); st.focusCanvas(c, cb) }},
+		{key: "style", icon: icons.MapBrush, label: theme.Tr("主题样式", "Topic style"), active: st.popup == "style",
+			run: func(btn ui.Element) {
+				open := st.popup != "style"
+				st.resetTools()
+				if open {
+					st.anchor = btn.Bounds()
+					st.popup = "style"
+				}
+			}},
+	})
+
+	marker := func(kind string, icon icons.Icon, label string) selectionAction {
+		return selectionAction{key: kind, icon: icon, label: label, active: st.tool == kind, run: func(btn ui.Element) {
+			st.focusCanvas(c, cb)
+			st.anchor = btn.Bounds()
+			st.ctxDirect = false
+			st.addMarker(c.Now(), kind, cb)
+			if st.tool == "relation" {
+				st.showNotice(c.Now(), theme.Tr("点击另一个主题建立关联", "Click another topic to connect"))
+			}
+		}}
+	}
+	var marks []selectionAction
+	if len(nodes) <= 2 {
+		marks = append(marks, marker("relation", icons.MapRelation, theme.Tr("关联线", "Relation")))
+	}
+	return append(groups, append(marks,
+		marker("summary", icons.MapSummary, theme.Tr("概要", "Summary")),
+		marker("frame", icons.MapFrame, theme.Tr("外框", "Frame")),
+	))
+}
+
+func (st *BlockState) markActions(c *ui.Context, cb Callbacks) [][]selectionAction {
+	m, ok := st.findMark(st.selectedMarkID)
+	if !ok {
+		return nil
+	}
+	open := func(focusField bool) func(ui.Element) {
+		return func(btn ui.Element) {
+			st.anchor = btn.Bounds()
+			st.openMark(m)
+			st.focusField = focusField
+		}
+	}
+	var edit []selectionAction
+	if m.Kind != "frame" {
+		label := theme.Tr("编辑概要", "Edit summary")
+		if m.Kind == "relation" {
+			label = theme.Tr("编辑关联线说明", "Edit relation label")
+		}
+		edit = append(edit, selectionAction{key: "mark-edit", icon: icons.Pencil, label: label, run: open(true)})
+	}
+	return [][]selectionAction{
+		append(edit, selectionAction{key: "mark-style", icon: icons.MapBrush, label: theme.Tr("样式", "Style"), active: st.popup == m.Kind, run: open(false)}),
+		{{key: "mark-del", icon: icons.Trash, label: theme.Tr("移除标记", "Remove annotation"), danger: true,
+			run: func(ui.Element) { st.deleteSelectedMark(cb); st.focusCanvas(c, cb) }}},
+	}
 }
 
 func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
@@ -573,7 +584,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		} else {
 			spec = bui.PlaceBelow(st.anchor)
 		}
-	case "sheet", "delete", "sheets", "style", "rename":
+	case "sheet", "delete", "sheets", "rename":
 		spec = bui.PlaceAbove(st.anchor)
 	}
 
