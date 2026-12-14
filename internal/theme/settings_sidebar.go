@@ -4,7 +4,7 @@ package theme
 // reference window width and scales proportionally on either side of it.
 const (
 	SettingsSidebarMinWidth float32 = 180
-	SettingsContentFloor    float32 = 580
+	SettingsContentFloor    float32 = 480
 
 	settingsSidebarRefWindow float32 = 1280
 	settingsSidebarMaxScale  float32 = 1.25

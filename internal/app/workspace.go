@@ -3749,12 +3749,8 @@ func (w *Workspace) OpenSettings(tab string) {
 	w.historyView.Close()
 	if !wasOpen {
 		w.mu.Lock()
-		w.settingsNavHidden = tab == "" || tab == "appearance"
-		vpW := w.effectiveViewportWidthLocked(0)
-		sbW := theme.SettingsSidebarWidth(ClampSidebarWidth(w.sidebarWidth), vpW)
-		// On narrow viewports where Settings cannot dock the navigation column,
-		// open it as a floating card first so the user sees it before hiding.
-		w.sidebarPinned = !w.settingsNavHidden && sbW+SettingsFloor > vpW+0.5
+		w.settingsNavHidden = false
+		w.sidebarPinned = false
 		w.mu.Unlock()
 		w.clearSidebarExpandCue()
 	}
