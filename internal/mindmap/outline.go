@@ -312,16 +312,24 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 
 	fsRestore := !fullscreen && st.consumeFullscreenFocusRestore()
 	reqFocus, reqPreventScroll := st.consumeViewFocus()
+	// A focused row writes back to the map selection. Keep an empty selection
+	// on the outline container until the user chooses a row.
+	focusContainer := (fsRestore || reqFocus) && st.SelectedID == 0
 	if fsRestore || reqFocus {
-		st.OutlineFocusID = outlineVisibleFocusTarget(activeRoot, st.OutlineFocusID, st.SelectedID)
-		st.OutlineFocusPending = true
+		if focusContainer {
+			st.OutlineFocusID = 0
+			st.OutlineCaretPending = false
+		} else {
+			st.OutlineFocusID = outlineVisibleFocusTarget(activeRoot, st.OutlineFocusID, st.SelectedID)
+		}
+		st.OutlineFocusPending = !focusContainer
 		st.OutlineFocusPreventScroll = fsRestore || reqPreventScroll
 		if cb.OnRequestFocus != nil {
 			cb.OnRequestFocus()
 		}
 	}
 
-	focusJustMoved := false
+	focusJustMoved := focusContainer
 	focusIDAtStart := 0
 	if st.OutlineFocusPending {
 		focusIDAtStart = st.OutlineFocusID
@@ -348,6 +356,12 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	}
 	scr.Children(func() {
 		outer := ui.Column(c.Key("mm-out-outer-" + id)).FillWidth().Bind(&st.OutlineHandle)
+		if st.SelectedID == 0 {
+			outer.Focusable().FocusRing(false)
+			if focusContainer {
+				outer.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+		}
 		if fullscreen {
 			outer.AlignItems(ui.Center)
 		}

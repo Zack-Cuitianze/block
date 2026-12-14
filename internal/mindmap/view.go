@@ -2928,7 +2928,7 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 		return
 	}
 	st.RequestFocus(true)
-	if mode == ViewOutline {
+	if mode == ViewOutline && st.SelectedID != 0 {
 		if activeRoot := st.outlineActiveRoot(); activeRoot != nil {
 			targetID := outlineVisibleFocusTarget(activeRoot, 0, st.SelectedID)
 			if target := activeRoot.FindByID(targetID); target != nil {
