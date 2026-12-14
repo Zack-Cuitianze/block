@@ -171,6 +171,7 @@ func (s *SidebarUIState) ResetSelection() {
 	s.SelectionAnchor = ""
 	s.CursorPath = ""
 	s.RevealCursor = false
+	s.KeyboardNav = false
 	s.HoverExpandDir = ""
 	s.HoverExpandSince = time.Time{}
 }

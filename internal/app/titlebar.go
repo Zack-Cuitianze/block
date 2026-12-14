@@ -10,6 +10,7 @@ import (
 	"block/internal/collab"
 	"block/internal/files"
 	"block/internal/icons"
+	"block/internal/modals"
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
@@ -383,7 +384,7 @@ func localizeSettingsTabLabel(tab string) string {
 	case "ai":
 		return theme.Tr("AI Agent", "AI Agent")
 	case "appearance":
-		return theme.Tr("外观与字体", "Appearance & Fonts")
+		return theme.Tr("外观", "Appearance")
 	case "folders":
 		return theme.Tr("文件夹", "Folders")
 	case "shortcuts":
@@ -544,9 +545,14 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		if ghostActive {
 			center.Radius(theme.RadiusMD).Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
 		}
+		if p.InSettings {
+			center.DragWindow()
+		}
 		center.Children(func() {
 			if p.InSettings {
-				if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
+				if p.RenderSettingsLeading != nil && modals.WithSettingsNavOpen(p.SidebarWide || p.SidebarFloating, func() bool {
+					return p.RenderSettingsLeading(c)
+				}) {
 					return
 				}
 				crumb := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Center).Gap(4).PaddingX(6).DragWindow()
@@ -862,7 +868,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			blockui.Probe(centerCap, "titlebar-tabs")
 			centerCap.Children(func() {
 				if p.InSettings {
-					if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
+					if p.RenderSettingsLeading != nil && modals.WithSettingsNavOpen(p.SidebarWide || p.SidebarFloating, func() bool {
+						return p.RenderSettingsLeading(c)
+					}) {
 						return
 					}
 					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space16).DragWindow().Children(func() {

@@ -25,26 +25,77 @@ func appearancePageTitle(page string) string {
 	return theme.Tr("外观", "Appearance")
 }
 
+var settingsNavOpenForBreadcrumb bool
+
+// WithSettingsNavOpen records whether the settings navigation sidebar is
+// currently visible while rendering the titlebar leading breadcrumb, so the
+// "Settings" crumb only expands a collapsed/hidden sidebar.
+func WithSettingsNavOpen(open bool, fn func() bool) bool {
+	prev := settingsNavOpenForBreadcrumb
+	settingsNavOpenForBreadcrumb = open
+	defer func() { settingsNavOpenForBreadcrumb = prev }()
+	return fn()
+}
+
 func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 	pal := theme.Ocean()
-	ui.Row(c.Key("appearance-path")).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space4).DragWindow().Children(func() {
-		crumb := func(id, label string, click func()) {
-			btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightCompact).PaddingX(theme.Space6).Center().Cursor(ui.CursorPointer).Label(label).Radius(theme.RadiusSM)
-			if btn.Hovered() || btn.Pressed() {
-				btn.Background(pal.Hover)
+	glassShell := theme.GlassShellEnabled()
+	canExpandNav := !settingsNavOpenForBreadcrumb && toggleNav != nil
+	padL, padR := theme.Space6, theme.Space6
+	if glassShell {
+		padL, padR = theme.Space16, theme.Space16
+		if canExpandNav {
+			// centerCap already provides Space4 (4px) horizontal inset, matching
+			// the concentric (36-28)/2 = 4px margin around a 28px pill button.
+			padL = 0
+		}
+	}
+	titleWeight := theme.WeightRegular
+	if glassShell {
+		titleWeight = theme.WeightControl
+	}
+	ui.Row(c.Key("appearance-path")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space4).Padding(0, padR, 0, padL).DragWindow().Children(func() {
+		crumb := func(id, label string, padX float32, click func()) {
+			btnH := theme.HeightCompact
+			if glassShell {
+				btnH = theme.GlassCapsuleBtnSize
+			}
+			btn := ui.ButtonBase(c.Key(id)).Height(btnH).PaddingX(padX).Shrink(0).Center().Cursor(ui.CursorPointer).Label(label).Radius(theme.RadiusPill)
+			hov, prs := btn.Hovered(), btn.Pressed()
+			fg := pal.TextSecondary
+			if hov || prs {
+				fg = pal.Text
+			}
+			if glassShell {
+				bui.GlassBareControlSurface(btn, hov, prs, false, true)
+			} else {
+				bg := ui.Transparent
+				if hov || prs {
+					bg = pal.ShellChrome().Hover
+				}
+				bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 			}
 			bui.Probe(btn, id)
-			btn.Children(func() { ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(pal.TextSecondary) })
+			btn.Children(func() { ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(fg) })
 			if btn.Clicked() {
 				click()
 			}
-			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine()
+			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 		}
-		crumb("settings-appearance-nav", theme.Tr("设置", "Settings"), toggleNav)
+		if canExpandNav {
+			navPadX := theme.Space8
+			if glassShell {
+				navPadX = theme.Space10
+			}
+			crumb("settings-appearance-nav", theme.Tr("设置", "Settings"), navPadX, toggleNav)
+		} else {
+			ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
+		}
 		if m.appearancePage != "" {
-			crumb("settings-appearance-back", appearancePageTitle(""), func() { m.setAppearancePage("") })
+			crumb("settings-appearance-back", appearancePageTitle(""), theme.Space8, func() { m.setAppearancePage("") })
 		}
-		ui.Text(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+		ui.Text(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
 	})
 }
 
