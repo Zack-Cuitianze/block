@@ -1461,14 +1461,9 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect) {
 						TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
 						Bind(&s.linkInputHandle)
 				})
-				well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
+				well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM))
+				appUi.StyleInputFrame(well, in, theme.RadiusPill)
 				appUi.InputEditMenu(in)
-				if glassShell {
-					appUi.GlassControlSurface(well, well.Hovered(), false, false)
-					if in.Focused() {
-						well.Border(0.5, pal.Accent)
-					}
-				}
 				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 					if k.Key == ui.KeyEscape {
 						s.toolbarPop = ""

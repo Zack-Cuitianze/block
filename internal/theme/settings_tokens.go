@@ -19,10 +19,9 @@ const (
 	// Segmented control track & segment item geometry.
 
 	// Standard form input geometry.
-	InputHeight                  = HeightCompact // 28
-	InputPadX                    = Space8
-	InputMultiLinePadY           = Space6
-	InputFocusHaloSpread float32 = 3
+	InputHeight        = HeightCompact // 28
+	InputPadX          = Space8
+	InputMultiLinePadY = Space6
 
 	// Compact monospace metadata chip (hostnames, versions, addresses).
 	MonoChipPadY = Space2

@@ -2026,7 +2026,7 @@ func (s *Session) crossesHiddenFold(first, last int) bool {
 }
 
 func (s *Session) selectionCoversWholeDoc(a, b Position) bool {
-	if s.doc == nil || len(s.doc.Blocks) == 0 {
+	if s.doc == nil || len(s.doc.Blocks) <= 1 {
 		return false
 	}
 	lastIdx := len(s.doc.Blocks) - 1

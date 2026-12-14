@@ -108,21 +108,27 @@ func InputWell(c *ui.Context, key string, padLeft, padRight float32, build func(
 // input/textarea). Use this with InputWell so all custom inputs share one style.
 func StyleInputFrame(frame, in ui.Element, glassRadius float32) ui.Element {
 	pal := theme.Ocean()
-	focused, hovered := in.Focused(), frame.Hovered()
+	disabled := in.IsDisabled()
+	focused := in.Focused() && !disabled
+	hovered := frame.Hovered() && !disabled
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		disabled := in.IsDisabled()
-		focused = focused && !disabled
-		bg := glassControlBackground(g, (hovered || focused) && !disabled, false, false)
+		bg := glassControlBackground(g, hovered, false, false)
 		bd := g.ControlBorder
 		if focused {
+			if !pal.Dark {
+				bg = g.ControlHoverBG
+			}
 			// Keep the 0.5px border slot transparent so layout never shifts;
 			// ApplyInputFocusHalo paints the crisp 1px soft stroke and glow.
 			bd = ui.Transparent
-		} else if hovered && !disabled {
+		} else if hovered {
 			bd = g.ControlBorder.Mix(pal.Text, 0.10)
 		}
-		glassSurfaceFill(frame.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
+		if glassRadius > 0 {
+			frame.Radius(glassRadius)
+		}
+		glassSurfaceFill(frame, nil, bg, bg.Over(pal.Card)).
 			Border(theme.GlassBorderWidth, bd)
 		in.PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
 	} else {

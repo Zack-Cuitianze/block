@@ -552,8 +552,8 @@ func ElevateSubtle(el ui.Element) ui.Element {
 	return el
 }
 
-// ApplyInputFocusHalo applies the ~3px translucent accent outer ring to a
-// focused text input.
+// ApplyInputFocusHalo applies the soft 1px translucent accent focus border
+// and subtle outer halo to a focused text input.
 func ApplyInputFocusHalo(el ui.Element) ui.Element {
 	for _, s := range theme.Ocean().InputFocusHalo() {
 		el.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)

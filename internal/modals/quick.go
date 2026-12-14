@@ -2199,7 +2199,7 @@ func (q *QuickNoteController) renderRenameInput(c *ui.Context) {
 	pal := theme.Ocean()
 	box := ui.Row(c.Key("quick-rename-box")).Size(theme.QuickRenameWidth, theme.QuickRenameHeight).
 		PaddingX(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).
-		Background(pal.QuickNote().RenameInputBG).Border(1, pal.Accent)
+		Background(pal.QuickNote().RenameInputBG).Border(1, pal.InputFocusBorder())
 	box.Children(func() {
 		in := ui.TextInputBase(c.Key("quick-rename-input"), &q.renameBuf).
 			Grow(1).MinWidth(0).FillHeight().Padding(0).Background(ui.Transparent).BorderWidth(0).Radius(0).

@@ -857,6 +857,7 @@ func renderItem(
 					in.Focus()
 				}
 				well.Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+				bui.StyleInputFrame(well, in, theme.RadiusListG)
 			} else {
 				well, in = bui.InputWell(c, inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
 					return ui.TextInputBase(c.Key(inputID), &draft).
@@ -868,8 +869,8 @@ func renderItem(
 						PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
 				})
 				well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+				bui.StyleInputFrame(well, in, theme.RadiusPill)
 			}
-			bui.StyleInputFrame(well, in, theme.RadiusPill)
 			if in.Focused() && bindings != nil && bindings.SetInputFocus != nil {
 				bindings.SetInputFocus(item.ID)
 			}
