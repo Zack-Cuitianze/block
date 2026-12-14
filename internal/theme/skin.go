@@ -480,24 +480,19 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 	if c.Skin != nil && c.Skin.ShellStyle != "" {
 		glass = c.Skin.ShellStyle == "glass"
 	}
-	// These presets have nearly neutral surfaces, and Vellum inherits all
-	// its colors. Give each material a distinct reflection in the picker.
-	switch c.ID {
-	case "":
+	// Shell-only skins share the built-in colors. Use different sample
+	// materials for the default finish and an explicitly solid shell.
+	if c.Skin == nil || (!c.Skin.ChromeDark && len(c.Skin.Light)+len(c.Skin.Dark)+len(c.Skin.Surfaces) == 0) {
+		if c.Skin != nil && c.Skin.ShellStyle == "solid" {
+			if dark {
+				return SkinSwatch{ui.Hex("#987453"), ui.Hex("#533b30"), ui.Hex("#251b1a"), ui.Hex("#d2a36b"), glass}
+			}
+			return SkinSwatch{ui.Hex("#fff9e9"), ui.Hex("#f2dfbc"), ui.Hex("#bb8c59"), ui.Hex("#ffefc8"), glass}
+		}
 		if dark {
 			return SkinSwatch{ui.Hex("#768092"), ui.Hex("#343844"), ui.Hex("#101117"), ui.Hex("#a6afc8"), glass}
 		}
 		return SkinSwatch{ui.Hex("#ffffff"), ui.Hex("#e5e8f1"), ui.Hex("#a2aac1"), ui.Hex("#f5e8fc"), glass}
-	case "block-ocean/ocean-salt":
-		if dark {
-			return SkinSwatch{ui.Hex("#278daa"), ui.Hex("#12467a"), ui.Hex("#06132f"), ui.Hex("#49ddeb"), glass}
-		}
-		return SkinSwatch{ui.Hex("#e4ffff"), ui.Hex("#7adbec"), ui.Hex("#3465c8"), ui.Hex("#9cfff6"), glass}
-	case "block-solid-shell/classic-solid":
-		if dark {
-			return SkinSwatch{ui.Hex("#987453"), ui.Hex("#533b30"), ui.Hex("#251b1a"), ui.Hex("#d2a36b"), glass}
-		}
-		return SkinSwatch{ui.Hex("#fff9e9"), ui.Hex("#f2dfbc"), ui.Hex("#bb8c59"), ui.Hex("#ffefc8"), glass}
 	}
 	s := PreviewSkin(dark, c.Skin)
 	base := s.Shell.Mix(s.Sidebar, .5)
@@ -510,6 +505,14 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 		channel := func(v uint8) uint8 { return uint8(int(v-lo) * 255 / int(span)) }
 		hue := ui.RGB(channel(base.R), channel(base.G), channel(base.B))
 		tint = tint.Mix(hue, min(.82, float32(span)/24))
+	}
+	// Bring out the cyan reflections in blue-gray glass without
+	// replacing the palette of strongly colored themes.
+	if glass && base.B > base.G && base.G > base.R && span >= 8 && span <= 48 {
+		if dark {
+			return SkinSwatch{ui.Hex("#278daa").Mix(tint, .2), ui.Hex("#12467a").Mix(base, .2), ui.Hex("#06132f").Mix(s.Paper, .4), ui.Hex("#49ddeb").Mix(tint, .2), glass}
+		}
+		return SkinSwatch{ui.Hex("#e4ffff").Mix(s.Paper, .4), ui.Hex("#7adbec").Mix(tint, .2), ui.Hex("#3465c8").Mix(tint, .3), ui.Hex("#9cfff6").Mix(tint, .2), glass}
 	}
 	top, depth := s.Paper, base.Mix(tint, .76)
 	if dark {
