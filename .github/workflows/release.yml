@@ -141,7 +141,7 @@ jobs:
       matrix:
         include:
           - {target: macos-arm64, runner: macos-26, arch: arm64}
-          - {target: macos-x64, runner: macos-26, arch: x64}
+          - {target: macos-x64, runner: macos-26-intel, arch: x64}
           - {target: linux, runner: ubuntu-24.04, arch: x64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
@@ -182,6 +182,10 @@ jobs:
           BLOCK_REQUIRE_FEEDBACK_URL: '1'
           VERIFY_WINDOWS: ${{ needs.prepare.outputs.verify_windows }}
         run: |
+          # -trimpath removes the compiled-in runtime.GOROOT used by build-web.go.
+          GOROOT=$(go env GOROOT)
+          test -s "$GOROOT/lib/wasm/wasm_exec.js"
+          export GOROOT
           if [[ "$RUNNER_OS" == macOS ]]; then
             node scripts/release/package-release.mjs
           else
