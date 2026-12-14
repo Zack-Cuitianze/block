@@ -5529,7 +5529,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.renderMarkQuickBar(c, id, cb)
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
-		st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
+		showTabs := fullscreen || st.lastInlineFocused ||
+			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
+		if showTabs {
+			st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
+		}
 		st.renderZoomHUD(c, id, cb)
 	}
 	st.showTools(c, id, cb)

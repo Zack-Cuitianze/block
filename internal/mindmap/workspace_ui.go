@@ -159,11 +159,20 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 	}
 	maxTabW = min(maxTabW, max(72, room-48))
 	tabWidths := make([]float32, len(st.sheets))
+	tabShowMore := make([]bool, len(st.sheets))
 	var totalStripW float32
 	var activeLeft, activeW float32
 	for i := range st.sheets {
-		tw := fallbackLineWidth(st.sheetName(i), theme.FontSmall) + 38
-		tw = clampFloat32(tw, 72, maxTabW)
+		hasMore := !cb.ReadOnly && (i == st.active ||
+			(st.menuSheetIdx == i && (st.popup == "sheet" || st.popup == "rename" || st.popup == "delete")))
+		tabShowMore[i] = hasMore
+		textW := fallbackLineWidth(st.sheetName(i), theme.FontSmall)
+		var tw float32
+		if hasMore {
+			tw = clampFloat32(textW+theme.Space10+theme.GlassCapsuleBtnSize, 64, maxTabW)
+		} else {
+			tw = clampFloat32(textW+theme.Space10*2, 48, maxTabW)
+		}
 		tabWidths[i] = tw
 		if i == st.active {
 			activeLeft = totalStripW
@@ -171,18 +180,22 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		}
 		totalStripW += tw
 		if i > 0 {
-			totalStripW += 2
+			totalStripW += theme.Space2
 		}
 	}
-	trailingW := float32(12)
+	dividerW := float32(1) + theme.Space4*2
+	trailingW := theme.Space4 * 2
 	if !cb.ReadOnly {
-		trailingW += 40 // divider + add button
+		trailingW += dividerW + theme.GlassCapsuleBtnSize
 	}
 	overflow := totalStripW > room-trailingW && len(st.sheets) > 1
 	if overflow {
-		trailingW += 30
+		if cb.ReadOnly {
+			trailingW += dividerW
+		}
+		trailingW += theme.GlassCapsuleBtnSize
 	}
-	barW := min(room, max(96, totalStripW+trailingW))
+	barW := min(room, totalStripW+trailingW)
 	if st.scrollActiveTab {
 		st.scrollActiveTab = false
 		stripVisible := max(float32(48), barW-trailingW)
@@ -223,19 +236,19 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 				} else if row.Hovered() || row.FocusWithin() {
 					row.Background(pal.Hover)
 				}
-				showMore := !cb.ReadOnly && (row.Hovered() || row.FocusWithin() ||
-					(st.menuSheetIdx == i && (st.popup == "sheet" || st.popup == "rename" || st.popup == "delete")))
+				showMore := tabShowMore[i]
 				row.Children(func() {
-					// Keep tab switch keyboard-focusable so Tab reveals the "…" menu button.
-					padRight := theme.Space8
+					padRight := theme.Space10
+					justify := ui.Center
 					if showMore {
 						padRight = theme.GlassCapsuleBtnSize
+						justify = ui.Start
 					}
 					btn := ui.ButtonBase(c.Key(key+"-switch")).
 						Grow(1).Shrink(1).MinWidth(0).FillHeight().
 						Radius(theme.RadiusPill).
-						Padding(0, padRight, 0, theme.Space8).
-						AlignItems(ui.Center).Justify(ui.Start).
+						Padding(0, padRight, 0, theme.Space10).
+						AlignItems(ui.Center).Justify(justify).
 						Label(name).Cursor(ui.CursorPointer)
 					btn.Children(func() {
 						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
