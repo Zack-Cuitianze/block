@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -16,24 +17,58 @@ import (
 const sheetPrefix = "<!-- @sheet "
 const nodePrefix = "<!-- @map "
 
+const rightHoldThreshold = 180 * time.Millisecond
+const workspaceNoticeDuration = 2100 * time.Millisecond
+
 type sheet struct {
-	Name   string
-	Source string
-	camera [2]Camera
-	folds  map[string]bool
+	Name       string
+	Source     string
+	camera     [2]Camera
+	folds      map[string]bool
+	selPaths   []string
+	selMarkID  string
 }
 type workspace struct {
-	sheets     []sheet
-	active     int
-	hand       bool
-	tool       string
-	popup      string
-	draft      string
-	markID     string
-	anchor     ui.Rect
-	field      ui.Handle
-	focusField bool
-	tabScroll  ui.ScrollState
+	sheets         []sheet
+	active         int
+	hand           bool
+	tool           string
+	popup          string
+	draft          string
+	markID         string
+	selectedMarkID string
+	anchor         ui.Rect
+	field          ui.Handle
+	focusField     bool
+	tabScroll      ui.ScrollState
+	menuSheetIdx   int
+
+	// Right-click / hand / middle-button pan gesture state machine:
+	// "" -> "pressed" (grab hand) -> 180ms "held" (grabbing hand) -> >=4px "pan" (panning)
+	panState      string
+	panRight      bool
+	panDownAt     time.Time
+	panPrevCam    Camera
+	panHitNodeID  int
+	panHitMark    mark
+	panHasMark    bool
+	panDownWorldX float32
+	panDownWorldY float32
+	panMoved      bool
+	ctxWorldX     float32
+	ctxWorldY     float32
+	ctxDirect     bool
+
+	// Live canvas hover pointer (canvas-local DIPs) for dashed relation preview.
+	pointerX   float32
+	pointerY   float32
+	pointerIn  bool
+	canvasRect ui.Rect
+
+	// Dynamic hint pill overrides: toolbar hover hint and timed toast notice.
+	hoverHint   string
+	noticeText  string
+	noticeUntil time.Time
 }
 type mark struct {
 	ID    string `json:"id"`
@@ -148,12 +183,87 @@ func (st *BlockState) sheetName(i int) string {
 	}
 	return fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), i+1)
 }
+func captureSelectionPaths(root *Node, primary int, multi map[int]bool) []string {
+	if root == nil || (primary == 0 && len(multi) == 0) {
+		return nil
+	}
+	var out []string
+	var primaryPath string
+	var walk func(n *Node, path string)
+	walk = func(n *Node, path string) {
+		if n == nil {
+			return
+		}
+		if !n.Virtual {
+			if n.ID == primary {
+				primaryPath = path
+			} else if multi[n.ID] {
+				out = append(out, path)
+			}
+		}
+		for idx, ch := range n.Children {
+			walk(ch, fmt.Sprintf("%s/%d", path, idx))
+		}
+	}
+	walk(root, "r")
+	if primaryPath != "" {
+		return append([]string{primaryPath}, out...)
+	}
+	return out
+}
+
+func resolveSelectionPaths(root *Node, paths []string) (int, map[int]bool) {
+	if root == nil || len(paths) == 0 {
+		return 0, nil
+	}
+	want := make(map[string]int, len(paths))
+	for i, p := range paths {
+		want[p] = i
+	}
+	var primary int
+	var ids []int
+	var walk func(n *Node, path string)
+	walk = func(n *Node, path string) {
+		if n == nil {
+			return
+		}
+		if !n.Virtual {
+			if idx, ok := want[path]; ok {
+				if idx == 0 {
+					primary = n.ID
+				}
+				ids = append(ids, n.ID)
+			}
+		}
+		for idx, ch := range n.Children {
+			walk(ch, fmt.Sprintf("%s/%d", path, idx))
+		}
+	}
+	walk(root, "r")
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	if primary == 0 {
+		primary = ids[0]
+	}
+	if len(ids) == 1 {
+		return primary, nil
+	}
+	sel := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		sel[id] = true
+	}
+	return primary, sel
+}
+
 func (st *BlockState) saveViewport() {
 	if len(st.sheets) == 0 {
 		return
 	}
 	s := &st.sheets[st.active]
 	s.folds = captureFoldPaths(st.Root)
+	s.selPaths = captureSelectionPaths(st.Root, st.SelectedID, st.SelectedIDs)
+	s.selMarkID = st.selectedMarkID
 	slot := 0
 	if st.Fullscreen {
 		slot = 1
@@ -162,11 +272,14 @@ func (st *BlockState) saveViewport() {
 }
 func (st *BlockState) activate(i int) {
 	st.clearTransientNodeState()
+	st.clearPanGesture(false)
 	st.hand = false
 	st.active = i
 	st.Root = ParseMarkdown(st.sheetSource())
 	st.NextID = maxNodeID(st.Root)
 	st.SelectedID = 0
+	st.SelectedIDs = nil
+	st.selectedMarkID = ""
 	st.OutlineZoomID = 0
 	st.OutlineFocusID = 0
 	st.OutlineSelNodeID = 0
@@ -177,6 +290,14 @@ func (st *BlockState) activate(i int) {
 	st.fsCamAnimActive = false
 	s := st.sheets[i]
 	restoreFoldPaths(st.Root, s.folds)
+	if pID, multi := resolveSelectionPaths(st.Root, s.selPaths); pID != 0 {
+		st.SelectedID = pID
+		st.SelectedIDs = multi
+	} else if s.selMarkID != "" {
+		if _, ok := st.findMark(s.selMarkID); ok {
+			st.selectedMarkID = s.selMarkID
+		}
+	}
 	slot := 0
 	if st.Fullscreen {
 		slot = 1
@@ -236,8 +357,16 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 			s.Source = st.sheets[i].Source
 		}
 		s.Name = unique(s.Name, -1)
-		st.sheets = append(st.sheets, s)
-		i = len(st.sheets) - 1
+		if op == "copy" {
+			insertAt := i + 1
+			st.sheets = append(st.sheets, sheet{})
+			copy(st.sheets[insertAt+1:], st.sheets[insertAt:])
+			st.sheets[insertAt] = s
+			i = insertAt
+		} else {
+			st.sheets = append(st.sheets, s)
+			i = len(st.sheets) - 1
+		}
 	case "delete":
 		st.sheets = append(st.sheets[:i], st.sheets[i+1:]...)
 		i = min(i, len(st.sheets)-1)
@@ -366,13 +495,74 @@ func rekeyMarkers(root *Node) {
 	})
 }
 
+func (st *BlockState) showNotice(now time.Time, text string) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	st.noticeText = text
+	st.noticeUntil = now.Add(workspaceNoticeDuration)
+}
+
+func (st *BlockState) clearPanGesture(restoreCam bool) {
+	if restoreCam && st.Panning && st.panPrevCam.Scale > 0 {
+		st.Camera = st.panPrevCam
+	}
+	st.Panning = false
+	st.panState = ""
+	st.panRight = false
+	st.panDownAt = time.Time{}
+	st.panHitNodeID = 0
+	st.panHitMark = mark{}
+	st.panHasMark = false
+	st.panMoved = false
+}
+
 func (st *BlockState) resetTools() {
 	st.popup = ""
 	st.tool = ""
 	st.markID = ""
 	st.focusField = false
+	st.ctxDirect = false
 }
-func (st *BlockState) addMarker(kind string, cb Callbacks) {
+
+func (st *BlockState) selectMark(id string) {
+	st.resetTools()
+	st.setSingleSelection(0)
+	st.selectedMarkID = id
+}
+
+func (st *BlockState) findMark(id string) (mark, bool) {
+	if st.Root == nil || id == "" {
+		return mark{}, false
+	}
+	var found mark
+	var ok bool
+	walkMap(st.Root, func(n *Node) {
+		if ok {
+			return
+		}
+		for _, m := range n.Decor.Marks {
+			if m.ID == id {
+				found = m
+				ok = true
+				return
+			}
+		}
+	})
+	return found, ok
+}
+
+func (st *BlockState) deleteSelectedMark(cb Callbacks) bool {
+	if cb.ReadOnly || st.selectedMarkID == "" {
+		return false
+	}
+	st.markID = st.selectedMarkID
+	st.editAppearance(-1, -1, "delete", cb)
+	st.selectedMarkID = ""
+	return true
+}
+
+func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 	if cb.ReadOnly {
 		return
 	}
@@ -381,17 +571,23 @@ func (st *BlockState) addMarker(kind string, cb Callbacks) {
 		st.resetTools()
 		return
 	}
-	if len(nodes) == 0 || kind == "relation" && len(nodes) != 2 {
-		if len(nodes) > 1 {
-			st.setSingleSelection(st.SelectedID)
-		}
+	if len(nodes) == 0 || (kind == "relation" && len(nodes) == 1) {
+		st.selectedMarkID = ""
+		st.popup = ""
+		st.markID = ""
 		st.tool = kind
 		return
 	}
-	if kind != "relation" {
+	if kind == "relation" && len(nodes) > 2 {
+		st.resetTools()
+		st.showNotice(now, theme.Tr("关联线需要两个主题", "A relation needs two topics"))
+		return
+	}
+	if kind != "relation" && len(nodes) > 1 {
 		for i, n := range nodes {
 			if n.Parent != nodes[0].Parent || n.Dir != nodes[0].Dir || n.IndexInParent() != nodes[0].IndexInParent()+i {
-				st.tool = "siblings"
+				st.resetTools()
+				st.showNotice(now, theme.Tr("请选择相邻的同级主题", "Select adjacent sibling topics"))
 				return
 			}
 		}
@@ -429,12 +625,16 @@ func (st *BlockState) addMarker(kind string, cb Callbacks) {
 		n.Decor.Marks = append(n.Decor.Marks, m)
 	}
 	st.commitChange(cb)
-	st.AutoFitPending = true
-	st.openMark(m)
+	if kind == "relation" {
+		st.selectMark(m.ID)
+	} else {
+		st.openMark(m)
+	}
 }
 func (st *BlockState) openMark(m mark) {
 	st.resetTools()
 	st.setSingleSelection(0)
+	st.selectedMarkID = m.ID
 	st.popup = m.Kind
 	st.markID = m.ID
 	st.draft = m.Text
@@ -478,7 +678,10 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 		}
 	})
 	st.commitChange(cb)
-	if op != "" {
+	if op == "delete" {
+		st.selectedMarkID = ""
+		st.resetTools()
+	} else if op != "" {
 		st.resetTools()
 	}
 }

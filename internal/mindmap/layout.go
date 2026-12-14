@@ -1535,6 +1535,18 @@ type PaintOptions struct {
 	// Box-selection marquee in canvas-local DIPs relative to r.X, r.Y.
 	BoxSelectActive bool
 	BoxSelectRect   ui.Rect
+
+	// Active selected annotation mark ID (frame / summary / relation).
+	SelectedMarkID string
+
+	// Live dashed relation preview while picking the destination topic.
+	RelationPreviewFromID int
+	RelationPreviewX      float32
+	RelationPreviewY      float32
+
+	// SuppressActionForID omits the canvas hover circle on a single-selected node
+	// because that node renders the two dedicated quick-add + buttons instead.
+	SuppressActionForID int
 }
 
 // PaintScene renders the entire mind map (edges, nodes, checkboxes, links, fold badges,
@@ -1574,7 +1586,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	wyToScreen := func(wy float32) float32 { return r.Y + (wy-cam.Y)*scale }
 
 	p.Clip(r, 0, func() {
-		paintMarkers(p, root, pal, cam, r)
+		paintMarkers(p, root, pal, cam, r, opt.SelectedMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
 		var paintEdges func(n *Node)
 		paintEdges = func(n *Node) {
@@ -1759,13 +1771,20 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					dimFactor = 0.28
 				}
 
-				if !isEditing && (n.Decor.Style > 0 || n.Depth == 0 && n.Decor.Tone > 0) {
+				if n.Decor.Style > 0 || n.Depth == 0 && n.Decor.Tone > 0 {
 					style := n.Decor.Style
 					if style == 0 {
 						style = 4
 					}
+					if isEditing {
+						haloW := float32(3.5) * scale
+						haloR := ui.Rect{X: sx - haloW, Y: sy - haloW, W: sw + haloW*2, H: sh + haloW*2}
+						p.Fill(haloR, pal.Accent.Alpha(0.24), ringRad+haloW)
+					}
 					paintPreset(p, rect, style, col, pal, scale)
-					if isSelected || isHovered {
+					if isEditing {
+						p.Stroke(rect, pal.Accent, ringRad, max(1.5*scale, 1.2))
+					} else if isSelected || isHovered {
 						p.Stroke(ringR, pal.Accent, ringRad, max(1, scale*1.5))
 					}
 				} else {
@@ -2151,7 +2170,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		}
 
 		// Pass 2.5: Floating hover collapse (−) or quick-add (+) action circle.
-		if !opt.ExportMode && !opt.ReadOnly && opt.EditingID == 0 && opt.DragNodeID == 0 && opt.HoveredID != 0 {
+		if !opt.ExportMode && !opt.ReadOnly && opt.EditingID == 0 && opt.DragNodeID == 0 && opt.HoveredID != 0 && opt.HoveredID != opt.SuppressActionForID {
 			if n := root.FindByID(opt.HoveredID); n != nil && isNodeVisibleInTree(n) {
 				foldBtn, showFold, addBtn, showAdd := nodeActionButtonsAtScale(n, opt.ReadOnly, scale)
 				col := branches[n.Branch%len(branches)]
@@ -2264,6 +2283,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 			p.Fill(mr, fillCol, theme.RadiusXS)
 			p.Stroke(mr, pal.Accent.Alpha(0.65), theme.RadiusXS, 1)
+		}
+
+		// Pass 5: Live dashed preview while picking the destination of a relation.
+		if !opt.ExportMode && opt.RelationPreviewFromID != 0 {
+			if from := root.FindByID(opt.RelationPreviewFromID); from != nil && isNodeVisibleInTree(from) {
+				paintRelationPreview(p, from, opt.RelationPreviewX, opt.RelationPreviewY, pal, cam, r)
+			}
 		}
 	})
 }

@@ -208,7 +208,48 @@ func (st *BlockState) hitMarker(x, y float32) (mark, bool) {
 	}
 	return mark{}, false
 }
-func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui.Rect) {
+func findMarkerShape(root *Node, id string) *markerShape {
+	if root == nil || id == "" {
+		return nil
+	}
+	for _, a := range markerShapes(root) {
+		if a.ID == id {
+			return a
+		}
+	}
+	return nil
+}
+
+func (a *markerShape) anchorWorldRect() ui.Rect {
+	if a == nil {
+		return ui.Rect{}
+	}
+	if a.label.W > 0 {
+		return a.label
+	}
+	if a.Kind == "relation" {
+		mx, my := a.at(0.5)
+		return ui.Rect{X: mx - 18, Y: my - 12, W: 36, H: 24}
+	}
+	return ui.Rect{X: a.bounds.MinX, Y: a.bounds.MinY, W: a.bounds.Width(), H: a.bounds.Height()}
+}
+
+func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.Palette, cam Camera, r ui.Rect) {
+	if p == nil || from == nil || cam.Scale <= 0 {
+		return
+	}
+	z := cam.Scale
+	fx := r.X + (from.X+from.W*0.5-cam.X)*z
+	fy := r.Y + (from.Y-cam.Y)*z
+	tx := r.X + sx
+	ty := r.Y + sy
+	var path ui.Path
+	path.Cap(ui.RoundCap).Join(ui.RoundJoin)
+	path.MoveTo(fx, fy).QuadTo(fx, ty, tx, ty).Dash(0, 6, 5)
+	p.StrokePath(&path, 1.7, pal.Accent)
+}
+
+func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID string) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -219,6 +260,7 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 	for _, a := range markerShapes(root) {
 		b := a.bounds
 		col := pal.MindMapBranchColors()[a.branch%6]
+		selected := selectedMarkID != "" && a.ID == selectedMarkID
 		d := a.dir
 		var path ui.Path
 		path.Cap(ui.RoundCap).Join(ui.RoundJoin)
@@ -236,6 +278,11 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 			} else if a.Style == 1 {
 				p.Stroke(rect, col, rad, sw)
 			}
+			if selected {
+				pad := max(float32(3)*z, 2.5)
+				ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
+				p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+			}
 		case "summary":
 			u := b.MaxX + 9
 			if d < 0 {
@@ -246,21 +293,33 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 			path.MoveTo(x(u), y(b.MinY)).QuadTo(x(v), y(b.MinY), x(v), y(b.MinY+12)).LineTo(x(v), y(mid-10)).QuadTo(x(v), y(mid), x(v+10*d), y(mid)).QuadTo(x(v), y(mid), x(v), y(mid+10)).LineTo(x(v), y(b.MaxY-12)).QuadTo(x(v), y(b.MaxY), x(u), y(b.MaxY))
 			p.StrokePath(&path, sw, col)
 		case "relation":
+			relCol := col
+			relW := sw
+			if selected {
+				relCol = pal.Accent
+				relW = max(2.2, 2.2*z)
+			}
 			u, v := a.x, a.y
 			path.MoveTo(x(u[0]), y(v[0])).CubeTo(x(u[1]), y(v[1]), x(u[2]), y(v[2]), x(u[3]), y(v[3])).Dash(0, 6*z, 5*z)
-			p.StrokePath(&path, sw, col)
+			p.StrokePath(&path, relW, relCol)
 			dx, dy := u[2]-u[3], v[2]-v[3]
 			length := max(1, float32(math.Hypot(float64(dx), float64(dy))))
 			dx /= length
 			dy /= length
 			for _, sign := range []float32{-1, 1} {
-				p.Line(x(u[3]), y(v[3]), x(u[3]+dx*9+sign*dy*5), y(v[3]+dy*9-sign*dx*5), sw, col)
+				p.Line(x(u[3]), y(v[3]), x(u[3]+dx*9+sign*dy*5), y(v[3]+dy*9-sign*dx*5), relW, relCol)
 			}
 		}
 		if l := a.label; l.W > 0 {
 			rect := ui.Rect{X: x(l.X), Y: y(l.Y), W: l.W * z, H: l.H * z}
-			p.Fill(rect, pal.Paper, theme.RadiusMD*z)
-			p.Stroke(rect, col, theme.RadiusMD*z, sw)
+			rad := theme.RadiusMD * z
+			p.Fill(rect, pal.Paper, rad)
+			p.Stroke(rect, col, rad, sw)
+			if selected {
+				pad := max(float32(2.5)*z, 2)
+				ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
+				p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
+			}
 			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: pal.Text}
 			w, h := p.MeasureText(0, span)
 			p.RichText(rect.X+(rect.W-w)/2, rect.Y+(rect.H-h)/2, 0, span)
