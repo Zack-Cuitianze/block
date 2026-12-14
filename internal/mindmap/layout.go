@@ -1606,6 +1606,48 @@ func incomingTip(n *Node) branchTip {
 	return branchTip{x, y, n.Dir, n.Branch}
 }
 
+// selShape is a selection highlight in world units, so one shape can glide
+// between a pill, a card and a leaf while the camera moves.
+type selShape struct {
+	x, y, w, h, rad float32
+	fill, stroke    float32 // alpha of the tint and of the accent outline
+	width           float32 // outline width before zoom
+}
+
+func (a selShape) lerp(b selShape, t float32) selShape {
+	return selShape{
+		x: lerpFloat32(a.x, b.x, t), y: lerpFloat32(a.y, b.y, t),
+		w: lerpFloat32(a.w, b.w, t), h: lerpFloat32(a.h, b.h, t),
+		rad:  lerpFloat32(a.rad, b.rad, t),
+		fill: lerpFloat32(a.fill, b.fill, t), stroke: lerpFloat32(a.stroke, b.stroke, t),
+		width: lerpFloat32(a.width, b.width, t),
+	}
+}
+
+// nodeSelShape mirrors the resting single-selection look painted by PaintScene.
+func nodeSelShape(n *Node) selShape {
+	const pad = 3
+	ring := selShape{x: n.X - pad, y: n.Y - n.H/2 - pad, w: n.W + pad*2, h: n.H + pad*2, stroke: 1, width: 1.6}
+	switch {
+	case n.Decor.Style > 0 || (n.Depth == 0 && n.Decor.Tone > 0):
+		style := n.Decor.Style
+		if style == 0 {
+			style = 4
+		}
+		if pr := presetRadius(ui.Rect{W: n.W, H: n.H}, style, 1); pr > 0 {
+			ring.rad = pr + pad
+		}
+		return ring
+	case n.Depth == 0:
+		ring.rad = min(n.H*0.5, layoutRootH*0.5) + pad
+		return ring
+	case n.Depth == 1:
+		return selShape{x: n.X, y: n.Y - n.H/2, w: n.W, h: n.H, rad: theme.RadiusMD, fill: 1, stroke: 1, width: 1.5}
+	default:
+		return selShape{x: n.X, y: n.Y - n.H/2, w: n.W, h: max(n.H-layoutLeafGap, 1), rad: theme.RadiusSM, fill: 1, stroke: 0.75, width: 1.1}
+	}
+}
+
 // Split the cubic at t. The growing line follows the final path on either side
 // of the topic, even as the label changes width during typing.
 func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
@@ -1622,6 +1664,7 @@ func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
 type PaintOptions struct {
 	motions       map[*Node]*nodeMotion
+	focus         *focusFx
 	SelectedID    int
 	SelectedIDs   map[int]bool
 	PeerPresences map[int][]PeerNodePresence
@@ -1709,6 +1752,23 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		now = time.Now()
 	}
 
+	// A single selection moving to another node glides there instead of blinking.
+	var glideTo *Node
+	var glideShape selShape
+	glideT := float32(1)
+	if fx := opt.focus; fx != nil {
+		fx.hasCur = false
+		if fx.to != nil && !fx.start.IsZero() && fx.to.W > 0 && fx.to.ID == opt.SelectedID && opt.EditingID == 0 &&
+			len(opt.SelectedIDs) <= 1 && opt.DragNodeID == 0 && !opt.BoxSelectActive {
+			if t := clampFloat32(float32(now.Sub(fx.start))/float32(focusDuration), 0, 1); t < 1 {
+				glideT = 1 - (1-t)*(1-t)*(1-t)
+				glideShape = fx.fromShape.lerp(nodeSelShape(fx.to), glideT)
+				glideTo = fx.to
+				fx.cur, fx.hasCur = glideShape, true
+			}
+		}
+	}
+
 	p.Clip(r, 0, func() {
 		paintMarkers(p, root, pal, cam, r, opt.SelectedMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
@@ -1749,49 +1809,32 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 					t := motionPhase(now, start, branchDuration)
 					curve, underline := t, float32(1)
-					if n.Depth > 1 && n.Decor.Style == 0 && n.ID != opt.EditingID {
+					if n.Depth > 1 && n.Decor.Style == 0 {
 						curve = min(1, t/0.62)
 						underline = max(0, (t-0.62)/0.38)
 					}
 					var path ui.Path
 					path.Cap(ui.RoundCap).Join(ui.RoundJoin)
-					if par.Depth > 1 && par.ID == opt.EditingID {
-						// Tuck outgoing curve start under the editing chip's rounded bottom corner.
-						tuck := min(float32(6), par.W*0.5)
-						startX := px + tuck
-						if d > 0 {
-							startX = px - tuck
-						}
-						path.MoveTo(wxToScreen(startX), wyToScreen(py))
-						path.LineTo(wxToScreen(px), wyToScreen(py))
-					} else {
-						path.MoveTo(wxToScreen(px), wyToScreen(py))
-					}
+					path.MoveTo(wxToScreen(px), wyToScreen(py))
 					branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
+					// The line runs unbroken under a leaf in every state; the edit field sits on it.
 					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 {
-						if n.ID == opt.EditingID {
-							// Tuck incoming curve cleanly into the editing chip corner to avoid double lines.
-							tuck := min(float32(6), n.W*0.5)
-							tuckX := nx - tuck
-							if d > 0 {
-								tuckX = nx + tuck
-							}
-							path.LineTo(wxToScreen(tuckX), wyToScreen(ny))
-						} else {
-							endX := n.X
-							if d > 0 {
-								endX = n.X + n.W
-							}
-							path.LineTo(wxToScreen(lerpFloat32(nx, endX, underline)), wyToScreen(ny))
+						endX := n.X
+						if d > 0 {
+							endX = n.X + n.W
 						}
+						path.LineTo(wxToScreen(lerpFloat32(nx, endX, underline)), wyToScreen(ny))
 					}
 					sw := float32(1.6)
 					if n.Depth == 1 {
 						sw = 2.2
 					}
 					p.StrokePath(&path, max(sw*scale, 1), col)
-					isNodeSel := (n.ID == opt.SelectedID || opt.SelectedIDs[n.ID]) && n.ID != opt.EditingID
-					if n.Depth > 1 && isNodeSel && curve >= 1 && underline > 0 {
+					isNodeSel := n.ID == opt.SelectedID || opt.SelectedIDs[n.ID] || n.ID == opt.EditingID
+					if n == glideTo {
+						underline = min(underline, glideT)
+					}
+					if n.Depth > 1 && n.Decor.Style == 0 && isNodeSel && curve >= 1 && underline > 0 {
 						var selLine ui.Path
 						selLine.Cap(ui.RoundCap)
 						a, b := n.X+0.5, n.X+n.W-0.5
@@ -1830,10 +1873,6 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 				edgeX, by, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, opt.ExportMode)
 				startX := edgeX
-				if n.Depth > 1 && n.ID == opt.EditingID {
-					tuck := min(float32(6), n.W*0.5)
-					startX -= sign * tuck
-				}
 				// Tuck stem inside the opaque fold capsule so there is never an antialiasing seam.
 				tuckEndX := nearX + sign*(worldH*0.25)
 				if max(startX, tuckEndX) >= visMinX && min(startX, tuckEndX) <= visMaxX && by >= visMinY && by <= visMaxY {
@@ -1862,6 +1901,15 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 		}
 		paintEdges(root, time.Time{}, 0)
+
+		if glideTo != nil {
+			s := glideShape
+			gr := ui.Rect{X: wxToScreen(s.x), Y: wyToScreen(s.y), W: s.w * scale, H: s.h * scale}
+			if s.fill > 0 {
+				p.Fill(gr, pal.SelectionBG.Alpha(s.fill), s.rad*scale)
+			}
+			p.Stroke(gr, pal.Accent.Alpha(s.stroke), s.rad*scale, max(s.width*scale, 1))
+		}
 
 		// Pass 2: Nodes, checkboxes, labels, link badges, fold badges, hover & selection rings.
 		resolveLinkStatus := func(raw string) LinkStatus {
@@ -1901,15 +1949,27 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				rect := ui.Rect{X: sx, Y: sy, W: sw, H: sh}
 
 				isEditing := n.ID == opt.EditingID
-				haloScale := float32(1)
-				if isEditing && m != nil {
+				haloScale, haloFade := float32(1), float32(0)
+				if isEditing && m != nil && !m.born.IsZero() {
 					t := motionPhase(now, m.born, branchDuration)
 					haloScale = t * (1 + 1.6*(1-t))
+				} else if fx := opt.focus; fx != nil && fx.edit == n {
+					t := motionPhase(now, fx.editStart, focusDuration)
+					if isEditing && fx.editIn {
+						haloScale = t * (1 + 1.6*(1-t))
+					} else if !isEditing && !fx.editIn {
+						haloFade = 1 - t
+					}
 				}
 				isPrimary := n.ID == opt.SelectedID && !isEditing
 				isSelected := (isPrimary || opt.SelectedIDs[n.ID]) && !isEditing
 				multiActive := len(opt.SelectedIDs) > 1
 				isHovered := n.ID == opt.HoveredID && !isSelected && !isEditing && opt.DragNodeID == 0
+				// While the highlight is still gliding in, only the label wears the selected ink.
+				selInk := isSelected
+				if n == glideTo {
+					isSelected = false
+				}
 				hasLink := strings.TrimSpace(n.Link) != ""
 				linkStatus := LinkStatusNone
 				if hasLink {
@@ -1942,6 +2002,22 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					dimFactor = 0.35
 				} else if findDimmed {
 					dimFactor = 0.28
+				}
+
+				if haloFade > 0 {
+					// Leaving edit mode: the focus halo settles back into the node.
+					s := nodeSelShape(n)
+					hw := float32(3) * haloFade
+					haloCol := col
+					if n.Depth == 0 || hasPreset {
+						haloCol = pal.Accent
+					}
+					haloRad := float32(0)
+					if s.rad > 0 {
+						haloRad = (s.rad + hw) * scale
+					}
+					p.Fill(ui.Rect{X: wxToScreen(s.x - hw), Y: wyToScreen(s.y - hw), W: (s.w + hw*2) * scale, H: (s.h + hw*2) * scale},
+						haloCol.Alpha(0.26*haloFade*dimFactor), haloRad)
 				}
 
 				if hasPreset {
@@ -2037,12 +2113,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						}
 					default:
 						if isEditing {
-							editLeafR := ui.Rect{
-								X: sx,
-								Y: sy - layoutLeafGap*scale,
-								W: sw,
-								H: (n.H + layoutLeafGap) * scale,
-							}
+							// Same box as the selection highlight, so entering and leaving edit
+							// mode never resizes it and the branch line stays whole underneath.
+							editLeafR := leafR
 							haloW := float32(3.0) * scale * haloScale
 							haloR := ui.Rect{
 								X: editLeafR.X - haloW,
@@ -2174,7 +2247,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						} else {
 							txtColor = pal.Accent
 						}
-					} else if isSelected && (n.Task == nil || !*n.Task) {
+					} else if selInk && (n.Task == nil || !*n.Task) {
 						txtColor = pal.SelectionFG
 					}
 					if n.Task != nil && *n.Task {
@@ -2189,10 +2262,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if fontSize < 2.5 {
 							fontSize = 2.5
 						}
+						// One weight in every state: the node is sized for it, and a heavier
+						// selected label re-centres and visibly shifts on each selection.
 						wt := nodeFontWeight(n.Depth)
-						if n.Depth > 1 && isSelected {
-							wt = theme.WeightControl
-						}
 						lines := strings.Split(n.Text, "\n")
 						lineH := nodeLineHeight(n.Depth) * scale
 						totalH := float32(len(lines)) * lineH

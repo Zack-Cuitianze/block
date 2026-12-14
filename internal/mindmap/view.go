@@ -239,6 +239,8 @@ type BlockState struct {
 	reduceMotion               bool
 	motions                    map[*Node]*nodeMotion
 	reflow                     mapReflow
+	focus                      focusFx
+	camGlide                   camGlide
 
 	fsSavedInlineCam      Camera
 	fsSavedInlineCamValid bool
@@ -1532,6 +1534,107 @@ const (
 	siblingStagger = 16 * time.Millisecond
 	taskDuration   = 160 * time.Millisecond
 )
+
+// focusFx glides the selection highlight between nodes and eases the focus
+// halo when editing starts or ends. Nodes are tracked by identity, like nodeMotion.
+type focusFx struct {
+	lastSel, to    *Node
+	start          time.Time
+	fromShape, cur selShape
+	hasCur         bool // cur is the highlight as last painted mid-glide
+	lastEdit, edit *Node
+	editStart      time.Time
+	editIn         bool
+}
+
+// camGlide eases the pan that brings a newly selected node into view.
+type camGlide struct {
+	from, to, last Camera
+	start          time.Time
+}
+
+const (
+	focusDuration    = 150 * time.Millisecond
+	camGlideDuration = 200 * time.Millisecond
+)
+
+// trackFocus notices selection and edit changes wherever they came from
+// (pointer, keys, undo, peers) and returns the effect state to paint with.
+func (st *BlockState) trackFocus(c *ui.Context, readOnly bool) *focusFx {
+	fx := &st.focus
+	var sel, edit *Node
+	if st.Root != nil {
+		sel = st.Root.FindByID(st.SelectedID)
+		if !readOnly {
+			if st.EditingID != 0 {
+				edit = st.Root.FindByID(st.EditingID)
+			} else if st.ComposeText != "" {
+				edit = sel
+			}
+		}
+	}
+	if !st.mapMotionEnabled() || st.View != ViewMap {
+		*fx = focusFx{lastSel: sel, lastEdit: edit}
+		return nil
+	}
+	now := time.Now()
+	if edit != fx.lastEdit {
+		fx.edit, fx.editIn, fx.editStart = edit, edit != nil, now
+		if edit == nil {
+			fx.edit = fx.lastEdit
+		}
+	}
+	if sel != fx.lastSel {
+		from := fx.lastSel
+		glide := sel != nil && from != nil && edit == nil && fx.lastEdit == nil &&
+			!st.hasMultiSelect() && !st.boxSelectActive() && !st.DragActive && isNodeVisibleInTree(sel)
+		if glide && !fx.hasCur {
+			// A node from before a reparse or sheet switch is no longer on this canvas.
+			glide = from.W > 0 && st.Root.FindByID(from.ID) == from && isNodeVisibleInTree(from)
+			if glide {
+				fx.fromShape = nodeSelShape(from)
+			}
+		} else if glide {
+			fx.fromShape = fx.cur // retarget mid-glide from where the highlight is now
+		}
+		fx.to, fx.start = nil, time.Time{}
+		if glide {
+			fx.to, fx.start = sel, now
+		}
+		fx.hasCur = false
+	}
+	fx.lastSel, fx.lastEdit = sel, edit
+	if (!fx.start.IsZero() && now.Sub(fx.start) < focusDuration) || (!fx.editStart.IsZero() && now.Sub(fx.editStart) < focusDuration) {
+		c.Invalidate()
+	} else {
+		fx.to, fx.start, fx.edit, fx.editStart = nil, time.Time{}, nil, time.Time{}
+	}
+	return fx
+}
+
+// advanceCamGlide moves the camera along an active glide. Any other camera
+// change (pan, zoom, fit, fullscreen) wins and ends the glide where it is.
+func (st *BlockState) advanceCamGlide(c *ui.Context) {
+	g := &st.camGlide
+	if g.start.IsZero() {
+		return
+	}
+	if st.Camera != g.last || !st.mapMotionEnabled() {
+		*g = camGlide{}
+		return
+	}
+	t := clampFloat32(float32(time.Since(g.start))/float32(camGlideDuration), 0, 1)
+	if t >= 1 {
+		st.Camera = g.to
+		*g = camGlide{}
+		return
+	}
+	e := 1 - (1-t)*(1-t)*(1-t)
+	st.Camera.X = lerpFloat32(g.from.X, g.to.X, e)
+	st.Camera.Y = lerpFloat32(g.from.Y, g.to.Y, e)
+	g.last = st.Camera
+	c.Invalidate()
+}
 
 func (st *BlockState) motionFor(n *Node) *nodeMotion {
 	if st.motions == nil {
@@ -5611,6 +5714,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 	// Paint native vector mindmap.
 	st.advanceMotions(c)
+	st.advanceCamGlide(c)
+	focus := st.trackFocus(c, cb.ReadOnly)
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 		if st.Root == nil || r.W <= 0 || r.H <= 0 {
 			return
@@ -5698,7 +5803,19 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		} else if st.EnsureVisiblePending {
 			st.EnsureVisiblePending = false
 			if sel := st.Root.FindByID(st.SelectedID); sel != nil {
+				before := st.Camera
+				if !st.camGlide.start.IsZero() {
+					st.Camera = st.camGlide.to // measure from where the pan is already heading
+				}
 				st.ensureNodeVisible(sel, r.W, r.H)
+				// Keys moving the selection pan smoothly; the edit field must land at once.
+				if st.EditingID == 0 && st.mapMotionEnabled() && st.Camera != before {
+					st.camGlide = camGlide{from: before, to: st.Camera, last: before, start: time.Now()}
+					st.Camera = before
+					c.Invalidate()
+				} else {
+					st.camGlide = camGlide{}
+				}
 			}
 		}
 		hoveredID := st.HoveredID
@@ -5741,6 +5858,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		if st.mapMotionEnabled() {
 			opt.motions = st.motions
+			opt.focus = focus
 		}
 		if st.tool == "relation" && st.SelectedID != 0 && st.pointerIn && canvasHovered && !st.Panning {
 			opt.RelationPreviewFromID = st.SelectedID
@@ -5961,10 +6079,6 @@ func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText s
 	sh := n.H * scale
 	edY := sy
 	edH := sh
-	if n.Depth > 1 {
-		edY = sy - layoutLeafGap*scale
-		edH = (n.H + layoutLeafGap) * scale
-	}
 	lineCount := strings.Count(activeText, "\n") + 1
 	if lineCount < 1 {
 		lineCount = 1
