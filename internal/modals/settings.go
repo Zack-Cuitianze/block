@@ -1397,7 +1397,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					s.Theme = picked
 				})
 			}
-			m.appearanceThemes(c, width)
+			m.appearanceThemes(c)
 		})
 
 		appearanceGroup := func() {
