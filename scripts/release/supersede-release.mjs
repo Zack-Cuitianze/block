@@ -13,6 +13,9 @@ const PUBLISH_JOBS = ["Publish GitHub Release", "Recover post-publish"];
 // 手动派发可能是稳定版或仅验证，不参与撤换。
 const AUTO_EVENTS = new Set(["push", "schedule"]);
 const DRY_RUN = process.argv.includes("--dry-run");
+// 保底：距上次发版超过这个时间，正在编译的旧发布不再撤，让它先发完；排队的照撤。
+// 否则推送一密，每个版本都在等 Mac 机器时被撤，用户长时间收不到更新。
+const STALE_MS = 30 * 60 * 1000;
 
 function log(line) {
   console.log(line);
@@ -42,14 +45,30 @@ function replaces(newer, older) {
     || listCommits(ROOT, `${older.head_sha}..${newer.head_sha}`).some((commit) => !isExcludedCommit(commit));
 }
 
-function isCompiled(run) {
-  if (run.status === "pending") return false; // 还在发布队列里，没有开始
-  const { jobs } = JSON.parse(gh(["api", `repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`]));
+function runJobs(run) {
+  if (run.status === "pending") return []; // 还在发布队列里，没有开始
+  return JSON.parse(gh(["api", `repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`])).jobs;
+}
+
+function isCompiled(jobs) {
   const publishing = jobs.some((job) => PUBLISH_JOBS.some((name) => job.name.startsWith(name)) && job.conclusion !== "skipped");
   return publishing || PACKAGE_JOBS.every((name) => jobs.some((job) => job.name.startsWith(name) && job.conclusion === "success"));
 }
 
+// 查不到上次发版时间时按严格规则处理，不放行旧发布。
+function minutesSinceLastRelease() {
+  try {
+    const releases = JSON.parse(gh(["api", `repos/${REPO}/releases?per_page=20`]));
+    const latest = Math.max(...releases.filter((r) => !r.draft && r.published_at).map((r) => Date.parse(r.published_at)));
+    return Number.isFinite(latest) ? (Date.now() - latest) / 60000 : null;
+  } catch {
+    return null;
+  }
+}
+
 const runs = liveRuns();
+const sinceRelease = minutesSinceLastRelease();
+const stale = sinceRelease !== null && sinceRelease * 60000 > STALE_MS;
 const outdated = runs
   .map((run) => ({ run, by: runs.find((other) => replaces(other, run)) }))
   .filter(({ by }) => by)
@@ -61,8 +80,13 @@ let failed = 0;
 for (const { run, by } of outdated) {
   const label = `${run.head_sha.slice(0, 8)}（${run.html_url}）`;
   try {
-    if (isCompiled(run)) {
+    const jobs = runJobs(run);
+    if (isCompiled(jobs)) {
       log(`保留 ${label}：已经编译完，照常发布。`);
+      continue;
+    }
+    if (stale && jobs.some((job) => job.started_at)) {
+      log(`保留 ${label}：距上次发版已 ${Math.round(sinceRelease)} 分钟，先让正在编译的这一版发出去。`);
       continue;
     }
     if (!DRY_RUN) gh(["api", "--method", "POST", `repos/${REPO}/actions/runs/${run.id}/cancel`]);
