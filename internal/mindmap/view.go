@@ -4233,27 +4233,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 			}
-		} else if fullscreen {
-			fsLeft := ui.Row(c.Key("mm-hdr-fs-left-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
-				AlignItems(ui.Center).Gap(theme.Space6).DragWindow()
-			fsLeft.Children(func() {
-				if glass {
-					exitWrap := ui.Row(c.Key("mm-fs-exit-wrap-" + id)).AlignItems(ui.Center).Shrink(0)
-					bui.GlassCapsuleSurface(exitWrap).PaddingX(theme.Space4)
-					exitWrap.Children(renderFullscreenBtn)
-				} else {
-					renderFullscreenBtn()
-				}
-				if st.Root != nil {
-					if title := strings.TrimSpace(st.Root.Text); title != "" {
-						ui.Text(c, title).
-							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).
-							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-					}
-				}
-			})
-			renderSegmented()
 		} else {
 			renderSegmented()
 		}
@@ -4391,9 +4370,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 
-				if !fullscreen || mapView {
-					renderFullscreenBtn()
-				}
+				renderFullscreenBtn()
 			}
 			actions.Children(func() {
 				if !compact {
