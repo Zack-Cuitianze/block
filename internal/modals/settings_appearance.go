@@ -58,12 +58,11 @@ func (m *Manager) appearanceLinks(c *ui.Context, st model.AppState) {
 		bui.SettingsGroup(c, "", nil, func() {
 			if !theme.SkinControlsColors() || theme.SkinUsesAppAccent() {
 				bui.SettingsRow(c, theme.Tr("强调色", "Accent color"), func() {
-					ui.Box(c).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(theme.AccentSwatch(st.AccentColor, pal.Dark))
 					value := string(st.AccentColor)
 					if bui.DropdownSelect(c, "settings-accent", &value, []bui.SelectOption{
-						{ID: "settings-accent-blue", Value: string(model.AccentBlue), Label: theme.Tr("海洋蓝", "Ocean")},
-						{ID: "settings-accent-green", Value: string(model.AccentGreen), Label: theme.Tr("青野绿", "Meadow")},
-						{ID: "settings-accent-clay", Value: string(model.AccentClay), Label: theme.Tr("陶土橙", "Clay")},
+						{ID: "settings-accent-blue", Value: string(model.AccentBlue), Label: theme.Tr("海洋蓝", "Ocean"), Swatch: theme.AccentSwatch(model.AccentBlue, pal.Dark)},
+						{ID: "settings-accent-green", Value: string(model.AccentGreen), Label: theme.Tr("青野绿", "Meadow"), Swatch: theme.AccentSwatch(model.AccentGreen, pal.Dark)},
+						{ID: "settings-accent-clay", Value: string(model.AccentClay), Label: theme.Tr("陶土橙", "Clay"), Swatch: theme.AccentSwatch(model.AccentClay, pal.Dark)},
 					}, &m.accentPicker, "") {
 						m.mutateState(func(s *model.AppState) { s.AccentColor = model.AccentColor(value) })
 					}

@@ -10,10 +10,11 @@ import (
 
 // SelectOption describes one selectable entry in DropdownSelect.
 type SelectOption struct {
-	ID    string
-	Value string
-	Label string
-	Hint  string
+	ID     string
+	Value  string
+	Label  string
+	Hint   string
+	Swatch ui.Color
 }
 
 // DropdownSelectState holds transient popover state for a single DropdownSelect control.
@@ -243,10 +244,19 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 						if rowID == "" && id != "" {
 							rowID = id + "-opt-" + o.Value
 						}
+						var customIcon func(c *ui.Context, size float32, colors theme.IconColors)
+						if o.Swatch.A > 0 {
+							swatch := o.Swatch
+							customIcon = func(c *ui.Context, _ float32, _ theme.IconColors) {
+								dot := MenuPx(theme.IconInline)
+								ui.Box(c).Size(dot, dot).Radius(theme.RadiusPill).Background(swatch).Shrink(0)
+							}
+						}
 						MenuRow(c, MenuItemSpec{
 							ID:         rowID,
 							Label:      o.Label,
 							Hint:       o.Hint,
+							CustomIcon: customIcon,
 							Checked:    o.Value == curVal,
 							HoverScope: hoverScope,
 							OnClick: func() {
@@ -283,6 +293,9 @@ func compactSelectWidthScaled(c *ui.Context, options []SelectOption, placeholder
 	}
 	for _, opt := range options {
 		rowW := measure(opt.Label)
+		if opt.Swatch.A > 0 {
+			rowW += (theme.IconInline + theme.Space8) * scale
+		}
 		if opt.Hint != "" {
 			hw, _ := c.MeasureText(0, ui.Span{Text: opt.Hint, Font: "monospace", Size: theme.FontMeta * scale})
 			rowW += theme.Space8*scale + hw
