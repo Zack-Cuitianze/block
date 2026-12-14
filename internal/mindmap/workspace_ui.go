@@ -64,12 +64,12 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
-		return 216
+		return 180
 	}
 	if w >= 430 {
-		return 152
+		return 120
 	}
-	return 98
+	return 66
 }
 
 func (st *BlockState) structureTools(c *ui.Context, id string, labels bool, cb Callbacks) {
@@ -549,7 +549,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	if mode == "" {
 		return
 	}
-	if cb.ReadOnly && mode != "ctx-blank" && mode != "zoom" && mode != "sheets" {
+	if cb.ReadOnly && mode != "zoom" && mode != "sheets" {
 		return
 	}
 	closePanel := func() { st.resetTools(); st.focusCanvas(c, cb); c.Invalidate() }
@@ -570,10 +570,13 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 	// --- Right-click blank canvas menu ---
 	if mode == "ctx-blank" {
-		var items []bui.MenuItemSpec
-		if !cb.ReadOnly {
-			plus := icons.TbPlus
-			items = append(items, bui.MenuItemSpec{
+		if cb.ReadOnly {
+			closePanel()
+			return
+		}
+		plus := icons.TbPlus
+		items := []bui.MenuItemSpec{
+			{
 				ID:    id + "-ctx-new-topic",
 				Label: theme.Tr("新建中心主题", "New central topic"),
 				Icon:  &plus,
@@ -583,36 +586,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					st.opAddTopicAt(wx, wy, cb)
 					c.Invalidate()
 				},
-			})
-		}
-		fitIcon := icons.MapFit
-		handIcon := icons.MapHand
-		handLbl := theme.Tr("切换到手形工具", "Switch to hand tool")
-		if st.hand {
-			handLbl = theme.Tr("切换到选择", "Switch to select")
-		}
-		items = append(items,
-			bui.MenuItemSpec{
-				ID:       id + "-ctx-fit",
-				Label:    theme.Tr("适配画布", "Fit canvas"),
-				Icon:     &fitIcon,
-				Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
-				OnClick: func() {
-					st.FitCanvas()
-					closePanel()
-				},
 			},
-			bui.MenuItemSpec{
-				ID:    id + "-ctx-hand",
-				Label: handLbl,
-				Icon:  &handIcon,
-				OnClick: func() {
-					st.hand = !st.hand
-					closePanel()
-				},
-			},
-		)
-		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-blank", Spec: spec, Width: bui.MenuPx(212), Items: items, OnDismiss: closePanel})
+		}
+		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-blank", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
 		return
 	}
 
@@ -662,7 +638,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		return
 	}
 
-	// --- Right-click node menu (and selection bar "…" menu) ---
+	// --- Right-click node menu (distinct from the selection floating bar) ---
 	if mode == "ctx-node" {
 		n := st.selectedNode()
 		if n == nil {
@@ -679,9 +655,15 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				sibLbl = theme.Tr("新建中心主题", "New central topic")
 			}
 			editIcon := icons.Pencil
+			hasLink := strings.TrimSpace(n.Link) != ""
+			linkWarn := hasLink && st.resolveLinkStatusCached(c.Now(), n.Link, cb) == LinkStatusBroken
 			linkIcon := icons.TbLink
 			linkLbl := theme.Tr("添加链接", "Add link")
-			if strings.TrimSpace(n.Link) != "" {
+			if linkWarn {
+				linkIcon = icons.LinkOff
+				linkLbl = theme.Tr("重连链接", "Fix link")
+			} else if hasLink {
+				linkIcon = icons.LinkEdit
 				linkLbl = theme.Tr("编辑链接", "Edit link")
 			}
 			items = append(items,
@@ -700,57 +682,29 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				},
 				bui.MenuItemSpec{
 					ID: id + "-node-link", Label: linkLbl, Icon: &linkIcon, Shortcut: mmShortcutLabel("⌘L", "Ctrl+L"),
-					OnClick: func() { st.resetTools(); st.beginLinkEdit(n); c.Invalidate() },
+					OnClick: func() {
+						st.resetTools()
+						if linkWarn {
+							st.beginLinkEditBroken(n)
+						} else {
+							st.beginLinkEdit(n)
+						}
+						c.Invalidate()
+					},
 				},
+				bui.MenuItemSpec{Separator: true},
 			)
 		}
-		allTask := true
-		for _, itemNode := range st.selection() {
-			allTask = allTask && itemNode.Task != nil
-		}
-		taskLbl := theme.Tr("设为任务", "Set as task")
-		if allTask {
-			taskLbl = theme.Tr("取消任务", "Remove task")
-		}
-		taskIcon := icons.Todo
+		delIcon := icons.Trash
 		items = append(items, bui.MenuItemSpec{
-			ID: id + "-node-task", Label: taskLbl, Icon: &taskIcon, Shortcut: mmShortcutLabel("⌘⌥T", "Ctrl+Alt+T"),
-			OnClick: func() { st.toggleTasks(cb); closePanel() },
-		})
-		if single && len(n.Children) > 0 {
-			foldIcon := icons.FoldAll
-			foldLbl := theme.Tr("折叠分支", "Collapse branch")
-			if n.Folded {
-				foldIcon = icons.UnfoldAll
-				foldLbl = theme.Tr("展开分支", "Expand branch")
-			}
-			items = append(items, bui.MenuItemSpec{
-				ID: id + "-node-fold", Label: foldLbl, Icon: &foldIcon, Shortcut: theme.Tr("空格", "Space"),
-				OnClick: func() { st.opToggleFold(); closePanel() },
-			})
-		}
-		brushIcon := icons.MapBrush
-		items = append(items, bui.MenuItemSpec{
-			ID: id + "-node-style", Label: theme.Tr("主题样式", "Topic style"), Icon: &brushIcon,
+			ID: id + "-node-del", Label: theme.Tr("删除所选", "Delete selected"), Icon: &delIcon, Shortcut: "⌫", Danger: true,
 			OnClick: func() {
-				st.popup = "style"
-				st.markID = ""
+				st.resetTools()
+				st.opDeleteWithNotice(c.Now(), cb)
+				st.focusCanvas(c, cb)
 				c.Invalidate()
 			},
 		})
-		delIcon := icons.Trash
-		items = append(items,
-			bui.MenuItemSpec{Separator: true},
-			bui.MenuItemSpec{
-				ID: id + "-node-del", Label: theme.Tr("删除所选", "Delete selected"), Icon: &delIcon, Shortcut: "⌫", Danger: true,
-				OnClick: func() {
-					st.resetTools()
-					st.opDeleteWithNotice(c.Now(), cb)
-					st.focusCanvas(c, cb)
-					c.Invalidate()
-				},
-			},
-		)
 		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-node", Spec: spec, Width: bui.MenuPx(218), Items: items, OnDismiss: closePanel})
 		return
 	}

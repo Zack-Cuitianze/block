@@ -4139,7 +4139,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			if fullscreen {
 				ui.Box(c.Key("mm-hdr-drag-l-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 			}
-			if !cb.ReadOnly && width >= 490 {
+			showStructure := !cb.ReadOnly && (st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+			if showStructure && width >= 490 {
 				st.structureTools(c, id, width >= 890, cb)
 			}
 			if fullscreen {
@@ -5519,7 +5520,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	if !cb.ReadOnly && cw < 490 {
+	showStructure := !cb.ReadOnly && (st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+	if showStructure && cw < 490 {
 		ui.Row(c.Key("mm-narrow-tools-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() { st.structureTools(c, id, false, cb) })
 	}
 	if showQuickChrome {
@@ -6262,12 +6264,9 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 
 func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Node, cb Callbacks) {
 	multi := st.hasMultiSelect()
-	btnCount := 2
-	if !multi {
-		btnCount = 3 // task, link, style
-		if len(sel.Children) > 0 {
-			btnCount++ // fold/unfold
-		}
+	btnCount := 2 // task, style
+	if !multi && len(sel.Children) > 0 {
+		btnCount++ // fold/unfold
 	}
 	x, y, visible := st.selectionBarPosition(sel, btnCount)
 	if !visible {
@@ -6327,36 +6326,12 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 			taskLbl = theme.Tr("取消任务", "Remove task")
 		}
 		renderPillBtn("mm-qb-task-"+id, icons.Todo, taskLbl, all, false, func() { st.toggleTasks(cb); st.focusCanvas(c, cb) })
-		if !multi {
-			// Link button (shows broken state if link is missing).
-			hasLink := strings.TrimSpace(sel.Link) != ""
-			linkWarn := hasLink && st.resolveLinkStatusCached(c.Now(), sel.Link, cb) == LinkStatusBroken
-			linkLbl := theme.Tr("添加链接", "Add link")
-			if linkWarn {
-				linkLbl = theme.Tr("重连", "Fix Link")
-			} else if hasLink {
-				linkLbl = theme.Tr("编辑链接", "Edit Link")
+		if !multi && len(sel.Children) > 0 {
+			glyph, label := icons.FoldAll, theme.Tr("折叠分支", "Collapse branch")
+			if sel.Folded {
+				glyph, label = icons.UnfoldAll, theme.Tr("展开分支", "Expand branch")
 			}
-			linkIcon := icons.TbLink
-			if linkWarn {
-				linkIcon = icons.LinkOff
-			} else if hasLink {
-				linkIcon = icons.LinkEdit
-			}
-			renderPillBtn("mm-qb-link-"+id, linkIcon, linkLbl, hasLink && !linkWarn, linkWarn, func() {
-				if linkWarn {
-					st.beginLinkEditBroken(sel)
-				} else {
-					st.beginLinkEdit(sel)
-				}
-			})
-			if len(sel.Children) > 0 {
-				glyph, label := icons.FoldAll, theme.Tr("折叠分支", "Collapse branch")
-				if sel.Folded {
-					glyph, label = icons.UnfoldAll, theme.Tr("展开分支", "Expand branch")
-				}
-				renderPillBtn("mm-qb-fold-"+id, glyph, label, false, false, func() { st.opToggleFold(); st.focusCanvas(c, cb) })
-			}
+			renderPillBtn("mm-qb-fold-"+id, glyph, label, false, false, func() { st.opToggleFold(); st.focusCanvas(c, cb) })
 		}
 		mapDivider(c)
 		style := st.mapButton(c, "mm-qb-style-"+id, icons.MapBrush, theme.Tr("主题样式", "Topic style"), st.popup == "style")
@@ -6385,23 +6360,7 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	wide := st.LastCanvasW >= 710
 	medium := st.LastCanvasW >= 430
 	hud.Children(func() {
-		handLbl := theme.Tr("手形工具 · 左键平移", "Hand · drag to pan")
-		handHint := theme.Tr("开启后可用左键拖动画布", "Enable left-drag panning")
-		if st.hand {
-			handLbl = theme.Tr("切换到选择", "Switch to select")
-			handHint = theme.Tr("点击恢复左键框选", "Click to restore box select")
-		}
-		hand := st.mapButton(c, "mm-hand-"+id, icons.MapHand, handLbl, st.hand)
-		if hand.Hovered() {
-			st.hoverHint = handHint
-		}
-		if hand.Clicked() {
-			st.hand = !st.hand
-			st.resetTools()
-			st.focusCanvas(c, cb)
-		}
 		if wide {
-			mapDivider(c)
 			outBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
 				ID:       "mm-hud-zout-" + id,
 				Label:    theme.Tr("缩小", "Zoom out"),
