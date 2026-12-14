@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T11:02:14.262Z",
-  "latest_version": "1.0.1109",
-  "latest_tag": "v1.0.1109",
+  "updated_at": "2026-12-14T11:07:19.170Z",
+  "latest_version": "1.0.1110",
+  "latest_tag": "v1.0.1110",
   "releases": [
+    {
+      "version": "1.0.1110",
+      "tag": "v1.0.1110",
+      "published_at": "2026-12-14T11:07:18Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1110",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "外观设置：可通过昼夜预览选择显示模式和插件主题，字体与系统选项可独立调整。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Appearance Settings: Choose day or night mode and plugin themes from a live preview, and adjust fonts and system options independently."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1110/block-macos-arm64.dmg",
+          "size": 38719714,
+          "sha256": "eb57ee361b3c5dfdf14e3e9496cc8dfe397b3a1ac5ff8d5cd1e91cb66a59e307"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1110/block-macos-x64.dmg",
+          "size": 41683764,
+          "sha256": "fe8ab00c46e34ec382cb3692d7e02d71019a75a4d20bf2d7a66d3950edb06b56"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1110/block-windows-x64-setup.exe",
+          "size": 36886505,
+          "sha256": "d78750eb3407199be3b1340ef72680b3e54a0f984adb7d79f3c10f811c98c4ed"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1110/block-linux-x64.deb",
+          "size": 37664512,
+          "sha256": "f32611dbdb80b9a4ddcb1252a3b6238d4adbce49cef272c0cc8f22a8fae6896e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1110/block-linux-x64.AppImage",
+          "size": 46598648,
+          "sha256": "7ddb72ef35ebad54cda390bff851ca20351341b97d4900a11594096a3e892b45"
+        }
+      ]
+    },
     {
       "version": "1.0.1109",
       "tag": "v1.0.1109",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-macos-arm64.dmg",
-          "size": 38709198,
-          "sha256": "9163d5151a2da45615f49a2c6eb061c500bb2ff5614c636398f4b8a74828dd97"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-macos-x64.dmg",
-          "size": 41672634,
-          "sha256": "c7931fc92c970ce231d220013702af7d3b0400e649940991691acc14b9b229b0"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-windows-x64-setup.exe",
-          "size": 36866192,
-          "sha256": "9926b919cb2da80ffabf345b4a448e61a1fdfd027b7611337df2f107a115bc96"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-linux-x64.deb",
-          "size": 37644362,
-          "sha256": "b0f4d05f724d2cacae9fc85ca0c8d62a3ed1458b76b92babe4941ec73656ba9a"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1109/block-linux-x64.AppImage",
-          "size": 46565880,
-          "sha256": "c84bc464ddcd0ac1561f7e915d4a2c43f6be7b240db156bb1b3ca571699cc984"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1108",
@@ -2483,33 +2510,6 @@
         "fixes": [
           "Video tab: The tab now uses Block’s built-in player instead of native WebView controls, and no longer supports picture-in-picture."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1060",
-      "tag": "v1.0.1060",
-      "published_at": "2026-12-08T08:21:04Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1060",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "视频：封面帧提取现已统一使用缓存，并接入五端封面预览。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Video: Cover frame extraction now uses a shared cache, and cover previews are available across all five platforms."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
