@@ -321,6 +321,9 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	if st.EditingID != 0 {
 		st.finishEdit(true, cb)
 	}
+	if !cb.ReadOnly && ensureTopicNames(st.Root, 0) {
+		st.commitChange(cb)
+	}
 	st.saveViewport()
 	if op == "go" {
 		st.activate(i)
@@ -399,6 +402,9 @@ func (st *BlockState) moveSheet(from, to int, cb Callbacks) {
 	}
 	if st.EditingID != 0 {
 		st.finishEdit(true, cb)
+	}
+	if !cb.ReadOnly && ensureTopicNames(st.Root, 0) {
+		st.commitChange(cb)
 	}
 	st.saveViewport()
 	st.pushUndo()

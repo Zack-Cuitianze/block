@@ -476,6 +476,28 @@ func FirstTopic(root *Node) *Node {
 	return nil
 }
 
+// defaultCentralTopicText returns the localized fallback title for any unnamed
+// central topic (first or newly created).
+func defaultCentralTopicText() string {
+	return theme.Tr("中心主题", "Central Topic")
+}
+
+// ensureTopicNames guarantees every central topic has a non-empty name
+// (optionally skipping skipID while an outline title input is actively focused).
+func ensureTopicNames(root *Node, skipID int) bool {
+	changed := false
+	for _, t := range Topics(root) {
+		if t == nil || (skipID != 0 && t.ID == skipID) {
+			continue
+		}
+		if strings.TrimSpace(t.Text) == "" {
+			t.Text = defaultCentralTopicText()
+			changed = true
+		}
+	}
+	return changed
+}
+
 // NormalizeForest collapses a forest container with a single central topic back into
 // a plain tree and returns the effective root. Empty forests get a default topic.
 func NormalizeForest(root *Node) *Node {
@@ -483,7 +505,7 @@ func NormalizeForest(root *Node) *Node {
 		return root
 	}
 	if len(root.Children) == 0 {
-		root.Children = []*Node{{Text: "中心主题", Parent: root}}
+		root.Children = []*Node{{Text: defaultCentralTopicText(), Parent: root}}
 	}
 	if len(root.Children) == 1 {
 		only := root.Children[0]
@@ -566,9 +588,12 @@ func ParseMarkdown(src string) *Node {
 		}
 		t := strings.TrimSpace(title)
 		if t == "" {
-			t = "中心主题"
+			t = defaultCentralTopicText()
 		}
 		text, link := parseInlineLink(t)
+		if strings.TrimSpace(text) == "" {
+			text = defaultCentralTopicText()
+		}
 		root = &Node{Text: text, Link: link}
 		stack = []stackEntry{{node: root, indent: -1, heading: 1}}
 	}
@@ -586,6 +611,9 @@ func ParseMarkdown(src string) *Node {
 			task, restText := parseTaskPrefix(rest)
 			if root == nil {
 				text, link := parseInlineLink(restText)
+				if strings.TrimSpace(text) == "" {
+					text = defaultCentralTopicText()
+				}
 				root = &Node{Decor: decor, Text: text, Link: link, Task: task, PosX: posX, PosY: posY, HasPos: hasPos}
 				stack = []stackEntry{{node: root, indent: -1, heading: lvl}}
 				topLevel = lvl
@@ -600,6 +628,9 @@ func ParseMarkdown(src string) *Node {
 				}
 				stack = []stackEntry{{node: root, indent: -1, heading: 0}}
 				text, link := parseInlineLink(restText)
+				if strings.TrimSpace(text) == "" {
+					text = defaultCentralTopicText()
+				}
 				node := &Node{Decor: decor, Text: text, Link: link, Task: task, Parent: root, PosX: posX, PosY: posY, HasPos: hasPos}
 				root.Children = append(root.Children, node)
 				stack = append(stack, stackEntry{node: node, indent: -1, heading: lvl})
@@ -620,7 +651,7 @@ func ParseMarkdown(src string) *Node {
 		// List item line: optional indent + (- | * | + | 1.) + space + content
 		indent, content, ok := parseListLine(rawLine)
 		if ok {
-			ensureRoot("中心主题")
+			ensureRoot(defaultCentralTopicText())
 			task, rest := parseTaskPrefix(content)
 			text, link := parseInlineLink(rest)
 			// Pop list entries with indent >= current indent; keep heading ancestors intact.
@@ -661,7 +692,8 @@ func ParseMarkdown(src string) *Node {
 		}
 	}
 
-	ensureRoot("中心主题")
+	ensureRoot(defaultCentralTopicText())
+	ensureTopicNames(root, 0)
 	if !root.Virtual {
 		root.HasPos = false // a lone central topic has nowhere to be pinned against
 	}
@@ -707,7 +739,7 @@ func splitTopicPos(line string) (rest string, x, y float32, ok bool) {
 // SerializeMarkdown renders a Node tree into clean, round-trip Markdown.
 func SerializeMarkdown(root *Node) string {
 	if root == nil {
-		return "# 中心主题\n"
+		return "# " + defaultCentralTopicText() + "\n"
 	}
 	var b strings.Builder
 	if root.Virtual {

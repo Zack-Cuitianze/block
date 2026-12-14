@@ -280,6 +280,9 @@ func (st *BlockState) commitOutlineLiveText(nodeID int, raw string, cb Callbacks
 		return
 	}
 	next := normalizeNodeLineEndings(raw)
+	if n.IsTopic() && strings.TrimSpace(next) == "" {
+		next = defaultCentralTopicText()
+	}
 	if next == n.Text {
 		return
 	}
@@ -753,6 +756,13 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					st.OutlineUndoNodeID = rootID
 				}
 				activeRoot.Text = next
+				st.commitChange(cb)
+			}
+		}
+		if !cb.ReadOnly && ta.FocusLeft() && activeRoot.IsTopic() && strings.TrimSpace(activeRoot.Text) == "" {
+			pendingDeleteSelf := st.outlinePending != nil && st.outlinePending.kind == outlineActDeleteNode && st.outlinePending.nodeID == rootID
+			if !pendingDeleteSelf {
+				activeRoot.Text = defaultCentralTopicText()
 				st.commitChange(cb)
 			}
 		}
@@ -1548,6 +1558,10 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		if cb.ReadOnly {
 			return
 		}
+		restoredTitle := section.IsTopic() && strings.TrimSpace(section.Text) == ""
+		if restoredTitle {
+			section.Text = defaultCentralTopicText()
+		}
 		if len(section.Children) == 0 {
 			st.pushUndo()
 			st.OutlineUndoNodeID = 0
@@ -1556,6 +1570,9 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			st.commitChange(cb)
 			st.focusOutlineNode(created.ID, 0)
 		} else {
+			if restoredTitle {
+				st.commitChange(cb)
+			}
 			first := section.Children[0]
 			st.focusOutlineNode(first.ID, 0)
 		}
@@ -1563,6 +1580,10 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		return
 	case outlineActTitleDown:
 		section := st.outlineSection(activeRoot, act.nodeID)
+		if !cb.ReadOnly && section.IsTopic() && strings.TrimSpace(section.Text) == "" {
+			section.Text = defaultCentralTopicText()
+			st.commitChange(cb)
+		}
 		if len(section.Children) > 0 {
 			first := section.Children[0]
 			st.focusOutlineNode(first.ID, 0)
@@ -1576,6 +1597,9 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		target := activeRoot.FindByID(act.nodeID)
 		if target == nil {
 			return
+		}
+		if target.IsTopic() && strings.TrimSpace(target.Text) == "" {
+			target.Text = defaultCentralTopicText()
 		}
 		st.pushUndo()
 		st.OutlineUndoNodeID = 0
@@ -1659,6 +1683,9 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		c.Invalidate()
 	case outlineActDeleteNode:
 		if cb.ReadOnly || !isDeletable(node) {
+			return
+		}
+		if node.IsTopic() && len(Topics(st.Root)) <= 1 {
 			return
 		}
 		wasTopic := node.IsTopic()

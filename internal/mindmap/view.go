@@ -1323,6 +1323,16 @@ func (st *BlockState) commitChange(cb Callbacks) {
 		return
 	}
 	st.Root = NormalizeForest(st.Root)
+	for _, t := range Topics(st.Root) {
+		if t != nil && t.ID == 0 {
+			t.ID = st.allocID()
+		}
+	}
+	skipTopicID := 0
+	if st.View == ViewOutline && st.OutlineFocusID != 0 {
+		skipTopicID = st.OutlineFocusID
+	}
+	ensureTopicNames(st.Root, skipTopicID)
 	st.cleanMarks()
 	updateProgress(st.Root)
 	walkMap(st.Root, func(n *Node) {
@@ -1574,7 +1584,7 @@ func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
 			}
 		}
 	}
-	topic := &Node{ID: st.allocID(), Text: theme.Tr("新主题", "New Topic"), Parent: forest}
+	topic := &Node{ID: st.allocID(), Text: defaultCentralTopicText(), Parent: forest}
 	kids := append(forest.Children, nil)
 	copy(kids[idx+1:], kids[idx:])
 	kids[idx] = topic
@@ -1747,6 +1757,9 @@ func isDeletable(n *Node) bool {
 
 func (st *BlockState) opDeleteBranch(n *Node, cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil || !isDeletable(n) {
+		return
+	}
+	if n.IsTopic() && len(Topics(st.Root)) <= 1 {
 		return
 	}
 	if lock, ok := st.lockedInSubtree(n); ok {
@@ -2619,6 +2632,10 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 			st.commitChange(cb)
 		}
 	}
+	if n != nil && n.IsTopic() && strings.TrimSpace(n.Text) == "" {
+		n.Text = defaultCentralTopicText()
+		st.commitChange(cb)
+	}
 	st.EditFresh = false
 }
 
@@ -2920,6 +2937,9 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 		st.HintScroll.X = 0
 	}
 	st.View = mode
+	if ensureTopicNames(st.Root, 0) {
+		st.commitChange(cb)
+	}
 	st.fsCamAnimActive = false
 	if mode == ViewMap {
 		st.AutoFitPending = true
@@ -5933,6 +5953,8 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			case ui.KeyUp, ui.KeyDown, ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd:
 				st.setSingleSelection(st.rootTopicID())
 				st.EnsureVisiblePending = true
+				return true
+			case ui.KeyBackspace, ui.KeyDelete:
 				return true
 			case ui.KeyF3:
 				if !theme.IsMacOS() && st.FindOpen {

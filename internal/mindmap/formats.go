@@ -82,11 +82,9 @@ func ImportBytes(filename string, data []byte) (*Node, ImportReport, error) {
 		return nil, report, err
 	}
 	if root == nil {
-		root = &Node{Text: "中心主题"}
+		root = &Node{Text: defaultCentralTopicText()}
 	}
-	if !root.Virtual && strings.TrimSpace(root.Text) == "" {
-		root.Text = "中心主题"
-	}
+	ensureTopicNames(root, 0)
 	root.RepairParents(nil)
 	root.AssignIDs(0)
 	report.Nodes, report.Tasks, report.Links = root.CountStats()
@@ -233,7 +231,7 @@ func importOPML(data []byte, report *ImportReport) (*Node, error) {
 	case 0:
 		title := strings.TrimSpace(doc.Head.Title)
 		if title == "" {
-			title = "中心主题"
+			title = defaultCentralTopicText()
 		}
 		return &Node{Text: title}, nil
 	case 1:
@@ -241,7 +239,7 @@ func importOPML(data []byte, report *ImportReport) (*Node, error) {
 	default:
 		title := strings.TrimSpace(doc.Head.Title)
 		if title == "" {
-			title = "中心主题"
+			title = defaultCentralTopicText()
 		}
 		root := &Node{Text: title}
 		for _, o := range doc.Body.Outlines {
@@ -369,11 +367,11 @@ func importFreeMind(data []byte, report *ImportReport) (*Node, error) {
 
 	switch len(m.Nodes) {
 	case 0:
-		return &Node{Text: "中心主题"}, nil
+		return &Node{Text: defaultCentralTopicText()}, nil
 	case 1:
 		return convert(m.Nodes[0]), nil
 	default:
-		root := &Node{Text: "中心主题"}
+		root := &Node{Text: defaultCentralTopicText()}
 		for _, mn := range m.Nodes {
 			root.Children = append(root.Children, convert(mn))
 		}
