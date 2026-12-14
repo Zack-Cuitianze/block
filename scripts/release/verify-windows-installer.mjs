@@ -99,13 +99,22 @@ async function waitFor(label, timeoutMs, probe) {
 }
 
 async function exitCodeWithin(run, label, timeoutMs) {
-  const timeout = sleep(timeoutMs).then(() => "timeout");
-  const code = await Promise.race([run.exited, timeout]);
-  if (code === "timeout") {
-    run.child.kill();
-    throw new Error(`${label} did not exit within ${timeoutMs}ms`);
+  // Promise.race does not cancel its losing timer. A successful installer must
+  // not keep Node running until every 2–3 minute watchdog has expired.
+  let timer;
+  const timeout = new Promise((resolveTimeout) => {
+    timer = setTimeout(() => resolveTimeout("timeout"), timeoutMs);
+  });
+  try {
+    const code = await Promise.race([run.exited, timeout]);
+    if (code === "timeout") {
+      run.child.kill();
+      throw new Error(`${label} did not exit within ${timeoutMs}ms`);
+    }
+    return code;
+  } finally {
+    clearTimeout(timer);
   }
-  return code;
 }
 
 function readLastUpdateError() {
@@ -518,14 +527,22 @@ async function silentMachineUninstall() {
   assert.ok(!readUninstallMetadata("HKLM", MACHINE_DIR), `HKLM uninstall entry survived for ${MACHINE_DIR}`);
 }
 
+const scope = process.argv[5] ?? "all";
+assert.ok(["all", "user", "machine"].includes(scope), `Unknown setup verification scope: ${scope}`);
 await killBlockAndWait();
 try {
-  await interactiveUserInstallWithChangeDir();
-  await seamlessUserUpdateAndRunningUninstallGuard();
-  await rejectUnsafeAllUsersDirectory();
-  await machineInstallCoexistenceAndUpdate();
-  await silentMachineUninstall();
-  console.log("Windows setup verified (UI, Change Location, icons, ACL guard, per-user & machine-wide updates, uninstall).");
+  // Each scope runs on its own Windows VM. Keep each install, update, and
+  // uninstall sequence together, including both installs for the coexistence check.
+  if (scope !== "machine") {
+    await interactiveUserInstallWithChangeDir();
+    await seamlessUserUpdateAndRunningUninstallGuard();
+    await rejectUnsafeAllUsersDirectory();
+  }
+  if (scope !== "user") {
+    await machineInstallCoexistenceAndUpdate();
+    await silentMachineUninstall();
+  }
+  console.log(`Windows setup verified (${scope}).`);
 } finally {
   try { await killBlockAndWait(); } catch {}
   try { rmSync(SMOKE_ROOT, { recursive: true, force: true }); } catch {}
