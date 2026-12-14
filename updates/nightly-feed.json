@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-14T15:14:25.770Z",
-  "latest_version": "1.0.1120",
-  "latest_tag": "v1.0.1120",
+  "updated_at": "2026-12-14T15:33:46.571Z",
+  "latest_version": "1.0.1121",
+  "latest_tag": "v1.0.1121",
   "releases": [
+    {
+      "version": "1.0.1121",
+      "tag": "v1.0.1121",
+      "published_at": "2026-12-14T15:33:45Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1121",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "思维导图：光晕颜色与标记颜色保持一致，边框样式选项新增无边框。"
+        ],
+        "fixes": [
+          "速记：外部面板（如 Raycast）打开时，速记保留焦点和粘贴目标。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Mind Map: Halos now match the marker color, and the frame style selection includes a borderless option."
+        ],
+        "fixes": [
+          "Quick Notes: Focus and the paste target are preserved when external panels such as Raycast open."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-macos-arm64.dmg",
+          "size": 38743987,
+          "sha256": "080b10ccb6bd8c4f682a032ba22a3d2eb2f3b6a85cfbee60262a071bc8c5252f"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-macos-x64.dmg",
+          "size": 41717070,
+          "sha256": "7e1a8a650c228ff7011e77ffa992361894c1d3b8502473a1f24f7045d42caee2"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-windows-x64-setup.exe",
+          "size": 36912786,
+          "sha256": "acc8625108e72e9fc0a36726a488fd0e5dc8d0b89c47aeb6ac65173d2081e303"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64.deb",
+          "size": 37679300,
+          "sha256": "bcd688820c54a24a760b096472fc708c3afae2e5b4c9290321fa87b28dbd9978"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1121/block-linux-x64.AppImage",
+          "size": 46602744,
+          "sha256": "7fcb2db2fa9c7ebac314e139b9f75496713ad9b84b09dfedcc31634a41578531"
+        }
+      ]
+    },
     {
       "version": "1.0.1120",
       "tag": "v1.0.1120",
@@ -36,38 +98,7 @@
           "Mind Map: Adjusted the view to match the upstream removal of the hover hint."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-macos-arm64.dmg",
-          "size": 38734877,
-          "sha256": "f3248ccbd31b36c67b22198a162c6a4cdf0e74c0559b27366c27c60486c0d381"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-macos-x64.dmg",
-          "size": 41696820,
-          "sha256": "84814f4d93978272c272a1488549cfa8a666308339d82ecbef238d770efcfa45"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-windows-x64-setup.exe",
-          "size": 36902574,
-          "sha256": "72f320e559c4f395b5c9c3d0b9ba37f43c3b3ec3dab55514a4ab85f4dd77c703"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-linux-x64.deb",
-          "size": 37681406,
-          "sha256": "642cd72d70b86d1ff39de5871ee37338db6b0a21c1b9597b1554fac3ec3d90f0"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1120/block-linux-x64.AppImage",
-          "size": 46610936,
-          "sha256": "10fe40d83e940daa59b8c7a7974b47ae286c060da6a0f655499ceea0afd7b5ef"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1119",
@@ -2475,33 +2506,6 @@
           "Corner Dock: Find bars now appear in the top-right dock."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1070",
-      "tag": "v1.0.1070",
-      "published_at": "2026-12-08T14:27:03Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1070",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "快捷键：文本框聚焦时，插件快捷键现在会交由宿主处理，因此可以在查找栏使用复制路径命令。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Shortcuts: Plugin shortcuts now reach the host when a text field has focus, so Copy Path works in the search bar."
-        ],
         "other": []
       },
       "assets": []
