@@ -4,8 +4,9 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rm
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appName, normalizeArch, verifySignature } from "../app-bundle.mjs";
+import { appName, buildWebAssets, normalizeArch, verifySignature } from "../app-bundle.mjs";
 import { buildApp } from "../build-app.mjs";
+import { loadFileAssociations } from "../file-associations.mjs";
 import { installerFor } from "./allowed-assets.mjs";
 import { applyReleasePlanVersion, ROOT } from "./select-release.mjs";
 
@@ -50,10 +51,14 @@ const DMGBUILD_VERSION = "1.6.5";
 const DMG_ASSETS = resolve(ROOT, "scripts/release/dmg");
 
 function ensureDmgbuild() {
-  const venv = resolve(ROOT, "dist/.dmgbuild-venv");
+  const customVenv = process.env.BLOCK_DMGBUILD_VENV?.trim();
+  const venv = customVenv ? resolve(customVenv) : resolve(ROOT, "dist/.dmgbuild-venv");
   const bin = join(venv, "bin/dmgbuild");
   const marker = join(venv, `.dmgbuild-${DMGBUILD_VERSION}`);
-  if (existsSync(bin) && existsSync(marker)) return bin;
+  if (existsSync(bin) && existsSync(marker)) {
+    const probe = spawnSync(bin, ["--help"], { stdio: "ignore" });
+    if (probe.status === 0) return bin;
+  }
   rmSync(venv, { recursive: true, force: true });
   const steps = [
     ["python3", ["-m", "venv", venv]],
@@ -145,10 +150,17 @@ export async function packageRelease(arches = resolveTargetArches()) {
   const version = applyReleasePlanVersion();
   mkdirSync(RELEASE_DIR, { recursive: true });
 
-  // Build each arch sequentially (buildApp shares dist/ staging), while overlapping
-  // hdiutil DMG compression in the background with the next arch's Go compilation.
-  // DMG builds are chained: each one mounts a volume named "Block".
-  const dmgbuild = ensureDmgbuild();
+  // Build the shared browser editor WASM once while warming file associations and dmgbuild,
+  // then build each arch without re-running build-web.go while overlapping DMG compression
+  // in the background with the next arch's Go compilation.
+  const webBuildPromise = buildWebAssets(ROOT);
+  let dmgbuild;
+  try {
+    loadFileAssociations(ROOT);
+    dmgbuild = ensureDmgbuild();
+  } finally {
+    await webBuildPromise;
+  }
   const dmgTasks = [];
   let dmgQueue = Promise.resolve();
   for (const rawArch of arches) {
@@ -159,6 +171,7 @@ export async function packageRelease(arches = resolveTargetArches()) {
       platform: "darwin",
       arch: normalizeArch(rawArch),
       publishRoot: false,
+      skipWebBuild: true,
     });
     const appBundle = built.archArtifact;
     assert.ok(existsSync(appBundle), `App bundle missing at ${appBundle}`);

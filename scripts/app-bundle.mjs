@@ -333,17 +333,35 @@ export function feedbackBuildHash(root = repoRoot) {
   return createHash("sha256").update(`${endpoint}\0${clientToken}`).digest("hex").slice(0, 16);
 }
 
-export async function goBuild({ root = repoRoot, goos, goarch, outFile, profile = "fast", useMygo = false, tempDir } = {}) {
+export async function buildWebAssets(root = repoRoot) {
+  const web = spawn("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
+  const [status] = await once(web, "close");
+  if (status !== 0) throw new Error("Could not build the collaboration editor for browsers");
+}
+
+export async function goBuild({
+  root = repoRoot,
+  goos,
+  goarch,
+  outFile,
+  profile = "fast",
+  useMygo = false,
+  tempDir,
+  skipWebBuild = process.env.BLOCK_SKIP_WEB_BUILD === "1",
+} = {}) {
   mkdirSync(dirname(outFile), { recursive: true });
   const env = { ...process.env, CGO_ENABLED: "0" };
-  const web = spawn("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
-  const finished = once(web, "close");
-  try {
-    // The plist helper is independent of the embedded web editor. Warm its in-process cache.
-    if (goos === "darwin" && profile === "fast") loadFileAssociations();
-  } finally {
-    const [status] = await finished;
-    if (status !== 0) throw new Error("Could not build the collaboration editor for browsers");
+  if (!skipWebBuild) {
+    const web = spawn("go", ["run", "./scripts/build-web.go"], { cwd: root, stdio: "inherit" });
+    const finished = once(web, "close");
+    try {
+      // The plist helper is independent of the embedded web editor. Warm its in-process cache
+      // for both fast and release macOS builds so assembleMacBundle does not stall later.
+      if (goos === "darwin") loadFileAssociations(root);
+    } finally {
+      const [status] = await finished;
+      if (status !== 0) throw new Error("Could not build the collaboration editor for browsers");
+    }
   }
   if (tempDir) env.TMPDIR = tempDir;
   if (useMygo) {

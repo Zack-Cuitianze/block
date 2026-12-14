@@ -48,6 +48,7 @@ const NON_SHIPPABLE_EXACT = new Set([
   ".github/workflows/ci.yml",
   ".github/workflows/prune-release-assets.yml",
   ".github/workflows/promote-stable.yml",
+  ".github/workflows/release-deltas.yml",
   "scripts/lint_design.py",
   "scripts/gen_ai_map.py",
   "scripts/dump_ai_state.py",

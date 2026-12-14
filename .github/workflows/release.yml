@@ -140,8 +140,7 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
     runs-on: macos-15
-    # Package and upload the mandatory DMGs before spending time on optional deltas.
-    timeout-minutes: 55
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,13 +163,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
+          key: go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
-            go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
+            go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
+      - name: Cache dmgbuild venv
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dmgbuild-venv
+          key: dmgbuild-1.6.5-${{ runner.os }}-${{ runner.arch }}
       - name: Build release .app and DMG
         env:
           BLOCK_ARCHES: arm64,x64
+          BLOCK_DMGBUILD_VENV: ${{ runner.temp }}/dmgbuild-venv
           BLOCK_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           BLOCK_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
           BLOCK_FEEDBACK_URL: ${{ secrets.BLOCK_FEEDBACK_URL }}
@@ -194,68 +198,17 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
-      - name: Generate macOS delta patches
-        id: deltas
-        # A step timeout is recoverable; a job timeout prevents publishing even complete DMGs.
-        timeout-minutes: 32
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          ARM64_DMG: ${{ steps.installer.outputs.arm64 }}
-          X64_DMG: ${{ steps.installer.outputs.x64 }}
-        run: |
-          missing=()
-          command -v bsdiff >/dev/null 2>&1 || missing+=(bsdiff)
-          command -v xz >/dev/null 2>&1 || missing+=(xz)
-          command -v brotli >/dev/null 2>&1 || missing+=(brotli)
-          if [ "${#missing[@]}" -gt 0 ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}" || echo "::warning title=generate-deltas::brew install ${missing[*]} failed; continuing with pure-Go fallback"
-          fi
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bpatch" ./cmd/bpatch
-          mkdir -p dist/release-deltas
-          node scripts/release/generate-deltas.mjs \
-            --target macos-arm64 \
-            --to-version "$VERSION" \
-            --target-path dist/darwin-arm64/Block.app \
-            --full-installer "dist/release/$ARM64_DMG" \
-            --out-dir dist/release-deltas \
-            --bpatch-bin "$RUNNER_TEMP/bpatch" &
-          pid_arm64=$!
-          node scripts/release/generate-deltas.mjs \
-            --target macos-x64 \
-            --to-version "$VERSION" \
-            --target-path dist/darwin-amd64/Block.app \
-            --full-installer "dist/release/$X64_DMG" \
-            --out-dir dist/release-deltas \
-            --bpatch-bin "$RUNNER_TEMP/bpatch" &
-          pid_x64=$!
-          wait "$pid_arm64"
-          wait "$pid_x64"
-      - uses: actions/upload-artifact@v4
-        if: steps.deltas.outcome == 'success'
-        continue-on-error: true
-        with:
-          name: block-deltas-macos
-          path: |
-            dist/release-deltas/*.bpatch
-            dist/release-deltas/deltas-*.json
-          compression-level: 0
-          if-no-files-found: ignore
-          retention-days: 14
 
   release-linux-windows:
     name: Linux & Windows x64 installers
     needs: [prepare]
     if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
-          fetch-depth: 0
           persist-credentials: false
       - name: Cache Go modules
         uses: actions/cache@v4
@@ -266,10 +219,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ env.SOURCE_SHA }}
+          key: go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
-            go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
+            go-build-v2-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
       - name: Cache appimagetool
         uses: actions/cache@v4
         with:
@@ -279,7 +231,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/apt-debs
-          key: apt-debs-ubuntu-24.04-patchelf-nsis-deltas-v1
+          key: apt-debs-ubuntu-24.04-patchelf-nsis-v2
       - name: Setup Node, Go, and packaging tools
         run: |
           bash scripts/ci/setup-node.sh 22 &
@@ -290,10 +242,6 @@ jobs:
             missing=()
             command -v patchelf >/dev/null 2>&1 || missing+=(patchelf)
             command -v makensis >/dev/null 2>&1 || missing+=(nsis)
-            command -v bsdiff >/dev/null 2>&1 || missing+=(bsdiff)
-            command -v xz >/dev/null 2>&1 || missing+=(xz-utils)
-            command -v brotli >/dev/null 2>&1 || missing+=(brotli)
-            command -v 7z >/dev/null 2>&1 || missing+=(p7zip-full)
             if [ "${#missing[@]}" -gt 0 ]; then
               deb_dir="$RUNNER_TEMP/apt-debs"
               mkdir -p "$deb_dir/partial"
@@ -414,35 +362,6 @@ jobs:
             echo "deb=$(node scripts/release/allowed-assets.mjs linux x64 deb)"
             echo "win=$(node scripts/release/allowed-assets.mjs windows x64 exe)"
           } >> "$GITHUB_OUTPUT"
-      - name: Generate Windows and Linux delta patches
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          LINUX_APP: ${{ steps.installer.outputs.app }}
-          WIN_EXE: ${{ steps.installer.outputs.win }}
-        run: |
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bpatch" ./cmd/bpatch
-          mkdir -p dist/release-deltas
-          node scripts/release/generate-deltas.mjs \
-            --target windows-x64 \
-            --to-version "$VERSION" \
-            --target-path dist/release-bin/windows-amd64/block.exe \
-            --full-installer "dist/release/$WIN_EXE" \
-            --out-dir dist/release-deltas \
-            --bpatch-bin "$RUNNER_TEMP/bpatch" &
-          pid_win_delta=$!
-          node scripts/release/generate-deltas.mjs \
-            --target linux-x64 \
-            --to-version "$VERSION" \
-            --target-path "dist/release/$LINUX_APP" \
-            --full-installer "dist/release/$LINUX_APP" \
-            --out-dir dist/release-deltas \
-            --bpatch-bin "$RUNNER_TEMP/bpatch" &
-          pid_linux_delta=$!
-          wait "$pid_win_delta"
-          wait "$pid_linux_delta"
       - uses: actions/upload-artifact@v4
         with:
           name: block-installer-linux-windows-x64
@@ -452,16 +371,6 @@ jobs:
             dist/release/${{ steps.installer.outputs.win }}
           compression-level: 0
           if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: block-deltas-linux-windows-x64
-          path: |
-            dist/release-deltas/*.bpatch
-            dist/release-deltas/deltas-*.json
-          compression-level: 0
-          if-no-files-found: ignore
           retention-days: 14
 
   # Installs the packaged setup on real Windows through Block's own setup window
@@ -538,21 +447,6 @@ jobs:
           pattern: block-installer-*
           merge-multiple: true
           path: dist/release
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: block-deltas-*
-          merge-multiple: true
-          path: dist/release-deltas
-      - name: Stage delta patches for release
-        shell: bash
-        run: |
-          shopt -s nullglob
-          if [ -d dist/release-deltas ]; then
-            for f in dist/release-deltas/*.bpatch; do
-              cp -f "$f" dist/release/
-            done
-          fi
       - uses: actions/upload-artifact@v4
         if: needs.prepare.outputs.publish != 'yes'
         with:
@@ -566,7 +460,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: node scripts/release/publish-release.mjs --delta-manifests dist/release-deltas
+        run: node scripts/release/publish-release.mjs
       - name: Prune and verify release assets
         if: needs.prepare.outputs.publish == 'yes'
         env:

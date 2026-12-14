@@ -125,18 +125,38 @@ export function fetchReleaseById(id) {
 
 function uploadReleaseAsset(releaseId, name, filePath) {
   const url = `https://uploads.github.com/repos/${REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`;
-  return JSON.parse(
-    gh([
-      "api",
-      "--method",
-      "POST",
-      "-H",
-      "Content-Type: application/octet-stream",
-      "--input",
-      filePath,
-      url,
-    ]),
-  );
+  return new Promise((resolveUpload, rejectUpload) => {
+    const child = spawn(
+      "gh",
+      [
+        "api",
+        "--method",
+        "POST",
+        "-H",
+        "Content-Type: application/octet-stream",
+        "--input",
+        filePath,
+        url,
+      ],
+      { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("error", rejectUpload);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        rejectUpload(new Error(`gh api upload ${name} exited ${code}: ${stderr.trim() || stdout.trim()}`));
+        return;
+      }
+      try {
+        resolveUpload(JSON.parse(stdout));
+      } catch (err) {
+        rejectUpload(new Error(`Invalid JSON uploading ${name}: ${err?.message || err}`));
+      }
+    });
+  });
 }
 
 export async function verifyReleaseAssets(
@@ -477,11 +497,8 @@ export async function publishRelease({ skipWriteback = false, deltaManifestsDir 
         }
       }
 
-      for (const name of assets) {
-        if (!validUploaded.has(name)) {
-          uploadReleaseAsset(draft.id, name, assetPathMap[name]);
-        }
-      }
+      const pendingUploads = assets.filter((name) => !validUploaded.has(name));
+      await Promise.all(pendingUploads.map((name) => uploadReleaseAsset(draft.id, name, assetPathMap[name])));
 
       const verifiedDraft = fetchReleaseById(draft.id);
       await verifyReleaseAssets(verifiedDraft, assets, assetSizes, fallbackHashes, tag);

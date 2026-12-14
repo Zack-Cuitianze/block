@@ -62,6 +62,7 @@ export async function buildApp({
   arch = normalizeArch(process.arch),
   useMygo = process.env.BLOCK_USE_MYGO === "1",
   publishRoot = true,
+  skipWebBuild = process.env.BLOCK_SKIP_WEB_BUILD === "1",
 } = {}) {
   const targetPlatform = normalizePlatform(platform);
   const targetArch = normalizeArch(arch);
@@ -109,7 +110,7 @@ export async function buildApp({
       job.staging = timer.measure("workspace_temp", () => workspaceTemp());
       const stageBin = join(job.staging, "block");
       await timer.measure("go_build", () =>
-        goBuild({ root, goos: "darwin", goarch: targetArch, outFile: stageBin, profile, useMygo, tempDir: job.staging }),
+        goBuild({ root, goos: "darwin", goarch: targetArch, outFile: stageBin, profile, useMygo, tempDir: job.staging, skipWebBuild }),
       );
       if (profile === "release") {
         timer.measure("system_libraries", () => assertSystemLibraries(stageBin));

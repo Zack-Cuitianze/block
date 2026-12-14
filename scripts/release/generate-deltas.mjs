@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   createReadStream,
@@ -128,8 +128,8 @@ export async function selectBaselineReleases({
   target,
   toVersion,
   fromTags = [],
-  maxNightly = 3,
-  maxStable = 3,
+  maxNightly = 2,
+  maxStable = 1,
 } = {}) {
   const assetName = DELTA_TARGET_ASSETS[target];
   if (!assetName) throw new Error(`Unsupported delta target: ${target}`);
@@ -405,60 +405,68 @@ function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath }, co
   const args = [...runner.prefixArgs, subcommand];
   if (codec !== "auto") args.push("--codec", codec);
   args.push(basePath, targetPath, outPath);
-  const res = spawnSync(runner.cmd, args, {
-    cwd: ROOT,
-    env: { ...process.env, CGO_ENABLED: "0" },
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
+  return new Promise((resolveDiff, rejectDiff) => {
+    const child = spawn(runner.cmd, args, {
+      cwd: ROOT,
+      env: { ...process.env, CGO_ENABLED: "0" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("error", rejectDiff);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        rejectDiff(new Error(`bpatch ${subcommand} exited ${code}: ${(stderr || stdout).trim()}`));
+        return;
+      }
+      const lines = stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      let parsed = null;
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        if (lines[i].startsWith("{") && lines[i].endsWith("}")) {
+          try {
+            parsed = JSON.parse(lines[i]);
+            break;
+          } catch {}
+        }
+      }
+      if (!parsed || typeof parsed !== "object") {
+        rejectDiff(new Error(`bpatch ${subcommand} did not emit valid JSON: ${stdout.trim()}`));
+        return;
+      }
+      const format = String(parsed.format || "").trim();
+      const fromSha = String(parsed.from_sha256 || "").trim().toLowerCase();
+      const toSha = String(parsed.to_sha256 || "").trim().toLowerCase();
+      const patchSha = String(parsed.patch_sha256 || parsed.sha256 || "").trim().toLowerCase();
+      if (!VALID_FORMATS.has(format)) {
+        rejectDiff(new Error(`Unsupported bpatch format emitted: ${format}`));
+        return;
+      }
+      if (!SHA256_HEX_RE.test(fromSha) || !SHA256_HEX_RE.test(toSha)) {
+        rejectDiff(new Error(`Invalid from/to sha256 emitted by bpatch`));
+        return;
+      }
+      if (!existsSync(outPath)) {
+        rejectDiff(new Error(`bpatch output file missing: ${outPath}`));
+        return;
+      }
+      resolveDiff({ format, fromSha, toSha, patchSha });
+    });
   });
-  if (res.error) throw res.error;
-  if (res.status !== 0) {
-    throw new Error(`bpatch ${subcommand} exited ${res.status}: ${(res.stderr || res.stdout || "").trim()}`);
-  }
-  const lines = String(res.stdout || "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  let parsed = null;
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (lines[i].startsWith("{") && lines[i].endsWith("}")) {
-      try {
-        parsed = JSON.parse(lines[i]);
-        break;
-      } catch {}
-    }
-  }
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error(`bpatch ${subcommand} did not emit valid JSON: ${String(res.stdout || "").trim()}`);
-  }
-  const format = String(parsed.format || "").trim();
-  const fromSha = String(parsed.from_sha256 || "").trim().toLowerCase();
-  const toSha = String(parsed.to_sha256 || "").trim().toLowerCase();
-  const patchSha = String(parsed.patch_sha256 || parsed.sha256 || "").trim().toLowerCase();
-  if (!VALID_FORMATS.has(format)) {
-    throw new Error(`Unsupported bpatch format emitted: ${format}`);
-  }
-  if (!SHA256_HEX_RE.test(fromSha) || !SHA256_HEX_RE.test(toSha)) {
-    throw new Error(`Invalid from/to sha256 emitted by bpatch`);
-  }
-  if (!existsSync(outPath)) {
-    throw new Error(`bpatch output file missing: ${outPath}`);
-  }
-  return { format, fromSha, toSha, patchSha };
 }
 
-function buildReleasePatch(runner, input, maxBytes) {
-  if (input.subcommand !== "diff-bundle") return runBpatchDiff(runner, input);
-
-  // Recent macOS bundles consistently favor XZ. Running Brotli at quality 11
-  // for both architectures and every baseline can exhaust the macOS job.
-  // Keep the other codec available if XZ fails or exceeds the download budget.
+async function buildReleasePatch(runner, input) {
+  // XZ consistently delivers the best size/speed trade-off on native binaries.
+  // Only fall back to Brotli when XZ fails; do not burn minutes re-compressing
+  // oversized baselines with a second codec.
   try {
-    const result = runBpatchDiff(runner, input, "xz");
-    const size = statSync(input.outPath).size;
-    if (size > 0 && size <= maxBytes) return result;
+    return await runBpatchDiff(runner, input, "xz");
   } catch (err) {
-    warn(`macOS XZ patch failed, retrying with Brotli: ${err?.message || err}`);
+    warn(`XZ patch failed (${input.subcommand}), retrying with Brotli: ${err?.message || err}`);
   }
   rmSync(input.outPath, { force: true });
   return runBpatchDiff(runner, input, "brotli");
@@ -468,12 +476,39 @@ function maxDeltaRatioForTarget(target) {
   return target === "linux-x64" ? 0.7 : 0.55;
 }
 
+function uploadSingleDeltaAsset(uploadUrl, filePath, name) {
+  return new Promise((resolveUpload, rejectUpload) => {
+    const child = spawn(
+      "gh",
+      [
+        "api",
+        "--method",
+        "POST",
+        "-H",
+        "Content-Type: application/octet-stream",
+        "--input",
+        filePath,
+        uploadUrl,
+      ],
+      { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("error", rejectUpload);
+    child.on("close", (code) => {
+      if (code !== 0) rejectUpload(new Error(`Upload ${name} exited ${code}: ${stderr.trim()}`));
+      else resolveUpload();
+    });
+  });
+}
+
 async function uploadDeltasToReleaseTag(tag, deltaEntries, outDir, { repo = REPO } = {}) {
   const release = await fetchReleaseByTag(repo, tag);
   if (!release || !release.id) {
     throw new Error(`Cannot upload deltas: release ${tag} not found`);
   }
   const existingAssets = Array.isArray(release.assets) ? release.assets : [];
+  const toUpload = [];
   for (const entry of deltaEntries) {
     if (!isDeltaAsset(entry.name)) {
       throw new Error(`Refusing to upload non-delta file: ${entry.name}`);
@@ -496,19 +531,15 @@ async function uploadDeltasToReleaseTag(tag, deltaEntries, outDir, { repo = REPO
         gh(["api", "--method", "DELETE", `repos/${repo}/releases/assets/${matched.id}`]);
       }
     }
-    const uploadUrl = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(entry.name)}`;
-    gh([
-      "api",
-      "--method",
-      "POST",
-      "-H",
-      "Content-Type: application/octet-stream",
-      "--input",
-      filePath,
-      uploadUrl,
-    ]);
-    console.log(`Uploaded ${entry.name} (${entry.size} bytes) to release ${tag}`);
+    toUpload.push({ entry, filePath });
   }
+  await Promise.all(
+    toUpload.map(async ({ entry, filePath }) => {
+      const uploadUrl = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(entry.name)}`;
+      await uploadSingleDeltaAsset(uploadUrl, filePath, entry.name);
+      console.log(`Uploaded ${entry.name} (${entry.size} bytes) to release ${tag}`);
+    }),
+  );
 }
 
 export async function generateDeltas({
@@ -520,8 +551,8 @@ export async function generateDeltas({
   fromTags = [],
   bpatchBin = "",
   repo = REPO,
-  maxNightly = 3,
-  maxStable = 3,
+  maxNightly = 2,
+  maxStable = 1,
   uploadToTag = "",
 } = {}) {
   const assetName = DELTA_TARGET_ASSETS[target];
@@ -577,7 +608,7 @@ export async function generateDeltas({
       `[${target}] Generating deltas for v${normalizedToVersion} from ${baselines.length} baseline(s): ${baselines.map((b) => b.tag).join(", ")} (limit ${(maxRatio * 100).toFixed(0)}% = ${maxBytes} bytes)`,
     );
 
-    for (const baseline of baselines) {
+    const processBaseline = async (baseline) => {
       const patchName = deltaAssetName({
         target,
         fromVersion: baseline.version,
@@ -597,7 +628,7 @@ export async function generateDeltas({
             console.log(
               `[${target}] Skipping ${baseline.tag} -> v${normalizedToVersion}: Windows installer/file-association changed (${guard.files.join(", ")})`,
             );
-            continue;
+            return;
           }
         }
 
@@ -613,12 +644,12 @@ export async function generateDeltas({
         }
 
         rmSync(patchPath, { force: true });
-        const diffResult = buildReleasePatch(runner, {
+        const diffResult = await buildReleasePatch(runner, {
           subcommand,
           basePath: baseInputPath,
           targetPath: resolvedTargetPath,
           outPath: patchPath,
-        }, maxBytes);
+        });
 
         const patchSize = statSync(patchPath).size;
         if (patchSize <= 0 || patchSize >= fullSize || patchSize > maxBytes) {
@@ -627,7 +658,7 @@ export async function generateDeltas({
             `[${target}] Dropping ${patchName}: size ${patchSize} bytes (${pct}% of full ${fullSize}) exceeds ${(maxRatio * 100).toFixed(0)}% limit`,
           );
           rmSync(patchPath, { force: true });
-          continue;
+          return;
         }
 
         const patchSha = SHA256_HEX_RE.test(diffResult.patchSha)
@@ -662,7 +693,18 @@ export async function generateDeltas({
         }
         rmSync(baseWorkDir, { recursive: true, force: true });
       }
-    }
+    };
+
+    const concurrency = Math.min(2, baselines.length);
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursor < baselines.length) {
+          const idx = cursor++;
+          await processBaseline(baselines[idx]);
+        }
+      }),
+    );
 
     produced.sort((a, b) => compareVersions(b.from_version, a.from_version));
     writeFileSync(

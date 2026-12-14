@@ -181,8 +181,8 @@ func chooseBrotliLGWin(rawSize int64, maxLGWin int) int {
 }
 
 // compressFileToFile compresses rawPath into compPath using codec.
-// For XZ, prefers the native `xz` CLI (--lzma2=preset=9e,dict=...) and falls back to ulikunitz/xz.
-// For Brotli, prefers the native `brotli` CLI (-q 11 -w ...) and falls back to andybalholm/brotli.
+// For XZ, prefers the native `xz` CLI (--lzma2=preset=6,dict=...) and falls back to ulikunitz/xz.
+// For Brotli, prefers the native `brotli` CLI (-q 9 -w ...) and falls back to andybalholm/brotli.
 func compressFileToFile(codec uint8, rawPath, compPath string, rawSize int64, maxXZDict int, maxBrotliLGWin int) (int64, error) {
 	switch codec {
 	case CodecXZ:
@@ -229,7 +229,7 @@ func compressXZCLI(rawPath, compPath string, dict int) error {
 		}
 	}()
 
-	lzmaArg := fmt.Sprintf("--lzma2=preset=9e,dict=%d", dict)
+	lzmaArg := fmt.Sprintf("--lzma2=preset=6,dict=%d", dict)
 	cmd := exec.Command(xzBin, "-c", "--format=xz", "--check=crc64", "--threads=1", lzmaArg)
 	cmd.Stdin = inF
 	cmd.Stdout = outF
@@ -308,7 +308,7 @@ func compressBrotliCLI(rawPath, compPath string, lgwin int) error {
 		}
 	}()
 
-	cmd := exec.Command(brBin, "-c", "-q", "11", "-w", strconv.Itoa(lgwin))
+	cmd := exec.Command(brBin, "-c", "-q", "9", "-w", strconv.Itoa(lgwin))
 	cmd.Stdin = inF
 	cmd.Stdout = outF
 	var stderr bytes.Buffer
@@ -342,7 +342,7 @@ func compressBrotliGo(rawPath, compPath string, lgwin int) (int64, error) {
 	}()
 
 	w := brotli.NewWriterOptions(outF, brotli.WriterOptions{
-		Quality: 11,
+		Quality: 9,
 		LGWin:   lgwin,
 	})
 	buf := make([]byte, 64*1024)
