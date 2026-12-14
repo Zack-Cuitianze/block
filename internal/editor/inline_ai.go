@@ -1104,6 +1104,10 @@ func (s *Session) ReplaceAIMarkdown(source string) bool {
 		blk.ID = model.NewBlockID()
 		blk.Dirty = true
 		blk.CleanSource = ""
+		if i == 0 && (startBlk.DecoratorPrefix != "" || startBlk.DecoratorKind != "") {
+			blk.DecoratorPrefix = startBlk.DecoratorPrefix
+			blk.DecoratorKind = startBlk.DecoratorKind
+		}
 		blocks[i] = blk
 	}
 

@@ -1069,7 +1069,14 @@ func (s *Session) IsSlashMenuOpen() bool {
 }
 
 func (s *Session) IsSelectionToolbarOpen() bool {
-	return !s.readOnly && s.hasNonEmptySelection() && !s.findOpen && s.inlineAI == nil && s.selectionSupportsToolbar() && s.hasEnabledToolbarItems()
+	if s.readOnly || !s.hasNonEmptySelection() || s.findOpen || s.inlineAI != nil {
+		return false
+	}
+	a, b := s.orderedSelection()
+	if s.selectionCoversWholeDoc(a, b) {
+		return false
+	}
+	return s.selectionSupportsToolbar() && s.hasEnabledToolbarItems()
 }
 
 func (s *Session) Annotations() []*model.Annotation {

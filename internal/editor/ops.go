@@ -24,9 +24,43 @@ import (
 // --- Selection Snapshots & Markdown Copy ---
 
 type toolbarCaps struct {
-	RichText bool
-	Bold     bool
-	Link     bool
+	RichText  bool
+	Bold      bool
+	Link      bool
+	AIRewrite bool
+	Comment   bool
+	Reaction  bool
+}
+
+func (s *Session) isDecoratedTextOverride(b *model.Block) bool {
+	if b == nil {
+		return false
+	}
+	dec, _, ok := s.matchBlockDecorator(b)
+	if !ok {
+		return false
+	}
+	plain := b.PlainText()
+	return decoratorDisplayText(plain, dec) != plain
+}
+
+func (s *Session) isSingleCellTableSelection(idx int, a, b Position) bool {
+	if s.doc == nil || a.Block != idx || b.Block != idx || idx < 0 || idx >= len(s.doc.Blocks) {
+		return false
+	}
+	blk := &s.doc.Blocks[idx]
+	if blk.Kind != model.BlockTable || blk.Table == nil {
+		return false
+	}
+	if s.hasWholeAtomicSelection() {
+		return false
+	}
+	rlen := s.blockSelectionLen(idx)
+	if a.Offset == 0 && b.Offset >= rlen && s.tableActiveBlock != blk.ID {
+		return false
+	}
+	_, _, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset)
+	return ok
 }
 
 func (s *Session) selectionSupportsToolbar() bool {
@@ -34,16 +68,42 @@ func (s *Session) selectionSupportsToolbar() bool {
 		return false
 	}
 	a, b := s.orderedSelection()
-	for idx := a.Block; idx <= b.Block && idx < len(s.doc.Blocks); idx++ {
-		if a.Block != b.Block && idx == b.Block && b.Offset == 0 && s.blockSelectionLen(idx) > 0 {
-			break
+	if s.selectionCoversWholeDoc(a, b) {
+		return false
+	}
+	if a.Block == b.Block {
+		if a.Block < 0 || a.Block >= len(s.doc.Blocks) {
+			return false
 		}
-		k := s.doc.Blocks[idx].Kind
-		if k != model.BlockImage && k != model.BlockDivider && k != model.BlockTable {
-			return true
+		blk := &s.doc.Blocks[a.Block]
+		switch blk.Kind {
+		case model.BlockImage, model.BlockDivider, model.BlockCode, model.BlockRawHTML:
+			return false
+		case model.BlockTable:
+			return s.isSingleCellTableSelection(a.Block, a, b)
+		default:
+			return !s.isDecoratedTextOverride(blk)
 		}
 	}
-	return false
+	hasProse := false
+	for idx := a.Block; idx <= b.Block && idx < len(s.doc.Blocks); idx++ {
+		if idx == b.Block && b.Offset == 0 && s.blockSelectionLen(idx) > 0 {
+			break
+		}
+		blk := &s.doc.Blocks[idx]
+		switch blk.Kind {
+		case model.BlockCode, model.BlockRawHTML, model.BlockTable:
+			return false
+		case model.BlockImage, model.BlockDivider:
+			continue
+		default:
+			if s.isDecoratedTextOverride(blk) {
+				return false
+			}
+			hasProse = true
+		}
+	}
+	return hasProse
 }
 
 func (s *Session) toolbarCapabilities() toolbarCaps {
@@ -51,15 +111,44 @@ func (s *Session) toolbarCapabilities() toolbarCaps {
 		return toolbarCaps{}
 	}
 	a, b := s.orderedSelection()
-	caps := toolbarCaps{RichText: true, Bold: true}
+	if a.Block == b.Block && a.Block >= 0 && a.Block < len(s.doc.Blocks) && s.doc.Blocks[a.Block].Kind == model.BlockTable {
+		if s.isSingleCellTableSelection(a.Block, a, b) {
+			return toolbarCaps{
+				RichText:  true,
+				Bold:      true,
+				Link:      true,
+				AIRewrite: true,
+				Comment:   false,
+				Reaction:  false,
+			}
+		}
+		return toolbarCaps{}
+	}
+	caps := toolbarCaps{
+		RichText:  true,
+		Bold:      true,
+		AIRewrite: true,
+		Comment:   true,
+		Reaction:  true,
+	}
+	hasMediaOrDivider := false
 	for idx := a.Block; idx <= b.Block && idx < len(s.doc.Blocks); idx++ {
 		if a.Block != b.Block && idx == b.Block && b.Offset == 0 {
 			break
 		}
 		blk := &s.doc.Blocks[idx]
-		rich := blk.Kind != model.BlockCode && blk.Kind != model.BlockRawHTML && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider && blk.Kind != model.BlockTable
+		if blk.Kind == model.BlockImage || blk.Kind == model.BlockDivider {
+			hasMediaOrDivider = true
+			continue
+		}
+		rich := blk.Kind != model.BlockCode && blk.Kind != model.BlockRawHTML && blk.Kind != model.BlockTable
 		caps.RichText = caps.RichText && rich
 		caps.Bold = caps.Bold && rich && !blk.Kind.IsHeading()
+	}
+	if hasMediaOrDivider {
+		return toolbarCaps{
+			Comment: true,
+		}
 	}
 	caps.Link = caps.RichText
 	return caps

@@ -2923,6 +2923,37 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
 				if showControls || previewable {
+					if !frontmatter && !previewOnly && !readOnly && isFocused && s.hasNonEmptySelection() {
+						selA, selB := s.orderedSelection()
+						if selA.Block == idx && selB.Block == idx && selB.Offset > selA.Offset {
+							if !s.aiDisabled && s.isMarkdownNote() && s.canReplaceSelection() {
+								aiBtn := appUi.IconButton(c, icons.Sparkles, appUi.IconButtonOptions{
+									ID:         fmt.Sprintf("code-ai-%d", id),
+									Label:      theme.Tr("AI 改写", "AI Rewrite"),
+									Size:       buttonH,
+									IconSize:   theme.IconInline,
+									Radius:     iconButtonRadius,
+									CardBorder: glassShell,
+								})
+								if aiBtn.Clicked() {
+									s.OpenInlineAIOnSelection()
+								}
+							}
+							if !s.minimal && !s.annotationsDisabled {
+								commentBtn := appUi.IconButton(c, icons.TbComment, appUi.IconButtonOptions{
+									ID:         fmt.Sprintf("code-comment-%d", id),
+									Label:      theme.Tr("添加批注", "Add annotation"),
+									Size:       buttonH,
+									IconSize:   theme.IconInline,
+									Radius:     iconButtonRadius,
+									CardBorder: glassShell,
+								})
+								if commentBtn.Clicked() {
+									s.toggleToolbarPop("comment")
+								}
+							}
+						}
+					}
 					copyGlyph := icons.Copy
 					if s.codeCopiedBlock == id {
 						copyGlyph = icons.Check
@@ -3028,7 +3059,28 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
 					SelectionColor(pal.EditorSelectionBG()).CaretColor(pal.Accent).CaretWidth(2).Bind(&handle)
 				appUi.AutoHideScrollbars(c, ta)
-				appUi.InputEditMenu(ta)
+				appUi.ContextMenu(ta, func(m *ui.Menu) {
+					m.EditItems()
+					if !s.hasNonEmptySelection() {
+						return
+					}
+					canAI := !s.aiDisabled && !readOnly && s.isMarkdownNote() && s.canReplaceSelection()
+					canComment := !s.minimal && !s.annotationsDisabled
+					if !canAI && !canComment {
+						return
+					}
+					m.Separator()
+					if canAI {
+						m.Item(theme.Tr("AI 改写", "AI Rewrite"), func() {
+							s.OpenInlineAIOnSelection()
+						})
+					}
+					if canComment {
+						m.Item(theme.Tr("添加批注", "Add annotation"), func() {
+							s.toggleToolbarPop("comment")
+						})
+					}
+				})
 				ta.OnPaste(func(pasted string) bool {
 					if len(pasted) > media.MaxPasteBytes {
 						return true

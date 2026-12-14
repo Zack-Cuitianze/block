@@ -464,37 +464,39 @@ type toolbarItemSpec struct {
 }
 
 func (s *Session) hasEnabledToolbarItems() bool {
-	if !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
-		return true
-	}
-	if !s.minimal && !s.annotationsDisabled {
-		return true
-	}
 	caps := s.toolbarCapabilities()
+	if caps.AIRewrite && !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
+		return true
+	}
+	if !s.minimal && !s.annotationsDisabled && (caps.Comment || caps.Reaction) {
+		return true
+	}
 	return caps.RichText || caps.Link
 }
 
 func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 	var items []toolbarItemSpec
 	btnW := appUi.MenuPx(theme.HeightCompact)
-	if !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
+	if caps.AIRewrite && !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
 		items = append(items, toolbarItemSpec{
 			Kind: tbAIRewrite, ID: "tb-ai", Group: 0, Width: btnW,
 			Icon: icons.Sparkles, Label: theme.Tr("AI 改写", "AI Rewrite"),
 		})
 	}
 	if !s.minimal && !s.annotationsDisabled {
-		items = append(items,
-			toolbarItemSpec{
+		if caps.Comment {
+			items = append(items, toolbarItemSpec{
 				Kind: tbComment, ID: "tb-comment", Group: 1, Width: btnW,
 				Icon: icons.TbComment, Label: theme.Tr("添加批注", "Add annotation"),
 				Shortcut: formatShortcutDisplay("⌥⌘M", "Ctrl+Alt+M"),
-			},
-			toolbarItemSpec{
+			})
+		}
+		if caps.Reaction {
+			items = append(items, toolbarItemSpec{
 				Kind: tbReaction, ID: "tb-reaction", Group: 1, Width: btnW,
 				Icon: icons.TbReaction, Label: theme.Tr("添加表情回应", "Add reaction"),
-			},
-		)
+			})
+		}
 	}
 	if caps.RichText {
 		if caps.Bold {
@@ -704,7 +706,27 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 				return tbl, true, inVP(tbl)
 			}
 		} else if blk.Table != nil {
-			if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+			if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+				if _, _, lay, origin, okL := s.tableCellTextLayout(blk, row, col); okL && lay != nil {
+					if rects := lay.SelectionRects(relLo, relHi); len(rects) > 0 {
+						sel := ui.Rect{
+							X: origin.X + rects[0].X,
+							Y: origin.Y + rects[0].Y,
+							W: rects[0].W,
+							H: rects[0].H,
+						}
+						for _, sr := range rects[1:] {
+							x0 := min(sel.X, origin.X+sr.X)
+							y0 := min(sel.Y, origin.Y+sr.Y)
+							x1 := max(sel.X+sel.W, origin.X+sr.X+sr.W)
+							y1 := max(sel.Y+sel.H, origin.Y+sr.Y+sr.H)
+							sel = ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+						}
+						if sel.W > 0 && sel.H > 0 {
+							return sel, false, inVP(sel)
+						}
+					}
+				}
 				if cr, okC := s.tableCellRect(blk.ID, row, col); okC && cr.W > 0 {
 					return cr, false, inVP(cr)
 				}
