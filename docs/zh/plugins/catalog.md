@@ -28,7 +28,6 @@
 | 笔记本、文件夹、笔记图标 `block-file-icons` | 点击图标或右键选图标和颜色。设置控制点击、菜单、标签页同步，`reset_notebook` 和 `clear_all` 分别清理当前本和全部 | `file_icons` 图标包 `ocean-icons`、`host.sidebar.get_file_icons` 和 `host.sidebar.set_file_icons`。选择器、最近使用和路径映射由宿主管理，见 `file_icons.go` |
 | 点阵或方格纸 `block-canvas-dots` | 设置选 `paper-dots` 或 `paper-grid`，调整强度、正文列或整个编辑区，`reset_default` 恢复默认 | `backdrops`、`host.ui.backdrop`、`host.ui.set_backdrop` 的 `pattern`、`contrast`、`scope`。新增绘制算法需改宿主 |
 | 每日一牌、牌桌、牌册 `block-tarot` | 顶栏 `tarot-toggle` 或命令 `open_table`、`open_daily`、`open_deck`，`toggle_skin` 独立切换 `midnight-copperplate` | `host.stage.open` 打开 `tarot-stage`。`plugin.stage_action` 收 `draw_table`、`flip_table_card`、`ai_read_spread`、`draw_daily`、`ai_daily_doubt`、`open_ai_followup` 等。`host.ai.status` 查可用性，`host.ai.complete` 取结果，`host.ai.open_with_prompt` 预填讨论草稿 |
-| 标记选区、计数与清理 `block-poop-everywhere` | `drop_here`、`poopify_selection`、`drop_in_note`、`flush_note`、`toggle_panel`、`open_flush_dialog`。整本清理走确认弹窗 | 同一插件联动 12 类入口。看 `host.editor.selection`、`host.editor.insert`、`host.sidebar.set_badges`、`host.status.set`、`host.titlebar.set_button`、`block_decorators`、`sidebar_sections`、`poop-board` 面板和 `flush-confirm` 弹窗 |
 | 浏览和修改 YAML 标签 `block-tag-manager` | 第三方 [itjun/block-tag-manager](https://github.com/itjun/block-tag-manager)。顶栏 `tags` 直连同名面板，页面菜单或命令 `show` 也可打开面板 | `host.ui.open_panel`、`host.notes.list`、`host.notes.read`、`host.notes.active`、`host.notes.open`、`host.notes.write`，订阅保存和工作区事件。写入前重读当前笔记并核对修订号 |
 | 暖纸配色 `block-warm-paper` | 设置切换 `warm-paper` 和 `warm-paper-soft` | `themes`、`host.ui.theme_skin_state`、`host.ui.set_theme_skin` 和 `host.storage.*`。沿用现有主题字段即可 |
 | 海洋插画和起始页 `block-ocean` | `ocean-salt`，配置昼夜插画、侧栏场景和起始页动作 | `themes/*.ui.json`、`*.scene.json` 和图片资源。换素材可独立开发，预装、旧配色迁移和场景回退见下表 |
@@ -80,7 +79,6 @@
 | `block-glass-shell` | 内嵌 | `themes`, `settings_page` |
 | `block-image-host` | blockmd-plugins/block-image-host | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:fs`, `system:clipboard_read`, `system:clipboard_write`, `ui:menubar`, `ui:commands` |
 | `block-ocean` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
-| `block-poop-everywhere` | blockmd-plugins/block-poop-everywhere | `settings_page`, `storage`, `notes:read`, `notes:write`, `events:note_saved`, `system:fs`, `ui:titlebar`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `editor:read`, `editor:write`, `events:workspace` |
 | `block-solid-shell` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
 | `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:notify`, `system:secrets`, `events:system`, `system:fs`, `system:exec`, `ui:sidebar` |
 | `block-tag-manager` | itjun/block-tag-manager | `settings_page`, `notes:read`, `notes:write`, `events:note_saved`, `events:workspace` |
