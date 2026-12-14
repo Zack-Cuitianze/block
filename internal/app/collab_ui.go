@@ -21,9 +21,9 @@ import (
 )
 
 const (
-	collabPanelWidth     float32 = 296
-	collabQRCodeSize     float32 = 152
-	collabCompactQRSize  float32 = 78
+	collabPanelWidth    float32 = 296
+	collabQRCodeSize    float32 = 152
+	collabCompactQRSize float32 = 78
 )
 
 // The bitmap and the fragment that generated it live only while this panel is open.
@@ -349,9 +349,6 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 			anchor = ui.Rect{X: vw - theme.Space24, Y: theme.GlassTitlebarHeight, W: 1, H: 1}
 		}
 		spec := placeBelowTitlebarAnchor(anchor, inCapsule).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
-		if !inCapsule || !theme.GlassShellEnabled() {
-			spec = spec.WithGap(bui.MenuPx(theme.Space6))
-		}
 		activeFolder := wc.resolvePanelFolder(cleanPath)
 		estHeight := bui.MenuPx(190)
 		if activeFolder != nil {

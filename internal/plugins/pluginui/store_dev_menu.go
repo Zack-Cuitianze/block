@@ -144,36 +144,36 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		},
 	)
 
-	vpW, vpH := c.Size()
+	vpW, _ := c.Size()
 	menuW := min(theme.TableMenuWidth, max(vpW-theme.Space16, 1))
 	estH := bui.EstimateMenuHeight(items)
-	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).
-		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(hm.menuGap(ctrl.storeDevMenuAnchor))
-	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	popH := min(estH, maxH)
-	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
+	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	if hm.inTitlebar {
+		spec = spec.InGlassCapsule()
+	}
 
-	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key("app-store-dev-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		c.Key("app-store-dev-menu")
-		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+		ID:           "app-store-dev-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 360,
+		DisableEsc:   true,
+		OnClose:      func() { ctrl.storeDevMenuOpen = false },
+	}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(c, card, items, &ctrl.storeDevMenuCursor)
-		bui.Probe(card, "app-store-dev-menu")
 		card.Children(func() {
-			scrollMaxH := max(maxH-theme.MenuPadding*2, theme.MenuItemHeight)
+			scrollMaxH := max(layout.InnerMaxHeight, theme.MenuItemHeight)
 			bui.Scroll(c.Key("app-store-dev-scroll")).Column().FillWidth().MinWidth(0).MaxHeight(scrollMaxH).Gap(theme.MenuGap).Children(func() {
 				for i, it := range items {
 					bui.MenuRow(c, it, i == ctrl.storeDevMenuCursor)
 				}
 			})
 		})
-		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+		if card.OverlayShortcut(0, ui.KeyEscape) {
 			ctrl.storeDevMenuOpen = false
 			opener.Focus()
-		} else if card.PressedOutside() {
-			ctrl.storeDevMenuOpen = false
 		}
 	})
 }

@@ -113,6 +113,10 @@ const (
 	MenuItemHeight                = HeightCompact
 	MenuPadding                   = Space4
 	MenuGap                       = Space2
+	PopoverGap                    = Space6 // standard gap between a trigger (or capsule rim) and its floating menu/popover
+	PopoverMargin                 = Space8 // minimum viewport inset for floating menus and popovers
+	SubmenuGap                    = Space4 // horizontal gap between a parent menu and its cascading submenu
+	ContextMenuOffset             = Space2 // pointer offset for point-anchored context menus
 	MenuMaxWidth          float32 = 320
 	SelectCompactMinWidth float32 = 144
 

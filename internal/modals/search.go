@@ -110,14 +110,14 @@ type searchPaletteState struct {
 	appliedScope    string
 	appliedIndexVer uint64
 	asyncMu         sync.Mutex
-	asyncPending  bool
-	asyncGen      uint64
-	asyncQuery    string
-	asyncHits     []model.SearchHit
-	asyncMeta     []searchHitMeta
-	asyncErr      string
-	cancelFn      context.CancelFunc
-	debounceTimer *time.Timer
+	asyncPending    bool
+	asyncGen        uint64
+	asyncQuery      string
+	asyncHits       []model.SearchHit
+	asyncMeta       []searchHitMeta
+	asyncErr        string
+	cancelFn        context.CancelFunc
+	debounceTimer   *time.Timer
 }
 
 func (st *searchPaletteState) cancelSearch() {
@@ -1590,7 +1590,7 @@ func renderScopeMenuPopoverView(
 		return
 	}
 	estH := min(searchScopeMenuH, float32(len(st.folders)+1)*32+theme.MenuPadding*2+12)
-	spec := internalui.PlaceBelow(trigger.Bounds()).WithGap(4).WithAlignX(internalui.AlignX{Kind: internalui.AlignRight})
+	spec := internalui.PlaceBelow(trigger.Bounds()).WithAlignX(internalui.AlignX{Kind: internalui.AlignRight})
 	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
 		ID:           "search-scope-menu",
 		Spec:         spec,
@@ -1883,7 +1883,7 @@ func renderSearchListResizeHandle(
 	slot.Children(func() {
 		hitW := theme.ResizeHitWidth
 		h := ui.Box(c.Key("search-list-resize")).
-			Absolute().Left(-hitW/2).Top(0).Bottom(0).Width(hitW).
+			Absolute().Left(-hitW / 2).Top(0).Bottom(0).Width(hitW).
 			Cursor(ui.CursorResizeColumn)
 
 		dx, _, held := h.Dragged()

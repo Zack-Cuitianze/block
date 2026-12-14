@@ -1082,12 +1082,9 @@ func (m *Manager) renderUpdaterSourcePopover(
 	if !st.Open || st.TriggerRect.W <= 0 || st.TriggerRect.H <= 0 {
 		return
 	}
-	winW, winH := c.Size()
+	winW, _ := c.Size()
 	if winW <= 0 {
 		winW = 1100
-	}
-	if winH <= 0 {
-		winH = 760
 	}
 	popW := min(theme.UpdaterSourceMenuWidth, max(winW-theme.Space16, 160))
 	allUnavailable := snap.AllRoutesUnavailable()
@@ -1101,11 +1098,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 
 	spec := internalui.PlaceAbove(st.TriggerRect).
 		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft}).
-		WithGap(theme.Space6).
-		WithMargin(theme.Space8).
 		WithReserveHeight(estH)
-	maxH := internalui.MaxHeightForSpec(spec, winW, winH, estH+theme.Space16)
-	pl := internalui.ResolvePlacement(spec, popW, min(estH, maxH), winW, winH)
 
 	mirrorMs, mirrorSt, mirrorKind := updaterChannelHealth(snap, updater.ChannelMirror)
 	githubMs, githubSt, githubKind := updaterChannelHealth(snap, updater.ChannelGitHub)
@@ -1128,16 +1121,20 @@ func (m *Manager) renderUpdaterSourcePopover(
 	var pickedMode *updater.SourceMode
 	clickedReprobe := false
 	clickedFeedback := false
+	dismissed := false
 
-	ui.Overlay(c, func() {
-		backdrop := ui.Box(c.Key("updater-source-menu-select-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-
-		panel := internalui.MenuSurface(
-			ui.Column(c.Key("updater-source-menu-menu")).
-				Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH),
-		).Padding(theme.Space6).Gap(theme.Space4)
-		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.Probe(panel, "updater-source-menu-menu")
+	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+		ID:           "updater-source-menu-menu",
+		Spec:         spec,
+		Width:        popW,
+		EstHeight:    estH,
+		MaxHeightCap: estH + theme.Space16,
+		NoPadding:    true,
+		OnClose: func() {
+			dismissed = true
+		},
+	}, func(panel ui.Element, _ internalui.FloatingMenuLayout) {
+		panel.Padding(theme.Space6).Gap(theme.Space4)
 
 		panel.Children(func() {
 			// 1. Popover Header: "下载线路" + "重测" button (stays open).
@@ -1409,28 +1406,29 @@ func (m *Manager) renderUpdaterSourcePopover(
 			}
 		})
 
-		switch {
-		case clickedReprobe:
-			if m.updaterPreview == nil && m.Updater != nil {
-				m.Updater.ProbeAllAsync()
-			}
-		case clickedFeedback:
-			st.Open = false
-			m.openUpdaterDiagnosticsFeedback(snap, showEn)
-		case pickedMode != nil:
-			mode := *pickedMode
-			st.Open = false
-			if m.updaterPreview != nil {
-				m.updaterPreview.SourceMode = mode
-			} else if m.Updater != nil {
-				m.Updater.SelectSourceAndRetest(mode)
-			} else {
-				m.mutateState(func(s *model.AppState) {
-					s.UpdateSource = string(mode)
-				})
-			}
-		case backdrop.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape):
-			st.Open = false
-		}
 	})
+
+	switch {
+	case clickedReprobe:
+		if m.updaterPreview == nil && m.Updater != nil {
+			m.Updater.ProbeAllAsync()
+		}
+	case clickedFeedback:
+		st.Open = false
+		m.openUpdaterDiagnosticsFeedback(snap, showEn)
+	case pickedMode != nil:
+		mode := *pickedMode
+		st.Open = false
+		if m.updaterPreview != nil {
+			m.updaterPreview.SourceMode = mode
+		} else if m.Updater != nil {
+			m.Updater.SelectSourceAndRetest(mode)
+		} else {
+			m.mutateState(func(s *model.AppState) {
+				s.UpdateSource = string(mode)
+			})
+		}
+	case dismissed:
+		st.Open = false
+	}
 }

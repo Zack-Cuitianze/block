@@ -402,7 +402,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		emptyMsg = theme.Tr("没有匹配的文件", "No matching files")
 	}
 
-	padTop, padBottom := float32(0), theme.Space4
+	padTop, padBottom := float32(0), theme.PopoverGap
 	inset := theme.AIComposerInset
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
@@ -411,7 +411,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	originX, originY := float32(0.5), float32(1)
 	pickerTrans := bui.PopoverSpringTransitionDir(0, 5)
 	if below {
-		padTop, padBottom = theme.Space4, 0
+		padTop, padBottom = theme.PopoverGap, 0
 		originX, originY = 0.5, 0
 		pickerTrans = bui.PopoverSpringTransitionDir(0, -5)
 	}

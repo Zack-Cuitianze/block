@@ -293,6 +293,7 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	if openCtx && p.MenuState != nil && (p.OnTogglePinPlugin != nil || p.OnSetPluginToolbarPosition != nil || p.OnOpenPluginStore != nil) {
 		p.MenuState.Close()
 		p.MenuState.PluginCtxOpen = true
+		p.MenuState.PluginCtxInCapsule = true
 		p.MenuState.PluginCtxSlotID = slotID
 		p.MenuState.PluginCtxAnchor = btn.Bounds()
 		p.MenuState.MenuTrigger = &p.MenuState.PluginCtxTrigger

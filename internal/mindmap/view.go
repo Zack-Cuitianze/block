@@ -158,13 +158,16 @@ type BlockState struct {
 	FindHandle       ui.Handle
 	FindBarHandle    ui.Handle
 
-	ExportMenuOpen   bool
-	moreMenu         bool // The first page of the toolbar menu, before export options.
-	ExportMenuScroll ui.ScrollState
-	ExportTheme      ExportTheme
-	ShortcutsOpen      bool
-	ShortcutsScroll    ui.ScrollState
-	shortcutsSeenLocal bool
+	ExportMenuOpen      bool
+	moreMenu            bool // The first page of the toolbar menu, before export options.
+	exportAnchor        ui.Rect
+	ExportMenuScroll    ui.ScrollState
+	ExportTheme         ExportTheme
+	ShortcutsOpen       bool
+	shortcutsAnchor     ui.Rect
+	shortcutsFromBottom bool
+	ShortcutsScroll     ui.ScrollState
+	shortcutsSeenLocal  bool
 	TutorialOpen     bool
 	TutorialFirstRun bool
 	tutorial         *tutorialPlayerState
@@ -4329,10 +4332,17 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
 					}
 					scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
+					scBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						st.shortcutsAnchor = r
+					})
 					if scBtn.Clicked() {
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
 						} else {
+							if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
+								st.shortcutsAnchor = b
+							}
+							st.shortcutsFromBottom = false
 							st.openShortcutsPopover()
 						}
 						st.markShortcutsSeen(cb)
@@ -4350,11 +4360,18 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if !st.ExportMenuOpen {
 						opts.Tooltip = label
 					}
-					if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.More, opts)).Clicked() {
+					moreBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.More, opts))
+					moreBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						st.exportAnchor = r
+					})
+					if moreBtn.Clicked() {
 						if st.ExportMenuOpen {
 							st.ExportMenuOpen = false
 							st.restoreFocusAfterPopover(c, cb)
 						} else {
+							if b := moreBtn.Bounds(); b.W > 0 && b.H > 0 {
+								st.exportAnchor = b
+							}
 							st.OpenExportMenu()
 							st.moreMenu = st.View == ViewMap
 						}
@@ -6785,9 +6802,40 @@ func (st *BlockState) restoreFocusAfterPopover(c *ui.Context, cb Callbacks) {
 	st.focusCanvas(c, cb)
 }
 
-func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id string, cb Callbacks) {
+func (st *BlockState) headerMenuFallbackAnchor(c *ui.Context) ui.Rect {
+	if st.exportAnchor.W > 0 && st.exportAnchor.H > 0 {
+		return st.exportAnchor
+	}
+	vpW, _ := bui.MenuViewport(c)
+	inset := theme.Space8
+	if theme.GlassShellEnabled() {
+		inset = theme.GlassShellPad
+	}
+	btn := theme.GlassCapsuleBtnSize
+	if st.inlineCardRectValid && !st.Fullscreen && st.inlineCardRect.W > 0 {
+		return ui.Rect{
+			X: st.inlineCardRect.X + st.inlineCardRect.W - inset - btn,
+			Y: st.inlineCardRect.Y + (mindMapHeaderHeight()-btn)*0.5,
+			W: btn,
+			H: btn,
+		}
+	}
+	return ui.Rect{
+		X: max(vpW-inset-btn, theme.PopoverMargin),
+		Y: (mindMapHeaderHeight() - btn) * 0.5,
+		W: btn,
+		H: btn,
+	}
+}
+
+func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb Callbacks) []bui.MenuItemSpec {
 	item := func(key string, icon icons.Icon, label, shortcut string, run func()) bui.MenuItemSpec {
-		return bui.MenuItemSpec{ID: "mm-" + key + "-" + id, Icon: &icon, Label: label, Shortcut: shortcut,
+		return bui.MenuItemSpec{
+			ID:         "mm-" + key + "-" + id,
+			Icon:       &icon,
+			Label:      label,
+			Shortcut:   shortcut,
+			HoverScope: hoverScope,
 			OnClick: func() {
 				st.ExportMenuOpen = false
 				run()
@@ -6795,7 +6843,8 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id st
 					st.restoreFocusAfterPopover(c, cb)
 				}
 				c.Invalidate()
-			}}
+			},
+		}
 	}
 	layoutIcon, layoutLabel := icons.Columns, theme.Tr("左右平衡布局", "Balanced layout")
 	if st.Layout == LayoutBoth {
@@ -6823,9 +6872,16 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id st
 	if st.shortcutsInMoreMenu() {
 		items = append(items,
 			bui.MenuItemSpec{Separator: true},
-			item("shortcuts", icons.HelpCircle, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"), st.openShortcutsPopover),
+			item("shortcuts", icons.HelpCircle, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"), func() {
+				st.shortcutsFromBottom = false
+				st.openShortcutsPopover()
+			}),
 		)
 	}
+	return items
+}
+
+func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, items []bui.MenuItemSpec) {
 	type cursorKey struct{}
 	cursor := ui.Local(content, cursorKey{}, func() int { return -1 })
 	bui.NavigateMenu(c, content, items, cursor)
@@ -6834,217 +6890,229 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, id st
 	}
 }
 
-func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight float32, cb Callbacks) {
+func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb Callbacks) {
 	pal := theme.Ocean()
-	// Backdrop to close on outside click or Escape.
-	scrim := ui.Box(c.Key("mm-exp-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
-	if scrim.Clicked() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+	glassShell := theme.GlassShellEnabled()
+	menuID := "mm-exp-menu-" + id
+	closeMenu := func() {
 		st.ExportMenuOpen = false
 		st.restoreFocusAfterPopover(c, cb)
-		return
+		c.Invalidate()
 	}
 
-	availH := st.LastCanvasH
-	if availH <= 0 {
-		availH = fixedHeight
-	}
-	if availH <= 0 {
-		availH = 310
-	}
-	maxMenuH := max(float32(140), availH-theme.Space12)
+	anchor := st.headerMenuFallbackAnchor(c)
+	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	menuWidth := bui.MenuPx(228)
 
-	glassShell := theme.GlassShellEnabled()
-	menuWidth, menuTop := float32(228), theme.Space6
-	menuInset := theme.Space8
-	rowRadius, rowHeight := theme.RadiusSM, theme.MenuItemHeight
-	if glassShell {
-		menuTop, menuInset, rowRadius, rowHeight = theme.GlassShellPad, theme.GlassShellPad, theme.RadiusListG, theme.GlassMenuItemHeight
+	var moreItems []bui.MenuItemSpec
+	var estH float32
+	if st.moreMenu {
+		moreItems = st.moreActionItems(c, id, menuID, cb)
+		estH = bui.EstimateMenuHeight(moreItems)
+	} else {
+		rowH := bui.MenuRowHeight()
+		gap := bui.MenuPx(theme.MenuGap)
+		sepH := 1 + 2*bui.MenuPx(theme.MenuSeparatorMarginY)
+		rows := 8 // 2 clipboard + 6 export formats
+		seps := 3
+		if st.View == ViewMap {
+			rows++
+		}
+		if st.View == ViewOutline && st.shortcutsInMoreMenu() {
+			rows++
+			seps++
+		}
+		if !cb.ReadOnly && st.View == ViewOutline {
+			rows++
+			seps++
+		}
+		// MenuPadding*2 + rows + separators + 2 section labels + theme selector row + gaps + border.
+		sectionLabelsH := 2 * (bui.MenuPx(theme.LineMeta) + bui.MenuPx(theme.Space6))
+		themeRowH := bui.MenuPx(theme.HeightCompact)
+		childCount := rows + seps + 3
+		estH = bui.MenuPx(theme.MenuPadding)*2 + float32(rows)*rowH + float32(seps)*sepH +
+			sectionLabelsH + themeRowH + float32(max(childCount-1, 0))*gap
+		if glassShell {
+			estH += theme.GlassBorderWidth * 2
+		} else {
+			estH += 2
+		}
 	}
-	if st.LastCanvasW > 0 {
-		menuWidth = min(menuWidth, max(st.LastCanvasW-2*menuInset, 1))
-	}
-	panel := ui.Column(c.Key("mm-exp-menu-"+id)).Absolute().Top(menuTop).Right(theme.Space8).
-		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
-		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
-	bui.FloatingSurface(panel, bui.FloatingMenu)
-	panel.HandleInput(swallowScroll)
-	panel.Children(func() {
-		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
-		scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
-			FillWidth().MaxHeight(scrollMaxH)
-		containListScroll(scr, &st.ExportMenuScroll)
-		scr.Children(func() {
-			content := ui.Column(c.Key("mm-exp-content-" + id)).FillWidth().Gap(theme.MenuGap)
-			content.Children(func() {
-				if st.moreMenu {
-					st.renderMoreActions(c, content, id, cb)
-					return
-				}
-				if st.View == ViewMap {
-					back := icons.ChevronLeft
-					goBack := func() {
-						st.moreMenu = true
-						st.ExportMenuScroll.Y = 0
-						c.Invalidate()
+
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+		ID:        menuID,
+		Spec:      spec,
+		Width:     menuWidth,
+		EstHeight: estH,
+		OnClose:   closeMenu,
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+		panel.HandleInput(swallowScroll)
+		panel.Children(func() {
+			scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
+				FillWidth().MaxHeight(layout.InnerMaxHeight)
+			containListScroll(scr, &st.ExportMenuScroll)
+			scr.Children(func() {
+				content := ui.Column(c.Key("mm-exp-content-" + id)).FillWidth().Gap(bui.MenuPx(theme.MenuGap))
+				content.Children(func() {
+					if st.moreMenu {
+						st.renderMoreActions(c, content, moreItems)
+						return
 					}
-					row := bui.MenuRow(c, bui.MenuItemSpec{ID: "mm-more-back-" + id, Icon: &back, Label: theme.Tr("更多操作", "More actions"), OnClick: goBack}, false)
-					st.keepCanvasButtonFocus(c, row)
-					if content.OverlayShortcut(0, ui.KeyLeft) {
-						goBack()
-					}
-				}
-				if st.View == ViewOutline && st.shortcutsInMoreMenu() {
-					scIcon := icons.HelpCircle
-					scRow := bui.MenuRow(c, bui.MenuItemSpec{
-						ID:       "mm-exp-sc-" + id,
-						Icon:     &scIcon,
-						Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
-						Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
-						OnClick: func() {
-							st.openShortcutsPopover()
-							st.restoreFocusAfterPopover(c, cb)
+					if st.View == ViewMap {
+						back := icons.ChevronLeft
+						goBack := func() {
+							st.moreMenu = true
+							st.ExportMenuScroll.Y = 0
 							c.Invalidate()
-						},
-					}, false)
-					st.keepCanvasButtonFocus(c, scRow)
-					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
-				}
-				// Background theme selector for raster/PDF exports.
-				ui.Text(c, theme.Tr("导出背景", "Export background")).
-					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
-					Padding(theme.Space4, theme.Space8, theme.Space2, theme.Space8).SingleLine()
-
-				curTheme := st.ExportTheme
-				if curTheme == "" {
-					curTheme = ExportThemeAuto
-				}
-				themeRow := ui.Row(c.Key("mm-exp-theme-" + id)).FillWidth().PaddingX(theme.Space4).Gap(theme.Space2)
-				themeRow.Children(func() {
-					opts := []struct {
-						mode  ExportTheme
-						label string
-					}{
-						{ExportThemeAuto, theme.Tr("跟随", "Auto")},
-						{ExportThemeLight, theme.Tr("浅色", "Light")},
-						{ExportThemeDark, theme.Tr("深色", "Dark")},
+						}
+						row := bui.MenuRow(c, bui.MenuItemSpec{
+							ID:         "mm-more-back-" + id,
+							Icon:       &back,
+							Label:      theme.Tr("更多操作", "More actions"),
+							HoverScope: menuID,
+							OnClick:    goBack,
+						}, false)
+						st.keepCanvasButtonFocus(c, row)
+						if content.OverlayShortcut(0, ui.KeyLeft) {
+							goBack()
+						}
 					}
-					for _, o := range opts {
-						active := curTheme == o.mode
-						btn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-th-"+id+"-"+string(o.mode))).
-							Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
-							Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).Label(o.label))
-						if glassShell {
-							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
-						} else if active {
-							btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-						} else if btn.Hovered() || btn.Pressed() {
-							btn.Background(pal.MenuHover)
+					if st.View == ViewOutline && st.shortcutsInMoreMenu() {
+						scIcon := icons.HelpCircle
+						scRow := bui.MenuRow(c, bui.MenuItemSpec{
+							ID:         "mm-exp-sc-" + id,
+							Icon:       &scIcon,
+							Label:      theme.Tr("快捷键速查", "Keyboard shortcuts"),
+							Shortcut:   mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
+							HoverScope: menuID,
+							OnClick: func() {
+								st.shortcutsFromBottom = false
+								st.openShortcutsPopover()
+								st.restoreFocusAfterPopover(c, cb)
+								c.Invalidate()
+							},
+						}, false)
+						st.keepCanvasButtonFocus(c, scRow)
+						bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
+					}
+					// Background theme selector for raster/PDF exports.
+					ui.Text(c, theme.Tr("导出背景", "Export background")).
+						FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
+						Padding(bui.MenuPx(theme.Space4), bui.MenuPx(theme.Space10), bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10)).SingleLine()
+
+					curTheme := st.ExportTheme
+					if curTheme == "" {
+						curTheme = ExportThemeAuto
+					}
+					themeRow := ui.Row(c.Key("mm-exp-theme-" + id)).FillWidth().PaddingX(bui.MenuPx(theme.Space4)).Gap(bui.MenuPx(theme.Space2))
+					themeRow.Children(func() {
+						opts := []struct {
+							mode  ExportTheme
+							label string
+						}{
+							{ExportThemeAuto, theme.Tr("跟随", "Auto")},
+							{ExportThemeLight, theme.Tr("浅色", "Light")},
+							{ExportThemeDark, theme.Tr("深色", "Dark")},
 						}
-						fg := pal.TextSecondary
-						if active {
-							fg = pal.Text
+						for _, o := range opts {
+							active := curTheme == o.mode
+							btn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-th-"+id+"-"+string(o.mode))).
+								Grow(1).Shrink(1).MinWidth(0).Height(bui.MenuPx(theme.HeightCompact)).
+								Radius(bui.MenuPx(theme.RadiusSM)).Center().Cursor(ui.CursorPointer).Label(o.label))
+							if glassShell {
+								bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
+							} else if active {
+								btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
+							} else if btn.Hovered() || btn.Pressed() {
+								btn.Background(pal.MenuHover)
+							}
+							fg := pal.TextSecondary
+							if active {
+								fg = pal.Text
+							}
+							btn.Children(func() {
+								ui.Text(c, o.label).FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+							})
+							if btn.Clicked() {
+								st.ExportTheme = o.mode
+								st.focusCanvas(c, cb)
+							}
 						}
-						btn.Children(func() {
-							ui.Text(c, o.label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-						})
-						if btn.Clicked() {
-							st.ExportTheme = o.mode
-							st.focusCanvas(c, cb)
-						}
+					})
+
+					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
+
+					// Quick clipboard copy actions.
+					renderClipRow := func(key string, icon icons.Icon, label string, onClick func()) {
+						ic := icon
+						row := bui.MenuRow(c, bui.MenuItemSpec{
+							ID:         key,
+							Icon:       &ic,
+							Label:      label,
+							HoverScope: menuID,
+							OnClick: func() {
+								if onClick != nil {
+									onClick()
+								}
+								st.focusCanvas(c, cb)
+							},
+						}, false)
+						st.keepCanvasButtonFocus(c, row)
+					}
+
+					renderClipRow("mm-exp-copy-png-"+id, icons.Image, theme.Tr("复制 PNG 图片", "Copy PNG Image"), func() {
+						st.copyPNGToClipboard(c, cb)
+					})
+					renderClipRow("mm-exp-copy-md-"+id, icons.Copy, theme.Tr("复制 Markdown", "Copy Markdown"), func() {
+						st.copyMarkdownToClipboard(c, cb)
+					})
+
+					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
+
+					ui.Text(c, theme.Tr("导出文件", "Export file")).
+						FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
+						Padding(bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10), bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10)).SingleLine()
+
+					renderFmtRow := func(label, ext string, format Format) {
+						row := bui.MenuRow(c, bui.MenuItemSpec{
+							ID:         "mm-exp-item-" + id + "-" + ext,
+							Label:      label,
+							Hint:       "." + ext,
+							HoverScope: menuID,
+							OnClick: func() {
+								st.triggerExport(format, cb)
+								st.focusCanvas(c, cb)
+							},
+						}, false)
+						st.keepCanvasButtonFocus(c, row)
+					}
+
+					renderFmtRow("Markdown", "md", FormatMarkdown)
+					renderFmtRow("OPML", "opml", FormatOPML)
+					renderFmtRow("FreeMind", "mm", FormatFreeMind)
+					renderFmtRow("XMind", "xmind", FormatXMind)
+
+					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
+
+					renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
+					renderFmtRow("PDF", "pdf", FormatPDF)
+
+					if !cb.ReadOnly && st.View == ViewOutline {
+						bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
+						upIcon := icons.Upload
+						impRow := bui.MenuRow(c, bui.MenuItemSpec{
+							ID:         "mm-exp-imp-" + id,
+							Icon:       &upIcon,
+							Label:      theme.Tr("导入文件", "Import File"),
+							HoverScope: menuID,
+							OnClick: func() {
+								st.triggerImport(cb)
+								st.focusCanvas(c, cb)
+							},
+						}, false)
+						st.keepCanvasButtonFocus(c, impRow)
 					}
 				})
-
-				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
-
-				// Quick clipboard copy actions.
-				renderClipRow := func(key string, icon icons.Icon, label string, onClick func()) {
-					row := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(key)).
-						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
-						AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(label))
-					hot := row.Hovered() || row.Pressed()
-					if hot {
-						row.Background(pal.MenuHover)
-					}
-					row.Children(func() {
-						ic := pal.DuoIconColors(pal.TextSecondary)
-						if hot {
-							ic = pal.DuoIconColors(pal.Text)
-						}
-						icons.DrawAnimated(c, icon, theme.IconInline, ic, hot)
-						ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-							TextColor(pal.Text).SingleLine().Shrink(1).MinWidth(0)
-					})
-					if row.Clicked() && onClick != nil {
-						onClick()
-						st.focusCanvas(c, cb)
-					}
-				}
-
-				renderClipRow("mm-exp-copy-png-"+id, icons.Image, theme.Tr("复制 PNG 图片", "Copy PNG Image"), func() {
-					st.copyPNGToClipboard(c, cb)
-				})
-				renderClipRow("mm-exp-copy-md-"+id, icons.Copy, theme.Tr("复制 Markdown", "Copy Markdown"), func() {
-					st.copyMarkdownToClipboard(c, cb)
-				})
-
-				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
-
-				ui.Text(c, theme.Tr("导出文件", "Export file")).
-					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
-					Padding(theme.Space2, theme.Space8, theme.Space2, theme.Space8).SingleLine()
-
-				renderFmtRow := func(label, ext string, format Format) {
-					row := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-item-"+id+"-"+ext)).
-						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(label))
-					if row.Hovered() || row.Pressed() {
-						row.Background(pal.MenuHover)
-					}
-					row.Children(func() {
-						ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-							TextColor(pal.Text).SingleLine().Shrink(1).MinWidth(0)
-						ui.Text(c, "."+ext).FontSize(theme.FontMeta).FontWeight(theme.WeightMono).
-							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-					})
-					if row.Clicked() {
-						st.triggerExport(format, cb)
-						st.focusCanvas(c, cb)
-					}
-				}
-
-				renderFmtRow("Markdown", "md", FormatMarkdown)
-				renderFmtRow("OPML", "opml", FormatOPML)
-				renderFmtRow("FreeMind", "mm", FormatFreeMind)
-				renderFmtRow("XMind", "xmind", FormatXMind)
-
-				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
-
-				renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
-				renderFmtRow("PDF", "pdf", FormatPDF)
-
-				if !cb.ReadOnly && st.View == ViewOutline {
-					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
-					impRow := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-imp-"+id)).
-						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
-						AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(theme.Tr("导入文件", "Import File")))
-					impHot := impRow.Hovered() || impRow.Pressed()
-					if impHot {
-						impRow.Background(pal.MenuHover)
-					}
-					impRow.Children(func() {
-						ic := pal.DuoIconColors(pal.TextSecondary)
-						if impHot {
-							ic = pal.DuoIconColors(pal.Text)
-						}
-						icons.DrawAnimated(c, icons.Upload, theme.IconInline, ic, impHot)
-						ui.Text(c, theme.Tr("导入文件", "Import File")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-							TextColor(pal.Text).SingleLine()
-					})
-					if impRow.Clicked() {
-						st.triggerImport(cb)
-						st.focusCanvas(c, cb)
-					}
-				}
 			})
 		})
 	})
@@ -7061,11 +7129,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		st.LinkComposing = false
 		st.LinkHandle.CancelFocus()
 		st.focusCanvas(c, cb)
-	}
-	scrim := ui.Box(c.Key("mm-link-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
-	if scrim.Clicked() || (!st.LinkComposing && scrim.OverlayShortcut(0, ui.KeyEscape)) {
-		closeLink()
-		return
+		c.Invalidate()
 	}
 
 	var targetNode *Node
@@ -7115,72 +7179,64 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		linkFrameH                = 2*theme.Space12 + theme.HeightControl + theme.Space8 + theme.HeightCompact
 	)
 	glassShell := theme.GlassShellEnabled()
-	popInset := theme.Space8
-	if glassShell {
-		popInset = theme.GlassShellPad
-	}
 	frameH := linkFrameH
 	if st.LinkBrokenNotice {
 		frameH += 34 + theme.Space8
 	}
-	linkListH := bui.MenuListHeight(min(len(filtered), linkVisibleRows), linkCandidateRowH)
-	if st.LastCanvasH > 0 {
-		linkListH = min(linkListH, max(linkCandidateRowH, st.LastCanvasH-frameH-theme.Space8-2*popInset))
-	}
-
-	popW := float32(320)
-	if st.LastCanvasW > 0 {
-		popW = min(popW, max(st.LastCanvasW-2*popInset, 1))
-	}
+	baseLinkListH := bui.MenuListHeight(min(len(filtered), linkVisibleRows), linkCandidateRowH)
+	popW := bui.MenuPx(320)
 	estH := frameH
 	if len(filtered) > 0 {
-		estH += linkListH + theme.Space8
+		estH += baseLinkListH + theme.Space8
+	}
+	if glassShell {
+		estH += theme.GlassBorderWidth * 2
+	} else {
+		estH += 2
 	}
 
-	panel := ui.Column(c.Key("mm-link-pop-"+id)).Absolute().
-		Width(popW).Padding(theme.Space12, 0).Gap(theme.Space8).
-		Bind(&st.LinkPanelHandle)
-	if st.LastCanvasH > 0 {
-		panel.MaxHeight(max(st.LastCanvasH-2*popInset, 1)).Clip()
-	}
-	bui.FloatingSurface(panel, bui.FloatingPopover)
-
-	// Anchor popover cleanly near the target node when in Map view, flipping above if near bottom edge.
-	if st.View == ViewMap && st.LastCanvasW > 0 && st.LastCanvasH > 0 {
+	var spec bui.PlacementSpec
+	if st.View == ViewMap && st.canvasRect.W > 0 && st.canvasRect.H > 0 {
 		scale := st.Camera.Scale
 		if scale <= 0 {
 			scale = 1
 		}
 		sx, sy := st.Camera.WorldToScreen(targetNode.X, targetNode.Y-targetNode.H/2)
-		sh := targetNode.H * scale
-		px := clampFloat32(sx, theme.Space8, max(theme.Space8, st.LastCanvasW-popW-theme.Space8))
-		py := sy + sh + theme.Space8
-		placedAbove := false
-		if py+estH > st.LastCanvasH-theme.Space8 {
-			above := sy - estH - theme.Space8
-			if above >= theme.Space8 {
-				py = above
-				placedAbove = true
-			} else {
-				py = clampFloat32(py, theme.Space8, max(theme.Space8, st.LastCanvasH-estH-theme.Space8))
-			}
+		sw := max(targetNode.W*scale, 1)
+		sh := max(targetNode.H*scale, 1)
+		tx := clampFloat32(st.canvasRect.X+sx, st.canvasRect.X, st.canvasRect.X+st.canvasRect.W)
+		ty := clampFloat32(st.canvasRect.Y+sy, st.canvasRect.Y, st.canvasRect.Y+st.canvasRect.H)
+		trigger := ui.Rect{
+			X: tx,
+			Y: ty,
+			W: min(sw, max(st.canvasRect.X+st.canvasRect.W-tx, 1)),
+			H: min(sh, max(st.canvasRect.Y+st.canvasRect.H-ty, 1)),
 		}
-		panel.Left(px).Top(py)
-		if placedAbove {
-			panel.TransformOrigin(0, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
-		} else {
-			panel.TransformOrigin(0, 0).Transition(bui.PopoverSpringTransition())
-		}
+		spec = bui.PlaceBelow(trigger)
 	} else {
-		panel.Top(theme.Space12).Right(theme.Space12).
-			TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
+		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
 
-	// The wheel stays inside the popover instead of scrolling the note behind;
-	// the candidate list below moves itself.
-	panel.HandleInput(swallowScroll)
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+		ID:         "mm-link-pop-" + id,
+		Spec:       spec,
+		Width:      popW,
+		EstHeight:  estH,
+		NoPadding:  true,
+		Role:       ui.RoleDialog,
+		DisableEsc: st.LinkComposing,
+		OnClose:    closeLink,
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+		panel.Padding(theme.Space12, 0).Gap(theme.Space8).Clip().Bind(&st.LinkPanelHandle)
+		// The wheel stays inside the popover instead of scrolling the note behind;
+		// the candidate list below moves itself.
+		panel.HandleInput(swallowScroll)
+		linkListH := baseLinkListH
+		if maxList := layout.MaxHeight - frameH - theme.Space8 - 2; maxList > 0 {
+			linkListH = min(linkListH, max(linkCandidateRowH, maxList))
+		}
 
-	panel.Children(func() {
+		panel.Children(func() {
 		if st.LinkBrokenNotice {
 			warn := ui.Row(c.Key("mm-link-warn-"+id)).MarginX(linkGutter).Padding(theme.Space6, theme.Space8).
 				Radius(theme.RadiusSM).Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45))
@@ -7409,14 +7465,15 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				okBtn.Children(func() {
 					ui.Text(c, theme.Tr("确定", "Apply")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Paper).SingleLine()
 				})
-				if okBtn.Clicked() {
-					if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
-						st.applyLink(filtered[st.LinkActiveIdx].RelPath, cb)
-					} else {
-						st.applyLink(st.LinkDraft, cb)
+					if okBtn.Clicked() {
+						if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
+							st.applyLink(filtered[st.LinkActiveIdx].RelPath, cb)
+						} else {
+							st.applyLink(st.LinkDraft, cb)
+						}
+						st.focusCanvas(c, cb)
 					}
-					st.focusCanvas(c, cb)
-				}
+				})
 			})
 		})
 	})
@@ -7458,11 +7515,10 @@ func (st *BlockState) shortcutsInMoreMenu() bool {
 
 func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
-	scrim := ui.Box(c.Key("mm-sc-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
-	if scrim.Clicked() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+	closeShortcuts := func() {
 		st.ShortcutsOpen = false
 		st.restoreFocusAfterPopover(c, cb)
-		return
+		c.Invalidate()
 	}
 
 	k := mmShortcutLabel
@@ -7519,115 +7575,120 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		},
 	}
 
-	availH := st.LastCanvasH
-	if availH <= 0 {
-		availH = 310
-	}
-	maxPopH := min(float32(380), max(float32(180), availH-theme.Space16))
 	glassShell := theme.GlassShellEnabled()
-	panelWidth := float32(320)
-	if st.LastCanvasW > 0 {
-		panelWidth = min(panelWidth, max(st.LastCanvasW-2*theme.Space10, 1))
-	}
+	panelWidth := bui.MenuPx(320)
+	capH := bui.MenuPx(380)
 	const padX = theme.Space12
 	padY := theme.Space12
 	if glassShell {
 		padY = theme.Space10
 	}
-	panel := ui.Column(c.Key("mm-sc-pop-" + id)).Absolute().Right(theme.Space10)
-	panel.HandleInput(swallowScroll)
-	if glassShell {
-		panel.Right(theme.GlassShellPad)
-	}
-	if st.effectiveCfg().ShowHints {
-		panel.Bottom(theme.Space8).TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
+	var spec bui.PlacementSpec
+	if st.shortcutsFromBottom && st.View == ViewOutline && st.effectiveCfg().ShowHints && st.shortcutsAnchor.W > 0 && st.shortcutsAnchor.H > 0 {
+		spec = bui.PlaceAbove(st.shortcutsAnchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	} else {
-		panel.Top(theme.Space8).TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()) // opened from the header ? button
-	}
-	panel.Width(panelWidth).MaxHeight(maxPopH).Padding(padY, 0).Gap(theme.Space8)
-	bui.FloatingSurface(panel, bui.FloatingPopover)
-	panel.Children(func() {
-		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
-		hdr.Children(func() {
-			ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
-				FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
-			hdrRight := ui.Row(c.Key("mm-sc-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
-			hdrRight.Children(func() {
-				tutLink := ui.ButtonBase(c.Key("mm-sc-tut-" + id)).
-					Height(theme.HeightMicro + theme.Space2).PaddingX(theme.Space6).Radius(theme.RadiusSM).
-					AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).
-					Label(theme.Tr("动画教程", "Guide")).KeepFocus()
-				tutHot := tutLink.Hovered() || tutLink.Pressed()
-				tutFG := pal.Accent
-				if glassShell {
-					bui.GlassControlSurface(tutLink, tutLink.Hovered(), tutLink.Pressed(), false)
-				} else if tutHot {
-					tutLink.Background(pal.SelectionBG)
-				}
-				tutLink.Children(func() {
-					icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), tutHot)
-					ui.Text(c, theme.Tr("动画教程", "Guide")).
-						FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
-				})
-				if tutLink.Clicked() {
-					st.OpenTutorial(false)
-					c.Invalidate()
-				}
-
-				closeBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Close, bui.IconButtonOptions{
-					ID:       "mm-sc-close-" + id,
-					Label:    theme.Tr("关闭", "Close"),
-					Size:     theme.HeightMicro + theme.Space2,
-					IconSize: theme.IconMicro,
-					Radius:   theme.RadiusSM,
-				}))
-				if closeBtn.Clicked() {
-					st.ShortcutsOpen = false
-					st.restoreFocusAfterPopover(c, cb)
-				}
-			})
-		})
-
-		scr := bui.Scroll(c.Key("mm-sc-scroll-"+id), &st.ShortcutsScroll).FillWidth().Grow(1).MinHeight(0)
-		sb := bui.StandardScrollbarStyle(pal)
-		sb.TrackWidth, sb.ThumbWidth, sb.Radius, sb.Square, sb.Flush = padX, 3, 1.5, false, false
-		if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-			sb.ThumbWidth = theme.Space4
-			sb.Radius = theme.Space2
-			sb.Thumb = pal.TextSecondary
-			sb.Hover = pal.Text
-			sb.Active = pal.Text
-		} else {
-			sb.Thumb = pal.ScrollThumb
-			sb.Hover = pal.ScrollThumbHover
-			sb.Active = pal.TextSecondary.Alpha(0.75)
+		anchor := st.headerMenuFallbackAnchor(c)
+		if !st.isShortcutsSeen() && st.shortcutsAnchor.W > 0 && st.shortcutsAnchor.H > 0 {
+			anchor = st.shortcutsAnchor
 		}
-		scr.ScrollbarStyle(sb)
-		bui.ScrollEdgeFade(scr, &st.ShortcutsScroll, 0)
-		containListScroll(scr, &st.ShortcutsScroll)
-		scr.Children(func() {
-			list := ui.Column(c).FillWidth().Gap(theme.Space12).Padding(theme.Space2, padX, theme.Space4, padX)
-			list.Children(func() {
-				for _, g := range groups {
-					grp := ui.Column(c).FillWidth().Gap(theme.Space6)
-					grp.Children(func() {
-						ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
-							TextColor(pal.TextSecondary).SingleLine()
-						for _, it := range g.items {
-							row := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
-							row.Children(func() {
-								ui.Text(c, it.label).FontSize(theme.FontSmall).TextColor(pal.Text).
-									Grow(1).Shrink(1).MinWidth(0).FixedLineHeight(theme.LineSmall)
-								keysRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-								keysRow.Children(func() {
-									for _, kk := range it.keys {
-										bui.Keycap(c, kk)
-									}
-								})
-							})
-						}
+		spec = bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	}
+
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+		ID:           "mm-sc-pop-" + id,
+		Spec:         spec,
+		Width:        panelWidth,
+		EstHeight:    capH,
+		MaxHeightCap: capH,
+		NoPadding:    true,
+		Role:         ui.RoleDialog,
+		OnClose:      closeShortcuts,
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+		panel.Padding(padY, 0).Gap(theme.Space8)
+		panel.HandleInput(swallowScroll)
+		scrollMaxH := max(layout.MaxHeight-padY*2-(theme.HeightMicro+theme.Space2)-theme.Space8-2, 80)
+		panel.Children(func() {
+			hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
+			hdr.Children(func() {
+				ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
+					FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+				hdrRight := ui.Row(c.Key("mm-sc-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
+				hdrRight.Children(func() {
+					tutLink := ui.ButtonBase(c.Key("mm-sc-tut-" + id)).
+						Height(theme.HeightMicro + theme.Space2).PaddingX(theme.Space6).Radius(theme.RadiusSM).
+						AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).
+						Label(theme.Tr("动画教程", "Guide")).KeepFocus()
+					tutHot := tutLink.Hovered() || tutLink.Pressed()
+					tutFG := pal.Accent
+					if glassShell {
+						bui.GlassControlSurface(tutLink, tutLink.Hovered(), tutLink.Pressed(), false)
+					} else if tutHot {
+						tutLink.Background(pal.SelectionBG)
+					}
+					tutLink.Children(func() {
+						icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), tutHot)
+						ui.Text(c, theme.Tr("动画教程", "Guide")).
+							FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
 					})
-				}
+					if tutLink.Clicked() {
+						st.OpenTutorial(false)
+						c.Invalidate()
+					}
+
+					closeBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+						ID:       "mm-sc-close-" + id,
+						Label:    theme.Tr("关闭", "Close"),
+						Size:     theme.HeightMicro + theme.Space2,
+						IconSize: theme.IconMicro,
+						Radius:   theme.RadiusSM,
+					}))
+					if closeBtn.Clicked() {
+						closeShortcuts()
+					}
+				})
+			})
+
+			scr := bui.Scroll(c.Key("mm-sc-scroll-"+id), &st.ShortcutsScroll).FillWidth().MaxHeight(scrollMaxH)
+			sb := bui.StandardScrollbarStyle(pal)
+			sb.TrackWidth, sb.ThumbWidth, sb.Radius, sb.Square, sb.Flush = padX, 3, 1.5, false, false
+			if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+				sb.ThumbWidth = theme.Space4
+				sb.Radius = theme.Space2
+				sb.Thumb = pal.TextSecondary
+				sb.Hover = pal.Text
+				sb.Active = pal.Text
+			} else {
+				sb.Thumb = pal.ScrollThumb
+				sb.Hover = pal.ScrollThumbHover
+				sb.Active = pal.TextSecondary.Alpha(0.75)
+			}
+			scr.ScrollbarStyle(sb)
+			bui.ScrollEdgeFade(scr, &st.ShortcutsScroll, 0)
+			containListScroll(scr, &st.ShortcutsScroll)
+			scr.Children(func() {
+				list := ui.Column(c).FillWidth().Gap(theme.Space12).Padding(theme.Space2, padX, theme.Space4, padX)
+				list.Children(func() {
+					for _, g := range groups {
+						grp := ui.Column(c).FillWidth().Gap(theme.Space6)
+						grp.Children(func() {
+							ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
+								TextColor(pal.TextSecondary).SingleLine()
+							for _, it := range g.items {
+								row := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+								row.Children(func() {
+									ui.Text(c, it.label).FontSize(theme.FontSmall).TextColor(pal.Text).
+										Grow(1).Shrink(1).MinWidth(0).FixedLineHeight(theme.LineSmall)
+									keysRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
+									keysRow.Children(func() {
+										for _, kk := range it.keys {
+											bui.Keycap(c, kk)
+										}
+									})
+								})
+							}
+						})
+					}
+				})
 			})
 		})
 	})
@@ -7999,10 +8060,19 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			ui.Text(c, theme.Tr("快捷键", "Keys")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
 				TextColor(scFG).SingleLine()
 		})
+		scBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+			if st.shortcutsFromBottom || st.isShortcutsSeen() {
+				st.shortcutsAnchor = r
+			}
+		})
 		if scBtn.Clicked() {
 			if st.ShortcutsOpen {
 				st.ShortcutsOpen = false
 			} else {
+				if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
+					st.shortcutsAnchor = b
+				}
+				st.shortcutsFromBottom = true
 				st.openShortcutsPopover()
 			}
 			if st.EditingID != 0 {

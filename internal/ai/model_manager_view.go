@@ -268,7 +268,7 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	}
 	popW := min(float32(328), max(winW-theme.Space16, 260))
 	targetH := min(max(chromeH+estListH, 200), 420)
-	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(theme.Space8)
+	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	popH := min(targetH, bui.MaxHeightForSpec(spec, winW, winH, targetH))
 	listH := max(popH-chromeH, 72)
 

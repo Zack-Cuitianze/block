@@ -216,8 +216,6 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 	}
 	spec = spec.
 		WithAlignX(alignX).
-		WithGap(MenuPx(theme.Space6)).
-		WithMargin(MenuPx(theme.Space8)).
 		WithReserveHeight(min(reserveH, capH))
 
 	menuID := ""

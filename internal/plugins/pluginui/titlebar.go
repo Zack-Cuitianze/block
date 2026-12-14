@@ -952,51 +952,71 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 	}
 
 	pal := theme.Ocean()
-	vpW, vpH := ctx.Size()
+	vpW, _ := ctx.Size()
 	popW := min(theme.PluginTitlebarPopoverW, max(vpW-theme.Space16, 1))
 	anchor := c.titlebarErrAnchor
 	if anchor.W <= 0 {
 		anchor = ui.Rect{X: max(vpW-theme.PluginTitlebarPopoverW-theme.Space16, theme.Space8), Y: theme.Space8, W: theme.HeightChrome, H: theme.HeightChrome}
 	}
-	spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
-	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
-	pl := bui.ResolvePlacement(spec, popW, min(float32(200), maxH), vpW, vpH)
+	spec := bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 
-	card := bui.ApplyPlacementMotion(bui.PopoverSurface(ui.Column(ctx.Key("plugin-tb-err-popover-"+pluginID)).
-		Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH).Padding(theme.Space16).Gap(theme.Space10).
-		Role(ui.RoleDialog)), pl)
-	bui.Probe(card, "plugin-tb-err-popover-"+pluginID)
-	card.Children(func() {
-		ui.Text(ctx, headline).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			FontWeight(theme.WeightTitle).TextColor(headlineCol)
+	var card ui.Element
+	bui.FloatingMenuPanel(ctx, bui.FloatingMenuPanelOptions{
+		ID:           "plugin-tb-err-popover-" + pluginID,
+		Spec:         spec,
+		Width:        popW,
+		EstHeight:    200,
+		MaxHeightCap: 320,
+		NoPadding:    true,
+		Role:         ui.RoleDialog,
+		Inline:       true,
+		DisableEsc:   true,
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+		card = panel
+		panel.Padding(theme.Space16).Gap(theme.Space10)
+		panel.Children(func() {
+			ui.Text(ctx, headline).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightTitle).TextColor(headlineCol)
 
-		bui.Scroll(ctx.Key("plugin-tb-err-scroll-"+pluginID), &c.titlebarErrScroll).
-			FillWidth().MinWidth(0).MaxHeight(max(maxH-96, 80)).Children(func() {
-			ui.Text(ctx, detail).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary)
-		})
+			bui.Scroll(ctx.Key("plugin-tb-err-scroll-"+pluginID), &c.titlebarErrScroll).
+				FillWidth().MinWidth(0).MaxHeight(max(layout.MaxHeight-96, 80)).Children(func() {
+				ui.Text(ctx, detail).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary)
+			})
 
-		copied := !c.titlebarErrCopiedAt.IsZero() && time.Since(c.titlebarErrCopiedAt) < 1500*time.Millisecond
-		copyLabel := theme.Tr("复制详情", "Copy details")
-		if copied {
-			copyLabel = theme.Tr("已复制", "Copied")
-		}
-		aiCopied := !c.titlebarErrAICopiedAt.IsZero() && time.Since(c.titlebarErrAICopiedAt) < 1500*time.Millisecond
-		aiCopyLabel := theme.Tr("复制报错给 AI", "Copy Error for AI")
-		if aiCopied {
-			aiCopyLabel = theme.Tr("已复制", "Copied")
-		}
-		actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Wrap()
-		if theme.GlassShellEnabled() {
-			actions.Gap(theme.Space6)
-		}
-		actions.Children(func() {
-			aiCopyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-ai-"+pluginID, aiCopyLabel)
-			if aiCopyBtn.Clicked() {
-				locale := c.localeString()
-				pluginName := inst.Manifest.Name.Resolve(locale)
-				if c.copyErrorReportForAI(ctx, pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
-					c.titlebarErrAICopiedAt = time.Now()
+			copied := !c.titlebarErrCopiedAt.IsZero() && time.Since(c.titlebarErrCopiedAt) < 1500*time.Millisecond
+			copyLabel := theme.Tr("复制详情", "Copy details")
+			if copied {
+				copyLabel = theme.Tr("已复制", "Copied")
+			}
+			aiCopied := !c.titlebarErrAICopiedAt.IsZero() && time.Since(c.titlebarErrAICopiedAt) < 1500*time.Millisecond
+			aiCopyLabel := theme.Tr("复制报错给 AI", "Copy Error for AI")
+			if aiCopied {
+				aiCopyLabel = theme.Tr("已复制", "Copied")
+			}
+			actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Wrap()
+			if theme.GlassShellEnabled() {
+				actions.Gap(theme.Space6)
+			}
+			actions.Children(func() {
+				aiCopyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-ai-"+pluginID, aiCopyLabel)
+				if aiCopyBtn.Clicked() {
+					locale := c.localeString()
+					pluginName := inst.Manifest.Name.Resolve(locale)
+					if c.copyErrorReportForAI(ctx, pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
+						c.titlebarErrAICopiedAt = time.Now()
+						sup := c.sup
+						time.AfterFunc(1550*time.Millisecond, func() {
+							if sup != nil {
+								sup.NotifyRedraw()
+							}
+						})
+					}
+				}
+				copyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-"+pluginID, copyLabel)
+				if copyBtn.Clicked() {
+					ctx.Services().WriteClipboard(detail)
+					c.titlebarErrCopiedAt = time.Now()
 					sup := c.sup
 					time.AfterFunc(1550*time.Millisecond, func() {
 						if sup != nil {
@@ -1004,30 +1024,19 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 						}
 					})
 				}
-			}
-			copyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-"+pluginID, copyLabel)
-			if copyBtn.Clicked() {
-				ctx.Services().WriteClipboard(detail)
-				c.titlebarErrCopiedAt = time.Now()
-				sup := c.sup
-				time.AfterFunc(1550*time.Millisecond, func() {
-					if sup != nil {
-						sup.NotifyRedraw()
-					}
-				})
-			}
-			logBtn := renderPopoverTextLink(ctx, "plugin-err-logs-"+pluginID, theme.Tr("打开日志", "Open logs"))
-			if logBtn.Clicked() {
-				c.CloseTitlebarOverlays()
-				plugins.OpenLogFile()
-			}
-			if !inst.Manifest.IsDeclarativeOnly() && uninstErr == "" && (vs.Page == nil || vs.RetryKind != plugins.RetryKindNone) {
-				reloadBtn := renderPopoverTextLink(ctx, "plugin-err-reload-"+pluginID, theme.Tr("重新加载", "Reload"))
-				if reloadBtn.Clicked() {
+				logBtn := renderPopoverTextLink(ctx, "plugin-err-logs-"+pluginID, theme.Tr("打开日志", "Open logs"))
+				if logBtn.Clicked() {
 					c.CloseTitlebarOverlays()
-					c.sup.RestartPluginAsync(pluginID)
+					plugins.OpenLogFile()
 				}
-			}
+				if !inst.Manifest.IsDeclarativeOnly() && uninstErr == "" && (vs.Page == nil || vs.RetryKind != plugins.RetryKindNone) {
+					reloadBtn := renderPopoverTextLink(ctx, "plugin-err-reload-"+pluginID, theme.Tr("重新加载", "Reload"))
+					if reloadBtn.Clicked() {
+						c.CloseTitlebarOverlays()
+						c.sup.RestartPluginAsync(pluginID)
+					}
+				}
+			})
 		})
 	})
 	return card, true
@@ -1083,30 +1092,38 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 		return ui.Element{}, false
 	}
 
-	vpW, vpH := ctx.Size()
+	vpW, _ := ctx.Size()
 	menuW := min(theme.PluginTitlebarMenuW, max(vpW-theme.Space16, 1))
 	anchor := c.titlebarMenuAnchor
 	if anchor.W <= 0 {
 		anchor = ui.Rect{X: max(vpW-theme.HeightCompact-theme.Space12, theme.Space8), Y: theme.Space8, W: theme.HeightCompact, H: theme.HeightCompact}
 	}
-	spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
-	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
+	spec := bui.PlaceBelow(anchor).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	estH := bui.EstimateMenuHeight(items)
-	pl := bui.ResolvePlacement(spec, menuW, min(estH, maxH), vpW, vpH)
 
-	panel := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(ctx.Key("plugin-tb-more-menu")).
-		Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	bui.NavigateMenu(ctx, panel, items, &c.titlebarMenuCursor)
-	bui.Probe(panel, "plugin-tb-more-menu")
-	panel.Children(func() {
-		bui.Scroll(ctx).FillWidth().MaxHeight(bui.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(ctx).FillWidth().Gap(theme.MenuGap).Children(func() {
-				for i, item := range items {
-					row := bui.MenuRow(ctx, item, i == c.titlebarMenuCursor)
-					if !item.Separator && !item.Disabled && row.Clicked() && item.OnClick != nil {
-						item.OnClick()
+	var panel ui.Element
+	bui.FloatingMenuPanel(ctx, bui.FloatingMenuPanelOptions{
+		ID:           "plugin-tb-more-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 360,
+		Role:         ui.RoleMenu,
+		Inline:       true,
+		DisableEsc:   true,
+	}, func(card ui.Element, layout bui.FloatingMenuLayout) {
+		panel = card
+		bui.NavigateMenu(ctx, card, items, &c.titlebarMenuCursor)
+		card.Children(func() {
+			bui.Scroll(ctx).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(ctx).FillWidth().Gap(theme.MenuGap).Children(func() {
+					for i, item := range items {
+						row := bui.MenuRow(ctx, item, i == c.titlebarMenuCursor)
+						if !item.Separator && !item.Disabled && row.Clicked() && item.OnClick != nil {
+							item.OnClick()
+						}
 					}
-				}
+				})
 			})
 		})
 	})

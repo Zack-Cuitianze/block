@@ -1418,7 +1418,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 		targetCol = clampInt(s.tableMenuIndex, 0, cols-1)
 	}
 
-	vp, winW, winH := s.overlayViewport(c)
+	vp, _, _ := s.overlayViewport(c)
 	var trigger ui.Rect
 	var hasTrig bool
 	alignKind := appUi.AlignLeft
@@ -1645,184 +1645,189 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 		sepCount++
 	}
 
-	margin := appUi.MenuPx(theme.Space8)
-	gap := appUi.MenuPx(theme.Space6)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	menuW := min(appUi.MenuPx(theme.TableMenuWidth), max(vp.W-2*margin, 0))
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: alignKind}).WithGap(gap).WithMargin(margin)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, appUi.MenuPx(380))
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: alignKind})
 	_, measH := s.measuredOrEstSize("table-menu", menuW, estimateEditorMenuHeight(itemCount+extraRows, sepCount))
-	estH := min(measH, maxH)
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("table-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-		shell.Focusable().FocusRing(false).AutoFocus()
-		cur := ui.Local(shell, localMenuCursorKey{}, func() int { return -1 })
-		appUi.NavigateMenu(c, shell, entries, cur)
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyC) {
-			if s.tableCopyMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:           "table-menu",
+			Spec:         spec,
+			Width:        menuW,
+			EstHeight:    measH,
+			MaxHeightCap: appUi.MenuPx(380),
+			Role:         ui.RoleMenu,
+			Focusable:    true,
+			AutoFocus:    true,
+			Inline:       true,
+		}, func(shell ui.Element, layout appUi.FloatingMenuLayout) {
+			cur := ui.Local(shell, localMenuCursorKey{}, func() int { return -1 })
+			appUi.NavigateMenu(c, shell, entries, cur)
+			if shell.OverlayShortcut(ui.Cmd, ui.KeyC) {
+				if s.tableCopyMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
+					closeMenu()
+					c.Invalidate()
+					return
+				}
+			}
+			if shell.OverlayShortcut(ui.Cmd, ui.KeyX) {
+				if s.tableCutMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
+					closeMenu()
+					c.Invalidate()
+					return
+				}
+			}
+			if shell.OverlayShortcut(ui.Cmd, ui.KeyV) {
+				if s.readOnly {
+					closeMenu()
+					c.Invalidate()
+					return
+				}
+				closeMenu()
+				s.tablePasteMenuSelection(c.Services(), idx, kind, targetRow, targetCol)
+				c.Invalidate()
+				return
+			}
+			if !s.readOnly && deleteAction != nil && (shell.OverlayShortcut(0, ui.KeyBackspace) || shell.OverlayShortcut(0, ui.KeyDelete)) {
+				deleteAction()
+				c.Invalidate()
+				return
+			}
+			if shell.OverlayShortcut(0, ui.KeyEscape) {
 				closeMenu()
 				c.Invalidate()
 				return
 			}
-		}
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyX) {
-			if s.tableCutMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
-				closeMenu()
-				c.Invalidate()
-				return
-			}
-		}
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyV) {
-			if s.readOnly {
-				closeMenu()
-				c.Invalidate()
-				return
-			}
-			closeMenu()
-			s.tablePasteMenuSelection(c.Services(), idx, kind, targetRow, targetCol)
-			c.Invalidate()
-			return
-		}
-		if !s.readOnly && deleteAction != nil && (shell.OverlayShortcut(0, ui.KeyBackspace) || shell.OverlayShortcut(0, ui.KeyDelete)) {
-			deleteAction()
-			c.Invalidate()
-			return
-		}
-		if shell.OverlayShortcut(0, ui.KeyEscape) {
-			closeMenu()
-			c.Invalidate()
-			return
-		}
-		appUi.Probe(shell, "table-menu")
-		s.recordOverlayPanel("table-menu", shell)
+			s.recordOverlayPanel("table-menu", shell)
 
-		shell.Children(func() {
-			appUi.Scroll(c.Key("table-menu-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-				ui.Column(c.Key("table-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
-					if headerTitle != "" {
-						hdr := ui.Row(c.Key("table-menu-hdr")).FillWidth().Height(appUi.MenuPx(theme.HeightCompact)).
-							PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center)
-						hdr.Children(func() {
-							ui.Text(c, headerTitle).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).
-								TextColor(pal.MenuMuted).Grow(1).SingleLine()
-						})
-					}
-
-					if showAlignBar {
-						curAlign, uniform := tableUniformAlign(tbl, kind, targetRow, targetCol)
-						alignLabel := theme.Tr("对齐方式", "Alignment")
-						if kind == "table" {
-							alignLabel = theme.Tr("整表对齐", "Alignment")
-						}
-						alignRow := ui.Row(c.Key("table-menu-align-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
-							Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-						alignRow.Children(func() {
-							ui.Text(c, alignLabel).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
-							glassShell := theme.GlassShellEnabled()
-							segPad := appUi.MenuPx(theme.Space2)
-							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(segPad).Gap(segPad)
-							if glassShell {
-								appUi.GlassControlSurface(seg, seg.Hovered(), false, false)
-							} else {
-								seg.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Shell).Border(1, tblCols.Border)
-							}
-							segBoxW := appUi.MenuPx(theme.TableAlignSegBoxW)
-							segBoxH := appUi.MenuPx(theme.TableAlignSegBoxH)
-							segBtnRad := appUi.MenuPx(theme.RadiusXS)
-							segIconSz := appUi.MenuPx(theme.IconInline)
-							seg.Children(func() {
-								for _, opt := range []struct {
-									id    string
-									align model.ColAlign
-									icon  icons.Icon
-									label string
-								}{
-									{"tbl-align-left", model.ColAlignLeft, icons.AlignLeft, theme.Tr("左对齐", "Align left")},
-									{"tbl-align-center", model.ColAlignCenter, icons.AlignCenter, theme.Tr("居中对齐", "Align center")},
-									{"tbl-align-right", model.ColAlignRight, icons.AlignRight, theme.Tr("右对齐", "Align right")},
-								} {
-									active := uniform && curAlign == opt.align
-									ab := ui.ButtonBase(c.Key(opt.id)).Size(segBoxW, segBoxH).
-										Center().Radius(segBtnRad).Cursor(ui.CursorPointer).Label(opt.label)
-									if glassShell {
-										ab.Radius(theme.RadiusPill)
-									}
-									hov := ab.Hovered()
-									bg := ui.Transparent
-									bd := ui.Transparent
-									fg := pal.TextSecondary
-									if active {
-										if glassShell {
-											g := pal.Glass(false)
-											bg, bd, fg = g.SegmentActiveBG, g.ControlBorder, pal.Text
-										} else {
-											bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
-										}
-									} else if hov {
-										if glassShell {
-											bg, fg = pal.Glass(false).MenuHoverBG, pal.Text
-										} else {
-											bg, fg = pal.MenuHover, pal.Text
-										}
-									}
-									appUi.AnimateSurfaceColors(ab, bg, bd, active)
-									ab.Children(func() {
-										ic := pal.DuoIconColors(fg)
-										if active {
-											ic = pal.LitDuoIconColors(pal.Text)
-										}
-										icons.DrawAnimated(c, opt.icon, segIconSz, ic, active || hov || ab.Pressed())
-									})
-									appUi.Probe(ab, opt.id)
-									if !s.readOnly && ab.Clicked() {
-										switch kind {
-										case "row":
-											s.tableSetRowAlign(id, targetRow, opt.align)
-										case "table":
-											s.tableSetAllAlign(id, opt.align)
-										default:
-											s.tableSetColAlign(id, targetCol, opt.align)
-										}
-									}
-								}
+			shell.Children(func() {
+				appUi.Scroll(c.Key("table-menu-scroll")).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+					ui.Column(c.Key("table-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+						if headerTitle != "" {
+							hdr := ui.Row(c.Key("table-menu-hdr")).FillWidth().Height(appUi.MenuPx(theme.HeightCompact)).
+								PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center)
+							hdr.Children(func() {
+								ui.Text(c, headerTitle).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).
+									TextColor(pal.MenuMuted).Grow(1).SingleLine()
 							})
-						})
-					}
+						}
 
-					// Render menu entries, injecting the tint swatch bar right before the final separator + delete row.
-					lastSepIdx := -1
-					if showTintBar {
-						for i := len(entries) - 1; i >= 0; i-- {
-							if entries[i].Separator {
-								lastSepIdx = i
-								break
+						if showAlignBar {
+							curAlign, uniform := tableUniformAlign(tbl, kind, targetRow, targetCol)
+							alignLabel := theme.Tr("对齐方式", "Alignment")
+							if kind == "table" {
+								alignLabel = theme.Tr("整表对齐", "Alignment")
+							}
+							alignRow := ui.Row(c.Key("table-menu-align-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
+								Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+							alignRow.Children(func() {
+								ui.Text(c, alignLabel).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
+								glassShell := theme.GlassShellEnabled()
+								segPad := appUi.MenuPx(theme.Space2)
+								seg := ui.Row(c.Key("table-menu-align-seg")).Padding(segPad).Gap(segPad)
+								if glassShell {
+									appUi.GlassControlSurface(seg, seg.Hovered(), false, false)
+								} else {
+									seg.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Shell).Border(1, tblCols.Border)
+								}
+								segBoxW := appUi.MenuPx(theme.TableAlignSegBoxW)
+								segBoxH := appUi.MenuPx(theme.TableAlignSegBoxH)
+								segBtnRad := appUi.MenuPx(theme.RadiusXS)
+								segIconSz := appUi.MenuPx(theme.IconInline)
+								seg.Children(func() {
+									for _, opt := range []struct {
+										id    string
+										align model.ColAlign
+										icon  icons.Icon
+										label string
+									}{
+										{"tbl-align-left", model.ColAlignLeft, icons.AlignLeft, theme.Tr("左对齐", "Align left")},
+										{"tbl-align-center", model.ColAlignCenter, icons.AlignCenter, theme.Tr("居中对齐", "Align center")},
+										{"tbl-align-right", model.ColAlignRight, icons.AlignRight, theme.Tr("右对齐", "Align right")},
+									} {
+										active := uniform && curAlign == opt.align
+										ab := ui.ButtonBase(c.Key(opt.id)).Size(segBoxW, segBoxH).
+											Center().Radius(segBtnRad).Cursor(ui.CursorPointer).Label(opt.label)
+										if glassShell {
+											ab.Radius(theme.RadiusPill)
+										}
+										hov := ab.Hovered()
+										bg := ui.Transparent
+										bd := ui.Transparent
+										fg := pal.TextSecondary
+										if active {
+											if glassShell {
+												g := pal.Glass(false)
+												bg, bd, fg = g.SegmentActiveBG, g.ControlBorder, pal.Text
+											} else {
+												bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
+											}
+										} else if hov {
+											if glassShell {
+												bg, fg = pal.Glass(false).MenuHoverBG, pal.Text
+											} else {
+												bg, fg = pal.MenuHover, pal.Text
+											}
+										}
+										appUi.AnimateSurfaceColors(ab, bg, bd, active)
+										ab.Children(func() {
+											ic := pal.DuoIconColors(fg)
+											if active {
+												ic = pal.LitDuoIconColors(pal.Text)
+											}
+											icons.DrawAnimated(c, opt.icon, segIconSz, ic, active || hov || ab.Pressed())
+										})
+										appUi.Probe(ab, opt.id)
+										if !s.readOnly && ab.Clicked() {
+											switch kind {
+											case "row":
+												s.tableSetRowAlign(id, targetRow, opt.align)
+											case "table":
+												s.tableSetAllAlign(id, opt.align)
+											default:
+												s.tableSetColAlign(id, targetCol, opt.align)
+											}
+										}
+									}
+								})
+							})
+						}
+
+						// Render menu entries, injecting the tint swatch bar right before the final separator + delete row.
+						lastSepIdx := -1
+						if showTintBar {
+							for i := len(entries) - 1; i >= 0; i-- {
+								if entries[i].Separator {
+									lastSepIdx = i
+									break
+								}
 							}
 						}
-					}
 
-					for i, it := range entries {
-						if showTintBar && i == lastSepIdx {
-							appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
-							s.renderTableMenuTintRow(c, id, tbl, kind, targetRow, targetCol, pal, tblCols)
+						for i, it := range entries {
+							if showTintBar && i == lastSepIdx {
+								appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
+								s.renderTableMenuTintRow(c, id, tbl, kind, targetRow, targetCol, pal, tblCols)
+							}
+							if s.readOnly && it.ID != "tbl-copy-md" && !it.Separator {
+								it.Disabled = true
+							}
+							appUi.MenuRow(c, it, i == *cur)
 						}
-						if s.readOnly && it.ID != "tbl-copy-md" && !it.Separator {
-							it.Disabled = true
-						}
-						appUi.MenuRow(c, it, i == *cur)
-					}
+					})
 				})
 			})
-		})
-		if shell.PressedOutside() {
-			pt, hasPt := s.windowPointerStatus()
-			inTrigger := hasPt && trigger.W > 0 && trigger.H > 0 &&
-				pt.X >= trigger.X && pt.X <= trigger.X+trigger.W &&
-				pt.Y >= trigger.Y && pt.Y <= trigger.Y+trigger.H
-			if !inTrigger {
-				closeMenu()
+			if shell.PressedOutside() {
+				pt, hasPt := s.windowPointerStatus()
+				inTrigger := hasPt && trigger.W > 0 && trigger.H > 0 &&
+					pt.X >= trigger.X && pt.X <= trigger.X+trigger.W &&
+					pt.Y >= trigger.Y && pt.Y <= trigger.Y+trigger.H
+				if !inTrigger {
+					closeMenu()
+				}
 			}
-		}
+		})
 	})
 }
 

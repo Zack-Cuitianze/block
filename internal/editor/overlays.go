@@ -857,13 +857,17 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 	return ui.Rect{X: vp.X + 120, Y: vp.Y + 60, W: 80, H: 24}, false, true
 }
 
-func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, gap float32, vp ui.Rect) appUi.PlacementSpec {
+func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, vp ui.Rect) appUi.PlacementSpec {
 	var trigger ui.Rect
 	var ok bool
+	inToolbar := false
 	if s.IsSelectionToolbarOpen() {
 		trigger, ok = s.overlayBtnBounds(btnID)
 		if !ok {
 			trigger, ok = s.overlayBtnBounds("tb-more")
+		}
+		if ok {
+			inToolbar = true
 		}
 	} else {
 		switch btnID {
@@ -874,6 +878,9 @@ func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, gap floa
 		}
 		if !ok {
 			trigger, ok = s.overlayBtnBounds(btnID)
+		}
+		if ok {
+			inToolbar = true
 		}
 	}
 	if !ok && s.toolbarRect.W > 0 && s.toolbarRect.H > 0 {
@@ -889,7 +896,15 @@ func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, gap floa
 	if !ok {
 		trigger = ui.Rect{X: vp.X + 120, Y: vp.Y + 60, W: 28, H: 28}
 	}
-	return appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: align}).WithGap(gap).WithMargin(appUi.MenuPx(8))
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: align})
+	if inToolbar {
+		if theme.GlassShellEnabled() {
+			spec = spec.InGlassCapsule()
+		} else {
+			spec = spec.InCapsule(38)
+		}
+	}
+	return spec
 }
 
 func (s *Session) renderSelectionToolbar(c *ui.Context) {
@@ -1114,39 +1129,36 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 		// Toolbar sub-popovers anchored directly to measured trigger buttons
 		switch s.toolbarPop {
 		case "more":
-			s.renderToolbarMoreMenu(c, vp, winW, winH, overflow)
+			s.renderToolbarMoreMenu(c, vp, overflow)
 		case "palette":
-			s.renderPalettePanel(c, vp, winW, winH)
+			s.renderPalettePanel(c, vp)
 		case "link":
-			s.renderLinkCardPopover(c, vp, winW, winH)
+			s.renderLinkCardPopover(c, vp)
 		case "reactions":
 			if !s.annotationsDisabled {
-				s.renderReactionPicker(c, vp, winW, winH)
+				s.renderReactionPicker(c, vp)
 			}
 		case "comment":
 			if !s.annotationsDisabled {
-				s.renderCommentComposer(c, vp, winW, winH)
+				s.renderCommentComposer(c, vp)
 			}
 		}
 	})
 }
 
-func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH float32, overflow []toolbarItemSpec) {
+func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, overflow []toolbarItemSpec) {
 	if len(overflow) == 0 {
 		return
 	}
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	menuW := clampOverlayExtent(appUi.MenuPx(228), vp.W, margin)
-	spec := s.toolbarDropSpec("tb-more", appUi.AlignRight, appUi.MenuPx(4), vp)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, clampOverlayExtent(appUi.MenuPx(304), vp.H, margin))
-	sepCount := 0
+	spec := s.toolbarDropSpec("tb-more", appUi.AlignRight, vp)
 	specs := make([]appUi.MenuItemSpec, 0, len(overflow)+4)
 	paletteID := ""
 	var prevGroup uint8
 	for i, item := range overflow {
 		it := item
 		if i > 0 && prevGroup != it.Group {
-			sepCount++
 			specs = append(specs, appUi.MenuItemSpec{Separator: true})
 		}
 		prevGroup = it.Group
@@ -1166,30 +1178,36 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 			},
 		})
 	}
-	estH := min(appUi.EstimateMenuHeight(specs), maxH)
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("toolbar-more-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	appUi.NavigateMenu(c, panel, specs, &s.toolbarMoreIndex)
-	appUi.Probe(panel, "toolbar-more-menu")
-	s.recordOverlayPanel("toolbar-more-menu", panel)
+	appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		ID:           "toolbar-more-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    appUi.EstimateMenuHeight(specs),
+		MaxHeightCap: clampOverlayExtent(appUi.MenuPx(304), vp.H, margin),
+		Role:         ui.RoleMenu,
+		Inline:       true,
+	}, func(panel ui.Element, layout appUi.FloatingMenuLayout) {
+		appUi.NavigateMenu(c, panel, specs, &s.toolbarMoreIndex)
+		s.recordOverlayPanel("toolbar-more-menu", panel)
 
-	panel.Children(func() {
-		appUi.Scroll(c.Key("toolbar-more-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c.Key("toolbar-more-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
-				for i, sp := range specs {
-					row := appUi.MenuRow(c, sp, i == s.toolbarMoreIndex)
-					if paletteID != "" && sp.ID == paletteID && row.RightClicked() {
-						s.toolbarPop = ""
-						s.ApplyLastFormatColorsOnSelection()
+		panel.Children(func() {
+			appUi.Scroll(c.Key("toolbar-more-scroll")).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c.Key("toolbar-more-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+					for i, sp := range specs {
+						row := appUi.MenuRow(c, sp, i == s.toolbarMoreIndex)
+						if paletteID != "" && sp.ID == paletteID && row.RightClicked() {
+							s.toolbarPop = ""
+							s.ApplyLastFormatColorsOnSelection()
+						}
 					}
-				}
+				})
 			})
 		})
+		if panel.PressedOutside() {
+			s.toolbarPop = ""
+		}
 	})
-	if panel.PressedOutside() {
-		s.toolbarPop = ""
-	}
 }
 
 func toolbarDivider(c *ui.Context) {
@@ -1219,13 +1237,13 @@ func (s *Session) toggleToolbarPop(name string) {
 
 type localMenuCursorKey struct{}
 
-func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	dark := pal.Dark
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	menuW := clampOverlayExtent(appUi.MenuPx(196), vp.W, margin)
-	spec := s.toolbarDropSpec("tb-palette", appUi.AlignLeft, appUi.MenuPx(4), vp)
+	spec := s.toolbarDropSpec("tb-palette", appUi.AlignLeft, vp)
 	curFG, curBG := s.selectionColors()
 
 	swatches := theme.FormatPalette(dark)
@@ -1250,155 +1268,160 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 		(1 + space4*2) +
 		float32(totalChoices)*editorMenuRowHeight() +
 		float32(totalChoices+2)*menuGap
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, clampOverlayExtent(max(rawH+appUi.MenuPx(32), appUi.MenuPx(380)), vp.H, margin))
 	_, measH := s.measuredOrEstSize("palette-panel", menuW, rawH)
-	estH := min(measH, maxH)
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("palette-panel")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	cur := ui.Local(panel, localMenuCursorKey{}, func() int { return -1 })
-	appUi.ObserveMenuPointer(c, panel, cur)
-	if totalChoices > 0 {
-		down := panel.OverlayShortcut(0, ui.KeyDown)
-		right := panel.OverlayShortcut(0, ui.KeyRight)
-		up := panel.OverlayShortcut(0, ui.KeyUp)
-		left := panel.OverlayShortcut(0, ui.KeyLeft)
-		enter := panel.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
-			*cur = (*cur + 1 + totalChoices) % totalChoices
-		case up || left:
-			if *cur < 0 {
-				*cur = totalChoices - 1
-			} else {
-				*cur = (*cur - 1 + totalChoices) % totalChoices
+	appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		ID:           "palette-panel",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    measH,
+		MaxHeightCap: clampOverlayExtent(max(rawH+appUi.MenuPx(32), appUi.MenuPx(380)), vp.H, margin),
+		Role:         ui.RoleMenu,
+		Inline:       true,
+	}, func(panel ui.Element, layout appUi.FloatingMenuLayout) {
+		cur := ui.Local(panel, localMenuCursorKey{}, func() int { return -1 })
+		appUi.ObserveMenuPointer(c, panel, cur)
+		if totalChoices > 0 {
+			down := panel.OverlayShortcut(0, ui.KeyDown)
+			right := panel.OverlayShortcut(0, ui.KeyRight)
+			up := panel.OverlayShortcut(0, ui.KeyUp)
+			left := panel.OverlayShortcut(0, ui.KeyLeft)
+			enter := panel.OverlayShortcut(0, ui.KeyEnter)
+			switch {
+			case down || right:
+				*cur = (*cur + 1 + totalChoices) % totalChoices
+			case up || left:
+				if *cur < 0 {
+					*cur = totalChoices - 1
+				} else {
+					*cur = (*cur - 1 + totalChoices) % totalChoices
+				}
+			case enter && *cur >= 0 && *cur < totalChoices:
+				if *cur < limit {
+					name := swatches[*cur].Name
+					s.ApplyColorOnSelection(&name, nil)
+				} else {
+					bg := bgChoices[*cur-limit]
+					s.ApplyColorOnSelection(nil, &bg)
+				}
+				s.toolbarPop = ""
 			}
-		case enter && *cur >= 0 && *cur < totalChoices:
-			if *cur < limit {
-				name := swatches[*cur].Name
-				s.ApplyColorOnSelection(&name, nil)
-			} else {
-				bg := bgChoices[*cur-limit]
-				s.ApplyColorOnSelection(nil, &bg)
-			}
-			s.toolbarPop = ""
 		}
-	}
-	appUi.Probe(panel, "palette-panel")
-	s.recordOverlayPanel("palette-panel", panel)
+		s.recordOverlayPanel("palette-panel", panel)
 
-	panel.Children(func() {
-		appUi.Scroll(c.Key("palette-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c.Key("palette-list")).FillWidth().Gap(menuGap).Children(func() {
-				ui.Text(c, theme.Tr("文字颜色", "Text color")).FontSize(fontSmall).FontWeight(theme.WeightControl).
-					TextColor(pal.MenuMuted).Padding(space4, space10)
-				rowH := editorMenuRowHeight()
-				rowRadius := appUi.MenuPx(theme.RadiusMD)
-				hoverBG := pal.MenuHover
-				if glassShell {
-					rowRadius = appUi.MenuPx(theme.RadiusListG)
-					hoverBG = pal.Glass(false).MenuHoverBG
-				}
-				for i, sw := range swatches[:limit] {
-					name := sw.Name
-					lbl := sw.Zh
-					if theme.IsEn() {
-						lbl = sw.En
-					}
-					highlighted := *cur == i
-					row := ui.ButtonBase(c.Key("fg-sw-" + name)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
-						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
-					appUi.RevealOnHighlight(row, highlighted)
-					rowHovered := *cur < 0 && row.Hovered()
-					rowPressed := row.Pressed()
-					rowBG := ui.Transparent
-					if curFG == name || rowPressed {
-						rowBG = pal.Selected
-					} else if highlighted || rowHovered {
-						rowBG = hoverBG
-					}
-					slide := glassShell && curFG == name && appUi.SlidesSelection(c)
+		panel.Children(func() {
+			appUi.Scroll(c.Key("palette-scroll")).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c.Key("palette-list")).FillWidth().Gap(menuGap).Children(func() {
+					ui.Text(c, theme.Tr("文字颜色", "Text color")).FontSize(fontSmall).FontWeight(theme.WeightControl).
+						TextColor(pal.MenuMuted).Padding(space4, space10)
+					rowH := editorMenuRowHeight()
+					rowRadius := appUi.MenuPx(theme.RadiusMD)
+					hoverBG := pal.MenuHover
 					if glassShell {
-						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						appUi.GlassListRowSurface(row, !slide && (curFG == name || rowPressed), curFG != name && (highlighted || rowHovered))
-					} else {
-						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
+						rowRadius = appUi.MenuPx(theme.RadiusListG)
+						hoverBG = pal.Glass(false).MenuHoverBG
 					}
-					row.Children(func() {
-						if slide {
-							appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
+					for i, sw := range swatches[:limit] {
+						name := sw.Name
+						lbl := sw.Zh
+						if theme.IsEn() {
+							lbl = sw.En
 						}
-						ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(sw.FG).Border(1, pal.Hairline)
-						ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
-						if curFG == name {
-							icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+						highlighted := *cur == i
+						row := ui.ButtonBase(c.Key("fg-sw-" + name)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
+							AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
+						appUi.RevealOnHighlight(row, highlighted)
+						rowHovered := *cur < 0 && row.Hovered()
+						rowPressed := row.Pressed()
+						rowBG := ui.Transparent
+						if curFG == name || rowPressed {
+							rowBG = pal.Selected
+						} else if highlighted || rowHovered {
+							rowBG = hoverBG
 						}
-					})
-					appUi.Probe(row, "fg-sw-"+name)
-					if row.Clicked() {
-						s.ApplyColorOnSelection(&name, nil)
-						s.toolbarPop = ""
+						slide := glassShell && curFG == name && appUi.SlidesSelection(c)
+						if glassShell {
+							// A sliding capsule, drawn as the row's first child, is the selection surface.
+							appUi.GlassListRowSurface(row, !slide && (curFG == name || rowPressed), curFG != name && (highlighted || rowHovered))
+						} else {
+							appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
+						}
+						row.Children(func() {
+							if slide {
+								appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
+							}
+							ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(sw.FG).Border(1, pal.Hairline)
+							ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
+							if curFG == name {
+								icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							}
+						})
+						appUi.Probe(row, "fg-sw-"+name)
+						if row.Clicked() {
+							s.ApplyColorOnSelection(&name, nil)
+							s.toolbarPop = ""
+						}
 					}
-				}
 
-				appUi.MenuDivider(c, pal.MenuSeparator, space4)
-				ui.Text(c, theme.Tr("高亮背景", "Highlight")).FontSize(fontSmall).FontWeight(theme.WeightControl).
-					TextColor(pal.MenuMuted).Padding(space4, space10)
+					appUi.MenuDivider(c, pal.MenuSeparator, space4)
+					ui.Text(c, theme.Tr("高亮背景", "Highlight")).FontSize(fontSmall).FontWeight(theme.WeightControl).
+						TextColor(pal.MenuMuted).Padding(space4, space10)
 
-				for j, bgName := range bgChoices {
-					lbl := theme.Tr("无高亮", "None")
-					swatchCol := pal.Paper
-					if bgName == "yellow" {
-						lbl = theme.Tr("黄色", "Yellow")
-						if cVal, ok := theme.ResolveNamedBG("yellow", dark); ok {
-							swatchCol = cVal
+					for j, bgName := range bgChoices {
+						lbl := theme.Tr("无高亮", "None")
+						swatchCol := pal.Paper
+						if bgName == "yellow" {
+							lbl = theme.Tr("黄色", "Yellow")
+							if cVal, ok := theme.ResolveNamedBG("yellow", dark); ok {
+								swatchCol = cVal
+							}
+						}
+						highlighted := *cur == limit+j
+						row := ui.ButtonBase(c.Key("bg-sw-" + bgName)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
+							AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
+						appUi.RevealOnHighlight(row, highlighted)
+						rowHovered := *cur < 0 && row.Hovered()
+						rowPressed := row.Pressed()
+						rowBG := ui.Transparent
+						if curBG == bgName || rowPressed {
+							rowBG = pal.Selected
+						} else if highlighted || rowHovered {
+							rowBG = hoverBG
+						}
+						slide := glassShell && curBG == bgName && appUi.SlidesSelection(c)
+						if glassShell {
+							// A sliding capsule, drawn as the row's first child, is the selection surface.
+							appUi.GlassListRowSurface(row, !slide && (curBG == bgName || rowPressed), curBG != bgName && (highlighted || rowHovered))
+						} else {
+							appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
+						}
+						row.Children(func() {
+							if slide {
+								appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
+							}
+							ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(swatchCol).Border(1, pal.BtnBorder)
+							ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
+							if curBG == bgName {
+								icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							}
+						})
+						appUi.Probe(row, "bg-sw-"+bgName)
+						if row.Clicked() {
+							bg := bgName
+							s.ApplyColorOnSelection(nil, &bg)
+							s.toolbarPop = ""
 						}
 					}
-					highlighted := *cur == limit+j
-					row := ui.ButtonBase(c.Key("bg-sw-" + bgName)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
-						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
-					appUi.RevealOnHighlight(row, highlighted)
-					rowHovered := *cur < 0 && row.Hovered()
-					rowPressed := row.Pressed()
-					rowBG := ui.Transparent
-					if curBG == bgName || rowPressed {
-						rowBG = pal.Selected
-					} else if highlighted || rowHovered {
-						rowBG = hoverBG
-					}
-					slide := glassShell && curBG == bgName && appUi.SlidesSelection(c)
-					if glassShell {
-						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						appUi.GlassListRowSurface(row, !slide && (curBG == bgName || rowPressed), curBG != bgName && (highlighted || rowHovered))
-					} else {
-						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
-					}
-					row.Children(func() {
-						if slide {
-							appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
-						}
-						ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(swatchCol).Border(1, pal.BtnBorder)
-						ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
-						if curBG == bgName {
-							icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
-						}
-					})
-					appUi.Probe(row, "bg-sw-"+bgName)
-					if row.Clicked() {
-						bg := bgName
-						s.ApplyColorOnSelection(nil, &bg)
-						s.toolbarPop = ""
-					}
-				}
+				})
 			})
 		})
+		if panel.PressedOutside() {
+			s.toolbarPop = ""
+		}
 	})
-	if panel.PressedOutside() {
-		s.toolbarPop = ""
-	}
 }
 
-func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	hasLink := s.selectionLinkURL() != ""
@@ -1406,90 +1429,93 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	if hasLink {
 		estW = appUi.MenuPx(354)
 	}
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	cardW := clampOverlayExtent(estW, vp.W, margin)
 	_, cardH := s.measuredOrEstSize("format-link-card", cardW, appUi.MenuPx(48))
-	spec := s.toolbarDropSpec("tb-link", appUi.AlignLeft, appUi.MenuPx(4), vp)
-	pl := appUi.ResolvePlacement(spec, cardW, cardH, winW, winH)
+	spec := s.toolbarDropSpec("tb-link", appUi.AlignLeft, vp)
 
 	space6 := appUi.MenuPx(theme.Space6)
 	space8 := appUi.MenuPx(theme.Space8)
 	space10 := appUi.MenuPx(theme.Space10)
 	btnSize := appUi.MenuPx(theme.HeightCompact)
 
-	card := appUi.ApplyPlacementMotion(
-		appUi.MenuShellSurface(
-			ui.Row(c.Key("format-link-card")).Absolute().Left(pl.X).Top(pl.Y).Width(cardW).
-				Padding(space8, space10).Gap(space6).AlignItems(ui.Center),
-		),
-		pl,
-	)
-	appUi.Probe(card, "format-link-card")
-	s.recordOverlayPanel("format-link-card", card)
+	appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		ID:        "format-link-card",
+		Spec:      spec,
+		Width:     cardW,
+		EstHeight: cardH,
+		NoPadding: true,
+		Role:      ui.RoleDialog,
+		Inline:    true,
+	}, func(card ui.Element, _ appUi.FloatingMenuLayout) {
+		s.recordOverlayPanel("format-link-card", card)
 
-	card.Children(func() {
-		linkPadX := space8
-		if glassShell {
-			linkPadX = space10
-		}
-		well, in := appUi.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
-			return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
-				TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
-				Bind(&s.linkInputHandle)
-		})
-		well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
-		appUi.InputEditMenu(in)
-		if glassShell {
-			appUi.GlassControlSurface(well, well.Hovered(), false, false)
-			if in.Focused() {
-				well.Border(0.5, pal.Accent)
-			}
-		}
-		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-			if k.Key == ui.KeyEscape {
-				s.toolbarPop = ""
-				return true
-			}
-			if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
-				return true
-			}
-			return false
-		}))
-		if s.linkFocusPending {
-			in.Focus()
-			s.linkFocusPending = false
-		}
-		if in.Submitted() {
-			s.ApplyLinkOnSelection(s.linkDraft)
-			s.toolbarPop = ""
-		}
+		card.Children(func() {
+			ui.Row(c.Key("format-link-row")).FillWidth().Padding(space8, space10).Gap(space6).AlignItems(ui.Center).Children(func() {
+				linkPadX := space8
+				if glassShell {
+					linkPadX = space10
+				}
+				well, in := appUi.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
+					return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
+						TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
+						Bind(&s.linkInputHandle)
+				})
+				well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
+				appUi.InputEditMenu(in)
+				if glassShell {
+					appUi.GlassControlSurface(well, well.Hovered(), false, false)
+					if in.Focused() {
+						well.Border(0.5, pal.Accent)
+					}
+				}
+				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+					if k.Key == ui.KeyEscape {
+						s.toolbarPop = ""
+						return true
+					}
+					if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
+						return true
+					}
+					return false
+				}))
+				if s.linkFocusPending {
+					in.Focus()
+					s.linkFocusPending = false
+				}
+				if in.Submitted() {
+					s.ApplyLinkOnSelection(s.linkDraft)
+					s.toolbarPop = ""
+				}
 
-		chkIc := icons.Check
-		applyOpts := appUi.ActionButtonOptions{ID: "link-apply", Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: appUi.ButtonPrimary}
-		if glassShell {
-			applyOpts.Height, applyOpts.PaddingX = btnSize, space10
-		} else {
-			applyOpts.Height, applyOpts.PaddingX, applyOpts.Radius = appUi.MenuPx(theme.HeightControl), appUi.MenuPx(theme.Space12), appUi.MenuPx(theme.RadiusMD)
-		}
-		applyBtn := appUi.ActionButtonWithOptions(c, applyOpts)
-		if applyBtn.Clicked() {
-			s.ApplyLinkOnSelection(s.linkDraft)
-			s.toolbarPop = ""
-		}
-		if hasLink {
-			rmLbl := theme.Tr("移除链接", "Remove link")
-			rmBtn := appUi.IconButton(c, icons.LinkOff, appUi.IconButtonOptions{
-				ID: "link-remove", Label: rmLbl, Tooltip: rmLbl, Size: btnSize, IconSize: appUi.MenuPx(theme.IconAction), Danger: true,
+				chkIc := icons.Check
+				applyOpts := appUi.ActionButtonOptions{ID: "link-apply", Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: appUi.ButtonPrimary}
+				if glassShell {
+					applyOpts.Height, applyOpts.PaddingX = btnSize, space10
+				} else {
+					applyOpts.Height, applyOpts.PaddingX, applyOpts.Radius = appUi.MenuPx(theme.HeightControl), appUi.MenuPx(theme.Space12), appUi.MenuPx(theme.RadiusMD)
+				}
+				applyBtn := appUi.ActionButtonWithOptions(c, applyOpts)
+				if applyBtn.Clicked() {
+					s.ApplyLinkOnSelection(s.linkDraft)
+					s.toolbarPop = ""
+				}
+				if hasLink {
+					rmLbl := theme.Tr("移除链接", "Remove link")
+					rmBtn := appUi.IconButton(c, icons.LinkOff, appUi.IconButtonOptions{
+						ID: "link-remove", Label: rmLbl, Tooltip: rmLbl, Size: btnSize, IconSize: appUi.MenuPx(theme.IconAction), Danger: true,
+					})
+					if rmBtn.Clicked() {
+						s.ApplyLinkOnSelection("")
+						s.toolbarPop = ""
+					}
+				}
 			})
-			if rmBtn.Clicked() {
-				s.ApplyLinkOnSelection("")
-				s.toolbarPop = ""
-			}
+		})
+		if card.PressedOutside() {
+			s.toolbarPop = ""
 		}
 	})
-	if card.PressedOutside() {
-		s.toolbarPop = ""
-	}
 }
 
 var reactionEmojis = []string{"👍", "❤️", "🎉", "🤔", "👀", "🔥", "✅", "💡"}
@@ -1509,25 +1535,16 @@ func reactionPickerMetrics(vpW, padY, padX, gap, margin, btnSize float32, glassS
 	return w, h, rows
 }
 
-func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	padY := appUi.MenuPx(theme.Space6)
 	padX := appUi.MenuPx(theme.Space8)
 	gap := appUi.MenuPx(theme.Space4)
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	btnSize := appUi.MenuPx(theme.HeightCompact)
 	w, h, rows := reactionPickerMetrics(vp.W, padY, padX, gap, margin, btnSize, glassShell)
-	spec := s.toolbarDropSpec("tb-reaction", appUi.AlignCenter, appUi.MenuPx(6), vp)
-	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
-
-	bar := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Row(c.Key("annotate-reactions")).Absolute().Left(pl.X).Top(pl.Y)), pl).
-		Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
-	if rows > 1 {
-		bar.Width(w).Wrap()
-	}
-	appUi.Probe(bar, "annotate-reactions")
-	s.recordOverlayPanel("annotate-reactions", bar)
+	spec := s.toolbarDropSpec("tb-reaction", appUi.AlignCenter, vp)
 
 	btnRadius := appUi.MenuPx(theme.RadiusMD)
 	if glassShell {
@@ -1535,36 +1552,52 @@ func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect, winW, winH flo
 	}
 	emojiSize := appUi.MenuPx(theme.FontTitle)
 
-	bar.Children(func() {
-		for idx, emoji := range reactionEmojis {
-			id := fmt.Sprintf("pick-emoji-%d", idx)
-			btn := ui.ButtonBase(c.Key(id)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
-				Cursor(ui.CursorPointer).Label(emoji)
-			btnHovered := btn.Hovered()
-			btnPressed := btn.Pressed()
-			btnBG := ui.Transparent
-			if btnPressed {
-				btnBG = pal.Selected
-			} else if btnHovered && glassShell {
-				btnBG = pal.Glass(false).MenuHoverBG
-			} else if btnHovered {
-				btnBG = pal.Hover
+	appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		ID:        "annotate-reactions",
+		Spec:      spec,
+		Width:     w,
+		EstHeight: h,
+		NoPadding: true,
+		Inline:    true,
+	}, func(bar ui.Element, _ appUi.FloatingMenuLayout) {
+		s.recordOverlayPanel("annotate-reactions", bar)
+		bar.Children(func() {
+			row := ui.Row(c.Key("annotate-reactions-row")).FillWidth().Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
+			if rows > 1 {
+				row.Wrap()
 			}
-			appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-			appUi.TactileButton(btn, btnHovered, btnPressed, false)
-			btn.Children(func() {
-				ui.Text(c, emoji).FontSize(emojiSize)
+			row.Children(func() {
+				for idx, emoji := range reactionEmojis {
+					id := fmt.Sprintf("pick-emoji-%d", idx)
+					btn := ui.ButtonBase(c.Key(id)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
+						Cursor(ui.CursorPointer).Label(emoji)
+					btnHovered := btn.Hovered()
+					btnPressed := btn.Pressed()
+					btnBG := ui.Transparent
+					if btnPressed {
+						btnBG = pal.Selected
+					} else if btnHovered && glassShell {
+						btnBG = pal.Glass(false).MenuHoverBG
+					} else if btnHovered {
+						btnBG = pal.Hover
+					}
+					appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
+					appUi.TactileButton(btn, btnHovered, btnPressed, false)
+					btn.Children(func() {
+						ui.Text(c, emoji).FontSize(emojiSize)
+					})
+					appUi.Probe(btn, id)
+					if btn.Clicked() {
+						s.AddReaction(emoji)
+						s.toolbarPop = ""
+					}
+				}
 			})
-			appUi.Probe(btn, id)
-			if btn.Clicked() {
-				s.AddReaction(emoji)
-				s.toolbarPop = ""
-			}
+		})
+		if bar.PressedOutside() {
+			s.toolbarPop = ""
 		}
 	})
-	if bar.PressedOutside() {
-		s.toolbarPop = ""
-	}
 }
 
 const annotationComposerWidth float32 = 320
@@ -1574,8 +1607,8 @@ func isAnnotationSubmitKey(k ui.TextKey) bool {
 }
 
 func (s *Session) commentComposerSpec(vp ui.Rect, h float32) (appUi.PlacementSpec, bool) {
-	gap := appUi.MenuPx(theme.Space6)
-	margin := appUi.MenuPx(theme.Space8)
+	gap := appUi.MenuPx(theme.PopoverGap)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	if s.hasNonEmptySelection() {
 		selRect, ok := s.selectionComposerAnchorRect(vp)
 		if !ok {
@@ -1586,28 +1619,28 @@ func (s *Session) commentComposerSpec(vp ui.Rect, h float32) (appUi.PlacementSpe
 		// stack the composer below the toolbar so it never covers the toolbar or selected text.
 		if tb.H > 0 && tb.Y >= selRect.Y+selRect.H-1 {
 			return appUi.PlaceBelow(tb).WithViewport(vp).
-				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin), true
+				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}), true
 		}
 		// Normal case: place directly below the selection.
 		if selRect.Y+selRect.H+gap+h <= vp.Y+vp.H-margin {
 			return appUi.PlaceBelow(selRect).WithViewport(vp).
-				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin), true
+				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}), true
 		}
 		// Tight bottom edge: if the toolbar is above the selection, place the composer above the toolbar
 		// instead of flipping into the toolbar's slot.
 		if tb.H > 0 && tb.Y+tb.H <= selRect.Y+1 {
 			return appUi.PlaceAbove(tb).WithViewport(vp).
-				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin), true
+				WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}), true
 		}
 		return appUi.PlaceBelow(selRect).WithViewport(vp).
-			WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin), true
+			WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}), true
 	}
-	return s.toolbarDropSpec("tb-comment", appUi.AlignLeft, gap, vp), true
+	return s.toolbarDropSpec("tb-comment", appUi.AlignLeft, vp), true
 }
 
-func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 	pal := theme.Ocean()
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	w := clampOverlayExtent(appUi.MenuPx(annotationComposerWidth), vp.W, margin)
 	_, h := s.measuredOrEstSize("annotate-composer", w, appUi.MenuPx(34))
 	spec, ok := s.commentComposerSpec(vp, h)
@@ -1615,94 +1648,102 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 		s.commentFocusPending = true
 		return
 	}
-	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 
 	space4 := appUi.MenuPx(theme.Space4)
 	space6 := appUi.MenuPx(theme.Space6)
 	space10 := appUi.MenuPx(theme.Space10)
 	btnSize := appUi.MenuPx(theme.HeightMicro)
 
-	card := appUi.ApplyPlacementMotion(appUi.MenuShellSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(pl.X).Top(pl.Y).Width(w).
-		Padding(space4, space6, space4, space10).Gap(space6).AlignItems(ui.End)), pl)
-	appUi.Probe(card, "annotate-composer")
-	s.recordOverlayPanel("annotate-composer", card)
+	appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		ID:        "annotate-composer",
+		Spec:      spec,
+		Width:     w,
+		EstHeight: h,
+		NoPadding: true,
+		Role:      ui.RoleDialog,
+		Inline:    true,
+	}, func(card ui.Element, _ appUi.FloatingMenuLayout) {
+		s.recordOverlayPanel("annotate-composer", card)
 
-	card.Children(func() {
-		submitted := false
-		submit := func() {
-			if submitted || s.toolbarPop != "comment" {
-				return
-			}
-			if strings.TrimSpace(s.commentDraft) != "" {
-				submitted = true
-				s.AddAnnotation(s.commentDraft)
-				s.commentDraft = ""
-				s.toolbarPop = ""
-				s.selAnchor = s.selHead
-				s.selSyncPending = true
-			}
-		}
-		in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
-			Padding(0).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label("annotation-note").
-			Bind(&s.commentHandle)
-		appUi.AutoHideScrollbars(c, in)
-		appUi.InputEditMenu(in)
-		composing := in.Composing()
-		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-			if composing {
-				return false
-			}
-			switch {
-			case k.Key == ui.KeyEscape:
-				s.commentDraft = ""
-				s.toolbarPop = ""
-				return true
-			case isAnnotationSubmitKey(k):
-				if submitted || s.toolbarPop != "comment" {
-					return true
+		card.Children(func() {
+			ui.Row(c.Key("annotate-composer-row")).FillWidth().Padding(space4, space6, space4, space10).Gap(space6).AlignItems(ui.End).Children(func() {
+				submitted := false
+				submit := func() {
+					if submitted || s.toolbarPop != "comment" {
+						return
+					}
+					if strings.TrimSpace(s.commentDraft) != "" {
+						submitted = true
+						s.AddAnnotation(s.commentDraft)
+						s.commentDraft = ""
+						s.toolbarPop = ""
+						s.selAnchor = s.selHead
+						s.selSyncPending = true
+					}
 				}
-				s.commentDraft = k.Text()
-				submit()
-				return true
-			}
-			return false
-		}))
-		if s.commentFocusPending {
-			in.Focus()
-			s.commentFocusPending = false
-		}
-		hasText := strings.TrimSpace(s.commentDraft) != ""
-		btn := ui.ButtonBase(c.Key("annotate-submit")).Size(btnSize, btnSize).Shrink(0).Center().
-			Radius(theme.RadiusPill).Disabled(!hasText).
-			Label(theme.Tr("保存", "Save"))
-		if hasText {
-			btn.Cursor(ui.CursorPointer)
-		}
-		btnHovered := btn.Hovered() && hasText
-		btnPressed := btn.Pressed() && hasText
-		btnBG := ui.Transparent
-		iconColor := pal.Placeholder
-		if hasText {
-			btnBG = pal.Accent
-			if btnHovered {
-				btnBG = pal.AccentHover
-			}
-			iconColor = pal.AccentText
-		}
-		appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-		appUi.TactileButton(btn, btnHovered, btnPressed, !hasText)
-		btn.Children(func() {
-			icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), btnHovered || btnPressed)
+				in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
+					Padding(0).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
+					Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label("annotation-note").
+					Bind(&s.commentHandle)
+				appUi.AutoHideScrollbars(c, in)
+				appUi.InputEditMenu(in)
+				composing := in.Composing()
+				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+					if composing {
+						return false
+					}
+					switch {
+					case k.Key == ui.KeyEscape:
+						s.commentDraft = ""
+						s.toolbarPop = ""
+						return true
+					case isAnnotationSubmitKey(k):
+						if submitted || s.toolbarPop != "comment" {
+							return true
+						}
+						s.commentDraft = k.Text()
+						submit()
+						return true
+					}
+					return false
+				}))
+				if s.commentFocusPending {
+					in.Focus()
+					s.commentFocusPending = false
+				}
+				hasText := strings.TrimSpace(s.commentDraft) != ""
+				btn := ui.ButtonBase(c.Key("annotate-submit")).Size(btnSize, btnSize).Shrink(0).Center().
+					Radius(theme.RadiusPill).Disabled(!hasText).
+					Label(theme.Tr("保存", "Save"))
+				if hasText {
+					btn.Cursor(ui.CursorPointer)
+				}
+				btnHovered := btn.Hovered() && hasText
+				btnPressed := btn.Pressed() && hasText
+				btnBG := ui.Transparent
+				iconColor := pal.Placeholder
+				if hasText {
+					btnBG = pal.Accent
+					if btnHovered {
+						btnBG = pal.AccentHover
+					}
+					iconColor = pal.AccentText
+				}
+				appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
+				appUi.TactileButton(btn, btnHovered, btnPressed, !hasText)
+				btn.Children(func() {
+					icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), btnHovered || btnPressed)
+				})
+				appUi.Probe(btn, "annotate-submit")
+				if btn.Clicked() {
+					submit()
+				}
+			})
 		})
-		appUi.Probe(btn, "annotate-submit")
-		if btn.Clicked() {
-			submit()
+		if card.PressedOutside() && !s.commentBtnPressed {
+			s.toolbarPop = ""
 		}
 	})
-	if card.PressedOutside() && !s.commentBtnPressed {
-		s.toolbarPop = ""
-	}
 }
 
 // Callout 5-state semantic style & dropdown menu (aligned with src/ui/callout_controls.rs)
@@ -1781,8 +1822,8 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	if trigger.W <= 0 {
 		trigger = ui.Rect{X: 120, Y: 100, W: 140, H: 28}
 	}
-	vp, winW, winH := s.overlayViewport(c)
-	margin := appUi.MenuPx(theme.Space8)
+	vp, _, _ := s.overlayViewport(c)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	menuW := clampOverlayExtent(appUi.MenuPx(204), vp.W, margin)
 	glassShell := theme.GlassShellEnabled()
 	rowH, rowRadius, hoverBG := appUi.MenuPx(theme.HeightControl), appUi.MenuPx(theme.RadiusSM), pal.Hover
@@ -1797,89 +1838,94 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	fontBody := appUi.MenuPx(theme.FontBody)
 	fontMeta := appUi.MenuPx(theme.FontMeta)
 
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithGap(appUi.MenuPx(4)).WithMargin(margin)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, clampOverlayExtent(appUi.MenuPx(304), vp.H, margin))
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp)
 	rawH := menuPad*2 + float32(len(allCalloutKinds))*rowH + float32(len(allCalloutKinds)-1)*menuGap
-	estH := min(rawH, maxH)
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("callout-kind-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-		appUi.ObserveMenuPointer(c, shell, &s.calloutMenuIndex)
-		total := len(allCalloutKinds)
-		down := shell.OverlayShortcut(0, ui.KeyDown)
-		right := shell.OverlayShortcut(0, ui.KeyRight)
-		up := shell.OverlayShortcut(0, ui.KeyUp)
-		left := shell.OverlayShortcut(0, ui.KeyLeft)
-		enter := shell.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
-			s.calloutMenuIndex = (s.calloutMenuIndex + 1 + total) % total
-		case up || left:
-			if s.calloutMenuIndex < 0 {
-				s.calloutMenuIndex = total - 1
-			} else {
-				s.calloutMenuIndex = (s.calloutMenuIndex - 1 + total) % total
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:           "callout-kind-menu",
+			Spec:         spec,
+			Width:        menuW,
+			EstHeight:    rawH,
+			MaxHeightCap: clampOverlayExtent(appUi.MenuPx(304), vp.H, margin),
+			Role:         ui.RoleMenu,
+			Inline:       true,
+		}, func(shell ui.Element, layout appUi.FloatingMenuLayout) {
+			appUi.ObserveMenuPointer(c, shell, &s.calloutMenuIndex)
+			total := len(allCalloutKinds)
+			down := shell.OverlayShortcut(0, ui.KeyDown)
+			right := shell.OverlayShortcut(0, ui.KeyRight)
+			up := shell.OverlayShortcut(0, ui.KeyUp)
+			left := shell.OverlayShortcut(0, ui.KeyLeft)
+			enter := shell.OverlayShortcut(0, ui.KeyEnter)
+			switch {
+			case down || right:
+				s.calloutMenuIndex = (s.calloutMenuIndex + 1 + total) % total
+			case up || left:
+				if s.calloutMenuIndex < 0 {
+					s.calloutMenuIndex = total - 1
+				} else {
+					s.calloutMenuIndex = (s.calloutMenuIndex - 1 + total) % total
+				}
+			case enter && s.calloutMenuIndex >= 0 && s.calloutMenuIndex < total:
+				k := allCalloutKinds[s.calloutMenuIndex]
+				s.setCalloutKind(b.ID, &k)
+				return
 			}
-		case enter && s.calloutMenuIndex >= 0 && s.calloutMenuIndex < total:
-			k := allCalloutKinds[s.calloutMenuIndex]
-			s.setCalloutKind(b.ID, &k)
-			return
-		}
-		appUi.Probe(shell, "callout-kind-menu")
-		s.recordOverlayPanel("callout-kind-menu", shell)
+			s.recordOverlayPanel("callout-kind-menu", shell)
 
-		shell.Children(func() {
-			appUi.Scroll(c.Key("callout-kind-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-				ui.Column(c.Key("callout-kind-list")).FillWidth().Gap(menuGap).Children(func() {
-					for ix, k := range allCalloutKinds {
-						kind := k
-						st := calloutTone(kind, dark)
-						checked := kind == curKind
-						highlighted := s.calloutMenuIndex == ix
-						row := ui.ButtonBase(c.Key(fmt.Sprintf("callout-opt-%d", ix))).FillWidth().Height(rowH).
-							PaddingX(padX).Gap(space8).AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).
-							Label(calloutLabel(kind))
-						appUi.RevealOnHighlight(row, highlighted)
-						rowHovered := s.calloutMenuIndex < 0 && row.Hovered()
-						rowPressed := row.Pressed()
-						rowBG, rowBD := ui.Transparent, ui.Transparent
-						if checked {
-							rowBG, rowBD = pal.Selected, pal.SelectedBorder
-						} else if rowPressed {
-							rowBG = pal.Selected
-						} else if highlighted || rowHovered {
-							rowBG = hoverBG
-						}
-						slide := glassShell && checked && appUi.SlidesSelection(c)
-						if glassShell {
-							// A sliding capsule, drawn as the row's first child, is the selection surface.
-							appUi.GlassListRowSurface(row, !slide && (checked || rowPressed), !checked && (highlighted || rowHovered))
-						} else {
-							appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
-						}
-						row.Children(func() {
-							if slide {
-								appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
+			shell.Children(func() {
+				appUi.Scroll(c.Key("callout-kind-scroll")).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+					ui.Column(c.Key("callout-kind-list")).FillWidth().Gap(menuGap).Children(func() {
+						for ix, k := range allCalloutKinds {
+							kind := k
+							st := calloutTone(kind, dark)
+							checked := kind == curKind
+							highlighted := s.calloutMenuIndex == ix
+							row := ui.ButtonBase(c.Key(fmt.Sprintf("callout-opt-%d", ix))).FillWidth().Height(rowH).
+								PaddingX(padX).Gap(space8).AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).
+								Label(calloutLabel(kind))
+							appUi.RevealOnHighlight(row, highlighted)
+							rowHovered := s.calloutMenuIndex < 0 && row.Hovered()
+							rowPressed := row.Pressed()
+							rowBG, rowBD := ui.Transparent, ui.Transparent
+							if checked {
+								rowBG, rowBD = pal.Selected, pal.SelectedBorder
+							} else if rowPressed {
+								rowBG = pal.Selected
+							} else if highlighted || rowHovered {
+								rowBG = hoverBG
 							}
-							kindIC := pal.TintedIconColors(st.Accent)
-							kindIC.Fill = st.IconFill
-							icons.Draw(c, calloutIcon(kind), iconRow, kindIC)
-							ui.Text(c, calloutLabel(kind)).FontSize(fontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
-							ui.Text(c, string(kind)).Font("monospace").FontSize(fontMeta).TextColor(pal.TextSecondary).SingleLine()
-						})
-						appUi.Probe(row, fmt.Sprintf("callout-opt-%d", ix))
-						if row.Clicked() {
-							s.setCalloutKind(b.ID, &kind)
+							slide := glassShell && checked && appUi.SlidesSelection(c)
+							if glassShell {
+								// A sliding capsule, drawn as the row's first child, is the selection surface.
+								appUi.GlassListRowSurface(row, !slide && (checked || rowPressed), !checked && (highlighted || rowHovered))
+							} else {
+								appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
+							}
+							row.Children(func() {
+								if slide {
+									appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
+								}
+								kindIC := pal.TintedIconColors(st.Accent)
+								kindIC.Fill = st.IconFill
+								icons.Draw(c, calloutIcon(kind), iconRow, kindIC)
+								ui.Text(c, calloutLabel(kind)).FontSize(fontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
+								ui.Text(c, string(kind)).Font("monospace").FontSize(fontMeta).TextColor(pal.TextSecondary).SingleLine()
+							})
+							appUi.Probe(row, fmt.Sprintf("callout-opt-%d", ix))
+							if row.Clicked() {
+								s.setCalloutKind(b.ID, &kind)
+							}
 						}
-					}
+					})
 				})
 			})
-		})
 
-		if shell.PressedOutside() {
-			s.calloutMenuBlock = 0
-		}
+			if shell.PressedOutside() {
+				s.calloutMenuBlock = 0
+			}
+		})
 	})
 }
 
@@ -1967,7 +2013,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 	}
 
 	capH := clampOverlayExtent(appUi.MenuPx(304), vp.H, margin)
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithGap(appUi.MenuPx(4)).WithMargin(margin).WithReserveHeight(capH)
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithReserveHeight(capH)
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, capH)
 	itemCount, sepCount := 0, 0
 	for _, item := range entries {
@@ -1989,116 +2035,124 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		innerH = appUi.MenuListHeight(visible, editorMenuRowHeight())
 		estH = innerH + 2*appUi.MenuPx(theme.MenuPadding) + 2
 	}
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
+	autoFocus := false
+	if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
+		fk := s.doc.Blocks[s.focusedBlock].Kind
+		autoFocus = fk == model.BlockCode || fk == model.BlockRawHTML
+	}
 
 	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("block-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-		if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
-			fk := s.doc.Blocks[s.focusedBlock].Kind
-			if fk == model.BlockCode || fk == model.BlockRawHTML {
-				shell.Focusable().FocusRing(false).AutoFocus()
-			}
-		}
-		svc := c.Services()
-		shell.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputPointerMove:
-				if !menu.PointerActive || menu.ActiveIndex >= 0 {
-					menu.PointerActive = true
-					menu.ActiveIndex = -1
-					return true
-				}
-			case ui.InputScroll:
-				// 滚轮同样视为鼠标接管：不吞事件以便内部 Scroll 正常滚动，同时让悬停立即接管高亮。
-				if !menu.PointerActive || menu.ActiveIndex >= 0 {
-					menu.PointerActive = true
-					menu.ActiveIndex = -1
-					svc.Invalidate()
-				}
-			}
-			return false
-		})
-		down := shell.OverlayShortcut(0, ui.KeyDown)
-		right := shell.OverlayShortcut(0, ui.KeyRight)
-		up := shell.OverlayShortcut(0, ui.KeyUp)
-		left := shell.OverlayShortcut(0, ui.KeyLeft)
-		enter := shell.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
-			s.stepSlashMenu(true)
-		case up || left:
-			s.stepSlashMenu(false)
-		case enter:
-			if s.activateSlashMenu(svc) {
-				c.Invalidate()
-				return
-			}
-		}
-		appUi.Probe(shell, "block-menu")
-		s.recordOverlayPanel("block-menu", shell)
-
-		shell.Children(func() {
-			if snapRows {
-				menu.alignSlashScroll(c, entries, innerH, pitch)
-			}
-			menu.revealActive = false
-			sc := appUi.Scroll(c.Key("block-menu-scroll"), &menu.Scroll).FillWidth().MaxHeight(innerH)
-			sc.Children(func() {
-				list := ui.Column(c.Key("block-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
-				list.Children(func() {
-					for i, item := range entries {
-						if item.Separator {
-							if !snapRows {
-								appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
-							}
-							continue
-						}
-						cmd := item.Kind
-						extIdx := item.ExtIndex
-						ic := cmdIcon(cmd)
-						if cmd == cmdExtension && item.ExtIcon != "" {
-							ic = item.ExtIcon
-						}
-						shortcut, hint := item.Hint, ""
-						if menu.Mode == menuSlash {
-							shortcut, hint = "", item.Hint
-						}
-						row := appUi.MenuRow(c, appUi.MenuItemSpec{
-							ID:            fmt.Sprintf("block-menu-item-%d", i),
-							Label:         item.Label,
-							Shortcut:      shortcut,
-							Hint:          hint,
-							Icon:          &ic,
-							Danger:        item.Danger,
-							Disabled:      item.Disabled,
-							SuppressHover: !menu.PointerActive,
-							OnClick: func() {
-								if !item.Disabled {
-									if cmd == cmdExtension {
-										s.executeSlashExtension(menu.BlockIdx, menu.Mode, extIdx, trigger)
-									} else {
-										s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
-									}
-								}
-							},
-						}, !menu.PointerActive && i == menu.ActiveIndex)
-						if snapRows && i > 0 && entries[i-1].Separator {
-							inset, col := appUi.MenuPx(theme.MenuSeparatorInset), theme.Ocean().MenuSeparator
-							row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-								p.Fill(ui.Rect{X: r.X + inset, Y: r.Y - (gap+1)/2, W: max(0, r.W-2*inset), H: 1}, col, 0)
-							})
-						}
-						if menu.PointerActive && row.Hovered() && !item.Disabled {
-							menu.ActiveIndex = i
-						}
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:           "block-menu",
+			Spec:         spec,
+			Width:        menuW,
+			EstHeight:    estH,
+			MaxHeightCap: capH,
+			Role:         ui.RoleMenu,
+			Focusable:    autoFocus,
+			AutoFocus:    autoFocus,
+			Inline:       true,
+		}, func(shell ui.Element, _ appUi.FloatingMenuLayout) {
+			svc := c.Services()
+			shell.HandleInput(func(ev ui.InputEvent) bool {
+				switch ev.Kind {
+				case ui.InputPointerMove:
+					if !menu.PointerActive || menu.ActiveIndex >= 0 {
+						menu.PointerActive = true
+						menu.ActiveIndex = -1
+						return true
 					}
+				case ui.InputScroll:
+					// 滚轮同样视为鼠标接管：不吞事件以便内部 Scroll 正常滚动，同时让悬停立即接管高亮。
+					if !menu.PointerActive || menu.ActiveIndex >= 0 {
+						menu.PointerActive = true
+						menu.ActiveIndex = -1
+						svc.Invalidate()
+					}
+				}
+				return false
+			})
+			down := shell.OverlayShortcut(0, ui.KeyDown)
+			right := shell.OverlayShortcut(0, ui.KeyRight)
+			up := shell.OverlayShortcut(0, ui.KeyUp)
+			left := shell.OverlayShortcut(0, ui.KeyLeft)
+			enter := shell.OverlayShortcut(0, ui.KeyEnter)
+			switch {
+			case down || right:
+				s.stepSlashMenu(true)
+			case up || left:
+				s.stepSlashMenu(false)
+			case enter:
+				if s.activateSlashMenu(svc) {
+					c.Invalidate()
+					return
+				}
+			}
+			s.recordOverlayPanel("block-menu", shell)
+
+			shell.Children(func() {
+				if snapRows {
+					menu.alignSlashScroll(c, entries, innerH, pitch)
+				}
+				menu.revealActive = false
+				sc := appUi.Scroll(c.Key("block-menu-scroll"), &menu.Scroll).FillWidth().MaxHeight(innerH)
+				sc.Children(func() {
+					list := ui.Column(c.Key("block-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
+					list.Children(func() {
+						for i, item := range entries {
+							if item.Separator {
+								if !snapRows {
+									appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
+								}
+								continue
+							}
+							cmd := item.Kind
+							extIdx := item.ExtIndex
+							ic := cmdIcon(cmd)
+							if cmd == cmdExtension && item.ExtIcon != "" {
+								ic = item.ExtIcon
+							}
+							shortcut, hint := item.Hint, ""
+							if menu.Mode == menuSlash {
+								shortcut, hint = "", item.Hint
+							}
+							row := appUi.MenuRow(c, appUi.MenuItemSpec{
+								ID:            fmt.Sprintf("block-menu-item-%d", i),
+								Label:         item.Label,
+								Shortcut:      shortcut,
+								Hint:          hint,
+								Icon:          &ic,
+								Danger:        item.Danger,
+								Disabled:      item.Disabled,
+								SuppressHover: !menu.PointerActive,
+								OnClick: func() {
+									if !item.Disabled {
+										if cmd == cmdExtension {
+											s.executeSlashExtension(menu.BlockIdx, menu.Mode, extIdx, trigger)
+										} else {
+											s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
+										}
+									}
+								},
+							}, !menu.PointerActive && i == menu.ActiveIndex)
+							if snapRows && i > 0 && entries[i-1].Separator {
+								inset, col := appUi.MenuPx(theme.MenuSeparatorInset), theme.Ocean().MenuSeparator
+								row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+									p.Fill(ui.Rect{X: r.X + inset, Y: r.Y - (gap+1)/2, W: max(0, r.W-2*inset), H: 1}, col, 0)
+								})
+							}
+							if menu.PointerActive && row.Hovered() && !item.Disabled {
+								menu.ActiveIndex = i
+							}
+						}
+					})
 				})
 			})
-		})
 
-		if shell.PressedOutside() {
-			s.blockMenu = nil
-		}
+			if shell.PressedOutside() {
+				s.blockMenu = nil
+			}
+		})
 	})
 }
 
@@ -2181,7 +2235,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	b := &s.doc.Blocks[idx]
 	curCanon := codepreview.CanonicalLanguage(b.Language)
 
-	vp, winW, winH := s.overlayViewport(c)
+	vp, _, _ := s.overlayViewport(c)
 	trigger, ok := s.overlayBtnBounds(fmt.Sprintf("code-lang-%d", b.ID))
 	if !ok {
 		if r, rOk := s.blockRect(b.ID); rOk && r.W > 0 {
@@ -2190,13 +2244,10 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 			trigger = ui.Rect{X: vp.X + 200, Y: vp.Y + 100, W: 80, H: 22}
 		}
 	}
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	menuW := clampOverlayExtent(appUi.MenuPx(200), vp.W, margin)
 	capH := clampOverlayExtent(appUi.MenuPx(304), vp.H, margin)
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignRight}).WithGap(appUi.MenuPx(6)).WithMargin(margin).WithReserveHeight(capH)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, capH)
-	estH := min(estimateEditorMenuHeight(len(codeLanguages), 0), maxH)
-	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignRight}).WithReserveHeight(capH)
 
 	specs := make([]appUi.MenuItemSpec, 0, len(codeLanguages))
 	for i, lang := range codeLanguages {
@@ -2217,28 +2268,37 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("code-lang-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl).
-			Focusable().FocusRing(false).AutoFocus()
-		cur := ui.Local(shell, localMenuCursorKey{}, func() int {
-			s.codeLangScroll = ui.ScrollState{}
-			return -1
-		})
-		appUi.NavigateMenu(c, shell, specs, cur)
-		appUi.Probe(shell, "code-lang-menu")
-		s.recordOverlayPanel("code-lang-menu", shell)
-		shell.Children(func() {
-			appUi.Scroll(c.Key("code-lang-scroll"), &s.codeLangScroll).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).
-				Children(func() {
-					ui.Column(c.Key("code-lang-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
-						for i, sp := range specs {
-							appUi.MenuRow(c, sp, i == *cur)
-						}
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:           "code-lang-menu",
+			Spec:         spec,
+			Width:        menuW,
+			EstHeight:    estimateEditorMenuHeight(len(codeLanguages), 0),
+			MaxHeightCap: capH,
+			Role:         ui.RoleMenu,
+			Focusable:    true,
+			AutoFocus:    true,
+			Inline:       true,
+		}, func(shell ui.Element, layout appUi.FloatingMenuLayout) {
+			cur := ui.Local(shell, localMenuCursorKey{}, func() int {
+				s.codeLangScroll = ui.ScrollState{}
+				return -1
+			})
+			appUi.NavigateMenu(c, shell, specs, cur)
+			s.recordOverlayPanel("code-lang-menu", shell)
+			shell.Children(func() {
+				appUi.Scroll(c.Key("code-lang-scroll"), &s.codeLangScroll).FillWidth().MaxHeight(layout.InnerMaxHeight).
+					Children(func() {
+						ui.Column(c.Key("code-lang-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+							for i, sp := range specs {
+								appUi.MenuRow(c, sp, i == *cur)
+							}
+						})
 					})
-				})
+			})
+			if shell.PressedOutside() {
+				s.codeLangMenuBlock = 0
+			}
 		})
-		if shell.PressedOutside() {
-			s.codeLangMenuBlock = 0
-		}
 	})
 }
 
@@ -3366,75 +3426,81 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, winH := s.overlayViewport(c)
+	vp, _, _ := s.overlayViewport(c)
 	anchorRect := anchor.Bounds()
 	padY := appUi.MenuPx(theme.Space4)
 	padX := appUi.MenuPx(theme.Space6)
 	gap := appUi.MenuPx(theme.Space4)
-	margin := appUi.MenuPx(theme.Space8)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	btnSize := appUi.MenuPx(theme.HeightCompact)
 	w, h, rows := reactionPickerMetrics(vp.W, padY, padX, gap, margin, btnSize, glassShell)
 	spec := appUi.PlaceBelow(anchorRect).WithViewport(vp).
-		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin)
-	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
+		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft})
 	btnRadius := appUi.MenuPx(theme.RadiusMD)
 	if glassShell {
 		btnRadius = appUi.MenuPx(theme.RadiusListG)
 	}
 	emojiSize := appUi.MenuPx(theme.FontTitle)
 	ui.Overlay(c, func() {
-		picker := appUi.ApplyPlacementMotion(
-			appUi.MenuSurface(ui.Row(c.Key("foot-reaction-picker-"+targetAnn.ID)).Absolute().Left(pl.X).Top(pl.Y)),
-			pl,
-		).Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
-		if rows > 1 {
-			picker.Width(w).Wrap()
-		}
-		appUi.Probe(picker, "foot-reaction-picker")
-		s.recordOverlayPanel("foot-reaction-picker", picker)
-		picker.Children(func() {
-			for eIdx, emoji := range reactionEmojis {
-				btnID := fmt.Sprintf("foot-pick-emoji-%s-%d", targetAnn.ID, eIdx)
-				selected := slices.Contains(targetAnn.Reactions, emoji)
-				btn := ui.ButtonBase(c.Key(btnID)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
-					Cursor(ui.CursorPointer).Label(emoji)
-				btnHovered := btn.Hovered()
-				btnPressed := btn.Pressed()
-				btnBG, btnBD := ui.Transparent, ui.Transparent
-				if selected {
-					btnBG, btnBD = pal.Selected, pal.SelectedBorder
-				} else if btnPressed {
-					btnBG = pal.Selected
-				} else if btnHovered {
-					btnBG = pal.Hover
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:        "foot-reaction-picker",
+			Spec:      spec,
+			Width:     w,
+			EstHeight: h,
+			NoPadding: true,
+			Inline:    true,
+		}, func(picker ui.Element, _ appUi.FloatingMenuLayout) {
+			s.recordOverlayPanel("foot-reaction-picker", picker)
+			picker.Children(func() {
+				row := ui.Row(c.Key("foot-reaction-picker-row-"+targetAnn.ID)).FillWidth().Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
+				if rows > 1 {
+					row.Wrap()
 				}
-				if glassShell {
-					if selected {
-						appUi.GlassListSelectedSurface(btn)
-					} else {
-						if btnHovered && !btnPressed {
-							btnBG = pal.Glass(false).MenuHoverBG
+				row.Children(func() {
+					for eIdx, emoji := range reactionEmojis {
+						btnID := fmt.Sprintf("foot-pick-emoji-%s-%d", targetAnn.ID, eIdx)
+						selected := slices.Contains(targetAnn.Reactions, emoji)
+						btn := ui.ButtonBase(c.Key(btnID)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
+							Cursor(ui.CursorPointer).Label(emoji)
+						btnHovered := btn.Hovered()
+						btnPressed := btn.Pressed()
+						btnBG, btnBD := ui.Transparent, ui.Transparent
+						if selected {
+							btnBG, btnBD = pal.Selected, pal.SelectedBorder
+						} else if btnPressed {
+							btnBG = pal.Selected
+						} else if btnHovered {
+							btnBG = pal.Hover
 						}
-						btn.Background(btnBG).Border(0.5, ui.Transparent)
+						if glassShell {
+							if selected {
+								appUi.GlassListSelectedSurface(btn)
+							} else {
+								if btnHovered && !btnPressed {
+									btnBG = pal.Glass(false).MenuHoverBG
+								}
+								btn.Background(btnBG).Border(0.5, ui.Transparent)
+							}
+						} else {
+							appUi.AnimateSurfaceColors(btn, btnBG, btnBD, selected)
+						}
+						appUi.TactileButton(btn, btnHovered, btnPressed, false)
+						btn.Children(func() {
+							ui.Text(c, emoji).FontSize(emojiSize)
+						})
+						appUi.Probe(btn, btnID)
+						if btn.Clicked() {
+							s.reactionPickerAnnotID = ""
+							s.toggleReactionByID(targetAnn.ID, emoji)
+						}
 					}
-				} else {
-					appUi.AnimateSurfaceColors(btn, btnBG, btnBD, selected)
-				}
-				appUi.TactileButton(btn, btnHovered, btnPressed, false)
-				btn.Children(func() {
-					ui.Text(c, emoji).FontSize(emojiSize)
 				})
-				appUi.Probe(btn, btnID)
-				if btn.Clicked() {
-					s.reactionPickerAnnotID = ""
-					s.toggleReactionByID(targetAnn.ID, emoji)
-				}
+			})
+			if picker.PressedOutside() || picker.OverlayShortcut(0, ui.KeyEscape) {
+				s.reactionPickerAnnotID = ""
+				c.Invalidate()
 			}
 		})
-		if picker.PressedOutside() || picker.OverlayShortcut(0, ui.KeyEscape) {
-			s.reactionPickerAnnotID = ""
-			c.Invalidate()
-		}
 	})
 }
 

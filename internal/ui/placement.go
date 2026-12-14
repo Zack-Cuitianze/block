@@ -3,13 +3,15 @@ package ui
 import (
 	"math"
 
+	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	DefaultMargin   float32 = 8
-	DefaultGap      float32 = 4
-	MinScrollHeight float32 = 80
+	DefaultMargin     = theme.PopoverMargin
+	DefaultGap        = theme.PopoverGap
+	DefaultCascadeGap = theme.SubmenuGap
+	MinScrollHeight   float32 = 80
 )
 
 type AlignXKind uint8
@@ -28,7 +30,14 @@ type AlignX struct {
 }
 
 func CascadeRight(gap float32) AlignX {
+	if gap <= 0 {
+		gap = MenuPx(DefaultCascadeGap)
+	}
 	return AlignX{Kind: AlignCascadeRight, CascadeGap: gap}
+}
+
+func CascadeRightDefault() AlignX {
+	return CascadeRight(0)
 }
 
 // PlacementSpec mirrors thinkly-fast/src/ui/placement.rs 1:1 for intelligent
@@ -60,8 +69,36 @@ func PlaceAbove(trigger ui.Rect) PlacementSpec {
 
 func PlaceAtPoint(x, y float32) PlacementSpec {
 	s := PlaceBelow(ui.Rect{X: x, Y: y, W: 0, H: 0})
-	s.Gap = MenuPx(2)
+	s.Gap = MenuPx(theme.ContextMenuOffset)
 	return s
+}
+
+// InCapsule expands Trigger vertically to the outer rim of an enclosing pill
+// capsule (defaulting to theme.GlassCapsuleHeight) so menus opening above or
+// below a button inside a capsule clear the capsule rim by the standard Gap.
+func (s PlacementSpec) InCapsule(capsuleHeight ...float32) PlacementSpec {
+	if s.Trigger.H <= 0 {
+		return s
+	}
+	capH := theme.GlassCapsuleHeight
+	if len(capsuleHeight) > 0 && capsuleHeight[0] > 0 {
+		capH = capsuleHeight[0]
+	}
+	inset := max((MenuPx(capH)-s.Trigger.H)*0.5, 0)
+	if inset > 0 {
+		s.Trigger.Y -= inset
+		s.Trigger.H += 2 * inset
+	}
+	return s
+}
+
+// InGlassCapsule applies InCapsule only when the Liquid Glass shell is active,
+// for chrome toolbars that wrap controls in a glass capsule only in glass mode.
+func (s PlacementSpec) InGlassCapsule(capsuleHeight ...float32) PlacementSpec {
+	if !theme.GlassShellEnabled() {
+		return s
+	}
+	return s.InCapsule(capsuleHeight...)
 }
 
 func (s PlacementSpec) WithViewport(vp ui.Rect) PlacementSpec {
@@ -225,6 +262,9 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 		rawX = spec.Trigger.X + spec.Trigger.W*0.5 - menuW*0.5
 	case AlignCascadeRight:
 		gap := spec.AlignX.CascadeGap
+		if gap <= 0 {
+			gap = MenuPx(DefaultCascadeGap)
+		}
 		rightX := spec.Trigger.X + spec.Trigger.W + gap
 		if rightX+menuW <= maxX {
 			rawX = rightX

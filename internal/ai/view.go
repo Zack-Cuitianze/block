@@ -316,7 +316,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		capH = 420
 	}
 	historyMaxH := min(max(winH-140, 160), capH)
-	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(inset)
+	spec := bui.PlaceBelow(trigger).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	rowH, menuPad := theme.HeightControl, theme.MenuPadding
 	estH := float32(44)
 	if len(convs) > 0 {
@@ -890,7 +890,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	popW := min(targetW, max(winW-16, 260))
 	showLeftRail := isMultiBackend && popW >= 340
 
-	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}).WithGap(6).WithMargin(8)
+	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft})
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, max(winH-16, bui.MinScrollHeight))
 
 	headerH := float32(38)
@@ -3179,7 +3179,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	}
 	showLeftRail := isMultiBackend && popW >= 340
 	targetH := float32(296)
-	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(6).WithMargin(8)
+	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
 	popH := min(targetH, maxH)
 

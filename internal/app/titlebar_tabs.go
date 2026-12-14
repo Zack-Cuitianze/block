@@ -1134,34 +1134,36 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
 	}
 	spec := placeBelowTitlebarAnchor(anchor, true)
-	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 420)
-	popH := min(estimateMenuHeight(items), maxH)
-	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-	c.Key("tab-list-menu")
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(c, card, items, m)
-	reveal := m.MenuRevealCursor || m.tabListReveal
-	m.tabListReveal = false
-	blockui.Probe(card, "tab-list-menu")
-	card.Children(func() {
-		blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-				for i, it := range items {
-					row := blockui.MenuRow(c, it, i == m.MenuCursor)
-					if reveal && i == m.MenuCursor {
-						blockui.RevealActiveItem(row)
+	estH := estimateMenuHeight(items)
+	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+		ID:           "tab-list-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 420,
+		AutoFocus:    true,
+		Inline:       true,
+		OnClose:      func() { m.CloseAndRestoreFocus(c) },
+	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+		navigateTitlebarMenu(c, card, items, m)
+		reveal := m.MenuRevealCursor || m.tabListReveal
+		m.tabListReveal = false
+		card.Children(func() {
+			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+					for i, it := range items {
+						row := blockui.MenuRow(c, it, i == m.MenuCursor)
+						if reveal && i == m.MenuCursor {
+							blockui.RevealActiveItem(row)
+						}
 					}
-				}
+				})
 			})
 		})
+		if card.PressedOutside() {
+			m.Close()
+		}
 	})
-	if scrim.OverlayShortcut(0, ui.KeyEscape) {
-		m.CloseAndRestoreFocus(c)
-	} else if card.PressedOutside() {
-		m.Close()
-	}
 }
 
 // revealActiveTabPill scrolls the strip only as far as it takes to show the

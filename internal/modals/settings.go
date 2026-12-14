@@ -2446,8 +2446,9 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	}
 
 	popW := min(float32(300), max(winW-16, 1))
-	spec := internalui.PlaceBelow(anchor).WithAlignX(internalui.AlignX{Kind: internalui.AlignRight}).
-		WithGap(6).WithMargin(8).WithReserveHeight(304)
+	spec := internalui.PlaceBelow(anchor).
+		WithAlignX(internalui.AlignX{Kind: internalui.AlignRight}).
+		WithReserveHeight(304)
 	maxH := internalui.MaxHeightForSpec(spec, winW, winH, 304)
 	listCapH := max(maxH-54, 48)
 
@@ -2462,18 +2463,20 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		listH = min(internalui.MenuListHeight(min(rowCount, fontPickerMaxRows), 0), listCapH)
 	}
 	popH := min(listH+54, maxH)
-	pl := internalui.ResolvePlacement(spec, popW, popH, winW, winH)
 
-	ui.Overlay(c, func() {
-		backdrop := ui.Box(c.Key("font-picker-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-
-		panel := ui.Column(c.Key("font-picker-menu-" + role)).Absolute().Left(pl.X).Top(pl.Y).
-			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip()
-		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.FloatingSurface(panel, internalui.FloatingMenu)
-		internalui.ApplyUIFontFeatures(panel)
+	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+		ID:           "font-picker-menu",
+		Spec:         spec,
+		Width:        popW,
+		EstHeight:    popH,
+		MaxHeightCap: 304,
+		NoPadding:    true,
+		OnClose: func() {
+			m.fontPickerOpen = ""
+		},
+	}, func(panel ui.Element, _ internalui.FloatingMenuLayout) {
+		panel.Padding(theme.Space6).Gap(theme.Space4).Clip()
 		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
-		internalui.Probe(panel, "font-picker-menu")
 
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
@@ -2603,7 +2606,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			})
 		})
 
-		if panel.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() || backdrop.Clicked() {
+		if panel.PressedOutside() {
 			m.fontPickerOpen = ""
 		}
 	})
@@ -2910,99 +2913,102 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 	isNotebook := func(p string) bool { return slices.Contains(notebooks, p) }
 
 	const popW = float32(360)
-	winW, winH := c.Size()
 	rows := len(entries)
 	if dir != "" {
 		rows += 2
 	}
 	spec := internalui.PlaceBelow(state.TriggerRect).
-		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft}).
-		WithGap(theme.Space6).WithMargin(theme.Space8)
-	maxH := internalui.MaxHeightForSpec(spec, winW, winH, 320)
-	estH := min(float32(rows)*(theme.MenuItemHeight+theme.MenuGap)+theme.MenuPadding*2, maxH)
-	pl := internalui.ResolvePlacement(spec, popW, estH, winW, winH)
+		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft})
+	estH := float32(rows)*(theme.MenuItemHeight+theme.MenuGap) + theme.MenuPadding*2
 
 	var drill, exclude string
 	goBack := false
-	ui.Overlay(c, func() {
-		backdrop := ui.Box(c.Key("settings-ignore-search-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		c.Key("settings-ignore-search-menu")
-		panel := internalui.MenuSurface(internalui.Scroll(c, &state.Scroll).Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH))
-		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.Probe(panel, "settings-ignore-search-picker-menu")
+	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+		ID:           "settings-ignore-search-picker-menu",
+		Spec:         spec,
+		Width:        popW,
+		EstHeight:    estH,
+		MaxHeightCap: 320,
+		OnClose: func() {
+			if drill == "" && exclude == "" && !goBack {
+				state.Open = false
+			}
+		},
+	}, func(panel ui.Element, layout internalui.FloatingMenuLayout) {
 		panel.Children(func() {
-			if dir != "" {
-				ui.Row(c.Key("settings-ignore-search-head")).FillWidth().Height(theme.MenuItemHeight).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-					backBtn := ui.ButtonBase(c.Key("settings-ignore-search-back")).Width(theme.MenuItemHeight).Height(theme.MenuItemHeight).
-						AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(theme.Tr("返回上一级", "Back"))
-					if backBtn.Hovered() {
-						backBtn.Background(pal.MenuHover)
+			internalui.Scroll(c.Key("settings-ignore-search-scroll"), &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c.Key("settings-ignore-search-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
+					if dir != "" {
+						ui.Row(c.Key("settings-ignore-search-head")).FillWidth().Height(theme.MenuItemHeight).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+							backBtn := ui.ButtonBase(c.Key("settings-ignore-search-back")).Width(theme.MenuItemHeight).Height(theme.MenuItemHeight).
+								AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(theme.Tr("返回上一级", "Back"))
+							if backBtn.Hovered() {
+								backBtn.Background(pal.MenuHover)
+							}
+							backBtn.Children(func() {
+								icons.DrawAnimated(c, icons.ChevronLeft, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), backBtn.Hovered())
+							})
+							if backBtn.Clicked() {
+								goBack = true
+							}
+							label := filepath.Base(dir)
+							if !isNotebook(dir) {
+								label = filepath.Base(filepath.Dir(dir)) + " / " + label
+							}
+							ui.Text(c, label).Font("monospace").FontSize(theme.FontMeta).TextColor(pal.MenuMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+							if ignored(dir) {
+								ui.Text(c, theme.Tr("已排除", "Excluded")).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine().Shrink(0).PaddingX(theme.Space10)
+								return
+							}
+							exBtn := ui.ButtonBase(c.Key("settings-ignore-search-exclude-current")).Height(theme.MenuItemHeight).PaddingX(theme.Space10).
+								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("排除此文件夹", "Exclude This Folder"))
+							internalui.Probe(exBtn, "settings-ignore-search-exclude-current")
+							if exBtn.Hovered() {
+								exBtn.Background(pal.MenuHover)
+							}
+							exBtn.Children(func() {
+								ui.Text(c, theme.Tr("排除", "Exclude")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+							})
+							if exBtn.Clicked() {
+								exclude = dir
+							}
+						})
+						internalui.MenuRow(c, internalui.MenuItemSpec{Separator: true}, false)
 					}
-					backBtn.Children(func() {
-						icons.DrawAnimated(c, icons.ChevronLeft, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), backBtn.Hovered())
-					})
-					if backBtn.Clicked() {
-						goBack = true
+					if len(entries) == 0 {
+						ui.Row(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, theme.Tr("没有子文件夹", "No subfolders")).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine()
+						})
 					}
-					label := filepath.Base(dir)
-					if !isNotebook(dir) {
-						label = filepath.Base(filepath.Dir(dir)) + " / " + label
-					}
-					ui.Text(c, label).Font("monospace").FontSize(theme.FontMeta).TextColor(pal.MenuMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-					if ignored(dir) {
-						ui.Text(c, theme.Tr("已排除", "Excluded")).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine().Shrink(0).PaddingX(theme.Space10)
-						return
-					}
-					exBtn := ui.ButtonBase(c.Key("settings-ignore-search-exclude-current")).Height(theme.MenuItemHeight).PaddingX(theme.Space10).
-						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("排除此文件夹", "Exclude This Folder"))
-					internalui.Probe(exBtn, "settings-ignore-search-exclude-current")
-					if exBtn.Hovered() {
-						exBtn.Background(pal.MenuHover)
-					}
-					exBtn.Children(func() {
-						ui.Text(c, theme.Tr("排除", "Exclude")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
-					})
-					if exBtn.Clicked() {
-						exclude = dir
-					}
-				})
-				internalui.MenuRow(c, internalui.MenuItemSpec{Separator: true}, false)
-			}
-			if len(entries) == 0 {
-				ui.Row(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, theme.Tr("没有子文件夹", "No subfolders")).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine()
-				})
-			}
-			for i, e := range entries {
-				entry := e
-				done := ignored(entry.Path)
-				hint := ""
-				if dir == "" {
-					hint = folderLocationLabel(entry.Path)
-				}
-				if done {
-					hint = theme.Tr("已排除", "Excluded")
-				}
-				internalui.MenuRow(c, internalui.MenuItemSpec{
-					ID:         fmt.Sprintf("settings-ignore-search-opt-%d", i),
-					Label:      filepath.Base(entry.Path),
-					Hint:       hint,
-					HintFlex:   dir == "" && !done,
-					HasSubmenu: entry.HasChildren && !done,
-					Disabled:   done,
-					OnClick: func() {
-						if entry.HasChildren {
-							drill = entry.Path
-						} else {
-							exclude = entry.Path
+					for i, e := range entries {
+						entry := e
+						done := ignored(entry.Path)
+						hint := ""
+						if dir == "" {
+							hint = folderLocationLabel(entry.Path)
 						}
-					},
-				}, false)
-			}
+						if done {
+							hint = theme.Tr("已排除", "Excluded")
+						}
+						internalui.MenuRow(c, internalui.MenuItemSpec{
+							ID:         fmt.Sprintf("settings-ignore-search-opt-%d", i),
+							Label:      filepath.Base(entry.Path),
+							Hint:       hint,
+							HintFlex:   dir == "" && !done,
+							HasSubmenu: entry.HasChildren && !done,
+							Disabled:   done,
+							OnClick: func() {
+								if entry.HasChildren {
+									drill = entry.Path
+								} else {
+									exclude = entry.Path
+								}
+							},
+						}, false)
+					}
+				})
+			})
 		})
-		if drill == "" && exclude == "" && !goBack && (backdrop.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape)) {
-			state.Open = false
-		}
 	})
 	switch {
 	case exclude != "":

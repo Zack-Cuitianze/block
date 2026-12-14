@@ -366,10 +366,10 @@ type SidebarProps struct {
 	BrandDeco        model.BrandDeco
 	PauseDecoration  bool
 
-	ActiveNotebook string
-	Notebooks      []string
-	Entries        []model.FileEntry
-	ActiveNote         string
+	ActiveNotebook         string
+	Notebooks              []string
+	Entries                []model.FileEntry
+	ActiveNote             string
 	CollabState            func(path string) collabBadgeState
 	CollabDirState         func(dir string) collabBadgeState
 	CollabDirCount         func(dir string) int
@@ -2289,22 +2289,25 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				}
 				spec = blockui.PlaceBelow(anchor)
 			}
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
-			popH := min(estH, maxH)
-			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-			c.Key("sidebar-sort-filter-menu")
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-			blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
-			blockui.Probe(card, "sidebar-sort-filter-menu")
-			card.Children(func() {
-				for i, it := range items {
-					blockui.MenuRow(c, it, i == p.State.MenuCursor)
+			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+				ID:           "sidebar-sort-filter-menu",
+				Spec:         spec,
+				Width:        menuW,
+				EstHeight:    estH,
+				MaxHeightCap: 304,
+				Inline:       true,
+				OnClose:      func() { p.State.ClosePopups() },
+			}, func(card ui.Element, _ blockui.FloatingMenuLayout) {
+				blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
+				card.Children(func() {
+					for i, it := range items {
+						blockui.MenuRow(c, it, i == p.State.MenuCursor)
+					}
+				})
+				if card.PressedOutside() {
+					p.State.ClosePopups()
 				}
 			})
-			if card.PressedOutside() || scrim.OverlayShortcut(0, ui.KeyEscape) {
-				p.State.ClosePopups()
-			}
 			return
 		}
 
@@ -2334,12 +2337,6 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				anchor = ui.Rect{X: 8, Y: vpH - 42, W: menuW, H: 30}
 			}
 			spec := blockui.PlaceAbove(anchor)
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
-			popH := min(estH, maxH)
-			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-			c.Key("notebook-switcher-pop")
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 			icPlus := icons.FolderPlus
 			add := blockui.MenuItemSpec{
 				ID:    "add-notebook",
@@ -2368,269 +2365,291 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				}})
 			}
 			choices = append(choices, add)
-			if !p.State.IconPickerOpen {
-				blockui.NavigateMenu(c, card, choices, &p.State.MenuCursor)
-			}
-			blockui.Probe(card, "notebook-switcher-pop")
-			card.Children(func() {
-				if p.State.ConfirmForgetNotebook != "" {
-					stillValid := false
-					for _, nb := range p.Notebooks {
-						if nb == p.State.ConfirmForgetNotebook {
-							stillValid = true
-							break
+
+			var card ui.Element
+			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+				ID:           "notebook-switcher-pop",
+				Spec:         spec,
+				Width:        menuW,
+				EstHeight:    estH,
+				MaxHeightCap: 304,
+				Inline:       true,
+				DisableEsc:   true,
+			}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+				card = panel
+				outerX, outerW := layout.Placement.X, menuW
+				if cb := panel.Bounds(); cb.W > 0 {
+					outerX, outerW = cb.X, cb.W
+				}
+				switcherRowAnchor := func(rb ui.Rect) ui.Rect {
+					if rb.W <= 0 || rb.H <= 0 {
+						return rb
+					}
+					return ui.Rect{X: outerX, Y: rb.Y, W: outerW, H: rb.H}
+				}
+				if !p.State.IconPickerOpen {
+					blockui.NavigateMenu(c, panel, choices, &p.State.MenuCursor)
+				}
+				panel.Children(func() {
+					if p.State.ConfirmForgetNotebook != "" {
+						stillValid := false
+						for _, nb := range p.Notebooks {
+							if nb == p.State.ConfirmForgetNotebook {
+								stillValid = true
+								break
+							}
+						}
+						if !stillValid {
+							p.State.ConfirmForgetNotebook = ""
 						}
 					}
-					if !stillValid {
-						p.State.ConfirmForgetNotebook = ""
-					}
-				}
-				blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-						for ix, nb := range p.Notebooks {
-							ix := ix
-							nb := nb
-							checked := nb == p.ActiveNotebook
-							confirming := p.State.ConfirmForgetNotebook == nb
-							missing := avail.Missing(nb)
-							nbIcon, hasNBIcon := sidebarNotebookIcon(p, nb)
-							rowPickerEnabled := !missing && !confirming && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil
-							rowPickerTarget := rowPickerEnabled && p.State.IconPickerOpen && p.State.IconPickerAnchor == "switcher" &&
-								filepath.Clean(p.State.IconPickerPath) == filepath.Clean(nb)
-							rowPadL := float32(10)
-							selGap := float32(8)
-							if rowPickerEnabled {
-								rowPadL = 7
-								selGap = 6
-							}
-							c.Key("nb-item:" + nb)
-							row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, 7, 0, rowPadL).Gap(4).AlignItems(ui.Center).Radius(theme.RadiusMD)
-							if theme.GlassShellEnabled() {
-								row.Radius(theme.RadiusListG)
-							}
-							nbDrop := false
-							nbAfter := false
-							if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil {
-								if dragged, over := ui.DragOver[nbDragItem](row); over && dragged.Path != "" && dragged.Path != nb {
-									b := row.Bounds()
-									_, py, hasPos := row.PointerPosition()
-									if hasPos && b.H > 0 {
-										nbAfter = py >= b.H*0.5
-									} else if p.State.NBDragTarget == nb {
-										nbAfter = p.State.NBDragAfter
-									}
-									nbDrop = true
-									p.State.NBDragTarget = nb
-									p.State.NBDragAfter = nbAfter
-									p.State.ConfirmForgetNotebook = ""
+					blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+							for ix, nb := range p.Notebooks {
+								ix := ix
+								nb := nb
+								checked := nb == p.ActiveNotebook
+								confirming := p.State.ConfirmForgetNotebook == nb
+								missing := avail.Missing(nb)
+								nbIcon, hasNBIcon := sidebarNotebookIcon(p, nb)
+								rowPickerEnabled := !missing && !confirming && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil
+								rowPickerTarget := rowPickerEnabled && p.State.IconPickerOpen && p.State.IconPickerAnchor == "switcher" &&
+									filepath.Clean(p.State.IconPickerPath) == filepath.Clean(nb)
+								rowPadL := float32(10)
+								selGap := float32(8)
+								if rowPickerEnabled {
+									rowPadL = 7
+									selGap = 6
 								}
-								if dropped, ok := ui.Drop[nbDragItem](row); ok {
-									after := nbAfter
-									if !nbDrop && p.State.NBDragTarget == nb {
-										after = p.State.NBDragAfter
-									} else {
+								c.Key("nb-item:" + nb)
+								row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, 7, 0, rowPadL).Gap(4).AlignItems(ui.Center).Radius(theme.RadiusMD)
+								if theme.GlassShellEnabled() {
+									row.Radius(theme.RadiusListG)
+								}
+								nbDrop := false
+								nbAfter := false
+								if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil {
+									if dragged, over := ui.DragOver[nbDragItem](row); over && dragged.Path != "" && dragged.Path != nb {
 										b := row.Bounds()
-										if _, py, hasPos := row.PointerPosition(); hasPos && b.H > 0 {
-											after = py >= b.H*0.5
+										_, py, hasPos := row.PointerPosition()
+										if hasPos && b.H > 0 {
+											nbAfter = py >= b.H*0.5
+										} else if p.State.NBDragTarget == nb {
+											nbAfter = p.State.NBDragAfter
+										}
+										nbDrop = true
+										p.State.NBDragTarget = nb
+										p.State.NBDragAfter = nbAfter
+										p.State.ConfirmForgetNotebook = ""
+									}
+									if dropped, ok := ui.Drop[nbDragItem](row); ok {
+										after := nbAfter
+										if !nbDrop && p.State.NBDragTarget == nb {
+											after = p.State.NBDragAfter
+										} else {
+											b := row.Bounds()
+											if _, py, hasPos := row.PointerPosition(); hasPos && b.H > 0 {
+												after = py >= b.H*0.5
+											}
+										}
+										p.State.NBDragTarget = ""
+										p.State.NBDragAfter = false
+										p.State.ConfirmForgetNotebook = ""
+										if dropped.Path != "" && dropped.Path != nb {
+											slot := ix
+											if after {
+												slot++
+											}
+											if dropped.Index < slot {
+												slot--
+											}
+											if slot != dropped.Index {
+												p.OnReorderNotebooks(dropped.Index, slot)
+											}
 										}
 									}
-									p.State.NBDragTarget = ""
-									p.State.NBDragAfter = false
-									p.State.ConfirmForgetNotebook = ""
-									if dropped.Path != "" && dropped.Path != nb {
-										slot := ix
-										if after {
-											slot++
-										}
-										if dropped.Index < slot {
-											slot--
-										}
-										if slot != dropped.Index {
-											p.OnReorderNotebooks(dropped.Index, slot)
-										}
+									if nbDrop {
+										row.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
+											y := rect.Y
+											if nbAfter {
+												y = rect.Y + rect.H - 2
+											}
+											pt.Fill(ui.Rect{X: rect.X + 6, Y: y, W: max(rect.W-12, 16), H: 2}, pal.Accent, 1)
+										})
 									}
 								}
-								if nbDrop {
-									row.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
-										y := rect.Y
-										if nbAfter {
-											y = rect.Y + rect.H - 2
+								kbActive := ix == p.State.MenuCursor
+								blockui.RevealOnHighlight(row, kbActive)
+								rowHover := !choices[ix].SuppressHover && row.Hovered()
+								nbBG := ui.Transparent
+								switch {
+								case checked:
+									nbBG = pal.Selected
+								case confirming || rowHover || kbActive || nbDrop:
+									nbBG = pal.MenuHover
+								}
+								slidePill := theme.GlassShellEnabled() && checked && blockui.SlidesSelection(c)
+								if theme.GlassShellEnabled() {
+									// A sliding capsule, drawn as the row's first child, is the selection surface.
+									blockui.GlassListRowSurface(row, checked && !slidePill, !checked && nbBG.A > 0)
+								} else {
+									blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
+								}
+								row.Children(func() {
+									if slidePill {
+										blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
+									}
+									sel := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
+										Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
+									if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
+										p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, blockui.DefaultDragThreshold)
+									}
+									var rowIconClicked bool
+									var rowIconRect ui.Rect
+									drawNBRowIcon := func(lineHot, accentHot bool) {
+										actIco := checked || confirming || rowHover || kbActive || accentHot
+										lineCol := pal.MenuIcon
+										if missing {
+											lineCol = pal.TextSecondary
+										} else if lineHot {
+											lineCol = pal.Text
 										}
-										pt.Fill(ui.Rect{X: rect.X + 6, Y: y, W: max(rect.W-12, 16), H: 2}, pal.Accent, 1)
-									})
-								}
-							}
-							kbActive := ix == p.State.MenuCursor
-							blockui.RevealOnHighlight(row, kbActive)
-							rowHover := !choices[ix].SuppressHover && row.Hovered()
-							nbBG := ui.Transparent
-							switch {
-							case checked:
-								nbBG = pal.Selected
-							case confirming || rowHover || kbActive || nbDrop:
-								nbBG = pal.MenuHover
-							}
-							slidePill := theme.GlassShellEnabled() && checked && blockui.SlidesSelection(c)
-							if theme.GlassShellEnabled() {
-								// A sliding capsule, drawn as the row's first child, is the selection surface.
-								blockui.GlassListRowSurface(row, checked && !slidePill, !checked && nbBG.A > 0)
-							} else {
-								blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
-							}
-							row.Children(func() {
-								if slidePill {
-									blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
-								}
-								sel := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
-									Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
-								if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
-									p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, blockui.DefaultDragThreshold)
-								}
-								var rowIconClicked bool
-								var rowIconRect ui.Rect
-								drawNBRowIcon := func(lineHot, accentHot bool) {
-									actIco := checked || confirming || rowHover || kbActive || accentHot
-									lineCol := pal.MenuIcon
-									if missing {
-										lineCol = pal.TextSecondary
-									} else if lineHot {
-										lineCol = pal.Text
-									}
-									if hasNBIcon {
-										ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(nbIcon.Tint), lineCol, false)
-										pluginui.DrawFileIconAnimated(c, nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic, actIco)
-										return
-									}
-									icons.DrawAnimated(c, icons.Folder, theme.IconRow, pal.DuoIconColors(lineCol), actIco)
-								}
-								sel.Children(func() {
-									nameColor := pal.Text
-									if missing {
-										nameColor = pal.TextSecondary
-									}
-									if rowPickerEnabled {
-										iconBtn := ui.ButtonBase(c.Key("nb-switcher-icon:"+nb)).
-											Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
-											Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
-											Label(theme.Tr("更换图标", "Change Icon"))
-										iHov := iconBtn.Hovered()
-										iPrs := iconBtn.Pressed()
-										tileBG := ui.Transparent
-										tileBD := ui.Transparent
-										switch {
-										case rowPickerTarget:
-											tileBG, tileBD = pal.IconTileActive()
-										case iHov || iPrs:
-											tileBG = pal.SidebarIconTileHover()
+										if hasNBIcon {
+											ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(nbIcon.Tint), lineCol, false)
+											pluginui.DrawFileIconAnimated(c, nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic, actIco)
+											return
 										}
-										blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
-										blockui.TactileButton(iconBtn, iHov || rowPickerTarget, iPrs, false)
-										if !rowPickerTarget {
-											blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
-												Placement: blockui.TooltipAbove,
-												Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+										icons.DrawAnimated(c, icons.Folder, theme.IconRow, pal.DuoIconColors(lineCol), actIco)
+									}
+									sel.Children(func() {
+										nameColor := pal.Text
+										if missing {
+											nameColor = pal.TextSecondary
+										}
+										if rowPickerEnabled {
+											iconBtn := ui.ButtonBase(c.Key("nb-switcher-icon:"+nb)).
+												Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
+												Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
+												Label(theme.Tr("更换图标", "Change Icon"))
+											iHov := iconBtn.Hovered()
+											iPrs := iconBtn.Pressed()
+											tileBG := ui.Transparent
+											tileBD := ui.Transparent
+											switch {
+											case rowPickerTarget:
+												tileBG, tileBD = pal.IconTileActive()
+											case iHov || iPrs:
+												tileBG = pal.SidebarIconTileHover()
+											}
+											blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
+											blockui.TactileButton(iconBtn, iHov || rowPickerTarget, iPrs, false)
+											if !rowPickerTarget {
+												blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
+													Placement: blockui.TooltipAbove,
+													Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+												})
+											}
+											iconBtn.Children(func() {
+												drawNBRowIcon(checked || rowHover || kbActive || iHov || rowPickerTarget, iHov || iPrs || rowPickerTarget)
+											})
+											blockui.Probe(iconBtn, "nb-switcher-icon:"+nb)
+											rowIconRect = iconBtn.Bounds()
+											rowIconClicked = iconBtn.Clicked()
+										} else {
+											drawNBRowIcon(checked || rowHover || kbActive, false)
+										}
+										ui.Text(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+										if missing && !confirming && !rowHover {
+											ui.Text(c, theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
+										}
+										if checked && !confirming && !(rowHover && p.OnForgetNotebook != nil) {
+											ui.Box(c).Size(theme.TreeMoreBtnSize, theme.TreeMoreBtnSize).Shrink(0).Center().Children(func() {
+												icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
 											})
 										}
-										iconBtn.Children(func() {
-											drawNBRowIcon(checked || rowHover || kbActive || iHov || rowPickerTarget, iHov || iPrs || rowPickerTarget)
-										})
-										blockui.Probe(iconBtn, "nb-switcher-icon:"+nb)
-										rowIconRect = iconBtn.Bounds()
-										rowIconClicked = iconBtn.Clicked()
-									} else {
-										drawNBRowIcon(checked || rowHover || kbActive, false)
+									})
+									if rowPickerTarget {
+										if rowIconRect.W > 0 {
+											p.State.IconPickerIconBounds = rowIconRect
+										}
+										if rb := row.Bounds(); rb.W > 0 {
+											p.State.IconPickerRowBounds = switcherRowAnchor(rb)
+										}
 									}
-									ui.Text(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-									if missing && !confirming && !rowHover {
-										ui.Text(c, theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
+									blockui.Probe(sel, "nb-select:"+nb)
+									if missing {
+										sel.Tooltip(nb)
 									}
-									if checked && !confirming && !(rowHover && p.OnForgetNotebook != nil) {
-										ui.Box(c).Size(theme.TreeMoreBtnSize, theme.TreeMoreBtnSize).Shrink(0).Center().Children(func() {
-											icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
-										})
+									if rowIconClicked && rowPickerEnabled {
+										if rowPickerTarget {
+											p.State.CloseIconPicker()
+										} else {
+											curTint := theme.IconTintNone
+											if hasNBIcon {
+												curTint = theme.NormalizeIconTint(nbIcon.Tint)
+											}
+											p.State.OpenNotebookIconPicker(nb, rowIconRect, switcherRowAnchor(row.Bounds()), "switcher", curTint)
+										}
+									} else if sel.Clicked() {
+										if confirming {
+											p.State.ConfirmForgetNotebook = ""
+										} else {
+											choices[ix].OnClick()
+										}
+									}
+									if p.OnForgetNotebook != nil {
+										fgID := "nb-forget:" + nb
+										if confirming {
+											confirmed, cancelled := blockui.InlineConfirm(c, blockui.InlineConfirmOptions{
+												ID:           fgID,
+												ConfirmLabel: theme.Tr("移除", "Remove"),
+												Danger:       true,
+											})
+											if cancelled {
+												p.State.ConfirmForgetNotebook = ""
+											} else if confirmed {
+												p.State.ConfirmForgetNotebook = ""
+												avail.Forget(nb)
+												p.OnForgetNotebook(nb)
+											}
+										} else if rowHover {
+											fgBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+												ID:       fgID,
+												Size:     theme.TreeMoreBtnSize,
+												IconSize: theme.IconMenuCheck,
+												Radius:   theme.RadiusSM,
+												Tooltip:  theme.Tr("从列表移除", "Remove from list"),
+												Danger:   true,
+											})
+											if fgBtn.Clicked() {
+												p.State.ConfirmForgetNotebook = nb
+											}
+										}
 									}
 								})
-								if rowPickerTarget {
-									if rowIconRect.W > 0 {
-										p.State.IconPickerIconBounds = rowIconRect
-									}
-									if rb := row.Bounds(); rb.W > 0 {
-										p.State.IconPickerRowBounds = rb
-									}
+							}
+							if missingCount > 0 && p.OnForgetNotebook != nil {
+								label := theme.Tr("移除不可用的文件夹", "Remove unavailable folders")
+								if missingCount > 1 {
+									label = theme.Tr("移除 %d 个不可用的文件夹", "Remove %d unavailable folders")
+									label = strings.Replace(label, "%d", strconv.Itoa(missingCount), 1)
 								}
-								blockui.Probe(sel, "nb-select:"+nb)
-								if missing {
-									sel.Tooltip(nb)
-								}
-								if rowIconClicked && rowPickerEnabled {
-									if rowPickerTarget {
-										p.State.CloseIconPicker()
-									} else {
-										curTint := theme.IconTintNone
-										if hasNBIcon {
-											curTint = theme.NormalizeIconTint(nbIcon.Tint)
-										}
-										p.State.OpenNotebookIconPicker(nb, rowIconRect, row.Bounds(), "switcher", curTint)
-									}
-								} else if sel.Clicked() {
-									if confirming {
-										p.State.ConfirmForgetNotebook = ""
-									} else {
-										choices[ix].OnClick()
-									}
-								}
-								if p.OnForgetNotebook != nil {
-									fgID := "nb-forget:" + nb
-									if confirming {
-										confirmed, cancelled := blockui.InlineConfirm(c, blockui.InlineConfirmOptions{
-											ID:           fgID,
-											ConfirmLabel: theme.Tr("移除", "Remove"),
-											Danger:       true,
-										})
-										if cancelled {
-											p.State.ConfirmForgetNotebook = ""
-										} else if confirmed {
-											p.State.ConfirmForgetNotebook = ""
+								icTrash := icons.Trash
+								if blockui.GhostRow(c, "nb-forget-missing", label, icTrash).Clicked() {
+									for _, nb := range append([]string(nil), p.Notebooks...) {
+										if avail.Missing(nb) {
 											avail.Forget(nb)
 											p.OnForgetNotebook(nb)
 										}
-									} else if rowHover {
-										fgBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-											ID:       fgID,
-											Size:     theme.TreeMoreBtnSize,
-											IconSize: theme.IconMenuCheck,
-											Radius:   theme.RadiusSM,
-											Tooltip:  theme.Tr("从列表移除", "Remove from list"),
-											Danger:   true,
-										})
-										if fgBtn.Clicked() {
-											p.State.ConfirmForgetNotebook = nb
-										}
 									}
+									p.State.ConfirmForgetNotebook = ""
 								}
-							})
-						}
-						if missingCount > 0 && p.OnForgetNotebook != nil {
-							label := theme.Tr("移除不可用的文件夹", "Remove unavailable folders")
-							if missingCount > 1 {
-								label = theme.Tr("移除 %d 个不可用的文件夹", "Remove %d unavailable folders")
-								label = strings.Replace(label, "%d", strconv.Itoa(missingCount), 1)
 							}
-							icTrash := icons.Trash
-							if blockui.GhostRow(c, "nb-forget-missing", label, icTrash).Clicked() {
-								for _, nb := range append([]string(nil), p.Notebooks...) {
-									if avail.Missing(nb) {
-										avail.Forget(nb)
-										p.OnForgetNotebook(nb)
-									}
-								}
-								p.State.ConfirmForgetNotebook = ""
+							if len(p.Notebooks) > 0 {
+								blockui.MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
 							}
-						}
-						if len(p.Notebooks) > 0 {
-							blockui.MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
-						}
-						blockui.MenuRow(c, add, p.State.MenuCursor == len(p.Notebooks))
+							blockui.MenuRow(c, add, p.State.MenuCursor == len(p.Notebooks))
+						})
 					})
 				})
 			})
@@ -3043,37 +3062,43 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 
 			estH := blockui.EstimateMenuHeight(items)
 			mainSpec := blockui.PlaceAtPoint(p.State.ContextX, p.State.ContextY)
-			maxH := blockui.MaxHeightForSpec(mainSpec, vpW, vpH, 0)
-			popH := min(estH, maxH)
-			mainPl := blockui.ResolvePlacement(mainSpec, menuW, popH, vpW, vpH)
-
-			c.Key("tree-menu-pop")
-			mainCard := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(mainPl.X).Top(mainPl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), mainPl)
-			if !p.State.MoveSubmenuOpen {
-				blockui.NavigateMenu(c, mainCard, items, &p.State.MenuCursor)
-			}
-			blockui.Probe(mainCard, "tree-menu-pop")
-			mainCard.Children(func() {
-				blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-						for i, it := range items {
-							it.HoverScope = "sidebar-ctx-main"
-							el := blockui.MenuRow(c, it, i == p.State.MenuCursor || it.ID == "tree-move-row" && p.State.MoveSubmenuOpen)
-							if it.ID == "tree-move-row" {
-								if b := el.Bounds(); b.W > 0 {
-									p.State.MoveRowBounds = b
-								}
-								if !el.Hovered() {
-									p.State.MoveHoverHold = false
-								} else if !p.State.MoveSubmenuOpen && !p.State.MoveHoverHold {
-									p.State.MoveSubmenuOpen = true
+			var mainCard ui.Element
+			var mainPl blockui.ResolvedPlacement
+			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+				ID:         "tree-menu-pop",
+				Spec:       mainSpec,
+				Width:      menuW,
+				EstHeight:  estH,
+				Inline:     true,
+				DisableEsc: true,
+			}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+				mainCard = panel
+				mainPl = layout.Placement
+				if !p.State.MoveSubmenuOpen {
+					blockui.NavigateMenu(c, panel, items, &p.State.MenuCursor)
+				}
+				panel.Children(func() {
+					blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+							for i, it := range items {
+								it.HoverScope = "sidebar-ctx-main"
+								el := blockui.MenuRow(c, it, i == p.State.MenuCursor || it.ID == "tree-move-row" && p.State.MoveSubmenuOpen)
+								if it.ID == "tree-move-row" {
+									if b := el.Bounds(); b.W > 0 {
+										p.State.MoveRowBounds = b
+									}
+									if !el.Hovered() {
+										p.State.MoveHoverHold = false
+									} else if !p.State.MoveSubmenuOpen && !p.State.MoveHoverHold {
+										p.State.MoveSubmenuOpen = true
+										p.State.MoveCursor = -1
+									}
+								} else if !it.Separator && el.Hovered() && p.State.MoveSubmenuOpen {
+									p.State.MoveSubmenuOpen = false
 									p.State.MoveCursor = -1
 								}
-							} else if !it.Separator && el.Hovered() && p.State.MoveSubmenuOpen {
-								p.State.MoveSubmenuOpen = false
-								p.State.MoveCursor = -1
 							}
-						}
+						})
 					})
 				})
 			})
@@ -3082,7 +3107,12 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			rowRect := p.State.MoveRowBounds
 			hasSub := p.State.MoveSubmenuOpen && rowRect.W > 0
 			if hasSub {
-				subCard = renderMovePicker(c, p, contextPaths, rowRect, menuW, vpW, vpH)
+				outerX, outerW := mainPl.X, menuW
+				if mb := mainCard.Bounds(); mb.W > 0 {
+					outerX, outerW = mb.X, mb.W
+				}
+				subAnchor := ui.Rect{X: outerX, Y: rowRect.Y, W: outerW, H: rowRect.H}
+				subCard = renderMovePicker(c, p, contextPaths, subAnchor, menuW, vpW, vpH)
 			}
 
 			if scrim.OverlayShortcut(0, ui.KeyEscape) {

@@ -52,15 +52,6 @@ func (m storeHeaderMetrics) buttonRadius() float32 {
 	return 0
 }
 
-// menuGap is the distance from a header button to its menu. Inside the glass
-// capsule the button sits inset from the rim, so the menu clears the rim too.
-func (m storeHeaderMetrics) menuGap(anchor ui.Rect) float32 {
-	if m.inTitlebar && theme.GlassShellEnabled() {
-		return max((theme.GlassCapsuleHeight-anchor.H)*0.5, 0) + theme.Space6
-	}
-	return theme.Space6
-}
-
 // renderStoreHeaderExtras draws an Update All button (when updates exist) and
 // one search field with an inline filter button; source and sort live together
 // in the button's menu so the header stays light.
@@ -229,33 +220,33 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element, h
 		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == storeSortDownloads, OnClick: pick(&ctrl.storeSort, storeSortDownloads)},
 		{ID: "app-store-sort-name", Label: theme.Tr("按名称", "By name"), Checked: sortBy == storeSortName, OnClick: pick(&ctrl.storeSort, storeSortName)},
 	}
-	vpW, vpH := c.Size()
+	vpW, _ := c.Size()
 	menuW := min(theme.StoreFilterMenuWidth, max(vpW-theme.Space16, 1))
 	estH := bui.EstimateMenuHeight(items)
-	spec := bui.PlaceBelow(ctrl.storeFilterAnchor).
-		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(hm.menuGap(ctrl.storeFilterAnchor))
-	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
-	popH := min(estH, maxH)
-	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
+	spec := bui.PlaceBelow(ctrl.storeFilterAnchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	if hm.inTitlebar {
+		spec = spec.InGlassCapsule()
+	}
 
-	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key("app-store-filter-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		c.Key("app-store-filter-menu")
-		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+		ID:           "app-store-filter-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 320,
+		DisableEsc:   true,
+		OnClose:      func() { ctrl.storeFilterOpen = false },
+	}, func(card ui.Element, _ bui.FloatingMenuLayout) {
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(c, card, items, &ctrl.storeFilterCursor)
-		bui.Probe(card, "app-store-filter-menu")
 		card.Children(func() {
 			for i, it := range items {
 				bui.MenuRow(c, it, i == ctrl.storeFilterCursor)
 			}
 		})
-		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+		if card.OverlayShortcut(0, ui.KeyEscape) {
 			ctrl.storeFilterOpen = false
 			opener.Focus()
-		} else if card.PressedOutside() {
-			ctrl.storeFilterOpen = false
 		}
 	})
 }

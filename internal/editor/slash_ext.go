@@ -317,8 +317,8 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, winH := s.overlayViewport(c)
-	margin := appUi.MenuPx(theme.Space8)
+	vp, _, _ := s.overlayViewport(c)
+	margin := appUi.MenuPx(theme.PopoverMargin)
 	panelW := clampOverlayExtent(appUi.MenuPx(340), vp.W, margin)
 
 	trigger := st.spec.TriggerRect
@@ -335,22 +335,18 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 	}
 
 	capH := clampOverlayExtent(appUi.MenuPx(340), vp.H, margin)
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithGap(appUi.MenuPx(4)).WithMargin(margin).WithReserveHeight(capH)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, capH)
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithReserveHeight(capH)
 	rowH := appUi.MenuPx(44)
 	headerH := appUi.MenuPx(46)
 	listEstH := appUi.MenuPx(44)
 	if len(st.items) > 0 {
 		listEstH = float32(len(st.items))*rowH + appUi.MenuPx(8)
 	}
-	estH := min(headerH+listEstH, maxH)
-	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
 	space6 := appUi.MenuPx(theme.Space6)
 	space8 := appUi.MenuPx(theme.Space8)
 	space10 := appUi.MenuPx(theme.Space10)
 	inputH := appUi.MenuPx(theme.HeightCompact)
-	listMaxH := max(maxH-headerH-appUi.MenuPx(10), appUi.MenuPx(64))
 
 	commitItem := func(idx int) {
 		if idx < 0 || idx >= len(st.items) {
@@ -366,175 +362,180 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(
-			appUi.MenuShellSurface(
-				ui.Column(c.Key("search-picker")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).MaxHeight(maxH).
-					Padding(space8, space8).Gap(space6),
-			),
-			pl,
-		)
-		svc := c.Services()
-		shell.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputPointerMove:
-				if !st.pointerActive {
-					st.pointerActive = true
-					return false
-				}
-			case ui.InputScroll:
-				if !st.pointerActive {
-					st.pointerActive = true
-					svc.Invalidate()
-				}
-			}
-			return false
-		})
-		appUi.Probe(shell, "search-picker")
-		s.recordOverlayPanel("search-picker", shell)
-
-		placeholder := st.spec.Placeholder
-		if placeholder == "" {
-			placeholder = theme.Tr("搜索…", "Search…")
-		}
-		emptyText := st.spec.EmptyText
-		if emptyText == "" {
-			emptyText = theme.Tr("没有匹配项", "No matches")
-		}
-
-		shell.Children(func() {
-			padX := space8
-			if glassShell {
-				padX = space10
-			}
-			well, in := appUi.InputWell(c, "search-picker-input-well", padX, padX, func() ui.Element {
-				return ui.TextInputBase(c.Key("search-picker-input"), &st.query).
-					FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
-					TextColor(pal.Text).Placeholder(placeholder).PlaceholderColor(pal.Placeholder).Label("search-picker").
-					Bind(&st.inputHandle)
-			})
-			well.FillWidth().MinWidth(0).Height(inputH).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
-			appUi.InputEditMenu(in)
-			if glassShell {
-				appUi.GlassControlSurface(well, well.Hovered(), false, false)
-				if in.Focused() {
-					well.Border(0.5, pal.Accent)
-				}
-			}
-			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-				switch k.Key {
-				case ui.KeyEscape:
-					s.cancelSearchPicker()
-					c.Invalidate()
-					return true
-				case ui.KeyDown:
-					if len(st.items) > 0 {
-						st.activeIndex = (st.activeIndex + 1) % len(st.items)
-						st.pointerActive = false
-						c.Invalidate()
+		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+			ID:           "search-picker",
+			Spec:         spec,
+			Width:        panelW,
+			EstHeight:    headerH + listEstH,
+			MaxHeightCap: capH,
+			NoPadding:    true,
+			Role:         ui.RoleDialog,
+			Inline:       true,
+		}, func(shell ui.Element, layout appUi.FloatingMenuLayout) {
+			shell.Padding(space8, space8).Gap(space6)
+			listMaxH := max(layout.MaxHeight-headerH-appUi.MenuPx(10), appUi.MenuPx(64))
+			svc := c.Services()
+			shell.HandleInput(func(ev ui.InputEvent) bool {
+				switch ev.Kind {
+				case ui.InputPointerMove:
+					if !st.pointerActive {
+						st.pointerActive = true
+						return false
 					}
-					return true
-				case ui.KeyUp:
-					if len(st.items) > 0 {
-						st.activeIndex = (st.activeIndex - 1 + len(st.items)) % len(st.items)
-						st.pointerActive = false
-						c.Invalidate()
+				case ui.InputScroll:
+					if !st.pointerActive {
+						st.pointerActive = true
+						svc.Invalidate()
 					}
-					return true
-				case ui.KeyEnter:
-					if len(st.items) > 0 && st.activeIndex >= 0 && st.activeIndex < len(st.items) {
-						commitItem(st.activeIndex)
-						return true
-					}
-					return true
-				case ui.KeyTab:
-					return true
 				}
 				return false
-			}))
-			if st.focusPending {
-				in.Focus()
-				st.focusPending = false
+			})
+			s.recordOverlayPanel("search-picker", shell)
+
+			placeholder := st.spec.Placeholder
+			if placeholder == "" {
+				placeholder = theme.Tr("搜索…", "Search…")
 			}
-			if in.Submitted() {
-				if len(st.items) > 0 && st.activeIndex >= 0 && st.activeIndex < len(st.items) {
-					commitItem(st.activeIndex)
-					return
+			emptyText := st.spec.EmptyText
+			if emptyText == "" {
+				emptyText = theme.Tr("没有匹配项", "No matches")
+			}
+
+			shell.Children(func() {
+				padX := space8
+				if glassShell {
+					padX = space10
 				}
-			}
-
-			ui.Box(c.Key("search-picker-sep")).FillWidth().Height(1).Background(pal.Hairline)
-
-			sc := appUi.Scroll(c.Key("search-picker-scroll"), &st.scroll).FillWidth().MaxHeight(listMaxH)
-			sc.Children(func() {
-				list := ui.Column(c.Key("search-picker-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
-				list.Children(func() {
-					if len(items) == 0 {
-						ui.Box(c.Key("search-picker-empty")).FillWidth().Padding(space10, space8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, emptyText).FontSize(appUi.MenuPx(theme.FontSmall)).TextColor(pal.TextSecondary).SingleLine()
-						})
+				well, in := appUi.InputWell(c, "search-picker-input-well", padX, padX, func() ui.Element {
+					return ui.TextInputBase(c.Key("search-picker-input"), &st.query).
+						FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
+						TextColor(pal.Text).Placeholder(placeholder).PlaceholderColor(pal.Placeholder).Label("search-picker").
+						Bind(&st.inputHandle)
+				})
+				well.FillWidth().MinWidth(0).Height(inputH).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
+				appUi.InputEditMenu(in)
+				if glassShell {
+					appUi.GlassControlSurface(well, well.Hovered(), false, false)
+					if in.Focused() {
+						well.Border(0.5, pal.Accent)
+					}
+				}
+				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+					switch k.Key {
+					case ui.KeyEscape:
+						s.cancelSearchPicker()
+						c.Invalidate()
+						return true
+					case ui.KeyDown:
+						if len(st.items) > 0 {
+							st.activeIndex = (st.activeIndex + 1) % len(st.items)
+							st.pointerActive = false
+							c.Invalidate()
+						}
+						return true
+					case ui.KeyUp:
+						if len(st.items) > 0 {
+							st.activeIndex = (st.activeIndex - 1 + len(st.items)) % len(st.items)
+							st.pointerActive = false
+							c.Invalidate()
+						}
+						return true
+					case ui.KeyEnter:
+						if len(st.items) > 0 && st.activeIndex >= 0 && st.activeIndex < len(st.items) {
+							commitItem(st.activeIndex)
+							return true
+						}
+						return true
+					case ui.KeyTab:
+						return true
+					}
+					return false
+				}))
+				if st.focusPending {
+					in.Focus()
+					st.focusPending = false
+				}
+				if in.Submitted() {
+					if len(st.items) > 0 && st.activeIndex >= 0 && st.activeIndex < len(st.items) {
+						commitItem(st.activeIndex)
 						return
 					}
-					rowGap := appUi.MenuPx(theme.MenuGap)
-					pitch := rowH + rowGap
-					total := len(items)
-					startIdx, endIdx := 0, total
-					if total > 30 && !appUi.IsProbeEnabled() {
-						scrollY := max(st.scroll.Y, 0)
-						overscan := max(listMaxH*0.5, pitch*4)
-						startIdx = max(int((scrollY-overscan)/pitch), 0)
-						endIdx = min(int((scrollY+listMaxH+overscan)/pitch)+1, total)
-						if st.activeIndex >= 0 && st.activeIndex < total {
-							if st.activeIndex < startIdx {
-								startIdx = st.activeIndex
-							}
-							if st.activeIndex >= endIdx {
-								endIdx = st.activeIndex + 1
-							}
-						}
-					}
-					if startIdx > 0 {
-						ui.Box(c.Key("search-picker-top-spacer")).FillWidth().Height(max(float32(startIdx)*pitch-rowGap, 0)).Shrink(0)
-					}
-					for i := startIdx; i < endIdx; i++ {
-						item := items[i]
-						idx := i
-						selected := idx == st.activeIndex
-						row := ui.Column(c.Key(fmt.Sprintf("search-picker-item-%d", idx))).
-							FillWidth().Padding(appUi.MenuPx(theme.Space6), space8).Gap(appUi.MenuPx(2)).
-							Radius(appUi.MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer)
-						appUi.RevealOnHighlight(row, selected && !st.pointerActive)
-						hovered := st.pointerActive && row.Hovered()
-						appUi.ListRowSurface(row, selected, hovered)
-						if hovered && st.activeIndex != idx {
-							st.activeIndex = idx
-						}
-						if row.Clicked() {
-							commitItem(idx)
+				}
+
+				ui.Box(c.Key("search-picker-sep")).FillWidth().Height(1).Background(pal.Hairline)
+
+				sc := appUi.Scroll(c.Key("search-picker-scroll"), &st.scroll).FillWidth().MaxHeight(listMaxH)
+				sc.Children(func() {
+					list := ui.Column(c.Key("search-picker-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
+					list.Children(func() {
+						if len(items) == 0 {
+							ui.Box(c.Key("search-picker-empty")).FillWidth().Padding(space10, space8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, emptyText).FontSize(appUi.MenuPx(theme.FontSmall)).TextColor(pal.TextSecondary).SingleLine()
+							})
 							return
 						}
-						titleText := strings.TrimSpace(item.Title)
-						if titleText == "" {
-							titleText = strings.TrimSpace(item.Subtitle)
-						}
-						row.Children(func() {
-							ui.Text(c, titleText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
-								TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-							if sub := strings.TrimSpace(item.Subtitle); sub != "" && sub != titleText {
-								ui.Text(c, sub).FontSize(appUi.MenuPx(theme.FontSmall)).
-									TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						rowGap := appUi.MenuPx(theme.MenuGap)
+						pitch := rowH + rowGap
+						total := len(items)
+						startIdx, endIdx := 0, total
+						if total > 30 && !appUi.IsProbeEnabled() {
+							scrollY := max(st.scroll.Y, 0)
+							overscan := max(listMaxH*0.5, pitch*4)
+							startIdx = max(int((scrollY-overscan)/pitch), 0)
+							endIdx = min(int((scrollY+listMaxH+overscan)/pitch)+1, total)
+							if st.activeIndex >= 0 && st.activeIndex < total {
+								if st.activeIndex < startIdx {
+									startIdx = st.activeIndex
+								}
+								if st.activeIndex >= endIdx {
+									endIdx = st.activeIndex + 1
+								}
 							}
-						})
-					}
-					if endIdx < total {
-						ui.Box(c.Key("search-picker-bot-spacer")).FillWidth().Height(max(float32(total-endIdx)*pitch-rowGap, 0)).Shrink(0)
-					}
+						}
+						if startIdx > 0 {
+							ui.Box(c.Key("search-picker-top-spacer")).FillWidth().Height(max(float32(startIdx)*pitch-rowGap, 0)).Shrink(0)
+						}
+						for i := startIdx; i < endIdx; i++ {
+							item := items[i]
+							idx := i
+							selected := idx == st.activeIndex
+							row := ui.Column(c.Key(fmt.Sprintf("search-picker-item-%d", idx))).
+								FillWidth().Padding(appUi.MenuPx(theme.Space6), space8).Gap(appUi.MenuPx(2)).
+								Radius(appUi.MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer)
+							appUi.RevealOnHighlight(row, selected && !st.pointerActive)
+							hovered := st.pointerActive && row.Hovered()
+							appUi.ListRowSurface(row, selected, hovered)
+							if hovered && st.activeIndex != idx {
+								st.activeIndex = idx
+							}
+							if row.Clicked() {
+								commitItem(idx)
+								return
+							}
+							titleText := strings.TrimSpace(item.Title)
+							if titleText == "" {
+								titleText = strings.TrimSpace(item.Subtitle)
+							}
+							row.Children(func() {
+								ui.Text(c, titleText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
+									TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+								if sub := strings.TrimSpace(item.Subtitle); sub != "" && sub != titleText {
+									ui.Text(c, sub).FontSize(appUi.MenuPx(theme.FontSmall)).
+										TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+								}
+							})
+						}
+						if endIdx < total {
+							ui.Box(c.Key("search-picker-bot-spacer")).FillWidth().Height(max(float32(total-endIdx)*pitch-rowGap, 0)).Shrink(0)
+						}
+					})
 				})
 			})
-		})
 
-		if shell.PressedOutside() {
-			s.cancelSearchPicker()
-			c.Invalidate()
-		}
+			if shell.PressedOutside() {
+				s.cancelSearchPicker()
+				c.Invalidate()
+			}
+		})
 	})
 }

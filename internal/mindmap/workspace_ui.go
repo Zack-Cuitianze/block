@@ -585,7 +585,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			spec = bui.PlaceBelow(st.anchor)
 		}
 	case "sheet", "delete", "sheets", "rename":
-		spec = bui.PlaceAbove(st.anchor)
+		spec = bui.PlaceAbove(st.anchor).InCapsule()
+	case "style", "frame", "summary", "relation":
+		spec = bui.PlaceBelow(st.anchor).InCapsule()
 	}
 
 	// --- Right-click blank canvas menu ---
@@ -1070,7 +1072,7 @@ func (st *BlockState) avoidSelectionSpec(c *ui.Context, mode string, fallback bu
 		px := clampFloat32(pt[0], margin, max(margin, vpW-pw-margin))
 		py := clampFloat32(pt[1], margin, max(margin, vpH-ph-margin))
 		if !overlaps(px, py, target) {
-			return bui.PlaceAtPoint(px, py)
+			return bui.PlaceAtPoint(px, py).WithGap(0)
 		}
 	}
 	return fallback

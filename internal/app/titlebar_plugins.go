@@ -415,7 +415,7 @@ func renderPageMoreExtensionsSection(
 								m := p.MenuState
 								trigger := m.MenuTrigger
 								m.Close()
-								m.PluginCtxOpen, m.PluginCtxSlotID, m.PluginCtxAnchor, m.MenuTrigger = true, slotID, more.Bounds(), trigger
+								m.PluginCtxOpen, m.PluginCtxInCapsule, m.PluginCtxSlotID, m.PluginCtxAnchor, m.MenuTrigger = true, false, slotID, more.Bounds(), trigger
 							}
 						}
 						if p.OnTogglePinPlugin != nil {
@@ -527,10 +527,11 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 		return
 	}
 	renderTitlebarAnchoredMenu(c, p, scrim, titlebarMenuSpec{
-		Key:        "titlebar-plugin-ctx-menu",
-		Anchor:     p.MenuState.PluginCtxAnchor,
-		AlignRight: true,
-		Width:      204,
-		Items:      items,
+		Key:            "titlebar-plugin-ctx-menu",
+		Anchor:         p.MenuState.PluginCtxAnchor,
+		InGlassCapsule: p.MenuState.PluginCtxInCapsule,
+		AlignRight:     true,
+		Width:          204,
+		Items:          items,
 	})
 }

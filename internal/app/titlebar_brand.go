@@ -308,7 +308,7 @@ type titlebarMenuSpec struct {
 
 // renderTitlebarAnchoredMenu drops a keyboard-navigable menu card below a titlebar button.
 func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, m titlebarMenuSpec) {
-	vpW, vpH := c.Size()
+	vpW, _ := c.Size()
 	menuW := min(m.Width, max(vpW-16, 1))
 	anchor := m.Anchor
 	if anchor.W <= 0 {
@@ -322,33 +322,35 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 	if m.AlignRight {
 		spec = spec.WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	}
-	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	popH := min(blockui.EstimateMenuHeight(m.Items)+m.HeaderH, maxH)
-	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-	c.Key(m.Key)
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(c, card, m.Items, p.MenuState)
-	blockui.Probe(card, m.Key)
-	card.Children(func() {
-		blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-				if m.Header != nil {
-					m.Header()
-				}
-				for i, it := range m.Items {
-					row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
-					if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-						blockui.RevealActiveItem(row)
+	estH := blockui.EstimateMenuHeight(m.Items) + m.HeaderH
+	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+		ID:           m.Key,
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 360,
+		AutoFocus:    true,
+		Inline:       true,
+		OnClose:      func() { p.MenuState.CloseAndRestoreFocus(c) },
+	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+		navigateTitlebarMenu(c, card, m.Items, p.MenuState)
+		card.Children(func() {
+			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+					if m.Header != nil {
+						m.Header()
 					}
-				}
+					for i, it := range m.Items {
+						row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+						if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+							blockui.RevealActiveItem(row)
+						}
+					}
+				})
 			})
 		})
+		if card.PressedOutside() {
+			p.MenuState.Close()
+		}
 	})
-	if scrim.OverlayShortcut(0, ui.KeyEscape) {
-		p.MenuState.CloseAndRestoreFocus(c)
-	} else if card.PressedOutside() {
-		p.MenuState.Close()
-	}
 }

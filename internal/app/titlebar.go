@@ -59,12 +59,13 @@ type TabMenuState struct {
 	CollabAnchor     ui.Rect
 
 	// Brand menu (cat mark) and context menu for plugin titlebar buttons.
-	BrandMenuOpen     bool
-	BrandMenuAnchor   ui.Rect
-	HoverPluginSlotID string
-	PluginCtxOpen     bool
-	PluginCtxSlotID   string
-	PluginCtxAnchor   ui.Rect
+	BrandMenuOpen      bool
+	BrandMenuAnchor    ui.Rect
+	HoverPluginSlotID  string
+	PluginCtxOpen      bool
+	PluginCtxInCapsule bool
+	PluginCtxSlotID    string
+	PluginCtxAnchor    ui.Rect
 
 	// tabCenterW is the tab cell width the pills were last sized from (-1: not laid out yet).
 	tabCenterW float32
@@ -142,6 +143,7 @@ func (s *TabMenuState) Close() bool {
 	s.BrandMenuOpen = false
 	s.HoverPluginSlotID = ""
 	s.PluginCtxOpen = false
+	s.PluginCtxInCapsule = false
 	s.PluginCtxSlotID = ""
 	s.ExtPathMenuOpen = false
 	s.ExtPathMenuPath = ""
@@ -1294,15 +1296,12 @@ func resolvePageMenuStats(p TitlebarProps, surface TitlebarSurfaceKind) []PageMe
 	return p.PageStats()
 }
 
-// placeBelowTitlebarAnchor positions a menu below a titlebar button. When the
-// button sits centered inside a glass capsule, its bottom edge is inset from
-// the capsule rim by (GlassCapsuleHeight - anchor.H)/2, so we include that
-// inset plus a clear breathing gap to keep the menu from kissing the capsule.
+// placeBelowTitlebarAnchor positions a menu below a titlebar button, expanding
+// the vertical anchor to the glass capsule rim when the button sits inside one.
 func placeBelowTitlebarAnchor(anchor ui.Rect, inGlassCapsule bool) blockui.PlacementSpec {
 	spec := blockui.PlaceBelow(anchor)
-	if inGlassCapsule && theme.GlassShellEnabled() {
-		inset := max((theme.GlassCapsuleHeight-anchor.H)*0.5, 0)
-		spec = spec.WithGap(inset + theme.Space6)
+	if inGlassCapsule {
+		spec = spec.InGlassCapsule()
 	}
 	return spec
 }
@@ -1406,71 +1405,71 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 				anchor = ui.Rect{X: vpW - 40, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 			}
 			spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 460)
-			popH := min(estH, maxH)
-			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-			c.Key("page-more-menu")
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-			navigateTitlebarMenu(c, card, navItems, p.MenuState)
-			if len(tray) > 0 && card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated() && p.OnTogglePinPlugin != nil {
-				targetSlot := ""
-				if idx := p.MenuState.MenuCursor - trayStartIdx; idx >= 0 && idx < len(tray) {
-					targetSlot = pluginButtonSlotID(tray[idx])
-				} else if p.MenuState.HoverPluginSlotID != "" {
-					for _, b := range tray {
-						if pluginButtonSlotID(b) == p.MenuState.HoverPluginSlotID {
-							targetSlot = p.MenuState.HoverPluginSlotID
-							break
+			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+				ID:           "page-more-menu",
+				Spec:         spec,
+				Width:        menuW,
+				EstHeight:    estH,
+				MaxHeightCap: 460,
+				AutoFocus:    true,
+				Inline:       true,
+				OnClose:      func() { p.MenuState.CloseAndRestoreFocus(c) },
+			}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+				navigateTitlebarMenu(c, card, navItems, p.MenuState)
+				if len(tray) > 0 && card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated() && p.OnTogglePinPlugin != nil {
+					targetSlot := ""
+					if idx := p.MenuState.MenuCursor - trayStartIdx; idx >= 0 && idx < len(tray) {
+						targetSlot = pluginButtonSlotID(tray[idx])
+					} else if p.MenuState.HoverPluginSlotID != "" {
+						for _, b := range tray {
+							if pluginButtonSlotID(b) == p.MenuState.HoverPluginSlotID {
+								targetSlot = p.MenuState.HoverPluginSlotID
+								break
+							}
 						}
 					}
+					if targetSlot != "" {
+						p.OnTogglePinPlugin(targetSlot)
+					}
 				}
-				if targetSlot != "" {
-					p.OnTogglePinPlugin(targetSlot)
+				topScrollMaxH := layout.InnerMaxHeight
+				if traySectionH > 0 {
+					topScrollMaxH = max(layout.InnerMaxHeight-traySectionH, theme.MenuItemHeight*2)
 				}
-			}
-			blockui.Probe(card, "page-more-menu")
-			innerMaxH := blockui.MenuInnerMaxHeight(maxH)
-			topScrollMaxH := innerMaxH
-			if traySectionH > 0 {
-				topScrollMaxH = max(innerMaxH-traySectionH, theme.MenuItemHeight*2)
-			}
-			card.Children(func() {
-				if hasAbove {
-					blockui.Scroll(c).FillWidth().MaxHeight(topScrollMaxH).Children(func() {
-						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-							if len(stats) > 0 {
-								for _, st := range stats {
-									renderPageStat(c, st)
+				card.Children(func() {
+					if hasAbove {
+						blockui.Scroll(c).FillWidth().MaxHeight(topScrollMaxH).Children(func() {
+							ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+								if len(stats) > 0 {
+									for _, st := range stats {
+										renderPageStat(c, st)
+									}
+									blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
 								}
-								blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
-							}
-							for i, it := range items {
-								row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
-								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-									blockui.RevealActiveItem(row)
+								for i, it := range items {
+									row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+									if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+										blockui.RevealActiveItem(row)
+									}
+									if blockui.IsProbeEnabled() && legacyProbeIDs[it.ID] != "" {
+										id, legacyID := it.ID, legacyProbeIDs[it.ID]
+										row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+											blockui.RecordBounds(id, r)
+											blockui.RecordBounds(legacyID, r)
+										})
+									}
 								}
-								if blockui.IsProbeEnabled() && legacyProbeIDs[it.ID] != "" {
-									id, legacyID := it.ID, legacyProbeIDs[it.ID]
-									row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-										blockui.RecordBounds(id, r)
-										blockui.RecordBounds(legacyID, r)
-									})
-								}
-							}
+							})
 						})
-					})
-				}
-				if len(tray) > 0 {
-					renderPageMoreExtensionsSection(c, p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
+					}
+					if len(tray) > 0 {
+						renderPageMoreExtensionsSection(c, p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
+					}
+				})
+				if card.PressedOutside() {
+					p.MenuState.Close()
 				}
 			})
-			if scrim.OverlayShortcut(0, ui.KeyEscape) {
-				p.MenuState.CloseAndRestoreFocus(c)
-			} else if card.PressedOutside() {
-				p.MenuState.Close()
-			}
 			return
 		}
 
@@ -1483,32 +1482,32 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 			menuW := min(float32(204), max(vpW-16, 1))
 			estH := estimateMenuHeight(items)
 			spec := blockui.PlaceAtPoint(p.MenuState.TabMenuX, p.MenuState.TabMenuY)
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 0)
-			popH := min(estH, maxH)
-			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-			c.Key("tab-context-menu")
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-			navigateTitlebarMenu(c, card, items, p.MenuState)
-			blockui.Probe(card, "tab-context-menu")
-			card.Children(func() {
-				blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-						for i, it := range items {
-							row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
-							if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-								blockui.RevealActiveItem(row)
+			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+				ID:        "tab-context-menu",
+				Spec:      spec,
+				Width:     menuW,
+				EstHeight: estH,
+				AutoFocus: true,
+				Inline:    true,
+				OnClose:   func() { p.MenuState.CloseAndRestoreFocus(c) },
+			}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+				navigateTitlebarMenu(c, card, items, p.MenuState)
+				card.Children(func() {
+					blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+							for i, it := range items {
+								row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+									blockui.RevealActiveItem(row)
+								}
 							}
-						}
+						})
 					})
 				})
+				if card.PressedOutside() {
+					p.MenuState.Close()
+				}
 			})
-			if scrim.OverlayShortcut(0, ui.KeyEscape) {
-				p.MenuState.CloseAndRestoreFocus(c)
-			} else if card.PressedOutside() {
-				p.MenuState.Close()
-			}
 			return
 		}
 
@@ -1575,35 +1574,36 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
 	}
 	spec := placeBelowTitlebarAnchor(anchor, true)
-	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
-	popH := min(estH, maxH)
-	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-	c.Key("ext-path-menu")
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(c, card, items, p.MenuState)
-	blockui.Probe(card, "ext-path-menu")
-	card.Children(func() {
-		ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-			ui.Box(c).FillWidth().Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Children(func() {
-				ui.Text(c, displayPath).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).Wrap()
-			})
-			blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
-			for i, it := range items {
-				row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
-				if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-					blockui.RevealActiveItem(row)
+	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+		ID:           "ext-path-menu",
+		Spec:         spec,
+		Width:        menuW,
+		EstHeight:    estH,
+		MaxHeightCap: 304,
+		AutoFocus:    true,
+		Inline:       true,
+		OnClose:      func() { p.MenuState.CloseAndRestoreFocus(c) },
+	}, func(card ui.Element, _ blockui.FloatingMenuLayout) {
+		navigateTitlebarMenu(c, card, items, p.MenuState)
+		card.Children(func() {
+			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+				ui.Box(c).FillWidth().Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Children(func() {
+					ui.Text(c, displayPath).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).Wrap()
+				})
+				blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+				for i, it := range items {
+					row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+					if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+						blockui.RevealActiveItem(row)
+					}
 				}
-			}
+			})
 		})
+		if card.PressedOutside() {
+			p.MenuState.Close()
+		}
 	})
-	if scrim.OverlayShortcut(0, ui.KeyEscape) {
-		p.MenuState.CloseAndRestoreFocus(c)
-	} else if card.PressedOutside() {
-		p.MenuState.Close()
-	}
 }
 
 func renderPageStat(c *ui.Context, st PageMenuStat) {

@@ -867,6 +867,8 @@ func EstimateMenuHeight(items []MenuItemSpec) float32 {
 	}
 	if theme.GlassShellEnabled() {
 		h += theme.GlassBorderWidth * 2
+	} else {
+		h += 2
 	}
 	return h
 }
