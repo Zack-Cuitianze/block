@@ -442,6 +442,19 @@ func main() {
 		}
 		mygo.App.SetMenu(app.BuildMenuBar(buildShortcutsMap(cur), actions))
 	}
+	// Keep subsequent hotkeys in floating windows until the user returns
+	// to the workspace. Closing or minimizing a window is a separate case.
+	var hiddenForPanel bool
+	preparePanel := func() bool {
+		if runtime.GOOS == "darwin" && mygo.App.IsHidden() {
+			if modals.UnhideForPanel(ws.Window()) {
+				hiddenForPanel = true
+			}
+			return true
+		}
+		return hiddenForPanel
+	}
+
 	syncMenuAndHotkeys := func(cur model.AppState) {
 		syncMenu(cur)
 		if !mygo.App.IsReady() || isIsolatedRun {
@@ -453,6 +466,7 @@ func main() {
 				if ws.Modals().IsRecordingShortcut() {
 					return
 				}
+				preparePanel()
 				ws.QuickNote().TriggerHotkey()
 			})
 		}
@@ -461,15 +475,12 @@ func main() {
 				if ws.Modals().IsRecordingShortcut() || !modals.MarkSearchTriggered() {
 					return
 				}
-				// The nonactivating search panel can take keyboard focus while
-				// Block stays hidden (Raycast Hide App or Command-H).
-				hidden := mygo.App.IsHidden()
-				if runtime.GOOS == "darwin" && hidden {
+				if preparePanel() {
 					ws.SearchWindow().Toggle()
 					return
 				}
 				mainWin := ws.Window()
-				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !hidden && mainWin.IsVisible() && !mainWin.IsMinimized()
+				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !mygo.App.IsHidden() && mainWin.IsVisible() && !mainWin.IsMinimized()
 				if !mainVisible {
 					ws.SearchWindow().Hide()
 					revealMainWindow()
@@ -597,6 +608,7 @@ func main() {
 		app.InitWindowGlass(win, winOpts.Vibrancy)
 		app.InitTrafficLights(win, trafficPt.X, trafficPt.Y)
 		ws.AttachWindow(win)
+		win.OnShow(func() { hiddenForPanel = false })
 		win.OnBlur(func() {
 			if !isQuitting {
 				app.ScheduleMemoryRelease(3 * time.Second)
@@ -860,9 +872,18 @@ func main() {
 		ws.QuickNote().AttachDesktop()
 		ws.SearchWindow().AttachDesktop()
 		if !hiddenFlag {
-			// Quick Note stays on screen while the app is hidden, and then macOS
-			// leaves the main window behind other apps when the app comes back.
+			// Cmd-Tab can activate Block without another unhide after a panel
+			// was dismissed. Quick Note also activates Block to receive input.
+			mygo.App.OnDidBecomeActive(func() {
+				if hiddenForPanel && !ws.QuickNote().IsVisible() && !ws.SearchWindow().IsVisible() {
+					openMainWindow()
+				}
+			})
 			modals.OnAppUnhide(func() {
+				if hiddenForPanel {
+					openMainWindow()
+					return
+				}
 				w := ws.Window()
 				if w == nil || w.IsDestroyed() || !w.IsVisible() || w.IsMinimized() {
 					return
