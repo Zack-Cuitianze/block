@@ -242,12 +242,12 @@ func (n *Node) AssignIDs(start int) int {
 	return cur
 }
 
-// FindByID locates a node in the subtree by ID.
+// FindByID locates a visible (non-virtual) node in the subtree by ID.
 func (n *Node) FindByID(id int) *Node {
 	if n == nil {
 		return nil
 	}
-	if n.ID == id {
+	if !n.Virtual && n.ID == id {
 		return n
 	}
 	for _, ch := range n.Children {

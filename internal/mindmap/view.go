@@ -4139,7 +4139,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			if fullscreen {
 				ui.Box(c.Key("mm-hdr-drag-l-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
 			}
-			showStructure := !cb.ReadOnly && (st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+			showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "" || st.popup == "insert") &&
+				(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
 			if showStructure && width >= 490 {
 				st.structureTools(c, id, width >= 890, cb)
 			}
@@ -5363,7 +5364,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
 		quickNode = st.Root.FindByID(st.SelectedID)
 	}
-	showQuickChrome := quickNode != nil && !st.hand && st.tool == "" && st.ComposeText == "" && (st.popup == "" || (st.popup == "style" && !st.ctxDirect))
+	quickActive := fullscreen || st.lastInlineFocused || (st.popup == "style" && !st.ctxDirect)
+	showQuickChrome := quickActive && quickNode != nil && !quickNode.Virtual && quickNode.W > 0 && quickNode.H > 0 && !st.hand && st.tool == "" && st.ComposeText == "" && (st.popup == "" || (st.popup == "style" && !st.ctxDirect))
 	suppressActionID := 0
 	if showQuickChrome && !st.hasMultiSelect() {
 		suppressActionID = quickNode.ID
@@ -5520,7 +5522,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	showStructure := !cb.ReadOnly && (st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
+	showStructure := !cb.ReadOnly && (fullscreen || st.lastInlineFocused || st.tool != "" || st.popup == "insert") &&
+		(st.selectedNode() != nil || len(st.SelectedIDs) > 0 || st.selectedMarkID != "" || st.tool != "" || st.popup == "insert")
 	if showStructure && cw < 490 {
 		ui.Row(c.Key("mm-narrow-tools-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() { st.structureTools(c, id, false, cb) })
 	}
