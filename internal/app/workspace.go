@@ -128,6 +128,7 @@ type Workspace struct {
 	pluginViewerCtrl *pluginFileViewerController
 	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
 	videoHandoff     *videoHandoff
+	mindMapIntro     *mindMapIntro
 	palette          CommandPalette
 	quick            *modals.QuickNoteController
 	searchWin        *modals.SearchWindowController
@@ -1553,7 +1554,10 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 			w.scheduleSaveMainBounds()
 			w.RequestRedraw()
 		})
-		win.OnHide(func() { w.FlushWindowBounds() })
+		win.OnHide(func() {
+			w.closeIntroPlayer()
+			w.FlushWindowBounds()
+		})
 		win.OnClosed(func() {
 			w.mu.Lock()
 			if w.win == win {
@@ -8517,7 +8521,7 @@ func (w *Workspace) isVideoTheaterOpen() bool {
 	if w == nil {
 		return false
 	}
-	if w.videoHandoff != nil {
+	if w.videoHandoff != nil || w.mindMapIntro != nil && w.mindMapIntro.theater.Active {
 		return true
 	}
 	if surf := w.ActiveSurface(); surf != nil && surf.IsVideoTheaterActive() {
@@ -8600,6 +8604,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
+	if w.renderIntroPlayer(c) {
+		return
+	}
 	blockui.BeginCornerDocks(c)
 	if w.collab != nil && !w.collaborationEnabled() {
 		w.ShutdownCollab()
@@ -9834,6 +9841,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
 		}
 		w.renderPluginOverlays(c, dockID)
+		if w.mindMapIntro != nil && !inSettings && !aiImmersive && activeStage == nil &&
+			w.allowSurfaceShortcuts(c) && !w.hasFullWindowCapsuleChrome() {
+			w.registerMindMapIntro(c)
+		}
 		blockui.RenderCornerDocks(c)
 
 		// 4. Visual Smoke HUD (click ripple + step banner when smoke mode is enabled).

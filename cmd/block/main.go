@@ -772,6 +772,7 @@ func main() {
 			return
 		}
 		isQuitting = true
+		ws.StopMindMapIntro()
 		app.CancelScheduledMemoryRelease()
 		ws.StopExternalSync()
 		modals.SetAppQuitting(true)
@@ -814,6 +815,9 @@ func main() {
 		})
 
 		openMainWindow()
+		if !hiddenFlag && !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
+			ws.StartMindMapIntro()
+		}
 		if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.AttachPluginSystem(func() { revealMainWindow() })
 			ws.StartPluginDevWatch()
