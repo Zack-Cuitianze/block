@@ -30,7 +30,13 @@ type introFilm struct {
 	digest string
 }
 
-func localizedIntroFilm(lang model.LanguageMode) introFilm {
+func localizedIntroFilm(lang model.LanguageMode, compatibility bool) introFilm {
+	if !compatibility {
+		if lang == model.LangEn {
+			return introFilm{"mindmap-v2-en.mp4", 29484132, "d24577067e661205c4abe8e0a5be19c38382f800640bdc97dd86d5e713387e0e"}
+		}
+		return introFilm{"mindmap-v2-zh.mp4", 29503819, "c5b8de5f67a5a60752dbb9b00bb08b64d0c815ed3ead01c47e4af65db0c8bcd4"}
+	}
 	if lang == model.LangEn {
 		return introFilm{"mindmap-v1-en.mp4", 9719528, "e7c8394f2b7e59802beb9f35a0dcd8261bf7c1bd36d781c3009363c9e7e45bba"}
 	}
@@ -54,7 +60,7 @@ func (f introFilm) valid(path string) bool {
 
 // Keep partial downloads across quits. Only a complete pinned file can enter
 // the native player, irrespective of which server sent the last byte.
-func (f introFilm) prepare(ctx context.Context, dir string) string {
+func (f introFilm) prepare(ctx context.Context, dir string, compatibility bool) string {
 	path := filepath.Join(dir, f.file)
 	if f.valid(path) {
 		return path
@@ -63,7 +69,12 @@ func (f introFilm) prepare(ctx context.Context, dir string) string {
 		return ""
 	}
 	part := path + ".part"
-	for _, source := range [...]introSource{introSite, introMirror, introRepository} {
+	sources := []introSource{introSite, introRepository}
+	// Only the H.264 edition fits the COS mirror's single-file budget.
+	if compatibility {
+		sources = []introSource{introSite, introMirror, introRepository}
+	}
+	for _, source := range sources {
 		if ctx.Err() != nil {
 			return ""
 		}
@@ -105,10 +116,10 @@ func (f introFilm) fetch(ctx context.Context, part string, source introSource) e
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
-	timeout := 45 * time.Second
+	timeout := 2 * time.Minute
 	switch source {
 	case introSite:
-		timeout = 30 * time.Second
+		timeout = 90 * time.Second
 	case introRepository:
 		req.Header.Set("Accept", "application/vnd.github.raw+json")
 	case introMirror:

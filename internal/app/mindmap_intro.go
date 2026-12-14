@@ -27,6 +27,8 @@ type mindMapIntro struct {
 	path         string
 	failed       bool
 
+	compatibility, resumePlayback bool
+
 	appeared, hovered time.Time
 	player            *ui.VideoPlayer
 	controls          bui.VideoControlState
@@ -59,7 +61,9 @@ func (w *Workspace) loadIntroFilm() {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.lang, m.path, m.failed = theme.Language(), "", false
-	film := localizedIntroFilm(m.lang)
+	compatibility := m.compatibility
+	lang := m.lang
+	film := localizedIntroFilm(lang, compatibility)
 	cache := filepath.Join(w.dataDir, "cache", "mindmap-intro")
 	// Let first launch settle, and debounce rapid changes in Settings.
 	delay := 1200 * time.Millisecond
@@ -78,7 +82,12 @@ func (w *Workspace) loadIntroFilm() {
 			return
 		}
 		cleanIntroCache(cache, film.file)
-		path := film.prepare(ctx, cache)
+		path := film.prepare(ctx, cache, compatibility)
+		if path == "" && !compatibility && ctx.Err() == nil {
+			// Keep the original mirror available if both 4K routes fail.
+			compatibility = true
+			path = localizedIntroFilm(lang, true).prepare(ctx, cache, true)
+		}
 		m.download.Unlock()
 		if ctx.Err() == nil {
 			w.RunOnMain(func() {
@@ -86,6 +95,13 @@ func (w *Workspace) loadIntroFilm() {
 					return
 				}
 				m.path, m.failed = path, path == ""
+				if path != "" {
+					m.compatibility = compatibility
+				}
+				if m.resumePlayback && path != "" {
+					m.resumePlayback = false
+					w.openIntroFilm()
+				}
 				w.RequestRedraw()
 			})
 		}
@@ -141,11 +157,13 @@ func (w *Workspace) StopMindMapIntro() {
 // so an interrupted language change cannot delete the new download.
 func cleanIntroCache(dir, keep string) {
 	for _, lang := range []model.LanguageMode{model.LangZh, model.LangEn} {
-		name := localizedIntroFilm(lang).file
-		if name != keep {
-			path := filepath.Join(dir, name)
-			_ = os.Remove(path)
-			_ = os.Remove(path + ".part")
+		for _, compatibility := range []bool{false, true} {
+			name := localizedIntroFilm(lang, compatibility).file
+			if name != keep {
+				path := filepath.Join(dir, name)
+				_ = os.Remove(path)
+				_ = os.Remove(path + ".part")
+			}
 		}
 	}
 }
@@ -158,9 +176,15 @@ func (w *Workspace) playIntroFilm(c *ui.Context) {
 		}
 		return
 	}
+	w.openIntroFilm()
+	c.Invalidate()
+}
+
+func (w *Workspace) openIntroFilm() {
+	m := w.mindMapIntro
 	player, err := video.Open(m.path)
 	if err != nil {
-		w.notify(theme.Tr("无法播放思维导图短片", "Unable to play the mind map film"), "error")
+		w.introPlaybackFailed()
 		return
 	}
 	// Cover only Block's current content area. Leave the OS window (including
@@ -168,7 +192,17 @@ func (w *Workspace) playIntroFilm(c *ui.Context) {
 	m.theater = bui.VideoTheaterState{Active: true}
 	m.player = player
 	player.SetMuted(false).SetLoop(false).Play()
-	c.Invalidate()
+}
+
+// Some native players report missing HEVC support only after playback starts.
+func (w *Workspace) introPlaybackFailed() {
+	m := w.mindMapIntro
+	if !m.compatibility {
+		m.compatibility, m.resumePlayback = true, true
+		w.loadIntroFilm()
+		return
+	}
+	w.notify(theme.Tr("无法播放思维导图短片", "Unable to play the mind map film"), "error")
 }
 
 func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
@@ -187,7 +221,7 @@ func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
 		w.closeIntroPlayer()
 	case m.player.Err() != nil:
 		w.closeIntroPlayer()
-		w.notify(theme.Tr("无法播放思维导图短片", "Unable to play the mind map film"), "error")
+		w.introPlaybackFailed()
 	case m.player.Ended() && !m.player.Loop():
 		w.StopMindMapIntro()
 	default:
