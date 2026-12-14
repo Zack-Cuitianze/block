@@ -37,15 +37,33 @@ func DockHeader(c *ui.Context, key string, overlay, fullscreen bool) ui.Element 
 	if fullscreen {
 		tb := TitleBar(c)
 		if !glass {
-			height = theme.TitleBarHeight
+			height = max(theme.TitleBarHeight, tb.Height)
 		}
-		if MacTrafficLightClear() {
-			left = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+		if tb.Left > 0 {
+			if MacTrafficLightClear() {
+				if glass {
+					// In glass mode, the AI slab sits GlassShellPad inside the window.
+					left = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
+				} else {
+					left = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+				}
+			} else {
+				inset := tb.Left + theme.Space12
+				if glass {
+					inset = max(theme.GlassShellPad, tb.Left-theme.GlassShellPad+theme.Space12)
+				}
+				left = max(left, inset)
+			}
 		}
 		if theme.IsMacOS() && !glass {
 			right = theme.TitleBarActionTrailing()
 		} else if !theme.IsMacOS() && tb.Right > 0 {
-			right = tb.Right + theme.Space8
+			if glass {
+				// Slab sits GlassShellPad inside the window; cancels the Space8 capsule gap.
+				right = max(right, tb.Right)
+			} else {
+				right = tb.Right + theme.Space8
+			}
 		}
 	}
 	header := ui.Row(c.Key(key)).FillWidth().Height(height).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center)

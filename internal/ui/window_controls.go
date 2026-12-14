@@ -27,13 +27,73 @@ var (
 	windowControlsMu        sync.RWMutex
 	windowControlsHooks     *WindowControlHooks
 	fullWindowCapsuleChrome atomic.Bool
+	windowControlsDark      atomic.Bool
 )
 
 // SetFullWindowCapsuleChrome records whether a full-window capsule header (such
-// as fullscreen mindmap) currently owns the window's top bar. In solid shells
-// this lifts the system/drawn controls onto the 52px capsule midline (Y=26).
+// as fullscreen mindmap or media lightbox) currently owns the window's top bar.
+// In solid shells this lifts the system/drawn controls onto the 52px capsule
+// midline (Y=26).
 func SetFullWindowCapsuleChrome(active bool) {
 	fullWindowCapsuleChrome.Store(active)
+}
+
+// SetWindowControlsDark marks the current frame as displaying a dark full-window
+// theater stage (image/video lightbox or video theater) so drawn Windows caption
+// buttons render in dark media chrome even when the app theme is light.
+func SetWindowControlsDark(active bool) {
+	windowControlsDark.Store(active)
+}
+
+// FullWindowHeaderMetrics describes the header height and horizontal clearances
+// for a full-window floating-capsule header across macOS, Windows, and Linux.
+type FullWindowHeaderMetrics struct {
+	Height   float32
+	LeftPad  float32
+	RightPad float32
+	AvailW   float32
+}
+
+// FullWindowCapsuleHeaderMetrics aligns full-window 36px floating capsules with
+// native or drawn window controls across macOS (traffic lights), Windows (drawn
+// top-right capsule), Linux (GTK CSD on either side, or none), and OS fullscreen.
+func FullWindowCapsuleHeaderMetrics(c *ui.Context, width, basePad float32) FullWindowHeaderMetrics {
+	tb := TitleBar(c)
+	baseH := theme.GlassCapsuleHeight + 2*theme.GlassShellPad
+	hdrH := max(tb.Height, baseH)
+	edgeInset := max(basePad, (hdrH-theme.GlassCapsuleHeight)/2)
+	if !theme.IsMacOS() && !WindowControlsDrawn() && (tb.Left > 0 || tb.Right > 0) && tb.Height > 0 && tb.Height < baseH {
+		// Linux GTK buttons centered in a shorter bar (e.g. 36px): trim top
+		// padding to 6px so capsules sit close to the native controls' midline.
+		hdrH = max(tb.Height, theme.GlassCapsuleHeight+2*theme.Space6)
+		edgeInset = max(basePad, theme.Space6)
+	}
+	leftPad := edgeInset
+	if tb.Left > 0 {
+		if MacTrafficLightClear() {
+			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+		} else {
+			leftPad = max(edgeInset, tb.Left+theme.Space12)
+		}
+	}
+	rightPad := edgeInset
+	if tb.Right > 0 {
+		if WindowControlsDrawn() {
+			rightPad = tb.Right + theme.Space8
+		} else {
+			rightPad = max(edgeInset, tb.Right+theme.Space12)
+		}
+	}
+	availW := width
+	if availW > 0 {
+		availW = max(0, availW-tb.Left-tb.Right)
+	}
+	return FullWindowHeaderMetrics{
+		Height:   hdrH,
+		LeftPad:  leftPad,
+		RightPad: rightPad,
+		AvailW:   availW,
+	}
 }
 
 // CustomWindowControls reports whether the main window draws its own
@@ -109,7 +169,11 @@ func WindowTitleBarHeight() float32 {
 // WindowTitleBarRow is shared by full-window views. Paint the divider inside
 // the row so a bottom border doesn't shift the controls by half a point.
 func WindowTitleBarRow(c *ui.Context) ui.Element {
-	bar := ui.Row(c).FillWidth().Height(WindowTitleBarHeight()).Shrink(0).AlignItems(ui.Center)
+	h := WindowTitleBarHeight()
+	if !theme.GlassShellEnabled() {
+		h = max(h, TitleBar(c).Height)
+	}
+	bar := ui.Row(c).FillWidth().Height(h).Shrink(0).AlignItems(ui.Center)
 	if !theme.GlassShellEnabled() {
 		pal := theme.Ocean()
 		bar.Background(pal.Shell).InsetShadow(0, -1, 0, 0, pal.SidebarBorder)
@@ -155,6 +219,7 @@ func RenderWindowControls(c *ui.Context) {
 	}
 	h := currentWindowControlHooks()
 	btn, padX, gap, top, right, height, capsule := windowControlsGeometry()
+	darkStage := windowControlsDark.Load()
 	radius := theme.RadiusMD
 	if capsule {
 		radius = theme.RadiusPill
@@ -166,50 +231,94 @@ func RenderWindowControls(c *ui.Context) {
 		row := ui.Row(c).Absolute().Top(top).Right(right).Height(height).
 			PaddingX(padX).Gap(gap).AlignItems(ui.Center).ZIndex(100)
 		if capsule {
-			if theme.GlassShellEnabled() {
+			switch {
+			case darkStage && theme.GlassShellEnabled():
+				row = FloatingSurface(row, FloatingMediaToolbar)
+			case darkStage:
+				row = SolidMediaCapsuleSurface(row)
+			case theme.GlassShellEnabled():
 				row = GlassToolbarCapsuleSurface(row)
-			} else {
+			default:
 				row = SolidCapsuleSurface(row)
 			}
 		}
 		Probe(row, "window-controls")
 		row.Children(func() {
-			minBtn := IconButton(c, icons.Minus, IconButtonOptions{
-				ID:          "window-minimize",
-				Label:       theme.Tr("最小化", "Minimize"),
-				Size:        btn,
-				Radius:      radius,
-				ChromeHover: true,
-			})
-			if minBtn.Clicked() && h.Minimize != nil {
-				h.Minimize()
-			}
-
+			var minBtn, maxBtn, closeBtn ui.Element
 			maxIcon, maxLabel := icons.WindowMax, theme.Tr("最大化", "Maximize")
 			if maximized {
 				maxIcon, maxLabel = icons.WindowRestore, theme.Tr("还原", "Restore")
 			}
-			maxBtn := IconButton(c, maxIcon, IconButtonOptions{
-				ID:          "window-maximize",
-				Label:       maxLabel,
-				Size:        btn,
-				Radius:      radius,
-				ChromeHover: true,
-			}).MaximizeButton()
+			if darkStage {
+				minBtn = renderDarkWindowControlButton(c, "window-minimize", icons.Minus, theme.Tr("最小化", "Minimize"), btn, radius, false)
+				maxBtn = renderDarkWindowControlButton(c, "window-maximize", maxIcon, maxLabel, btn, radius, false).MaximizeButton()
+				closeBtn = renderDarkWindowControlButton(c, "window-close", icons.Close, theme.Tr("关闭", "Close"), btn, radius, true)
+			} else {
+				minBtn = IconButton(c, icons.Minus, IconButtonOptions{
+					ID:          "window-minimize",
+					Label:       theme.Tr("最小化", "Minimize"),
+					Size:        btn,
+					Radius:      radius,
+					ChromeHover: true,
+				})
+				maxBtn = IconButton(c, maxIcon, IconButtonOptions{
+					ID:          "window-maximize",
+					Label:       maxLabel,
+					Size:        btn,
+					Radius:      radius,
+					ChromeHover: true,
+				}).MaximizeButton()
+				closeBtn = IconButton(c, icons.Close, IconButtonOptions{
+					ID:     "window-close",
+					Label:  theme.Tr("关闭", "Close"),
+					Size:   btn,
+					Radius: radius,
+					Danger: true,
+				})
+			}
+			if minBtn.Clicked() && h.Minimize != nil {
+				h.Minimize()
+			}
 			if maxBtn.Clicked() && h.ToggleMaximize != nil {
 				h.ToggleMaximize()
 			}
-
-			closeBtn := IconButton(c, icons.Close, IconButtonOptions{
-				ID:     "window-close",
-				Label:  theme.Tr("关闭", "Close"),
-				Size:   btn,
-				Radius: radius,
-				Danger: true,
-			})
 			if closeBtn.Clicked() && h.Close != nil {
 				h.Close()
 			}
 		})
 	})
+}
+
+func renderDarkWindowControlButton(c *ui.Context, id string, icon icons.Icon, label string, size, radius float32, danger bool) ui.Element {
+	pal := theme.Ocean()
+	btn := ui.ButtonBase(c.Key(id)).
+		Size(size, size).Center().Radius(radius).
+		Cursor(ui.CursorPointer).Label(label)
+	hovered, pressed := btn.Hovered(), btn.Pressed()
+	bg := ui.Transparent
+	fg := pal.LightboxChromeMutedFG()
+	if danger {
+		if pressed {
+			bg = theme.OceanDark.Danger.Alpha(0.32)
+			fg = theme.OceanDark.MenuDangerFG
+		} else if hovered {
+			bg = theme.OceanDark.Danger.Alpha(0.20)
+			fg = theme.OceanDark.MenuDangerFG
+		}
+	} else if pressed {
+		bg = pal.LightboxChromeActive()
+		fg = pal.LightboxChromeFG()
+	} else if hovered {
+		bg = pal.LightboxChromeHover()
+		fg = pal.LightboxChromeFG()
+	}
+	if theme.GlassShellEnabled() {
+		applyMediaControlColors(c, btn, pal, bg, ui.Transparent, true)
+	} else {
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
+	btn.Children(func() {
+		icons.Draw(c, icon, theme.IconChrome, pal.MonoIconColors(fg))
+	})
+	return btn
 }

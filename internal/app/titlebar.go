@@ -402,6 +402,8 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	leftLead := float32(10)
 	if blockui.MacTrafficLightClear() {
 		leftLead = max(80, tb.Left+12)
+	} else if tb.Left > 0 {
+		leftLead = max(leftLead, tb.Left+theme.Space12)
 	}
 
 	vpW, _ := c.Size()
@@ -658,6 +660,8 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	if blockui.MacTrafficLightClear() {
 		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
 		leftLead = max(float32(72), tb.Left-theme.GlassShellPad+theme.Space4)
+	} else if tb.Left > 0 {
+		leftLead = max(leftLead, tb.Left-theme.GlassShellPad+theme.Space8)
 	}
 	actionsW := theme.GlassCapsuleBtnSize
 	if !p.InSettings {
@@ -730,6 +734,8 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	leftLead := theme.GlassShellPad
 	if !p.SidebarWide && blockui.MacTrafficLightClear() {
 		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
+	} else if !p.SidebarWide && tb.Left > 0 {
+		leftLead = max(leftLead, tb.Left-theme.GlassShellPad+theme.Space12)
 	}
 	rightLead := theme.GlassShellPad
 	if blockui.WindowControlsDrawn() {

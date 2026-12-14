@@ -93,6 +93,7 @@ func RenderVideoTheaterCurtain(c *ui.Context, id string, th *VideoTheaterState) 
 		c.Invalidate()
 		return
 	}
+	SetWindowControlsDark(true)
 	ui.Overlay(c, func() {
 		ui.Box(c.Key(id + "-theater")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
@@ -115,6 +116,7 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 	if opts.ID == "" {
 		opts.ID = "video-player"
 	}
+	SetWindowControlsDark(true)
 	ui.Overlay(c, func() {
 		pal := theme.Ocean()
 		layer := ui.Box(c.Key(opts.ID + "-theater")).
@@ -152,6 +154,9 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		}
 
 		w, h := c.Size()
+		tb := TitleBar(c)
+		hasWindowBand := tb.Left > 0 || tb.Right > 0 || tb.Height > 0
+		hdr := FullWindowCapsuleHeaderMetrics(c, w, theme.GlassShellPad)
 		onInteract := opts.OnInteract
 		opts.StageWidth, opts.StageHeight = w, h
 		opts.InLightbox = true
@@ -162,6 +167,9 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		opts.KeyboardOverlay = &layer
 		opts.IsFullscreen = true
 		opts.ChromeHidden = chromeHidden
+		if hasWindowBand {
+			opts.TopInset = hdr.Height + theme.Space4
+		}
 		opts.OnToggleFullscreen = func() {
 			th.Leave()
 			c.Invalidate()
@@ -174,6 +182,12 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		}
 		layer.Children(func() {
 			RenderVideoPlayer(c, player, st, opts)
+			if hasWindowBand {
+				ui.Row(c.Key(opts.ID+"-theater-drag")).Absolute().Top(0).Left(0).Right(0).
+					Height(hdr.Height).Padding(0, tb.Right, 0, tb.Left).Children(func() {
+					ui.Box(c).Fill().DragWindow()
+				})
+			}
 		})
 	})
 }

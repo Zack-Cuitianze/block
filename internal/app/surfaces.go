@@ -1298,6 +1298,8 @@ func (h *PageHistoryView) Render(
 	leftLead := theme.Space12
 	if blockui.MacTrafficLightClear() {
 		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
+	} else if tb.Left > 0 {
+		leftLead = max(leftLead, tb.Left+theme.Space12)
 	}
 	trailingPad := theme.Space12
 	if !theme.IsMacOS() && tb.Right > 0 {

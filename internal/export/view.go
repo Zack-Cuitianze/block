@@ -745,6 +745,9 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	if showTrafficLights {
 		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 		leftMinW = 200
+	} else if tb.Left > 0 {
+		leftLead = max(leftLead, tb.Left+theme.Space12)
+		leftMinW = max(leftMinW, leftLead+theme.ChromeBoxSize+theme.Space16)
 	}
 	if compact {
 		leftMinW = 0
@@ -884,7 +887,9 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			tb := internalui.TitleBar(ctx)
 			leftLead := theme.GlassShellPad
 			if internalui.MacTrafficLightClear() {
-				leftLead = max(float32(76), tb.Left+theme.Space8)
+				leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
+			} else if tb.Left > 0 {
+				leftLead = max(theme.GlassShellPad, tb.Left-theme.GlassShellPad+theme.Space12)
 			}
 			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
 			caption := theme.Tr("导出预览", "Export Preview")

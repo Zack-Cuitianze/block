@@ -1405,13 +1405,19 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					}
 
 					if opts.OnOpenExternal != nil {
-						openBtn := IconButton(c, icons.LinkOpen, IconButtonOptions{
-							ID:       opts.ID + "-open-ext",
-							Label:    theme.Tr("用默认播放器打开", "Open in default player"),
-							Tooltip:  theme.Tr("用默认播放器打开", "Open in default player"),
-							Size:     theme.IconButtonBox,
-							IconSize: theme.IconInline,
-						})
+						tip := theme.Tr("用默认播放器打开", "Open in default player")
+						var openBtn ui.Element
+						if darkDock {
+							openBtn = renderLightboxToolbarIcon(c, opts.ID+"-open-ext", icons.LinkOpen, tip, "", theme.IconButtonBox, theme.IconInline, true, false, false, false)
+						} else {
+							openBtn = IconButton(c, icons.LinkOpen, IconButtonOptions{
+								ID:       opts.ID + "-open-ext",
+								Label:    tip,
+								Tooltip:  tip,
+								Size:     theme.IconButtonBox,
+								IconSize: theme.IconInline,
+							})
+						}
 						if openBtn.Clicked() {
 							player.Pause()
 							opts.OnOpenExternal()
@@ -1502,9 +1508,13 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 func renderVideoGlyphButton(c *ui.Context, id string, glyph *ui.SVG, tip, shortcut string, active, dark bool) ui.Element {
 	pal := theme.Ocean()
+	rad := theme.RadiusSM
+	if dark || theme.GlassShellEnabled() {
+		rad = theme.RadiusPill
+	}
 	btn := ui.ButtonBase(c.Key(id)).
 		Size(theme.IconButtonBox, theme.IconButtonBox).Center().
-		Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(tip)
+		Radius(rad).Cursor(ui.CursorPointer).Label(tip)
 	bg := ui.Transparent
 	fg := pal.TextSecondary
 	if dark {
@@ -1643,6 +1653,10 @@ func renderVideoScrubber(
 	fillCol, ringWidth := pal.Accent, float32(1.5)
 	if theme.GlassShellEnabled() {
 		trackCol, fillCol, thumbRing, ringWidth = videoGlassSliderColors(c, pal, dark)
+	} else if dark {
+		base := pal.LightboxPopoverBG()
+		base.A = 255
+		fillCol = pal.GlassTextColor(pal.Accent, base)
 	}
 	scrubber.Draw(func(p *ui.Painter, r ui.Rect) {
 		tw := max(r.W-2*padX, 1)
@@ -1803,6 +1817,10 @@ func renderVideoVolumeSlider(
 	fillCol, ringWidth := pal.Accent, float32(1)
 	if theme.GlassShellEnabled() {
 		trackCol, fillCol, thumbRing, ringWidth = videoGlassSliderColors(c, pal, dark)
+	} else if dark {
+		base := pal.LightboxPopoverBG()
+		base.A = 255
+		fillCol = pal.GlassTextColor(pal.Accent, base)
 	}
 	slider.Draw(func(p *ui.Painter, r ui.Rect) {
 		tw := max(r.W-2*padX, 1)

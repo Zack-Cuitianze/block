@@ -308,6 +308,14 @@ func SolidCapsuleSurface(el ui.Element) ui.Element {
 	return el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).Background(bg).Border(1, border)
 }
 
+// SolidMediaCapsuleSurface styles a floating dark media pill capsule over
+// theater stages (#0c0e12) in solid (classic) shells without drop shadows.
+func SolidMediaCapsuleSurface(el ui.Element) ui.Element {
+	pal := theme.Ocean()
+	return el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).
+		Background(pal.LightboxChromeBG()).Border(1, pal.LightboxChromeBorder())
+}
+
 // GlassToolbarCapsuleSurface styles the window titlebar's capsules: the glass
 // lights its rim while the pointer is over it, without intercepting window
 // drags on the capsule's padding or gaps.

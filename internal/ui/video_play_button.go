@@ -42,12 +42,15 @@ func videoChromeFG(pal theme.Palette, theater bool) ui.Color {
 // videoCapsuleSurface styles el as a floating capsule in the titlebar's design language.
 func videoCapsuleSurface(el ui.Element, theater bool) ui.Element {
 	if theater {
-		return FloatingSurface(el, FloatingMediaToolbar).Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill)
+		if theme.GlassShellEnabled() {
+			return FloatingSurface(el, FloatingMediaToolbar).Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill)
+		}
+		return SolidMediaCapsuleSurface(el)
 	}
 	if theme.GlassShellEnabled() {
 		return GlassCapsuleSurface(el)
 	}
-	return FloatingSurface(el, FloatingPopover).Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill)
+	return SolidCapsuleSurface(el)
 }
 
 // renderVideoCenterBadge draws the large paused/ended button over the stage: a quiet capsule-glass disc.
@@ -62,12 +65,14 @@ func renderVideoCenterBadge(c *ui.Context, key string, glyph *ui.SVG, theater bo
 		Transition(videoBadgeTransition()).Children(func() {
 		disc := ui.Box(c).Size(size, size).Center()
 		switch {
-		case theater:
+		case theater && theme.GlassShellEnabled():
 			FloatingSurface(disc, FloatingMediaChrome)
+		case theater:
+			SolidMediaCapsuleSurface(disc)
 		case theme.GlassShellEnabled():
 			GlassCapsuleSurface(disc)
 		default:
-			FloatingSurface(disc, FloatingPopover)
+			SolidCapsuleSurface(disc)
 		}
 		disc.Size(size, size).Radius(theme.RadiusPill)
 		disc.Children(func() {

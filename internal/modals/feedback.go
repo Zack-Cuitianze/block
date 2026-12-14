@@ -287,6 +287,11 @@ func (m *Manager) IsFeedbackOpen() bool {
 	return m.feedbackOpen
 }
 
+// IsFeedbackLightboxOpen reports whether the feedback image lightbox is open.
+func (m *Manager) IsFeedbackLightboxOpen() bool {
+	return m != nil && m.feedbackOpen && m.fb.lightbox.Open
+}
+
 // IsFeedbackViewingLog reports whether the feedback panel is showing the
 // diagnostic log preview subview.
 func (m *Manager) IsFeedbackViewingLog() bool {

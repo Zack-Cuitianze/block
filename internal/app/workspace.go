@@ -7815,6 +7815,9 @@ func (w *Workspace) allowSurfaceShortcuts(c *ui.Context) bool {
 	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
 		return false
 	}
+	if w.modals.IsFeedbackLightboxOpen() || w.isVideoTheaterOpen() {
+		return false
+	}
 	if w.ai != nil && w.ai.IsLightboxOpen() {
 		return false
 	}
@@ -7937,6 +7940,9 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 	w.pluginChordArmed.Store(false)
 	w.pluginChordFrame = w.pluginChordPending.Swap(nil)
 	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
+		return
+	}
+	if w.modals.IsFeedbackLightboxOpen() || w.isVideoTheaterOpen() {
 		return
 	}
 	if sess := w.ActiveSession(); sess != nil && (sess.IsLightboxOpen() || sess.HasMindMapFullscreen()) {
@@ -8365,6 +8371,52 @@ func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 	return false
 }
 
+func (w *Workspace) isVideoTheaterOpen() bool {
+	if w == nil {
+		return false
+	}
+	if w.videoHandoff != nil {
+		return true
+	}
+	if surf := w.ActiveSurface(); surf != nil && surf.IsVideoTheaterActive() {
+		return true
+	}
+	return false
+}
+
+func (w *Workspace) hasFullWindowCapsuleChrome() bool {
+	if w == nil {
+		return false
+	}
+	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
+		return true
+	}
+	if w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
+		return false
+	}
+	if stage := w.activePluginStage(); stage != nil && stage.FullWindow {
+		return false
+	}
+	if w.modals.IsFeedbackLightboxOpen() {
+		return true
+	}
+	if w.modals.IsSettingsOpen() {
+		return false
+	}
+	if w.ai != nil && w.ai.IsLightboxOpen() {
+		return true
+	}
+	if w.isVideoTheaterOpen() {
+		return true
+	}
+	if w.ActiveSurface() == nil {
+		if sess := w.ActiveSession(); sess != nil && (sess.HasMindMapFullscreen() || sess.IsLightboxOpen()) {
+			return true
+		}
+	}
+	return false
+}
+
 // Render renders the complete main window UI for one frame.
 func (w *Workspace) Render(c *ui.Context) {
 	start := time.Now()
@@ -8383,18 +8435,19 @@ func (w *Workspace) Render(c *ui.Context) {
 	if c.Zoom() != appZoom {
 		c.SetZoom(appZoom)
 	}
-	mindMapFS := false
-	if !w.modals.IsSettingsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && w.ActiveSurface() == nil {
-		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapFullscreen() {
-			mindMapFS = true
-		}
-	}
-	blockui.SetFullWindowCapsuleChrome(mindMapFS)
+	capsuleChrome := w.hasFullWindowCapsuleChrome()
+	blockui.SetWindowControlsDark(false)
+	blockui.SetFullWindowCapsuleChrome(capsuleChrome)
 	syncTrafficLights(appZoom)
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
+		if nextCapsule := w.hasFullWindowCapsuleChrome(); nextCapsule != capsuleChrome {
+			blockui.SetFullWindowCapsuleChrome(nextCapsule)
+			syncTrafficLights(appZoom)
+			c.Invalidate()
+		}
 		blockui.RenderWindowControls(c)
 	})
 }

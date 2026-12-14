@@ -340,13 +340,15 @@ func (w *Workspace) isRecentTabDrop(paths []string) bool {
 
 func (w *Workspace) acceptsWorkspaceFileDrop() bool {
 	return !w.modals.HasActiveModal() &&
+		!w.modals.IsFeedbackLightboxOpen() &&
 		!w.hasActivePluginModal() &&
 		!w.palette.IsOpen() &&
 		!w.exportCtrl.IsOpen() &&
 		!w.IsPageHistoryOpen() &&
+		!w.isVideoTheaterOpen() &&
 		(w.ai == nil || !w.ai.IsLightboxOpen()) &&
 		(w.pluginsUI == nil || !w.pluginsUI.IsStoreLightboxOpen()) &&
-		(w.ActiveSession() == nil || !w.ActiveSession().IsLightboxOpen())
+		(w.ActiveSession() == nil || (!w.ActiveSession().IsLightboxOpen() && !w.ActiveSession().HasMindMapFullscreen()))
 }
 
 // handleSidebarFileDrop handles OS files/folders dropped onto the sidebar:

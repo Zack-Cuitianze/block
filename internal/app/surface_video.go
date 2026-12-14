@@ -175,6 +175,11 @@ func (s *TabSurface) videoCoverImage() ui.ImageSource {
 	return nil
 }
 
+// IsVideoTheaterActive reports whether this video tab is currently in fullscreen theater mode.
+func (s *TabSurface) IsVideoTheaterActive() bool {
+	return s != nil && s.IsVideo && s.videoTheater.Active
+}
+
 // renderVideoPreview draws a video file tab with Block's own player, the same one the expanded viewer uses.
 func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path string)) {
 	pal := theme.Ocean()

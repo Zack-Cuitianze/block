@@ -4085,41 +4085,12 @@ type mindMapHeaderMetrics struct {
 // system or custom window controls across macOS (traffic lights), Windows
 // (custom top-right capsule), and Linux (GTK CSD on either side, or none).
 func mindMapFullscreenHeaderMetrics(c *ui.Context, width, basePad float32) mindMapHeaderMetrics {
-	tb := bui.TitleBar(c)
-	baseH := mindMapHeaderHeight()
-	hdrH := max(tb.Height, baseH)
-	edgeInset := max(basePad, (hdrH-theme.GlassCapsuleHeight)/2)
-	if !theme.IsMacOS() && !bui.WindowControlsDrawn() && (tb.Left > 0 || tb.Right > 0) && tb.Height > 0 && tb.Height < baseH {
-		// Linux GTK buttons centered in a shorter bar (e.g. 36px): trim top
-		// padding to 6px so capsules sit close to the native controls' midline.
-		hdrH = theme.GlassCapsuleHeight + 2*theme.Space6
-		edgeInset = max(basePad, theme.Space6)
-	}
-	leftPad := edgeInset
-	if tb.Left > 0 {
-		if bui.MacTrafficLightClear() {
-			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
-		} else {
-			leftPad = max(edgeInset, tb.Left+theme.Space12)
-		}
-	}
-	rightPad := edgeInset
-	if tb.Right > 0 {
-		if bui.WindowControlsDrawn() {
-			rightPad = tb.Right + theme.Space8
-		} else {
-			rightPad = max(edgeInset, tb.Right+theme.Space12)
-		}
-	}
-	availW := width
-	if availW > 0 {
-		availW = max(0, availW-tb.Left-tb.Right)
-	}
+	m := bui.FullWindowCapsuleHeaderMetrics(c, width, basePad)
 	return mindMapHeaderMetrics{
-		hdrH:     hdrH,
-		leftPad:  leftPad,
-		rightPad: rightPad,
-		availW:   availW,
+		hdrH:     m.Height,
+		leftPad:  m.LeftPad,
+		rightPad: m.RightPad,
+		availW:   m.AvailW,
 	}
 }
 

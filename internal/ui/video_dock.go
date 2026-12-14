@@ -138,13 +138,20 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 				}
 			}
 			if opts.OnOpenExternal != nil {
-				openBtn := IconButton(c, icons.LinkOpen, IconButtonOptions{
-					ID:       opts.ID + "-open-ext",
-					Label:    theme.Tr("用默认播放器打开", "Open in default player"),
-					Tooltip:  theme.Tr("用默认播放器打开", "Open in default player"),
-					Size:     theme.IconButtonBox,
-					IconSize: theme.IconInline,
-				})
+				var openBtn ui.Element
+				tip := theme.Tr("用默认播放器打开", "Open in default player")
+				if theater {
+					openBtn = renderLightboxToolbarIcon(c, opts.ID+"-open-ext", icons.LinkOpen, tip, "", theme.IconButtonBox, theme.IconInline, true, false, false, false)
+				} else {
+					openBtn = IconButton(c, icons.LinkOpen, IconButtonOptions{
+						ID:       opts.ID + "-open-ext",
+						Label:    tip,
+						Tooltip:  tip,
+						Size:     theme.IconButtonBox,
+						IconSize: theme.IconInline,
+						Radius:   theme.RadiusPill,
+					})
+				}
 				if openBtn.Clicked() {
 					player.Pause()
 					opts.OnOpenExternal()
