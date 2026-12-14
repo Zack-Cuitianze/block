@@ -247,6 +247,7 @@ type TitlebarProps struct {
 	ActiveTab                  string
 	TitleScrolledPast          bool
 	IsDirty                    func(path string) bool
+	PlanPending                func(path string) bool
 	FileIcons                  map[string]plugins.ResolvedFileIcon
 
 	ActiveSurface   TitlebarSurfaceKind

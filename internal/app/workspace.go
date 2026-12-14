@@ -99,9 +99,11 @@ type Workspace struct {
 	recentTabDropPaths []string
 	recentTabDropAt    time.Time
 
-	tabMenu   *TabMenuState
-	sidebarUI *SidebarUIState
-	edgeFloat EdgeFloatController
+	tabMenu       *TabMenuState
+	sidebarUI     *SidebarUIState
+	edgeFloat     EdgeFloatController
+	planReviewBar planReviewBarState
+	planFrameIdx  planPendingIndex
 
 	exportCtrl   *export.Controller
 	historyView  *PageHistoryView
@@ -1898,8 +1900,9 @@ func capturePathScopeAnchor(tabPath, projRoot string) (noteDir string, noteDirIn
 func (w *Workspace) ensureTabLoaded(path string) error {
 	clean := filepath.Clean(path)
 	w.mu.RLock()
-	if _, ok := w.sessions[clean]; ok {
+	if sess, ok := w.sessions[clean]; ok {
 		w.mu.RUnlock()
+		w.syncSessionActivePlan(clean, sess)
 		return nil
 	}
 	if _, ok := w.surfaces[clean]; ok {
@@ -1915,6 +1918,7 @@ func (w *Workspace) ensureTabLoaded(path string) error {
 		return res.err
 	}
 	w.installPreparedNoteOnMain(res)
+	w.syncSessionActivePlan(clean, nil)
 	return nil
 }
 
@@ -2086,6 +2090,7 @@ func (w *Workspace) OpenExportStage() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.modals.CloseSettings()
 	w.historyView.Close()
@@ -2135,6 +2140,7 @@ func (w *Workspace) OpenPageHistory() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.modals.CloseSettings()
 	w.exportCtrl.Close()
@@ -3238,6 +3244,7 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		w.RunOnMain(func() {
 			if w.loader.finishAsyncOpen(seq, clean) {
 				w.finishAsyncNoteOpen(res, prevTabs, prevActive, lineHint, colHint)
+				w.syncSessionActivePlan(clean, nil)
 			} else if res.sess != nil {
 				res.sess.Close()
 			}
@@ -3322,6 +3329,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.historyView.Close()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.sidebarUI.FocusDir = ""
 
@@ -3332,9 +3340,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		w.settleInlineTitleDraft(curActiveForSettle)
 	}
 
-	// Following a link or opening a sidebar item must not end a live share by
-	// implicitly replacing its tab. Explicitly closing the tab still ends it.
-	if w.HasActiveCollab(curActiveForSettle) {
+	// Following a link or opening a sidebar item must not end a live share or
+	// evict a pending AI plan review tab by implicitly replacing it.
+	if w.HasActiveCollab(curActiveForSettle) || w.hasPendingPlanTab(curActiveForSettle) {
 		forceNewTab = true
 	}
 	if !forceNewTab {
@@ -3394,7 +3402,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
+		if s := w.sessions[prevActive]; s != nil && !w.virtualPreview[prevActive] && !s.HasPendingPlanReview() && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
 			evictedSess = s
 			evictedPath = prevClean
 			evictedBind = w.tabBindings[prevClean]
@@ -3480,6 +3488,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		w.ReconcileExternalChanges("tab-switch")
 	}
 	if sess != nil {
+		w.syncSessionActivePlan(clean, sess)
 		w.prefetchAdjacentSiblings(clean)
 	}
 	w.RequestRedraw()
@@ -3517,14 +3526,26 @@ func (w *Workspace) PreviewPlanInEditor(plan *model.BatchPlan) error {
 }
 
 func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.BatchPlan) error {
+	opIdx := 0
 	if plan != nil && len(plan.Ops) > 0 {
-		if loc, _, locErr := ai.LocatePlanNote(w, plan.Root, plan.Ops[0].Page); locErr == nil {
-			for _, p := range w.aiPlanEditorPaths(loc) {
-				_ = w.flushSingleSession(p)
-			}
+		if next := plan.NextPendingOpIndex(-1); next >= 0 {
+			opIdx = next
 		}
 	}
-	target, original, exists, err := ai.ReadPlanPreview(ctx, w, plan)
+	return w.PreviewBatchPlanPage(ctx, plan, opIdx)
+}
+
+func (w *Workspace) PreviewBatchPlanPage(ctx context.Context, plan *model.BatchPlan, opIdx int) error {
+	if plan == nil || opIdx < 0 || opIdx >= len(plan.Ops) {
+		return errors.New(theme.Tr("无效的 AI 修改计划", "Invalid AI edit plan"))
+	}
+	op := plan.Ops[opIdx]
+	if loc, _, locErr := ai.LocatePlanNote(w, plan.Root, op.Page); locErr == nil {
+		for _, p := range w.aiPlanEditorPaths(loc) {
+			_ = w.flushSingleSession(p)
+		}
+	}
+	target, original, exists, err := ai.ReadPlanPreviewPage(ctx, w, plan, opIdx)
 	if err != nil {
 		return err
 	}
@@ -3544,8 +3565,23 @@ func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.Bat
 		target := paths[0]
 		sess := w.SessionFor(target)
 		if !exists {
-			sess = w.newEditorSession(target, w.codec.Parse(plan.Ops[0].New))
-			sess.SetActivePlan(plan)
+			w.mu.RLock()
+			alreadyVirtual := w.virtualPreview[target]
+			w.mu.RUnlock()
+			var prevPlan *model.BatchPlan
+			if sess != nil {
+				prevPlan = sess.ActivePlan()
+				if prevPlan != nil && prevPlan.ID != plan.ID {
+					w.ai.DismissEditorPlan(prevPlan.ID)
+				}
+			}
+			reuseVirtual := sess != nil && alreadyVirtual && prevPlan != nil && prevPlan.ID == plan.ID
+			if !reuseVirtual {
+				sess = w.newEditorSession(target, w.codec.Parse(op.New))
+				sess.SetActivePlan(plan)
+			} else if !sess.HasPendingPlanReview() {
+				sess.SetActivePlan(plan)
+			}
 			w.mu.Lock()
 			w.virtualPreview[target] = true
 			delete(w.surfaces, target)
@@ -3568,8 +3604,11 @@ func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.Bat
 			if prev := sess.ActivePlan(); prev != nil && prev.ID != plan.ID {
 				w.ai.DismissEditorPlan(prev.ID)
 			}
-			sess.SetActivePlan(plan)
+			if prev := sess.ActivePlan(); prev == nil || prev.ID != plan.ID || !sess.HasPendingPlanReview() {
+				sess.SetActivePlan(plan)
+			}
 		}
+		w.attachPlanToOpenSessions(plan)
 		w.RequestRedraw()
 		return nil
 	}
@@ -3581,7 +3620,293 @@ func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.Bat
 	return err
 }
 
+func (w *Workspace) attachPlanToOpenSessions(plan *model.BatchPlan) {
+	if plan == nil || plan.Status != "pending" || len(plan.Ops) == 0 {
+		return
+	}
+	type sessEntry struct {
+		path      string
+		sess      *editor.Session
+		isVirtual bool
+	}
+	w.mu.RLock()
+	entries := make([]sessEntry, 0, len(w.sessions))
+	for p, s := range w.sessions {
+		if s != nil {
+			entries = append(entries, sessEntry{path: p, sess: s, isVirtual: w.virtualPreview[p]})
+		}
+	}
+	w.mu.RUnlock()
+
+	for _, e := range entries {
+		idx := w.planOpIndexForPath(plan, e.path)
+		if idx < 0 || idx >= len(plan.Ops) {
+			continue
+		}
+		if plan.Ops[idx].Decision != model.PlanDecisionPending {
+			if cur := e.sess.ActivePlan(); cur != nil && cur.ID == plan.ID {
+				e.sess.SetActivePlan(nil)
+			}
+			continue
+		}
+		if e.sess.Dirty() && !e.isVirtual {
+			continue
+		}
+		if prev := e.sess.ActivePlan(); prev == nil || prev.ID != plan.ID || !e.sess.HasPendingPlanReview() {
+			e.sess.SetActivePlan(plan)
+		}
+	}
+}
+
+func (w *Workspace) syncSessionActivePlan(path string, sess *editor.Session) {
+	if w == nil || w.ai == nil || path == "" {
+		return
+	}
+	ap := w.ai.ActivePlanSnapshot()
+	if ap == nil || ap.Plan == nil || ap.Plan.Status != "pending" {
+		return
+	}
+	if sess == nil {
+		sess = w.SessionFor(path)
+	}
+	if sess == nil {
+		return
+	}
+	plan := ap.Plan
+	idx := w.planOpIndexForPath(plan, path)
+	if idx < 0 || idx >= len(plan.Ops) {
+		return
+	}
+	if plan.Ops[idx].Decision != model.PlanDecisionPending {
+		if cur := sess.ActivePlan(); cur != nil && cur.ID == plan.ID {
+			sess.SetActivePlan(nil)
+		}
+		return
+	}
+	clean := filepath.Clean(path)
+	w.mu.RLock()
+	isVirtual := w.virtualPreview[path] || w.virtualPreview[clean]
+	w.mu.RUnlock()
+	if sess.Dirty() && !isVirtual {
+		return
+	}
+	if cur := sess.ActivePlan(); cur == nil || cur.ID != plan.ID || !sess.HasPendingPlanReview() {
+		sess.SetActivePlan(plan)
+	}
+}
+
+// ClearPlanPagePreview clears review state (and virtual createNote preview tab) for one rejected page.
+func (w *Workspace) ClearPlanPagePreview(planID, page, root string) {
+	var paths []string
+	if loc, _, err := ai.LocatePlanNote(w, root, page); err == nil {
+		paths = w.aiPlanEditorPaths(loc)
+	}
+	if len(paths) == 0 {
+		return
+	}
+	clearFn := func() {
+		w.mu.Lock()
+		var virtualDrops []string
+		for _, p := range paths {
+			if sess := w.sessions[p]; sess != nil {
+				if ap := sess.ActivePlan(); ap != nil && (planID == "" || ap.ID == planID) {
+					sess.SetActivePlan(nil)
+				}
+			}
+			if w.virtualPreview[p] {
+				virtualDrops = append(virtualDrops, p)
+			}
+		}
+		for _, drop := range virtualDrops {
+			delete(w.virtualPreview, drop)
+			delete(w.sessions, drop)
+			delete(w.lastDiskMarkdown, filepath.Clean(drop))
+			if w.noteSourceActiveLocked(drop) {
+				w.noteSource = noteSourceView{}
+			}
+			w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, w.state.ActiveTab, drop)
+			w.recentNotes.Remove(drop)
+		}
+		active := w.state.ActiveTab
+		if active != "" {
+			w.recentNotes.Touch(active)
+		}
+		w.mu.Unlock()
+		w.emitNoteOpenedIfChanged(active)
+		w.RequestRedraw()
+	}
+	if !mygo.App.IsReady() {
+		clearFn()
+		return
+	}
+	mygo.RunOnMain(clearFn)
+}
+
+// ResolvePlanReviewOps fills op.New from any open editor session's locally-resolved review Markdown.
+func (w *Workspace) ResolvePlanReviewOps(plan *model.BatchPlan) {
+	if plan == nil || len(plan.Ops) == 0 {
+		return
+	}
+	w.mu.RLock()
+	sessions := make(map[string]*editor.Session, len(w.sessions))
+	for p, s := range w.sessions {
+		if s != nil {
+			sessions[p] = s
+		}
+	}
+	w.mu.RUnlock()
+	for i := range plan.Ops {
+		op := &plan.Ops[i]
+		if op.Decision != model.PlanDecisionPending {
+			continue
+		}
+		loc, _, err := ai.LocatePlanNote(w, plan.Root, op.Page)
+		if err != nil {
+			continue
+		}
+		for _, p := range w.aiPlanEditorPaths(loc) {
+			sess := sessions[p]
+			if sess == nil {
+				continue
+			}
+			if ap := sess.ActivePlan(); ap != nil && ap.ID == plan.ID {
+				if md, ok := sess.ResolvedPlanPageMarkdown(); ok {
+					op.New = md
+					break
+				}
+			}
+		}
+	}
+}
+
+func (w *Workspace) OpenPlanPage(opIdx int) {
+	if w == nil || w.ai == nil {
+		return
+	}
+	ap := w.ai.ActivePlanSnapshot()
+	if ap == nil || ap.Plan == nil {
+		return
+	}
+	w.ai.OpenPlanPage(ap.Plan.ID, opIdx)
+}
+
+func (w *Workspace) SwitchPlanPage(delta int) {
+	if w == nil || w.ai == nil || delta == 0 {
+		return
+	}
+	ap := w.ai.ActivePlanSnapshot()
+	if ap == nil || ap.Plan == nil || len(ap.Plan.Ops) == 0 {
+		return
+	}
+	plan := ap.Plan
+	n := len(plan.Ops)
+	curIdx := w.planOpIndexForPath(plan, w.ActiveNotePath())
+	if curIdx < 0 {
+		curIdx = plan.OpIndexForPage(ap.Page)
+	}
+	stepDir := 1
+	if delta < 0 {
+		stepDir = -1
+	}
+	if curIdx < 0 {
+		if next := plan.NextPendingOpIndex(-1); next >= 0 {
+			w.OpenPlanPage(next)
+		} else {
+			w.OpenPlanPage(0)
+		}
+		return
+	}
+	target := -1
+	for step := 1; step < n; step++ {
+		cand := (curIdx + step*stepDir%n + n) % n
+		if plan.Ops[cand].Decision == model.PlanDecisionPending {
+			target = cand
+			break
+		}
+	}
+	if target < 0 {
+		if plan.Ops[curIdx].Decision == model.PlanDecisionPending {
+			return
+		}
+		target = (curIdx + stepDir + n) % n
+	}
+	w.OpenPlanPage(target)
+}
+
+func (w *Workspace) hasPendingPlanTab(path string) bool {
+	if w == nil || path == "" {
+		return false
+	}
+	w.mu.RLock()
+	sess := w.sessions[path]
+	isVirtual := w.virtualPreview[path]
+	w.mu.RUnlock()
+	return isVirtual || (sess != nil && sess.HasPendingPlanReview())
+}
+
+func (w *Workspace) UpdatePlanPageDraft(planID, page, resolvedNew string) {
+	if w == nil || w.ai == nil {
+		return
+	}
+	w.ai.UpdatePlanPageDraft(planID, page, resolvedNew)
+}
+
+func (w *Workspace) AcceptPlanPage(planID, page, resolvedNew string, hasResolved bool) error {
+	if w == nil || w.ai == nil {
+		return errors.New(theme.Tr("AI 修改计划已失效", "The AI plan is unavailable"))
+	}
+	if !hasResolved {
+		if ap := w.ai.ActivePlanSnapshot(); ap != nil && ap.Plan != nil && ap.Plan.ID == planID {
+			if loc, _, err := ai.LocatePlanNote(w, ap.Plan.Root, page); err == nil {
+				for _, p := range w.aiPlanEditorPaths(loc) {
+					if sess := w.SessionFor(p); sess != nil {
+						if cur := sess.ActivePlan(); cur != nil && cur.ID == planID {
+							if md, ok := sess.ResolvedPlanPageMarkdown(); ok {
+								resolvedNew = md
+								hasResolved = true
+								break
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	err := w.ai.AcceptPlanPage(planID, page, resolvedNew, hasResolved)
+	if err != nil {
+		w.setNotice(err.Error())
+	}
+	return err
+}
+
+func (w *Workspace) RejectPlanPage(planID, page string) error {
+	if w == nil || w.ai == nil {
+		return errors.New(theme.Tr("AI 修改计划已失效", "The AI plan is unavailable"))
+	}
+	err := w.ai.RejectPlanPage(planID, page)
+	if err != nil {
+		w.setNotice(err.Error())
+	}
+	return err
+}
+
+func (w *Workspace) AcceptAllPendingPlanPages(planID string) error {
+	if w == nil || w.ai == nil {
+		return nil
+	}
+	ap := w.ai.ActivePlanSnapshot()
+	if ap == nil || ap.Plan == nil || ap.Plan.ID != planID {
+		return nil
+	}
+	return w.AcceptEditorBatchPlan(ap.Plan)
+}
+
+func (w *Workspace) RejectAllPendingPlanPages(planID string) error {
+	return w.RejectBatchPlan(planID)
+}
+
 func (w *Workspace) AcceptEditorBatchPlan(plan *model.BatchPlan) error {
+	w.ResolvePlanReviewOps(plan)
 	err := w.ai.AcceptEditorPlan(plan)
 	if err != nil {
 		w.setNotice(err.Error())
@@ -4689,6 +5014,7 @@ func (w *Workspace) openDraftTab(focusTitle bool) {
 	w.historyView.Close()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.sidebarUI.FocusDir = ""
 
@@ -6235,6 +6561,7 @@ func (w *Workspace) CloseTab(path string) {
 	clean := filepath.Clean(path)
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean = w.settleInlineTitleDraft(clean)
 	if isDraftTabPath(clean) {
@@ -6346,6 +6673,7 @@ func (w *Workspace) CloseActiveTab() {
 func (w *Workspace) ReopenClosedTab() bool {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	for {
 		entry, ok := w.closed.PopEntry()
@@ -6394,6 +6722,7 @@ func (w *Workspace) ReopenClosedTab() bool {
 func (w *Workspace) CloseOtherTabs(keepPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean := filepath.Clean(keepPath)
 	if active := w.ActiveNotePath(); active != "" {
@@ -6483,6 +6812,7 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean := filepath.Clean(pivotPath)
 	if active := w.ActiveNotePath(); active != "" {
@@ -6582,6 +6912,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 func (w *Workspace) CloseAllTabs() {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	if active := w.ActiveNotePath(); active != "" {
 		w.settleInlineTitleDraft(active)
@@ -6743,6 +7074,7 @@ func (w *Workspace) ToggleSidebar(viewportWidth float32) {
 	wasEdgeLeft := w.edgeFloat.LeftOpen()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	if wasEdgeLeft {
 		w.sidebarUI.CancelRename()
@@ -6865,6 +7197,7 @@ func (w *Workspace) ToggleAIPanel() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.ai.ToggleOpen()
 	if w.ai.IsOpen() && w.pluginUI != nil {
@@ -8012,6 +8345,7 @@ func (w *Workspace) ToggleCommandPalette() {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
+	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.palette.Open()
 	w.RequestRedraw()
@@ -8608,6 +8942,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		return
 	}
 	blockui.BeginCornerDocks(c)
+	w.planFrameIdx = w.buildPlanPendingIndex()
 	if w.collab != nil && !w.collaborationEnabled() {
 		w.ShutdownCollab()
 	}
@@ -9073,6 +9408,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
 				},
+				PlanPending:     w.planPendingForPath,
 				ActiveSurface:   tbSurface,
 				SourceStatus:    srcStatus,
 				PreviewZoomPct:  zoomPctStr,
@@ -9531,7 +9867,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									c.SetTheme(&paperTheme)
 									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab)
+									showPlanReviewBar := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && w.shouldShowPlanReviewBar()
+									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab) && !showPlanReviewBar
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
 										if activeStage == nil && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
@@ -9545,6 +9882,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										}
 									}
 									mainCol.Children(func() {
+										if showPlanReviewBar {
+											w.renderPlanReviewBar(c, paperPal, activeTab)
+										} else {
+											w.planReviewBar.Close()
+										}
 										if toast != nil && toast.Active && toast.NotePath == activeTab {
 											toast.RenderBanner(
 												c,
@@ -9636,6 +9978,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapShortcutsSeenFunc(w.markMindMapShortcutsSeen)
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
+												if showPlanReviewBar && glassShell {
+													activeSess.SetCanvasTopPad(theme.Space24 + theme.Space8)
+												} else {
+													activeSess.SetCanvasTopPad(0)
+												}
 												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
@@ -10339,6 +10686,8 @@ func (w *Workspace) renderSidebarColumn(
 		Notebooks:              notebooks,
 		Entries:                entries,
 		ActiveNote:             activeNote,
+		PlanBadge:              w.planBadgeForPath,
+		PlanDirHasPending:      w.planDirHasPending,
 		CollabState:            w.collabBadgeForPath,
 		CollabDirState:         w.collabBadgeForDir,
 		CollabDirCount:         w.collabCountUnderDir,

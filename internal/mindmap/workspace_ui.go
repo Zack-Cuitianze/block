@@ -1138,3 +1138,250 @@ func (st *BlockState) avoidSelectionSpec(c *ui.Context, mode string, fallback bu
 	}
 	return fallback
 }
+
+func sheetDiffDotColor(sd *SheetDiff, dc theme.MindMapDiffColors) (ui.Color, bool) {
+	if sd == nil || !sd.HasChanges() {
+		return ui.Transparent, false
+	}
+	switch sd.Kind {
+	case DiffAdded:
+		return dc.TabAddDot, true
+	case DiffDeleted:
+		return dc.TabDelDot, true
+	default:
+		if sd.Stats.Added > 0 && sd.Stats.Modified == 0 && sd.Stats.Deleted == 0 {
+			return dc.TabAddDot, true
+		}
+		if sd.Stats.Deleted > 0 && sd.Stats.Added == 0 && sd.Stats.Modified == 0 {
+			return dc.TabDelDot, true
+		}
+		return dc.TabModDot, true
+	}
+}
+
+func formatSheetDiffHint(sd *SheetDiff) string {
+	if sd == nil || !sd.HasChanges() {
+		return ""
+	}
+	var parts []string
+	if sd.Stats.Added > 0 {
+		parts = append(parts, fmt.Sprintf("+%d", sd.Stats.Added))
+	}
+	if sd.Stats.Modified > 0 {
+		parts = append(parts, fmt.Sprintf("~%d", sd.Stats.Modified))
+	}
+	if sd.Stats.Deleted > 0 {
+		parts = append(parts, fmt.Sprintf("-%d", sd.Stats.Deleted))
+	}
+	if len(parts) == 0 && sd.Name != sd.OldName {
+		return theme.Tr("重命名", "Renamed")
+	}
+	return strings.Join(parts, " ")
+}
+
+func (st *BlockState) renderDiffTabs(c *ui.Context, id string, w, reserveRight, bottomOffset float32, diff *MapDiff, onSheet func(int)) float32 {
+	if diff == nil || len(diff.Sheets) <= 1 {
+		return 0
+	}
+	pal := theme.Ocean()
+	dc := pal.MindMapDiff()
+	active := diff.ActiveSheet()
+	pad := theme.Space10
+	if bottomOffset <= 0 {
+		bottomOffset = pad
+	}
+	room := max(float32(104), w-pad*2-reserveRight)
+	if reserveRight > 0 {
+		room = max(float32(104), room-12)
+	}
+	maxTabW := float32(132)
+	if w < 660 {
+		maxTabW = 96
+	}
+	maxTabW = min(maxTabW, max(72, room-48))
+
+	tabWidths := make([]float32, len(diff.Sheets))
+	tabDotCols := make([]ui.Color, len(diff.Sheets))
+	tabHasDot := make([]bool, len(diff.Sheets))
+	var totalStripW float32
+	var activeLeft, activeW float32
+	for i := range diff.Sheets {
+		name := diff.Sheets[i].DisplayName(i)
+		textW := fallbackLineWidth(name, theme.FontSmall)
+		dotCol, hasDot := sheetDiffDotColor(&diff.Sheets[i], dc)
+		tabDotCols[i] = dotCol
+		tabHasDot[i] = hasDot
+		dotExtra := float32(0)
+		if hasDot {
+			dotExtra = theme.Space8
+		}
+		tw := clampFloat32(textW+dotExtra+theme.Space10*2, 48, maxTabW+dotExtra)
+		tabWidths[i] = tw
+		if i == active {
+			activeLeft = totalStripW
+			activeW = tw
+		}
+		totalStripW += tw
+		if i > 0 {
+			totalStripW += theme.Space2
+		}
+	}
+
+	dividerW := float32(1) + theme.Space4*2
+	trailingW := theme.Space4 * 2
+	overflow := totalStripW > room-trailingW
+	if overflow {
+		trailingW += dividerW + theme.GlassCapsuleBtnSize
+	}
+	barW := min(room, totalStripW+trailingW)
+	if st.scrollActiveTab {
+		st.scrollActiveTab = false
+		stripVisible := max(float32(48), barW-trailingW)
+		if totalStripW > stripVisible {
+			maxScroll := max(float32(0), totalStripW-stripVisible)
+			targetX := st.tabScroll.X
+			if activeLeft < targetX {
+				targetX = activeLeft
+			} else if activeLeft+activeW > targetX+stripVisible {
+				targetX = activeLeft + activeW - stripVisible
+			}
+			st.tabScroll.ScrollTo(clampFloat32(targetX, 0, maxScroll), 0, ui.Animation{})
+		} else {
+			st.tabScroll.ScrollTo(0, 0, ui.Animation{})
+		}
+	}
+
+	bar := mapBar(ui.Row(c.Key("mm-diff-tabs-" + id)).Absolute().Left(pad).Bottom(bottomOffset).Width(barW))
+	bar.Children(func() {
+		strip := ui.ScrollHorizontal(c.Key("mm-diff-sheets-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(theme.Space2).Scrollbars(false).TrackScroll(&st.tabScroll)
+		strip.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputScroll && ev.DY != 0 && st.tabScroll.MaxX > 0 {
+				st.tabScroll.X = clampFloat32(st.tabScroll.X+ev.DY, 0, st.tabScroll.MaxX)
+				return true
+			}
+			return false
+		})
+		strip.Children(func() {
+			for i := range diff.Sheets {
+				idx := i
+				name := diff.Sheets[idx].DisplayName(idx)
+				key := fmt.Sprintf("mm-diff-sheet-%s-%d", id, idx)
+				isActive := idx == active
+				hasDot := tabHasDot[idx]
+				dotCol := tabDotCols[idx]
+
+				row := ui.Row(c.Key(key)).Size(tabWidths[idx], theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).AlignItems(ui.Center).Shrink(0)
+				fg := pal.TextSecondary
+				hov := row.Hovered() || row.FocusWithin()
+				if isActive {
+					if theme.GlassShellEnabled() {
+						bui.GlassBareControlSurface(row, hov, false, true, false)
+					} else {
+						row.Background(pal.Selected)
+					}
+					fg = pal.Text
+				} else if hov {
+					if theme.GlassShellEnabled() {
+						bui.GlassBareControlSurface(row, true, false, false, true)
+					} else {
+						row.Background(pal.Hover)
+					}
+				}
+				row.Children(func() {
+					padLeft := theme.Space10
+					if hasDot {
+						padLeft = theme.Space8
+					}
+					btn := ui.ButtonBase(c.Key(key+"-switch")).
+						Grow(1).Shrink(1).MinWidth(0).FillHeight().
+						Radius(theme.RadiusPill).
+						Padding(0, theme.Space10, 0, padLeft).
+						AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space4).
+						Label(name).Cursor(ui.CursorPointer)
+					if hint := formatSheetDiffHint(&diff.Sheets[idx]); hint != "" {
+						bui.Tooltip(c, btn, name+" · "+hint)
+					}
+					btn.Children(func() {
+						if hasDot {
+							ui.Box(c).Size(5, 5).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+						}
+						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
+					})
+					if btn.Clicked() {
+						st.switchDiffSheet(diff, idx, onSheet)
+						c.Invalidate()
+					}
+				})
+			}
+		})
+		if overflow {
+			mapDivider(c)
+			listBtn := st.mapButton(c, "mm-diff-sheet-list-"+id, icons.ChevronUp, theme.Tr("切换画布", "Switch sheet"), st.popup == "diff-sheets")
+			var otherDot ui.Color
+			hasOtherChange := false
+			for i := range diff.Sheets {
+				if i != active && tabHasDot[i] {
+					otherDot = tabDotCols[i]
+					hasOtherChange = true
+					break
+				}
+			}
+			if hasOtherChange {
+				dotCol := otherDot
+				listBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(ui.Rect{X: r.X + r.W - 7, Y: r.Y + 2, W: 5, H: 5}, dotCol, theme.RadiusPill)
+				})
+			}
+			if listBtn.Clicked() {
+				if st.popup == "diff-sheets" {
+					st.resetTools()
+				} else {
+					st.resetTools()
+					st.anchor = listBtn.Bounds()
+					st.popup = "diff-sheets"
+				}
+				c.Invalidate()
+			}
+		}
+	})
+	return barW
+}
+
+func (st *BlockState) renderDiffSheetsPopup(c *ui.Context, id string, diff *MapDiff, onSheet func(int)) {
+	if st.popup != "diff-sheets" || diff == nil || len(diff.Sheets) <= 1 {
+		return
+	}
+	closePanel := func() {
+		st.resetTools()
+		c.Invalidate()
+	}
+	active := diff.ActiveSheet()
+	spec := bui.PlaceAbove(st.anchor).InCapsule()
+	items := make([]bui.MenuItemSpec, 0, len(diff.Sheets))
+	for i := range diff.Sheets {
+		idx := i
+		name := diff.Sheets[idx].DisplayName(idx)
+		icon := icons.Diagram
+		if idx == active {
+			icon = icons.Check
+		}
+		items = append(items, bui.MenuItemSpec{
+			ID:       fmt.Sprintf("%s-diff-sheets-%d", id, idx),
+			Label:    name,
+			Shortcut: formatSheetDiffHint(&diff.Sheets[idx]),
+			Icon:     &icon,
+			Checked:  idx == active,
+			OnClick: func() {
+				st.switchDiffSheet(diff, idx, onSheet)
+				closePanel()
+			},
+		})
+	}
+	bui.FloatingMenuList(c, bui.FloatingMenuOptions{
+		ID:        id + "-diff-sheets-menu",
+		Spec:      spec,
+		Width:     bui.MenuPx(248),
+		Items:     items,
+		OnDismiss: closePanel,
+	})
+}

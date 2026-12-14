@@ -29,8 +29,12 @@ const (
 	layoutFoldStem     float32 = 8
 	layoutFoldPillH    float32 = 18
 	layoutFoldPillMinW float32 = 24
-	layoutFoldPillPadX float32 = 6
-	layoutActionBtnR   float32 = 7.5
+	layoutFoldPillPadX   float32 = 6
+	layoutActionBtnR     float32 = 7.5
+	layoutDiffBadgeW     float32 = 14
+	layoutDiffOldLineH   float32 = theme.FontMeta + theme.Space4
+	layoutDiffActionBtnR float32 = 8.0
+	minDiffActionScreenR float32 = 7.5
 )
 
 // Bounds holds the world-space bounding box of a laid-out mind map.
@@ -73,6 +77,8 @@ const (
 	HitFoldBadge
 	HitLinkBadge
 	HitHoverFold
+	HitDiffAccept
+	HitDiffReject
 )
 
 // HitResult identifies the clicked mind map element.
@@ -112,6 +118,24 @@ type MeasureCache struct {
 	sizes        map[measureKey]nodeSize
 	overrideID   int
 	overrideText string
+	diffMeta     map[int]*DiffNodeMeta
+}
+
+// SetDiffMeta attaches per-node diff metadata during diff-view measurement so modified
+// nodes reserve space for their micro-badge and struck-through previous text line.
+func (mc *MeasureCache) SetDiffMeta(meta map[int]*DiffNodeMeta) {
+	if mc == nil {
+		return
+	}
+	mc.diffMeta = meta
+}
+
+// ClearDiffMeta removes any active diff measurement metadata.
+func (mc *MeasureCache) ClearDiffMeta() {
+	if mc == nil {
+		return
+	}
+	mc.diffMeta = nil
 }
 
 // SetTextOverride temporarily substitutes text for nodeID during layout measurement
@@ -252,7 +276,8 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 		st.layoutCacheOverrideID == overrideID &&
 		st.layoutCacheOverrideTxt == overrideTxt &&
 		st.layoutCacheTreeHash == treeHash &&
-		st.layoutCacheNodeCount == nodeCount {
+		st.layoutCacheNodeCount == nodeCount &&
+		st.layoutCacheDiffEpoch == st.diffEpoch {
 		if st.reflow.start.IsZero() {
 			st.reflow = mapReflow{}
 		}
@@ -269,6 +294,7 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	st.layoutCacheOverrideTxt = overrideTxt
 	st.layoutCacheTreeHash = treeHash
 	st.layoutCacheNodeCount = nodeCount
+	st.layoutCacheDiffEpoch = st.diffEpoch
 	st.layoutCacheBounds = bounds
 	return bounds
 }
@@ -344,10 +370,12 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 }
 
 type measureKey struct {
-	text    string
-	depth   int
-	hasTask bool
-	hasLink bool
+	text      string
+	oldText   string
+	depth     int
+	hasTask   bool
+	hasLink   bool
+	diffBadge bool
 }
 
 // MeasureNodeWidth returns the horizontal DIP width of node n, caching by (text, depth, hasTask, hasLink).
@@ -364,20 +392,37 @@ func (mc *MeasureCache) MeasureNodeSize(n *Node, tm TextMeasurer) (float32, floa
 		text = mc.overrideText
 	}
 	hasLink := strings.TrimSpace(n.Link) != ""
+	var oldText string
+	var diffBadge bool
+	if mc != nil && mc.diffMeta != nil {
+		if dm := mc.diffMeta[n.ID]; dm != nil && dm.Kind != DiffUnchanged {
+			diffBadge = true
+			if dm.Kind == DiffModified && dm.OldText != "" && dm.OldText != text {
+				oldText = singleLineDiffPreview(dm.OldText)
+			}
+		}
+	}
 	if mc == nil {
-		return estimateNodeSizeText(text, n.Depth, n.Task != nil || n.group, hasLink, tm)
+		return estimateNodeSizeText(text, oldText, n.Depth, n.Task != nil || n.group, hasLink, diffBadge, tm)
 	}
 	if mc.sizes == nil {
 		mc.sizes = make(map[measureKey]nodeSize, 64)
 	}
-	k := measureKey{text: text, depth: min(n.Depth, 2), hasTask: n.Task != nil || n.group, hasLink: hasLink}
+	k := measureKey{
+		text:      text,
+		oldText:   oldText,
+		depth:     min(n.Depth, 2),
+		hasTask:   n.Task != nil || n.group,
+		hasLink:   hasLink,
+		diffBadge: diffBadge,
+	}
 	if sz, ok := mc.sizes[k]; ok {
 		return sz.w, sz.h
 	}
 	if len(mc.sizes) > 8192 {
 		clear(mc.sizes)
 	}
-	w, h := estimateNodeSizeText(text, n.Depth, k.hasTask, hasLink, tm)
+	w, h := estimateNodeSizeText(text, oldText, n.Depth, k.hasTask, hasLink, diffBadge, tm)
 	if tm != nil {
 		mc.sizes[k] = nodeSize{w: w, h: h}
 	}
@@ -437,7 +482,7 @@ func fallbackLineWidth(line string, sz float32) float32 {
 	return units * sz
 }
 
-func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm TextMeasurer) (float32, float32) {
+func estimateNodeSizeText(text, oldText string, depth int, hasTask, hasLink, diffBadge bool, tm TextMeasurer) (float32, float32) {
 	lines := strings.Split(text, "\n")
 	sz := nodeFontSize(depth)
 	wt := nodeFontWeight(depth)
@@ -456,6 +501,17 @@ func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm Text
 			textW = lw
 		}
 	}
+	if oldText != "" {
+		var ow float32
+		if tm != nil {
+			ow, _ = tm.MeasureText(0, ui.Span{Text: oldText, Size: theme.FontMeta, Weight: theme.WeightRegular})
+		} else {
+			ow = fallbackLineWidth(oldText, theme.FontMeta)
+		}
+		if ow > textW {
+			textW = ow
+		}
+	}
 	var padX float32
 	switch depth {
 	case 0:
@@ -464,6 +520,9 @@ func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm Text
 		padX = 24
 	default:
 		padX = 16
+	}
+	if diffBadge {
+		padX += layoutDiffBadgeW
 	}
 	if hasTask {
 		padX += layoutTaskBox + layoutTaskGap
@@ -479,6 +538,9 @@ func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm Text
 	}
 	w := max(float32(math.Ceil(float64(textW+padX))), minW)
 	h := nodeBaseHeight(depth) + float32(max(len(lines)-1, 0))*nodeLineHeight(depth)
+	if oldText != "" {
+		h += layoutDiffOldLineH
+	}
 	return w, h
 }
 
@@ -1026,6 +1088,125 @@ func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, sca
 		}
 	}
 	// Extended row / connector grab zones come last so they never steal the hover bridge.
+	return hitTestExtendedAtScale(root, wx, wy, scale)
+}
+
+// nodeDiffActionButtonsAtScale places the ✓ / ✕ circular action buttons just outside
+// a changed node's outward edge (clear of any collapsed count capsule), clamping to
+// a minimum 7.5px screen radius so they remain clickable at every zoom level.
+func nodeDiffActionButtonsAtScale(n *Node, scale float32) (acceptBtn, rejectBtn worldCircle) {
+	if n == nil {
+		return
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	r := effectiveWorldRadius(layoutDiffActionBtnR, scale, minDiffActionScreenR)
+	edgeX, _, sign := nodeAnchor(n)
+	cy := n.Y
+	startX := edgeX
+	if n.Folded && len(n.Children) > 0 {
+		fb := nodeFoldBadgeAtScale(n, scale, false)
+		if sign > 0 {
+			startX = fb.x + fb.w
+		} else {
+			startX = fb.x
+		}
+	}
+	gap := max(float32(6), 5/scale)
+	btnGap := max(float32(4), 4/scale)
+	if sign > 0 {
+		acceptBtn = worldCircle{cx: startX + gap + r, cy: cy, r: r}
+		rejectBtn = worldCircle{cx: startX + gap + r*3 + btnGap, cy: cy, r: r}
+	} else {
+		rejectBtn = worldCircle{cx: startX - gap - r, cy: cy, r: r}
+		acceptBtn = worldCircle{cx: startX - gap - r*3 - btnGap, cy: cy, r: r}
+	}
+	return acceptBtn, rejectBtn
+}
+
+func hoverDiffBridgeHit(n *Node, wx, wy, scale, hitPad float32) bool {
+	if n == nil {
+		return false
+	}
+	acceptBtn, rejectBtn := nodeDiffActionButtonsAtScale(n, scale)
+	edgeX, _, sign := nodeAnchor(n)
+	farX := rejectBtn.cx + rejectBtn.r
+	if sign < 0 {
+		farX = acceptBtn.cx - acceptBtn.r
+	}
+	dx := farX - edgeX
+	if dx == 0 {
+		return false
+	}
+	t := (wx - edgeX) / dx
+	if t < 0 || t > 1 {
+		return false
+	}
+	nTop, nBot := n.Y-n.H/2, n.Y+n.H/2
+	tTop, tBot := n.Y-acceptBtn.r-hitPad, n.Y+acceptBtn.r+hitPad
+	startTop := min(nTop, tTop)
+	startBot := max(nBot, tBot)
+	top := startTop + (tTop-startTop)*t
+	bot := startBot + (tBot-startBot)*t
+	return wy >= top && wy <= bot
+}
+
+// HitTestWithDiffActions tests ✓ / ✕ vector buttons on hovered/selected changed nodes
+// before core node/fold-badge hit testing, keeping a sticky hover bridge to both buttons.
+func HitTestWithDiffActions(root *Node, activeIDs [2]int, diffMeta map[int]*DiffNodeMeta, wx, wy, scale float32) HitResult {
+	if root == nil {
+		return HitResult{}
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	hitPad := 2.0 / scale
+	if len(diffMeta) > 0 {
+		seen := [2]int{}
+		for idx, id := range activeIDs {
+			if id == 0 || (idx == 1 && id == seen[0]) {
+				continue
+			}
+			seen[idx] = id
+			dm := diffMeta[id]
+			if dm == nil || dm.Kind == DiffUnchanged {
+				continue
+			}
+			n := root.FindByID(id)
+			if n == nil || !isNodeVisibleInTree(n) {
+				continue
+			}
+			acceptBtn, rejectBtn := nodeDiffActionButtonsAtScale(n, scale)
+			if acceptBtn.hit(wx, wy, hitPad) {
+				return HitResult{Kind: HitDiffAccept, Node: n}
+			}
+			if rejectBtn.hit(wx, wy, hitPad) {
+				return HitResult{Kind: HitDiffReject, Node: n}
+			}
+		}
+	}
+
+	hit := hitTestCoreAtScale(root, wx, wy, scale)
+	if hit.Kind != HitNone {
+		return hit
+	}
+
+	if activeIDs[0] != 0 {
+		if n := root.FindByID(activeIDs[0]); n != nil && isNodeVisibleInTree(n) {
+			if dm := diffMeta[n.ID]; dm != nil && dm.Kind != DiffUnchanged {
+				if hoverDiffBridgeHit(n, wx, wy, scale, hitPad) {
+					return HitResult{Kind: HitNone, Node: n}
+				}
+			}
+			if n.Folded && len(n.Children) > 0 {
+				_, _, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, false)
+				if hoverBridgeHit(n, wx, wy, nearX+sign*worldH*0.5, worldH*0.5, hitPad) {
+					return HitResult{Kind: HitNone, Node: n}
+				}
+			}
+		}
+	}
 	return hitTestExtendedAtScale(root, wx, wy, scale)
 }
 
@@ -1710,6 +1891,17 @@ type PaintOptions struct {
 
 	// FoldButtonID keeps the collapse (−) button visible on the selected node without hover.
 	FoldButtonID int
+
+	// Diff enables read-only tree-diff visual annotations and ✓ / ✕ hover buttons when non-nil.
+	Diff *PaintDiffOptions
+}
+
+// PaintDiffOptions configures semantic diff node styling and per-node ✓ / ✕ action buttons.
+type PaintDiffOptions struct {
+	Meta             map[int]*DiffNodeMeta
+	AncestorOfChange map[int]bool
+	Colors           theme.MindMapDiffColors
+	ActionNodeIDs    [2]int
 }
 
 // PaintScene renders the entire mind map (edges, nodes, checkboxes, links, fold badges,
@@ -1776,6 +1968,39 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
 			col := branches[n.Branch%len(branches)]
+			var diffMeta *DiffNodeMeta
+			var diffChanged bool
+			var diffDashedEdge bool
+			if opt.Diff != nil {
+				dc := opt.Diff.Colors
+				if dm := opt.Diff.Meta[n.ID]; dm != nil && dm.Kind != DiffUnchanged {
+					diffMeta = dm
+					diffChanged = true
+					switch dm.Kind {
+					case DiffAdded:
+						col = dc.AddEdge
+						if dm.Decision == DecisionRejected {
+							col = col.Alpha(dc.RejectedFade)
+						}
+					case DiffModified:
+						col = dc.ModEdge
+						if dm.Decision == DecisionRejected {
+							col = col.Alpha(dc.RejectedFade)
+						}
+					case DiffDeleted:
+						if dm.Decision == DecisionRejected {
+							col = col.Alpha(dc.RejectedFade)
+						} else {
+							col = dc.DelEdge
+							diffDashedEdge = true
+						}
+					}
+				} else if opt.Diff.AncestorOfChange[n.ID] {
+					col = col.Alpha(dc.AncestorEdge)
+				} else {
+					col = col.Alpha(dc.DimAlpha)
+				}
+			}
 			if draggedNode != nil && draggedNode.IsAncestorOf(n) {
 				col = col.Alpha(0.35)
 			} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
@@ -1783,17 +2008,21 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 			if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
 				par := n.Parent
+				parDiffChanged := opt.Diff != nil && opt.Diff.Meta[par.ID] != nil && opt.Diff.Meta[par.ID].Kind != DiffUnchanged
 				d := n.Dir
 				px := par.X
 				if d > 0 {
 					px = par.X + par.W
 				}
 				py := par.Y
-				if par.Depth > 1 && par.Decor.Style == 0 {
+				if par.Depth > 1 && par.Decor.Style == 0 && !parDiffChanged {
 					py = par.Y + par.H/2
 				}
 				tip := incomingTip(n)
 				nx, ny := tip.x, tip.y
+				if diffChanged && n.Depth > 1 && n.Decor.Style == 0 {
+					ny = n.Y
+				}
 
 				edgeMinX := min(px, min(n.X, n.X+n.W))
 				edgeMaxX := max(px, max(n.X, n.X+n.W))
@@ -1809,7 +2038,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 					t := motionPhase(now, start, branchDuration)
 					curve, underline := t, float32(1)
-					if n.Depth > 1 && n.Decor.Style == 0 {
+					if n.Depth > 1 && n.Decor.Style == 0 && !diffChanged {
 						curve = min(1, t/0.62)
 						underline = max(0, (t-0.62)/0.38)
 					}
@@ -1818,23 +2047,27 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					path.MoveTo(wxToScreen(px), wyToScreen(py))
 					branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
 					// The line runs unbroken under a leaf in every state; the edit field sits on it.
-					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 {
+					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 && !diffChanged {
 						endX := n.X
 						if d > 0 {
 							endX = n.X + n.W
 						}
 						path.LineTo(wxToScreen(lerpFloat32(nx, endX, underline)), wyToScreen(ny))
 					}
+					if diffDashedEdge {
+						path.Dash(0, max(4.5*scale, 3.0), max(3.5*scale, 2.5))
+					}
 					sw := float32(1.6)
 					if n.Depth == 1 {
 						sw = 2.2
 					}
 					p.StrokePath(&path, max(sw*scale, 1), col)
+					_ = diffMeta
 					isNodeSel := n.ID == opt.SelectedID || opt.SelectedIDs[n.ID] || n.ID == opt.EditingID
 					if n == glideTo {
 						underline = min(underline, glideT)
 					}
-					if n.Depth > 1 && n.Decor.Style == 0 && isNodeSel && curve >= 1 && underline > 0 {
+					if n.Depth > 1 && n.Decor.Style == 0 && !diffChanged && isNodeSel && curve >= 1 && underline > 0 {
 						var selLine ui.Path
 						selLine.Cap(ui.RoundCap)
 						a, b := n.X+0.5, n.X+n.W-0.5
@@ -2020,7 +2253,82 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						haloCol.Alpha(0.26*haloFade*dimFactor), haloRad)
 				}
 
-				if hasPreset {
+				var dm *DiffNodeMeta
+				var isDiffChanged bool
+				var diffOldText string
+				var diffStrikeMain bool
+				var diffRejected bool
+				var diffAccepted bool
+				if opt.Diff != nil {
+					if cand := opt.Diff.Meta[n.ID]; cand != nil && cand.Kind != DiffUnchanged {
+						dm = cand
+						isDiffChanged = true
+						diffAccepted = dm.Decision == DecisionAccepted
+						diffRejected = dm.Decision == DecisionRejected
+						if dm.Kind == DiffModified && dm.OldText != "" && dm.OldText != n.Text {
+							diffOldText = singleLineDiffPreview(dm.OldText)
+						}
+						if dm.Kind == DiffDeleted {
+							diffStrikeMain = true
+						}
+						if diffRejected {
+							dimFactor *= opt.Diff.Colors.RejectedFade
+						}
+					} else {
+						unchangedAlpha := opt.Diff.Colors.DimAlpha
+						if n.Depth == 0 {
+							unchangedAlpha = max(unchangedAlpha, 0.56)
+						}
+						dimFactor *= unchangedAlpha
+					}
+				}
+
+				if isDiffChanged {
+					dc := opt.Diff.Colors
+					cardR := rect
+					cardRad := theme.RadiusMD * scale
+					switch n.Depth {
+					case 0:
+						cardRad = rootRad
+					case 1:
+						cardRad = theme.RadiusMD * scale
+					default:
+						cardR = leafR
+						cardRad = leafRad
+					}
+					var fillCol, borderCol ui.Color
+					var dashedBorder bool
+					switch dm.Kind {
+					case DiffAdded:
+						fillCol, borderCol = dc.AddBG, dc.AddBorder
+					case DiffModified:
+						fillCol, borderCol = dc.ModBG, dc.ModBorder
+					case DiffDeleted:
+						fillCol, borderCol = dc.DelBG, dc.DelBorder
+						dashedBorder = true
+					}
+					if diffAccepted {
+						fillCol = bg.Mix(fillCol, 0.46)
+						borderCol = dc.AcceptedBorder
+					} else if diffRejected {
+						fillCol = bg.Mix(fillCol, 0.32)
+						borderCol = borderCol.Alpha(dc.RejectedFade)
+					}
+					p.Fill(cardR, fillCol, cardRad)
+					strokeW := max(1.0*scale, 1.0)
+					if dashedBorder {
+						dashedBox(p, cardR, cardRad, strokeW, borderCol)
+					} else {
+						p.Stroke(cardR, borderCol, cardRad, strokeW)
+					}
+					if isSelected {
+						selR := ui.Rect{X: cardR.X - pad, Y: cardR.Y - pad, W: cardR.W + pad*2, H: cardR.H + pad*2}
+						p.Stroke(selR, pal.Accent, cardRad+pad, max(1.5*scale, 1.2))
+					} else if isHovered {
+						selR := ui.Rect{X: cardR.X - pad*0.7, Y: cardR.Y - pad*0.7, W: cardR.W + pad*1.4, H: cardR.H + pad*1.4}
+						p.Stroke(selR, borderCol.Alpha(0.75), cardRad+pad*0.7, max(1.1*scale, 1.0))
+					}
+				} else if hasPreset {
 					nodeRad := presetRadius(rect, presetStyle, scale)
 					if isEditing {
 						haloW := float32(3.5) * scale * haloScale
@@ -2197,8 +2505,24 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 				tx := nodeContentLeft(n)
 				ty := nodeTextCenterY(n)
+				if isDiffChanged && diffOldText != "" {
+					ty -= layoutDiffOldLineH * 0.5
+				}
+				if isDiffChanged {
+					dc := opt.Diff.Colors
+					badgeCY := nodeFirstLineCenterY(n)
+					if diffOldText != "" {
+						badgeCY = ty
+					}
+					badgeCX := tx + (layoutDiffBadgeW-4)*0.5
+					paintDiffNodeBadge(p, wxToScreen(badgeCX), wyToScreen(badgeCY), scale, dm, dc)
+					tx += layoutDiffBadgeW
+				}
 				if n.Task != nil || n.group {
 					cbCenterY := nodeFirstLineCenterY(n)
+					if isDiffChanged && diffOldText != "" {
+						cbCenterY = ty
+					}
 					cbX := wxToScreen(tx)
 					cbY := wyToScreen(cbCenterY - layoutTaskBox/2)
 					cbS := layoutTaskBox * scale
@@ -2239,7 +2563,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 				if !isEditing {
 					txtColor := pal.Text
-					if darkNode(n) {
+					if isDiffChanged {
+						if dm.Kind == DiffDeleted {
+							txtColor = opt.Diff.Colors.DelText
+						} else {
+							txtColor = pal.Text
+						}
+					} else if darkNode(n) {
 						txtColor = pal.Paper
 					} else if hasLink {
 						if linkStatus == LinkStatusBroken {
@@ -2291,7 +2621,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							}
 							tw, th := p.MeasureText(0, sp)
 							drawX := wxToScreen(tx)
-							if n.Task == nil && !n.group {
+							if n.Task == nil && !n.group && !isDiffChanged {
 								if hasLink {
 									availW := max((textAreaRight-tx)*scale, tw)
 									drawX = wxToScreen(tx) + (availW-tw)*0.5
@@ -2301,6 +2631,32 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							}
 							lineCenterY := textTop + (float32(i)+0.5)*lineH
 							p.RichText(drawX, lineCenterY-th*0.5, 0, sp)
+							if diffStrikeMain {
+								p.Line(drawX, lineCenterY, drawX+tw, lineCenterY, max(1.0*scale, 0.9), txtColor)
+							}
+						}
+						// Second line struck-through previous text for DiffModified nodes.
+						if isDiffChanged && diffOldText != "" {
+							oldFontSize := max(theme.FontMeta*scale, 2.5)
+							oldCol := opt.Diff.Colors.ModOldText
+							if dimFactor < 1 {
+								oldCol = oldCol.Alpha(dimFactor)
+							}
+							th0.FontSize = oldFontSize
+							oldSp := ui.Span{
+								Text:   diffOldText,
+								Size:   oldFontSize,
+								Weight: theme.WeightRegular,
+								Color:  oldCol,
+							}
+							ow, oh := p.MeasureText(0, oldSp)
+							oldDrawX := wxToScreen(tx)
+							oldCenterY := wyToScreen(n.Y + n.H*0.5 - layoutDiffOldLineH*0.5 - 1.5)
+							if n.Depth > 1 {
+								oldCenterY = wyToScreen(n.Y + (n.H-layoutLeafGap)*0.5 - layoutDiffOldLineH*0.5 - 1.0)
+							}
+							p.RichText(oldDrawX, oldCenterY-oh*0.5, 0, oldSp)
+							p.Line(oldDrawX, oldCenterY, oldDrawX+ow, oldCenterY, max(0.95*scale, 0.8), oldCol)
 						}
 						th0.FontSize = baseSize
 					}
@@ -2321,7 +2677,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 
 				// Root node uses an outset selection pill ring; depth >= 1 uses soft selection tint.
-				if isSelected && n.Depth == 0 && !hasPreset {
+				if isSelected && n.Depth == 0 && !hasPreset && !isDiffChanged {
 					ringStroke := pal.Accent
 					if multiActive && !isPrimary {
 						ringStroke = pal.Accent.Alpha(0.75)
@@ -2459,6 +2815,33 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 				hot := id == opt.HoveredID && opt.HoveredHit == HitHoverFold
 				paintFoldButton(p, wxToScreen(btn.cx), wyToScreen(btn.cy), btn.r*scale, scale, pal, bg, col, hot)
+			}
+		}
+
+		// Pass 2.6: Diff ✓ / ✕ circular vector action buttons on hovered/selected changed nodes.
+		if !opt.ExportMode && opt.Diff != nil && len(opt.Diff.Meta) > 0 {
+			ids := opt.Diff.ActionNodeIDs
+			if ids[0] == ids[1] {
+				ids[1] = 0
+			}
+			dc := opt.Diff.Colors
+			for _, id := range ids {
+				if id == 0 {
+					continue
+				}
+				dm := opt.Diff.Meta[id]
+				if dm == nil || dm.Kind == DiffUnchanged {
+					continue
+				}
+				n := root.FindByID(id)
+				if n == nil || !isNodeVisibleInTree(n) {
+					continue
+				}
+				acceptBtn, rejectBtn := nodeDiffActionButtonsAtScale(n, scale)
+				acceptHot := id == opt.HoveredID && opt.HoveredHit == HitDiffAccept
+				rejectHot := id == opt.HoveredID && opt.HoveredHit == HitDiffReject
+				paintDiffActionButton(p, wxToScreen(acceptBtn.cx), wyToScreen(acceptBtn.cy), acceptBtn.r*scale, scale, true, acceptHot, dm.Decision == DecisionAccepted, dc)
+				paintDiffActionButton(p, wxToScreen(rejectBtn.cx), wyToScreen(rejectBtn.cy), rejectBtn.r*scale, scale, false, rejectHot, dm.Decision == DecisionRejected, dc)
 			}
 		}
 
@@ -2694,4 +3077,83 @@ func paintFoldButton(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette
 	glyph.MoveTo(cx-arm, cy)
 	glyph.LineTo(cx+arm, cy)
 	p.StrokePath(&glyph, max(1.4*scale, 1.1), fg)
+}
+
+func paintDiffNodeBadge(p *ui.Painter, cx, cy, scale float32, dm *DiffNodeMeta, dc theme.MindMapDiffColors) {
+	if dm == nil || scale <= 0 {
+		return
+	}
+	arm := max(3.2*scale, 2.2)
+	sw := max(1.4*scale, 1.1)
+	if dm.Decision == DecisionAccepted {
+		var ck ui.Path
+		ck.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		ck.MoveTo(cx-arm*0.85, cy+arm*0.05)
+		ck.LineTo(cx-arm*0.18, cy+arm*0.72)
+		ck.LineTo(cx+arm*0.95, cy-arm*0.65)
+		p.StrokePath(&ck, sw, dc.AcceptedBadgeFG)
+		return
+	}
+	var col ui.Color
+	switch dm.Kind {
+	case DiffAdded:
+		col = dc.AddBadgeFG
+	case DiffModified:
+		col = dc.ModBadgeFG
+	case DiffDeleted:
+		col = dc.DelBadgeFG
+	default:
+		return
+	}
+	if dm.Decision == DecisionRejected {
+		col = dc.RejectedBadgeFG
+	}
+	var g ui.Path
+	g.Cap(ui.RoundCap).Join(ui.RoundJoin)
+	switch dm.Kind {
+	case DiffAdded:
+		g.MoveTo(cx-arm, cy).LineTo(cx+arm, cy)
+		g.MoveTo(cx, cy-arm).LineTo(cx, cy+arm)
+	case DiffDeleted:
+		g.MoveTo(cx-arm, cy).LineTo(cx+arm, cy)
+	case DiffModified:
+		g.MoveTo(cx-arm, cy+arm*0.15).
+			CubeTo(cx-arm*0.35, cy-arm*0.85, cx+arm*0.35, cy+arm*0.85, cx+arm, cy-arm*0.15)
+	}
+	p.StrokePath(&g, sw, col)
+}
+
+func paintDiffActionButton(p *ui.Painter, cx, cy, sr, scale float32, accept, isHot, isActive bool, dc theme.MindMapDiffColors) {
+	if sr <= 0 {
+		return
+	}
+	r := ui.Rect{X: cx - sr, Y: cy - sr, W: sr * 2, H: sr * 2}
+	var fill, border, fg ui.Color
+	if accept {
+		fill, border, fg = dc.AcceptBG, dc.AcceptBorder, dc.AcceptFG
+		if isHot || isActive {
+			fill, border, fg = dc.AcceptHoverBG, dc.AcceptHoverBG, dc.AcceptHoverFG
+		}
+	} else {
+		fill, border, fg = dc.RejectBG, dc.RejectBorder, dc.RejectFG
+		if isHot || isActive {
+			fill, border, fg = dc.RejectHoverBG, dc.RejectHoverBG, dc.RejectHoverFG
+		}
+	}
+	p.Fill(r, fill, sr)
+	p.Stroke(r, border, sr, max(1.0*scale, 1.0))
+
+	sw := max(1.45, sr*0.21)
+	var glyph ui.Path
+	glyph.Cap(ui.RoundCap).Join(ui.RoundJoin)
+	if accept {
+		glyph.MoveTo(cx-sr*0.38, cy+sr*0.04)
+		glyph.LineTo(cx-sr*0.08, cy+sr*0.34)
+		glyph.LineTo(cx+sr*0.42, cy-sr*0.30)
+	} else {
+		d := sr * 0.30
+		glyph.MoveTo(cx-d, cy-d).LineTo(cx+d, cy+d)
+		glyph.MoveTo(cx+d, cy-d).LineTo(cx-d, cy+d)
+	}
+	p.StrokePath(&glyph, sw, fg)
 }

@@ -1233,6 +1233,7 @@ func (w *Workspace) evictReplacedSession(path string, sess *editor.Session) {
 	w.mu.Lock()
 	keep := w.sessions[path] != sess || slices.Contains(w.state.OpenTabs, path) || w.state.ActiveTab == path ||
 		w.noteSourceActiveLocked(path) || w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0 ||
+		w.virtualPreview[path] || sess.HasPendingPlanReview() ||
 		sess.Dirty() || sess.IsBusy() || !w.isSessionCleanAgainstLastDiskLocked(clean, sess)
 	if keep {
 		w.mu.Unlock()

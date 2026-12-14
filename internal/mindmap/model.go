@@ -341,8 +341,32 @@ type SourceIssue struct {
 }
 
 // CheckSourceSyntax inspects raw mindmap Markdown source for common authoring mistakes
-// such as missing root topic, unclosed Markdown links, or malformed task markers.
+// such as missing root topic, truncated metadata comments, unclosed Markdown links, or
+// malformed task markers.
 func CheckSourceSyntax(src string) []SourceIssue {
+	return checkSourceSyntax(src, true)
+}
+
+// ValidateSourceSyntax performs lightweight preflight validation on mindmap Markdown source,
+// rejecting empty maps, truncated/malformed <!-- @sheet/@map/@pos annotations, unclosed links,
+// and invalid task checkbox syntax. Soft authoring tips are not treated as errors.
+func ValidateSourceSyntax(src string) error {
+	issues := checkSourceSyntax(src, false)
+	if len(issues) == 0 {
+		return nil
+	}
+	limit := min(len(issues), 3)
+	parts := make([]string, 0, limit)
+	for i := range limit {
+		parts = append(parts, fmt.Sprintf("L%d: %s", issues[i].Line, issues[i].Message))
+	}
+	if len(issues) > limit {
+		parts = append(parts, fmt.Sprintf("(+%d)", len(issues)-limit))
+	}
+	return fmt.Errorf("%s", strings.Join(parts, "; "))
+}
+
+func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 	norm := strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
 	if inner, ok := extractFencedMindMap(norm); ok {
 		norm = inner
@@ -360,9 +384,54 @@ func CheckSourceSyntax(src string) []SourceIssue {
 		if trimmed == "" {
 			continue
 		}
+		// Check @sheet metadata header lines (and catch truncated/malformed ones).
+		if strings.Contains(trimmed, "<!-- @sheet") {
+			if IsSheetHeader(trimmed) {
+				rootResolved = false
+				continue
+			}
+			issues = append(issues, SourceIssue{
+				Line:    lineNo,
+				Message: theme.Tr("画布元数据注释 <!-- @sheet ... --> 已损坏或被截断", "Malformed or truncated <!-- @sheet ... --> comment"),
+			})
+			continue
+		}
+		// Check @map metadata annotations and strip valid ones before checking link syntax.
+		lineClean := raw
+		if strings.Contains(lineClean, "<!-- @map") {
+			stripped, _ := splitDecoration(lineClean)
+			if stripped == lineClean {
+				issues = append(issues, SourceIssue{
+					Line:    lineNo,
+					Message: theme.Tr("节点元数据注释 <!-- @map ... --> 已损坏或被截断", "Malformed or truncated <!-- @map ... --> comment"),
+				})
+				if i := strings.LastIndex(lineClean, "<!-- @map"); i >= 0 {
+					lineClean = strings.TrimRight(lineClean[:i], " \t")
+				}
+			} else {
+				lineClean = stripped
+			}
+		}
+		trimmedClean := strings.TrimSpace(lineClean)
+		// Check @pos metadata annotations on headings and strip valid ones.
+		if strings.Contains(trimmedClean, "<!-- @pos") {
+			rest, _, _, ok := splitTopicPos(trimmedClean)
+			if !ok {
+				issues = append(issues, SourceIssue{
+					Line:    lineNo,
+					Message: theme.Tr("主题坐标注释 <!-- @pos ... --> 已损坏或被截断", "Malformed or truncated <!-- @pos ... --> comment"),
+				})
+				if i := strings.LastIndex(trimmedClean, "<!-- @pos"); i >= 0 {
+					trimmedClean = strings.TrimSpace(trimmedClean[:i])
+				}
+			} else {
+				trimmedClean = rest
+			}
+		}
+
 		hasContent = true
-		content := trimmed
-		if lvl, text, ok := parseHeadingLine(trimmed); ok {
+		content := trimmedClean
+		if lvl, text, ok := parseHeadingLine(trimmedClean); ok {
 			if !rootResolved {
 				rootResolved = true
 				_, restText := parseTaskPrefix(text)
@@ -379,7 +448,7 @@ func CheckSourceSyntax(src string) []SourceIssue {
 				hasRootHeading = true
 			}
 			content = text
-		} else if _, item, ok := parseListLine(raw); ok {
+		} else if _, item, ok := parseListLine(lineClean); ok {
 			if !rootResolved {
 				rootResolved = true
 			}
@@ -433,7 +502,7 @@ func CheckSourceSyntax(src string) []SourceIssue {
 			Line:    1,
 			Message: theme.Tr("内容为空，缺少中心主题（如 # 中心主题）", "Source is empty; add a root topic like # Central Topic"),
 		})
-	} else if !hasRootHeading && !emptyRootReported {
+	} else if includeTips && !hasRootHeading && !emptyRootReported {
 		issues = append(issues, SourceIssue{
 			Line:    1,
 			Message: theme.Tr("建议第一行使用 # 标题 作为中心主题", "Tip: start with '# Topic' as the central root"),

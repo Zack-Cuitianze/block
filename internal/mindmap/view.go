@@ -50,6 +50,13 @@ type Callbacks struct {
 	ReadOnly          bool
 }
 
+// DiffCallbacks bridges read-only diff mindmap interactions back to the host review card.
+type DiffCallbacks struct {
+	OnDecision       func(sheetIdx int, entryID int, dec DiffDecision)
+	OnSheet          func(sheetIdx int)
+	OnDocumentScroll func(ui.InputEvent) bool
+}
+
 // BlockState keeps all interactive runtime state for one mindmap block.
 type BlockState struct {
 	workspace
@@ -83,7 +90,12 @@ type BlockState struct {
 	layoutCacheOverrideTxt string
 	layoutCacheTreeHash    uint64
 	layoutCacheNodeCount   int
+	layoutCacheDiffEpoch   uint64
 	layoutCacheBounds      Bounds
+
+	diffEpoch        uint64
+	diffLastPtr      *MapDiff
+	diffLastSheetIdx int
 
 	Panning         bool
 	PanLastX        float32
@@ -293,6 +305,13 @@ func NewBlockState(cfg Config) *BlockState {
 func (st *BlockState) SyncSource(src string, cfg Config) {
 	if !st.LayoutSet && cfg.DefaultLayout != "" {
 		st.Layout = cfg.DefaultLayout
+	}
+	if st.diffLastPtr != nil || st.diffEpoch != 0 {
+		st.saveDiffSheetCamera()
+		st.Measure.ClearDiffMeta()
+		st.diffLastPtr = nil
+		st.diffEpoch = 0
+		st.LastSource = ""
 	}
 	if st.Root != nil && st.LastSource == src {
 		return
@@ -4075,6 +4094,378 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		}
 	})
 	return !st.IsFullscreenOverlayActive() && card.Hovered()
+}
+
+func (st *BlockState) diffActionIDs(meta map[int]*DiffNodeMeta) [2]int {
+	if st == nil || len(meta) == 0 || st.Panning || st.popup != "" {
+		return [2]int{}
+	}
+	return [2]int{st.HoveredID, st.SelectedID}
+}
+
+func (st *BlockState) refreshDiffHoverAt(sx, sy float32, meta map[int]*DiffNodeMeta) {
+	if st == nil || st.Root == nil || st.Camera.Scale <= 0 {
+		return
+	}
+	wx, wy := st.Camera.ScreenToWorld(sx, sy)
+	hit := HitTestWithDiffActions(st.Root, st.diffActionIDs(meta), meta, wx, wy, st.Camera.Scale)
+	if hit.Node != nil {
+		st.HoveredID = hit.Node.ID
+		st.HoveredHit = hit.Kind
+	} else {
+		st.HoveredID = 0
+		st.HoveredHit = HitNone
+	}
+}
+
+// RenderDiffInline renders a lightweight, read-only inline diff mind map canvas without
+// the normal editing header. It preserves per-sheet camera zoom/pan across view-mode toggles
+// and per-node ✓ / ✕ decisions, and shows semantic 5px dots on multi-sheet bottom tabs.
+func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, cfg Config, cb DiffCallbacks) ui.Element {
+	pal := theme.Ocean()
+	h := cfg.InlineHeightDIP()
+	if h <= 0 {
+		h = DefaultConfig().InlineHeightDIP()
+	}
+
+	if st != nil {
+		st.tabFocusClaimedThisFrame = false
+		st.EditingID = 0
+		st.DragNodeID = 0
+		st.DragActive = false
+		st.TopicDragID = 0
+		st.TopicDragActive = false
+		st.BoxSelecting = false
+		st.LinkNodeID = 0
+		st.ComposeText = ""
+		st.lastCfg = cfg
+		st.lastCfgSet = true
+		st.reduceMotion = c.Preferences().ReduceMotion
+		st.syncDiffState(diff, cfg)
+	}
+
+	root := ui.Box(c.Key("mm-diff-" + id)).FillWidth().Height(h).Clip().Background(pal.CodeBG)
+	bui.DisableContextMenu(root)
+	if st == nil || diff == nil || len(diff.Sheets) == 0 {
+		root.Children(func() {
+			ui.Column(c.Key("mm-diff-empty-" + id)).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, theme.Tr("暂无导图变更", "No mind map changes")).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			})
+		})
+		return root
+	}
+
+	activeIdx := diff.ActiveSheet()
+	sd := &diff.Sheets[activeIdx]
+	var activeDiffMeta map[int]*DiffNodeMeta
+	if diff.ViewMode() == DiffShowChanges {
+		activeDiffMeta = sd.Meta
+	}
+
+	root.Children(func() {
+		if st.Root == nil {
+			ui.Column(c.Key("mm-diff-empty-sheet-" + id)).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, theme.Tr("此画布当前无内容", "No topics in this sheet")).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			})
+			if len(diff.Sheets) > 1 {
+				cw := root.LayoutBounds().W
+				if cw <= 0 {
+					cw = st.LastCanvasW
+				}
+				if cw <= 0 {
+					cw = theme.EditorStandardWidth
+				}
+				st.renderDiffTabs(c, id, cw, 0, theme.Space10, diff, cb.OnSheet)
+				st.renderDiffSheetsPopup(c, id, diff, cb.OnSheet)
+			}
+			return
+		}
+
+		canvas := ui.Box(c.Key("mm-diff-canvas-" + id)).Fill().Focusable().FocusRing(false).Bind(&st.CanvasHandle)
+		bui.Probe(canvas, "mm-diff-canvas-"+id)
+
+		bounds := canvas.LayoutBounds()
+		cw, ch := bounds.W, bounds.H
+		if cw > 0 && ch > 0 {
+			st.LastCanvasW, st.LastCanvasH = cw, ch
+			if br := canvas.Bounds(); br.W > 0 && br.H > 0 {
+				st.canvasRect = br
+			}
+		} else {
+			if st.LastCanvasW > 0 && st.LastCanvasH > 0 {
+				cw, ch = st.LastCanvasW, st.LastCanvasH
+			} else {
+				cw, ch = theme.EditorStandardWidth, h
+				st.LastCanvasW, st.LastCanvasH = cw, ch
+			}
+		}
+
+		canvas.HandleInput(func(ev ui.InputEvent) bool {
+			switch ev.Kind {
+			case ui.InputPointerMove:
+				st.pointerX, st.pointerY, st.pointerIn = ev.X, ev.Y, true
+				if st.Panning && ev.Pointer == ui.PointerMouse && ev.Button < 0 {
+					st.releaselessMoves++
+					if st.releaselessMoves >= 2 {
+						st.releaselessMoves = 0
+						st.clearPanGesture(true)
+					}
+				} else {
+					st.releaselessMoves = 0
+				}
+				if st.Panning && st.Camera.Scale > 0 {
+					dxTotal := ev.X - st.panStartX
+					dyTotal := ev.Y - st.panStartY
+					if !st.panMoved {
+						if math.Hypot(float64(dxTotal), float64(dyTotal)) < 4 {
+							return true
+						}
+						st.panMoved = true
+						st.panState = "pan"
+					}
+					if st.panPrevCam.Scale > 0 {
+						st.Camera.X = st.panPrevCam.X - dxTotal/st.Camera.Scale
+						st.Camera.Y = st.panPrevCam.Y - dyTotal/st.Camera.Scale
+					} else {
+						st.Camera.X -= (ev.X - st.PanLastX) / st.Camera.Scale
+						st.Camera.Y -= (ev.Y - st.PanLastY) / st.Camera.Scale
+					}
+					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					st.saveDiffSheetCamera()
+					return true
+				}
+				st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+				return false
+
+			case ui.InputPointerDown:
+				st.pointerX, st.pointerY, st.pointerIn = ev.X, ev.Y, true
+				actionIDs := st.diffActionIDs(activeDiffMeta)
+				st.popup = ""
+				if st.Panning {
+					return true
+				}
+				isRight := ev.Button == 1 || (ev.Button == 0 && theme.IsMacOS() && ev.Mods&ui.Ctrl != 0)
+				if isRight || ev.Button == 2 {
+					st.Panning = true
+					st.panButton = ev.Button
+					st.panRight = isRight
+					st.panState = "pressed"
+					st.panPrevCam = st.Camera
+					st.panStartX, st.panStartY = ev.X, ev.Y
+					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					st.panMoved = false
+					return true
+				}
+				if ev.Button != 0 {
+					return false
+				}
+				st.CanvasHandle.Focus(c)
+				wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
+				hit := HitTestWithDiffActions(st.Root, actionIDs, activeDiffMeta, wx, wy, st.Camera.Scale)
+				switch hit.Kind {
+				case HitDiffAccept:
+					st.setSingleSelection(hit.Node.ID)
+					if cb.OnDecision != nil {
+						cb.OnDecision(activeIdx, hit.Node.ID, DecisionAccepted)
+					} else {
+						diff.SetDecision(activeIdx, hit.Node.ID, DecisionAccepted)
+					}
+					c.Invalidate()
+					return true
+				case HitDiffReject:
+					st.setSingleSelection(hit.Node.ID)
+					if cb.OnDecision != nil {
+						cb.OnDecision(activeIdx, hit.Node.ID, DecisionRejected)
+					} else {
+						diff.SetDecision(activeIdx, hit.Node.ID, DecisionRejected)
+					}
+					c.Invalidate()
+					return true
+				case HitFoldBadge:
+					hit.Node.Folded = false
+					st.saveDiffSheetCamera()
+					st.setSingleSelection(hit.Node.ID)
+					st.HoveredHit = HitNone
+					c.Invalidate()
+					return true
+				case HitNode:
+					st.setSingleSelection(hit.Node.ID)
+					st.Panning = true
+					st.panButton = 0
+					st.panRight = false
+					st.panState = ""
+					st.panPrevCam = st.Camera
+					st.panStartX, st.panStartY = ev.X, ev.Y
+					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					st.panMoved = false
+					c.Invalidate()
+					return true
+				default:
+					if ev.Clicks >= 2 {
+						st.FitCanvas()
+						c.Invalidate()
+						return true
+					}
+					st.setSingleSelection(0)
+					st.Panning = true
+					st.panButton = 0
+					st.panRight = false
+					st.panState = ""
+					st.panPrevCam = st.Camera
+					st.panStartX, st.panStartY = ev.X, ev.Y
+					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					st.panMoved = false
+					c.Invalidate()
+					return true
+				}
+
+			case ui.InputPointerUp:
+				if st.Panning {
+					if ev.Button == st.panButton || ev.Canceled {
+						st.clearPanGesture(ev.Canceled)
+						st.saveDiffSheetCamera()
+					}
+					return true
+				}
+				return false
+
+			case ui.InputZoom:
+				if ev.Scale > 0 && st.Camera.Scale > 0 {
+					st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
+					st.saveDiffSheetCamera()
+					st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+					return true
+				}
+				return false
+
+			case ui.InputScroll:
+				if st.Camera.Scale <= 0 {
+					return false
+				}
+				if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
+					factor := float32(math.Exp(float64(-ev.DY) * 0.008))
+					st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
+					st.saveDiffSheetCamera()
+					st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+					return true
+				}
+				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
+					ev.DX = ev.DY
+				} else if math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
+					if cb.OnDocumentScroll != nil {
+						return cb.OnDocumentScroll(ev)
+					}
+					return false
+				}
+				ev.DY = 0
+				st.Camera.X += ev.DX / st.Camera.Scale
+				st.saveDiffSheetCamera()
+				st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+				return true
+
+			case ui.InputKeyDown:
+				if ev.Key == ui.KeySpace && ev.Mods == 0 {
+					if n := st.selectedNode(); n != nil && len(n.Children) > 0 {
+						n.Folded = !n.Folded
+						st.saveDiffSheetCamera()
+						c.Invalidate()
+						return true
+					}
+				}
+				if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+					if st.popup != "" {
+						st.resetTools()
+						c.Invalidate()
+						return true
+					}
+					if st.SelectedID != 0 {
+						st.setSingleSelection(0)
+						c.Invalidate()
+						return true
+					}
+				}
+				return false
+			}
+			return false
+		})
+
+		canvasHovered := canvas.Hovered()
+		if !canvasHovered {
+			st.pointerIn = false
+		}
+		if !canvasHovered && !st.Panning && st.HoveredID != 0 {
+			st.HoveredID = 0
+			st.HoveredHit = HitNone
+		}
+
+		switch {
+		case st.Panning && st.panMoved:
+			canvas.Cursor(ui.CursorGrabbing)
+		case canvasHovered && st.HoveredID != 0 && (st.HoveredHit == HitDiffAccept || st.HoveredHit == HitDiffReject || st.HoveredHit == HitFoldBadge || st.HoveredHit == HitNode):
+			canvas.Cursor(ui.CursorPointer)
+		case canvasHovered:
+			canvas.Cursor(ui.CursorGrab)
+		default:
+			canvas.Cursor(ui.CursorDefault)
+		}
+
+		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
+			if st.Root == nil || r.W <= 0 || r.H <= 0 {
+				return
+			}
+			st.Measure.ClearTextOverride()
+			st.Measure.SetDiffMeta(activeDiffMeta)
+			defer st.Measure.ClearDiffMeta()
+
+			worldBounds := st.ensureLayout(p)
+			st.LastCanvasW, st.LastCanvasH = r.W, r.H
+			st.canvasRect = r
+			if !st.CameraInit || st.AutoFitPending {
+				st.Camera = fitWorkspace(worldBounds, r.W, r.H)
+				st.CameraInit = true
+				st.AutoFitPending = false
+				st.EnsureVisiblePending = false
+				st.saveDiffSheetCamera()
+			}
+			hoveredID := st.HoveredID
+			hoveredHit := st.HoveredHit
+			if !canvasHovered || st.Panning || st.popup != "" {
+				hoveredID = 0
+				hoveredHit = HitNone
+			}
+			opt := PaintOptions{
+				SelectedID: st.SelectedID,
+				Now:        time.Now(),
+				HoveredID:  hoveredID,
+				HoveredHit: hoveredHit,
+				Palette:    pal,
+				Background: pal.CodeBG,
+				ReadOnly:   true,
+			}
+			if activeDiffMeta != nil {
+				opt.Diff = &PaintDiffOptions{
+					Meta:             activeDiffMeta,
+					AncestorOfChange: sd.ancestorOfChange,
+					Colors:           pal.MindMapDiff(),
+					ActionNodeIDs:    st.diffActionIDs(activeDiffMeta),
+				}
+			}
+			PaintScene(p, st.Root, r, st.Camera, opt)
+		})
+
+		if len(diff.Sheets) > 1 {
+			st.renderDiffTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, diff, cb.OnSheet)
+		}
+		prevCam := st.Camera
+		st.renderZoomHUD(c, id+"-diff", Callbacks{ReadOnly: true})
+		if st.Camera != prevCam {
+			st.saveDiffSheetCamera()
+		}
+		st.renderDiffSheetsPopup(c, id, diff, cb.OnSheet)
+	})
+	return root
 }
 
 // RenderFullscreen renders the full-window interactive MindMap overlay when Fullscreen is active.

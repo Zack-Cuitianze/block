@@ -1,6 +1,10 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+)
 
 type BackendKind string
 
@@ -133,12 +137,19 @@ const (
 	PlanOpCreateNote PlanOpKind = "createNote"
 )
 
+const (
+	PlanDecisionPending  = ""
+	PlanDecisionAccepted = "accepted"
+	PlanDecisionRejected = "rejected"
+)
+
 type PlanOp struct {
 	Kind         PlanOpKind `json:"kind,omitempty"`
 	Page         string     `json:"page"`
 	Old          string     `json:"old"`
 	New          string     `json:"new"`
-	LineSelected []bool     `json:"-"` // Per-changed-hunk/row selection in editor diff review
+	LineSelected []bool     `json:"-"`                  // Per-changed-hunk/row selection in editor diff review
+	Decision     string     `json:"decision,omitempty"` // Per-page review decision: "", "accepted", "rejected"
 }
 
 type BatchPlan struct {
@@ -151,6 +162,69 @@ type BatchPlan struct {
 	LastError        string            `json:"lastError,omitempty"`
 	ForceUndo        bool              `json:"-"`
 	ConfirmForceUndo bool              `json:"-"`
+}
+
+// PendingOpCount returns the number of operations in the plan still awaiting a decision.
+func (p *BatchPlan) PendingOpCount() int {
+	if p == nil {
+		return 0
+	}
+	n := 0
+	for i := range p.Ops {
+		if p.Ops[i].Decision == PlanDecisionPending {
+			n++
+		}
+	}
+	return n
+}
+
+// HasPendingOps reports whether at least one operation in the plan is still pending review.
+func (p *BatchPlan) HasPendingOps() bool {
+	return p.PendingOpCount() > 0
+}
+
+func normalizePlanPageKey(page string) string {
+	s := strings.TrimSpace(filepath.ToSlash(page))
+	return strings.TrimSuffix(s, ".md")
+}
+
+// OpIndexForPage returns the index of the operation matching page, or -1 if none matches.
+func (p *BatchPlan) OpIndexForPage(page string) int {
+	if p == nil || len(p.Ops) == 0 || strings.TrimSpace(page) == "" {
+		return -1
+	}
+	for i := range p.Ops {
+		if p.Ops[i].Page == page {
+			return i
+		}
+	}
+	want := normalizePlanPageKey(page)
+	for i := range p.Ops {
+		if normalizePlanPageKey(p.Ops[i].Page) == want {
+			return i
+		}
+	}
+	return -1
+}
+
+// NextPendingOpIndex returns the next pending operation index after afterIdx (wrapping around),
+// or -1 if no operations remain pending.
+func (p *BatchPlan) NextPendingOpIndex(afterIdx int) int {
+	if p == nil || len(p.Ops) == 0 {
+		return -1
+	}
+	n := len(p.Ops)
+	start := afterIdx + 1
+	if start < 0 {
+		start = 0
+	}
+	for step := 0; step < n; step++ {
+		i := (start + step) % n
+		if p.Ops[i].Decision == PlanDecisionPending {
+			return i
+		}
+	}
+	return -1
 }
 
 type ToolKind string

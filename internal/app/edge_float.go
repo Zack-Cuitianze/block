@@ -525,6 +525,8 @@ func (w *Workspace) renderFloatingSidebarCard(
 		Notebooks:         notebooks,
 		Entries:           entries,
 		ActiveNote:        activeNote,
+		PlanBadge:         w.planBadgeForPath,
+		PlanDirHasPending: w.planDirHasPending,
 		SettingsOpen:      w.modals.IsSettingsOpen(),
 		SearchOpen:        w.modals.IsSearchOpen(),
 		SortMode:          stSnap.TreeSort,

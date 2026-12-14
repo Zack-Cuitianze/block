@@ -313,16 +313,18 @@ type tabStripMetrics struct {
 }
 
 type tabMetric struct {
-	path, title, suffix, iconKey string
-	external, hasIcon, hasBadge  bool
-	width                        float32
+	path, title, suffix, iconKey         string
+	external, hasIcon, hasBadge, hasPlan bool
+	width                                float32
 }
 
-func (t *tabMetric) decorations(p *TitlebarProps) (icon, badge bool) {
+func (t *tabMetric) decorations(p *TitlebarProps) (icon, badge, plan bool) {
 	if t.iconKey != "" {
 		_, icon = p.FileIcons[t.iconKey]
 	}
-	return icon, p.CollabBadge != nil && p.CollabBadge(t.path) != collabBadgeNone
+	return icon,
+		p.CollabBadge != nil && p.CollabBadge(t.path) != collabBadgeNone,
+		p.PlanPending != nil && p.PlanPending(t.path)
 }
 
 func (m *tabStripMetrics) matches(p *TitlebarProps) bool {
@@ -336,7 +338,7 @@ func (m *tabStripMetrics) matches(p *TitlebarProps) bool {
 			return false
 		}
 		// An icon can move to a different file without the map changing size.
-		if icon, badge := t.decorations(p); icon != t.hasIcon || badge != t.hasBadge {
+		if icon, badge, plan := t.decorations(p); icon != t.hasIcon || badge != t.hasBadge || plan != t.hasPlan {
 			return false
 		}
 	}
@@ -359,7 +361,7 @@ func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
 		if !t.external {
 			t.iconKey = sidebarRelPath(p.NotebookPath, path)
 		}
-		t.hasIcon, t.hasBadge = t.decorations(&p)
+		t.hasIcon, t.hasBadge, t.hasPlan = t.decorations(&p)
 		w, _ := c.MeasureText(0, ui.Span{Text: t.title, Size: theme.FontSmall, Weight: theme.WeightRegular})
 		w += theme.Space10 + theme.Space6 + tabCloseSlot + theme.Space6 + 4
 		if t.suffix != "" {
@@ -374,6 +376,9 @@ func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
 		}
 		if t.hasBadge {
 			w += theme.IconMicro + theme.Space6
+		}
+		if t.hasPlan {
+			w += theme.Space6 + theme.Space6
 		}
 		if !m.glass {
 			w = min(w, tabMaxW)
@@ -426,6 +431,11 @@ func tabLabel(c *ui.Context, label string, fg ui.Color) {
 
 func tabDirtyDot(c *ui.Context) ui.Element {
 	return ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(theme.Ocean().Accent)
+}
+
+func renderTabPlanDot(c *ui.Context) {
+	dot := ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(theme.Ocean().Accent)
+	blockui.Tooltip(c, dot, theme.Tr("AI 待审阅修改", "Pending AI edit"))
 }
 
 // renderTabStrip renders the titlebar tab pills (thinkly-fast render_tab_pill).
@@ -745,7 +755,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
 			}
-			if dirty {
+			if p.PlanPending != nil && p.PlanPending(path) {
+				renderTabPlanDot(c)
+			} else if dirty {
 				tabDirtyDot(c)
 			}
 		})
@@ -807,7 +819,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		if p.CollabBadge != nil {
 			renderTabCollabBadge(c, p.CollabBadge(path))
 		}
-		if dirty {
+		if p.PlanPending != nil && p.PlanPending(path) {
+			renderTabPlanDot(c)
+		} else if dirty {
 			tabDirtyDot(c)
 		}
 	})
@@ -970,6 +984,9 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			}
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
+			}
+			if tab.hasPlan {
+				renderTabPlanDot(c)
 			}
 		})
 		// The close slot is always reserved so a pill never changes width on hover.

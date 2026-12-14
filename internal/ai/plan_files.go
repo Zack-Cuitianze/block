@@ -430,12 +430,20 @@ func LocatePlanNote(host model.WorkspaceHost, root string, page string) (string,
 
 // ReadPlanPreview checks the original before the editor opens a plan's first note.
 func ReadPlanPreview(ctx context.Context, host model.WorkspaceHost, plan *model.BatchPlan) (string, string, bool, error) {
+	return ReadPlanPreviewPage(ctx, host, plan, 0)
+}
+
+// ReadPlanPreviewPage checks the original before the editor opens a plan's opIdx-th note.
+func ReadPlanPreviewPage(ctx context.Context, host model.WorkspaceHost, plan *model.BatchPlan, opIdx int) (string, string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", "", false, err
 	}
 	changes, err := planFileChanges(plan, false)
 	if err != nil {
 		return "", "", false, err
+	}
+	if opIdx < 0 || opIdx >= len(changes) {
+		return "", "", false, errors.New(theme.Tr("无效的 AI 修改页面索引", "Invalid AI edit plan page index"))
 	}
 	root, workspaceRoot, err := resolveNotebook(host, plan.Root)
 	if err != nil || root != plan.Root {
@@ -446,31 +454,31 @@ func ReadPlanPreview(ctx context.Context, host model.WorkspaceHost, plan *model.
 		return "", "", false, err
 	}
 	defer dir.Close()
-	first := changes[0]
-	text, exists, err := snapshotNotebookNote(ctx, dir, first.name)
+	target := changes[opIdx]
+	text, exists, err := snapshotNotebookNote(ctx, dir, target.name)
 	if err != nil {
-		return "", "", false, fmt.Errorf("%s: %w", displayPageID(first.name), err)
+		return "", "", false, fmt.Errorf("%s: %w", displayPageID(target.name), err)
 	}
-	if exists != first.existed {
-		if !first.existed && exists {
+	if exists != target.existed {
+		if !target.existed && exists {
 			return "", "", false, wrapPlanError(
-				first.name,
+				target.name,
 				ErrPlanLocationChanged,
 				theme.Tr("目标位置已存在同名笔记，请重新审阅", "A note already exists at this location. Review it again."),
 			)
 		}
 		return "", "", false, wrapPlanError(
-			first.name,
+			target.name,
 			ErrPlanLocationChanged,
 			theme.Tr("笔记文件已被移动或删除，请重新审阅", "The note file was moved or deleted. Review it again."),
 		)
 	}
-	if exists && text != first.before && normalizeLF(text) != normalizeLF(first.before) {
+	if exists && text != target.before && normalizeLF(text) != normalizeLF(target.before) {
 		return "", "", false, wrapPlanError(
-			first.name,
+			target.name,
 			ErrPlanContentChanged,
 			theme.Tr("笔记原文已变化，请重新审阅", "Note content changed. Review it again."),
 		)
 	}
-	return filepath.Join(workspaceRoot, first.name), text, exists, nil
+	return filepath.Join(workspaceRoot, target.name), text, exists, nil
 }

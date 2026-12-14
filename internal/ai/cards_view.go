@@ -106,8 +106,16 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 	})
 }
 
+type planCardOpSnap struct {
+	page     string
+	label    string
+	kind     model.PlanOpKind
+	decision string
+}
+
 func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, plan *model.BatchPlan) {
 	c.mu.RLock()
+	planID := plan.ID
 	status := plan.Status
 	summary := plan.Summary
 	lastError := plan.LastError
@@ -115,13 +123,31 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 	inFlight := c.planInFlight != "" && c.planInFlight == plan.ID
 	var firstPage string
 	var isCreate bool
+	opsSnap := make([]planCardOpSnap, len(plan.Ops))
+	for i, op := range plan.Ops {
+		lbl := op.Page
+		if name, err := noteFilename(op.Page); err == nil {
+			lbl = filepath.ToSlash(name)
+		}
+		opsSnap[i] = planCardOpSnap{
+			page:     op.Page,
+			label:    lbl,
+			kind:     op.Kind,
+			decision: op.Decision,
+		}
+	}
 	if len(plan.Ops) > 0 {
 		firstPage = plan.Ops[0].Page
 		isCreate = plan.Ops[0].Kind == model.PlanOpCreateNote
 	}
+	activePage := ""
+	if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
+		activePage = c.activePlan.Page
+	}
 	planRoot := plan.Root
 	c.mu.RUnlock()
 
+	multiFile := len(opsSnap) > 1
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
 	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
 		Clip().
@@ -137,10 +163,14 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 	canOpenNote := status == "applied" || status == "undo_conflict"
 	canOpen := pending || canOpenNote
 	title := summary
-	if firstPage != "" {
-		if name, err := noteFilename(firstPage); err == nil {
-			title = filepath.ToSlash(name)
+	if !multiFile {
+		if firstPage != "" {
+			if name, err := noteFilename(firstPage); err == nil {
+				title = filepath.ToSlash(name)
+			}
 		}
+	} else if title == "" {
+		title = theme.Tr("多页修改", "Multi-page edits")
 	}
 
 	badge := theme.Tr("待审阅", "Pending review")
@@ -161,51 +191,125 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 	}
 
 	card.Children(func() {
-		topBtn := ui.ButtonBase(cUI.Key("plan-open-"+cardID)).FillWidth().Padding(theme.Space2, 0).Gap(theme.Space6).
-			Column().AlignItems(ui.Start).Label(title)
-		if canOpen {
-			topBtn.Cursor(ui.CursorPointer)
-		}
-		titleCol, arrowCol := pal.Text, ui.Transparent
-		if canOpen && (topBtn.Hovered() || topBtn.Pressed()) {
-			titleCol, arrowCol = pal.Link, pal.Link
-		}
-		bui.Probe(topBtn, cardID)
-		topBtn.Children(func() {
-			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-					ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-					if canOpen {
-						ui.Text(cUI, "↗").FontSize(m.font).TextColor(arrowCol).Shrink(0)
+		if !multiFile {
+			topBtn := ui.ButtonBase(cUI.Key("plan-open-"+cardID)).FillWidth().Padding(theme.Space2, 0).Gap(theme.Space6).
+				Column().AlignItems(ui.Start).Label(title)
+			if canOpen {
+				topBtn.Cursor(ui.CursorPointer)
+			}
+			titleCol, arrowCol := pal.Text, ui.Transparent
+			if canOpen && (topBtn.Hovered() || topBtn.Pressed()) {
+				titleCol, arrowCol = pal.Link, pal.Link
+			}
+			bui.Probe(topBtn, cardID)
+			topBtn.Children(func() {
+				ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+						ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						if canOpen {
+							ui.Text(cUI, "↗").FontSize(m.font).TextColor(arrowCol).Shrink(0)
+						}
+					})
+					if isCreate && pending {
+						ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
 					}
+					ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
 				})
-				if isCreate && pending {
-					ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
+				if summary != "" {
+					ui.Text(cUI, summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 				}
+			})
+			if topBtn.Clicked() && canOpen {
+				var linkedPlan *model.BatchPlan
+				c.mu.Lock()
+				host := c.host
+				if pending {
+					linkedPlan = c.linkPlanLocked(convID, msgIdx)
+				}
+				c.mu.Unlock()
+				// Only explicit navigation should reveal the editor. Background previews keep chat fullscreen.
+				if host != nil && linkedPlan != nil {
+					if host.PreviewPlanInEditor(linkedPlan) == nil {
+						c.SetFullscreen(false)
+					}
+				} else if host != nil && canOpenNote && firstPage != "" {
+					if path, exists, err := LocatePlanNote(host, planRoot, firstPage); err == nil && exists && host.OpenNote(path, 0) == nil {
+						c.SetFullscreen(false)
+					}
+				}
+			}
+		} else {
+			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(cUI, fmt.Sprintf(theme.Tr("%d 个页面", "%d pages"), len(opsSnap))).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				})
 				ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
 			})
-			if summary != "" {
-				ui.Text(cUI, summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
-			}
-		})
-		if topBtn.Clicked() && canOpen {
-			var linkedPlan *model.BatchPlan
-			c.mu.Lock()
-			host := c.host
-			if pending {
-				linkedPlan = c.linkPlanLocked(convID, msgIdx)
-			}
-			c.mu.Unlock()
-			// Only explicit navigation should reveal the editor. Background previews keep chat fullscreen.
-			if host != nil && linkedPlan != nil {
-				if host.PreviewPlanInEditor(linkedPlan) == nil {
-					c.SetFullscreen(false)
+
+			ui.Column(cUI).FillWidth().Gap(theme.Space2).Children(func() {
+				for idx, op := range opsSnap {
+					opStatus := theme.Tr("修改", "Edit")
+					opCol := pal.Accent
+					switch {
+					case op.decision == model.PlanDecisionAccepted:
+						opStatus = theme.Tr("已保留", "Kept")
+						opCol = pal.Success
+					case op.decision == model.PlanDecisionRejected:
+						opStatus = theme.Tr("已撤回", "Discarded")
+						opCol = pal.TextSecondary
+					case status == "applied":
+						opStatus = theme.Tr("已保留", "Kept")
+						opCol = pal.Success
+					case status == "rejected":
+						opStatus = theme.Tr("已撤回", "Discarded")
+						opCol = pal.TextSecondary
+					case status == "undone":
+						opStatus = theme.Tr("已撤回", "Undone")
+						opCol = pal.TextSecondary
+					case op.kind == model.PlanOpCreateNote:
+						opStatus = theme.Tr("新建", "New")
+						opCol = pal.Success
+					}
+
+					isUnwrittenCreate := op.kind == model.PlanOpCreateNote &&
+						(op.decision == model.PlanDecisionRejected || status == "rejected" || status == "undone")
+					rowCanOpen := !isUnwrittenCreate && ((pending && op.decision == model.PlanDecisionPending) ||
+						op.decision == model.PlanDecisionAccepted ||
+						canOpenNote ||
+						op.kind == model.PlanOpReplace)
+					isCurrent := pending && op.decision == model.PlanDecisionPending && activePage == op.page
+
+					rowID := fmt.Sprintf("plan-op-row-%d-%d", msgIdx, idx)
+					row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinHeight(theme.HeightCompact).
+						Padding(theme.Space2, theme.Space6).Gap(theme.Space6).
+						AlignItems(ui.Center).Radius(theme.RadiusSM).Label(op.label)
+					if rowCanOpen {
+						row.Cursor(ui.CursorPointer)
+					}
+					bui.ListRowSurface(row, isCurrent, rowCanOpen && row.Hovered())
+					bui.Probe(row, rowID)
+					nameCol := pal.Text
+					if op.decision == model.PlanDecisionRejected || status == "rejected" || status == "undone" {
+						nameCol = pal.TextSecondary
+					}
+					row.Children(func() {
+						icons.Draw(cUI, icons.FileIconOrDefault(filepath.Base(op.label)), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
+						ui.Text(cUI, op.label).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							TextColor(nameCol).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						ui.Text(cUI, opStatus).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(opCol).SingleLine().Shrink(0)
+					})
+					if row.Clicked() && rowCanOpen {
+						c.OpenPlanPage(planID, idx)
+						c.SetFullscreen(false)
+					}
 				}
-			} else if host != nil && canOpenNote && firstPage != "" {
-				if path, exists, err := LocatePlanNote(host, planRoot, firstPage); err == nil && exists && host.OpenNote(path, 0) == nil {
-					c.SetFullscreen(false)
-				}
-			}
+			})
 		}
 
 		if lastError != "" {
@@ -230,13 +334,19 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Wrap().Children(func() {
 				switch status {
 				case "pending":
+					rejectLabel := theme.Tr("拒绝", "Reject")
+					acceptLabel := theme.Tr("接受", "Accept")
+					if multiFile {
+						rejectLabel = theme.Tr("全部拒绝", "Reject all")
+						acceptLabel = theme.Tr("全部接受", "Accept all")
+					}
 					rejIc := icons.Close
-					rejectBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-reject-%d", msgIdx), theme.Tr("拒绝", "Reject"), &rejIc, bui.ButtonSecondary, inFlight)
+					rejectBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-reject-%d", msgIdx), rejectLabel, &rejIc, bui.ButtonSecondary, inFlight)
 					if rejectBtn.Clicked() && !inFlight {
 						_ = c.RejectPlan(convID, msgIdx)
 					}
 					accIc := icons.Check
-					acceptBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-accept-%d", msgIdx), theme.Tr("接受", "Accept"), &accIc, bui.ButtonPrimary, inFlight)
+					acceptBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-accept-%d", msgIdx), acceptLabel, &accIc, bui.ButtonPrimary, inFlight)
 					if acceptBtn.Clicked() && !inFlight {
 						_ = c.AcceptPlan(convID, msgIdx)
 					}

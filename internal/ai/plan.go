@@ -12,11 +12,22 @@ import (
 	"strings"
 	"time"
 
+	"block/internal/codepreview"
+	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/textmerge"
 	"block/internal/theme"
 	bui "block/internal/ui"
 )
+
+type planPageHost interface {
+	PreviewBatchPlanPage(ctx context.Context, plan *model.BatchPlan, opIdx int) error
+	ClearPlanPagePreview(planID, page, root string)
+}
+
+type planOpsResolverHost interface {
+	ResolvePlanReviewOps(plan *model.BatchPlan)
+}
 
 type planSelKey struct {
 	convID uint64
@@ -172,7 +183,63 @@ func unclosedConstructs(src string) []string {
 	return issues
 }
 
-func checkMarkdownPreflight(before, after string) bool {
+func extractMindMapBlocks(src string) []string {
+	var blocks []string
+	var fenceChar byte
+	var fenceWidth int
+	inFence := false
+	isMindMap := false
+	var buf strings.Builder
+
+	for _, raw := range strings.Split(src, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		trimmed := strings.TrimLeft(line, " \t")
+		if inFence {
+			w := 0
+			for w < len(trimmed) && trimmed[w] == fenceChar {
+				w++
+			}
+			if w >= fenceWidth && strings.TrimSpace(trimmed[w:]) == "" {
+				if isMindMap {
+					blocks = append(blocks, buf.String())
+					buf.Reset()
+					isMindMap = false
+				}
+				inFence = false
+				continue
+			}
+			if isMindMap {
+				if buf.Len() > 0 {
+					buf.WriteByte('\n')
+				}
+				buf.WriteString(line)
+			}
+			continue
+		}
+		if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+			ch := trimmed[0]
+			w := 0
+			for w < len(trimmed) && trimmed[w] == ch {
+				w++
+			}
+			if w >= 3 && !(ch == '`' && strings.ContainsRune(trimmed[w:], '`')) {
+				inFence = true
+				fenceChar = ch
+				fenceWidth = w
+				info := strings.TrimSpace(trimmed[w:])
+				lang := info
+				if sp := strings.IndexAny(info, " \t"); sp >= 0 {
+					lang = info[:sp]
+				}
+				isMindMap = codepreview.CanonicalLanguage(lang) == "mindmap"
+				buf.Reset()
+			}
+		}
+	}
+	return blocks
+}
+
+func validateMarkdownPreflight(before, after string) error {
 	prev := unclosedConstructs(before)
 	for _, code := range unclosedConstructs(after) {
 		found := false
@@ -184,10 +251,30 @@ func checkMarkdownPreflight(before, after string) bool {
 			}
 		}
 		if !found {
-			return false
+			return errors.New(theme.Tr("最终内容包含新增的未闭合代码围栏或破损 HTML 表格标签", "The result adds an unclosed code fence or malformed HTML table tags"))
 		}
 	}
-	return true
+	afterMaps := extractMindMapBlocks(after)
+	if len(afterMaps) > 0 {
+		prevCounts := make(map[string]int)
+		for _, blk := range extractMindMapBlocks(before) {
+			prevCounts[blk]++
+		}
+		for _, blk := range afterMaps {
+			if prevCounts[blk] > 0 {
+				prevCounts[blk]--
+				continue
+			}
+			if err := mindmap.ValidateSourceSyntax(blk); err != nil {
+				return fmt.Errorf("%s: %w", theme.Tr("思维导图代码块语法有误", "Mind map block syntax error"), err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkMarkdownPreflight(before, after string) bool {
+	return validateMarkdownPreflight(before, after) == nil
 }
 
 func validateRelativePagePath(page string) error {
@@ -307,8 +394,8 @@ func buildBatchPlan(ctx context.Context, scope notebookScope, root *os.Root, arg
 		}
 	}
 	for _, op := range ops {
-		if !checkMarkdownPreflight(op.Old, op.New) {
-			return fail(theme.Tr("最终内容包含新增的未闭合代码围栏或破损 HTML 表格标签", "The result adds an unclosed code fence or malformed HTML table tags"))
+		if err := validateMarkdownPreflight(op.Old, op.New); err != nil {
+			return fail(err.Error())
 		}
 	}
 	summary, _ := args["summary"].(string)
@@ -326,6 +413,10 @@ func buildBatchPlan(ctx context.Context, scope notebookScope, root *os.Root, arg
 }
 
 func (c *Controller) linkPlanLocked(convID uint64, msgIdx int) *model.BatchPlan {
+	return c.linkPlanOpLocked(convID, msgIdx, -1)
+}
+
+func (c *Controller) linkPlanOpLocked(convID uint64, msgIdx int, opIdx int) *model.BatchPlan {
 	conv := c.findConvLocked(convID)
 	if conv == nil || msgIdx < 0 || msgIdx >= len(conv.Messages) {
 		return nil
@@ -338,7 +429,16 @@ func (c *Controller) linkPlanLocked(convID uint64, msgIdx int) *model.BatchPlan 
 	if err != nil || len(ops) == 0 {
 		return nil
 	}
-	op := ops[0]
+	if len(ops) != len(plan.Ops) {
+		plan.Ops = ops
+	}
+	if opIdx < 0 || opIdx >= len(plan.Ops) {
+		opIdx = plan.NextPendingOpIndex(-1)
+		if opIdx < 0 {
+			opIdx = 0
+		}
+	}
+	op := plan.Ops[opIdx]
 	before, after := op.Old, op.New
 	name, err := noteFilename(op.Page)
 	if err != nil || plan.Root == "" {
@@ -361,8 +461,44 @@ func (c *Controller) linkPlanLocked(convID uint64, msgIdx int) *model.BatchPlan 
 	// a caller asks for individual rows.
 	c.planSelectionLocked(convID, msgIdx, op.Page, before, after)
 	preview := *plan
-	preview.Ops = ops
+	preview.Ops = slices.Clone(plan.Ops)
 	return &preview
+}
+
+func (c *Controller) findPlanLocked(planID string) (uint64, int, *model.BatchPlan) {
+	if planID == "" {
+		return 0, -1, nil
+	}
+	if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == planID {
+		return c.activePlan.ConvID, c.activePlan.MsgIndex, c.activePlan.Plan
+	}
+	if conv := c.findConvLocked(c.currentID); conv != nil {
+		for i := len(conv.Messages) - 1; i >= 0; i-- {
+			if p := conv.Messages[i].Plan; p != nil && p.ID == planID {
+				return conv.ID, i, p
+			}
+		}
+	}
+	for ci := range c.convs {
+		conv := &c.convs[ci]
+		for i := len(conv.Messages) - 1; i >= 0; i-- {
+			if p := conv.Messages[i].Plan; p != nil && p.ID == planID {
+				return conv.ID, i, p
+			}
+		}
+	}
+	return 0, -1, nil
+}
+
+func finalPlanStatus(plan *model.BatchPlan) string {
+	if plan != nil {
+		for i := range plan.Ops {
+			if plan.Ops[i].Decision == model.PlanDecisionAccepted {
+				return "applied"
+			}
+		}
+	}
+	return "rejected"
 }
 
 func (c *Controller) linkLatestPendingPlanLocked() *model.BatchPlan {
@@ -418,6 +554,248 @@ func (c *Controller) ActivePlan() *ActivePlanPreview {
 	}
 	cp := *c.activePlan
 	return &cp
+}
+
+// ActivePlanSnapshot returns a thread-safe cloned snapshot of the active plan preview.
+func (c *Controller) ActivePlanSnapshot() *ActivePlanPreview {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.activePlan == nil || c.activePlan.Plan == nil {
+		return nil
+	}
+	cp := *c.activePlan
+	planCopy := *c.activePlan.Plan
+	planCopy.Ops = slices.Clone(c.activePlan.Plan.Ops)
+	if c.activePlan.Plan.Expected != nil {
+		planCopy.Expected = maps.Clone(c.activePlan.Plan.Expected)
+	}
+	cp.Plan = &planCopy
+	return &cp
+}
+
+// PlanInFlight reports whether planID is currently executing a disk apply/undo.
+func (c *Controller) PlanInFlight(planID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.planInFlight != "" && (planID == "" || c.planInFlight == planID)
+}
+
+// OpenPlanPage switches the editor preview (or opens the note) to opIdx of planID.
+func (c *Controller) OpenPlanPage(planID string, opIdx int) {
+	c.mu.Lock()
+	convID, msgIdx, plan := c.findPlanLocked(planID)
+	if plan == nil || opIdx < 0 || opIdx >= len(plan.Ops) {
+		c.mu.Unlock()
+		return
+	}
+	op := plan.Ops[opIdx]
+	status := plan.Status
+	planRoot := plan.Root
+	host := c.host
+	var linkedPlan *model.BatchPlan
+	if status == "pending" && op.Decision == model.PlanDecisionPending {
+		linkedPlan = c.linkPlanOpLocked(convID, msgIdx, opIdx)
+	}
+	c.mu.Unlock()
+	if host == nil {
+		return
+	}
+	if linkedPlan != nil {
+		if nav, ok := host.(planPageHost); ok {
+			_ = nav.PreviewBatchPlanPage(context.Background(), linkedPlan, opIdx)
+		} else {
+			_ = host.PreviewPlanInEditor(linkedPlan)
+		}
+	} else if op.Decision == model.PlanDecisionAccepted || status == "applied" || status == "undo_conflict" || op.Kind == model.PlanOpReplace {
+		if path, exists, err := LocatePlanNote(host, planRoot, op.Page); err == nil && exists {
+			_ = host.OpenNote(path, 0)
+		}
+	}
+	c.requestRedraw()
+}
+
+// UpdatePlanPageDraft persists the editor's locally-resolved page Markdown (e.g. after
+// partial mindmap node accept/reject) onto the pending PlanOp so switching pages or
+// closing tabs never loses local decisions.
+func (c *Controller) UpdatePlanPageDraft(planID, page, resolvedNew string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	convID, msgIdx, plan := c.findPlanLocked(planID)
+	if plan == nil || plan.Status != "pending" || c.planInFlight == plan.ID {
+		return
+	}
+	opIdx := plan.OpIndexForPage(page)
+	if opIdx < 0 || plan.Ops[opIdx].Decision != model.PlanDecisionPending {
+		return
+	}
+	plan.Ops[opIdx].New = resolvedNew
+	if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID && c.activePlan.Page == plan.Ops[opIdx].Page {
+		c.activePlan.AfterText = resolvedNew
+	}
+	delete(c.planSelections, planSelKey{convID: convID, msgIdx: msgIdx, page: plan.Ops[opIdx].Page})
+}
+
+// AcceptPlanPage atomically applies a single page of a pending multi-page (or single-page)
+// plan to disk, marks it accepted, and advances to the next pending page (or finalizes the plan).
+func (c *Controller) AcceptPlanPage(planID, page, resolvedNew string, hasResolved bool) error {
+	c.mu.Lock()
+	convID, msgIdx, plan := c.findPlanLocked(planID)
+	if plan == nil || plan.Status != "pending" || !c.providerCfg.Enabled {
+		c.mu.Unlock()
+		return errors.New(theme.Tr("计划已失效", "The plan is no longer valid"))
+	}
+	if c.planInFlight != "" {
+		c.mu.Unlock()
+		return errors.New(theme.Tr("计划无法在当前状态下执行", "The plan cannot run in its current state"))
+	}
+	if collapsed, err := collapsePlanOps(plan); err == nil && len(collapsed) != len(plan.Ops) {
+		plan.Ops = collapsed
+	}
+	opIdx := plan.OpIndexForPage(page)
+	if opIdx < 0 {
+		c.mu.Unlock()
+		return errors.New(theme.Tr("计划中找不到对应页面", "The page was not found in this plan"))
+	}
+	if plan.Ops[opIdx].Decision != model.PlanDecisionPending {
+		c.mu.Unlock()
+		return nil
+	}
+	op := plan.Ops[opIdx]
+	if hasResolved {
+		op.New = resolvedNew
+	} else {
+		op.New = c.selectedPlanTextLocked(convID, msgIdx, op.Page, op.Old, op.New)
+	}
+	singlePlan := model.BatchPlan{
+		ID:       plan.ID,
+		Summary:  plan.Summary,
+		Root:     plan.Root,
+		Ops:      []model.PlanOp{op},
+		Expected: map[string]string{op.Page: plan.Expected[op.Page]},
+		Status:   "pending",
+	}
+	host := c.host
+	c.planInFlight = plan.ID
+	c.mu.Unlock()
+
+	var err error
+	if host == nil {
+		err = errors.New(theme.Tr("没有可用的工作区", "No workspace is available"))
+	} else {
+		err = host.ApplyBatchPlan(&singlePlan)
+	}
+
+	var linkedNext *model.BatchPlan
+	nextIdx := -1
+	finished := false
+	c.mu.Lock()
+	c.planInFlight = ""
+	if err != nil {
+		plan.LastError = err.Error()
+		plan.ConfirmForceUndo = false
+		c.persistChatsLocked()
+	} else {
+		plan.LastError = ""
+		plan.ConfirmForceUndo = false
+		if len(singlePlan.Ops) > 0 {
+			updated := singlePlan.Ops[0]
+			updated.Decision = model.PlanDecisionAccepted
+			plan.Ops[opIdx] = updated
+		} else {
+			plan.Ops[opIdx].Decision = model.PlanDecisionAccepted
+		}
+		if singlePlan.Expected != nil {
+			if plan.Expected == nil {
+				plan.Expected = make(map[string]string, len(plan.Ops))
+			}
+			if exp, ok := singlePlan.Expected[op.Page]; ok {
+				plan.Expected[op.Page] = exp
+			}
+		}
+		nextIdx = plan.NextPendingOpIndex(opIdx)
+		if nextIdx >= 0 {
+			linkedNext = c.linkPlanOpLocked(convID, msgIdx, nextIdx)
+		} else {
+			finished = true
+			plan.Status = finalPlanStatus(plan)
+			if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
+				c.clearActivePlanLocked()
+			}
+		}
+		c.persistChatsLocked()
+	}
+	c.mu.Unlock()
+
+	if err == nil && host != nil {
+		if nextIdx >= 0 && linkedNext != nil {
+			if nav, ok := host.(planPageHost); ok {
+				_ = nav.PreviewBatchPlanPage(context.Background(), linkedNext, nextIdx)
+			}
+		} else if finished {
+			_ = host.RejectBatchPlan(planID)
+		}
+	}
+	c.requestRedraw()
+	return err
+}
+
+// RejectPlanPage rejects a single page of a pending plan without modifying disk,
+// clears its review preview, and advances to the next pending page (or finalizes the plan).
+func (c *Controller) RejectPlanPage(planID, page string) error {
+	c.mu.Lock()
+	convID, msgIdx, plan := c.findPlanLocked(planID)
+	if plan == nil || plan.Status != "pending" {
+		c.mu.Unlock()
+		return nil
+	}
+	if c.planInFlight == plan.ID {
+		c.mu.Unlock()
+		return errors.New(theme.Tr("计划无法在当前状态下执行", "The plan cannot run in its current state"))
+	}
+	opIdx := plan.OpIndexForPage(page)
+	if opIdx < 0 {
+		c.mu.Unlock()
+		return errors.New(theme.Tr("计划中找不到对应页面", "The page was not found in this plan"))
+	}
+	if plan.Ops[opIdx].Decision != model.PlanDecisionPending {
+		c.mu.Unlock()
+		return nil
+	}
+	opPage := plan.Ops[opIdx].Page
+	planRoot := plan.Root
+	plan.Ops[opIdx].Decision = model.PlanDecisionRejected
+	plan.LastError = ""
+	plan.ConfirmForceUndo = false
+	host := c.host
+
+	var linkedNext *model.BatchPlan
+	nextIdx := plan.NextPendingOpIndex(opIdx)
+	finished := false
+	if nextIdx >= 0 {
+		linkedNext = c.linkPlanOpLocked(convID, msgIdx, nextIdx)
+	} else {
+		finished = true
+		plan.Status = finalPlanStatus(plan)
+		if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
+			c.clearActivePlanLocked()
+		}
+	}
+	c.persistChatsLocked()
+	c.mu.Unlock()
+
+	if host != nil {
+		if nav, ok := host.(planPageHost); ok {
+			nav.ClearPlanPagePreview(planID, opPage, planRoot)
+			if nextIdx >= 0 && linkedNext != nil {
+				_ = nav.PreviewBatchPlanPage(context.Background(), linkedNext, nextIdx)
+			}
+		}
+		if finished {
+			_ = host.RejectBatchPlan(planID)
+		}
+	}
+	c.requestRedraw()
+	return nil
 }
 
 // PlanDiffLines returns the selective diff lines for the specified plan page.
@@ -581,33 +959,99 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 		return errors.New(theme.Tr("计划无法在当前状态下执行", "The plan cannot run in its current state"))
 	}
 	selected, err := collapsePlanOps(plan)
-	if err == nil && review != nil && len(review.Ops) != len(selected) {
-		err = errors.New(theme.Tr("计划预览已失效", "The plan preview is no longer valid"))
+	if err == nil && len(selected) != len(plan.Ops) {
+		plan.Ops = selected
 	}
-	if err == nil && !undo {
-		for i := range selected {
-			op := &selected[i]
-			if review == nil {
-				op.New = c.selectedPlanTextLocked(convID, msgIdx, op.Page, op.Old, op.New)
-			} else {
-				preview := review.Ops[i]
-				if preview.Page != op.Page || preview.Old != op.Old || preview.Kind != op.Kind {
-					err = errors.New(theme.Tr("计划预览已失效", "The plan preview is no longer valid"))
-					break
+
+	var targetOps []model.PlanOp
+	var targetIndices []int
+	if err == nil {
+		if undo {
+			for i := range selected {
+				if selected[i].Decision == model.PlanDecisionRejected {
+					continue
 				}
-				op.New = preview.New
+				targetOps = append(targetOps, selected[i])
+				targetIndices = append(targetIndices, i)
+			}
+			if len(targetOps) == 0 {
+				plan.Status = "undone"
+				plan.LastError = ""
+				plan.ConfirmForceUndo = false
+				if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
+					c.clearActivePlanLocked()
+				}
+				c.persistChatsLocked()
+				c.mu.Unlock()
+				c.requestRedraw()
+				return nil
+			}
+		} else {
+			for i := range selected {
+				if selected[i].Decision != model.PlanDecisionPending {
+					continue
+				}
+				op := selected[i]
+				if review == nil {
+					op.New = c.selectedPlanTextLocked(convID, msgIdx, op.Page, op.Old, op.New)
+				} else {
+					revIdx := i
+					if revIdx >= len(review.Ops) || review.Ops[revIdx].Page != op.Page {
+						revIdx = review.OpIndexForPage(op.Page)
+					}
+					if revIdx < 0 || revIdx >= len(review.Ops) {
+						err = errors.New(theme.Tr("计划预览已失效", "The plan preview is no longer valid"))
+						break
+					}
+					preview := review.Ops[revIdx]
+					if preview.Page != op.Page || preview.Old != op.Old || preview.Kind != op.Kind {
+						err = errors.New(theme.Tr("计划预览已失效", "The plan preview is no longer valid"))
+						break
+					}
+					op.New = preview.New
+				}
+				targetOps = append(targetOps, op)
+				targetIndices = append(targetIndices, i)
+			}
+			if err == nil && len(targetOps) == 0 {
+				plan.Status = finalPlanStatus(plan)
+				plan.LastError = ""
+				plan.ConfirmForceUndo = false
+				if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
+					c.clearActivePlanLocked()
+				}
+				host := c.host
+				c.persistChatsLocked()
+				c.mu.Unlock()
+				if host != nil {
+					_ = host.RejectBatchPlan(plan.ID)
+				}
+				c.requestRedraw()
+				return nil
 			}
 		}
 	}
+
 	writePlan := *plan
-	writePlan.Ops = selected
+	writePlan.Ops = targetOps
 	if plan.Expected != nil {
-		writePlan.Expected = maps.Clone(plan.Expected)
+		writePlan.Expected = make(map[string]string, len(targetOps))
+		for _, op := range targetOps {
+			if exp, ok := plan.Expected[op.Page]; ok {
+				writePlan.Expected[op.Page] = exp
+			}
+		}
 	}
 	writePlan.ForceUndo = undo && forceUndo
 	host := c.host
 	c.planInFlight = plan.ID
 	c.mu.Unlock()
+
+	if err == nil && !undo && review == nil && host != nil {
+		if resolver, ok := host.(planOpsResolverHost); ok {
+			resolver.ResolvePlanReviewOps(&writePlan)
+		}
+	}
 
 	if err == nil {
 		switch {
@@ -635,13 +1079,24 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 		if undo {
 			plan.Status = "undone"
 		} else {
-			plan.Ops = writePlan.Ops
-			if writePlan.Expected != nil {
-				plan.Expected = writePlan.Expected
+			for k, origIdx := range targetIndices {
+				if k < len(writePlan.Ops) && origIdx < len(plan.Ops) {
+					updated := writePlan.Ops[k]
+					updated.Decision = model.PlanDecisionAccepted
+					plan.Ops[origIdx] = updated
+					if writePlan.Expected != nil {
+						if plan.Expected == nil {
+							plan.Expected = make(map[string]string, len(plan.Ops))
+						}
+						if exp, ok := writePlan.Expected[updated.Page]; ok {
+							plan.Expected[updated.Page] = exp
+						}
+					}
+				}
 			}
 			plan.Status = "applied"
 		}
-		if c.activePlan != nil && c.activePlan.Plan.ID == plan.ID {
+		if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == plan.ID {
 			c.clearActivePlanLocked()
 		}
 		c.persistChatsLocked()
@@ -655,22 +1110,25 @@ func (c *Controller) applyReviewedPlan(convID uint64, msgIdx int, review *model.
 func (c *Controller) DismissEditorPlan(planID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	conv := c.findConvLocked(c.currentID)
-	if conv == nil || planID == "" || c.planInFlight == planID {
+	if planID == "" || c.planInFlight == planID {
 		return
 	}
-	for _, message := range conv.Messages {
-		if plan := message.Plan; plan != nil && plan.ID == planID && plan.Status == "pending" {
-			plan.Status = "rejected"
-			plan.LastError = ""
-			plan.ConfirmForceUndo = false
-			if c.activePlan != nil && c.activePlan.Plan.ID == planID {
-				c.clearActivePlanLocked()
-			}
-			c.persistChatsLocked()
-			return
+	_, _, plan := c.findPlanLocked(planID)
+	if plan == nil || plan.Status != "pending" {
+		return
+	}
+	for i := range plan.Ops {
+		if plan.Ops[i].Decision == model.PlanDecisionPending {
+			plan.Ops[i].Decision = model.PlanDecisionRejected
 		}
 	}
+	plan.Status = finalPlanStatus(plan)
+	plan.LastError = ""
+	plan.ConfirmForceUndo = false
+	if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == planID {
+		c.clearActivePlanLocked()
+	}
+	c.persistChatsLocked()
 }
 
 // RetryPlan rejects a pending plan and resends the user request that produced it.
@@ -698,10 +1156,15 @@ func (c *Controller) RetryPlan(planID string) error {
 			if ask == nil || strings.TrimSpace(ask.Content) == "" {
 				break
 			}
-			plan.Status = "rejected"
+			for k := range plan.Ops {
+				if plan.Ops[k].Decision == model.PlanDecisionPending {
+					plan.Ops[k].Decision = model.PlanDecisionRejected
+				}
+			}
+			plan.Status = finalPlanStatus(plan)
 			plan.LastError = ""
 			plan.ConfirmForceUndo = false
-			if c.activePlan != nil && c.activePlan.Plan.ID == planID {
+			if c.activePlan != nil && c.activePlan.Plan != nil && c.activePlan.Plan.ID == planID {
 				c.clearActivePlanLocked()
 			}
 			c.persistChatsLocked()
@@ -729,7 +1192,7 @@ func (c *Controller) RetryPlan(planID string) error {
 	return nil
 }
 
-// RejectPlan cancels a pending plan without touching any files on disk.
+// RejectPlan cancels any remaining pending ops in a plan without touching files on disk.
 func (c *Controller) RejectPlan(convID uint64, msgIdx int) error {
 	c.mu.Lock()
 	conv := c.findConvLocked(convID)
@@ -742,7 +1205,12 @@ func (c *Controller) RejectPlan(convID uint64, msgIdx int) error {
 		c.mu.Unlock()
 		return nil
 	}
-	plan.Status = "rejected"
+	for i := range plan.Ops {
+		if plan.Ops[i].Decision == model.PlanDecisionPending {
+			plan.Ops[i].Decision = model.PlanDecisionRejected
+		}
+	}
+	plan.Status = finalPlanStatus(plan)
 	plan.LastError = ""
 	plan.ConfirmForceUndo = false
 	if c.activePlan != nil && c.activePlan.ConvID == convID && c.activePlan.MsgIndex == msgIdx {
