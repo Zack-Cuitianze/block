@@ -890,7 +890,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 									Center().Cursor(ui.CursorPointer).Label(names[idx])
 								if idx == style {
 									if mode == "frame" {
-										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.Border)
+										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.SelectedBorder)
 										bui.Elevate(btn, theme.ElevationRaised)
 									} else {
 										btn.Background(pal.Selected).Border(1.2, pal.Accent)
