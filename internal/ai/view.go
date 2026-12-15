@@ -823,42 +823,6 @@ func needsModelLabelTooltip(label string) bool {
 	return len([]rune(label)) > 28
 }
 
-// Model pickers use the same ascending levels as the footer. A focused search
-// field can consume arrows before the overlay sees them, so handle both routes.
-func bindThinkingShortcuts(panel ui.Element, levels []ThinkingOption, current *string, save func(string) error) func(ui.TextKey) bool {
-	step := func(key ui.Key) {
-		for i, level := range levels {
-			if level.Value != *current {
-				continue
-			}
-			if key == ui.KeyUp {
-				i++
-			} else {
-				i--
-			}
-			if i >= 0 && i < len(levels) && save(levels[i].Value) == nil {
-				*current = levels[i].Value
-			}
-			return
-		}
-	}
-	for _, key := range []ui.Key{ui.KeyUp, ui.KeyDown} {
-		if panel.OverlayShortcut(ui.Ctrl, key) {
-			step(key)
-		}
-		if ui.Cmd != ui.Ctrl && panel.OverlayShortcut(ui.Cmd, key) {
-			step(key)
-		}
-	}
-	return func(k ui.TextKey) bool {
-		if (k.Mods != ui.Ctrl && k.Mods != ui.Cmd) || (k.Key != ui.KeyUp && k.Key != ui.KeyDown) {
-			return false
-		}
-		step(k.Key)
-		return true
-	}
-}
-
 func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
 	if !c.deckOpen {
@@ -1084,7 +1048,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		EstHeight:     popH,
 		MaxHeightCap:  max(winH-16, bui.MinScrollHeight),
 		NoPadding:     true,
-		AutoFocus:     !showSearch,
 		FixedHeight:   true,
 		DisableMotion: bui.IsProbeEnabled(),
 		OnClose: func() {
@@ -1093,11 +1056,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 			c.mu.Unlock()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
-		saveThinking := func(level string) error {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			return c.setBackendThinkingLocked(selected, level)
-		}
 		panel.Children(func() {
 			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple configured backends exist).
@@ -1116,7 +1074,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					})
 				}
 
-				thinkingKey := bindThinkingShortcuts(panel, thinkLevels, &effThinking, saveThinking)
 				centerCol := ui.Column(cUI.Key("ai-deck-center")).Grow(1).MinWidth(0)
 				type deckModelCursorKey struct{}
 				deckCursor := ui.Local(centerCol, deckModelCursorKey{}, func() int { return -1 })
@@ -1148,9 +1105,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								c.mu.Unlock()
 							}
 							sInput.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-								if thinkingKey(k) {
-									return true
-								}
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
@@ -1418,7 +1372,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 										ui.Text(cUI, lv.Label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
 									})
 									if btn.Clicked() {
-										_ = saveThinking(level)
+										c.mu.Lock()
+										_ = c.setBackendThinkingLocked(selected, level)
+										c.mu.Unlock()
 									}
 								}
 							})
@@ -3315,14 +3271,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 			c.mu.Unlock()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
-		saveThinking := func(level string) error {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			next := c.annotCfg
-			next.Thinking = level
-			return c.saveAnnotationConfigLocked(next)
-		}
-		thinkingKey := bindThinkingShortcuts(panel, annotThinkLevels, &effAnnotThinking, saveThinking)
 		panel.Children(func() {
 			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple backends are configured).
@@ -3415,9 +3363,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								filteredAnnot = filterAnnotChoices(query)
 							}
 							in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-								if thinkingKey(k) {
-									return true
-								}
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
@@ -3625,7 +3570,11 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 										ui.Text(cUI, lv.Label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
 									})
 									if btn.Clicked() {
-										_ = saveThinking(level)
+										c.mu.Lock()
+										next := c.annotCfg
+										next.Thinking = level
+										_ = c.saveAnnotationConfigLocked(next)
+										c.mu.Unlock()
 									}
 								}
 							})
