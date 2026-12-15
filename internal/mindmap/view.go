@@ -1603,7 +1603,7 @@ type zoomGlide struct {
 const (
 	focusDuration    = 150 * time.Millisecond
 	camGlideDuration = 200 * time.Millisecond
-	zoomGlideRate    = 19.0 // exponential damping rate (1/s); ~95% settled in ~158ms
+	zoomGlideRate    = 42.0 // exponential damping rate (1/s); ~95% settled in ~71ms
 )
 
 // trackFocus notices selection and edit changes wherever they came from
@@ -6710,7 +6710,7 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 	if ev.Momentum || st.Panning {
 		return false
 	}
-	const sensitivity = 0.85 // Scale logarithmic deltas equally in both directions.
+	const sensitivity = 2.6 // Scale logarithmic deltas equally in both directions.
 	switch {
 	case ev.Kind == ui.InputZoom:
 		if !(ev.Scale > 0) || ev.Scale == 1 {
@@ -6754,7 +6754,7 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 // Allow two quick notches, then limit the sustained rate in log space.
 // A time budget keeps accelerated wheel events independent of event frequency.
 func (st *BlockState) wheelZoom(x, y float32, delta float64) {
-	const burst, rate = 0.32, 3.3
+	const burst, rate = 0.76, 6.0
 	now := time.Now()
 	used := math.Max(0, math.Abs(st.wheelZoomUsed)-rate*now.Sub(st.wheelZoomAt).Seconds())
 	if delta*st.wheelZoomUsed < 0 {
