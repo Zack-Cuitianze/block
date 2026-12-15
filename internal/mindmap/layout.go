@@ -666,11 +666,14 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 			title       bool
 		}
 		var spans map[string]span
+		var inset float32
 		for _, ch := range list {
+			var pad float32
 			for _, m := range ch.Decor.Marks {
 				if m.Kind != "frame" && m.Kind != "summary" {
 					continue
 				}
+				pad += markPad
 				if spans == nil {
 					spans = make(map[string]span)
 				}
@@ -682,6 +685,12 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 				v.last = ch
 				spans[m.ID] = v
 			}
+			inset = max(inset, pad)
+		}
+		// Finish a curve before entering the widest frame in its column.
+		// The right and left columns of a balanced map keep independent gaps.
+		for _, ch := range list {
+			ch.branchInset = inset
 		}
 		for _, v := range spans {
 			a := margins[v.first]
@@ -738,6 +747,12 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	calcSub(root)
 
 	// Pass 3: top-down placement.
+	gapFor := func(base float32, children []*Node) float32 {
+		if len(children) == 0 {
+			return base
+		}
+		return base + max(0, children[0].branchInset-markPad)
+	}
 	var place func(n *Node, x, y float32, dir int)
 	place = func(n *Node, x, y float32, dir int) {
 		n.Dir = dir
@@ -756,16 +771,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		if n.Depth == 0 {
 			gap = layoutRootGap
 		}
-		// Keep the shared stem on the parent side of every sibling frame.
-		for _, child := range n.Children {
-			count := 0
-			for _, m := range child.Decor.Marks {
-				if m.Kind == "frame" {
-					count++
-				}
-			}
-			gap = max(gap, 36+markPad*float32(count))
-		}
+		gap = gapFor(gap, n.Children)
 		nextX := n.X - gap
 		if dir > 0 {
 			nextX = n.X + n.W + gap
@@ -788,13 +794,13 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		curY := -sumHeight(0, rightKids) / 2
 		for _, ch := range rightKids {
 			curY += margins[ch].top
-			place(ch, root.W/2+layoutRootGap, curY+ch.SubH/2, 1)
+			place(ch, root.W/2+gapFor(layoutRootGap, rightKids), curY+ch.SubH/2, 1)
 			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 		curY = -sumHeight(0, leftKids) / 2
 		for _, ch := range leftKids {
 			curY += margins[ch].top
-			place(ch, -root.W/2-layoutRootGap, curY+ch.SubH/2, -1)
+			place(ch, -root.W/2-gapFor(layoutRootGap, leftKids), curY+ch.SubH/2, -1)
 			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 	} else if mode == LayoutBoth {
@@ -1533,7 +1539,7 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 				if wx >= minCX && wx <= maxCX && wy >= minCY && wy <= maxCY {
 					var buf [33][2]float32
 					look := n.layoutLook
-					pts := look.points(&buf, px, py, nx, ny, 1, n.Depth == 1)
+					pts := look.points(&buf, px, py, nx, ny, 1, n.Depth == 1, n.branchInset)
 					for i := 1; i < len(pts); i++ {
 						// A common vertical stem has no single selectable child.
 						if (n.Depth > 1 && i < len(pts)-6 && look != sketchLook && look != pillLook) || (look == chartLook && i < len(pts)-1) {
@@ -1942,6 +1948,8 @@ func (m *nodeMotion) progress(now time.Time, target float32) float32 {
 }
 
 type branchTip struct {
+	inset       float32
+	customTone  bool
 	x, y        float32
 	dir, branch int
 }
@@ -1952,7 +1960,7 @@ func incomingTip(n *Node) branchTip {
 		x += n.W
 	}
 
-	return branchTip{x, y, n.Dir, n.Branch}
+	return branchTip{x: x, y: y, dir: n.Dir, branch: n.Branch, inset: n.branchInset, customTone: n.customTone}
 }
 
 // selShape is a selection highlight in world units, so one shape can glide
@@ -2231,7 +2239,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						sw = 2.2
 					}
 					width := max(sw*scale, 1)
-					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, diffDashedEdge, wyToScreen(visMinY), wyToScreen(visMaxY), look)
+					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, diffDashedEdge, wyToScreen(visMinY), wyToScreen(visMaxY), look, n.branchInset)
 				}
 			}
 
@@ -2249,7 +2257,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if max(y, tip.y) < visMinY || min(y, tip.y) > visMaxY || max(x, tip.x) < visMinX || min(x, tip.x) > visMaxX {
 							continue
 						}
-						drawBranch(p, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), scale, n.Depth == 0, remaining, max(1.6*scale, 1), look.color(&Node{Branch: tip.branch, Depth: n.Depth + 1, customTone: n.customTone}, pal).Alpha(remaining), false, wyToScreen(visMinY), wyToScreen(visMaxY), look)
+						drawBranch(p, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), scale, n.Depth == 0, remaining, max(1.6*scale, 1), look.color(&Node{Branch: tip.branch, Depth: n.Depth + 1, customTone: tip.customTone}, pal).Alpha(remaining), false, wyToScreen(visMinY), wyToScreen(visMaxY), look, tip.inset)
 					}
 				}
 				edgeX, by, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, opt.ExportMode)
@@ -3037,7 +3045,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					if targetNode.Dir > 0 {
 						x += parent.W
 					}
-					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H, parent.layoutLook)
+					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H, parent.layoutLook, 0)
 				}
 			}
 			// Floating ghost card following pointer with live drop-position semantics.

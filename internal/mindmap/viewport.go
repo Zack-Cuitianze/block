@@ -169,7 +169,7 @@ func (f *branchFan) overlaps(n *Node, dx, py, ny, scale float32, view Bounds) bo
 
 // Use the same samples for drawing and hit testing, including mirrored branches.
 // The first curve turns only once. Lower levels share a stem and two 8px bends.
-func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary, tuckRoot bool) [][2]float32 {
+func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary, tuckRoot bool, clearance float32) [][2]float32 {
 	pts := buf[:0]
 	dx, dy := x1-x0, y1-y0
 	sx, sy := float32(1), float32(1)
@@ -187,7 +187,7 @@ func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary, tuckR
 		if tuckRoot {
 			x0 -= sx * min(10*z, abs32(dx)*.15)
 		}
-		landing := x1 - sx*min(16*z, abs32(dx)*.25)
+		landing := x1 - sx*max(clearance, min(16*z, abs32(dx)*.25))
 		for i := 0; i <= 31; i++ {
 			t := float32(i) / 31
 			pts = append(pts, [2]float32{lerpFloat32(x0, landing, t*(.42+.58*t)), lerpFloat32(y0, y1, t*(2-t))})
@@ -208,13 +208,13 @@ func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary, tuckR
 	return append(pts, [2]float32{x1, y1})
 }
 
-func drawBranch(p *ui.Painter, x0, y0, x1, y1, z float32, primary bool, progress, width float32, col ui.Color, dashed bool, top, bottom float32, look mapLook) {
+func drawBranch(p *ui.Painter, x0, y0, x1, y1, z float32, primary bool, progress, width float32, col ui.Color, dashed bool, top, bottom float32, look mapLook, inset float32) {
 	width = max(.75, look.weight(width))
 	if progress <= 0 || max(y0,y1)<top || min(y0,y1)>bottom {
 		return
 	}
 	var buf [33][2]float32
-	pts := look.points(&buf, x0, y0, x1, y1, z, primary)
+	pts := look.points(&buf, x0, y0, x1, y1, z, primary, inset)
 	if progress < 1 {
 		// Both coordinates are monotone, so Manhattan length needs no extra pass.
 		remain := progress * (abs32(x1-pts[0][0]) + abs32(y1-y0))

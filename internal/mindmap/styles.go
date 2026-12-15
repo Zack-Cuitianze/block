@@ -111,17 +111,28 @@ func (look mapLook) weight(width float32) float32 {
 
 // Rounded geometry is shared with the full canvas. The sketched stroke has
 // deterministic, tapered offsets so panning never changes its outline.
-func (look mapLook) points(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool) [][2]float32 {
-	if look == chartLook && y1 != y0 {
-		mid := (x0 + x1) / 2
+func (look mapLook) points(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool, inset float32) [][2]float32 {
+	if abs32(x1-x0) < .01 || abs32(y1-y0) < .01 {
+		return append(buf[:0], [2]float32{x0, y0}, [2]float32{x1, y1})
+	}
+	endX := x1
+	if inset > 0 {
+		pad := min((inset+4)*z, abs32(x1-x0)*.9)
+		if x1 < x0 {
+			pad = -pad
+		}
+		endX -= pad
+	}
+	if look == chartLook {
+		mid := (x0 + endX) / 2
 		return append(buf[:0], [2]float32{x0, y0}, [2]float32{mid, y0}, [2]float32{mid, y1}, [2]float32{x1, y1})
 	}
 	if look == sketchLook || look == pillLook && !primary {
 		pts := buf[:0]
-		for i := 0; i <= 32; i++ {
-			t := float32(i) / 32
-			mid := (x0 + x1) / 2
-			x := cubicBezier1D(x0, mid, mid, x1, t)
+		for i := 0; i <= 31; i++ {
+			t := float32(i) / 31
+			mid := (x0 + endX) / 2
+			x := cubicBezier1D(x0, mid, mid, endX, t)
 			y := lerpFloat32(y0, y1, t*t*(3-2*t))
 			if look == sketchLook {
 				wiggle := float32(math.Sin(float64(t)*math.Pi*3)) * z * 4 * t * (1 - t)
@@ -130,9 +141,12 @@ func (look mapLook) points(buf *[33][2]float32, x0, y0, x1, y1, z float32, prima
 			}
 			pts = append(pts, [2]float32{x, y})
 		}
+		if endX != x1 {
+			pts = append(pts, [2]float32{x1, y1})
+		}
 		return pts
 	}
-	return branchPoints(buf, x0, y0, x1, y1, z, primary, look != minimalLook)
+	return branchPoints(buf, x0, y0, x1, y1, z, primary, look != minimalLook, abs32(endX-x1))
 }
 
 func (st *BlockState) openLooks(anchor ui.Rect, cb Callbacks) {
@@ -268,10 +282,10 @@ func drawLookSample(p *ui.Painter, r ui.Rect, look mapLook, pal theme.Palette) {
 		}
 		x, y := cx+dx*32*z, cy+dy*14*z
 		col := look.color(&Node{Depth: 1, Branch: i}, pal)
-		drawBranch(p, cx+dx*11*z, cy, x-dx*9*z, y, z*.18, true, 1, 1.35*z, col, false, r.Y, r.Y+r.H, look)
+		drawBranch(p, cx+dx*11*z, cy, x-dx*9*z, y, z*.18, true, 1, 1.35*z, col, false, r.Y, r.Y+r.H, look, 0)
 		for _, side := range []float32{-1, 1} {
 			ey := y + side*5*z
-			drawBranch(p, x+dx*9*z, y, cx+dx*51*z, ey, z*.22, false, 1, z, col, false, r.Y, r.Y+r.H, look)
+			drawBranch(p, x+dx*9*z, y, cx+dx*51*z, ey, z*.22, false, 1, z, col, false, r.Y, r.Y+r.H, look, 0)
 			box(cx+dx*56*z, ey, 10, 6, 2, i)
 		}
 		box(x, y, 18, 10, 1, i)

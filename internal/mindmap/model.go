@@ -130,6 +130,7 @@ type Node struct {
 	group      bool
 	customTone bool
 	layoutLook mapLook
+	branchInset float32            // inward extent of frames in this sibling column
 	markWidths map[string]float32 // measured label widths on the central topic
 	progress float32
 	ID       int     `json:"id"`
