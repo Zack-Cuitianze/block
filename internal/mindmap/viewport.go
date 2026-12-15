@@ -102,7 +102,7 @@ func (s *sceneIndex) eachVisible(view Bounds, fan *branchFan, paint func(*Node))
 }
 
 func (st *BlockState) panScene() *sceneIndex {
-	if st.Panning && st.layoutCacheValid && st.layoutCacheRoot == st.Root {
+	if st.cameraMoving() && st.layoutCacheValid && st.layoutCacheRoot == st.Root {
 		return st.scene
 	}
 	return nil

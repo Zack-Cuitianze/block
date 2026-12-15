@@ -842,7 +842,7 @@ func (st *BlockState) saveDiffSheetCamera() {
 	if st.CameraInit && st.Camera.Scale > 0 {
 		st.sheets[st.active].camera[0] = st.Camera
 	}
-	if st.Root != nil && !st.Panning {
+	if st.Root != nil && !st.cameraMoving() {
 		st.sheets[st.active].folds = captureFoldPaths(st.Root)
 	}
 }
@@ -872,7 +872,7 @@ func (st *BlockState) syncDiffState(diff *MapDiff, cfg Config) {
 		if st.CameraInit && st.Camera.Scale > 0 {
 			st.sheets[st.active].camera[0] = st.Camera
 		}
-		if st.Root != nil && st.diffLastPtr == diff && !st.Panning {
+		if st.Root != nil && st.diffLastPtr == diff && !st.cameraMoving() {
 			st.sheets[st.active].folds = captureFoldPaths(st.Root)
 		}
 	}
@@ -936,7 +936,7 @@ func (st *BlockState) syncDiffState(diff *MapDiff, cfg Config) {
 	} else {
 		st.Root = sd.MergedRoot
 	}
-	if st.Root != nil && !st.Panning && len(st.sheets[st.active].folds) > 0 {
+	if st.Root != nil && !st.cameraMoving() && len(st.sheets[st.active].folds) > 0 {
 		restoreFoldPaths(st.Root, st.sheets[st.active].folds)
 	}
 	// Encode diff epoch, view mode, and sheet index into layout cache epoch without touching Camera.

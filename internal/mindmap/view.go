@@ -77,6 +77,9 @@ type BlockState struct {
 	CameraInit           bool
 	wheelZoomAt          time.Time
 	wheelZoomIn          bool
+	preciseZoomAt        time.Time
+	preciseZoomBudget    float64
+	gestureUntil         time.Time
 	AutoFitPending       bool
 	EnsureVisiblePending bool
 	LastCanvasW          float32
@@ -365,6 +368,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 }
 
 func (st *BlockState) clearTransientNodeState() {
+	st.gestureUntil = time.Time{}
 	st.scene = nil
 	st.reflow.finish()
 	st.motions = nil
@@ -1702,7 +1706,7 @@ func (st *BlockState) advanceMotions(c *ui.Context) {
 	if len(st.motions) == 0 && len(st.reflow.rows) == 0 {
 		return
 	}
-	if !st.mapMotionEnabled() || (st.Panning && st.layoutCacheNodeCount >= sceneIndexThreshold) {
+	if !st.mapMotionEnabled() || (st.cameraMoving() && st.layoutCacheNodeCount >= sceneIndexThreshold) {
 		st.motions = nil
 		st.reflow.finish()
 		return
@@ -4256,10 +4260,13 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					st.saveDiffSheetCamera()
 					return true
 				}
-				st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+				if st.gestureUntil.IsZero() {
+					st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+				}
 				return false
 
 			case ui.InputPointerDown:
+				st.gestureUntil = time.Time{}
 				st.pointerX, st.pointerY, st.pointerIn = ev.X, ev.Y, true
 				actionIDs := st.diffActionIDs(activeDiffMeta)
 				st.popup = ""
@@ -4355,38 +4362,20 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 				}
 				return false
 
-			case ui.InputZoom:
-				if ev.Scale > 0 && st.Camera.Scale > 0 {
-					st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
-					st.saveDiffSheetCamera()
-					st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
-					return true
-				}
-				return false
-
-			case ui.InputScroll:
-				if st.Camera.Scale <= 0 {
-					return false
-				}
-				if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-					if st.zoomWheel(ev) {
-						st.saveDiffSheetCamera()
-						st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
-					}
-					return true
-				}
-				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
-					ev.DX = ev.DY
-				} else if math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
-					if cb.OnDocumentScroll != nil {
+			case ui.InputZoom, ui.InputScroll:
+				before := st.Camera
+				if !st.cameraInput(ev, false) {
+					if ev.Kind == ui.InputScroll && cb.OnDocumentScroll != nil {
 						return cb.OnDocumentScroll(ev)
 					}
 					return false
 				}
-				ev.DY = 0
-				st.Camera.X += ev.DX / st.Camera.Scale
-				st.saveDiffSheetCamera()
-				st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+				if before != st.Camera {
+					st.saveDiffSheetCamera()
+					if st.gestureUntil.IsZero() {
+						st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+					}
+				}
 				return true
 
 			case ui.InputKeyDown:
@@ -4417,6 +4406,9 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 		})
 
 		canvasHovered := canvas.Hovered()
+		if st.finishGesture(c) && canvasHovered {
+			st.refreshDiffHoverAt(st.pointerX, st.pointerY, activeDiffMeta)
+		}
 		if !canvasHovered {
 			st.pointerIn = false
 		}
@@ -5497,10 +5489,13 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.HoveredHit = HitNone
 				return false
 			}
-			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+			if st.gestureUntil.IsZero() {
+				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+			}
 			return false
 
 		case ui.InputPointerDown:
+			st.gestureUntil = time.Time{}
 			st.pointerX, st.pointerY, st.pointerIn = ev.X, ev.Y, true
 			// Decide fold-button hits with the visibility state the user saw before this click clears it.
 			foldIDs := st.foldButtonIDs()
@@ -5774,39 +5769,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			return false
 
-		case ui.InputZoom:
-			if ev.Scale > 0 && st.Camera.Scale > 0 {
-				st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
-				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-				return true
-			}
-			return false
-
-		case ui.InputScroll:
-			if st.Camera.Scale <= 0 {
+		case ui.InputZoom, ui.InputScroll:
+			before := st.Camera
+			if !st.cameraInput(ev, fullscreen || st.hand) {
 				return false
 			}
-			// Cmd/Ctrl + Wheel zooms smoothly around pointer.
-			if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-				if st.zoomWheel(ev) {
-					st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-				}
-				return true
+			if before != st.Camera && st.gestureUntil.IsZero() {
+				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 			}
-			// Focusing a node must not change where a vertical swipe goes. A
-			// trackpad can report a small horizontal delta on every scroll event.
-			if !fullscreen && !st.hand {
-				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
-					ev.DX = ev.DY
-				} else if math.Abs(float64(ev.DX)) <= math.Abs(float64(ev.DY)) {
-					return false
-				}
-				ev.DY = 0
-			}
-			st.fsCamAnimActive = false
-			st.Camera.X += ev.DX / st.Camera.Scale
-			st.Camera.Y += ev.DY / st.Camera.Scale
-			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 			return true
 
 		case ui.InputCommand:
@@ -6035,6 +6005,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	})
 
 	canvasHovered := canvas.Hovered()
+	if st.finishGesture(c) && canvasHovered && !handReady {
+		st.refreshHoverAt(st.pointerX, st.pointerY, cb.ReadOnly)
+	}
 	if !canvasHovered {
 		st.pointerIn = false
 	}
@@ -6097,7 +6070,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 
 	var quickNode *Node
-	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
+	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.cameraMoving() && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
 		if cand := st.Root.FindByID(st.SelectedID); cand != nil {
 			if _, locked := st.lockedByPeer(cand.ID); !locked {
 				quickNode = cand
@@ -6608,17 +6581,94 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 	}
 }
 
-// Wheel units vary across drivers. Consume the whole gesture but apply at
-// most one fixed step per interval, without queuing accelerated deltas.
+// Apply every native pinch and pixel scroll immediately. Only an inline
+// canvas without the hand tool leaves vertical swipes to the document.
+func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
+	if ev.Time.IsZero() {
+		ev.Time = time.Now()
+	}
+	if st.Camera.Scale <= 0 {
+		return false
+	}
+	switch {
+	case ev.Kind == ui.InputZoom:
+		if ev.Scale <= 0 {
+			return false
+		}
+		st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
+	case ev.Mods&(ui.Cmd|ui.Ctrl) != 0:
+		if !st.zoomWheel(ev) {
+			return true
+		}
+	default:
+		if !freePan {
+			if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
+				ev.DX = ev.DY
+			} else if abs32(ev.DX) <= abs32(ev.DY) {
+				return false
+			}
+			ev.DY = 0
+		}
+		st.fsCamAnimActive = false
+		st.Camera.X += ev.DX / st.Camera.Scale
+		st.Camera.Y += ev.DY / st.Camera.Scale
+	}
+	st.camGlide = camGlide{}
+	if ev.Precise || ev.Kind == ui.InputZoom {
+		// Coalesce hover work to one hit test per frame. Large trees
+		// wait for a quiet interval, but the camera never waits.
+		st.gestureUntil = ev.Time
+		st.pointerX, st.pointerY = ev.X, ev.Y
+		if st.layoutCacheNodeCount >= sceneIndexThreshold {
+			st.gestureUntil = ev.Time.Add(70 * time.Millisecond)
+			st.HoveredID, st.HoveredHit = 0, HitNone
+		}
+	} else {
+		st.gestureUntil = time.Time{}
+	}
+	return true
+}
+
+func (st *BlockState) cameraMoving() bool {
+	return st.Panning || !st.gestureUntil.IsZero()
+}
+
+func (st *BlockState) finishGesture(c *ui.Context) bool {
+	if st.gestureUntil.IsZero() {
+		return false
+	}
+	if left := st.gestureUntil.Sub(c.Now()); st.layoutCacheNodeCount >= sceneIndexThreshold && left > 0 {
+		c.After(left)
+		return false
+	}
+	st.gestureUntil = time.Time{}
+	return !st.Panning
+}
+
+// Keep precision scrolling continuous and limit mouse wheels to fixed steps.
 func (st *BlockState) zoomWheel(ev ui.InputEvent) bool {
 	const step = 1.04
 	const interval = 80 * time.Millisecond
 	if ev.Momentum || ev.DY == 0 || st.Panning {
 		return false
 	}
-	now := time.Now()
+	if ev.Precise {
+		// Preserve small deltas without giving accelerated or high-rate
+		// drivers an unlimited zoom jump. Discard excess, never queue it.
+		elapsed := max(0, ev.Time.Sub(st.preciseZoomAt).Seconds())
+		st.preciseZoomAt = ev.Time
+		budget := min(0.02, st.preciseZoomBudget+elapsed*0.8)
+		delta := min(budget, max(-budget, -float64(ev.DY)*0.002))
+		st.preciseZoomBudget = budget - math.Abs(delta)
+		if delta == 0 {
+			return false
+		}
+		st.zoomAt(ev.X, ev.Y, st.Camera.Scale*float32(math.Exp(delta)))
+		return true
+	}
+	now := ev.Time
 	in := ev.DY < 0
-	if in == st.wheelZoomIn && now.Sub(st.wheelZoomAt) < interval {
+	if in == st.wheelZoomIn && !now.Before(st.wheelZoomAt) && now.Sub(st.wheelZoomAt) < interval {
 		return false
 	}
 	st.wheelZoomAt, st.wheelZoomIn = now, in
