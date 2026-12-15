@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const reviews = new Map();
 const areas = [
-  ["note API", /^(internal\/plugins\/(mcp_notes|note_bridge|mcp_server)|cmd\/block\/to_block)\.go$/],
+  ["note API", /^(internal\/plugins\/(mcp_notes|note_bridge|note_transfer|mcp_server)|cmd\/block\/to_block)\.go$/],
   ["Markdown", /^internal\/markdown\/(parse|write|inline|table|paste|raw)/],
   ["mind map", /^internal\/mindmap\/(model|formats|markers)\.go$/],
   ["AI edits", /^internal\/ai\/(plan|plan_files|notebook_scope|builtin)\.go$/],

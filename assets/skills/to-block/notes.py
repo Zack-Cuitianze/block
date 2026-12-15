@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 def call(tool, **params):
@@ -39,27 +40,33 @@ def main():
     args = parser.parse_args()
     target = dict(notebook_root=args.root, path=args.path)
     caps = call("block_capabilities")
-    limit = caps["max_note_bytes"]
+    limit = caps.get("max_note_bytes")
     if args.revision:
         target["expected_revision"] = args.revision
     data = bytearray()
     if args.action == "read":
         if args.sources:
             parser.error("read takes no input files")
-        while True:
-            page = call("read_note", **target, offset=len(data), max_bytes=256 * 1024)
-            revision = target.setdefault("expected_revision", page["revision"])
-            chunk = page["content"].encode()
-            if (revision != page["revision"] or page["offset"] != len(data)
-                    or len(data) + len(chunk) != page["next_offset"]
-                    or page["total_bytes"] > limit or (not chunk and not page["complete"])):
-                raise SystemExit("Invalid or inconsistent Block page")
-            data.extend(chunk)
-            if page["complete"]:
-                break
-        if len(data) != page["total_bytes"] or digest(data) != revision:
-            raise SystemExit("Incomplete note. Restart from the first page.")
-        sys.stdout.buffer.write(data)
+        count = 0
+        checksum = hashlib.sha256()
+        with tempfile.TemporaryFile() as output:
+            while True:
+                page = call("read_note", **target, offset=count, max_bytes=4 * 1024 * 1024)
+                revision = target.setdefault("expected_revision", page["revision"])
+                chunk = page["content"].encode()
+                if (revision != page["revision"] or page["offset"] != count
+                        or count + len(chunk) != page["next_offset"]
+                        or (not chunk and not page["complete"])):
+                    raise SystemExit("Invalid or inconsistent Block page")
+                output.write(chunk)
+                checksum.update(chunk)
+                count += len(chunk)
+                if page["complete"]:
+                    break
+            if count != page["total_bytes"] or checksum.hexdigest() != revision:
+                raise SystemExit("Incomplete note. Restart from the first page.")
+            output.seek(0)
+            shutil.copyfileobj(output, sys.stdout.buffer)
         print("revision", revision, file=sys.stderr)
         return
     if not args.sources:
@@ -68,8 +75,8 @@ def main():
         if not source.is_file():
             parser.error("expected a regular source file")
         with source.open("rb") as stream:
-            data.extend(stream.read(limit + 1 - len(data)))
-        if len(data) > limit:
+            data.extend(stream.read() if limit is None else stream.read(limit + 1 - len(data)))
+        if limit is not None and len(data) > limit:
             parser.error("note exceeds Block's limit; nothing written")
     if not data:
         parser.error("empty input; refusing to overwrite")

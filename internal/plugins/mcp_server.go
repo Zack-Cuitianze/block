@@ -150,6 +150,11 @@ func (s *Supervisor) StopMCPServer() {
 		_ = ms.srv.Close()
 	}
 	_ = ms.ln.Close()
+	s.noteTransfers.mu.Lock()
+	for id := range s.noteTransfers.pending {
+		s.noteTransfers.discard(id)
+	}
+	s.noteTransfers.mu.Unlock()
 	_ = s.writeMCPServerInfoFile(MCPServerInfo{
 		Running: false,
 		URL:     ms.url,

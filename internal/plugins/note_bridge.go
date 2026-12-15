@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -57,8 +58,11 @@ func (s *Supervisor) noteCapabilities() string {
 	}
 	return marshalPrettyJSON(map[string]any{
 		"version": s.HostVersion(), "mode": mode, "tools": names,
-		"max_note_bytes": maxPluginNote, "full_write_hash_threshold": fullWriteHashThreshold,
-		"revision": "sha256", "read_source": "saved Markdown", "offset_unit": "UTF-8 bytes",
+		"max_note_bytes":            nil,
+		"max_http_request_bytes":    mcpMaxRequestBytes,
+		"multipart_write":           mode == "desktop",
+		"full_write_hash_threshold": fullWriteHashThreshold,
+		"revision":                  "sha256", "read_source": "saved Markdown", "offset_unit": "UTF-8 bytes",
 		"mindmap": "mindmap fence, # root, two-space nested bullets; preserve @sheet @map @pos",
 		"writes":  "revision guarded, Markdown preflight and readback",
 	})
@@ -93,6 +97,9 @@ func noteCall(name string, args json.RawMessage, version string) (string, bool) 
 			return "invalid Block discovery file", true
 		}
 		if info.Running && !desktopGone(info.PID) {
+			if name == "write_note" && len(args) > mcpMaxRequestBytes/8 {
+				return forwardLargeNote(info, args)
+			}
 			return forwardNote(info, name, args)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -155,7 +162,7 @@ func forwardNote(info mcpServerFilePayload, name string, args json.RawMessage) (
 		}
 		Error *mcpRPCError
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16*maxPluginNote)).Decode(&rpc) != nil {
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&rpc) != nil {
 		return "desktop response incomplete; read back before retrying", true
 	}
 	if rpc.Error != nil {
@@ -171,7 +178,7 @@ func forwardNote(info mcpServerFilePayload, name string, args json.RawMessage) (
 // session. Resolve the desktop again per request, including after a restart.
 func RunNoteBridge(name, version string, in io.Reader, out io.Writer) error {
 	if name != "stdio" {
-		raw, err := readLimited(in, mcpMaxRequestBytes)
+		raw, err := io.ReadAll(in)
 		if err != nil {
 			return err
 		}
@@ -183,7 +190,7 @@ func RunNoteBridge(name, version string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64<<10), mcpMaxRequestBytes+1)
+	scanner.Buffer(make([]byte, 64<<10), math.MaxInt)
 	enc := json.NewEncoder(out)
 	for scanner.Scan() {
 		var r mcpRPCRequest

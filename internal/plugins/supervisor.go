@@ -193,6 +193,7 @@ type Supervisor struct {
 
 	mu                 sync.RWMutex
 	mcpNoteMu          sync.Mutex
+	noteTransfers      noteTransfers
 	viewEpoch          atomic.Uint64
 	notebookEpoch      atomic.Uint64
 	catalog            *StoreIndex
