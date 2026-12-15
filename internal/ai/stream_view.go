@@ -567,14 +567,46 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	scrollWrap := ui.Column(cUI.Key("ai-chat-scroll-wrap")).FillWidth().Grow(1).MinHeight(0)
 	if !glassShell {
 		drawScrollEdgeMasks(scrollWrap, &c.messagesScroll, pal)
-	} else if h := scrollWrap.LayoutBounds().H; glassEdges && c.messagesScroll.Y > theme.Space2 && h > 0 {
-		// Fade the text itself so it remains readable only below the floating header.
-		fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
-		fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
-		scrollWrap.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: ui.Transparent, At: 0}, {Color: ui.Transparent, At: fadeStart},
-			{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
-		}})
+	} else if h := scrollWrap.LayoutBounds().H; glassEdges && h > 0 {
+		topFade := c.messagesScroll.Y > theme.Space2
+		botFade := !emptyCentered && composerDockH > 0
+		if topFade || botFade {
+			stops := make([]ui.GradientStop, 0, 6)
+			topEnd := float32(0)
+			if topFade {
+				// Fade the text itself so it remains readable only below the floating header.
+				fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
+				fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
+				topEnd = fadeEnd
+				stops = append(stops,
+					ui.GradientStop{Color: ui.Transparent, At: 0},
+					ui.GradientStop{Color: ui.Transparent, At: fadeStart},
+					ui.GradientStop{Color: pal.Text, At: fadeEnd},
+				)
+			} else {
+				stops = append(stops, ui.GradientStop{Color: pal.Text, At: 0})
+			}
+			if botFade {
+				// Fade scrolling messages softly above the floating glass composer so text dissolves before the top rim.
+				composerTop := h - composerDockH + theme.GlassGroupGap
+				botStart := max(composerTop-(theme.Space24+theme.Space8), 0) / h
+				botEnd := min(composerTop+theme.Space6, h) / h
+				if botStart < topEnd {
+					botStart = topEnd
+				}
+				if botEnd < botStart {
+					botEnd = botStart
+				}
+				stops = append(stops,
+					ui.GradientStop{Color: pal.Text, At: botStart},
+					ui.GradientStop{Color: ui.Transparent, At: botEnd},
+					ui.GradientStop{Color: ui.Transparent, At: 1},
+				)
+			} else {
+				stops = append(stops, ui.GradientStop{Color: pal.Text, At: 1})
+			}
+			scrollWrap.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: stops})
+		}
 	}
 	scrollWrap.Children(func() {
 		scroll := bui.Scroll(cUI.Key("ai-chat-scroll"), &c.messagesScroll).FillWidth().Grow(1).MinHeight(0)

@@ -453,12 +453,12 @@ func GlassAIInputSurface(el ui.Element, focused bool) ui.Element {
 	if focused {
 		bd = g.AIInputFocusBorder
 	}
-	glassSurfaceFill(el.Radius(theme.RadiusSlab), glass.Blur{Radius: g.MenuBlurRadius}, g.AIInputBG, g.AIInputBG.Over(pal.Card)).
+	glassSurfaceFill(el.Radius(theme.RadiusSlab), glass.Blur{Radius: g.ModalBlurRadius}, g.AIInputBG, g.AIInputBG.Over(pal.Card)).
 		Border(theme.GlassBorderWidth, bd)
 	if g.AIInputTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.AIInputTopHighlight)
 	}
-	return el
+	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
 // GlassUserBubbleSurface styles an AI user message bubble on a glass slab.
