@@ -75,6 +75,8 @@ type BlockState struct {
 
 	Camera               Camera
 	CameraInit           bool
+	wheelZoomAt          time.Time
+	wheelZoomIn          bool
 	AutoFitPending       bool
 	EnsureVisiblePending bool
 	LastCanvasW          float32
@@ -4375,10 +4377,10 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					return false
 				}
 				if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-					factor := float32(math.Exp(float64(-ev.DY) * 0.008))
-					st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
-					st.saveDiffSheetCamera()
-					st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+					if st.zoomWheel(ev) {
+						st.saveDiffSheetCamera()
+						st.refreshDiffHoverAt(ev.X, ev.Y, activeDiffMeta)
+					}
 					return true
 				}
 				if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
@@ -5811,9 +5813,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			// Cmd/Ctrl + Wheel zooms smoothly around pointer.
 			if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-				factor := float32(math.Exp(float64(-ev.DY) * 0.008))
-				st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
-				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+				if st.zoomWheel(ev) {
+					st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+				}
 				return true
 			}
 			// Focusing a node must not change where a vertical swipe goes. A
@@ -6626,6 +6628,28 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 		st.HoveredID = 0
 		st.HoveredHit = HitNone
 	}
+}
+
+// Wheel units vary across drivers. Consume the whole gesture but apply at
+// most one fixed step per interval, without queuing accelerated deltas.
+func (st *BlockState) zoomWheel(ev ui.InputEvent) bool {
+	const step = 1.04
+	const interval = 80 * time.Millisecond
+	if ev.Momentum || ev.DY == 0 || st.Panning {
+		return false
+	}
+	now := time.Now()
+	in := ev.DY < 0
+	if in == st.wheelZoomIn && now.Sub(st.wheelZoomAt) < interval {
+		return false
+	}
+	st.wheelZoomAt, st.wheelZoomIn = now, in
+	target := st.Camera.Scale * step
+	if !in {
+		target = st.Camera.Scale / step
+	}
+	st.zoomAt(ev.X, ev.Y, target)
+	return true
 }
 
 func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
