@@ -274,6 +274,10 @@ func main() {
 		mygo.App.Quit()
 	}
 
+	dismissSearch := func() {
+		ws.Modals().CloseSearch()
+	}
+
 	findInActiveView := func(replace bool) {
 		if ws.SearchWindow().IsFocused() {
 			return
@@ -282,14 +286,17 @@ func main() {
 			ws.QuickNote().OpenFind(replace)
 			return
 		}
+		dismissSearch()
 		ws.TriggerFind(replace)
 	}
 
 	menuActions := app.MenuActions{
 		OnAbout: func() {
+			dismissSearch()
 			ws.Modals().OpenAbout()
 		},
 		OnCheckUpdates: func() {
+			dismissSearch()
 			revealMainWindow()
 			ws.Modals().OpenUpdater()
 			if ws.Updater() != nil {
@@ -297,19 +304,27 @@ func main() {
 			}
 		},
 		OnPerformance: func() {
+			dismissSearch()
 			ws.Modals().OpenPerformance()
 		},
-		OnSettings: ws.ToggleSettings,
+		OnSettings: func() {
+			dismissSearch()
+			ws.ToggleSettings()
+		},
 		OnNewNote: func() {
+			dismissSearch()
 			_, _ = ws.CreateNewNote()
 		},
 		OnNewFolder: func() {
+			dismissSearch()
 			_, _ = ws.CreateNewFolder()
 		},
 		OnNewTab: func() {
+			dismissSearch()
 			ws.OpenNewTab()
 		},
 		OnOpenFolder: func() {
+			dismissSearch()
 			ws.ChooseNotebookDialog()
 		},
 		OnSave: func() {
@@ -317,12 +332,14 @@ func main() {
 				_ = ws.QuickNote().Flush()
 				return
 			}
+			dismissSearch()
 			if ws.Modals().HasActiveModal() || ws.Modals().IsSettingsOpen() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}
 			ws.SaveActiveDocument()
 		},
 		OnQuickNote: func() {
+			dismissSearch()
 			ws.QuickNote().Toggle()
 		},
 		OnSearch: func() {
@@ -332,6 +349,7 @@ func main() {
 			ws.RequestRedraw()
 		},
 		OnExportImage: func() {
+			dismissSearch()
 			ws.OpenExportStage()
 		},
 		OnCloseTab: func(win *mygo.Window) {
@@ -350,16 +368,25 @@ func main() {
 			ws.CloseActiveTab()
 		},
 		OnReopenTab: func() {
+			dismissSearch()
 			ws.ReopenClosedTab()
 		},
-		OnFind:             func() { findInActiveView(false) },
-		OnFindReplace:      func() { findInActiveView(true) },
-		OnCommandPalette:   ws.ToggleCommandPalette,
-		OnToggleFullScreen: ws.ToggleFullScreen,
+		OnFind:        func() { findInActiveView(false) },
+		OnFindReplace: func() { findInActiveView(true) },
+		OnCommandPalette: func() {
+			dismissSearch()
+			ws.ToggleCommandPalette()
+		},
+		OnToggleFullScreen: func() {
+			dismissSearch()
+			ws.ToggleFullScreen()
+		},
 		OnToggleSidebar: func() {
+			dismissSearch()
 			ws.ToggleSidebar(0)
 		},
 		OnToggleAIPanel: func() {
+			dismissSearch()
 			ws.ToggleAIPanel()
 		},
 		OnZoomReset: func() {
@@ -425,12 +452,20 @@ func main() {
 			}
 			ws.HandleZoomShortcut(-1)
 		},
-		OnNextTab: func() { ws.StepTab(1) },
-		OnPrevTab: func() { ws.StepTab(-1) },
+		OnNextTab: func() {
+			dismissSearch()
+			ws.StepTab(1)
+		},
+		OnPrevTab: func() {
+			dismissSearch()
+			ws.StepTab(-1)
+		},
 		OnNavigateBack: func() {
+			dismissSearch()
 			ws.HandleNavigationShortcut(false)
 		},
 		OnNavigateFwd: func() {
+			dismissSearch()
 			ws.HandleNavigationShortcut(true)
 		},
 	}
@@ -479,6 +514,7 @@ func main() {
 				if ws.Modals().IsRecordingShortcut() {
 					return
 				}
+				dismissSearch()
 				preparePanel()
 				ws.QuickNote().TriggerHotkey()
 			})

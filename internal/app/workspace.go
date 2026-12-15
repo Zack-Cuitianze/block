@@ -8656,6 +8656,7 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 			return
 		}
 		if matchAction("quick_note") {
+			w.modals.CloseSearch()
 			w.quick.TriggerHotkey()
 			return
 		}
@@ -11556,16 +11557,52 @@ func (w *Workspace) runSearchPassthroughShortcut(action string) {
 		w.ToggleSidebar(vpW)
 	case "new_note":
 		_, _ = w.CreateNewNote()
+	case "new_folder":
+		_, _ = w.CreateNewFolder()
 	case "new_tab":
 		w.OpenNewTab()
+	case "open_folder":
+		w.ChooseNotebookDialog()
+	case "reopen_tab":
+		w.ReopenClosedTab()
 	case "toggle_ai":
 		if w.ai.Enabled() {
 			w.ToggleAIPanel()
 		}
 	case "find":
 		w.TriggerFind(false)
+	case "find_replace":
+		w.TriggerFind(true)
 	case "quick_note":
 		w.quick.TriggerHotkey()
+	case "quick_open":
+		w.OpenQuickOpen()
+	case "command_palette":
+		w.ToggleCommandPalette()
+	case "performance":
+		if w.modals.IsPerformanceOpen() {
+			w.modals.ClosePerformance()
+		} else {
+			w.modals.OpenPerformance()
+		}
+	case "export_image":
+		w.OpenExportStage()
+	case "save":
+		w.SaveActiveDocument()
+	case "next_tab":
+		w.StepTab(1)
+	case "prev_tab":
+		w.StepTab(-1)
+	case "nav_back":
+		w.HandleNavigationShortcut(false)
+	case "nav_fwd":
+		w.HandleNavigationShortcut(true)
+	case "fullscreen":
+		w.ToggleFullScreen()
+	case "quit":
+		if w.OnQuitApp != nil {
+			w.OnQuitApp()
+		}
 	default:
 		if n, ok := strings.CutPrefix(action, "tab_"); ok {
 			if i, err := strconv.Atoi(n); err == nil {

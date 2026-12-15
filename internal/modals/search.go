@@ -354,7 +354,24 @@ func (st *searchPaletteState) fillRecent(query string, recentFn func() []string,
 
 // searchPassthroughActions 是搜索框开着时也要照常生效的 App 快捷键：
 // 弹窗会挂起外面登记的快捷键，所以由搜索框自己接住，先收起再交给工作区执行。
-var searchPassthroughActions = []string{"settings", "toggle_sidebar", "new_note", "new_tab", "toggle_ai", "find", "quick_note"}
+var searchPassthroughActions = []string{
+	"settings",
+	"toggle_sidebar",
+	"new_note",
+	"new_folder",
+	"new_tab",
+	"open_folder",
+	"reopen_tab",
+	"toggle_ai",
+	"find",
+	"find_replace",
+	"quick_note",
+	"quick_open",
+	"command_palette",
+	"performance",
+	"export_image",
+	"save",
+}
 
 func (m *Manager) handleSearchAppShortcuts(backdrop ui.Element) {
 	st := m.currentState()
@@ -381,14 +398,56 @@ func (m *Manager) handleSearchAppShortcuts(backdrop ui.Element) {
 			spec = internalui.SettingsShortcut
 		case "new_tab":
 			spec = "cmd-t"
+		case "new_folder":
+			spec = "cmd-shift-n"
+		case "open_folder":
+			spec = "cmd-o"
+		case "reopen_tab":
+			spec = "cmd-shift-t"
+		case "find_replace":
+			spec = internalui.FindReplaceShortcut()
+		case "command_palette":
+			spec = internalui.DefaultCommandPaletteShortcut
+		case "save":
+			spec = "cmd-s"
 		}
 		if spec != "" && match(spec) {
 			run(action)
 			return
 		}
 	}
+	if !theme.IsMacOS() && backdrop.OverlayShortcut(0, ui.KeyF1) {
+		run("command_palette")
+		return
+	}
+	if !theme.IsMacOS() && backdrop.OverlayShortcut(0, ui.KeyF11) {
+		run("fullscreen")
+		return
+	}
+	if !theme.IsMacOS() && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyQ) {
+		run("quit")
+		return
+	}
 	if backdrop.OverlayShortcut(ui.Cmd, ui.KeyBackslash) {
 		run("toggle_sidebar")
+		return
+	}
+	if backdrop.OverlayShortcut(ui.Ctrl, ui.KeyTab) || backdrop.OverlayShortcut(ui.Ctrl, ui.KeyPageDown) ||
+		backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight) || backdrop.OverlayShortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
+		run("next_tab")
+		return
+	}
+	if backdrop.OverlayShortcut(ui.Ctrl|ui.Shift, ui.KeyTab) || backdrop.OverlayShortcut(ui.Ctrl, ui.KeyPageUp) ||
+		backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft) || backdrop.OverlayShortcut(ui.Cmd|ui.Alt, ui.KeyLeft) {
+		run("prev_tab")
+		return
+	}
+	if backdrop.OverlayShortcut(ui.Cmd, ui.KeyBracketLeft) || (!theme.IsMacOS() && backdrop.OverlayShortcut(ui.Alt, ui.KeyLeft)) {
+		run("nav_back")
+		return
+	}
+	if backdrop.OverlayShortcut(ui.Cmd, ui.KeyBracketRight) || (!theme.IsMacOS() && backdrop.OverlayShortcut(ui.Alt, ui.KeyRight)) {
+		run("nav_fwd")
 		return
 	}
 	for n := 1; n <= 9; n++ {
