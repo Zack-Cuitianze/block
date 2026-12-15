@@ -787,6 +787,11 @@ func (st *BlockState) moveRelationDrag(sx, sy float32, commit bool, cb Callbacks
 	if cb.ReadOnly || d.id != st.selectedMarkID || st.Camera.Scale <= 0 {
 		return
 	}
+	// Capture can send a final move and release outside the canvas.
+	// Keep the last valid preview on exit and cancel if released there.
+	if sx < 0 || sy < 0 || (st.LastCanvasW > 0 && sx > st.LastCanvasW) || (st.LastCanvasH > 0 && sy > st.LastCanvasH) {
+		return
+	}
 	x, y := st.Camera.ScreenToWorld(sx, sy)
 	if !d.moved && max(abs32(x-d.startX), abs32(y-d.startY))*st.Camera.Scale < 3 {
 		return
