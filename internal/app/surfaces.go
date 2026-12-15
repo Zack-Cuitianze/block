@@ -116,6 +116,9 @@ type TabSurface struct {
 	code             *codeed.State
 	codeVersion      uint64
 	codeLangGen      uint64
+	statVersion      uint64
+	statCharacters   int
+	statLines        int
 	scrollbars       blockui.EditorScrollbars
 	tabArrows        blockui.EditorTabWhitespace
 	findOpen         bool
@@ -154,7 +157,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	hasSource := cf.Source != nil
 	if hasSource {
 		src = *cf.Source
-		if !src.ReadOnly {
+		if !src.ReadOnly && !src.Lightweight {
 			if _, tag := plugins.ResolveCodeLanguageForFile(path); tag != "" {
 				src.Language = tag
 			}
@@ -162,6 +165,9 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	}
 	isSVG := files.IsSVGPath(path) || src.SVG
 	isHTML := files.IsHTMLPath(path) || src.HTML || strings.EqualFold(src.Language, "html")
+	if src.Lightweight {
+		isSVG, isHTML = false, false
+	}
 	isVideo := files.IsVideoPath(path)
 	isAudio := files.IsAudioPath(path)
 	isPDF := files.IsPDFPath(path)
@@ -187,7 +193,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	}
 	diskFP := src.DiskFingerprint
 	if hasSource && !src.ReadOnly && diskFP == 0 {
-		diskFP = files.TextFingerprint(src.Text, src.BOM)
+		diskFP = files.SourceTextFingerprint(src.Text, src.BOM, src.Encoding)
 	}
 	savedText := src.Text
 	if src.ReadOnly {
@@ -599,7 +605,7 @@ func (s *TabSurface) SourceStatusLabel() string {
 		return s.StatusMsg
 	}
 	if s.Source.ReadOnly {
-		return theme.Tr("只读（大文件）", "Read-only (large file)")
+		return theme.Tr("只读", "Read-only")
 	}
 	if s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML) && !s.HasSource {
 		return theme.Tr("只读预览", "Read-only")
@@ -630,7 +636,7 @@ func (s *TabSurface) Render(
 			blockui.EmptyHeading(c, filepath.Base(s.Path))
 			reason := s.BlockedReason
 			if reason == "" {
-				reason = theme.Tr("此文件为二进制或超出编辑器大小限制，无法作为文本打开。", "This file is binary or exceeds the editor size limit.")
+				reason = theme.Tr("无法将此文件完整解码为文本。", "This file could not be fully decoded as text.")
 			}
 			lead := blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
 			actions := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0)

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -20,9 +19,8 @@ import (
 )
 
 const (
-	maxNoteReadBytes = 5 * 1024 * 1024
-	seqNoteLimit     = 1000
-	seqFolderLimit   = 100
+	seqNoteLimit   = 1000
+	seqFolderLimit = 100
 )
 
 var opsSeq atomic.Uint64
@@ -773,7 +771,7 @@ func CheckTextVersion(path string, expected int64) error {
 	if err != nil {
 		return err
 	}
-	if !before.Mode().IsRegular() || before.Size() > TextLimit {
+	if !before.Mode().IsRegular() {
 		return errors.New(theme.Tr("文件类型或大小已变化，无法覆盖", "File type or size has changed"))
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
@@ -785,44 +783,35 @@ func CheckTextVersion(path string, expected int64) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > TextLimit || !os.SameFile(before, info) {
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
 		return errors.New(theme.Tr("文件类型或大小已变化，无法覆盖", "File type or size has changed"))
 	}
 	hash := fnv.New64a()
-	n, err := io.Copy(hash, io.LimitReader(f, TextLimit+1))
+	n, err := io.Copy(hash, f)
 	if err != nil {
 		return err
 	}
-	if n > TextLimit || int64(hash.Sum64()) != expected {
+	if n != info.Size() || int64(hash.Sum64()) != expected {
 		return errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
 	}
 	return nil
 }
 
-// ReadNote reads a UTF-8 note file up to 5 MiB and returns its content and
-// deterministic 64-bit fingerprint.
+// ReadNote reads a complete UTF-8 note and its on-disk fingerprint.
 func ReadNote(path string) (string, int64, error) {
-	info, err := os.Stat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|oNonBlockFlag, 0)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return "", 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return "", 0, errors.New(theme.Tr("此文件类型暂不支持", "This file type is not supported"))
+		return "", 0, ErrNotRegularFile
 	}
-	if info.Size() > maxNoteReadBytes {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB", "File is larger than 5 MB"))
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", 0, err
-	}
-	if int64(len(data)) > maxNoteReadBytes {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB", "File is larger than 5 MB"))
-	}
-	if !utf8.Valid(data) {
-		return "", 0, errors.New(theme.Tr("不是有效的 UTF-8", "Not valid UTF-8"))
-	}
-	return string(data), fingerprintBytes(data), nil
+	return readVerifiedNote(f, info)
 }
 
 // WriteNoteAtomic atomically writes content to path via a temp file in the same
@@ -845,25 +834,9 @@ func WriteRawFileAtomic(path, text string, bom bool) (int64, error) {
 
 // WriteSourceFileAtomic atomically writes text to path preserving its original
 // BOM and text encoding (UTF-8, UTF-16 LE, or UTF-16 BE), returning the new
-// fingerprint and exact written byte size. It rejects writes where either the
-// encoded on-disk size or the decoded UTF-8 size exceeds TextLimit so saving
-// multi-byte encodings (such as UTF-16 with ASCII or CJK text) never writes a
-// file that cannot be reopened.
+// fingerprint and exact written byte size.
 func WriteSourceFileAtomic(path, text string, bom bool, enc model.TextEncoding) (int64, int64, error) {
-	decodedSize := int64(len(text))
-	if ExceedsTextSizeLimit(EncodedSourceByteLen(text, bom, enc), decodedSize) {
-		return 0, 0, fmt.Errorf("%s", theme.Tr(
-			"文件超过 5 MB 大小上限，未保存",
-			"File exceeds 5 MB size limit; changes were not saved",
-		))
-	}
 	data := EncodeSourceText(text, bom, enc)
-	if ExceedsTextSizeLimit(int64(len(data)), decodedSize) {
-		return 0, 0, fmt.Errorf("%s", theme.Tr(
-			"文件超过 5 MB 大小上限，未保存",
-			"File exceeds 5 MB size limit; changes were not saved",
-		))
-	}
 	fp, err := WriteBytesAtomic(path, data)
 	if err != nil {
 		return 0, 0, err
@@ -1113,8 +1086,13 @@ func LatestVersionedRecoveryDraft() (notePath string, content string, version *i
 	})
 
 	for _, c := range candidates {
-		data, tooLarge, readErr := readBounded(c.path, 8*TextLimit)
-		if readErr != nil || tooLarge {
+		f, info, readErr := OpenRegularNonBlockNoFollow(c.path)
+		if readErr != nil {
+			continue
+		}
+		data, readErr := readFileSnapshot(f, info)
+		_ = f.Close()
+		if readErr != nil {
 			continue
 		}
 		var draft recoveryDraft

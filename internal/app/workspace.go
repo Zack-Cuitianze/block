@@ -2069,18 +2069,25 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 	} else {
 		surf = NewTabSurface(clean, cf)
 	}
+	w.installTabSurface(clean, surf, verified)
+}
+
+func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
 	surf.OnRedraw = w.RequestRedraw
 	surf.OnNotify = w.notify
 	surf.OnOpenSiblingVideo = w.openSiblingVideo
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
-		if !ok || (b.ConfineRoot == "" && !b.EnforceIdentity) {
-			return model.VerifiedFileTarget{}, false
-		}
-		return b, true
+		// Ordinary paths may follow an existing symlink, but the resolved
+		// inode must still match the snapshot that the user edited.
+		return b, ok && (b.ConfineRoot != "" || b.EnforceIdentity)
 	}
 	surf.OnSavedIdentity = func(newInfo os.FileInfo, newID string) {
 		w.updateTabBindingIdentity(surf.Path, newInfo, newID)
+		if files.IsMarkdown(surf.Path) {
+			w.bumpDiskWriteSeq(surf.Path)
+			w.notifyPluginNoteSaved(surf.Path)
+		}
 	}
 	w.mu.Lock()
 	if oldSess := w.sessions[clean]; oldSess != nil {
@@ -2359,6 +2366,12 @@ func (w *Workspace) WriteNote(absPath string, content string) error {
 
 func (w *Workspace) writeNoteLocked(absPath, content string) error {
 	clean := filepath.Clean(absPath)
+	w.mu.RLock()
+	previous := w.surfaces[clean]
+	w.mu.RUnlock()
+	if previous != nil && previous.IsEditableSource() && previous.IsDirty() {
+		return plugins.ErrNoteConflict
+	}
 	if err := os.MkdirAll(filepath.Dir(clean), 0o755); err != nil {
 		files.LogErrorf("note save failed: path=%s bytes=%d err=%v", clean, len(content), err)
 		return err
@@ -2409,19 +2422,26 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 	files.ClearRecovery(clean)
 	_, _ = files.RecordHistorySnapshot(clean, content, theme.Tr("保存", "Saved"))
 
-	doc := w.codec.Parse(content)
-	w.mu.Lock()
-	delete(w.surfaces, clean)
-	if sess, ok := w.sessions[clean]; ok {
-		sess.SetDoc(doc)
-		sess.MarkSaved()
+	if files.PreferSourceEditor(content) || previous != nil && previous.IsEditableSource() {
+		if info, statErr := os.Lstat(clean); statErr == nil && info.Mode().IsRegular() {
+			w.updateTabBindingIdentity(clean, info, files.PathIdentity(clean))
+		}
+		w.installWrittenNoteSource(clean, content, fingerprint)
 	} else {
-		w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors, w.state.ShowNoteTitleOn())
+		doc := w.codec.Parse(content)
+		w.mu.Lock()
+		delete(w.surfaces, clean)
+		if sess, ok := w.sessions[clean]; ok {
+			sess.SetDoc(doc)
+			sess.MarkSaved()
+		} else {
+			w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors, w.state.ShowNoteTitleOn())
+		}
+		w.sessions[clean].SetDiskFingerprint(fingerprint)
+		w.bumpDiskWriteSeqLocked(clean)
+		delete(w.lastDiskMarkdown, clean)
+		w.mu.Unlock()
 	}
-	w.sessions[clean].SetDiskFingerprint(fingerprint)
-	w.bumpDiskWriteSeqLocked(clean)
-	delete(w.lastDiskMarkdown, clean)
-	w.mu.Unlock()
 	w.NotifyCollabDiskSaved(clean)
 
 	w.RescanNotebook()
@@ -2475,22 +2495,27 @@ func (w *Workspace) HandlePluginURI(rawURL string) {
 // "notes/a.md" are one file, and the dirty check must see the open tab.
 // Caller holds w.mu.
 func (w *Workspace) openSessionPathLocked(absPath string) string {
-	if _, ok := w.sessions[absPath]; ok {
+	if w.sessions[absPath] != nil || w.surfaces[absPath] != nil {
 		return absPath
 	}
-	var target os.FileInfo
-	for key := range w.sessions {
+	same := func(key string) bool {
 		if !strings.EqualFold(key, absPath) {
-			continue
+			return false
 		}
-		if target == nil {
-			fi, err := os.Stat(absPath)
-			if err != nil {
-				return absPath
-			}
-			target = fi
+		target, err := os.Stat(absPath)
+		if err != nil {
+			return false
 		}
-		if fi, err := os.Stat(key); err == nil && os.SameFile(fi, target) {
+		fi, err := os.Stat(key)
+		return err == nil && os.SameFile(fi, target)
+	}
+	for key := range w.sessions {
+		if same(key) {
+			return key
+		}
+	}
+	for key := range w.surfaces {
+		if same(key) {
 			return key
 		}
 	}
@@ -2503,30 +2528,15 @@ func (w *Workspace) applyPluginNoteWrite(absPath, content string, write func() (
 		defer w.bgSaveMu.Unlock()
 		w.mu.RLock()
 		absPath = w.openSessionPathLocked(absPath)
-		sess := w.sessions[absPath]
-		noteSrcActive := w.noteSourceActiveLocked(absPath)
-		noteSrcDirty := w.noteSourceDirtyLocked(absPath)
-		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(absPath)]
 		w.mu.RUnlock()
-		if sess != nil && (sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
+		if w.isNoteEditorDirty(absPath) {
 			return false, plugins.ErrNoteConflict
 		}
 		changed, err := write()
-		if err != nil || !changed {
-			return changed, err
+		if err == nil && changed {
+			w.syncRewrittenNotes(map[string]string{absPath: content})
 		}
-		if sess != nil {
-			doc := w.codec.Parse(content)
-			w.mu.Lock()
-			delete(w.surfaces, absPath)
-			sess.SetDiskFingerprint(files.TextFingerprint(content, false))
-			sess.SetDoc(doc)
-			sess.MarkSaved()
-			w.bumpDiskWriteSeqLocked(absPath)
-			delete(w.lastDiskMarkdown, filepath.Clean(absPath))
-			w.mu.Unlock()
-		}
-		return true, nil
+		return changed, err
 	}
 	var changed bool
 	err := errors.New("editor is unavailable for plugin writes")
@@ -2552,12 +2562,8 @@ func (w *Workspace) applyPluginNoteTrash(pluginID, absPath string, verify, trash
 		defer w.bgSaveMu.Unlock()
 		w.mu.RLock()
 		sessPath := w.openSessionPathLocked(absPath)
-		sess := w.sessions[sessPath]
-		noteSrcActive := w.noteSourceActiveLocked(sessPath)
-		noteSrcDirty := w.noteSourceDirtyLocked(sessPath)
-		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(sessPath)]
 		w.mu.RUnlock()
-		if sess != nil && (sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
+		if w.isNoteEditorDirty(sessPath) {
 			return plugins.ErrNoteConflict
 		}
 		if err := verify(); err != nil {
@@ -2590,6 +2596,9 @@ func (w *Workspace) isNoteEditorDirty(absPath string) bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	sessPath := w.openSessionPathLocked(absPath)
+	if surface := w.surfaces[sessPath]; surface != nil && surface.IsDirty() {
+		return true
+	}
 	sess := w.sessions[sessPath]
 	if sess == nil {
 		return false
@@ -2876,10 +2885,10 @@ func (w *Workspace) openRootValidatedNote(notebookRoot, relPath string, rootInfo
 		}
 	}
 	// Validate target file bytes BEFORE switching notebooks or reusing cached tabs
-	// so invalid UTF-8 / oversized / non-Markdown files never mutate workspace state.
+	// so invalid UTF-8 or non-Markdown files never mutate workspace state.
 	clean := filepath.Clean(filepath.Join(rootAbs, filepath.FromSlash(relPath)))
 	cf := files.ClassifyBytes(clean, content)
-	if cf.Kind != model.OpenKindMarkdown {
+	if !files.IsEditableMarkdown(clean, cf) {
 		if cf.Reason != "" {
 			return errors.New(cf.Reason)
 		}
@@ -2907,7 +2916,10 @@ func (w *Workspace) openRootValidatedNote(notebookRoot, relPath string, rootInfo
 	surf := w.surfaces[clean]
 	hasDirtySurf := surf != nil && surf.IsDirty()
 	w.mu.RUnlock()
-	if !hasSess && !hasDirtySurf {
+	if !hasSess && surf == nil && cf.Kind == model.OpenKindSource {
+		verified := model.VerifiedFileTarget{AbsPath: clean, ConfineRoot: rootAbs, ConfineRel: filepath.FromSlash(relPath), ConfineRootInfo: rootInfo, EnforceIdentity: true}
+		w.installClassifiedTabPrepared(clean, cf, &verified, nil, true)
+	} else if !hasSess && !hasDirtySurf && cf.Kind == model.OpenKindMarkdown {
 		doc := w.codec.Parse(cf.Text)
 		sess := w.newEditorSession(clean, doc)
 		sess.SetDiskFingerprint(files.TextFingerprint(cf.Text, false))
@@ -4615,6 +4627,10 @@ func (w *Workspace) materializeReadyDraftTabs() {
 }
 
 func (w *Workspace) materializeDraftTab(draftPath string) string {
+	return w.materializeDraftWithContent(draftPath, false)
+}
+
+func (w *Workspace) materializeDraftWithContent(draftPath string, pendingPaste bool) string {
 	cleanDraft := filepath.Clean(draftPath)
 	w.mu.RLock()
 	if !w.draftTabs[cleanDraft] {
@@ -4636,7 +4652,7 @@ func (w *Workspace) materializeDraftTab(draftPath string) string {
 	} else {
 		hasContent = sess.Dirty() && strings.TrimSpace(sess.Markdown()) != ""
 	}
-	if !hasContent {
+	if !hasContent && !pendingPaste {
 		return ""
 	}
 	dir := filepath.Dir(cleanDraft)
@@ -5068,6 +5084,28 @@ func (w *Workspace) workspaceAssetRelocateContext() ([]string, string) {
 	return roots, assetsFolder
 }
 
+// installWrittenNoteSource keeps a large open note on the same lossless path
+// after a verified whole-note write, including transitions from a block tab.
+func (w *Workspace) installWrittenNoteSource(path, content string, fp int64) {
+	w.installWrittenSurface(path, writtenNoteSurface(path, content, fp))
+}
+
+func writtenNoteSurface(path, content string, fp int64) *TabSurface {
+	text, bom := strings.CutPrefix(content, "\ufeff")
+	src := model.SourceFile{Text: text, BOM: bom, DiskFingerprint: fp, Lightweight: true}
+	cf := model.ClassifiedFile{Kind: model.OpenKindSource, RawSize: int64(len(content)), Source: &src}
+	return NewTabSurfacePreloaded(path, cf)
+}
+
+func (w *Workspace) installWrittenSurface(path string, surface *TabSurface) {
+	binding, _ := w.tabBinding(path)
+	w.installTabSurface(path, surface, &binding)
+	w.mu.Lock()
+	w.bumpDiskWriteSeqLocked(path)
+	delete(w.lastDiskMarkdown, path)
+	w.mu.Unlock()
+}
+
 // syncRewrittenNotes refreshes open editor sessions whose backing Markdown
 // files were rewritten on disk after asset relocation, without triggering
 // false external-conflict prompts.
@@ -5080,8 +5118,16 @@ func (w *Workspace) syncRewrittenNotes(rewritten map[string]string) {
 		w.mu.RLock()
 		sessPath := w.openSessionPathLocked(clean)
 		sess := w.sessions[sessPath]
+		surf := w.surfaces[sessPath]
 		w.mu.RUnlock()
-		if sess == nil {
+		if sess == nil && surf == nil || w.isNoteEditorDirty(sessPath) {
+			continue
+		}
+		if info, err := os.Lstat(sessPath); err == nil && info.Mode().IsRegular() {
+			w.updateTabBindingIdentity(sessPath, info, files.PathIdentity(sessPath))
+		}
+		if surf != nil || files.PreferSourceEditor(content) {
+			w.installWrittenNoteSource(sessPath, content, files.TextFingerprint(content, false))
 			continue
 		}
 		doc := w.codec.Parse(content)

@@ -607,6 +607,7 @@ type preparedNoteLoad struct {
 	cf          model.ClassifiedFile
 	doc         *model.Doc
 	sess        *editor.Session // built off the UI thread, unshared until installed
+	surface     *TabSurface     // large source buffer prepared before the UI adopts it
 	fingerprint int64
 	verified    model.VerifiedFileTarget
 	prep        model.PreparedTabTarget
@@ -755,6 +756,11 @@ func (w *Workspace) loadNotePayloadBackground(
 	if cf.Kind == model.OpenKindMarkdown {
 		res.doc = w.codec.Parse(cf.Text)
 		res.fingerprint = files.TextFingerprint(cf.Text, false)
+	} else if cf.Source != nil && cf.Source.Lightweight {
+		res.surface = NewTabSurfacePreloaded(clean, cf)
+		res.surface.ensureCodeState()
+		// Drop the contiguous read buffer before queueing the result.
+		res.cf.Source = &res.surface.Source
 	}
 	return res
 }
@@ -796,6 +802,10 @@ func (w *Workspace) installPreparedNoteOnMain(res preparedNoteLoad) {
 		w.tabBindings[clean] = v
 		w.setTabFileInfoLocked(clean, v.FileInfo)
 		w.mu.Unlock()
+		return
+	}
+	if res.surface != nil {
+		w.installTabSurface(clean, res.surface, &res.verified)
 		return
 	}
 	w.installClassifiedTabPrepared(clean, res.cf, &res.verified, &res.prep, true)
@@ -1015,6 +1025,11 @@ func (w *Workspace) prefetchOnePath(ctx context.Context, clean string, binding m
 		return
 	}
 	if w.loader.cache != nil && w.loader.cache.Has(clean) {
+		return
+	}
+	// Only block documents populate the prefetch cache. A hovered source
+	// file should not compete with the note the user actually opened.
+	if info, err := os.Stat(clean); err != nil || info.Size() > noteCacheMaxItemBytes || files.PreferSourceLayout(int(info.Size()), 0) {
 		return
 	}
 	res := w.loadNotePayloadBackground(ctx, clean, binding, hasBind, folder)

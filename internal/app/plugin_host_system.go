@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"block/internal/files"
-	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/systemintegration"
 	"block/internal/theme"
@@ -512,11 +511,11 @@ func (w *Workspace) openNotificationNote(notebook, relative string, notebooks []
 		return false
 	}
 	classified, noteInfo, err := files.ClassifyNotebookNote(root, local)
-	if err != nil || classified.Kind != model.OpenKindMarkdown {
+	if err != nil || !files.IsEditableMarkdown(path, classified) {
 		return false
 	}
 	w.mu.RLock()
-	loaded := w.sessions[path] != nil
+	loaded := w.sessions[path] != nil || w.surfaces[path] != nil
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	w.mu.RUnlock()
 	if loaded {
@@ -530,7 +529,7 @@ func (w *Workspace) openNotificationNote(notebook, relative string, notebooks []
 		}
 		if info, err := os.Stat(resolved); err == nil && os.SameFile(noteInfo, info) {
 			w.mu.RLock()
-			loaded := w.sessions[candidate] != nil
+			loaded := w.sessions[candidate] != nil || w.surfaces[candidate] != nil
 			w.mu.RUnlock()
 			if loaded {
 				w.activateExternalTab(candidate)

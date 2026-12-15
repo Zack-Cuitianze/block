@@ -180,6 +180,7 @@ type SourceFile struct {
 	BOM             bool
 	Encoding        TextEncoding
 	BinaryPlist     bool
+	Lightweight     bool // Edit full source without expensive highlighting or previews.
 	DiskFingerprint int64
 	Language        string
 	Highlight       bool

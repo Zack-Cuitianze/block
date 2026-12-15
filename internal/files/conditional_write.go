@@ -1,11 +1,13 @@
 package files
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
@@ -1429,254 +1431,47 @@ func WriteNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 
 	return true, nil
 }
 
-func readAllCappedInDir(dir *os.Root, name string, limit int64) ([]byte, bool, error) {
-	linfo, err := dir.Lstat(name)
+// digestInDir checks the full descriptor without retaining the previous
+// document. Its SHA-256 is also used to preserve a racing external version.
+func digestInDir(dir *os.Root, name string, expectedInfo os.FileInfo) (int64, string, error) {
+	f, info, err := OpenRootRegularNonBlockNoFollow(dir, name)
 	if err != nil {
-		return nil, false, err
-	}
-	if !linfo.Mode().IsRegular() {
-		return nil, false, errNotRegularFile
-	}
-	if linfo.Size() > limit {
-		return nil, true, nil
-	}
-	f, err := dir.OpenFile(name, os.O_RDONLY|oNonBlockFlag, 0)
-	if err != nil {
-		return nil, false, err
+		return 0, "", err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
+		return 0, "", errNotRegularFile
+	}
+	fp, sum := fnv.New64a(), sha256.New()
+	n, err := io.Copy(io.MultiWriter(fp, sum), f)
 	if err != nil {
-		return nil, false, err
+		return 0, "", err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, false, errNotRegularFile
-	}
-	if info.Size() > limit {
-		return nil, true, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	after, err := f.Stat()
 	if err != nil {
-		return nil, false, err
+		return 0, "", err
 	}
-	if int64(len(data)) > limit {
-		return nil, true, nil
+	if n != info.Size() || n != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+		return 0, "", errors.New(theme.Tr("校验时文件发生变化", "File changed during verification"))
 	}
-	return data, false, nil
+	return int64(fp.Sum64()), fmt.Sprintf("%x", sum.Sum(nil)), nil
 }
 
-// WriteNoteConditionalFingerprint atomically writes content to path ONLY if the
-// exact inode being replaced still has FNV-1a 64-bit fingerprint == expected.
-// Uses atomic RENAME_SWAP / RENAME_EXCHANGE with rollback on macOS/Linux so an
-// external save racing between version check and write is never overwritten.
-func WriteNoteConditionalFingerprint(path, content string, expected int64) (fp int64, err error) {
-	origPath := path
-	defer func() {
-		if err == nil {
-			NotifySearchIndexFileChanged(origPath, []byte(content))
-		}
-	}()
-	if err := CheckTextVersion(path, expected); err != nil {
-		return 0, err
-	}
-	if lstat, err := os.Lstat(path); err == nil && lstat.Mode()&os.ModeSymlink != 0 {
-		if realPath, evalErr := filepath.EvalSymlinks(path); evalErr == nil && realPath != "" {
-			path = realPath
+// WriteNoteConditionalFingerprint resolves an ordinary user-opened symlink
+// before using the same checked swap and rollback as other editable files.
+func WriteNoteConditionalFingerprint(path, content string, expected int64) (int64, error) {
+	target := path
+	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		target, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return 0, err
 		}
 	}
-	parent := filepath.Dir(path)
-	dir, err := os.OpenRoot(parent)
-	if err != nil {
-		return 0, err
+	fp, _, _, err := WriteStreamConditionalFingerprintChecked(target, strings.NewReader(content), expected, nil)
+	if err == nil {
+		NotifySearchIndexFileChanged(path, []byte(content))
 	}
-	defer dir.Close()
-
-	base := filepath.Base(path)
-	unlockPath := lockConditionalWritePath(dir.Name(), base)
-	defer unlockPath()
-	data := []byte(content)
-	perm := os.FileMode(0o644)
-	if info, stErr := dir.Stat(base); stErr == nil {
-		perm = info.Mode().Perm()
-	}
-
-	var (
-		tmpPath  string
-		tmpFile  *os.File
-		leaseTmp *activeTempLease
-	)
-	pid := os.Getpid()
-	for range 100 {
-		seq := opsSeq.Add(1)
-		candidate := fmt.Sprintf(".block-%d-%d.tmp", pid, seq)
-		candLease := acquireActiveConditionalTemp(dir, candidate)
-		f, openErr := dir.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-		if openErr == nil {
-			tmpPath = candidate
-			tmpFile = f
-			leaseTmp = candLease
-			break
-		}
-		candLease.release()
-		if !errors.Is(openErr, os.ErrExist) {
-			return 0, openErr
-		}
-	}
-	if tmpFile == nil {
-		return 0, errors.New(theme.Tr("无法创建临时文件", "Cannot allocate temporary file"))
-	}
-
-	var ourTmpInfo os.FileInfo
-	keepTmp := false
-	defer func() {
-		if !keepTmp && tmpPath != "" {
-			if ourTmpInfo == nil || sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-				_ = dir.Remove(tmpPath)
-			}
-		}
-		leaseTmp.release()
-	}()
-
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		return 0, err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		_ = tmpFile.Close()
-		return 0, err
-	}
-	if st, stErr := tmpFile.Stat(); stErr == nil {
-		ourTmpInfo = st
-	}
-	if err := tmpFile.Close(); err != nil {
-		return 0, err
-	}
-	if ourTmpInfo == nil {
-		ourTmpInfo, _ = dir.Lstat(tmpPath)
-	}
-
-	conflictErr := errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
-
-	swapped, swapErr := swapFilesInDir(dir, tmpPath, base)
-	if swapped {
-		if swapErr != nil {
-			if errors.Is(swapErr, os.ErrNotExist) {
-				return 0, conflictErr
-			}
-			return 0, swapErr
-		}
-		oldBytes, tooLarge, rErr := readAllCappedInDir(dir, tmpPath, TextLimit)
-		if rErr != nil || tooLarge || fingerprintBytes(oldBytes) != expected {
-			// Concurrent external save B landed at target; swap it back atomically.
-			_, rbErr := swapFilesInDir(dir, tmpPath, base)
-			if rbErr == nil {
-				if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-					// A second concurrent save C landed before rollback; restore C and preserve what came back.
-					_, rb2Err := swapFilesInDir(dir, tmpPath, base)
-					if rb2Err == nil {
-						if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
-							finHash := ""
-							if finBytes, _, finReadErr := readAllCappedInDir(dir, tmpPath, TextLimit); finReadErr == nil {
-								finHash = conditionalSHA256Hex(finBytes)
-							}
-							preserveExternalConflictInDir(dir, tmpPath, base, finHash)
-							keepTmp = true
-						}
-					} else {
-						rbHash := ""
-						if rbBytes, _, rbReadErr := readAllCappedInDir(dir, tmpPath, TextLimit); rbReadErr == nil {
-							rbHash = conditionalSHA256Hex(rbBytes)
-						}
-						preserveExternalConflictInDir(dir, tmpPath, base, rbHash)
-						keepTmp = true
-					}
-				}
-			} else {
-				oldHash := ""
-				if rErr == nil && !tooLarge {
-					oldHash = conditionalSHA256Hex(oldBytes)
-				}
-				preserveExternalConflictInDir(dir, tmpPath, base, oldHash)
-				keepTmp = true
-			}
-			if rErr != nil && !errors.Is(rErr, errNotRegularFile) {
-				return 0, rErr
-			}
-			return 0, conflictErr
-		}
-		// Verified: replaced inode matched expected fingerprint; stash it under
-		// <AppDataDir()>/replaced/ so any external editor holding an open fd keeps nlink >= 1.
-		stashReplacedInodeWithHandoff(dir, "", tmpPath, base, 0, time.Time{}, leaseTmp)
-		keepTmp = true
-		if file, oErr := dir.Open("."); oErr == nil {
-			_ = file.Sync()
-			_ = file.Close()
-		}
-		return fingerprintBytes(data), nil
-	}
-
-	// Non-swap fallback (e.g. HFS+): move base aside to inspect the exact inode,
-	// publish tmpPath exclusively via dir.Link (so concurrent external writes never
-	// get clobbered), and stash the replaced inode under <AppDataDir()>/replaced/.
-	if !probeHardLinkInDir(dir, tmpPath) {
-		return 0, conflictErr
-	}
-	curInfoBefore, stErr := dir.Lstat(base)
-	if stErr != nil || !curInfoBefore.Mode().IsRegular() || curInfoBefore.Size() > TextLimit {
-		return 0, conflictErr
-	}
-	movedOld := ""
-	var leaseOld *activeTempLease
-	for range 50 {
-		cand := allocPrivateTempName("old")
-		if _, lErr := dir.Lstat(cand); lErr == nil {
-			continue
-		}
-		candLease := acquireActiveConditionalTemp(dir, cand)
-		if renErr := dir.Rename(base, cand); renErr != nil {
-			candLease.release()
-			if errors.Is(renErr, os.ErrNotExist) {
-				return 0, conflictErr
-			}
-			return 0, renErr
-		}
-		movedOld = cand
-		leaseOld = candLease
-		break
-	}
-	if movedOld == "" {
-		return 0, conflictErr
-	}
-	curBytes, tooLarge, rErr := readAllCappedInDir(dir, movedOld, TextLimit)
-	if rErr != nil || tooLarge || fingerprintBytes(curBytes) != expected {
-		oldHash := ""
-		if rErr == nil && !tooLarge {
-			oldHash = conditionalSHA256Hex(curBytes)
-		}
-		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
-		leaseOld.release()
-		if rErr != nil && !errors.Is(rErr, errNotRegularFile) {
-			return 0, rErr
-		}
-		return 0, conflictErr
-	}
-	if pubErr := dir.Link(tmpPath, base); pubErr != nil {
-		if errors.Is(pubErr, os.ErrExist) {
-			stashReplacedInodeWithHandoff(dir, "", movedOld, base, 0, time.Time{}, leaseOld)
-			return 0, conflictErr
-		}
-		restoreMovedOldInDir(dir, movedOld, base, conditionalSHA256Hex(curBytes), false)
-		leaseOld.release()
-		return 0, pubErr
-	}
-	stashReplacedInodeWithHandoff(dir, "", movedOld, base, 0, time.Time{}, leaseOld)
-	_ = dir.Remove(tmpPath)
-	keepTmp = true
-	if file, oErr := dir.Open("."); oErr == nil {
-		_ = file.Sync()
-		_ = file.Close()
-	}
-	return fingerprintBytes(data), nil
+	return fp, err
 }
 
 // ReadNoteInRoot reads a regular Markdown note strictly confined inside confineRoot
@@ -1715,17 +1510,7 @@ func ReadNoteInRoot(confineRoot, confineRel string, expectedRootInfo, expectedIn
 	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
 		return "", 0, errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
 	}
-	if info.Size() > TextLimit {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB 大小上限", "File exceeds 5 MB size limit"))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, TextLimit+1))
-	if err != nil {
-		return "", 0, err
-	}
-	if int64(len(data)) > TextLimit {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB 大小上限", "File exceeds 5 MB size limit"))
-	}
-	return string(data), fingerprintBytes(data), nil
+	return readVerifiedNote(f, info)
 }
 
 // ReadNoteChecked reads a regular Markdown note without following a leaf symlink,
@@ -1740,17 +1525,7 @@ func ReadNoteChecked(path string, expectedInfo os.FileInfo) (string, int64, erro
 	if expectedInfo != nil && !os.SameFile(info, expectedInfo) {
 		return "", 0, errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
 	}
-	if info.Size() > TextLimit {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB 大小上限", "File exceeds 5 MB size limit"))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, TextLimit+1))
-	if err != nil {
-		return "", 0, err
-	}
-	if int64(len(data)) > TextLimit {
-		return "", 0, errors.New(theme.Tr("文件超过 5 MB 大小上限", "File exceeds 5 MB size limit"))
-	}
-	return string(data), fingerprintBytes(data), nil
+	return readVerifiedNote(f, info)
 }
 
 // WriteNoteConditionalFingerprintInRoot atomically writes content to confineRel strictly
@@ -1781,6 +1556,11 @@ func WriteNoteConditionalFingerprintChecked(path, content string, expected int64
 // strictly inside confineRoot via os.Root, enforcing root identity, regular-file,
 // inode-identity, and fingerprint checks before and after swap.
 func WriteBytesConditionalFingerprintInRoot(confineRoot, confineRel string, data []byte, expected int64, expectedRootInfo, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
+	return WriteStreamConditionalFingerprintInRoot(confineRoot, confineRel, bytes.NewReader(data), expected, expectedRootInfo, expectedInfo)
+}
+
+// WriteStreamConditionalFingerprintInRoot stages a full snapshot without materializing a byte slice.
+func WriteStreamConditionalFingerprintInRoot(confineRoot, confineRel string, data io.WriterTo, expected int64, expectedRootInfo, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
 	if strings.TrimSpace(confineRoot) == "" {
 		return 0, nil, "", errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
 	}
@@ -1814,23 +1594,28 @@ func WriteBytesConditionalFingerprintInRoot(confineRoot, confineRel string, data
 		defer sub.Close()
 		dir = sub
 	}
-	return writeBytesConditionalFingerprintInDir(dir, confineRoot, filepath.Base(cleanRel), data, expected, expectedInfo)
+	return writeStreamConditionalFingerprintInDir(dir, confineRoot, filepath.Base(cleanRel), data, expected, expectedInfo)
 }
 
 // WriteBytesConditionalFingerprintChecked atomically writes raw bytes to path without
 // following a final-component symlink, enforcing regular-file, inode-identity, and
 // fingerprint checks before and after swap.
 func WriteBytesConditionalFingerprintChecked(path string, data []byte, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
+	return WriteStreamConditionalFingerprintChecked(path, bytes.NewReader(data), expected, expectedInfo)
+}
+
+// WriteStreamConditionalFingerprintChecked stages a full snapshot without materializing a byte slice.
+func WriteStreamConditionalFingerprintChecked(path string, data io.WriterTo, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
 	clean := filepath.Clean(path)
 	dir, err := os.OpenRoot(filepath.Dir(clean))
 	if err != nil {
 		return 0, nil, "", err
 	}
 	defer dir.Close()
-	return writeBytesConditionalFingerprintInDir(dir, "", filepath.Base(clean), data, expected, expectedInfo)
+	return writeStreamConditionalFingerprintInDir(dir, "", filepath.Base(clean), data, expected, expectedInfo)
 }
 
-func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, data []byte, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
+func writeStreamConditionalFingerprintInDir(dir *os.Root, rootHint, base string, data io.WriterTo, expected int64, expectedInfo os.FileInfo) (int64, os.FileInfo, string, error) {
 	conflictErr := errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
 	identityErr := errors.New(theme.Tr("目标文件身份已变化，未覆盖", "Target file identity changed and was not overwritten"))
 
@@ -1850,14 +1635,14 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 	if expectedInfo != nil && !os.SameFile(linfo, expectedInfo) {
 		return 0, nil, "", identityErr
 	}
-	curBytes, tooLarge, rErr := readAllCappedInDir(dir, base, TextLimit)
+	currentFP, currentHash, rErr := digestInDir(dir, base, linfo)
 	if rErr != nil {
 		if errors.Is(rErr, errNotRegularFile) {
 			return 0, nil, "", identityErr
 		}
 		return 0, nil, "", rErr
 	}
-	if tooLarge || fingerprintBytes(curBytes) != expected {
+	if currentFP != expected {
 		return 0, nil, "", conflictErr
 	}
 
@@ -1900,7 +1685,17 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 		leaseTmp.release()
 	}()
 
-	if _, err := tmpFile.Write(data); err != nil {
+	// Rope chunks can be only a few bytes long. Buffer the system calls,
+	// fingerprint the actual encoded bytes, and verify the staged file before
+	// any exchange. A short or failed write leaves the original in place.
+	fp, hash := fnv.New64a(), sha256.New()
+	out := bufio.NewWriterSize(io.MultiWriter(tmpFile, fp, hash), 64<<10)
+	written, writeErr := data.WriteTo(out)
+	if writeErr != nil {
+		_ = tmpFile.Close()
+		return 0, nil, "", writeErr
+	}
+	if err := out.Flush(); err != nil {
 		_ = tmpFile.Close()
 		return 0, nil, "", err
 	}
@@ -1917,9 +1712,19 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 		return 0, nil, "", identityErr
 	}
 	ourTmpInfo = st
+	if st.Size() != written {
+		_ = tmpFile.Close()
+		return 0, nil, "", io.ErrShortWrite
+	}
 	ourTmpID = FileIdentityToken(ourTmpInfo, tmpFile)
 	if err := tmpFile.Close(); err != nil {
 		return 0, nil, "", err
+	}
+	newFP := int64(fp.Sum64())
+	if stagedFP, stagedHash, readErr := digestInDir(dir, tmpPath, ourTmpInfo); readErr != nil {
+		return 0, nil, "", readErr
+	} else if stagedFP != newFP || stagedHash != fmt.Sprintf("%x", hash.Sum(nil)) {
+		return 0, nil, "", errors.New(theme.Tr("暂存内容校验失败，未覆盖原文件", "Staged file verification failed. Original unchanged."))
 	}
 	// Verify tmpPath still names our exact staged temp file before publishing.
 	if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
@@ -1939,14 +1744,14 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 		publishedOK := pubStErr == nil && publishedInfo.Mode().IsRegular() && os.SameFile(publishedInfo, ourTmpInfo)
 
 		oldInfo, stErr := dir.Lstat(tmpPath)
-		identityOK := stErr == nil && oldInfo.Mode().IsRegular() && (expectedInfo == nil || os.SameFile(oldInfo, expectedInfo))
-		var oldBytes []byte
-		var oldTooLarge bool
+		identityOK := stErr == nil && oldInfo.Mode().IsRegular() && os.SameFile(oldInfo, linfo)
+		var oldFP int64
+		var oldHash string
 		var oldReadErr error
 		if identityOK {
-			oldBytes, oldTooLarge, oldReadErr = readAllCappedInDir(dir, tmpPath, TextLimit)
+			oldFP, oldHash, oldReadErr = digestInDir(dir, tmpPath, oldInfo)
 		}
-		if !publishedOK || !identityOK || oldReadErr != nil || oldTooLarge || fingerprintBytes(oldBytes) != expected {
+		if !publishedOK || !identityOK || oldReadErr != nil || oldFP != expected || oldHash != currentHash {
 			_, rbErr := swapFilesInDir(dir, tmpPath, base)
 			if rbErr == nil {
 				// After rollback swap, tmpPath should hold whatever had been at base
@@ -1960,18 +1765,12 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 					_, rb2Err := swapFilesInDir(dir, tmpPath, base)
 					if rb2Err == nil {
 						if !sameInodeInDir(dir, tmpPath, expectedRolledOut) {
-							finHash := ""
-							if finBytes, _, finReadErr := readAllCappedInDir(dir, tmpPath, TextLimit); finReadErr == nil {
-								finHash = conditionalSHA256Hex(finBytes)
-							}
+							_, finHash, _ := digestInDir(dir, tmpPath, nil)
 							preserveExternalConflictInDir(dir, tmpPath, base, finHash)
 							keepTmp = true
 						}
 					} else {
-						rbHash := ""
-						if rbBytes, _, rbReadErr := readAllCappedInDir(dir, tmpPath, TextLimit); rbReadErr == nil {
-							rbHash = conditionalSHA256Hex(rbBytes)
-						}
+						_, rbHash, _ := digestInDir(dir, tmpPath, nil)
 						preserveExternalConflictInDir(dir, tmpPath, base, rbHash)
 						keepTmp = true
 					}
@@ -1980,10 +1779,6 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 					keepTmp = true
 				}
 			} else {
-				oldHash := ""
-				if identityOK && oldReadErr == nil && !oldTooLarge {
-					oldHash = conditionalSHA256Hex(oldBytes)
-				}
 				preserveExternalConflictInDir(dir, tmpPath, base, oldHash)
 				keepTmp = true
 			}
@@ -2004,14 +1799,14 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 			_ = file.Sync()
 			_ = file.Close()
 		}
-		return fingerprintBytes(data), ourTmpInfo, ourTmpID, nil
+		return newFP, ourTmpInfo, ourTmpID, nil
 	}
 
 	if !probeHardLinkInDir(dir, tmpPath) {
 		return 0, nil, "", conflictErr
 	}
 	curInfoBefore, stErr := dir.Lstat(base)
-	if stErr != nil || !curInfoBefore.Mode().IsRegular() || curInfoBefore.Size() > TextLimit {
+	if stErr != nil || !curInfoBefore.Mode().IsRegular() {
 		return 0, nil, "", identityErr
 	}
 	if expectedInfo != nil && !os.SameFile(curInfoBefore, expectedInfo) {
@@ -2040,18 +1835,14 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 		return 0, nil, "", conflictErr
 	}
 	movedInfo, mStErr := dir.Lstat(movedOld)
-	identityOK := mStErr == nil && movedInfo.Mode().IsRegular() && (expectedInfo == nil || os.SameFile(movedInfo, expectedInfo))
-	var oldBytes []byte
-	var oldTooLarge bool
+	identityOK := mStErr == nil && movedInfo.Mode().IsRegular() && os.SameFile(movedInfo, linfo)
+	var oldFP int64
+	var oldHash string
 	var oldReadErr error
 	if identityOK {
-		oldBytes, oldTooLarge, oldReadErr = readAllCappedInDir(dir, movedOld, TextLimit)
+		oldFP, oldHash, oldReadErr = digestInDir(dir, movedOld, movedInfo)
 	}
-	if !identityOK || oldReadErr != nil || oldTooLarge || fingerprintBytes(oldBytes) != expected {
-		oldHash := ""
-		if identityOK && oldReadErr == nil && !oldTooLarge {
-			oldHash = conditionalSHA256Hex(oldBytes)
-		}
+	if !identityOK || oldReadErr != nil || oldFP != expected || oldHash != currentHash {
 		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
 		leaseOld.release()
 		if !identityOK {
@@ -2064,7 +1855,7 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 	}
 	if !sameInodeInDir(dir, tmpPath, ourTmpInfo) {
 		keepTmp = true
-		restoreMovedOldInDir(dir, movedOld, base, conditionalSHA256Hex(oldBytes), false)
+		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
 		leaseOld.release()
 		return 0, nil, "", conflictErr
 	}
@@ -2073,7 +1864,7 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 			stashReplacedInodeWithHandoff(dir, rootHint, movedOld, base, 0, time.Time{}, leaseOld)
 			return 0, nil, "", conflictErr
 		}
-		restoreMovedOldInDir(dir, movedOld, base, conditionalSHA256Hex(oldBytes), false)
+		restoreMovedOldInDir(dir, movedOld, base, oldHash, false)
 		leaseOld.release()
 		return 0, nil, "", pubErr
 	}
@@ -2099,5 +1890,5 @@ func writeBytesConditionalFingerprintInDir(dir *os.Root, rootHint, base string, 
 		_ = file.Sync()
 		_ = file.Close()
 	}
-	return fingerprintBytes(data), ourTmpInfo, ourTmpID, nil
+	return newFP, ourTmpInfo, ourTmpID, nil
 }

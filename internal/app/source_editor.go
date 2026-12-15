@@ -376,7 +376,7 @@ func sourceTagForLanguage(name string) string {
 func (s *TabSurface) ensureCodeState() *codeed.State {
 	langGen := plugins.LanguageGeneration()
 	if s.code != nil {
-		if !s.Source.ReadOnly && s.codeLangGen != langGen {
+		if !s.Source.ReadOnly && !s.Source.Lightweight && s.codeLangGen != langGen {
 			lang, tag := resolveSourceLanguage(s.Path, s.Source.Text)
 			s.code.Buffer.SetLanguage(lang)
 			if tag != "" {
@@ -387,10 +387,15 @@ func (s *TabSurface) ensureCodeState() *codeed.State {
 		return s.code
 	}
 	buf := codeed.NewBuffer(s.Source.Text)
-	if s.Source.ReadOnly {
+	if s.Source.ReadOnly || s.Source.Lightweight {
 		buf.SetLanguage(nil)
+		if s.Source.Lightweight && !s.Source.ReadOnly {
+			// The rope and its saved root now own all text, including offscreen
+			// chunks. CurrentText and saves must read the buffer from here on.
+			s.Source.Text, s.SavedText = "", ""
+		}
 		s.Source.Language = "plaintext"
-		s.code = &codeed.State{Buffer: buf, Label: filepath.Base(s.Path), ReadOnly: true}
+		s.code = &codeed.State{Buffer: buf, Label: filepath.Base(s.Path), ReadOnly: s.Source.ReadOnly}
 		s.codeVersion = buf.Version()
 		s.codeLangGen = langGen
 		return s.code
@@ -430,20 +435,18 @@ func (s *TabSurface) JumpToLine(line, col int) {
 	}
 	byteCol := 0
 	if col > 1 {
-		lineText := snap.Line(line0)
-		runeIdx := 0
-		found := false
-		for off := range lineText {
-			if runeIdx == col-1 {
-				byteCol = off
-				found = true
-				break
+		remaining := col - 1
+		snap.Chunks(snap.LineStart(line0), snap.LineEnd(line0), func(piece string) bool {
+			for off := range piece {
+				if remaining == 0 {
+					byteCol += off
+					return false
+				}
+				remaining--
 			}
-			runeIdx++
-		}
-		if !found {
-			byteCol = len(lineText)
-		}
+			byteCol += len(piece)
+			return remaining > 0
+		})
 	}
 	st.GoTo(codeed.Pos{Line: line0, Col: byteCol})
 	s.focusPending = true
@@ -637,7 +640,9 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 	st.RenderFindBar = find.render
 
 	right, bottom := s.scrollbars.Prepare(c, st, s.findOpen && !find.inCapsule)
-	s.tabArrows.Prepare(c, st)
+	if !s.Source.Lightweight {
+		s.tabArrows.Prepare(c, st)
+	}
 	c.Key("source-surface:" + s.Path)
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
 	blockui.Probe(outer, "source-surface")
@@ -668,14 +673,27 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 	}
 	handleCodeEditorFallbackShortcuts(c, ed, st, s.findOpen, s.shortcutsAllowed)
 	s.scrollbars.Observe(c, outer, ed, st)
-	s.tabArrows.Observe(c, ed, st, find.bounds)
+	if !s.Source.Lightweight {
+		s.tabArrows.Observe(c, ed, st, find.bounds)
+	}
 
 	if v := st.Buffer.Version(); v != s.codeVersion {
 		s.codeVersion = v
 		if s.Source.ReadOnly {
 			return
 		}
-		if st.Buffer.Len() > sourceAsyncSaveThreshold || len(s.Source.Text) > sourceAsyncSaveThreshold {
+		if !s.Source.Lightweight && !s.Source.BinaryPlist {
+			snap := st.Buffer.Snapshot()
+			line := snap.LineOf(st.Cursor())
+			if files.PreferSourceLayout(snap.Len(), snap.LineEnd(line)-snap.LineStart(line)) {
+				s.Source.Lightweight = true
+				s.Kind = model.OpenKindSource
+				s.Source.Highlight, s.IsHTML, s.IsSVG = false, false, false
+				s.Source.Text, s.SavedText = "", ""
+				st.Buffer.SetLanguage(nil)
+			}
+		}
+		if s.Source.Lightweight || st.Buffer.Len() > sourceAsyncSaveThreshold || len(s.Source.Text) > sourceAsyncSaveThreshold {
 			snap := st.Buffer.Snapshot()
 			if s.IsHTML {
 				s.BumpHTMLPreviewRev()
@@ -709,13 +727,20 @@ func (s *TabSurface) saveSource() error {
 		return nil
 	}
 	s.cancelAndWaitAsyncSave()
-	s.syncBufferToSource()
 	if !s.IsDirty() {
 		s.StatusMsg = ""
 		return nil
 	}
 	params := s.captureWriteParams()
-	newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, s.Source.Text)
+	var stream *codeed.Snapshot
+	if params.stream && s.code != nil && s.code.Buffer != nil {
+		snap := s.code.Buffer.Snapshot()
+		stream = &snap
+		s.Source.Text = ""
+	} else {
+		s.syncBufferToSource()
+	}
+	newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, s.Source.Text, stream)
 	if err != nil {
 		if s.StatusMsg != statusMsg {
 			s.StatusMsg = statusMsg

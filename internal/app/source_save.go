@@ -1,16 +1,19 @@
 package app
 
 import (
-	"errors"
+	"bytes"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"block/internal/files"
 	"block/internal/model"
-	"block/internal/theme"
 	codeed "github.com/egoist/mygo/ui/editor"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 const (
@@ -26,6 +29,7 @@ type sourceWriteParams struct {
 	bom         bool
 	encoding    model.TextEncoding
 	binaryPlist bool
+	stream      bool
 	expectedFP  int64
 	binding     model.VerifiedFileTarget
 	hasBind     bool
@@ -38,8 +42,6 @@ type sourceSaveResult struct {
 	newInfo     os.FileInfo
 	newID       string
 	writtenSize int64
-	statusMsg   string
-	err         error
 }
 
 type sourceSaveState struct {
@@ -52,14 +54,15 @@ type sourceSaveState struct {
 	pendingOnRedraw func()
 	running         bool
 	doneCh          chan struct{}
-	result          *sourceSaveResult
+	result          *sourceSaveResult // latest published version, even if a subsequent write failed
+	failure         string
 	diverged        bool // disk holds a version the buffer has since moved away from
 }
 
 func (s *TabSurface) hasUnsettledSave() bool {
 	s.saveState.mu.Lock()
 	defer s.saveState.mu.Unlock()
-	return s.saveState.hasPending || s.saveState.running || s.saveState.result != nil || s.saveState.diverged
+	return s.saveState.hasPending || s.saveState.running || s.saveState.result != nil || s.saveState.failure != "" || s.saveState.diverged
 }
 
 func (s *TabSurface) setSaveDiverged(v bool) {
@@ -85,93 +88,91 @@ func (s *TabSurface) captureWriteParams() sourceWriteParams {
 		bom:         s.Source.BOM,
 		encoding:    s.Source.Encoding,
 		binaryPlist: s.Source.BinaryPlist,
+		stream:      s.Source.Lightweight && !s.Source.BinaryPlist,
 		expectedFP:  expectedFP,
 		binding:     binding,
 		hasBind:     hasBind,
 	}
 }
 
-func writeSourceTextToDisk(p sourceWriteParams, text string) (newFP int64, newInfo os.FileInfo, newID string, writtenSize int64, statusMsg string, err error) {
+// sourceOutput streams an immutable version of the entire buffer, including
+// the individual line endings retained by the editor. No visible-range export.
+type sourceOutput struct {
+	body     io.WriterTo
+	bom      bool
+	encoding model.TextEncoding
+}
+
+type countedOutput struct {
+	io.Writer
+	n int64
+}
+
+func (w *countedOutput) Write(data []byte) (int, error) {
+	n, err := w.Writer.Write(data)
+	w.n += int64(n)
+	return n, err
+}
+
+func (o sourceOutput) WriteTo(w io.Writer) (int64, error) {
+	dst := &countedOutput{Writer: w}
+	if header := files.EncodeSourceText("", o.bom, o.encoding); len(header) != 0 {
+		if _, err := dst.Write(header); err != nil {
+			return dst.n, err
+		}
+	}
+	if o.encoding == model.TextEncodingUTF16LE || o.encoding == model.TextEncodingUTF16BE {
+		order := unicode.LittleEndian
+		if o.encoding == model.TextEncodingUTF16BE {
+			order = unicode.BigEndian
+		}
+		utf16 := transform.NewWriter(dst, unicode.UTF16(order, unicode.IgnoreBOM).NewEncoder())
+		if _, err := o.body.WriteTo(utf16); err != nil {
+			return dst.n, err
+		}
+		err := utf16.Close()
+		return dst.n, err
+	}
+	_, err := o.body.WriteTo(dst)
+	return dst.n, err
+}
+
+func writeSourceTextToDisk(p sourceWriteParams, text string, snap *codeed.Snapshot) (newFP int64, newInfo os.FileInfo, newID string, writtenSize int64, statusMsg string, err error) {
+	var output io.WriterTo
 	if p.binaryPlist {
 		encoded, encErr := files.EncodeBinaryPlist(text)
 		if encErr != nil {
-			files.LogErrorf("binary plist encode failed: path=%s err=%v", p.path, encErr)
 			return 0, nil, "", 0, encErr.Error(), encErr
 		}
-		if files.ExceedsTextSizeLimit(int64(len(encoded)), int64(len(text))) {
-			msg := theme.Tr(
-				"文件超过 5 MB 大小上限，未保存",
-				"File exceeds 5 MB size limit; changes were not saved",
-			)
-			files.LogErrorf("source save blocked (size limit): path=%s raw=%d decoded=%d", p.path, len(encoded), len(text))
-			return 0, nil, "", 0, msg, errors.New(msg)
-		}
-		if p.hasBind && p.binding.ConfineRoot != "" {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintInRoot(
-				p.binding.ConfineRoot, p.binding.ConfineRel, encoded, p.expectedFP, p.binding.ConfineRootInfo, p.binding.FileInfo,
-			)
-		} else if p.hasBind && p.binding.FileInfo != nil {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintChecked(
-				p.path, encoded, p.expectedFP, p.binding.FileInfo,
-			)
-		} else {
-			if err = files.CheckTextVersion(p.path, p.expectedFP); err == nil {
-				newFP, err = files.WriteBytesAtomic(p.path, encoded)
-				if err == nil {
-					if st, stErr := os.Lstat(p.path); stErr == nil {
-						newInfo = st
-						newID = files.FileIdentityToken(st, nil)
-					}
-				}
-			}
-		}
-		if err != nil {
-			files.LogErrorf("source save failed: path=%s err=%v", p.path, err)
-			return 0, nil, "", 0, err.Error(), err
-		}
-		return newFP, newInfo, newID, int64(len(encoded)), "", nil
-	}
-
-	encodedSize := files.EncodedSourceByteLen(text, p.bom, p.encoding)
-	decodedSize := int64(len(text))
-	if files.ExceedsTextSizeLimit(encodedSize, decodedSize) {
-		msg := theme.Tr(
-			"文件超过 5 MB 大小上限，未保存",
-			"File exceeds 5 MB size limit; changes were not saved",
-		)
-		files.LogErrorf("source save blocked (size limit): path=%s raw=%d decoded=%d", p.path, encodedSize, decodedSize)
-		return 0, nil, "", 0, msg, errors.New(msg)
-	}
-
-	if p.hasBind && (p.binding.ConfineRoot != "" || p.binding.FileInfo != nil) {
-		rawBytes := files.EncodeSourceText(text, p.bom, p.encoding)
-		writtenSize = int64(len(rawBytes))
-		if p.binding.ConfineRoot != "" {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintInRoot(
-				p.binding.ConfineRoot, p.binding.ConfineRel, rawBytes, p.expectedFP, p.binding.ConfineRootInfo, p.binding.FileInfo,
-			)
-		} else {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintChecked(
-				p.path, rawBytes, p.expectedFP, p.binding.FileInfo,
-			)
-		}
+		output = bytes.NewReader(encoded)
 	} else {
-		err = files.CheckTextVersion(p.path, p.expectedFP)
-		if err == nil {
-			newFP, writtenSize, err = files.WriteSourceFileAtomic(p.path, text, p.bom, p.encoding)
-			if err == nil {
-				if st, stErr := os.Lstat(p.path); stErr == nil {
-					newInfo = st
-					newID = files.FileIdentityToken(st, nil)
+		var body io.WriterTo = strings.NewReader(text)
+		if snap != nil {
+			body = snap
+		}
+		output = sourceOutput{body: body, bom: p.bom, encoding: p.encoding}
+	}
+
+	if p.hasBind && p.binding.ConfineRoot != "" {
+		newFP, newInfo, newID, err = files.WriteStreamConditionalFingerprintInRoot(
+			p.binding.ConfineRoot, p.binding.ConfineRel, output, p.expectedFP, p.binding.ConfineRootInfo, p.binding.FileInfo)
+	} else {
+		path := p.path
+		if !p.hasBind {
+			if st, lerr := os.Lstat(path); lerr == nil && st.Mode()&os.ModeSymlink != 0 {
+				path, err = filepath.EvalSymlinks(path)
+				if err != nil {
+					return 0, nil, "", 0, err.Error(), err
 				}
 			}
 		}
+		newFP, newInfo, newID, err = files.WriteStreamConditionalFingerprintChecked(path, output, p.expectedFP, p.binding.FileInfo)
 	}
 	if err != nil {
 		files.LogErrorf("source save failed: path=%s err=%v", p.path, err)
 		return 0, nil, "", 0, err.Error(), err
 	}
-	return newFP, newInfo, newID, writtenSize, "", nil
+	return newFP, newInfo, newID, newInfo.Size(), "", nil
 }
 
 func (s *TabSurface) scheduleAsyncSourceSave(snap codeed.Snapshot, ver uint64) {
@@ -182,6 +183,11 @@ func (s *TabSurface) scheduleAsyncSourceSave(snap codeed.Snapshot, ver uint64) {
 	onRedraw := s.OnRedraw
 
 	s.saveState.mu.Lock()
+	// The worker may have finished after this frame applied its results.
+	// Use its published inode even when that result hasn't reached the UI yet.
+	if saved := s.saveState.result; saved != nil {
+		params.expectedFP, params.binding.FileInfo = saved.newFP, saved.newInfo
+	}
 	s.saveState.hasPending = true
 	s.saveState.pendingSnap = snap
 	s.saveState.pendingVer = ver
@@ -210,11 +216,6 @@ func (s *TabSurface) kickAsyncSourceSave() {
 }
 
 func (s *TabSurface) runAsyncSourceSave() {
-	var (
-		hasLastFP bool
-		lastFP    int64
-		lastInfo  os.FileInfo
-	)
 	for {
 		s.saveState.mu.Lock()
 		if !s.saveState.hasPending {
@@ -228,42 +229,36 @@ func (s *TabSurface) runAsyncSourceSave() {
 			return
 		}
 		snap := s.saveState.pendingSnap
+		s.saveState.pendingSnap = codeed.Snapshot{}
 		ver := s.saveState.pendingVer
 		params := s.saveState.pendingParams
 		onRedraw := s.saveState.pendingOnRedraw
 		s.saveState.hasPending = false
 		s.saveState.mu.Unlock()
 
-		if hasLastFP {
-			params.expectedFP = lastFP
-			if lastInfo != nil && params.hasBind {
-				params.binding.FileInfo = lastInfo
-			}
+		var text string
+		var stream *codeed.Snapshot
+		if params.stream {
+			stream = &snap
+		} else {
+			var sb strings.Builder
+			sb.Grow(snap.Len())
+			_, _ = snap.WriteTo(&sb)
+			text = sb.String()
 		}
-
-		var sb strings.Builder
-		_, _ = snap.WriteTo(&sb)
-		text := sb.String()
-
-		newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, text)
-		if err == nil {
-			hasLastFP = true
-			lastFP = newFP
-			if newInfo != nil {
-				lastInfo = newInfo
-			}
-		}
+		newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, text, stream)
 
 		s.saveState.mu.Lock()
-		s.saveState.result = &sourceSaveResult{
-			version:     ver,
-			text:        text,
-			newFP:       newFP,
-			newInfo:     newInfo,
-			newID:       newID,
-			writtenSize: writtenSize,
-			statusMsg:   statusMsg,
-			err:         err,
+		s.saveState.failure = statusMsg
+		if err == nil {
+			s.saveState.result = &sourceSaveResult{
+				version: ver, text: text, newFP: newFP, newInfo: newInfo, newID: newID, writtenSize: writtenSize,
+			}
+			// A newer edit was scheduled while this version was writing.
+			if s.saveState.hasPending {
+				s.saveState.pendingParams.expectedFP = newFP
+				s.saveState.pendingParams.binding.FileInfo = newInfo
+			}
 		}
 		s.saveState.mu.Unlock()
 
@@ -278,14 +273,16 @@ func (s *TabSurface) applyPendingSaveResult() {
 		return
 	}
 	s.saveState.mu.Lock()
-	res := s.saveState.result
-	s.saveState.result = nil
+	res, failure := s.saveState.result, s.saveState.failure
+	s.saveState.result, s.saveState.failure = nil, ""
 	s.saveState.mu.Unlock()
-	if res == nil {
-		return
+	if failure != "" && s.StatusMsg != failure {
+		s.StatusMsg = failure
+		if s.OnNotify != nil {
+			s.OnNotify(failure, "error")
+		}
 	}
-	if res.err != nil {
-		s.StatusMsg = res.statusMsg
+	if res == nil {
 		return
 	}
 	if res.newInfo != nil && s.OnSavedIdentity != nil {
@@ -295,7 +292,7 @@ func (s *TabSurface) applyPendingSaveResult() {
 	s.DiskFingerprint = res.newFP
 	s.Source.DiskFingerprint = res.newFP
 	s.FileSize = res.writtenSize
-	s.StatusMsg = ""
+	s.StatusMsg = failure
 	current := s.code != nil && s.code.Buffer != nil && s.code.Buffer.Version() == res.version
 	s.setSaveDiverged(!current)
 	if current {
@@ -314,6 +311,7 @@ func (s *TabSurface) cancelAndWaitAsyncSave() {
 		s.saveState.timer = nil
 	}
 	s.saveState.hasPending = false
+	s.saveState.pendingSnap = codeed.Snapshot{}
 	var ch chan struct{}
 	if s.saveState.running {
 		ch = s.saveState.doneCh

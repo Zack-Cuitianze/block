@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/media"
 	"block/internal/model"
@@ -424,10 +425,6 @@ func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlin
 		return true
 	}
 
-	if len(fallbackText) > media.MaxPasteBytes {
-		return true
-	}
-
 	if plainOnly {
 		if fallbackText == "" {
 			return false
@@ -452,12 +449,24 @@ func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlin
 	if len(richData.Items()) > 0 {
 		mdRaw, mdErr = richData.Read(transfer.Markdown)
 		htmlRaw, htmlErr = richData.Read(transfer.HTML)
-		if len(mdRaw) > media.MaxPasteBytes {
-			mdRaw = nil
+		if mdErr == nil && len(mdRaw) > 0 && files.PreferSourceEditor(string(mdRaw)) {
+			s.PasteText(string(mdRaw))
+			return true
 		}
 		if len(htmlRaw) > media.MaxPasteBytes {
+			// HTML expansion and embedded images retain their own budgets.
+			if len(mdRaw) == 0 && fallbackText == "" {
+				if s.onNotify != nil {
+					s.onNotify(theme.Tr("剪贴板 HTML 过大，请复制原文后粘贴", "Clipboard HTML is too large. Copy the source text and paste again."), "error")
+				}
+				return true
+			}
 			htmlRaw = nil
 		}
+	}
+	if (mdErr != nil || len(mdRaw) == 0) && files.PreferSourceEditor(fallbackText) {
+		s.PasteText(fallbackText)
+		return true
 	}
 	hasConvertibleHTML := false
 	convertedHTML := ""

@@ -949,8 +949,49 @@ func (s *Session) pasteTableWithTrailingEmptyRow(raw string) {
 	}
 }
 
+// Large clipboard text should not pass through Markdown cleanup or be expanded
+// into thousands of editable blocks. Keep the usual structured edit for tables,
+// nested selections and hosts that cannot switch the current note to source.
+func (s *Session) pasteLargeSource(raw string) bool {
+	if !files.PreferSourceEditor(raw) || s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || s.isTablePasteTarget() || s.IsCollabReadOnly() {
+		return false
+	}
+	host, ok := s.host.(interface {
+		PasteLargeSource(*Session, string, int, int, string) bool
+	})
+	if !ok {
+		return false
+	}
+	md, _ := s.collabSource()
+	lo, hi := 0, 0
+	if md != "" {
+		a, b := s.orderedSelection()
+		if s.hasNonEmptySelection() && s.selectionCoversWholeDoc(a, b) {
+			hi = len(md)
+		} else {
+			if s.hasWholeAtomicSelection() || s.hasMultiBlockSelection() {
+				return false
+			}
+			anchor, head, mapped := s.CollabCursorUTF16()
+			if !mapped {
+				return false
+			}
+			lo = runeOffsetToByteOffset(md, utf16OffsetToRuneOffset(md, min(anchor, head)))
+			hi = runeOffsetToByteOffset(md, utf16OffsetToRuneOffset(md, max(anchor, head)))
+			// Do not guess a replacement range across inline formatting.
+			if s.hasNonEmptySelection() && (lo == hi || md[lo:hi] != s.SelectedMarkdown()) {
+				return false
+			}
+		}
+	}
+	return host.PasteLargeSource(s, md, lo, hi, raw)
+}
+
 func (s *Session) PasteText(raw string) {
-	if len(raw) > media.MaxPasteBytes || s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 {
+	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return
+	}
+	if s.pasteLargeSource(raw) {
 		return
 	}
 	s.clearAutoConvertState()
@@ -1632,7 +1673,7 @@ func (s *Session) preserveBlockComments(blk *model.Block, origClean string) {
 // active selection is collapsed to its end without deleting selected text (and
 // Undo restores the original pre-insert selection).
 func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
-	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || len(source) > media.MaxPasteBytes {
+	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return false
 	}
 
@@ -2694,7 +2735,10 @@ func acceptsParagraphPaste(kind model.BlockKind) bool {
 
 // PastePlainText inserts unformatted literal text (Cmd/Ctrl+Shift+V) without parsing Markdown, HTML, or URLs.
 func (s *Session) PastePlainText(raw string) {
-	if len(raw) > media.MaxPasteBytes || s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || raw == "" {
+	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || raw == "" {
+		return
+	}
+	if s.pasteLargeSource(raw) {
 		return
 	}
 	s.clearAutoConvertState()

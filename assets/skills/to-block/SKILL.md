@@ -21,6 +21,7 @@ macOS 使用 `/Applications/Block.app/Contents/MacOS/block`，其他平台用已
 
 - `python3 notes.py read ROOT PATH > 临时文件` 分页读取并核验 SHA-256。只重定向到新建的私有临时文件，绝不指向笔记原件。
 - `python3 notes.py write ROOT PATH 完整源文件` 仅新建。整篇更新追加参数 `--revision 首次读取的SHA256`。按顺序传多个源文件会逐字节连接，不自动插入换行。先确认分段编号连续、末段完整、源文件齐全，全部拼好后仅提交一次。
-- 能力中的 `max_note_bytes: null` 表示笔记工具无固定单篇上限。长文优先使用 notes.py，桌面连接会自动分段。直接使用桌面 HTTP MCP 时，每次请求须小于 32 MiB，用 write_note 依次传入 UTF-8 分段和相同的完整 expected_sha256、目标及版本。除末段外传 more=true，续传原 upload_id 和 offset=next_offset；末段 more=false。两分钟无活动即过期，暂存不算写入。超大文件在图形编辑器中可能只读。
+- 能力中的 `max_note_bytes: null` 表示笔记工具无固定单篇上限。长文优先使用 notes.py，桌面连接会自动分段。直接使用桌面 HTTP MCP 时，每次请求须小于 32 MiB，用 write_note 依次传入 UTF-8 分段和相同的完整 expected_sha256、目标及版本。除末段外传 more=true，续传原 upload_id 和 offset=next_offset；末段 more=false。两分钟无活动即过期，暂存不算写入。
+- 桌面端遇到大文件或超长行会切换到可编辑源码。自动折行只影响显示，按完整原文保留编码标记、换行和末尾内容。工具仍按 UTF-8 操作笔记。遇到未保存编辑、文件变化或解码失败时保留原件，重新核实版本和内容，不要强行覆盖。
 - 多段生成时保留原始材料和片段，逐段对照补齐遗漏、修复不完整围栏或表格后重新验证。禁止用摘要、省略号或猜测代替缺失原文。无法恢复、超过能力上限或验证失败时说明缺口，保留原件，勿擅自拆成多篇。
 - 附件随笔记路径解析。导入前核实引用的资源是否存在、是否获准复制；不要假设导入 Markdown 同时迁移资源。导出原始 Markdown 可用 read；其他格式先查能力，不能把改扩展名当作导出。

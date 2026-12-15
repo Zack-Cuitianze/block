@@ -13,7 +13,6 @@ import (
 
 	"block/internal/codepreview"
 	"block/internal/icons"
-	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
@@ -3068,7 +3067,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 				})
 				ta.OnPaste(func(pasted string) bool {
-					if len(pasted) > media.MaxPasteBytes {
+					if s.pasteLargeSource(pasted) {
 						return true
 					}
 					if pasted == "" {

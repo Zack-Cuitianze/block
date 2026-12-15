@@ -164,17 +164,17 @@ func (s *TabSurface) PageMenuStats() []PageMenuStat {
 			})
 			return stats
 		}
-		text := s.CurrentText()
+		lines, characters := s.sourceTextStats()
 		return []PageMenuStat{
 			{
 				ID:    "page-stat-lines",
 				Label: theme.Tr("行数", "Lines"),
-				Value: strconv.Itoa(countTextLines(text)),
+				Value: strconv.Itoa(lines),
 			},
 			{
 				ID:    "page-stat-characters",
 				Label: theme.Tr("字符数", "Characters"),
-				Value: strconv.Itoa(utf8.RuneCountInString(text)),
+				Value: strconv.Itoa(characters),
 			},
 			{
 				ID:     "page-stat-format",
@@ -183,6 +183,29 @@ func (s *TabSurface) PageMenuStats() []PageMenuStat {
 			},
 		}
 	}
+}
+
+// The menu is drawn every frame. Count logical lines and characters once per
+// buffer version without materializing a possibly very long single line.
+func (s *TabSurface) sourceTextStats() (int, int) {
+	if !s.Source.Lightweight || s.code == nil || s.code.Buffer == nil {
+		text := s.CurrentText()
+		return countTextLines(text), utf8.RuneCountInString(text)
+	}
+	buf := s.code.Buffer
+	if s.statVersion != buf.Version() || s.statLines == 0 && buf.Len() > 0 {
+		snap := buf.Snapshot()
+		lines, chars := snap.LineCount(), 0
+		if snap.LineStart(lines-1) == snap.Len() {
+			lines--
+		}
+		snap.Chunks(0, snap.Len(), func(piece string) bool {
+			chars += utf8.RuneCountInString(piece)
+			return true
+		})
+		s.statVersion, s.statLines, s.statCharacters = buf.Version(), lines, chars
+	}
+	return s.statLines, s.statCharacters
 }
 
 // CurrentText returns the latest in-memory text for a text-backed surface.

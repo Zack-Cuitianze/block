@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"block/internal/editor"
+	"block/internal/files"
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -62,6 +63,66 @@ func (w *Workspace) noteSourceCurrentText() string {
 		return sb.String()
 	}
 	return text
+}
+
+// PasteLargeSource transfers an ordinary note to the same editor used when a
+// large file is opened from disk. The paste is one undoable buffer operation.
+func (w *Workspace) PasteLargeSource(sess *editor.Session, md string, lo, hi int, raw string) bool {
+	tab := sess.NotePath()
+	if !w.canSwitchToLargeSource(tab, sess) {
+		return false
+	}
+	surface := writtenNoteSurface(tab, md, sess.DiskFingerprint())
+	st := surface.ensureCodeState()
+	// In an existing buffer Edit adopts neighbouring line endings. Insert the
+	// complete source into an empty buffer in one undo group so even mixed
+	// CRLF, CR and LF in the clipboard are retained byte for byte.
+	base := strings.TrimPrefix(md, "\uFEFF")
+	bomLen := len(md) - len(base)
+	prefix, suffix := base[:max(0, lo-bomLen)], base[max(0, hi-bomLen):]
+	next := prefix + raw + suffix
+	st.Buffer.Transact(func() {
+		st.Buffer.Set("")
+		st.Buffer.Set(next)
+	})
+	end := len(prefix) + len(raw)
+	pos := end - strings.Count(next[:end], "\r\n")
+	st.Select(pos, pos)
+	return w.adoptLargeSource(tab, sess, surface)
+}
+
+func (w *Workspace) canSwitchToLargeSource(tab string, sess *editor.Session) bool {
+	if sess == nil || w.HasActiveCollab(tab) {
+		return false
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.sessions[tab] == sess && w.pluginInsertInFlight[tab] == 0
+}
+
+func (w *Workspace) adoptLargeSource(tab string, sess *editor.Session, surface *TabSurface) bool {
+	w.bgSaveMu.Lock()
+	defer w.bgSaveMu.Unlock()
+	if !w.canSwitchToLargeSource(tab, sess) {
+		return false
+	}
+	if isDraftTabPath(tab) {
+		tab = w.materializeDraftWithContent(tab, true)
+		if tab == "" {
+			return false
+		}
+		surface.Path, surface.code.Label = tab, filepath.Base(tab)
+	}
+	surface.DiskFingerprint = sess.DiskFingerprint()
+	surface.Source.DiskFingerprint = surface.DiskFingerprint
+	surface.setSaveDiverged(sess.Dirty())
+	surface.codeVersion = surface.code.Buffer.Version()
+	surface.RequestFocus()
+	binding, _ := w.tabBinding(tab)
+	w.installTabSurface(tab, surface, &binding)
+	surface.scheduleAsyncSourceSave(surface.code.Buffer.Snapshot(), surface.codeVersion)
+	w.RequestRedraw()
+	return true
 }
 
 func (w *Workspace) syncNoteSourceBuffer() {
@@ -324,6 +385,17 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	stillActive := w.noteSourceActiveLocked(tab) && w.noteSource.st == st
 	w.mu.RUnlock()
 	if stillActive && st.Buffer.Version() != prevVer {
+		snap := st.Buffer.Snapshot()
+		line := snap.LineOf(st.Cursor())
+		if files.PreferSourceLayout(snap.Len(), snap.LineEnd(line)-snap.LineStart(line)) && w.canSwitchToLargeSource(tab, sess) {
+			// Keep the source buffer, its undo history and all original line endings.
+			surface := writtenNoteSurface(tab, "", sess.DiskFingerprint())
+			surface.code = st
+			st.Buffer.SetLanguage(nil)
+			if w.adoptLargeSource(tab, sess, surface) {
+				return
+			}
+		}
 		w.syncNoteSourceBuffer()
 		w.flushOrScheduleDirtySessions()
 	}

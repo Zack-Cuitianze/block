@@ -1064,15 +1064,18 @@ func reconcileInternalMoves(folder string, oldEntries, newEntries []model.FileEn
 }
 
 type externalNoteRead struct {
-	path     string
-	sess     *editor.Session
-	seq      uint64
-	original int64
-	diskFP   int64
-	diskText string
-	doc      *model.Doc
-	fileInfo os.FileInfo
-	fileID   string
+	surface      *TabSurface
+	previousInfo os.FileInfo
+	replacement  *TabSurface
+	path         string
+	sess         *editor.Session
+	seq          uint64
+	original     int64
+	diskFP       int64
+	diskText     string
+	doc          *model.Doc
+	fileInfo     os.FileInfo
+	fileID       string
 }
 
 func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, activeOnly bool) {
@@ -1087,6 +1090,10 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 		if sess := w.sessions[path]; sess != nil && !w.draftTabs[path] && w.pluginInsertInFlight[path] == 0 {
 			notes = append(notes, externalNoteRead{
 				path: path, sess: sess, seq: w.diskWriteSeq[path], original: sess.DiskFingerprint(),
+			})
+		} else if surf := w.surfaces[path]; surf != nil && surf.IsEditableSource() && files.IsMarkdown(path) {
+			notes = append(notes, externalNoteRead{
+				path: path, surface: surf, seq: w.diskWriteSeq[path], previousInfo: w.tabBindings[path].FileInfo,
 			})
 		}
 	}
@@ -1105,6 +1112,13 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 		if externalSyncStopped(stop) {
 			return
 		}
+		if old := note.previousInfo; old != nil {
+			// Do not stream an unchanged large note on every focus event.
+			if info, err := os.Stat(note.path); err == nil && os.SameFile(old, info) &&
+				old.Size() == info.Size() && old.ModTime().Equal(info.ModTime()) {
+				continue
+			}
+		}
 		text, fp, err := w.readTabDiskNote(note.path)
 		if err != nil {
 			if activeOnly && errors.Is(err, os.ErrNotExist) {
@@ -1112,7 +1126,7 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 			}
 			continue
 		}
-		if fp == note.original {
+		if note.surface == nil && fp == note.original {
 			continue
 		}
 		if wait := externalDiskSettleDelay(note.path, text); wait > 0 {
@@ -1121,11 +1135,18 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 			w.ScheduleExternalReconcile("disk-settle", wait)
 			continue
 		}
-		note.diskText, note.diskFP = text, fp
-		note.doc = w.codec.Parse(text)
-		if binding, ok := w.tabBinding(note.path); ok && !binding.EnforceIdentity && binding.ConfineRoot == "" {
+		note.diskFP = fp
+		if note.surface != nil || files.PreferSourceEditor(text) {
+			note.replacement = writtenNoteSurface(note.path, text, fp)
+			note.replacement.ensureCodeState()
+		} else {
+			note.diskText = text
+			note.doc = w.codec.Parse(text)
+		}
+		if binding, ok := w.tabBinding(note.path); ok {
 			if info, err := os.Lstat(note.path); err == nil && info.Mode().IsRegular() &&
-				(binding.FileInfo == nil || !os.SameFile(info, binding.FileInfo)) {
+				(note.replacement != nil && binding.FileInfo != nil && os.SameFile(info, binding.FileInfo) ||
+					!binding.EnforceIdentity && binding.ConfineRoot == "" && (binding.FileInfo == nil || !os.SameFile(info, binding.FileInfo))) {
 				note.fileInfo = info
 				note.fileID = files.PathIdentity(note.path)
 			}
@@ -1232,6 +1253,25 @@ func externalMergeBase(snap diskMarkdownSnapshot, ok bool, fp int64, fallback st
 // history, the caret and the selection are kept.
 func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) externalApplyResult {
 	path, sess := note.path, note.sess
+	if note.replacement != nil {
+		// Never replace a buffer edited, closed or saved while we were reading.
+		// Dirty source remains recoverable and conditional save catches conflicts.
+		w.mu.RLock()
+		current := w.state.Folder == folder && w.sessions[path] == sess && w.surfaces[path] == note.surface &&
+			w.diskWriteSeq[path] == note.seq && w.pluginInsertInFlight[path] == 0 && !w.draftTabs[path]
+		w.mu.RUnlock()
+		if !current || w.isNoteEditorDirty(path) || w.HasActiveCollab(path) {
+			return externalApplyResult{}
+		}
+		if note.fileInfo != nil {
+			w.updateTabBindingIdentity(path, note.fileInfo, note.fileID)
+		}
+		if note.surface != nil && note.surface.DiskFingerprint == note.diskFP {
+			return externalApplyResult{}
+		}
+		w.installWrittenSurface(path, note.replacement)
+		return externalApplyResult{applied: true}
+	}
 	validLocked := func() bool {
 		return w.state.Folder == folder && w.sessions[path] == sess && !w.draftTabs[path] &&
 			w.pluginInsertInFlight[path] == 0 && w.diskWriteSeq[path] == note.seq && sess.DiskFingerprint() == note.original

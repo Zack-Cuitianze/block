@@ -31,7 +31,7 @@
      - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
      - **8 个笔记工具**。先调 `block_capabilities` 确认版本和模式，再用 `list_notebooks` 选择已注册的 notebook_root。`list_notes` 与 `search_notes` 用 limit 和 offset 翻页，truncated 时续传 next_offset。skipped 非零表示有未覆盖条目。搜索只返回摘要。
      - `read_note(path, notebook_root?, offset?, max_bytes?, expected_revision?)` 读取已保存的 UTF-8 原文。续读必须沿用首段 revision，按 next_offset 字节继续，直到 complete 并核对 total_bytes 和 SHA-256。`open_note` 仅桌面可用。
-     - `write_note(path, content, notebook_root?, expected_revision?, expected_sha256?)` 仅新建可省版本。整篇写入前后任一超过 64 KiB 时必须给出完整结果的 SHA-256。笔记工具不设固定单篇大小上限（max_note_bytes 为 null）。第三方插件沙箱和图形编辑器的大文件策略不变。`patch_note(path, operation, content, expected_revision, notebook_root?, anchor?)` 支持 append 和唯一原文锚点 replace。写前校验 Markdown 和导图元数据，桌面拒绝覆盖未保存内容；核对回读后返回 verified。冲突或结果不确定时重读，不自动重放。
+     - `write_note(path, content, notebook_root?, expected_revision?, expected_sha256?)` 仅新建可省版本。整篇写入前后任一超过 64 KiB 时必须给出完整结果的 SHA-256。笔记工具不设固定单篇大小上限（max_note_bytes 为 null）。桌面端打开大于 5 MiB 或单行超过 200 KiB 的 Markdown 时，使用可编辑源码，跳过富文本排版和语法高亮。显示折行不写回正文，保存时保留原始编码和未改动的换行，磁盘版本冲突时拒绝覆盖。第三方插件仍遵守各自的沙箱限制。`patch_note(path, operation, content, expected_revision, notebook_root?, anchor?)` 支持 append 和唯一原文锚点 replace。写前校验 Markdown 和导图元数据，桌面拒绝覆盖未保存内容；核对回读后返回 verified。冲突或结果不确定时重读，不自动重放。
      - HTTP MCP 的单次请求上限为 32 MiB。桌面端支持 write_note 分段提交，每段传相同目标、原版本、完整预期摘要和独立有效的 UTF-8 正文。首段 more=true，按返回的 upload_id 和 next_offset（传作 offset）续写，末段 more=false 后才校验并一次写入。暂存两分钟无活动过期。to-block 命令会自动分段。
      - 用 Block 可执行文件运行 `--to-block install` 将官方技能安装到 `~/.agents/skills/to-block`，后续启动仅更新未被修改的托管副本。`--to-block stdio` 只提供笔记工具；`--to-block 工具名` 从标准输入接收 JSON。运行中转给桌面，离线独占访问已登记的本地笔记，状态不明时拒绝写入。
 2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：

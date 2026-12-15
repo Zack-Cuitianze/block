@@ -1494,7 +1494,7 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 				}
 				return preparedPathAction{}
 			}
-			if cf.Kind != model.OpenKindMarkdown {
+			if !files.IsEditableMarkdown(realAbsPath, cf) {
 				return preparedPathAction{}
 			}
 			return preparedPathAction{
