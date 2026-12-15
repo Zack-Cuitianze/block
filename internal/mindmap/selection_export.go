@@ -180,18 +180,10 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 
 	var chipLabel string
 	if len(nodes) == 1 {
-		if totalDesc > 0 {
-			chipLabel = fmt.Sprintf(theme.Tr("%s · +%d 子节点", "%s · +%d children"), firstTitle, totalDesc)
-		} else {
-			chipLabel = firstTitle
-		}
+		chipLabel = firstTitle
 	} else {
 		shortFirst := truncateRunes(firstTitle, 12)
-		if totalDesc > 0 {
-			chipLabel = fmt.Sprintf(theme.Tr("%s 等 %d 节点 · +%d 子节点", "%s +%d nodes · +%d children"), shortFirst, len(nodes), totalDesc)
-		} else {
-			chipLabel = fmt.Sprintf(theme.Tr("%s 等 %d 个节点", "%s +%d nodes"), shortFirst, len(nodes))
-		}
+		chipLabel = fmt.Sprintf(theme.Tr("%s 等 %d 节点", "%s +%d nodes"), shortFirst, len(nodes))
 	}
 
 	var tipParts []string

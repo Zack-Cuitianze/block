@@ -1087,6 +1087,11 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	chip.Children(func() {
 		icons.Draw(cUI, chipIcon, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 		bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
+		if sel.IsMindMap && sel.MindMapDescendantCount > 0 {
+			ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
+				bui.MetaBadge(cUI, fmt.Sprintf(theme.Tr("+%d 子节点", "+%d children"), sel.MindMapDescendantCount))
+			})
+		}
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       "ai-selection-chip-x",
 			Label:    theme.Tr("移除选中内容", "Remove selection"),
