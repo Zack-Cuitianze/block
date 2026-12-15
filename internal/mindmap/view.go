@@ -259,6 +259,8 @@ type BlockState struct {
 	focus                      focusFx
 	camGlide                   camGlide
 	zoomGlide                  zoomGlide
+	wheelZoomAt                time.Time
+	wheelZoomUsed              float64
 
 	fsSavedInlineCam      Camera
 	fsSavedInlineCamValid bool
@@ -6731,7 +6733,7 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		} else if delta < -0.5 {
 			delta = -0.5
 		}
-		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(delta*sensitivity)))
+		st.wheelZoom(ev.X, ev.Y, delta*sensitivity)
 		return true
 	default:
 		notchUnit := 40.0
@@ -6744,11 +6746,27 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		} else if notches < -4 {
 			notches = -4
 		}
-		// ~16.5% per notch; rapid consecutive ticks accumulate directly into the
-		// glide target and follow macOS wheel acceleration naturally.
-		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(notches*0.18*sensitivity)))
+		st.wheelZoom(ev.X, ev.Y, notches*0.18*sensitivity)
 		return true
 	}
+}
+
+// Allow two quick notches, then limit the sustained rate in log space.
+// A time budget keeps accelerated wheel events independent of event frequency.
+func (st *BlockState) wheelZoom(x, y float32, delta float64) {
+	const burst, rate = 0.32, 1.5
+	now := time.Now()
+	used := math.Max(0, math.Abs(st.wheelZoomUsed)-rate*now.Sub(st.wheelZoomAt).Seconds())
+	if delta*st.wheelZoomUsed < 0 {
+		used = 0
+		if g := &st.zoomGlide; g.active && (g.targetScale-st.Camera.Scale)*float32(delta) < 0 {
+			*g = zoomGlide{}
+		}
+	}
+	step := math.Min(math.Abs(delta), burst-used)
+	st.wheelZoomUsed = math.Copysign(used+step, delta)
+	st.wheelZoomAt = now
+	st.zoomBySmooth(x, y, float32(math.Exp(math.Copysign(step, delta))))
 }
 
 func (st *BlockState) zoomBySmooth(sx, sy, factor float32) {
