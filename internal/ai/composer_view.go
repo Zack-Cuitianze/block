@@ -531,9 +531,6 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 					hasActiveRow = true
 				}
 				row.Children(func() {
-					if slide {
-						bui.SlidingSelectionPill(cUI, aiComposerPickerSelectionMatch{})
-					}
 					ic := icons.Sparkles
 					switch it.kind {
 					case pickFolder:
@@ -582,6 +579,9 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), active).Shrink(0)
 					} else if isFeatured {
 						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconMicro, pal.DuoIconColors(accentFG), active).Shrink(0)
+					}
+					if slide {
+						bui.SlidingSelectionPill(cUI, aiComposerPickerSelectionMatch{})
 					}
 				})
 				if row.Clicked() {

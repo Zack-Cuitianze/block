@@ -658,9 +658,6 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					}
 					internalui.TactileCard(row, hovered, pressed, selected, false)
 					row.Children(func() {
-						if slide {
-							internalui.SlidingSelectionPill(c, historySnapshotSelectionMatch{})
-						}
 						ui.Column(c).FillWidth().Gap(2).Children(func() {
 							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 							sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
@@ -673,6 +670,9 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 								detail.MinWidth(0).Ellipsis("…")
 							}
 						})
+						if slide {
+							internalui.SlidingSelectionPill(c, historySnapshotSelectionMatch{})
+						}
 					})
 					internalui.Probe(row, rowID)
 					if row.Clicked() {

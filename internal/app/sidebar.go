@@ -116,6 +116,9 @@ type SidebarUIState struct {
 	pinRowPath       string
 	pinRowIdx        int
 	lastPrefetchPath string
+	virtTreeActive   bool
+	virtTreeInited   bool
+	virtSwitchAt     time.Time
 
 	nbAvail *notebookAvailability
 }
@@ -540,7 +543,7 @@ func sidebarOpenNotesInNewTabs(p SidebarProps, paths []string) {
 	}
 }
 
-func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, entries []model.FileEntry, depth int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool, rowClicked *bool) {
+func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, entries []model.FileEntry, depth int, rowGap float32, treeFocus ui.Element, suppressHover, suppressArrival bool, anyDragOver *bool, rowClicked *bool) {
 	for idx := range entries {
 		e := &entries[idx]
 		exp := e.IsDir && p.State.ExpandedDirs[e.Path]
@@ -550,51 +553,50 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, ent
 			ChildIdx: idx,
 			Expanded: exp,
 		}
+		rowEl, dragOver := renderTreeRow(c, p, allRows, row, treeFocus, suppressHover, suppressArrival, rowClicked)
+		if dragOver {
+			*anyDragOver = true
+		}
 		if !e.IsDir || len(e.Children) == 0 {
-			if renderTreeRow(c, p, allRows, row, treeFocus, suppressHover, rowClicked) {
-				*anyDragOver = true
-			}
 			continue
 		}
 
-		c.Key("tree-node:" + e.Path)
-		node := ui.Column(c).FillWidth()
-		progress, settled := blockui.TreeDrawerProgress(node, "drawerOpen", exp)
-		node.Children(func() {
-			if renderTreeRow(c, p, allRows, row, treeFocus, suppressHover, rowClicked) {
-				*anyDragOver = true
+		progress, settled := blockui.TreeDrawerProgress(rowEl, "drawerOpen", exp)
+		if !exp && (settled || progress <= 0.001) {
+			continue
+		}
+		animating := !(exp && settled && progress >= 0.999)
+		var drawerH, drawerTopMargin, slideY float32
+		if animating {
+			visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
+			if visCount <= 0 {
+				continue
 			}
-			if !exp && (settled || progress <= 0.001) {
-				return
+			totalH := float32(visCount) * theme.TreeRowPitch * progress
+			drawerH = max(totalH-rowGap, 0)
+			if totalH < rowGap {
+				drawerTopMargin = totalH - rowGap
 			}
-			animating := !(exp && settled && progress >= 0.999)
-			var drawerH, op, slideY float32
-			if animating {
-				visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
-				if visCount <= 0 {
-					return
-				}
-				drawerH = float32(visCount) * theme.TreeRowPitch * progress
-				op = progress
-				if !exp {
-					op = progress * progress
-				}
-				slideY = (1 - progress) * -6
-			}
+			slideY = (1 - progress) * -6
+		}
 
-			c.Key("tree-drawer:" + e.Path)
-			drawer := ui.Box(c).FillWidth()
-			if animating {
-				drawer.Height(drawerH).Clip()
+		c.Key("tree-drawer:" + e.Path)
+		drawer := ui.Box(c).FillWidth()
+		if animating {
+			drawer.Height(drawerH).Clip().Opacity(1)
+			if drawerTopMargin < 0 {
+				drawer.Margin(drawerTopMargin, 0, 0, 0)
 			}
-			drawer.Children(func() {
-				inner := ui.Column(c).FillWidth().Padding(rowGap, 0, 0, 0).Gap(rowGap)
-				if animating {
-					inner.Opacity(op).Translate(0, slideY)
-				}
-				inner.Children(func() {
-					renderTreeEntries(c, p, allRows, e.Children, depth+1, rowGap, treeFocus, suppressHover || !exp, anyDragOver, rowClicked)
-				})
+		} else if suppressArrival {
+			drawer.Opacity(1)
+		}
+		drawer.Children(func() {
+			inner := ui.Column(c).FillWidth().Gap(rowGap)
+			if animating {
+				inner.Translate(0, slideY)
+			}
+			inner.Children(func() {
+				renderTreeEntries(c, p, allRows, e.Children, depth+1, rowGap, treeFocus, suppressHover || !exp, suppressArrival, anyDragOver, rowClicked)
 			})
 		})
 	}
@@ -848,7 +850,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						suppressHover := blockui.IsScrollingForHover(c, treeScroll)
 						p.PauseDecoration = p.PauseDecoration || suppressHover
 						rowGap := theme.TreeRowPitch - theme.HeightControl
-						canVirtTree := len(rows) > 100 && !blockui.IsProbeEnabled()
+						canVirtTree, suppressTreeArrival := p.State.syncVirtTree(c.Now(), len(rows), blockui.IsProbeEnabled())
 						firstIdx, lastIdx := 0, len(rows)
 						if canVirtTree {
 							vpH := scrollBounds.H
@@ -870,7 +872,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							if canVirtTree {
 								renderVirtualizedTreeRows(c, p, rows, firstIdx, lastIdx, rowGap, treeFocus, suppressHover, &anyDragOver, &rowClicked)
 							} else {
-								renderTreeEntries(c, p, rows, p.Entries, 0, rowGap, treeFocus, suppressHover, &anyDragOver, &rowClicked)
+								renderTreeEntries(c, p, rows, p.Entries, 0, rowGap, treeFocus, suppressHover, suppressTreeArrival, &anyDragOver, &rowClicked)
 							}
 						})
 
@@ -953,7 +955,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				footerPadL, footerPadR, footerGap = theme.GlassShellPad, theme.Space6, theme.Space2
 			}
 			showArt := blockui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
-			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
+			footer := ui.Row(c.Key("sidebar-footer")).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
 			if p.FloatingCard && !glassShell && !showArt {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
@@ -1049,15 +1051,15 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							nbIconRect = iconBtn.Bounds()
 							nbIconClicked = iconBtn.Clicked()
 						} else {
-							passiveFileIcon(c, func() { drawFooterNBIcon(true, false) })
+							passiveFileIcon(c.Key("notebook-switcher-icon"), func() { drawFooterNBIcon(true, false) })
 						}
 					} else {
 						ic := pal.DuoIconColors(pal.Text)
-						icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
+						icons.DrawAnimated(c.Key("notebook-switcher-icon"), icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
 					}
-					blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+					blockui.FadeText(c.Key("notebook-switcher-label"), nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
-						status := ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
+						status := ui.Box(c.Key("notebook-switcher-missing")).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
 						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
 						if glassShell {
 							blockui.Tooltip(c, status, tip)
@@ -1070,7 +1072,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						chevTarget = 180
 					}
 					chevDeg := sw.AnimateTo("nbChev", chevTarget, blockui.SpringTactile)
-					chevWrap := ui.Box(c).Size(theme.IconInline, theme.IconInline).Shrink(0).Center()
+					chevWrap := ui.Box(c.Key("notebook-switcher-chev")).Size(theme.IconInline, theme.IconInline).Shrink(0).Center()
 					if chevDeg != 0 {
 						chevWrap.Rotate(chevDeg)
 					}
@@ -1666,7 +1668,7 @@ func passiveFileIcon(c *ui.Context, draw func()) {
 	ui.Box(c).Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().IgnoreInput(true).Children(draw)
 }
 
-func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus ui.Element, suppressHover bool, rowClicked *bool) bool {
+func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus ui.Element, suppressHover, suppressArrival bool, rowClicked *bool) (ui.Element, bool) {
 	pal := theme.Ocean()
 	entry := *r.Entry
 	indent := theme.TreeRowPadLeft + float32(r.Depth)*theme.TreeIndentStep
@@ -1702,6 +1704,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		// label does not jump sideways when entering or leaving rename.
 		c.Key("tree-rename:" + entry.Path)
 		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).AlignItems(ui.Center)
+		if suppressArrival {
+			box.Opacity(1)
+		}
 		if glassShell {
 			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
 		} else {
@@ -1709,7 +1714,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		box.Children(func() {
 			if entry.IsDir {
-				chev := ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
+				chev := ui.Box(c.Key("tree-rename-chev")).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
 				if r.Expanded {
 					chev.Rotate(90)
 				}
@@ -1730,7 +1735,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 					icons.DrawAnimated(c, glyph, theme.IconRow, pal.DuoIconColors(pal.Accent), true)
 				}
 			}
-			passiveFileIcon(c, drawIcon)
+			passiveFileIcon(c.Key("tree-rename-icon"), drawIcon)
 			c.Key("tree-rename-input")
 			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
 				BorderWidth(0).Background(ui.Transparent).Padding(0)
@@ -1761,7 +1766,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				finish()
 			}
 		}
-		return false
+		return box, false
 	}
 
 	treeHasFocus := treeFocus.FocusWithin()
@@ -1796,6 +1801,8 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		FocusRing(false).Role(ui.RoleTreeItem).AccessSelected(accessSelected).Label(entry.Name)
 	if isCut {
 		btn.Opacity(theme.DisabledOpacity)
+	} else if suppressArrival {
+		btn.Opacity(1)
 	}
 	if !entry.IsDir && p.State.RevealNotePath != "" && filepath.Clean(p.State.RevealNotePath) == cleanEntry {
 		blockui.RevealActiveItem(btn)
@@ -2010,16 +2017,13 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	}
 
 	btn.Children(func() {
-		if slidePill {
-			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{}, &blockui.SpringTactile)
-		}
 		if entry.IsDir {
 			chevTarget := float32(0)
 			if r.Expanded {
 				chevTarget = 90
 			}
 			chevDeg := btn.AnimateTo("dirChev", chevTarget, blockui.TreeChevronAnim)
-			chevBox := ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
+			chevBox := ui.Box(c.Key("tree-chev")).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
 			if chevDeg != 0 {
 				chevBox.Rotate(chevDeg)
 			}
@@ -2058,12 +2062,12 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			iconClicked = iconBtn.Clicked()
 			iconRightClicked = iconBtn.RightClicked()
 		} else {
-			passiveFileIcon(c, func() { drawLeadingIcon(litRow || hovered || menuTarget, false) })
+			passiveFileIcon(c.Key("tree-icon:"+entry.Path), func() { drawLeadingIcon(litRow || hovered || menuTarget, false) })
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
-		blockui.FadeText(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+		blockui.FadeText(c.Key("tree-label"), rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 		if btn.Dragging() && dragCount > 1 {
-			ui.Box(c).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
+			ui.Box(c.Key("tree-drag-badge")).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
 				Radius(theme.RadiusPill).Background(pal.Accent).Children(func() {
 				ui.Text(c, strconv.Itoa(dragCount)).
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -2072,7 +2076,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		containsActive := entry.IsDir && !r.Expanded && p.ActiveNote != "" && isSameOrDescendant(p.ActiveNote, entry.Path)
 		if containsActive {
-			ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
+			ui.Box(c.Key("tree-active-dot")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 		}
 		var cState collabBadgeState
 		if !entry.IsDir && p.CollabState != nil {
@@ -2084,7 +2088,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			if rowPeers := p.CollabPeers(cleanEntry); len(rowPeers) > 0 {
 				now := time.Now()
 				maxDots := min(len(rowPeers), 3)
-				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0).Children(func() {
+				ui.Row(c.Key("tree-collab-peers")).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0).Children(func() {
 					for _, rp := range rowPeers[:maxDots] {
 						col := theme.CollabColor(rp.ColorHex, pal)
 						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
@@ -2100,7 +2104,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			if cState == collabBadgePaused {
 				tint = pal.Warning
 			}
-			icons.DrawStroke(c, icons.Collab, theme.IconMicro, tint)
+			icons.DrawStroke(c.Key("tree-collab-badge"), icons.Collab, theme.IconMicro, tint)
 		}
 		if !entry.IsDir && p.PlanBadge != nil {
 			if pb := p.PlanBadge(cleanEntry); pb != planBadgeNone {
@@ -2110,20 +2114,23 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 					dotCol = pal.Success
 					tip = theme.Tr("AI 待审阅新建", "Pending AI new note")
 				}
-				dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+				dot := ui.Box(c.Key("tree-plan-badge")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 				blockui.Tooltip(c, dot, tip)
 			}
 		} else if entry.IsDir && !r.Expanded && !containsActive && p.PlanDirHasPending != nil && p.PlanDirHasPending(cleanEntry) {
-			dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
+			dot := ui.Box(c.Key("tree-plan-badge")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 			blockui.Tooltip(c, dot, theme.Tr("包含 AI 待审阅修改", "Contains pending AI edits"))
 		}
 		if extBadge != "" {
-			blockui.FileExtBadge(c, extBadge, litRow)
+			blockui.FileExtBadge(c.Key("tree-ext-badge"), extBadge, litRow)
 		}
 		if !entry.IsDir && len(p.FileBadges) > 0 && p.ActiveNotebook != "" && relPath != "" {
 			if badges := p.FileBadges[relPath]; len(badges) > 0 {
-				renderTreeFileBadges(c, badges, pal)
+				renderTreeFileBadges(c.Key("tree-file-badges"), badges, pal)
 			}
+		}
+		if slidePill {
+			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{}, &blockui.SpringTactile)
 		}
 	})
 	if iconPickerTarget {
@@ -2241,7 +2248,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			}
 		}
 	}
-	return dragOverHere
+	return btn, dragOverHere
 }
 
 func renderSidebarPopups(c *ui.Context, props SidebarProps) {
@@ -2545,10 +2552,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 									blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
 								}
 								row.Children(func() {
-									if slidePill {
-										blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
-									}
-									sel := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
+									sel := ui.ButtonBase(c.Key("nb-row-btn")).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
 										Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
 									if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
 										p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, blockui.DefaultDragThreshold)
@@ -2605,14 +2609,14 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											rowIconRect = iconBtn.Bounds()
 											rowIconClicked = iconBtn.Clicked()
 										} else {
-											passiveFileIcon(c, func() { drawNBRowIcon(checked || rowHover || kbActive, false) })
+											passiveFileIcon(c.Key("nb-switcher-icon:"+nb), func() { drawNBRowIcon(checked || rowHover || kbActive, false) })
 										}
-										blockui.FadeText(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
+										blockui.FadeText(c.Key("nb-switcher-label"), noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
 										if missing && !confirming && !rowHover {
-											ui.Text(c, theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
+											ui.Text(c.Key("nb-switcher-missing"), theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
 										}
 										if checked && !confirming && !(rowHover && p.OnForgetNotebook != nil) {
-											ui.Box(c).Size(theme.TreeMoreBtnSize, theme.TreeMoreBtnSize).Shrink(0).Center().Children(func() {
+											ui.Box(c.Key("nb-switcher-check")).Size(theme.TreeMoreBtnSize, theme.TreeMoreBtnSize).Shrink(0).Center().Children(func() {
 												icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
 											})
 										}
@@ -2674,6 +2678,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 												p.State.ConfirmForgetNotebook = nb
 											}
 										}
+									}
+									if slidePill {
+										blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
 									}
 								})
 							}

@@ -4,11 +4,47 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
+
+const (
+	treeVirtEnterRows = 200
+	treeVirtExitRows  = 140
+)
+
+// syncVirtTree decides whether the tree should use virtualized flat rendering,
+// applying hysteresis so expanding/collapsing near the threshold does not
+// thrash between renderers. On a mode switch frame, suppressAll is true across
+// all build passes sharing the same frame timestamp so remounted rows skip
+// content-arrival fades.
+func (s *SidebarUIState) syncVirtTree(now time.Time, rowCount int, probeEnabled bool) (canVirt bool, suppressAll bool) {
+	if probeEnabled {
+		canVirt = false
+	} else if !s.virtTreeInited {
+		canVirt = rowCount > treeVirtEnterRows
+		s.virtTreeActive = canVirt
+		s.virtTreeInited = true
+		return canVirt, false
+	} else if s.virtTreeActive {
+		canVirt = rowCount >= treeVirtExitRows
+	} else {
+		canVirt = rowCount > treeVirtEnterRows
+	}
+	if !s.virtTreeInited {
+		s.virtTreeActive = canVirt
+		s.virtTreeInited = true
+		return canVirt, false
+	}
+	if canVirt != s.virtTreeActive {
+		s.virtTreeActive = canVirt
+		s.virtSwitchAt = now
+	}
+	return canVirt, !s.virtSwitchAt.IsZero() && s.virtSwitchAt.Equal(now)
+}
 
 type sidebarRowCacheKey struct {
 	entriesPtr  *model.FileEntry
@@ -252,7 +288,23 @@ func neighborFilesForDeletedPath(entries []model.FileEntry, expanded map[string]
 // renderVirtualizedTreeRows renders the visible [firstIdx, lastIdx) window plus
 // any pinned rows (active inline rename, drag-drop target, or pending reveal) at their exact
 // vertical offsets so focus and drag state survive scrolling on 100k-row trees.
+// Sliced viewport rows always pass suppressArrival=true (matching ui.List's
+// recycled-row semantics) so collapsing a folder, deleting rows, expanding, or
+// resizing the viewport never flashes re-entering rows from opacity 0.
 func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow, firstIdx, lastIdx int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool, rowClicked *bool) {
+	renderRow := func(r flatTreeRow) {
+		rowEl, dragOver := renderTreeRow(c, p, rows, r, treeFocus, suppressHover, true, rowClicked)
+		if dragOver {
+			*anyDragOver = true
+		}
+		if r.Entry.IsDir && rowEl.Valid() {
+			if r.Expanded {
+				rowEl.Jump("drawerOpen", 1)
+			} else {
+				rowEl.Jump("drawerOpen", 0)
+			}
+		}
+	}
 	var pins [4]int
 	pinCount := 0
 	addPin := func(path string) {
@@ -286,7 +338,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			return
 		}
 		h := float32(count)*theme.TreeRowPitch - rowGap
-		ui.Box(c.Key(key)).FillWidth().Height(max(h, 0))
+		ui.Box(c.Key(key)).FillWidth().Height(max(h, 0)).Opacity(1)
 	}
 
 	topSpacerKey := func(i int) string {
@@ -320,17 +372,13 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			break
 		}
 		emitSpacer(topSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
-			*anyDragOver = true
-		}
+		renderRow(rows[pins[i]])
 		cursor = pins[i] + 1
 	}
 
 	emitSpacer("tree-virt-top", firstIdx-cursor)
 	for i := firstIdx; i < lastIdx; i++ {
-		if renderTreeRow(c, p, rows, rows[i], treeFocus, suppressHover, rowClicked) {
-			*anyDragOver = true
-		}
+		renderRow(rows[i])
 	}
 	cursor = lastIdx
 
@@ -339,9 +387,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			continue
 		}
 		emitSpacer(botSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
-			*anyDragOver = true
-		}
+		renderRow(rows[pins[i]])
 		cursor = pins[i] + 1
 	}
 

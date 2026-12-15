@@ -305,10 +305,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 						p.revealSelected = false
 					}
 					row.Children(func() {
-						if slidePill {
-							blockui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
-						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
+						ui.Row(c.Key("command-palette-row-body")).FillWidth().AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
 							if item.Icon != nil && len(item.Icon.StrokePaths) > 0 {
 								ic := pal.DuoIconColors(pal.TextSecondary)
 								if selected || hovered || pressed {
@@ -335,6 +332,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 								blockui.ShortcutKeycap(c, item.Shortcut)
 							}
 						})
+						if slidePill {
+							blockui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
+						}
 					})
 					blockui.Probe(row, rowID)
 					if row.Clicked() {

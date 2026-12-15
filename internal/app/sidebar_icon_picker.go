@@ -249,10 +249,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 			spec = *ic.Spec
 		}
 		cell.Children(func() {
+			pluginui.DrawFileIconAnimated(c, ic.Ref, spec, 20, colors, hovered || pressed || selected)
 			if slidePill {
 				blockui.SlidingSelectionPill(c, iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
 			}
-			pluginui.DrawFileIconAnimated(c, ic.Ref, spec, 20, colors, hovered || pressed || selected)
 		})
 		blockui.Probe(cell, "icon-picker-cell:"+ic.ID)
 
@@ -344,10 +344,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 									spec = *def.Spec
 								}
 								cb.Children(func() {
+									pluginui.DrawFileIconAnimated(c, def.Ref, spec, theme.IconAction, colors, active || hov || prs)
 									if slidePill {
 										blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 									}
-									pluginui.DrawFileIconAnimated(c, def.Ref, spec, theme.IconAction, colors, active || hov || prs)
 								})
 							} else if slidePill {
 								cb.Children(func() {

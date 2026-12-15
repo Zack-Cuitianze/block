@@ -1467,13 +1467,13 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 							appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 						}
 						row.Children(func() {
-							if slide {
-								appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
-							}
 							ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(sw.FG).Border(1, pal.Hairline)
 							ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
 							if curFG == name {
 								icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							}
+							if slide {
+								appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
 							}
 						})
 						appUi.Probe(row, "fg-sw-"+name)
@@ -1516,13 +1516,13 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 							appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 						}
 						row.Children(func() {
-							if slide {
-								appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
-							}
 							ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(swatchCol).Border(1, pal.BtnBorder)
 							ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
 							if curBG == bgName {
 								icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							}
+							if slide {
+								appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
 							}
 						})
 						appUi.Probe(row, "bg-sw-"+bgName)
@@ -2019,14 +2019,14 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 								appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 							}
 							row.Children(func() {
-								if slide {
-									appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
-								}
 								kindIC := pal.TintedIconColors(st.Accent)
 								kindIC.Fill = st.IconFill
 								icons.Draw(c, calloutIcon(kind), iconRow, kindIC)
 								ui.Text(c, calloutLabel(kind)).FontSize(fontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
 								ui.Text(c, string(kind)).Font("monospace").FontSize(fontMeta).TextColor(pal.TextSecondary).SingleLine()
+								if slide {
+									appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
+								}
 							})
 							appUi.Probe(row, fmt.Sprintf("callout-opt-%d", ix))
 							if row.Clicked() {
@@ -3024,10 +3024,10 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 				btn.Background(pal.Hover)
 			}
 			btn.Children(func() {
+				rowFn()
 				if slide {
 					appUi.SlidingSelectionPill(c, annotTurnSelectionMatch{session: s, id: id})
 				}
-				rowFn()
 			})
 			if btn.Clicked() {
 				s.setAnnotationVersion(id, turnIdx)

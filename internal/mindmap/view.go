@@ -8096,9 +8096,6 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 						row.Background(pal.MenuHover)
 					}
 					row.Children(func() {
-						if slide {
-							bui.SlidingSelectionPill(c, mindmapLinkPickerSelectionMatch{id: id})
-						}
 						icCol := pal.TextSecondary
 						if isActive {
 							icCol = pal.Accent
@@ -8126,6 +8123,9 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							ui.Text(c, pathLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
 								SingleLine().Ellipsis("…").TruncateMiddle()
 						})
+						if slide {
+							bui.SlidingSelectionPill(c, mindmapLinkPickerSelectionMatch{id: id})
+						}
 					})
 					if row.Clicked() {
 						st.applyLink(cand.RelPath, cb)
