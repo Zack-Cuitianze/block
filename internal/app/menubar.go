@@ -40,6 +40,12 @@ type MenuActions struct {
 	OnNavigateFwd      func()
 }
 
+func openBrandWebsite() {
+	if err := mygo.Shell.OpenExternal(brandWebsiteURL); err != nil {
+		files.LogWarnf("open website failed: %v", err)
+	}
+}
+
 // BuildMenuBar builds and returns the native application menu bar for the current OS.
 func BuildMenuBar(shortcuts map[string]string, act MenuActions) *mygo.Menu {
 	return BuildMenuBarForOS(runtime.GOOS, shortcuts, act)
@@ -168,6 +174,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 		appSubmenu := []*mygo.MenuItem{
 			{ID: "menu-about", Label: theme.Tr("关于 Block", "About Block"), Click: call(act.OnAbout)},
 			{ID: "menu-check-updates", Label: theme.Tr("检查更新…", "Check for Updates…"), Click: call(act.OnCheckUpdates)},
+			{ID: "menu-website", Label: theme.Tr("打开官网", "Open Website"), Click: call(openBrandWebsite)},
 			{ID: "menu-perf", Label: theme.Tr("性能与占用", "Performance & Usage"), Accelerator: accel("performance", "cmd-shift-m"), Click: call(act.OnPerformance)},
 			mygo.Separator(),
 			{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: blockui.ToMyGoAccelerator(blockui.SettingsShortcut), Click: call(act.OnSettings)},
@@ -192,6 +199,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 	helpSubmenu := []*mygo.MenuItem{
 		{ID: "menu-perf", Label: theme.Tr("性能与占用", "Performance & Usage"), Accelerator: accel("performance", "cmd-shift-m"), Click: call(act.OnPerformance)},
 		{ID: "menu-check-updates", Label: theme.Tr("检查更新…", "Check for Updates…"), Click: call(act.OnCheckUpdates)},
+		{ID: "menu-website", Label: theme.Tr("打开官网", "Open Website"), Click: call(openBrandWebsite)},
 		mygo.Separator(),
 		{ID: "menu-about", Label: theme.Tr("关于 Block", "About Block"), Click: call(act.OnAbout)},
 	}

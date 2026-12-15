@@ -10,7 +10,7 @@ import (
 	"github.com/andybalholm/brotli"
 )
 
-//go:embed app-icon/apple-touch-icon.png app-icon/cat-mark.png app-icon/cat-mark-dark.png fonts/*.ttf.br icons/*.svg mascot/*.svg agents/*.svg skills/*.md media/*.mp4
+//go:embed app-icon/apple-touch-icon.png app-icon/icon-48.png fonts/*.ttf.br icons/*.svg mascot/*.svg agents/*.svg skills/*.md media/*.mp4
 var FS embed.FS
 
 // Read returns the embedded bytes for a relative asset path such as

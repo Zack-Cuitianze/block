@@ -281,7 +281,7 @@ func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 			ui.Row(c.Key("brand-menu-header")).FillWidth().Height(brandMenuHeaderH).Shrink(0).
 				PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center().Children(func() {
-					blockui.AppMarkImage(c, theme.IconAction)
+					blockui.AppMarkImage(c, theme.IconRow)
 				})
 				ui.Text(c, "Block").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()

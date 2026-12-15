@@ -10,26 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var (
-	catMarkOnce sync.Once
-	catMarkImg  [2]ui.ImageSource // [light, dark]
-)
-
-func loadCatMark(dark bool) ui.ImageSource {
-	catMarkOnce.Do(func() {
-		for i, name := range []string{"app-icon/cat-mark.png", "app-icon/cat-mark-dark.png"} {
-			if data, err := assets.Read(name); err == nil && len(data) > 0 {
-				if img, decErr := ui.DecodeImage(data); decErr == nil {
-					catMarkImg[i] = img
-				}
-			}
-		}
-	})
-	if dark {
-		return catMarkImg[1]
-	}
-	return catMarkImg[0]
-}
+// appMark is the real application icon at menu size, up to 3x displays.
+var appMark = sync.OnceValue(func() ui.ImageSource {
+	data, _ := assets.Read("app-icon/icon-48.png")
+	img, _ := ui.DecodeImage(data)
+	return img
+})
 
 // AppMarkOptions configures the titlebar brand button.
 type AppMarkOptions struct {
@@ -40,9 +26,9 @@ type AppMarkOptions struct {
 	UpdateDot   bool // an application update is waiting
 }
 
-// AppMarkImage draws the background-free cat glyph at size×size.
+// AppMarkImage draws the application icon at size×size.
 func AppMarkImage(c *ui.Context, size float32) {
-	if img := loadCatMark(theme.Ocean().Dark); img != nil {
+	if img := appMark(); img != nil {
 		ui.Image(c, img).Size(size, size).Shrink(0)
 	}
 }

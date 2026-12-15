@@ -343,6 +343,12 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	switch scene {
 	case "workspace", "mindmap":
 		// Already in active workspace with sample note open.
+	case "brand-menu":
+		if err := clickTarget(tt, "app-brand-mark"); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Frame()
+		tt.Advance(popupSettle)
 	case "tool-drawer", "tool-drawer-pinned":
 		actions := []string{"titlebar-tools"}
 		if scene == "tool-drawer-pinned" {
