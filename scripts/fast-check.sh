@@ -10,3 +10,6 @@ else
   node scripts/sync_plugin_docs.mjs --check
   node scripts/check-file-associations.mjs
 fi
+
+echo "==> 快速核对 CI 性能场景中的行为约定"
+CGO_ENABLED=0 go run -tags blockperf ./scripts/ci/perf.go -quick

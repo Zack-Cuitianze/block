@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -48,9 +49,18 @@ func require(ok bool, what string) {
 	}
 }
 
+var quick = flag.Bool("quick", false, "check behavior without measuring timing or allocations")
+
 // Warm caches and allow for shared runners. Allocation and payload limits
 // catch the smaller regressions. Time limits catch accidental full scans.
 func bench(name string, n, maxBytes int, maxTime time.Duration, op func(int)) {
+	if *quick {
+		// Exercise both states of alternating edits and leave the second
+		// state in place for the undo and collaboration checks below.
+		op(0)
+		op(1)
+		return
+	}
 	op(1)
 	best, least := time.Hour, ^uint64(0)
 	for range 3 {
@@ -71,6 +81,7 @@ func bench(name string, n, maxBytes int, maxTime time.Duration, op func(int)) {
 }
 
 func main() {
+	flag.Parse()
 	dir, err := os.MkdirTemp("", "block-perf-*")
 	must(err)
 	defer os.RemoveAll(dir)
@@ -532,8 +543,10 @@ func persistence(dir, text string) {
 	plain, err := files.RecordHistorySnapshot(note, large, "large")
 	must(err)
 	runtime.ReadMemStats(&b)
-	fmt.Printf("large snapshot %d B allocated for %d B note\n", b.TotalAlloc-a.TotalAlloc, len(large))
-	require(b.TotalAlloc-a.TotalAlloc <= 1<<20, "recording a large snapshot copied the entire note")
+	if !*quick {
+		fmt.Printf("large snapshot %d B allocated for %d B note\n", b.TotalAlloc-a.TotalAlloc, len(large))
+		require(b.TotalAlloc-a.TotalAlloc <= 1<<20, "recording a large snapshot copied the entire note")
+	}
 	read, err = files.ReadHistorySnapshot(note, plain.ID)
 	must(err)
 	require(read == large, "large snapshot round trip")
