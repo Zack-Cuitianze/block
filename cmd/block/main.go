@@ -537,9 +537,9 @@ func main() {
 				return
 			}
 			if bgTray == nil {
-				iconData, err := assets.Read("app-icon/icon-48.png")
-				if err != nil {
-					files.LogWarnf("tray icon load failed: %v", err)
+				iconData := assets.AppIcon48PNG()
+				if len(iconData) == 0 {
+					files.LogWarnf("tray icon is empty")
 					return
 				}
 				tray, err := mygo.NewTray(mygo.TrayOptions{

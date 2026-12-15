@@ -12,8 +12,7 @@ import (
 
 // appMark is the real application icon at menu size, up to 3x displays.
 var appMark = sync.OnceValue(func() ui.ImageSource {
-	data, _ := assets.Read("app-icon/icon-48.png")
-	img, _ := ui.DecodeImage(data)
+	img, _ := ui.DecodeImage(assets.AppIcon48PNG())
 	return img
 })
 
