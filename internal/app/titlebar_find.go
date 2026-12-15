@@ -53,12 +53,17 @@ func renderGlassTailCapsule(c *ui.Context, p TitlebarProps, capsule ui.Element, 
 				layer.Children(func() { renderTitlebarTail(c, p, 0, availW) })
 			}
 			if t > 0 {
-				layer := ui.Row(c.Key("glass-cap-find-layer")).Shrink(0).AlignItems(ui.Center)
+				// Pinned to the right edge at its full width, so the stage can
+				// ease toward that width as the query and the count change.
+				layer := ui.Row(c.Key("glass-cap-find-layer")).Shrink(0).AlignItems(ui.Center).
+					Absolute().Top(0).Bottom(0).Right(0)
 				if moving {
-					layer.Absolute().Top(0).Bottom(0).Right(0).Width(findW).
+					layer.Width(findW).
 						Opacity(smoothStep((t-0.3)/0.7)).Translate(findCapsuleSlide*(1-t), 0).IgnoreInput(!live)
 				} else {
-					layer.FillHeight()
+					w := p.FindWidth(c, maxInput)
+					layer.Width(w)
+					stage.Width(blockui.RevealTo(stage, "find-width", w)).ClipX()
 				}
 				layer.Children(func() { p.RenderFind(c, live, maxInput) })
 			}

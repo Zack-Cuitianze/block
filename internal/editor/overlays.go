@@ -295,7 +295,11 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 // findCapsuleInputWidth sizes the capsule's query field to its text, within maxW.
 func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
-	textW, _ := c.MeasureText(0, ui.Span{Text: s.findQuery, Size: theme.FontBody})
+	// Text still being composed by an input method is not in the query yet.
+	textW, _ := c.MeasureText(0, ui.Span{Text: s.findQuery + s.findCompose, Size: theme.FontBody})
+	if s.findComposing && s.findCompose == "" {
+		textW += theme.Space24 * 2
+	}
 	holdW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("查找…", "Find…"), Size: theme.FontBody})
 	w := float32(math.Ceil(float64(max(textW, holdW)))) + theme.Space8
 	return clampFloat32(w, min(theme.Space24*2, maxW), max(maxW, theme.Space24*2))
@@ -304,9 +308,15 @@ func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
 // FindCapsuleWidth is the width RenderFindCapsule will take, so the titlebar
 // can grow its capsule toward it before the content is laid out.
 func (s *Session) FindCapsuleWidth(c *ui.Context, maxInputW float32) float32 {
-	countW, _ := c.MeasureText(0, ui.Span{Text: s.findCountText(), Size: theme.FontSmall})
-	return theme.Space10 + s.findCapsuleInputWidth(c, maxInputW) + theme.Space8 +
-		float32(math.Ceil(float64(countW))) + theme.Space4 + 3*theme.GlassCapsuleBtnSize
+	w := theme.Space10 + s.findCapsuleInputWidth(c, maxInputW) + theme.GlassCapsuleBtnSize
+	if count := s.findCountText(); count != "" {
+		countW, _ := c.MeasureText(0, ui.Span{Text: count, Size: theme.FontSmall})
+		w += theme.Space8 + float32(math.Ceil(float64(countW))) + theme.Space4
+	}
+	if len(s.findMatches) > 0 {
+		w += 2 * theme.GlassCapsuleBtnSize
+	}
+	return w
 }
 
 // SetFindInCapsule moves find from the floating bar into the titlebar capsule,
@@ -321,8 +331,9 @@ func (s *Session) FindCapsuleOpen() bool {
 }
 
 // RenderFindCapsule draws find as the content of the titlebar capsule: the
-// query, the match count and previous/next/close. live is false while the
-// capsule is animating shut, when the query is shown as plain text.
+// query, the match count and close, plus previous/next once there are matches
+// to step through. live is false while the capsule is animating shut, when the
+// query is shown as plain text.
 func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32) {
 	pal := theme.Ocean()
 	inputW := s.findCapsuleInputWidth(c, maxInputW)
@@ -336,24 +347,27 @@ func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32)
 				ui.Text(c, s.findQuery).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).SingleLine()
 			})
 		}
-		ui.Row(c).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, s.findCountText()).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-		})
-		none := len(s.findMatches) == 0
-		button := func(id string, icon icons.Icon, label, shortcut string, disabled bool) bool {
+		if count := s.findCountText(); count != "" {
+			ui.Row(c.Key("find-count")).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, count).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			})
+		}
+		button := func(id string, icon icons.Icon, label, shortcut string) bool {
 			return appUi.IconButton(c, icon, appUi.IconButtonOptions{
 				ID: id, Label: label, Tooltip: label, Shortcut: shortcut,
 				Size: theme.GlassCapsuleBtnSize, IconSize: theme.IconInline, Radius: theme.RadiusPill,
-				ChromeHover: true, Disabled: disabled,
+				ChromeHover: true,
 			}).Clicked() && live
 		}
-		if button("find-prev", icons.ChevronUp, theme.Tr("上一处", "Previous match"), formatShortcutDisplay("⇧↩", "Shift+Enter"), none) {
-			s.FindPrev()
+		if len(s.findMatches) > 0 {
+			if button("find-prev", icons.ChevronUp, theme.Tr("上一处", "Previous match"), formatShortcutDisplay("⇧↩", "Shift+Enter")) {
+				s.FindPrev()
+			}
+			if button("find-next", icons.ChevronDown, theme.Tr("下一处", "Next match"), formatShortcutDisplay("↩", "Enter")) {
+				s.FindNext()
+			}
 		}
-		if button("find-next", icons.ChevronDown, theme.Tr("下一处", "Next match"), formatShortcutDisplay("↩", "Enter"), none) {
-			s.FindNext()
-		}
-		if button("find-close", icons.Close, theme.Tr("关闭查找", "Close find"), "Esc", false) {
+		if button("find-close", icons.Close, theme.Tr("关闭查找", "Close find"), "Esc") {
 			s.CloseFind()
 		}
 	})
@@ -394,6 +408,19 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 		Bind(&s.findInputHandle)
 	appUi.InputEditMenu(in)
 	appUi.Probe(in, "find-input")
+	// Remember what the input method is composing so the capsule can make room for it.
+	in.HandleInput(func(ev ui.InputEvent) bool {
+		switch ev.Kind {
+		case ui.InputCompose:
+			s.findCompose = ev.Text
+		case ui.InputText:
+			s.findCompose = ""
+		}
+		return false
+	})
+	if s.findComposing = in.Composing(); !s.findComposing {
+		s.findCompose = ""
+	}
 	in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 		if k.Key == ui.KeyEnter {
 			if k.Mods == ui.Shift {

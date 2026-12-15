@@ -299,6 +299,9 @@ type Session struct {
 	findBarHidden bool
 	// findInCapsule：查找画在宿主的标题栏胶囊里，这里不再画浮动的查找栏。
 	findInCapsule bool
+	// 输入法正在组字的内容（还没进 findQuery），胶囊按它留出宽度。
+	findCompose   string
+	findComposing bool
 	findToggleAt  time.Time
 	// Replace row of the find bar
 	findReplace             string
