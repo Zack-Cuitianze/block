@@ -9,10 +9,13 @@
  * commit is rebased onto origin/main and pushed as HEAD:main.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
 import { isExcludedCommit, listCommits } from "./release/release-notes.mjs";
+
+import { committedVersion } from "./local-version.mjs";
+import { assertValidWindowsPEVersion, bumpPatch, compareVersions, listGitTagVersions, readPackageVersion } from "./release/select-release.mjs";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DESIGN_EXTS = new Set([".pen", ".fig", ".sketch", ".xd", ".psd"]);
@@ -248,7 +251,38 @@ export async function waitForReleaseRun(headSha, pause = sleep) {
   return null;
 }
 
-function commitAndRebase(files, message) {
+function gitText(...args) {
+  return run("git", args, { capture: true }).stdout.trim();
+}
+
+function versionFloor(ref) {
+  const manifest = JSON.parse(gitText("show", `${ref}:package.json`)).version;
+  // An older ship script may already have queued an unnumbered release.
+  const subject = gitText("log", "-1", "--format=%s", ref);
+  const numbered = gitText("log", "-1", "--format=%(trailers:key=Block-Version,valueonly)", ref);
+  const pending = !numbered && !subject.startsWith("chore(release):") ? bumpPatch(manifest) : manifest;
+  return [pending, committedVersion(ROOT, ref), ...listGitTagVersions(ROOT)]
+    .filter(Boolean).sort(compareVersions).at(-1);
+}
+
+// mkdir is atomic across worktrees. Keep failed builds reserved too.
+function reserveVersion(floor) {
+  const dir = resolve(ROOT, gitText("rev-parse", "--git-common-dir"), "block-versions");
+  mkdirSync(dir, { recursive: true });
+  const previous = readdirSync(dir).filter(v => /^\d+\.\d+\.\d+$/.test(v));
+  let version = [floor, readPackageVersion(ROOT), ...previous].sort(compareVersions).at(-1);
+  for (;;) {
+    version = assertValidWindowsPEVersion(bumpPatch(version));
+    try {
+      mkdirSync(resolve(dir, version));
+      return version;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+}
+
+function commitAndRebase(files, message, version) {
   const fileSet = new Set(files);
   const stagedBefore = getStagedFiles().filter((f) => !fileSet.has(f));
 
@@ -258,7 +292,15 @@ function commitAndRebase(files, message) {
       run("git", ["add", "-N", "--", f]);
     }
   }
-  run("git", ["commit", "--only", "-m", message, "--", ...files]);
+  const body = `${message}\n\nBlock-Version: ${version}`;
+  if (files.length) {
+    run("git", ["commit", "--only", "-m", body, "--", ...files]);
+  } else {
+    // A standalone build records its number without taking anyone's staged files.
+    const parent = gitText("rev-parse", "HEAD");
+    const sha = gitText("commit-tree", `${parent}^{tree}`, "-p", parent, "-m", body);
+    run("git", ["update-ref", "HEAD", sha, parent]);
+  }
 
   console.log("[ship] Rebasing onto origin/main...");
   const pullRes = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
@@ -283,11 +325,13 @@ function commitAndRebase(files, message) {
   }
 }
 
-async function main() {
-  const { message, files: rawFiles, dryRun, noBuild, ciBuild } = parseArgs(process.argv.slice(2));
+export async function ship(standaloneBuild) {
+  const { message, files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
+    ? { message: "chore(build): 本地构建" }
+    : parseArgs(process.argv.slice(2));
   if (!message) fail("Commit message is required (-m \"<commit msg>\").");
 
-  const files = validateFiles(rawFiles);
+  const files = standaloneBuild ? [] : validateFiles(rawFiles);
   const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { capture: true }).stdout.trim();
   if (branch !== "main" && !branch.startsWith("wt/")) {
     fail(`Current branch is "${branch}". Ship from "main" or a worktree branch "wt/<task>".`);
@@ -318,32 +362,36 @@ async function main() {
     return;
   }
 
-  if (useArchive) {
-    console.log(`[ship] Detected ${interference.length} external change(s); isolating check/build via git archive HEAD.`);
-    console.log(`[ship] Step 1-2/5: Committing ${files.length} isolated file(s) & rebasing...`);
-    commitAndRebase(files, message);
-
-    console.log(`[ship] Step 3/5: Running check${noBuild ? "" : ` & ${buildScript}`} in clean archive...`);
-    runCheckAndBuildInArchive(noBuild, buildScript);
-  } else {
-    console.log(`[ship] Step 1-2/6: Committing ${files.length} isolated file(s) & rebasing...`);
-    commitAndRebase(files, message);
-
-    console.log("[ship] Step 3/6: Running bun run check on the rebased commit...");
-    run("bun", ["run", "check"]);
-
-    if (!noBuild) {
-      console.log(`[ship] Step 4/6: Running bun run ${buildScript}...`);
-      run("bun", ["run", buildScript]);
-    } else {
-      console.log("[ship] Step 4/6: Skipped build (--no-build).");
-    }
+  run("git", ["fetch", "--quiet", "--tags", "origin", "main"]);
+  if (standaloneBuild && gitText("diff", "--name-only", "origin/main...HEAD")) {
+    fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
+  let version = reserveVersion(versionFloor("origin/main"));
+  commitAndRebase(files, message, version);
 
-  let headSha;
-  // Parallel sessions push while we build; rebase onto the new tip and retry.
+  let headSha, result;
   for (let attempt = 1; ; attempt++) {
-    headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
+    if (gitText("log", "-1", "--format=%(trailers:key=Block-Version,valueonly)") !== version) {
+      fail("HEAD changed during ship. Refusing to amend or push a different commit.");
+    }
+    const floor = versionFloor("HEAD^");
+    const renumber = compareVersions(version, floor) <= 0;
+    if (renumber) {
+      version = reserveVersion(floor);
+      run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\nBlock-Version: ${version}`]);
+    }
+    headSha = gitText("rev-parse", "HEAD");
+    process.env.BLOCK_SHIP_VERSION = version;
+    console.log(`[ship] v${version} (${headSha.slice(0, 7)})`);
+    if (standaloneBuild) {
+      result = await standaloneBuild();
+    } else if (useArchive) {
+      runCheckAndBuildInArchive(noBuild, buildScript);
+    } else {
+      run("bun", ["run", "check"]);
+      if (!noBuild) run("bun", ["run", buildScript]);
+    }
+    if (gitText("rev-parse", "HEAD") !== headSha) fail("HEAD changed while building.");
     console.log(`[ship] Pushing ${branch} (${headSha.slice(0, 7)}) to origin/main (attempt ${attempt})...`);
     const push = run("git", ["push", "origin", `${headSha}:refs/heads/main`], { allowFail: true });
     if (push.status === 0) break;
@@ -354,11 +402,6 @@ async function main() {
       fail("Rebase onto the newer origin/main conflicted; rebase aborted, commit kept locally.");
     }
     checkAutostashConflicts();
-    if (useArchive) {
-      runCheckAndBuildInArchive(true, buildScript);
-    } else {
-      run("bun", ["run", "check"]);
-    }
   }
 
   console.log(`[ship] Pushed ${headSha}. Checking GitHub Release queue...`);
@@ -379,12 +422,13 @@ async function main() {
     }
     const status = superseded ? "superseded by a newer release"
       : releaseRun.status === "completed" ? "workflow completed" : releaseRun.status;
-    console.log(`[ship] Release: ${releaseRun.url} (${status}; published version is assigned by Actions)`);
+    console.log(`[ship] Release: ${releaseRun.url} (${status}; v${version})`);
   }
   if (autostashConflicts.size > 0) {
     console.error(`[ship] ERROR: shipped, but putting back other uncommitted work hit merge conflicts in: ${[...autostashConflicts].join(", ")}. That work cannot build or ship until the conflict markers are resolved (originals stay in git stash). Tell the user.`);
     process.exitCode = 1;
   }
+  return result;
 }
 
-if (import.meta.main) main().catch((err) => fail(err?.message || String(err)));
+if (import.meta.main) ship().catch((err) => fail(err?.message || String(err)));

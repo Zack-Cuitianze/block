@@ -1,3 +1,4 @@
+import { committedVersion } from "../local-version.mjs";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -426,7 +427,9 @@ async function main() {
     currentVersion = readPackageVersion(ROOT);
     const releases = getReleases();
     const tagVersions = listGitTagVersions(ROOT);
-    version = nextReleaseVersion({ currentVersion, releases, tagVersions, headSha });
+    const reserved = committedVersion(ROOT, headSha);
+    const requested = reserved && compareVersions(reserved, currentVersion) > 0 ? reserved : currentVersion;
+    version = nextReleaseVersion({ currentVersion: requested, releases, tagVersions, headSha });
     const published = releases
       .filter((r) => !r.draft && versionFromTag(r.tag_name))
       .sort((a, b) => compareVersions(versionFromTag(a.tag_name), versionFromTag(b.tag_name)));

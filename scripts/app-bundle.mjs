@@ -172,8 +172,8 @@ export function readAppVersion(root = repoRoot) {
   return "1.0.0";
 }
 
-export function buildVersion(root = repoRoot, profile = "release") {
-  return resolveLocalBuildVersion(root, readAppVersion(root), { fetchTags: profile !== "fast" });
+export function buildVersion(root = repoRoot) {
+  return resolveLocalBuildVersion(root, readAppVersion(root));
 }
 
 export function resolveBuildChannel(root = repoRoot) {
@@ -383,7 +383,7 @@ export async function goBuild({
   }
   const feedbackCfg = resolveFeedbackBuildConfig(root);
   const ldflags = [
-    `-X block/internal/updater.BuildVersion=${buildVersion(root, profile)}`,
+    `-X block/internal/updater.BuildVersion=${buildVersion(root)}`,
     `-X block/internal/updater.BuildChannel=${resolveBuildChannel(root)}`,
     ...feedbackLdflags(root),
     "-s",

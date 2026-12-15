@@ -146,7 +146,7 @@ export function listCommits(root = ROOT, rangeSpec = "-n 20") {
   return commits;
 }
 
-const TRAILER_LINE = /^(?:Release-Note(?:-En)?|Co-authored-by|Signed-off-by|Change-Id):/i;
+const TRAILER_LINE = /^(?:Block-Version|Release-Note(?:-En)?|Co-authored-by|Signed-off-by|Change-Id):/i;
 const MAX_BODY = 600;
 const MAX_PATHS = 8;
 

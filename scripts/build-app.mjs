@@ -45,7 +45,9 @@ if (import.meta.main) {
     const profile = argValue("--profile") || process.env.BLOCK_PROFILE || (install ? "fast" : "release");
     const useMygo = process.argv.includes("--mygo") || process.env.BLOCK_USE_MYGO === "1";
 
-    const result = await buildApp({ install, profile, platform, arch, useMygo });
+    const build = () => buildApp({ install, profile, platform, arch, useMygo });
+    const standalone = install && !process.env.BLOCK_SHIP_VERSION && !process.env.CI && !process.env.GITHUB_ACTIONS;
+    const result = standalone ? await (await import("./ship.mjs")).ship(build) : await build();
     console.log(result.artifact);
     if (result.installedPath && result.installedPath !== result.artifact) console.log(result.installedPath);
   } catch (error) {
@@ -198,7 +200,7 @@ export async function buildApp({
 function assembleMacBundle(bundle, executable, profile) {
   const macos = join(bundle, "Contents/MacOS");
   mkdirSync(macos, { recursive: true });
-  writeFileSync(join(bundle, "Contents/Info.plist"), plist(buildVersion(root, profile)));
+  writeFileSync(join(bundle, "Contents/Info.plist"), plist(buildVersion(root)));
   const resources = join(bundle, "Contents/Resources");
   mkdirSync(resources, { recursive: true });
   cpSync(join(root, "resources/AppIcon.icns"), join(resources, "AppIcon.icns"));
