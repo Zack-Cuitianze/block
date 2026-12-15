@@ -209,9 +209,10 @@ type Manager struct {
 	folderRuleError        string
 	regexRuleError         string
 	advancedRulesOpen      bool
-	settingsScroll         ui.ScrollState
-	settingsSidebarScroll  ui.ScrollState
-	storeScroll            ui.ScrollState
+	settingsScroll             ui.ScrollState
+	settingsSidebarScroll      ui.ScrollState
+	settingsInstalledCollapsed bool
+	storeScroll                ui.ScrollState
 	storeDetailScroll      ui.ScrollState
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
@@ -545,6 +546,7 @@ var settingsTabs = []settingsTabSpec{
 	{id: "ai", icon: icons.SettingsAI, zh: "AI Agent", en: "AI Agent"},
 	{id: "folders", icon: icons.SettingsFolder, zh: "文件夹", en: "Folders"},
 	{id: "shortcuts", icon: icons.SettingsShortcuts, zh: "快捷键", en: "Shortcuts"},
+	{id: "about", icon: icons.ShieldCheck, zh: "关于与隐私", en: "About & Privacy"},
 }
 
 func (m *Manager) resolveSettingsTabTitle(tab string) string {
@@ -796,45 +798,21 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
 							baseIdx := len(settingsTabs)
-							installedHeaderRendered := false
-							renderInstalledHeader := func() {
-								if installedHeaderRendered {
-									return
+							var storeEntries []PluginNavEntry
+							var pluginEntries []PluginNavEntry
+							for _, entry := range pluginNavs {
+								if strings.HasPrefix(entry.TabID, TabPluginPrefix) {
+									pluginEntries = append(pluginEntries, entry)
+								} else {
+									storeEntries = append(storeEntries, entry)
 								}
-								installedHeaderRendered = true
-								ui.Box(c.Key("settings-store-divider")).FillWidth().Height(theme.Space8)
-								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
-									Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
-										FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-									ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
-										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
-										TextColor(pal.TextSecondary).SingleLine().Grow(1)
-									addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
-										ID:       "settings-installed-add",
-										Label:    theme.Tr("安装插件", "Install plugins"),
-										Tooltip:  theme.Tr("安装插件", "Install plugins"),
-										Variant:  internalui.IconPlain,
-										IconSize: theme.IconAction,
-									})
-									if addBtn.Clicked() {
-										if isDrawer && onDismissDrawer != nil {
-											onDismissDrawer()
-										}
-										m.selectSettingsTab(TabAppStore)
-									}
-								})
 							}
-							for j, entry := range pluginNavs {
-								ent := entry
-								if strings.HasPrefix(ent.TabID, TabPluginPrefix) {
-									renderInstalledHeader()
-								}
+							renderPluginNavButton := func(ent PluginNavEntry, idx int) {
 								active := tab == ent.TabID
 								navID := "settings-tab-" + ent.TabID
 								btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 									AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-									Label(ent.Title).Transition(internalui.CascadeRowTransition(baseIdx + j))
+									Label(ent.Title).Transition(internalui.CascadeRowTransition(baseIdx + idx))
 								hovered := btn.Hovered()
 								pressed := btn.Pressed()
 								styleNavRow(btn, active, hovered, pressed)
@@ -923,54 +901,69 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									m.selectSettingsTab(ent.TabID)
 								}
 							}
-							if !installedHeaderRendered {
-								renderInstalledHeader()
-							}
+
+							ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Height(theme.Space10)
+							ui.Column(c.Key("settings-extensions-card")).FillWidth().Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space4).
+								Gap(theme.Space2).Radius(theme.RadiusLG).Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
+								for j, ent := range storeEntries {
+									renderPluginNavButton(ent, j)
+								}
+								ui.Box(c.Key("settings-store-divider")).FillWidth().Height(1).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4).Background(pal.Hairline)
+								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
+									Padding(0, theme.Space2, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+									toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).Grow(1).MinWidth(0).Height(theme.SettingsSectionTitleH).
+										PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Start).
+										Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(theme.Tr("已安装", "Installed"))
+									toggleHov := toggleBtn.Hovered()
+									toggleFG := pal.TextSecondary
+									if toggleHov {
+										toggleFG = pal.Text
+									}
+									toggleBtn.Children(func() {
+										chevIcon := icons.ChevronDown
+										if m.settingsInstalledCollapsed {
+											chevIcon = icons.ChevronRight
+										}
+										icons.Draw(c, chevIcon, theme.IconMicro, pal.DuoIconColors(toggleFG))
+										ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
+											FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
+										ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
+											FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
+											TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+									})
+									if toggleBtn.Clicked() {
+										m.settingsInstalledCollapsed = !m.settingsInstalledCollapsed
+									}
+									addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
+										ID:       "settings-installed-add",
+										Label:    theme.Tr("安装插件", "Install plugins"),
+										Tooltip:  theme.Tr("安装插件", "Install plugins"),
+										Variant:  internalui.IconPlain,
+										IconSize: theme.IconAction,
+									})
+									if addBtn.Clicked() {
+										if isDrawer && onDismissDrawer != nil {
+											onDismissDrawer()
+										}
+										m.selectSettingsTab(TabAppStore)
+									}
+								})
+								if !m.settingsInstalledCollapsed {
+									for j, ent := range pluginEntries {
+										renderPluginNavButton(ent, len(storeEntries)+j)
+									}
+								}
+							})
 						}
 					}
 				})
 			})
 			if !isDrawer && navHeight > 0 {
 				// Measure the full column, since the scroll viewport already excludes the artwork.
-				footerH := theme.HeightControl + theme.Space16
+				footerH := theme.Space8
 				available := col.Bounds().H - navHeight - footerH
 				internalui.SidebarSceneWithSpace(c, pal.SidebarArt(), m.currentState().BrandDeco, footerH, available, internalui.IsScrollingForHover(c, sbScroll))
 			}
-			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
-				Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {
-				active := tab == "about"
-				navID := "settings-tab-about"
-				title := theme.Tr("关于与隐私", "About & Privacy")
-				btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-					AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-					Label(title)
-				hovered := btn.Hovered()
-				pressed := btn.Pressed()
-				styleNavRow(btn, active, hovered, pressed)
-				btn.Children(func() {
-					ic := pal.DuoIconColors(pal.TextSecondary)
-					if active || hovered || pressed {
-						ic = pal.DuoIconColors(pal.Text)
-					}
-					icons.DrawAnimated(c, icons.ShieldCheck, theme.IconRow, ic, active || hovered || pressed)
-					col := pal.TextSecondary
-					weight := theme.WeightRegular
-					if active {
-						col = pal.Text
-						weight = theme.WeightControl
-					} else if hovered || pressed {
-						col = pal.Text
-					}
-					internalui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
-				})
-				internalui.Probe(btn, navID)
-				if btn.Clicked() {
-					if isDrawer && onDismissDrawer != nil {
-						onDismissDrawer()
-					}
-					m.selectSettingsTab("about")
-				}
-			})
 			if isDrawer && onDismissDrawer != nil {
 				st := m.currentState()
 				sbSpec := EffectiveShortcut(st, "toggle_sidebar")
