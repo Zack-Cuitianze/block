@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T07:37:59.067Z",
-  "latest_version": "1.0.1129",
-  "latest_tag": "v1.0.1129",
+  "updated_at": "2026-12-15T07:44:11.745Z",
+  "latest_version": "1.0.1130",
+  "latest_tag": "v1.0.1130",
   "releases": [
+    {
+      "version": "1.0.1130",
+      "tag": "v1.0.1130",
+      "published_at": "2026-12-15T07:44:10Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1130",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "思维导图：在空白处右键拖动响应更快，大画布只绘制当前视口范围，连线重叠明显减少。",
+          "全局搜索：按 ⌘0 可同时恢复默认缩放、位置和窗口大小。",
+          "快速笔记：按 ⌘0 可同时恢复默认缩放、位置和窗口大小。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Mind Map: Right-dragging from blank canvas space now starts sooner, large canvases draw only the visible viewport, and overlapping connector lines are reduced.",
+          "Global Search: Pressing ⌘0 now restores the default zoom, position, and window size together.",
+          "Quick Notes: Pressing ⌘0 now restores the default zoom, position, and window size together."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-macos-arm64.dmg",
+          "size": 39048810,
+          "sha256": "617e2a6237d76034addf6453a14f8ef6241a7de790f7fcb19ee4c5fc579b9933"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-macos-x64.dmg",
+          "size": 42075019,
+          "sha256": "581f993623487b6875ad052974155132cf82bf4da181574fc450238cac3863f8"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-windows-x64-setup.exe",
+          "size": 37225445,
+          "sha256": "217a7d518188d0da03a731d204a57619e72cd4b426c177ba866cfb990b7c2226"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-linux-x64.deb",
+          "size": 38009274,
+          "sha256": "93853dbee7fcb8293e5aada638b5c672ed874251dade478b244a7a431b4f5952"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-linux-x64.AppImage",
+          "size": 46901752,
+          "sha256": "fb730ce61ee8600751042ea60e7b73f28df0fcc8371302c4d23bae66a2898295"
+        }
+      ]
+    },
     {
       "version": "1.0.1129",
       "tag": "v1.0.1129",
@@ -30,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1129/block-macos-arm64.dmg",
-          "size": 39038815,
-          "sha256": "a5831aa2d88e202deff82801cab58f3a3c7a8bf5c5dc069c20f42fbc7003f2b9"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1129/block-macos-x64.dmg",
-          "size": 42058008,
-          "sha256": "341c000aaecea324e081d86f39bfdc4dc86c13d59b7a4be9b24eefb047a167b8"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1129/block-windows-x64-setup.exe",
-          "size": 37213513,
-          "sha256": "ac4b6cba479d8cf32d3e66a60a14a6783edc06b1aa3a952cc971c163317893b0"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1129/block-linux-x64.deb",
-          "size": 37998300,
-          "sha256": "771d022920ebd622a37b4118bd162a2bd6234c70c40c4e3b73c565844c6d4fd3"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1129/block-linux-x64.AppImage",
-          "size": 46877176,
-          "sha256": "49810af1ffab3cdc20970dfc7525263060ee7f1ed09efaf23c0325838d90afb5"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1128",
@@ -2460,33 +2491,6 @@
         "other": [
           "Plugin API: The reference generator now extracts method parameters correctly during conditional dispatch."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1079",
-      "tag": "v1.0.1079",
-      "published_at": "2026-12-09T18:22:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1079",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI 对话：生成插件时会根据用户意图选择相关文档，并检查菜谱要求。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI Chat: Plugin generation now selects documentation based on user intent and checks recipe requirements."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
