@@ -298,11 +298,7 @@ func tabTransition() ui.ElementTransition {
 func tabTailMask(w, k float32) ui.LinearGradient {
 	end := max(w-theme.Space6-tabCloseSlot-theme.Space2, 1)
 	start := max(end-min(tabTailFadeW, (end-theme.Space10)*0.6), 0)
-	solid := ui.RGB(0, 0, 0)
-	tail := solid.Alpha(1 - k)
-	return ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-		{Color: solid, At: 0}, {Color: solid, At: start / w}, {Color: tail, At: end / w}, {Color: tail, At: 1},
-	}}
+	return theme.TailFadeMaskX(w, start, end, 1-k)
 }
 
 // multiTabStripChrome is the tab cell width that is not pills: padding, gaps,

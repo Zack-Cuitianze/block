@@ -630,3 +630,13 @@ func ScrollEdgeMaskX(leftFade, rightFade bool, width, edgeW float32) (ui.LinearG
 	}
 	return ui.LinearGradient{Angle: 90, Stops: stops}, true
 }
+
+// TailFadeMaskX fades a row from solid at start to tailAlpha at end, and keeps
+// tailAlpha from there on: room for a button laid over the row's tail.
+func TailFadeMaskX(width, start, end, tailAlpha float32) ui.LinearGradient {
+	tail := glassMaskSolid.Alpha(tailAlpha)
+	return ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+		{Color: glassMaskSolid, At: 0}, {Color: glassMaskSolid, At: start / width},
+		{Color: tail, At: end / width}, {Color: tail, At: 1},
+	}}
+}
