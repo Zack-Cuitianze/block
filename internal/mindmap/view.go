@@ -3651,7 +3651,9 @@ func (st *BlockState) expectedCanvasSize(fullscreen bool) (float32, float32) {
 	cfg := st.effectiveCfg()
 	if fullscreen {
 		hdrH := mindMapHeaderHeight()
-		if st.fsHeaderH > hdrH {
+		if st.View == ViewMap {
+			hdrH = 0
+		} else if st.fsHeaderH > hdrH {
 			hdrH = st.fsHeaderH
 		}
 		if st.fsWinW > 0 && st.fsWinH > 0 {
@@ -4831,14 +4833,22 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
 	if fullscreen {
-		hdr.Padding(0, rightPad, 0, leftPad).HandleInput(swallowScroll)
+		hdr.Padding(0, rightPad, 0, leftPad)
+		if mapView {
+			// Only the floating controls intercept input over the full-window canvas.
+			hdr.Absolute().Left(0).Top(0).ZIndex(1).PassThrough()
+		} else {
+			hdr.HandleInput(swallowScroll)
+		}
 	} else {
 		hdr.PaddingX(hdrPadX)
 	}
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	hdr.Background(pal.CodeBG)
+	if !fullscreen || !mapView {
+		hdr.Background(pal.CodeBG)
+	}
 	renderFullscreenBtn := func() {
 		fsIcon := icons.Maximize
 		fsTip := theme.Tr("全屏", "Fullscreen")
@@ -4934,7 +4944,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		if mapView {
 			renderSegmented()
 			if fullscreen {
-				ui.Box(c.Key("mm-hdr-drag-l-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
+				ui.Box(c).Grow(1).Shrink(1).MinWidth(0).PassThrough()
 			}
 			if st.selectionBarInHeader && st.selectionBarVisible(cb) {
 				if availW >= 860 && len(cb.allPeerSelections) == 0 {
@@ -4944,7 +4954,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				} else {
 					st.renderSelectionBar(c, id, cb)
 					if fullscreen {
-						ui.Box(c.Key("mm-hdr-drag-r-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().DragWindow()
+						ui.Box(c).Grow(1).Shrink(1).MinWidth(0).PassThrough()
 					}
 				}
 			}
@@ -5290,6 +5300,13 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 
 // --- Body Area (Map / Outline / Source + Floating Overlays) ---
 
+func (st *BlockState) floatingHeaderHeight(fullscreen bool) float32 {
+	if fullscreen && st.View == ViewMap {
+		return st.fsHeaderH
+	}
+	return 0
+}
+
 func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
 	body := ui.Box(c.Key("mm-body-" + id)).FillWidth().Clip()
@@ -5324,7 +5341,7 @@ func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, 
 		}
 
 		if st.FindOpen && st.View == ViewMap {
-			st.renderFindBar(c, id, cb)
+			st.renderFindBar(c, id, st.floatingHeaderHeight(fullscreen), cb)
 		}
 		if st.ExportMenuOpen {
 			st.renderExportMenu(c, id, fixedHeight, cb)
@@ -5336,7 +5353,7 @@ func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, 
 			st.renderShortcutsPopover(c, id, cb)
 		}
 		if st.ImportResult != nil {
-			st.renderImportResultCard(c, id, cb)
+			st.renderImportResultCard(c, id, st.floatingHeaderHeight(fullscreen), cb)
 		}
 	})
 }
@@ -6320,7 +6337,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 
 	if !st.selectionBarInHeader && st.selectionBarVisible(cb) {
-		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
+		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(st.floatingHeaderHeight(fullscreen) + theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
 			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
@@ -7312,14 +7329,14 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	})
 }
 
-func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
+func (st *BlockState) renderFindBar(c *ui.Context, id string, topInset float32, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	insetRight, controlRadius := theme.Space10, theme.RadiusSM
 	if glassShell {
 		insetRight, controlRadius = theme.GlassShellPad, theme.RadiusPill
 	}
-	bar := ui.Row(c.Key("mm-find-bar-"+id)).Absolute().Top(theme.Space8).Right(insetRight).
+	bar := ui.Row(c.Key("mm-find-bar-"+id)).Absolute().Top(topInset+theme.Space8).Right(insetRight).
 		Height(theme.HeightControl+theme.Space4).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
 		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()).
 		Bind(&st.FindBarHandle)
@@ -8580,7 +8597,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 
 // --- Import Result Card (with one-click Undo Import) ---
 
-func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callbacks) {
+func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset float32, cb Callbacks) {
 	rep := st.ImportResult
 	if rep == nil {
 		return
@@ -8591,7 +8608,7 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 	if glassShell {
 		inset = theme.GlassShellPad
 	}
-	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(inset).Right(inset).
+	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(topInset+inset).Right(inset).
 		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
 		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(card, bui.FloatingPopover)
