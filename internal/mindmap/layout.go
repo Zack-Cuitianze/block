@@ -14,22 +14,23 @@ import (
 )
 
 const (
-	layoutHGap         float32 = 34
-	layoutVGapPrimary  float32 = 18
-	layoutVGapLeaf     float32 = 9
-	layoutRootH        float32 = 40
-	layoutPrimaryH     float32 = 30
-	layoutLeafH        float32 = 24
-	layoutRootLineH    float32 = 21
-	layoutBranchLineH  float32 = 18
-	layoutLeafGap      float32 = 3
-	layoutTaskBox      float32 = 13
-	layoutTaskGap      float32 = 5
-	layoutLinkBadge    float32 = 16
-	layoutLinkGap      float32 = 5
-	layoutFoldStem     float32 = 8
-	layoutFoldPillH    float32 = 18
-	layoutFoldPillMinW float32 = 24
+	layoutHGap        float32 = 48
+	layoutRootGap     float32 = 76
+	layoutVGapPrimary float32 = 18
+	layoutVGapLeaf    float32 = 9
+	layoutRootH       float32 = 40
+	layoutPrimaryH    float32 = 30
+	layoutLeafH       float32 = 24
+	layoutRootLineH   float32 = 21
+	layoutBranchLineH float32 = 18
+
+	layoutTaskBox        float32 = 13
+	layoutTaskGap        float32 = 5
+	layoutLinkBadge      float32 = 16
+	layoutLinkGap        float32 = 5
+	layoutFoldStem       float32 = 8
+	layoutFoldPillH      float32 = 18
+	layoutFoldPillMinW   float32 = 24
 	layoutFoldPillPadX   float32 = 6
 	layoutActionBtnR     float32 = 7.5
 	layoutDiffBadgeW     float32 = 14
@@ -685,9 +686,23 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		}
 		g := vgap(n.Depth)
 		curY := y - sumHeight(n.Depth, n.Children)/2
-		nextX := n.X - layoutHGap
+		gap := layoutHGap
+		if n.Depth == 0 {
+			gap = layoutRootGap
+		}
+		// Keep the shared stem on the parent side of every sibling frame.
+		for _, child := range n.Children {
+			count := 0
+			for _, m := range child.Decor.Marks {
+				if m.Kind == "frame" {
+					count++
+				}
+			}
+			gap = max(gap, 36+markPad*float32(count))
+		}
+		nextX := n.X - gap
 		if dir > 0 {
-			nextX = n.X + n.W + layoutHGap
+			nextX = n.X + n.W + gap
 		}
 		for _, ch := range n.Children {
 			curY += margins[ch].top
@@ -707,13 +722,13 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		curY := -sumHeight(0, rightKids) / 2
 		for _, ch := range rightKids {
 			curY += margins[ch].top
-			place(ch, root.W/2+layoutHGap, curY+ch.SubH/2, 1)
+			place(ch, root.W/2+layoutRootGap, curY+ch.SubH/2, 1)
 			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 		curY = -sumHeight(0, leftKids) / 2
 		for _, ch := range leftKids {
 			curY += margins[ch].top
-			place(ch, -root.W/2-layoutHGap, curY+ch.SubH/2, -1)
+			place(ch, -root.W/2-layoutRootGap, curY+ch.SubH/2, -1)
 			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 	} else if mode == LayoutBoth {
@@ -907,9 +922,7 @@ func effectiveWorldRadius(worldR, scale, minScreenR float32) float32 {
 
 func nodeAnchor(n *Node) (edgeX, ay, sign float32) {
 	ay = n.Y
-	if n.Depth > 1 {
-		ay = n.Y + n.H/2
-	}
+
 	dir := n.Dir
 	if dir == 0 {
 		dir = 1
@@ -1362,7 +1375,7 @@ func hitTestCoreAtScale(root *Node, wx, wy, scale float32) HitResult {
 			}
 		}
 
-		// Pass 1: Core node rect (with +3px bottom pad to cover depth > 1 underlines cleanly).
+		// Pass 1: Core node rect.
 		top := n.Y - n.H/2 - 2
 		bot := n.Y + n.H/2 + 3
 		if wx >= n.X-2 && wx <= n.X+n.W+2 && wy >= top && wy <= bot {
@@ -1442,36 +1455,30 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 				px = par.X + par.W
 			}
 			py := par.Y
-			if par.Depth > 1 {
-				py = par.Y + par.H/2
-			}
 			nx := n.X + n.W
 			if dir > 0 {
 				nx = n.X
 			}
 			ny := n.Y
-			if n.Depth > 1 {
-				ny = n.Y + n.H/2
-			}
 			// Leave the parent's hover-action bridge corridor untouched while capturing the child end.
 			if float32(math.Abs(float64(wx-px))) > 14 {
 				minCX, maxCX := min(px, nx)-lineTol, max(px, nx)+lineTol
 				minCY, maxCY := min(py, ny)-lineTol, max(py, ny)+lineTol
 				if wx >= minCX && wx <= maxCX && wy >= minCY && wy <= maxCY {
-					midX := (px + nx) * 0.5
-					const steps = 8
-					const tStart = float32(0.45)
-					prevX := cubicBezier1D(px, midX, midX, nx, tStart)
-					prevY := cubicBezier1D(py, py, ny, ny, tStart)
-					for i := 1; i <= steps; i++ {
-						t := tStart + (1-tStart)*float32(i)/steps
-						curX := cubicBezier1D(px, midX, midX, nx, t)
-						curY := cubicBezier1D(py, py, ny, ny, t)
+					var buf [33][2]float32
+					pts := branchPoints(&buf, px, py, nx, ny, 1, n.Depth == 1)
+					for i := 1; i < len(pts); i++ {
+						// A common vertical stem has no single selectable child.
+						if n.Depth > 1 && i < len(pts)-6 {
+							continue
+						}
+						prevX, prevY := pts[i-1][0], pts[i-1][1]
+						curX, curY := pts[i][0], pts[i][1]
 						if d2 := pointSegDist2(wx, wy, prevX, prevY, curX, curY); d2 <= lineTol2 && d2 < bestDist2 {
 							bestDist2 = d2
 							bestNode = n
 						}
-						prevX, prevY = curX, curY
+
 					}
 				}
 			}
@@ -1842,9 +1849,7 @@ func nodeContentLeft(n *Node) float32 {
 }
 
 func nodeTextCenterY(n *Node) float32 {
-	if n.Depth > 1 {
-		return n.Y - layoutLeafGap*0.5
-	}
+
 	return n.Y
 }
 
@@ -1879,9 +1884,7 @@ func incomingTip(n *Node) branchTip {
 	if n.Dir < 0 {
 		x += n.W
 	}
-	if n.Depth > 1 && n.Decor.Style == 0 {
-		y += n.H / 2
-	}
+
 	return branchTip{x, y, n.Dir, n.Branch}
 }
 
@@ -1923,21 +1926,8 @@ func nodeSelShape(n *Node) selShape {
 	case n.Depth == 1:
 		return selShape{x: n.X, y: n.Y - n.H/2, w: n.W, h: n.H, rad: theme.RadiusMD, fill: 1, stroke: 1, width: 1.5}
 	default:
-		return selShape{x: n.X, y: n.Y - n.H/2, w: n.W, h: max(n.H-layoutLeafGap, 1), rad: theme.RadiusSM, fill: 1, stroke: 0.75, width: 1.1}
+		return selShape{x: n.X, y: n.Y - n.H/2, w: n.W, h: max(n.H, 1), rad: theme.RadiusSM, fill: 1, stroke: 0.75, width: 1.1}
 	}
-}
-
-// Split the cubic at t. The growing line follows the final path on either side
-// of the topic, even as the label changes width during typing.
-func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
-	mid := (x0 + x1) * 0.5
-	if t >= 1 {
-		path.CubeTo(mid, y0, mid, y1, x1, y1)
-		return
-	}
-	ax := lerpFloat32(x0, mid, t)
-	path.CubeTo(ax, y0, lerpFloat32(ax, mid, t), lerpFloat32(y0, y1, t*t),
-		cubicBezier1D(x0, mid, mid, x1, t), cubicBezier1D(y0, y0, y1, y1, t))
 }
 
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
@@ -2100,20 +2090,18 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 		}
 		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID)
-		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
+		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
 			col := branches[n.Branch%len(branches)]
-			var diffMeta *DiffNodeMeta
-			var diffChanged bool
+
 			var diffDashedEdge bool
 			if opt.Diff != nil {
 				dc := opt.Diff.Colors
 				if dm := opt.Diff.Meta[n.ID]; dm != nil && dm.Kind != DiffUnchanged {
-					diffMeta = dm
-					diffChanged = true
+
 					switch dm.Kind {
 					case DiffAdded:
 						col = dc.AddEdge
@@ -2146,22 +2134,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 			if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
 				par := n.Parent
-				parDiffChanged := opt.Diff != nil && opt.Diff.Meta[par.ID] != nil && opt.Diff.Meta[par.ID].Kind != DiffUnchanged
 				d := n.Dir
 				px := par.X
 				if d > 0 {
 					px = par.X + par.W
 				}
 				py := par.Y
-				if par.Depth > 1 && par.Decor.Style == 0 && !parDiffChanged {
-					py = par.Y + par.H/2
-				}
 				tip := incomingTip(n)
 				nx, ny := tip.x, tip.y
-				if diffChanged && n.Depth > 1 && n.Decor.Style == 0 {
-					ny = n.Y
-				}
-
 				edgeMinX := min(px, min(n.X, n.X+n.W))
 				edgeMaxX := max(px, max(n.X, n.X+n.W))
 				edgeMinY := min(py, ny)
@@ -2178,57 +2158,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						start = m.born
 					}
 					t := motionPhase(now, start, branchDuration)
-					curve, underline := t, float32(1)
-					if n.Depth > 1 && n.Decor.Style == 0 && !diffChanged {
-						curve = min(1, t/0.62)
-						underline = max(0, (t-0.62)/0.38)
-					}
-					// The line runs unbroken under a leaf in every state; the edit field sits on it.
-					endX := nx
-					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 && !diffChanged {
-						endX = n.X
-						if d > 0 {
-							endX = n.X + n.W
-						}
-						endX = lerpFloat32(nx, endX, underline)
-					}
 					sw := float32(1.6)
 					if n.Depth == 1 {
 						sw = 2.2
 					}
 					width := max(sw*scale, 1)
-					if opt.scene != nil && curve == 1 && col.A == 255 && !diffDashedEdge {
-						strokeBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny),
-							wxToScreen(endX), wyToScreen(visMinY), wyToScreen(visMaxY), width, col)
-					} else {
-						var path ui.Path
-						path.Cap(ui.RoundCap).Join(ui.RoundJoin)
-						path.MoveTo(wxToScreen(px), wyToScreen(py))
-						branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
-						if endX != nx {
-							path.LineTo(wxToScreen(endX), wyToScreen(ny))
-						}
-						if diffDashedEdge {
-							path.Dash(0, max(4.5*scale, 3.0), max(3.5*scale, 2.5))
-						}
-						p.StrokePath(&path, width, col)
-					}
-					_ = diffMeta
-					isNodeSel := n.ID == opt.SelectedID || opt.SelectedIDs[n.ID] || n.ID == opt.EditingID
-					if n == glideTo {
-						underline = min(underline, glideT)
-					}
-					if n.Depth > 1 && n.Decor.Style == 0 && !diffChanged && isNodeSel && curve >= 1 && underline > 0 {
-						var selLine ui.Path
-						selLine.Cap(ui.RoundCap)
-						a, b := n.X+0.5, n.X+n.W-0.5
-						if d < 0 {
-							a, b = b, a
-						}
-						selLine.MoveTo(wxToScreen(a), wyToScreen(ny))
-						selLine.LineTo(wxToScreen(lerpFloat32(a, b, underline)), wyToScreen(ny))
-						p.StrokePath(&selLine, max(2.2*scale, 1.4), col)
-					}
+					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, diffDashedEdge, wyToScreen(visMinY), wyToScreen(visMaxY))
 				}
 			}
 
@@ -2243,16 +2178,10 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if tip.dir > 0 {
 							x += n.W
 						}
-						if n.Depth > 1 && n.Decor.Style == 0 {
-							y += n.H / 2
-						}
 						if max(y, tip.y) < visMinY || min(y, tip.y) > visMaxY || max(x, tip.x) < visMinX || min(x, tip.x) > visMaxX {
 							continue
 						}
-						var line ui.Path
-						line.Cap(ui.RoundCap).MoveTo(wxToScreen(x), wyToScreen(y))
-						branchCurve(&line, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), remaining)
-						p.StrokePath(&line, max(1.6*scale, 1), branches[tip.branch%len(branches)].Alpha(remaining))
+						drawBranch(p, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), scale, n.Depth == 0, remaining, max(1.6*scale, 1), branches[tip.branch%len(branches)].Alpha(remaining), false, wyToScreen(visMinY), wyToScreen(visMaxY))
 					}
 				}
 				edgeX, by, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, opt.ExportMode)
@@ -2386,7 +2315,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					ringRad = rootRad + pad
 				}
 
-				leafR := ui.Rect{X: sx, Y: sy, W: sw, H: max((n.H-layoutLeafGap)*scale, 1)}
+				leafR := ui.Rect{X: sx, Y: sy, W: sw, H: max((n.H)*scale, 1)}
 				leafRad := theme.RadiusSM * scale
 				dimFactor := float32(1)
 				if dimmed {
@@ -2811,7 +2740,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							oldDrawX := wxToScreen(tx)
 							oldCenterY := wyToScreen(n.Y + n.H*0.5 - layoutDiffOldLineH*0.5 - 1.5)
 							if n.Depth > 1 {
-								oldCenterY = wyToScreen(n.Y + (n.H-layoutLeafGap)*0.5 - layoutDiffOldLineH*0.5 - 1.0)
+								oldCenterY = wyToScreen(n.Y + (n.H)*0.5 - layoutDiffOldLineH*0.5 - 1.0)
 							}
 							p.RichText(oldDrawX, oldCenterY-oh*0.5, 0, oldSp)
 							p.Line(oldDrawX, oldCenterY, oldDrawX+ow, oldCenterY, max(0.95*scale, 0.8), oldCol)

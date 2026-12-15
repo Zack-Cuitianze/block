@@ -1,6 +1,9 @@
 package mindmap
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"math"
+)
 
 // Keep contiguous runs in paint order. Siblings and their subtrees are
 // normally adjacent in world Y, even when one topic has thousands of children.
@@ -120,21 +123,6 @@ func (st *BlockState) canvasNode(id int) *Node {
 	return st.Root.FindByID(id)
 }
 
-// For branchCurve, vertical progress is t²(3−2t). Its inverse gives
-// the parameter at which a branch crosses the viewport edge.
-func branchT(y float32) float32 {
-	lo, hi := float32(0), float32(1)
-	for range 22 {
-		mid := (lo + hi) / 2
-		if mid*mid*(3-2*mid) < y {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	return (lo + hi) / 2
-}
-
 // At a very wide fork, thousands of offscreen siblings can share a
 // single pixel near their parent. Keep lines whose visible portions
 // separate by at least one pixel. Always draw visible endpoints.
@@ -162,54 +150,118 @@ func (f *branchFan) overlaps(n *Node, dx, py, ny, scale float32, view Bounds) bo
 	if ratio <= 0 || ratio >= 1 {
 		return false
 	}
-	// Horizontal speed is bounded by 1.5 * abs(dx) per unit t.
-	t := branchT(ratio)
-	step := 1 / max(1, 1.5*abs32(dx)*scale)
-	a, b := max(0, t-step), min(1, t+step)
-	// Convert the tolerance back to world Y so whole sibling runs can be skipped.
-	y0 := py + (exit-py)/max(1e-15, a*a*(3-2*a))
-	y1 := py + (exit-py)/(b*b*(3-2*b))
+	// Secondary branches share exactly the same stem outside the viewport.
+	y0, y1 := exit+8, float32(1e30)
+	if ny < view.MinY {
+		y0, y1 = -1e30, exit-8
+	}
+	if n.Depth == 1 {
+		// Primary quadratic has vertical progress 2t-t².
+		t := 1 - float32(math.Sqrt(float64(1-ratio)))
+		step := 1 / max(1, 2*abs32(dx)*scale)
+		a, b := max(0, t-step), min(1, t+step)
+		y0 = py + (exit-py)/max(1e-15, a*(2-a))
+		y1 = py + (exit-py)/(b*(2-b))
+	}
 	*f = branchFan{n.Parent, n.Dir, min(y0, y1), max(y0, y1)}
 	return false
 }
 
-// Long branches exhaust the path mask atlas while panning. Clip the
-// parameter interval first, then use the GPU polyline path for opaque ink.
-func strokeBranch(p *ui.Painter, x0, y0, x1, y1, endX, top, bottom, width float32, col ui.Color) {
-	// At minimum zoom the entire bend spans less than two pixels.
-	// A shared vertical stem stays within one pixel of the curve.
-	if abs32(x1-x0) <= 2 {
-		mid := (x0 + x1) / 2
-		p.Line(x0, y0, mid, y0, width, col)
-		p.Line(mid, clampFloat32(y0, top, bottom), mid, clampFloat32(y1, top, bottom), width, col)
-		p.Line(mid, y1, endX, y1, width, col)
+// Use the same samples for drawing and hit testing, including mirrored branches.
+// The first curve turns only once. Lower levels share a stem and two 8px bends.
+func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool) [][2]float32 {
+	pts := buf[:0]
+	dx, dy := x1-x0, y1-y0
+	sx, sy := float32(1), float32(1)
+	if dx < 0 {
+		sx = -1
+	}
+	if dy < 0 {
+		sy = -1
+	}
+	if abs32(dy) < .01 || abs32(dx) < .01 {
+		return append(pts, [2]float32{x0, y0}, [2]float32{x1, y1})
+	}
+	if primary {
+		// Start under the root fill to meet its rounded edge without a gap.
+		x0 -= sx * min(10*z, abs32(dx)*.15)
+		landing := x1 - sx*min(16*z, abs32(dx)*.25)
+		for i := 0; i <= 31; i++ {
+			t := float32(i) / 31
+			pts = append(pts, [2]float32{lerpFloat32(x0, landing, t*(.42+.58*t)), lerpFloat32(y0, y1, t*(2-t))})
+		}
+		return append(pts, [2]float32{x1, y1})
+	}
+	stem := x0 + sx*min(20*z, abs32(dx)*.45)
+	r := min(8*z, abs32(dy)/2, abs32(dx)*.22)
+	pts = append(pts, [2]float32{x0, y0})
+	for i := 0; i <= 5; i++ {
+		t := float32(i) / 5
+		pts = append(pts, [2]float32{stem - sx*r*(1-t)*(1-t), y0 + sy*r*t*t})
+	}
+	for i := 0; i <= 5; i++ {
+		t := float32(i) / 5
+		pts = append(pts, [2]float32{stem + sx*r*t*t, y1 - sy*r*(1-t)*(1-t)})
+	}
+	return append(pts, [2]float32{x1, y1})
+}
+
+func drawBranch(p *ui.Painter, x0, y0, x1, y1, z float32, primary bool, progress, width float32, col ui.Color, dashed bool, top, bottom float32) {
+	if progress <= 0 || max(y0,y1)<top || min(y0,y1)>bottom {
 		return
 	}
-	lo, hi := float32(0), float32(1)
-	if y0 != y1 {
-		a, b := (top-y0)/(y1-y0), (bottom-y0)/(y1-y0)
-		if a > b {
-			a, b = b, a
-		}
-		if a > 0 {
-			lo = branchT(a)
-		}
-		if b < 1 {
-			hi = branchT(b)
+	var buf [33][2]float32
+	pts := branchPoints(&buf, x0, y0, x1, y1, z, primary)
+	if progress < 1 {
+		// Both coordinates are monotone, so Manhattan length needs no extra pass.
+		remain := progress * (abs32(x1-pts[0][0]) + abs32(y1-y0))
+		for i := 1; i < len(pts); i++ {
+			a, b := pts[i-1], pts[i]
+			dist := abs32(b[0]-a[0]) + abs32(b[1]-a[1])
+			if dist > 0 && remain <= dist {
+				t := remain / dist
+				pts[i] = [2]float32{lerpFloat32(a[0], b[0], t), lerpFloat32(a[1], b[1], t)}
+				pts = pts[:i+1]
+				break
+			}
+			remain -= dist
 		}
 	}
-	var pts [34][2]float32
-	steps := min(32, 2+int((hi-lo)*min(30, abs32(x1-x0)*0.5)))
-	mid := (x0 + x1) / 2
-	for i := 0; i <= steps; i++ {
-		t := lo + (hi-lo)*float32(i)/float32(steps)
-		pts[i] = [2]float32{cubicBezier1D(x0, mid, mid, x1, t), y0 + (y1-y0)*t*t*(3-2*t)}
+	// Cull long offscreen runs before allocating a stroke mask.
+	for len(pts) > 2 && (pts[1][1] < top && pts[0][1] < top || pts[1][1] > bottom && pts[0][1] > bottom) {
+		pts = pts[1:]
 	}
-	if hi == 1 && endX != x1 {
-		steps++
-		pts[steps] = [2]float32{endX, y1}
+	for len(pts) > 2 {
+		a, b := pts[len(pts)-2][1], pts[len(pts)-1][1]
+		if !(a < top && b < top || a > bottom && b > bottom) {
+			break
+		}
+		pts = pts[:len(pts)-1]
 	}
-	p.StrokePolyline(pts[:steps+1], width, col)
+	for _, i := range []int{0, len(pts) - 1} {
+		j := 1
+		if i != 0 {
+			j = i - 1
+		}
+		a, b := pts[i], pts[j]
+		y := clampFloat32(a[1], top, bottom)
+		if y != a[1] && a[1] != b[1] {
+			pts[i] = [2]float32{lerpFloat32(a[0], b[0], (y-a[1])/(b[1]-a[1])), y}
+		}
+	}
+	if !dashed && col.A == 255 {
+		p.StrokePolyline(pts, width, col)
+		return
+	}
+	var path ui.Path
+	path.Cap(ui.RoundCap).Join(ui.RoundJoin).MoveTo(pts[0][0], pts[0][1])
+	for _, pt := range pts[1:] {
+		path.LineTo(pt[0], pt[1])
+	}
+	if dashed {
+		path.Dash(0, max(4.5*z, 3), max(3.5*z, 2.5))
+	}
+	p.StrokePath(&path, width, col)
 }
 
 func (s *sceneIndex) marker(id string) *markerShape {
