@@ -576,8 +576,11 @@ func (st *BlockState) markActions(c *ui.Context, cb Callbacks) [][]selectionActi
 		}
 	}
 	var edit []selectionAction
-	if m.Kind != "frame" {
+	{
 		label := theme.Tr("编辑概要", "Edit summary")
+		if m.Kind == "frame" {
+			label = theme.Tr("编辑外框标题", "Edit frame title")
+		}
 		if m.Kind == "relation" {
 			label = theme.Tr("编辑关联线说明", "Edit relation label")
 		}
@@ -708,7 +711,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			labelName = theme.Tr("外框", "Frame")
 		}
 		var items []bui.MenuItemSpec
-		if m.Kind != "frame" {
+		{
 			editIcon := icons.Pencil
 			items = append(items, bui.MenuItemSpec{
 				ID: id + "-mark-edit", Label: theme.Tr("编辑", "Edit ") + labelName, Icon: &editIcon,
@@ -826,6 +829,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	branches := pal.MindMapBranchColors()
 	h := float32(236)
+	if mode == "frame" {
+		h = 318
+	}
 	if mode == "rename" {
 		h = 104
 	}
@@ -874,9 +880,13 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					previewColor = branches[tone-1]
 				}
 
-				if mode == "rename" || mode == "summary" || mode == "relation" {
+				if mode == "rename" || mode == "frame" || mode == "summary" || mode == "relation" {
 					label := theme.Tr("重命名画布", "Rename sheet")
 					placeholder := theme.Tr("画布名称", "Sheet name")
+					if mode == "frame" {
+						label = theme.Tr("外框标题", "Frame title")
+						placeholder = theme.Tr("输入标题（可留空）", "Title (optional)")
+					}
 					if mode == "summary" {
 						label = theme.Tr("概要", "Summary")
 						placeholder = theme.Tr("输入概要文字", "Summary text")
@@ -902,7 +912,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 							st.focusField = false
 						}
 						ok := st.mapButton(c, id+"-apply", icons.Check, theme.Tr("确定", "Apply"), false)
-						if (input.Submitted() && !input.Composing() || ok.Clicked()) && (mode == "relation" || strings.TrimSpace(st.draft) != "") {
+						if (input.Submitted() && !input.Composing() || ok.Clicked()) && (mode == "relation" || mode == "frame" || strings.TrimSpace(st.draft) != "") {
 							if mode == "rename" {
 								idx := st.menuSheetIdx
 								if idx < 0 || idx >= len(st.sheets) {

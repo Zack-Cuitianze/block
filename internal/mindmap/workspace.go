@@ -819,8 +819,8 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 					ensurePush()
 					m.Text = trimmed
 				}
-			} else if op == "" && (m.Kind == "summary" || m.Kind == "relation") {
-				if trimmed := strings.TrimSpace(st.draft); (m.Kind == "relation" || trimmed != "") && m.Text != trimmed {
+			} else if op == "" && (m.Kind == "summary" || m.Kind == "relation" || m.Kind == "frame") {
+				if trimmed := strings.TrimSpace(st.draft); (m.Kind != "summary" || trimmed != "") && m.Text != trimmed {
 					ensurePush()
 					m.Text = trimmed
 				}

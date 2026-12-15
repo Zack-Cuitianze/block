@@ -5679,7 +5679,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if !cb.ReadOnly && hit.Node == nil {
 				if m := marker; m.ID != "" {
 					st.anchor = ui.Rect{X: st.canvasRect.X + ev.X, Y: st.canvasRect.Y + ev.Y}
-					if ev.Clicks >= 2 && m.Kind != "frame" {
+					if ev.Clicks >= 2 {
 						st.openMark(m)
 						st.focusField = true
 					} else {
@@ -6079,7 +6079,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					return true
 				}
 				if ev.Key == ui.KeyEnter || ev.Key == ui.KeyF2 {
-					if m, ok := st.findMark(st.selectedMarkID); ok && m.Kind != "frame" {
+					if m, ok := st.findMark(st.selectedMarkID); ok {
 						if shape := findMarkerShape(st.Root, m.ID); shape != nil {
 							wr := shape.anchorWorldRect()
 							sx, sy := st.Camera.WorldToScreen(wr.X+wr.W*0.5, wr.Y)

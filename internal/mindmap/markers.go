@@ -86,6 +86,12 @@ func (st *BlockState) cleanMarks() {
 		n.Decor.Marks = slices.DeleteFunc(n.Decor.Marks, func(m mark) bool { return m.Kind == "relation" && counts[m.ID] != 2 })
 	})
 }
+
+const (
+	markPad     float32 = 12
+	frameHeader float32 = 28
+)
+
 func markerShapes(root *Node) []*markerShape {
 	groups := map[string]*markerShape{}
 	var order []*markerShape
@@ -113,6 +119,24 @@ func markerShapes(root *Node) []*markerShape {
 			}
 		}
 	})
+	// Resolve inner marks before outer ones so a parent wraps labels,
+	// fold badges and nested frames as well as the underlying topics.
+	slices.SortStableFunc(order, func(a, b *markerShape) int {
+		if a.nodes[0].Depth != b.nodes[0].Depth {
+			return b.nodes[0].Depth - a.nodes[0].Depth
+		}
+		if len(a.nodes) != len(b.nodes) {
+			return len(a.nodes) - len(b.nodes)
+		}
+		if a.Kind == "frame" && b.Kind != "frame" {
+			return -1
+		}
+		if b.Kind == "frame" && a.Kind != "frame" {
+			return 1
+		}
+		return 0
+	})
+	var extents map[*Node]Bounds
 	out := order[:0]
 	for _, a := range order {
 		n := a.nodes[0]
@@ -132,6 +156,13 @@ func markerShapes(root *Node) []*markerShape {
 			b.MinY = min(b.MinY, q.Y-q.H/2)
 			b.MaxX = max(b.MaxX, q.X+q.W)
 			b.MaxY = max(b.MaxY, q.Y+q.H/2)
+			if inner, ok := extents[q]; ok {
+				b = b.union(inner)
+			}
+			if q.Folded && len(q.Children) > 0 {
+				fb := nodeFoldBadgeAtScale(q, 1, true)
+				b = b.union(Bounds{fb.x, fb.y, fb.x + fb.w, fb.y + fb.h})
+			}
 			if !q.Folded {
 				for _, ch := range q.Children {
 					expand(ch)
@@ -153,7 +184,20 @@ func markerShapes(root *Node) []*markerShape {
 			for _, q := range a.nodes {
 				expand(q)
 			}
-			b = Bounds{b.MinX - 10, b.MinY - 10, b.MaxX + 10, b.MaxY + 10}
+			b = Bounds{b.MinX - markPad, b.MinY - markPad, b.MaxX + markPad, b.MaxY + markPad}
+			if a.Kind == "frame" && a.Text != "" {
+				b.MinY -= frameHeader
+				if d > 0 {
+					b.MaxX = max(b.MaxX, b.MinX+w+2*markPad)
+				} else {
+					b.MinX = min(b.MinX, b.MaxX-w-2*markPad)
+				}
+				x := b.MinX + markPad
+				if d < 0 {
+					x = b.MaxX - markPad - w
+				}
+				a.label = ui.Rect{X: x, Y: b.MinY + 6, W: w, H: frameHeader - 2}
+			}
 			if a.Kind == "summary" {
 				x := b.MaxX + 42
 				if d < 0 {
@@ -165,8 +209,31 @@ func markerShapes(root *Node) []*markerShape {
 			continue
 		}
 		a.bounds = b
+		if a.Kind != "relation" {
+			if extents == nil {
+				extents = map[*Node]Bounds{}
+			}
+			outer := b
+			if l := a.label; l.W > 0 {
+				outer = outer.union(Bounds{l.X, l.Y, l.X + l.W, l.Y + l.H})
+			}
+			for _, q := range a.nodes {
+				extents[q] = outer
+			}
+		}
 		out = append(out, a)
 	}
+	// Paint outer frames first and keep other annotations legible.
+	slices.Reverse(out)
+	slices.SortStableFunc(out, func(a, b *markerShape) int {
+		if a.Kind == "frame" && b.Kind != "frame" {
+			return -1
+		}
+		if b.Kind == "frame" && a.Kind != "frame" {
+			return 1
+		}
+		return 0
+	})
 	return out
 }
 func abs32(x float32) float32 { return max(x, -x) }
@@ -266,7 +333,7 @@ func (a *markerShape) anchorWorldRect() ui.Rect {
 	if a == nil {
 		return ui.Rect{}
 	}
-	if a.label.W > 0 {
+	if a.Kind != "frame" && a.label.W > 0 {
 		return a.label
 	}
 	if a.Kind == "relation" {
@@ -384,7 +451,9 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 			rect := ui.Rect{X: x(l.X), Y: y(l.Y), W: l.W * z, H: l.H * z}
 			rad := theme.RadiusMD * z
 			textCol := pal.Text
-			if a.Kind == "relation" {
+			if a.Kind == "frame" {
+				p.Fill(rect, col.Alpha(.12), rad)
+			} else if a.Kind == "relation" {
 				p.Fill(rect, pal.CodeBG.Alpha(0.95), rad)
 				textCol = pal.TextSecondary
 				if selected {

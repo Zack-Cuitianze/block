@@ -589,6 +589,45 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	}
 	prep(root, nil, 0, 0)
 
+	// Reserve space only at the two ends of a sibling group. Padding every
+	// member would split up the very rows that the frame unites.
+	type inset struct{ top, bottom float32 }
+	margins := map[*Node]inset{}
+	reserve := func(list []*Node) {
+		type span struct {
+			first, last *Node
+			title       bool
+		}
+		var spans map[string]span
+		for _, ch := range list {
+			for _, m := range ch.Decor.Marks {
+				if m.Kind != "frame" && m.Kind != "summary" {
+					continue
+				}
+				if spans == nil {
+					spans = make(map[string]span)
+				}
+				v := spans[m.ID]
+				if v.first == nil {
+					v.first = ch
+					v.title = m.Kind == "frame" && m.Text != ""
+				}
+				v.last = ch
+				spans[m.ID] = v
+			}
+		}
+		for _, v := range spans {
+			a := margins[v.first]
+			a.top += markPad
+			if v.title {
+				a.top += frameHeader
+			}
+			margins[v.first] = a
+			b := margins[v.last]
+			b.bottom += markPad
+			margins[v.last] = b
+		}
+	}
 	// Pass 2: bottom-up subtree height.
 	vgap := func(depth int) float32 {
 		if depth == 0 {
@@ -603,7 +642,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		var sum float32
 		g := vgap(depth)
 		for i, ch := range list {
-			sum += ch.SubH
+			sum += ch.SubH + margins[ch].top + margins[ch].bottom
 			if i > 0 {
 				sum += g
 			}
@@ -618,6 +657,13 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		}
 		for _, ch := range n.Children {
 			calcSub(ch)
+		}
+		if n == root && mode == LayoutBoth {
+			k := (len(n.Children) + 1) / 2
+			reserve(n.Children[:k])
+			reserve(n.Children[k:])
+		} else {
+			reserve(n.Children)
 		}
 		n.SubH = max(n.H, sumHeight(n.Depth, n.Children))
 		return n.SubH
@@ -644,8 +690,9 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 			nextX = n.X + n.W + layoutHGap
 		}
 		for _, ch := range n.Children {
+			curY += margins[ch].top
 			place(ch, nextX, curY+ch.SubH/2, dir)
-			curY += ch.SubH + g
+			curY += ch.SubH + margins[ch].bottom + g
 		}
 	}
 
@@ -659,13 +706,15 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 
 		curY := -sumHeight(0, rightKids) / 2
 		for _, ch := range rightKids {
+			curY += margins[ch].top
 			place(ch, root.W/2+layoutHGap, curY+ch.SubH/2, 1)
-			curY += ch.SubH + layoutVGapPrimary
+			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 		curY = -sumHeight(0, leftKids) / 2
 		for _, ch := range leftKids {
+			curY += margins[ch].top
 			place(ch, -root.W/2-layoutHGap, curY+ch.SubH/2, -1)
-			curY += ch.SubH + layoutVGapPrimary
+			curY += ch.SubH + margins[ch].bottom + layoutVGapPrimary
 		}
 	} else if mode == LayoutBoth {
 		// Keep a collapsed root centered so folding doesn't shift it sideways.
