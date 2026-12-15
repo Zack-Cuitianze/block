@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T10:04:05.220Z",
-  "latest_version": "1.0.1155",
-  "latest_tag": "v1.0.1155",
+  "updated_at": "2026-12-15T10:07:28.809Z",
+  "latest_version": "1.0.1156",
+  "latest_tag": "v1.0.1156",
   "releases": [
+    {
+      "version": "1.0.1156",
+      "tag": "v1.0.1156",
+      "published_at": "2026-12-15T10:07:27Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1156",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "便签：名称与输入框文字垂直居中，点击重命名时保持文字起点一致。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Quick notes: Center the name and placeholder vertically and keep the text aligned when renaming."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1156/block-macos-arm64.dmg",
+          "size": 39161478,
+          "sha256": "b11fc364aa6990a376aaaf8c63801aa4f6ccfbb60ef23233bf380c3d3111cffa"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1156/block-macos-x64.dmg",
+          "size": 42191955,
+          "sha256": "f417b411e0c9aa483e6be51ac2bed78ff04a7c727f2586d3190bc089fa48eb66"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1156/block-windows-x64-setup.exe",
+          "size": 37318073,
+          "sha256": "044e3636ef56b296b7051a96d4cdcd63a88bce1ac73e45fdaa335e03f14e4692"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1156/block-linux-x64.deb",
+          "size": 38109744,
+          "sha256": "1521b8a738d11215c4e3219b14ada75d2007154634edc14608d46ce31afbcf47"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1156/block-linux-x64.AppImage",
+          "size": 46987768,
+          "sha256": "71e8d7b2bd0afa3f4678cbb065028c3bea2a9f3ff0b45f06b99bd32531b7d65d"
+        }
+      ]
+    },
     {
       "version": "1.0.1155",
       "tag": "v1.0.1155",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-macos-arm64.dmg",
-          "size": 39162044,
-          "sha256": "08788f74c0175ad0245fb7cef8042ab6b65e3b9f0894cc7c072bf99e4d88357d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-macos-x64.dmg",
-          "size": 42191938,
-          "sha256": "35f87024f120ec41241a8ae77a1784284746a7c82e53d8aac9ae8f2268cca518"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-windows-x64-setup.exe",
-          "size": 37318799,
-          "sha256": "f878c08e937c4a7fc7292216afa4f4bdf8e5f7a69705908bb060240b5e2b0da9"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-linux-x64.deb",
-          "size": 38109894,
-          "sha256": "1e49c69b306282401c7c5f4b8e9d0b819454a2d06995bdde61521fe8c89a00f0"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-linux-x64.AppImage",
-          "size": 46987768,
-          "sha256": "d01b7d93147c3f61c9332a716e1deceb487fb2ec20a44de0e8296e9341f3dae1"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1153",
@@ -2714,177 +2741,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1086",
-      "tag": "v1.0.1086",
-      "published_at": "2026-12-11T05:09:34Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1086",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件创建：未配置 AI 时，创建插件会直接复制完整提示词。配置任意智能体或供应商后，请求直接交给内置 AI。",
-          "速记：速记小窗采用纸页刻度的新设计，托盘图标换成敞口收件盘。",
-          "AI 对话：新增 Agy 模型支持，思考强度档位会随所选模型变化。",
-          "模型管理：各供应商与本机智能体可通过锚定的轻浮层管理模型，支持启用、停用、置顶和筛选。",
-          "插件商店：搜索、创建插件和导入与开发已移到系统顶栏右侧，页面内的大标题已去掉。",
-          "模型管理：模型按系列分组，点击整行即可切换，组标题支持全选和取消全选。",
-          "编辑器：把块拖进上一项的子级时，插入线前会出现一段虚线引导，一眼就能看出是缩进进去。",
-          "HTML 预览：去掉全部限制，可以读取整个磁盘、跟随软链接，file 链接原地打开，并支持下载和开发者工具；右键菜单中去掉了重新加载、前进、后退和检查元素。",
-          "编辑器：把块拖进上一项的子级时，插入线前会出现一段虚线引导，一眼就能看出是缩进进去。"
-        ],
-        "improvements": [
-          "设置：系统集成设置已简化，默认 Markdown 应用的设置也适配了 Windows 10 和 11。",
-          "插件商店：通过 AI 创建、手动导入或开发导入的插件，安装后一律自动启用。",
-          "AI 对话：AI 流式输出、思维导图和动画中不必要的渲染已减少，界面响应更流畅。",
-          "AI 对话：行内 AI 和页边批注在无法使用或没有回复时，会提示「AI 未就绪」或「回复为空」，不再写入编造的备用文字。内置智能体不再列出笔记本和本地文件夹。",
-          "插件面板：插件输入框支持多行输入，报错信息不再显示内部技术前缀，并放行了更多配置项。",
-          "HTML 预览：去掉全部访问限制，可读取整个磁盘的文件、跟随符号链接、原地打开文件链接，并开放权限请求、下载和开发者工具。",
-          "HTML 预览：右键菜单去掉了重新加载、前进、后退和检查元素。",
-          "插件安装：通过 AI 创建、手动导入或开发导入的插件，安装后会被一律启用。",
-          "主题：默认深色模式下正文的白色调柔和，阅读时不再刺眼。",
-          "插件商店：「导入与开发」菜单已精简，移除了复制提示词、新建空白插件和打开开发文件夹三项。",
-          "模型管理：去掉「全部/已开」筛选，直接列出全部模型。",
-          "模型管理：模型改为按已启用和未启用分组，不再按系列分组。",
-          "模型管理：按钮尺寸与版本徽标对齐。",
-          "编辑器：拖选跨块时，代码块的选区会实时刷新。",
-          "插件商店：AI 创建的插件，以及手动导入或开发导入的插件，安装后一律启用；卸载的开发插件不会再被开发目录同步自动装回并启用。",
-          "主题：默认深色模式下的正文白字调柔和，不再刺眼。",
-          "设置：简化系统集成，并适配 Windows 10 和 11 的默认 Markdown 应用设置。",
-          "导入与开发文档：安装与调试文档不再说明新建空白插件和打开开发文件夹的方法。",
-          "速记：小窗采用纸页刻度方案一，托盘图标换为敞口收件盘。",
-          "应用商店：搜索、创建插件和导入开发移到系统顶栏右侧，页内大标题已移除；顶栏搜索框不再出现胶囊套胶囊，悬停只保留很淡的反馈。",
-          "导入与开发：菜单中移除复制提示词、新建空白插件和打开开发文件夹。",
-          "顶栏搜索：去掉多余的重绘请求。",
-          "模型管理：模型按已启用和未启用分组，完整列出全部模型；点击行即可切换状态，组头提供全选和取消全选，按钮与版本徽标对齐。"
-        ],
-        "fixes": [
-          "标题栏：收起侧栏的动画期间不再因两个品牌标绑定同一个菜单而闪退。",
-          "侧边栏：文件树的键盘导航光标与当前打开和鼠标悬停的样式已区分开来。",
-          "弹出菜单：弹出菜单不再闪烁，长列表滚动时不再出现空白，滚动也更流畅。",
-          "拖拽：Block 中全部 16 处拖拽操作已恢复正常。",
-          "速记：速记不再卡顿，选区不再卡住，并修复了导致大量重复渲染的严重问题。",
-          "HTML 预览：预览访问范围扩展到所在笔记本或仓库根目录，../vendor 等上级目录的资源可正常加载。",
-          "面板宽度：拖动调整宽度时不再只能拖动一小段，拖柄会一直跟随指针。",
-          "拖拽操作：指针拖拽期间统一暂停界面重建，各类拖拽不再被中途打断。",
-          "面板宽度：拖动调宽时主卡片与侧栏同帧跟随指针，不再被挤压进面板内。",
-          "插件商店：卸载后的开发插件不会再被开发目录同步自动装回并启用。",
-          "插件商店：顶栏的导入与开发、来源与排序菜单可以正常弹出，搜索框不再是胶囊套胶囊的样式。",
-          "视频播放：修复视频宽高比与浮层重叠的问题，插件详情页的初始宽度也已修正。",
-          "AI 对话：对话中的图片加载已修复，深度界面的内容不再溢出，各卡片之间互不干扰。",
-          "字体与大纲：字体选择器和大纲筛选中的搜索行改为在玻璃面板中平铺，不再胶囊套面板。",
-          "导出：修复颜色设置相关的回归问题，并修正了导出时块内容的布局溢出。",
-          "编辑器：图片高度不再锁死留白，嵌入预览的缩进错位已修正，代码块和表格的悬停回归也已修复。",
-          "速记：应用隐藏后通过速记唤回时，主窗口会重新回到前台。",
-          "编辑器：跨段落拖选时，高亮显示在文字下方，与松手后的选中样式一致。",
-          "顶栏搜索：点击顶栏搜索框不再卡顿，鼠标悬停时只显示很淡的反馈，不再整块变白。",
-          "编辑器：拖选过程中的高亮形状与松手后一致，逐行胶囊、行间留缝、不铺满行尾。",
-          "菜单栏：通过菜单栏放大或缩小不再导致应用闪退。",
-          "光标：点击后光标不再消失，拖拽暂停的状态不会再意外卡住光标，并以系统实际的鼠标状态作为兜底。",
-          "编辑器：拖动块时把手不再中途被重建，落点不再乱飘，经过的其他块也不再冒出把手。",
-          "块把手菜单：点击块把手弹出的菜单贴着把手出现，不再跑到正文上方偏右的位置。",
-          "块把手菜单：把手按钮在绘制时记下真实位置，并通知菜单重新定位。",
-          "编辑器：从代码块开始拖动、跨越多个块选择时，选区高亮不再错位重叠。",
-          "思维导图：链接弹窗滚动时不再带动外层窗口，滚动条移入边距，左右对齐保持一致。",
-          "编辑器：点击正文后可以直接输入，光标保持可见；界面连续重建时焦点不再丢失。",
-          "速记：应用隐藏后再次唤回时，主窗口会回到前台。",
-          "AI 对话：AI 未就绪或返回空内容时直接给出提示，不再把编造的内容写进正文和批注；插件工坊安装后会正确报告加载错误。",
-          "思维导图：链接弹窗滚动不再带动外层页面，滚动条移入边距，左右对齐保持一致。",
-          "视频播放：长按 3 倍速时隐藏放大角标，不再与其他控件重叠；插件详情页首帧宽度也不再超出内容区。",
-          "AI 对话：回复中的本地图片可以正常显示，生成的表格、折线图和标签页不再超出面板。",
-          "字体与大纲搜索：字体选择器和大纲筛选的搜索行平铺在玻璃面板内，不再是胶囊套面板。"
-        ],
-        "other": [
-          "桌面端：桌面端已完成框架升级，并对全部模块做了适配与验收。",
-          "安装包：macOS 磁盘映像窗口采用新的草甸背景。",
-          "安装包：安装镜像窗口的背景换成了草地风格。",
-          "安装包：macOS 安装窗口换成草地背景，并压缩了体积。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Creation: When no AI is configured, creating a plugin copies the full prompt directly. After you configure any agent or provider, requests go straight to the built-in AI.",
-          "Quick Notes: The quick-note window uses a new paper-scale design, and the tray icon is now an open inbox tray.",
-          "AI Chat: Added support for the Agy model, and thinking intensity options now change with the selected model.",
-          "Model Manager: Each provider and local agent has an anchored floating panel for enabling or disabling models, pinning them to the top, and filtering the list.",
-          "Plugin Store: Search, Create Plugin, and Import & Development have moved to the right side of the system titlebar, and the large in-page title has been removed.",
-          "Model Manager: Models are grouped by series, clicking a row switches it, and group headers support select-all and deselect-all.",
-          "Editor: When you drag a block into a child position under the previous item, a dashed guide appears before the insertion line so the indent is easy to see.",
-          "HTML Preview: Restrictions are removed. Pages can read the whole disk, follow symbolic links, open file links in place, download files, and use developer tools. Reload, back, forward, and inspect element are removed from the context menu.",
-          "Editor: When you drag a block into a child position under the previous item, a dashed guide appears before the insertion line so the indent is easy to see."
-        ],
-        "improvements": [
-          "Settings: System integration is simplified, and the default Markdown app setting now works on Windows 10 and 11.",
-          "Plugin Store: Plugins created with AI, imported manually, or imported for development are enabled automatically after installation.",
-          "AI Chat: Unneeded renders are skipped during streaming, mind map updates, and animations, so the interface responds more smoothly.",
-          "AI Chat: Inline AI and margin notes now show \"AI not ready\" or \"empty reply\" instead of invented fallback text. The built-in agent no longer lists notebooks or local folders.",
-          "Plugin Panel: Plugin input boxes support multiple lines, error messages no longer show internal technical prefixes, and more configuration keys are accepted.",
-          "HTML Preview: All access limits are removed. Previews can read files across the whole disk, follow symbolic links, open file links in place, and use permissions, downloads, and developer tools.",
-          "HTML Preview: The right-click menu no longer includes reload, back, forward, or inspect element.",
-          "Plugin Install: Plugins created with AI, imported manually, or imported for development are always enabled after installation.",
-          "Theme: Body text in default dark mode is softer and no longer glares.",
-          "Plugin Store: The Import & Development menu is simplified. Copy Prompt, New Blank Plugin, and Open Development Folder have been removed.",
-          "Model Manager: The \"All / Enabled\" filter is removed, and all models are listed directly.",
-          "Model Manager: Models are grouped into enabled and disabled sections instead of by series.",
-          "Model Manager: The button size is aligned with the version badge.",
-          "Editor: Code block selection refreshes live while you drag a selection across blocks.",
-          "Plugin Store: Plugins created by AI or installed by manual or development import are enabled after installation. Uninstalled development plugins are no longer reinstalled and enabled by development directory sync.",
-          "Themes: Body text is softer in the default dark mode.",
-          "Settings: System integration is simplified, and the default Markdown app handling is adapted for Windows 10 and 11.",
-          "Import & Development Docs: The installation and debugging guide no longer describes creating a blank plugin or opening the development folder.",
-          "Quick Notes: The quick note window now uses the first paper-page ruler design, and the tray icon is replaced with an open inbox icon.",
-          "Plugin Store: Search, Create Plugin, and Import & Development moved to the right side of the system title bar, and the large in-page heading was removed. The title bar search box no longer nests a pill inside a pill and shows only a faint hover effect.",
-          "Import & Development: The Copy Prompt, Create Blank Plugin, and Open Development Folder options were removed from the menu.",
-          "Title Bar Search: Redundant repaint requests were removed.",
-          "Model Manager: Models are grouped into Enabled and Disabled and listed in full. Clicking a row switches its state, group headers offer Select All and Deselect All, and the buttons align with the version badge."
-        ],
-        "fixes": [
-          "Titlebar: The app no longer crashes during the sidebar collapse animation, because the two brand logos no longer bind the same menu handle.",
-          "Sidebar: The keyboard cursor in the file tree is now visually distinct from the open-file and hover styles.",
-          "Popups: Popup menus no longer flicker, long lists no longer go blank while scrolling, and scrolling is smoother.",
-          "Drag & Drop: All 16 drag interactions in Block work correctly.",
-          "Quick Notes: Quick notes no longer lag, selections no longer get stuck, and a critical rendering issue that caused excessive redraws is fixed.",
-          "HTML Preview: Preview access now extends to the notebook or repository root, so resources in parent folders such as ../vendor load correctly.",
-          "Panels: Dragging to resize no longer stops after a short distance, and the drag handle stays under the pointer.",
-          "Dragging: Pointer drags are no longer interrupted midway, because tree rebuilds are now paused consistently during pointer drags.",
-          "Panels: While resizing by dragging, the main card and sidebar follow the pointer in the same frame and are no longer squeezed into the panel.",
-          "Plugin Store: Uninstalled development plugins are no longer automatically reinstalled and enabled by development folder sync.",
-          "Plugin Store: The Import & Development, Source, and Sort menus in the titlebar open correctly, and the search box no longer shows a capsule inside a capsule.",
-          "Video: Fixed the overlap between the video aspect ratio and its overlay, and corrected the initial width of the plugin store detail page.",
-          "AI Chat: Image loading in chat is fixed, deep UI content no longer overflows, and cards no longer interfere with each other.",
-          "Fonts & Outline: The search rows in the font picker and outline filter now sit flat inside the glass panel instead of a capsule inside a panel.",
-          "Export: Fixed a regression affecting color settings, and corrected block layout overflows in exported documents.",
-          "Editor: Images no longer keep a locked height with empty space, embedded preview indentation is corrected, and hover regressions on code blocks and tables are fixed.",
-          "Quick Notes: Recalling Quick Notes after the app was hidden now brings the main window back to the front.",
-          "Editor: Highlights during cross-paragraph selection are drawn beneath the text, matching the selection style after release.",
-          "Titlebar Search: Clicking the titlebar search box no longer freezes, and hovering shows a subtle highlight instead of turning the whole box white.",
-          "Editor: The highlight shape during drag selection now matches the final style, with per-line capsules, gaps between lines, and no fill to the line end.",
-          "Menu Bar: Zoom in and zoom out from the menu bar no longer crash the app.",
-          "Cursor: The cursor no longer disappears after a click. A stuck drag-pause lock can no longer hide it, and the system's actual mouse state is used as a fallback.",
-          "Editor: Dragging a block no longer rebuilds the handle midway, the drop position no longer jumps, and passed blocks no longer show handles.",
-          "Block Handle Menu: The menu opens next to the handle instead of above and to the right of the body text.",
-          "Block Handle Menu: Handle buttons record their real position when drawn and notify the menu to reposition.",
-          "Editor: Selection highlights no longer misalign when a drag starts in a code block and crosses blocks.",
-          "Mindmap: Scrolling the link popup no longer moves the outer window. The scrollbar sits in the margin, and left and right alignment is consistent.",
-          "Editor: Clicking the body lets you type, and the cursor stays visible. Focus is kept during rapid rebuilds.",
-          "Quick Notes: When you restore the app after hiding it, the main window comes back to the front.",
-          "AI Chat: When AI is not ready or returns empty, a prompt appears instead of writing fabricated content into the body and comments. The plugin workshop now reports load errors after installation.",
-          "Mind Map: Scrolling in the link popup no longer moves the outer page, the scrollbar sits in the margin, and left and right alignment is consistent.",
-          "Video Player: Hiding the enlarge badge during 3x long-press speed no longer causes overlap, and the first frame of the plugin details page no longer overflows the content area.",
-          "AI Chat: Local images in replies now display correctly, and generated tables, line charts, and tabs no longer overflow the panel.",
-          "Font & Outline Search: The search rows in the font picker and outline filter lie flat inside the glass panel instead of a pill nested in a panel."
-        ],
-        "other": [
-          "Desktop App: The desktop app has been upgraded to the new framework release and fully adapted and verified.",
-          "Installer: The macOS disk image window uses a new meadow background.",
-          "Installer: The disk image window used for installation now shows a meadow background on macOS.",
-          "Installer: The macOS installer window uses a new grass background, and the file size is smaller."
-        ]
       },
       "assets": []
     }
