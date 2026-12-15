@@ -7262,7 +7262,15 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		} else if pctBtn.Hovered() || pctBtn.Pressed() {
 			pctBtn.Background(pal.Hover)
 		}
-		bui.Tooltip(c, pctBtn, theme.Tr("重置为 100%", "Reset to 100%"))
+		bui.TooltipSplit(
+			c,
+			pctBtn,
+			theme.Tr("重置为 100%", "Reset to 100%"),
+			theme.Tr(
+				"按住 "+mmShortcutLabel("⌘", "Ctrl")+" + 鼠标滚轮缩放",
+				"Hold "+mmShortcutLabel("⌘", "Ctrl")+" + scroll to zoom",
+			),
+		)
 		pctBtn.Children(func() {
 			bui.ApplyUIFontFeatures(
 				ui.Text(c, fmt.Sprintf("%d%%", scalePct)).
