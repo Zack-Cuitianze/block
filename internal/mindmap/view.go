@@ -968,6 +968,7 @@ func (st *BlockState) clearMultiSelect() {
 func (st *BlockState) setSingleSelection(id int) {
 	st.SelectedID = id
 	st.SelectedIDs = nil
+	st.selectedMarkID = ""
 }
 
 func (st *BlockState) resetBoxSelect() {
@@ -2095,6 +2096,15 @@ func (st *BlockState) opInsertParent(cb Callbacks) {
 		Children: []*Node{n},
 	}
 	wrapper.Dir = n.Dir
+	// A shared sibling frame now belongs to the wrapper at the old level.
+	shared := groupsOutside([]*Node{n}, map[*Node]bool{n: true})
+	n.Decor.Marks = slices.DeleteFunc(n.Decor.Marks, func(m mark) bool {
+		if !isGroupMark(m) || !shared[m.ID] {
+			return false
+		}
+		wrapper.Decor.Marks = append(wrapper.Decor.Marks, m)
+		return true
+	})
 	oldParent.Children[idx] = wrapper
 	n.Parent = wrapper
 	st.setSingleSelection(wrapper.ID)
@@ -2121,6 +2131,8 @@ func (st *BlockState) opPromote(cb Callbacks) {
 	idx := n.IndexInParent()
 	oldParent.Children = append(oldParent.Children[:idx], oldParent.Children[idx+1:]...)
 	pIdx := oldParent.IndexInParent()
+	n.Dir = oldParent.Dir
+	placeGroupMembers([]*Node{n}, grand, pIdx+1, n.Dir)
 	kids := grand.Children
 	kids = append(kids, nil)
 	copy(kids[pIdx+2:], kids[pIdx+1:])
@@ -2153,6 +2165,7 @@ func (st *BlockState) opDemote(cb Callbacks) {
 	newParent := oldParent.Children[idx-1]
 	oldParent.Children = append(oldParent.Children[:idx], oldParent.Children[idx+1:]...)
 	newParent.Folded = false
+	placeGroupMembers([]*Node{n}, newParent, len(newParent.Children), newParent.Dir)
 	n.Parent = newParent
 	newParent.Children = append(newParent.Children, n)
 	st.setSingleSelection(n.ID)
@@ -2354,6 +2367,7 @@ func (st *BlockState) opDeleteSingle(cb Callbacks) {
 	promoted := make([]*Node, len(n.Children))
 	for i, ch := range n.Children {
 		ch.Parent = parent
+		inheritSiblingGroup(ch, n)
 		promoted[i] = ch
 	}
 	nextKids := make([]*Node, 0, len(parent.Children)-1+len(promoted))
@@ -2366,65 +2380,156 @@ func (st *BlockState) opDeleteSingle(cb Callbacks) {
 	st.commitChange(cb)
 }
 
+func isGroupMark(m mark) bool { return m.Kind == "frame" || m.Kind == "summary" }
+
+func carriesMark(n *Node, id string) bool {
+	if n != nil {
+		for _, m := range n.Decor.Marks {
+			if m.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The moving roots have been detached but still point at their old parents.
+// A complete frame travels with them. A partial selection can leave its frame
+// without stretching it across unrelated branches.
+func placeGroupMembers(nodes []*Node, parent *Node, idx, dir int) {
+	var left, right *Node
+	if idx > 0 {
+		left = parent.Children[idx-1]
+	}
+	if idx < len(parent.Children) {
+		right = parent.Children[idx]
+	}
+	if parent.IsTopic() && dir != 0 {
+		if left != nil && left.Dir != dir {
+			left = nil
+		}
+		if right != nil && right.Dir != dir {
+			right = nil
+		}
+	}
+	remaining := groupsOutside(nodes, nil)
+	for _, n := range nodes {
+		n.Decor.Marks = slices.DeleteFunc(n.Decor.Marks, func(m mark) bool {
+			return isGroupMark(m) && remaining[m.ID] && !carriesMark(left, m.ID) && !carriesMark(right, m.ID)
+		})
+		if left == nil || right == nil {
+			continue
+		}
+		for _, m := range left.Decor.Marks {
+			if isGroupMark(m) && carriesMark(right, m.ID) && !carriesMark(n, m.ID) {
+				n.Decor.Marks = append(n.Decor.Marks, m)
+			}
+		}
+	}
+}
+
+func groupsOutside(nodes []*Node, exclude map[*Node]bool) map[string]bool {
+	seen := map[*Node]bool{}
+	remaining := map[string]bool{}
+	for _, n := range nodes {
+		if n.Parent == nil || seen[n.Parent] || len(n.Decor.Marks) == 0 {
+			continue
+		}
+		seen[n.Parent] = true
+		for _, ch := range n.Parent.Children {
+			if exclude[ch] {
+				continue
+			}
+			for _, m := range ch.Decor.Marks {
+				if isGroupMark(m) {
+					remaining[m.ID] = true
+				}
+			}
+		}
+	}
+	return remaining
+}
+
+func (st *BlockState) selectedGroup() []*Node {
+	if st.selectedMarkID != "" {
+		if a := findMarkerShape(st.Root, st.selectedMarkID); a != nil && isGroupMark(a.mark) {
+			return a.nodes
+		}
+	}
+	return nil
+}
+
 func (st *BlockState) opDuplicate(cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
-	if st.hasMultiSelect() {
-		targets := st.topLevelSelectedNodesExcludingRoot()
-		if len(targets) == 0 {
-			return
+	targets := st.selectedGroup()
+	if len(targets) == 0 {
+		if st.hasMultiSelect() {
+			targets = st.topLevelSelectedNodesExcludingRoot()
+		} else if n := st.selectedNode(); n != nil {
+			targets = []*Node{n}
 		}
-		st.pushTreeUndo()
-		set := make(map[int]bool, len(targets))
-		var firstID int
-		for _, n := range targets {
-			cp := n.Clone()
-			rekeyMarkers(cp)
-			st.NextID = cp.AssignIDs(st.NextID)
-			cp.Dir = n.Dir
-			cp.Parent = n.Parent
-			idx := n.IndexInParent()
-			kids := n.Parent.Children
-			kids = append(kids, nil)
-			copy(kids[idx+2:], kids[idx+1:])
-			kids[idx+1] = cp
-			n.Parent.Children = kids
-			st.motionFor(cp).born = time.Now()
-			set[cp.ID] = true
-			if firstID == 0 {
-				firstID = cp.ID
-			}
-		}
-		if len(set) == 1 {
-			st.setSingleSelection(firstID)
-		} else {
-			st.SelectedIDs = set
-			st.SelectedID = firstID
-		}
-		st.EnsureVisiblePending = true
-		st.commitChange(cb)
-		return
 	}
-	n := st.selectedNode()
-	if n == nil || (n.IsTopic() && !st.Root.Virtual) {
+	if len(targets) == 0 || targets[0].Parent == nil {
 		return
 	}
 	st.pushTreeUndo()
-	cp := n.Clone()
-	rekeyMarkers(cp)
-	cp.HasPos = false // a copied central topic finds its own free spot
-	st.NextID = cp.AssignIDs(st.NextID)
-	cp.Dir = n.Dir
-	cp.Parent = n.Parent
-	idx := n.IndexInParent()
-	kids := n.Parent.Children
-	kids = append(kids, nil)
-	copy(kids[idx+2:], kids[idx+1:])
-	kids[idx+1] = cp
-	n.Parent.Children = kids
-	st.motionFor(cp).born = time.Now()
-	st.setSingleSelection(cp.ID)
+	copies := make([]*Node, len(targets))
+	selected := make(map[int]bool, len(targets))
+	originals := make(map[*Node]bool, len(targets))
+	now := time.Now()
+	for i, n := range targets {
+		cp := n.Clone()
+		cp.HasPos = false
+		cp.Dir = n.Dir
+		cp.Parent = n.Parent
+		st.NextID = cp.AssignIDs(st.NextID)
+		st.motionFor(cp).born = now
+		selected[cp.ID] = true
+		originals[n] = true
+		copies[i] = cp
+	}
+	// One ID translation for the entire selection preserves internal links
+	// and gives the new group a distinct identity.
+	rekeyMarkers(&Node{Virtual: true, Children: copies})
+	var nextMark string
+	outside := groupsOutside(targets, originals)
+	for i, n := range targets {
+		for j, m := range n.Decor.Marks {
+			if !isGroupMark(m) {
+				continue
+			}
+			if m.ID == st.selectedMarkID {
+				nextMark = copies[i].Decor.Marks[j].ID
+				continue
+			}
+			// Duplicating one member inside a larger group keeps it in that group.
+			if outside[m.ID] {
+				copies[i].Decor.Marks[j].ID = m.ID
+			}
+		}
+	}
+	// Keep each consecutive run together, with its copy immediately below it.
+	for end := len(targets); end > 0; {
+		n := targets[end-1]
+		last := n.IndexInParent()
+		start := end - 1
+		for i := last - 1; i >= 0 && start > 0 && n.Parent.Children[i] == targets[start-1] && targets[start-1].Dir == n.Dir; i-- {
+			start--
+		}
+		idx := last + 1
+		n.Parent.Children = slices.Insert(n.Parent.Children, idx, copies[start:end]...)
+		end = start
+	}
+	if nextMark != "" {
+		st.selectMark(nextMark)
+	} else {
+		st.setSingleSelection(copies[0].ID)
+		if len(copies) > 1 {
+			st.SelectedIDs = selected
+		}
+	}
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 }
@@ -2473,18 +2578,20 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 	if pos == DropInside {
 		st.setFolded(target, false)
 	}
+	dir := target.Dir
+	if parent.IsTopic() && st.Layout == LayoutBoth && target == parent {
+		dir = -1
+		if len(parent.Children) == 0 {
+			dir = 1
+		}
+	}
+	placeGroupMembers(nodes, parent, idx, dir)
 	parent.Children = slices.Insert(parent.Children, idx, nodes...)
 	now := time.Now()
 	for _, n := range nodes {
 		n.Parent = parent
 		if parent.IsTopic() && st.Layout == LayoutBoth {
-			n.Dir = target.Dir
-			if target == parent {
-				n.Dir = -1
-				if len(parent.Children) == len(nodes) {
-					n.Dir = 1
-				}
-			}
+			n.Dir = dir
 		}
 		st.motionFor(n).born = now
 	}
@@ -2515,8 +2622,11 @@ func (st *BlockState) opCopy(c *ui.Context) bool {
 	if c == nil || st.Root == nil {
 		return false
 	}
-	if st.hasMultiSelect() {
-		nodes := st.topLevelSelectedNodes()
+	nodes := st.selectedGroup()
+	if len(nodes) > 0 || st.hasMultiSelect() {
+		if len(nodes) == 0 {
+			nodes = st.topLevelSelectedNodes()
+		}
 		text := serializeNodesForClipboard(nodes)
 		if text == "" {
 			return false
@@ -2748,7 +2858,11 @@ func (st *BlockState) opMoveSibling(delta int, cb Callbacks) {
 		return
 	}
 	st.pushTreeUndo()
-	kids[i], kids[j] = kids[j], kids[i]
+	n.Dir = kids[j].Dir
+	kids = slices.Delete(kids, i, i+1)
+	n.Parent.Children = kids
+	placeGroupMembers([]*Node{n}, n.Parent, j, n.Dir)
+	n.Parent.Children = slices.Insert(kids, j, n)
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 }
@@ -7121,6 +7235,17 @@ func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
 
 func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifiers, cb Callbacks) bool {
 	n := st.selectedNode()
+	if n == nil && st.selectedMarkID != "" && isMMPrimaryMod(mods) {
+		switch key {
+		case ui.KeyC:
+			return st.opCopy(c)
+		case ui.KeyD:
+			if len(st.selectedGroup()) != 0 {
+				st.opDuplicate(cb)
+				return true
+			}
+		}
+	}
 	if n == nil {
 		// Empty selection: arrows pick the root again, node-scoped chords are
 		// no-ops, and global chords (undo, find, zoom, layout, select-all) still run.
