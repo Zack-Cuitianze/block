@@ -1551,6 +1551,7 @@ func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
 }
 
 func (st *BlockState) resetDrag() {
+	st.relationDrag = nil
 	st.DragNodeID = 0
 	st.DragActive = false
 	st.DragTargetID = 0
@@ -5493,7 +5494,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			st.pointerX, st.pointerY, st.pointerIn = ev.X, ev.Y, true
 			// A lost release (capture taken by another control) leaves no button
 			// down: drop the stale gesture instead of panning / boxing / dragging on hover.
-			if (st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0) && ev.Pointer == ui.PointerMouse && ev.Button < 0 {
+			if (st.relationDrag != nil || st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0) && ev.Pointer == ui.PointerMouse && ev.Button < 0 {
 				st.releaselessMoves++
 				if st.releaselessMoves >= 2 {
 					st.releaselessMoves = 0
@@ -5507,6 +5508,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			if st.Panning && st.Camera.Scale > 0 {
 				st.movePan(ev.X, ev.Y)
+				return true
+			}
+			if st.relationDrag != nil {
+				st.moveRelationDrag(ev.X, ev.Y, false, cb)
 				return true
 			}
 			if st.BoxSelecting {
@@ -5640,6 +5645,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				cb.OnRequestFocus()
 			}
 
+			if !cb.ReadOnly && st.tool == "" && st.beginRelationDrag(wx, wy) {
+				return true
+			}
 			hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, wx, wy, st.Camera.Scale)
 			if !cb.ReadOnly && st.tool != "" && hit.Node != nil {
 				kind := st.tool
@@ -5757,6 +5765,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 
 		case ui.InputPointerUp:
+			if st.relationDrag != nil {
+				if ev.Canceled {
+					st.relationDrag = nil
+				} else if ev.Button == 0 {
+					st.moveRelationDrag(ev.X, ev.Y, true, cb)
+				}
+				return true
+			}
 			if st.Panning {
 				if ev.Button == st.panButton || ev.Canceled {
 					if ev.Canceled {
@@ -5994,7 +6010,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.resetBoxSelect()
 					return true
 				}
-				if st.DragActive || st.DragNodeID != 0 {
+				if st.relationDrag != nil || st.DragActive || st.DragNodeID != 0 {
 					st.resetDrag()
 					return true
 				}
@@ -6305,6 +6321,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			BoxSelectActive:     boxActive,
 			BoxSelectRect:       st.boxSelectRect(),
 			SelectedMarkID:      st.selectedMarkID,
+			relationDrag:    st.relationDrag,
 			FoldButtonID:        st.foldButtonID,
 		}
 		if st.mapMotionEnabled() {

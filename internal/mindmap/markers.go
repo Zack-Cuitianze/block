@@ -66,6 +66,7 @@ func paintPie(p *ui.Painter, r ui.Rect, value float32, col ui.Color) {
 
 type markerShape struct {
 	mark
+	anchors [2]relationAnchor
 	nodes  []*Node
 	bounds Bounds
 	label  ui.Rect
@@ -98,6 +99,13 @@ func markerShapes(root *Node) []*markerShape {
 				a = &markerShape{mark: m}
 				groups[m.ID] = a
 				order = append(order, a)
+			}
+			if m.Kind == "relation" {
+				idx := 0
+				if m.End {
+					idx = 1
+				}
+				a.anchors[idx] = relationAnchor{m.Side, m.Offset}
 			}
 			a.nodes = append(a.nodes, n)
 			if m.Kind == "relation" && !m.End && len(a.nodes) == 2 {
@@ -136,26 +144,11 @@ func markerShapes(root *Node) []*markerShape {
 			if len(a.nodes) != 2 {
 				continue
 			}
-			q := a.nodes[1]
-			x1, x2, y1, y2 := n.X+n.W/2, q.X+q.W/2, n.Y, q.Y
-			if n.Dir == q.Dir && abs32(y1-y2) > 40 {
-				x1 += d * (n.W/2 + 5)
-				x2 += d * (q.W/2 + 5)
-				rail := d * (max(d*x1, d*x2) + 82)
-				a.x = [4]float32{x1, rail, rail, x2}
-				a.y = [4]float32{y1, y1, y2, y2}
-			} else {
-				y1 -= n.H/2 + 4
-				y2 -= q.H/2 + 4
-				rail := min(y1, y2) - 72
-				a.x = [4]float32{x1, x1, x2, x2}
-				a.y = [4]float32{y1, rail, rail, y2}
-			}
-			b = Bounds{slices.Min(a.x[:]) - 8, slices.Min(a.y[:]) - 8, slices.Max(a.x[:]) + 8, slices.Max(a.y[:]) + 8}
 			if a.Text != "" {
-				x, y := a.at(.5)
-				a.label = ui.Rect{X: x - w/2, Y: y - 14, W: w, H: 28}
+				a.label.W = w
 			}
+			a.route()
+			b = a.bounds
 		case "frame", "summary":
 			for _, q := range a.nodes {
 				expand(q)
@@ -371,6 +364,151 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: textCol}
 			w, h := p.MeasureText(0, span)
 			p.RichText(rect.X+(rect.W-w)/2, rect.Y+(rect.H-h)/2, 0, span)
+		}
+	}
+}
+
+type relationAnchor struct {
+	side   string
+	offset float32 // fraction of the half-edge, signed from the center
+}
+
+type relationDrag struct {
+	node *Node
+	id             string
+	end            int
+	startX, startY float32
+	anchor         relationAnchor
+}
+
+func (a *markerShape) route() {
+	n, q := a.nodes[0], a.nodes[1]
+	dx, dy := q.X+q.W/2-n.X-n.W/2, q.Y-n.Y
+	gapX, gapY := abs32(dx)-(n.W+q.W)/2, abs32(dy)-(n.H+q.H)/2
+	sides := [2]string{"right", "left"}
+	gap := gapX
+	if dx < 0 {
+		sides[0], sides[1] = sides[1], sides[0]
+	}
+	if gapX < 20 && gapY < 20 {
+		side := "right"
+		if n.Dir < 0 {
+			side = "left"
+		}
+		sides = [2]string{side, side}
+		gap = 80
+	} else if gapX < 20 || gapY > gapX*1.5 {
+		sides = [2]string{"bottom", "top"}
+		if dy < 0 {
+			sides[0], sides[1] = sides[1], sides[0]
+		}
+		gap = gapY
+	}
+	for i, node := range a.nodes {
+		anchor := a.anchors[i]
+		if anchor.side == "" {
+			anchor.side = sides[i]
+		}
+		x, y, nx, ny := anchor.point(node)
+		reach := max(6, min(180, gap*.42))
+		if anchor.side != sides[i] {
+			reach = max(24, min(120, (abs32(dx)+abs32(dy))*.35))
+		}
+		k := 3 * i
+		a.x[k], a.y[k] = x, y
+		a.x[1+i], a.y[1+i] = x+nx*reach, y+ny*reach
+	}
+	a.bounds = Bounds{slices.Min(a.x[:]) - 8, slices.Min(a.y[:]) - 8, slices.Max(a.x[:]) + 8, slices.Max(a.y[:]) + 8}
+	if a.label.W > 0 {
+		x, y := a.at(.5)
+		a.label = ui.Rect{X: x - a.label.W/2, Y: y - 14, W: a.label.W, H: 28}
+	}
+}
+
+func (r relationAnchor) point(n *Node) (x, y, nx, ny float32) {
+	w, h := n.W/2, n.H/2
+	x, y = n.X+w, n.Y
+	t := max(-1, min(1, r.offset))
+	switch r.side {
+	case "top", "bottom":
+		ny = -1
+		if r.side == "bottom" {
+			ny = 1
+		}
+		x += t * w
+		y += ny * (h + 5)
+	default:
+		nx = 1
+		if r.side == "left" {
+			nx = -1
+		}
+		x += nx * (w + 5)
+		y += t * h
+	}
+	return
+}
+
+func (st *BlockState) beginRelationDrag(x, y float32) bool {
+	a := findMarkerShape(st.Root, st.selectedMarkID)
+	if a == nil || a.Kind != "relation" {
+		return false
+	}
+	best := float32(100)
+	end := -1
+	for i := range 2 {
+		dx, dy := (a.x[3*i]-x)*st.Camera.Scale, (a.y[3*i]-y)*st.Camera.Scale
+		if d := dx*dx + dy*dy; d < best {
+			best, end = d, i
+		}
+	}
+	if end < 0 {
+		return false
+	}
+	st.relationDrag = &relationDrag{node:a.nodes[end], id: a.ID, end: end, startX: x, startY: y}
+	return true
+}
+
+func (st *BlockState) moveRelationDrag(sx, sy float32, commit bool, cb Callbacks) {
+	d := st.relationDrag
+	if commit {
+		st.relationDrag = nil
+	}
+	if cb.ReadOnly || d.id != st.selectedMarkID || st.Camera.Scale <= 0 {
+		return
+	}
+	x, y := st.Camera.ScreenToWorld(sx, sy)
+	if d.anchor.side == "" && max(abs32(x-d.startX), abs32(y-d.startY))*st.Camera.Scale < 3 {
+		return
+	}
+	n := d.node
+	if commit {
+		a := findMarkerShape(st.Root, d.id)
+		if a == nil || a.Kind != "relation" || a.nodes[d.end] != n {
+			return
+		}
+	}
+	best := float32(math.MaxFloat32)
+	for _, side := range []string{"top", "bottom", "left", "right"} {
+		t := (x - n.X - n.W/2) / max(1, n.W/2)
+		if side == "left" || side == "right" {
+			t = (y - n.Y) / max(1, n.H/2)
+		}
+		candidate := relationAnchor{side, max(-1, min(1, t))}
+		u, v, _, _ := candidate.point(n)
+		if dist := (x-u)*(x-u) + (y-v)*(y-v); dist < best {
+			best, d.anchor = dist, candidate
+		}
+	}
+	if !commit {
+		return
+	}
+	for i := range n.Decor.Marks {
+		m := &n.Decor.Marks[i]
+		if m.ID == d.id && (m.Side != d.anchor.side || m.Offset != d.anchor.offset) {
+			st.pushUndo()
+			m.Side, m.Offset = d.anchor.side, d.anchor.offset
+			st.commitChange(cb)
+			return
 		}
 	}
 }

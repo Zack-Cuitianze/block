@@ -38,6 +38,7 @@ type workspace struct {
 	draft          string
 	markID         string
 	selectedMarkID string
+	relationDrag    *relationDrag
 	anchor         ui.Rect
 	field          ui.Handle
 	focusField     bool
@@ -71,6 +72,8 @@ type workspace struct {
 	noticeUntil time.Time
 }
 type mark struct {
+	Side   string  `json:"side,omitempty"`
+	Offset float32 `json:"offset,omitempty"`
 	ID    string `json:"id"`
 	Kind  string `json:"k"`
 	End   bool   `json:"e,omitempty"`

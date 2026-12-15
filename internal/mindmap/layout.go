@@ -1926,6 +1926,7 @@ type PaintOptions struct {
 
 	// Active selected annotation mark ID (frame / summary / relation).
 	SelectedMarkID string
+	relationDrag   *relationDrag
 
 	// Live dashed relation preview while picking the destination topic.
 	RelationPreviewFromID int
@@ -2022,6 +2023,24 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			marks = opt.scene.marks
 		} else {
 			marks = markerShapes(root)
+		}
+		var selectedRelation *markerShape
+		if !opt.ExportMode && opt.SelectedMarkID != "" {
+			for i, a := range marks {
+				if a.ID != opt.SelectedMarkID || a.Kind != "relation" {
+					continue
+				}
+				selectedRelation = a
+				if d := opt.relationDrag; d != nil && d.id == a.ID && d.anchor.side != "" {
+					preview := *a
+					preview.anchors[d.end] = d.anchor
+					preview.route()
+					marks = append([]*markerShape(nil), marks...)
+					marks[i] = &preview
+					selectedRelation = &preview
+				}
+				break
+			}
 		}
 		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
@@ -3038,6 +3057,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			p.Stroke(mr, pal.Accent.Alpha(0.65), theme.RadiusXS, 1)
 		}
 
+		if a := selectedRelation; a != nil {
+			for _, i := range []int{0, 3} {
+				x, y := r.X+(a.x[i]-cam.X)*cam.Scale, r.Y+(a.y[i]-cam.Y)*cam.Scale
+				dot := ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}
+				p.Fill(dot, pal.Paper, 5)
+				p.Stroke(dot, pal.Accent, 5, 2)
+			}
+		}
 		// Pass 5: Live dashed preview while picking the destination of a relation.
 		if !opt.ExportMode && opt.RelationPreviewFromID != 0 {
 			if from := root.FindByID(opt.RelationPreviewFromID); from != nil && isNodeVisibleInTree(from) {
