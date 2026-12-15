@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T07:49:49.123Z",
-  "latest_version": "1.0.1131",
-  "latest_tag": "v1.0.1131",
+  "updated_at": "2026-12-15T07:56:49.200Z",
+  "latest_version": "1.0.1135",
+  "latest_tag": "v1.0.1135",
   "releases": [
+    {
+      "version": "1.0.1135",
+      "tag": "v1.0.1135",
+      "published_at": "2026-12-15T07:56:48Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1135",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "思维导图：双指拖动画布时不再带动笔记上下滚动。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Mind Map: Two-finger dragging on the canvas no longer scrolls the note up or down."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1135/block-macos-arm64.dmg",
+          "size": 39057571,
+          "sha256": "6e5d7c86af12d19701c57fd409cdf2ade4afba46ccd95f404bbe4c648229023a"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1135/block-macos-x64.dmg",
+          "size": 42083215,
+          "sha256": "2ef50f4e612f359db7708e20d0fac73c29db0ed4db55fafa81e52adc9cf9479a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1135/block-windows-x64-setup.exe",
+          "size": 37229740,
+          "sha256": "3a013f7455f1c59b6bce5a72e28e06b990dc9c724daf77a701390a9ab53d9b18"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1135/block-linux-x64.deb",
+          "size": 38020514,
+          "sha256": "b09e8fd1544520e68d7f56d6c3aaaea594acce3bbbd0e4f71f2e4ee81be40278"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1135/block-linux-x64.AppImage",
+          "size": 46897656,
+          "sha256": "c61e0a5a0edb3d40bddb70e43ccdcff74fd7e657206a129d454d423a8e8a2f04"
+        }
+      ]
+    },
     {
       "version": "1.0.1131",
       "tag": "v1.0.1131",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-macos-arm64.dmg",
-          "size": 39056350,
-          "sha256": "be65576c0a78a8c504ae6f850051bfedfed4c6408f66dc510141fd3fa3abb6db"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-macos-x64.dmg",
-          "size": 42082562,
-          "sha256": "c2ff2e031c5ef1ca92a8d78798c671b5a0bf3682958aae02f8a5c7ea6a902fb6"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-windows-x64-setup.exe",
-          "size": 37230133,
-          "sha256": "fcbb152bd04ea198c5fc6bc9163eb8dee0c032626071b11440bb2c8ad4f31008"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-linux-x64.deb",
-          "size": 38018828,
-          "sha256": "9ccc5da940ab07328b5cf395dda1b80d6aec41d15883eb3a78379d1bb4c3a599"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-linux-x64.AppImage",
-          "size": 46901752,
-          "sha256": "2c172a08b765500da672bc9406425b86fad5bb2191040f7da793c67c80c6f8ef"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1130",
@@ -2449,37 +2476,6 @@
         "fixes": [
           "AI Chat: Collapsed process buttons now have consistent horizontal padding, aligned with the thin timeline axis."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1081",
-      "tag": "v1.0.1081",
-      "published_at": "2026-12-09T20:15:24Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1081",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件接口：查询词典可以用逗号一次查多个名称；没有结果时会提示相近名称；权限名称和插件接口名称会直接定位到对应小节。"
-        ],
-        "improvements": [
-          "性能与占用：弹窗已简化，多余的边框和徽标已去掉。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin API: The dictionary accepts comma-separated batch lookups, suggests similar names when a query misses, and opens permission names and plugin API names directly on the matching section."
-        ],
-        "improvements": [
-          "Performance: The performance and usage dialog is simpler, and extra borders and badges have been removed."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
