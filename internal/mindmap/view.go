@@ -93,6 +93,8 @@ type BlockState struct {
 	layoutCacheNodeCount   int
 	layoutCacheBounds      Bounds
 	scene                  *sceneIndex
+	labels                 [2]*labelAtlas
+	labelPending           <-chan *labelAtlas
 
 	Panning         bool
 	PanLastX        float32
@@ -1793,7 +1795,7 @@ func (st *BlockState) trackFocus(c *ui.Context, readOnly bool) *focusFx {
 	}
 	fx.lastSel, fx.lastEdit = sel, edit
 	if (!fx.start.IsZero() && now.Sub(fx.start) < focusDuration) || (!fx.editStart.IsZero() && now.Sub(fx.editStart) < focusDuration) {
-		c.Invalidate()
+		c.AnimationFrame()
 	} else {
 		fx.to, fx.start, fx.edit, fx.editStart = nil, time.Time{}, nil, time.Time{}
 	}
@@ -1821,7 +1823,7 @@ func (st *BlockState) advanceCamGlide(c *ui.Context) {
 	st.Camera.X = lerpFloat32(g.from.X, g.to.X, e)
 	st.Camera.Y = lerpFloat32(g.from.Y, g.to.Y, e)
 	g.last = st.Camera
-	c.Invalidate()
+	c.AnimationFrame()
 }
 
 // advanceZoomGlide smoothly chases the target zoom scale in log space so rapid
@@ -1860,7 +1862,7 @@ func (st *BlockState) advanceZoomGlide(c *ui.Context) bool {
 	st.Camera.X = g.wx - g.sx/scale
 	st.Camera.Y = g.wy - g.sy/scale
 	g.last = st.Camera
-	c.Invalidate()
+	c.AnimationFrame()
 	return true
 }
 
@@ -1922,7 +1924,7 @@ func (st *BlockState) advanceMotions(c *ui.Context) {
 	now := time.Now()
 	if len(st.reflow.rows) > 0 {
 		st.reflow.sample(now, st.EditingID)
-		c.Invalidate()
+		c.AnimationFrame()
 	}
 	for n, m := range st.motions {
 		if now.Sub(m.born) >= branchDuration && now.Sub(m.fold) >= branchDuration+2*branchStagger+3*siblingStagger && now.Sub(m.task) >= taskDuration {
@@ -1930,7 +1932,7 @@ func (st *BlockState) advanceMotions(c *ui.Context) {
 		}
 	}
 	if len(st.motions) > 0 {
-		c.Invalidate()
+		c.AnimationFrame()
 	} else {
 		st.motions = nil
 	}
@@ -4595,7 +4597,17 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 
 	winW, winH := c.Size()
 	if winW > 0 && winH > 0 {
-		st.fsWinW, st.fsWinH = winW, winH
+		// The AI panel floats above this overlay. Size the map, outline and
+		// source to the usable area, not the hidden area behind the panel.
+		usable := max(1, winW-cb.RightOverlayInset)
+		if st.Fullscreen && !st.fsAnimActive && st.fsWinW > 0 && (usable != st.fsWinW || winH != st.fsWinH) {
+			if st.CameraInit && st.Camera == fitWorkspace(st.layoutCacheBounds, st.fsWinW, st.fsWinH) {
+				st.AutoFitPending = true
+			} else if st.SelectedID != 0 {
+				st.EnsureVisiblePending = true
+			}
+		}
+		st.fsWinW, st.fsWinH = usable, winH
 	}
 	st.fsHeaderH = mindMapFullscreenHeaderMetrics(c, winW, theme.GlassShellPad).hdrH
 
@@ -4628,9 +4640,11 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				borderCol = pal.Accent
 			}
 			borderAlpha := 1 - p
+			// The body clips its own contents. A rounded clip on the changing
+			// overlay also rasterizes a new window-sized mask on every frame.
 			overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
 				Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
-				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
+				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha))
 			if radius > 0.05 {
 				overlay.Radius(radius)
 			}
@@ -4652,7 +4666,13 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				c.Invalidate()
 				return
 			}
-			st.renderBody(c, id+"-fs", 0, true, cb)
+			inset := cb.RightOverlayInset
+			if animatingOverlay {
+				inset *= st.fsVisualProgress
+			}
+			ui.Column(c.Key("mm-visible-"+id)).FillWidth().Grow(1).MinHeight(0).Padding(0, inset, 0, 0).Children(func() {
+				st.renderBody(c, id+"-fs", 0, true, cb)
+			})
 			if cfg.ShowHints && st.View == ViewOutline {
 				st.renderHintBar(c, id+"-fs", cb)
 			}
@@ -5361,10 +5381,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if !hasMeasuredBounds {
 		cw, ch = st.expectedCanvasSize(fullscreen)
 	}
-	if !st.fsAnimActive && hasMeasuredBounds {
+	if !st.fsAnimActive && hasMeasuredBounds && !(fullscreen && st.fsInlineJustLanded) {
 		if st.fsInlineJustLanded {
-			if st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
-				math.Abs(float64(cw-st.LastCanvasW)) > 4 || math.Abs(float64(ch-st.LastCanvasH)) > 4 {
+			if !st.canReuseSavedInlineCam() && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
+				math.Abs(float64(cw-st.LastCanvasW)) > 4 || math.Abs(float64(ch-st.LastCanvasH)) > 4) {
 				st.AutoFitPending = true
 			}
 			st.fsInlineJustLanded = false
@@ -6173,8 +6193,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		worldBounds := st.ensureLayout(p)
 		if !fullscreen && !st.fsAnimActive && st.fsInlineJustLanded {
-			if st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
-				math.Abs(float64(r.W-st.LastCanvasW)) > 4 || math.Abs(float64(r.H-st.LastCanvasH)) > 4 {
+			if !st.canReuseSavedInlineCam() && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
+				math.Abs(float64(r.W-st.LastCanvasW)) > 4 || math.Abs(float64(r.H-st.LastCanvasH)) > 4) {
 				st.AutoFitPending = true
 			}
 			st.fsInlineJustLanded = false
@@ -6187,7 +6207,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		if st.fsCamAnimActive {
 			if st.fsAnimEntering {
 				fullW, fullH := st.expectedCanvasSize(true)
-				if !st.fsCamToValid && fullW > 0 && fullH > 0 {
+				if (!st.fsCamToValid || st.fsCamToW != fullW || st.fsCamToH != fullH) && fullW > 0 && fullH > 0 {
 					st.fsCamTo = fitWorkspace(worldBounds, fullW, fullH)
 					st.fsCamToW, st.fsCamToH = fullW, fullH
 					st.fsCamToValid = true
@@ -6224,7 +6244,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					if math.Abs(float64(r.W-st.fsCamToW)) > 2 || math.Abs(float64(r.H-st.fsCamToH)) > 2 {
 						// Target was fitted for an estimated viewport; refit to the real one so it stays centered.
 						st.Camera = fitWorkspace(worldBounds, r.W, r.H)
-					} else if !st.fsAnimEntering {
+					} else {
+						// Land exactly on the target so subsequent panel resizes can recognize auto-fit.
 						st.Camera = st.fsCamTo
 					}
 					st.CameraInit = true
@@ -6321,6 +6342,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		if len(opt.motions) == 0 {
 			opt.scene = st.scene
+			opt.labels = st.sceneLabels(p, r)
 		}
 		PaintScene(p, st.Root, r, st.Camera, opt)
 	})
@@ -6358,11 +6380,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
 			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
 		if showTabs {
-			rightInset := float32(0)
-			if fullscreen && cb.RightOverlayInset > 0 {
-				rightInset = cb.RightOverlayInset
-			}
-			st.renderTabs(c, id, cw, zoomHUDWidth(max(cw-rightInset, 0))+rightInset, theme.Space10, cb)
+			st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
 		}
 		st.renderZoomHUD(c, id, cb)
 	}
@@ -7309,16 +7327,12 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	rightInset := float32(0)
-	if st.Fullscreen && cb.RightOverlayInset > 0 {
-		rightInset = cb.RightOverlayInset
-	}
 	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Shrink(0).
 		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
 		TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
-	mapBar(hud.Absolute().Right(theme.Space10 + rightInset).Bottom(theme.Space10))
+	mapBar(hud.Absolute().Right(theme.Space10).Bottom(theme.Space10))
 	buttonH := theme.GlassCapsuleBtnSize
-	availW := max(st.LastCanvasW-rightInset, 0)
+	availW := st.LastCanvasW
 	wide := availW >= 710
 	medium := availW >= 430
 	hud.Children(func() {

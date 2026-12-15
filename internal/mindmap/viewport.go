@@ -24,6 +24,7 @@ type sceneRun struct {
 const (
 	sceneRunSize        = 32
 	sceneIndexThreshold = 1024
+	labelCacheThreshold = 32
 )
 
 func (b Bounds) union(o Bounds) Bounds {
@@ -37,7 +38,7 @@ func nodeBounds(n *Node) Bounds {
 // Build with the layout, before the first press. Animated rows keep
 // changing positions until reflow finishes and must use live geometry.
 func (st *BlockState) ensureSceneIndex(count int) {
-	if st.scene == nil && count >= sceneIndexThreshold && st.reflow.start.IsZero() {
+	if st.scene == nil && count >= labelCacheThreshold && st.reflow.start.IsZero() {
 		st.scene = indexScene(st.Root, count)
 	}
 }

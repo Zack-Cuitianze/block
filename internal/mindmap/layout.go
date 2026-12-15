@@ -344,6 +344,8 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 			mixString(m.Kind)
 			mixString(m.Side)
 			mixUint64(uint64(math.Float32bits(m.Offset)))
+			mixUint64(uint64(math.Float32bits(m.BendX)))
+			mixUint64(uint64(math.Float32bits(m.BendY)))
 			mixUint64(uint64(m.Style))
 			mixUint64(uint64(m.Tone))
 			if m.End {
@@ -1830,6 +1832,7 @@ func nodeSelShape(n *Node) selShape {
 type PaintOptions struct {
 	previewLook   *mapLook
 	scene         *sceneIndex
+	labels        *labelAtlas
 	motions       map[*Node]*nodeMotion
 	focus         *focusFx
 	SelectedID    int
@@ -2436,16 +2439,18 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 
 					fontSize := nodeFontSize(n.Depth) * scale
-					if opt.ForceLabels || fontSize >= 5 {
+					// Keep the overview legible while preserving export thresholds.
+					drawText := fontSize >= 5 || (!opt.ExportMode && fontSize >= 2.5)
+					if opt.ForceLabels || drawText || opt.labels != nil && fontSize >= 1.8 {
 						if fontSize < 2.5 {
 							fontSize = 2.5
 						}
 						// One weight in every state: the node is sized for it, and a heavier
 						// selected label re-centres and visibly shifts on each selection.
 						wt := nodeFontWeight(n.Depth)
-						lines := strings.Split(n.Text, "\n")
+						lines := strings.SplitSeq(n.Text, "\n")
 						lineH := nodeLineHeight(n.Depth) * scale
-						totalH := float32(len(lines)) * lineH
+						totalH := float32(strings.Count(n.Text, "\n")+1) * lineH
 						textTop := wyToScreen(ty) - totalH*0.5
 
 						textAreaRight := n.X + n.W - nodePadRight(n)
@@ -2457,8 +2462,20 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						th0 := p.Theme()
 						baseSize := th0.FontSize
 						th0.FontSize = fontSize
-						for i, line := range lines {
+						centerX := sx + sw*.5
+						if hasLink {
+							centerX = wxToScreen((tx + textAreaRight) * .5)
+						}
+						lineCenterY := textTop - lineH*.5
+						for line := range lines {
+							lineCenterY += lineH
 							if line == "" {
+								continue
+							}
+							if opt.labels.draw(p, line, n.Depth, wxToScreen(tx), lineCenterY, centerX, scale, n.Task == nil && !n.group, txtColor) {
+								continue
+							}
+							if !drawText && !opt.ForceLabels {
 								continue
 							}
 							sp := ui.Span{
@@ -2477,7 +2494,6 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 									drawX = sx + (sw-tw)*0.5
 								}
 							}
-							lineCenterY := textTop + (float32(i)+0.5)*lineH
 							p.RichText(drawX, lineCenterY-th*0.5, 0, sp)
 						}
 						th0.FontSize = baseSize

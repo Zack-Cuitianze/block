@@ -326,7 +326,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 			st.OutlineFocusID = outlineVisibleFocusTarget(activeRoot, st.OutlineFocusID, st.SelectedID)
 		}
 		st.OutlineFocusPending = !focusContainer
-		st.OutlineFocusPreventScroll = fsRestore || reqPreventScroll
+		st.OutlineFocusPreventScroll = !focusContainer && (fsRestore || reqPreventScroll)
 		if cb.OnRequestFocus != nil {
 			cb.OnRequestFocus()
 		}
@@ -387,13 +387,14 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 				if activeRoot.Virtual {
 					sections = activeRoot.Children
 				}
+				window := st.outlineWindow(scr, activeRoot, sections, fullscreen, cb.ReadOnly, padY)
 				for secIdx, section := range sections {
 					if secIdx > 0 && !glassShell {
 						ui.Box(c.Key(fmt.Sprintf("mm-out-sec-gap-%s-%d", id, section.ID))).FillWidth().Height(theme.Space16)
 					}
 					renderSection := func() {
 						// Editable heading for the active root (root topic or zoomed branch).
-						st.renderOutlineTitle(c, id, section, fullscreen, &focusJustMoved, cb)
+						st.renderOutlineTitle(c, id, section, fullscreen, &focusJustMoved, cb, window)
 
 						// Recursive branch items (or subtle add prompt when branch has no children).
 						if len(section.Children) == 0 && !cb.ReadOnly {
@@ -419,7 +420,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 								c.Invalidate()
 							}
 						} else {
-							st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb)
+							st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb, window)
 						}
 					}
 					if glassShell {
@@ -538,7 +539,7 @@ func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRo
 	})
 }
 
-func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *Node, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *Node, fullscreen bool, focusJustMoved *bool, cb Callbacks, window *outlineWindow) {
 	pal := theme.Ocean()
 	rootID := activeRoot.ID
 	draft := activeRoot.Text
@@ -782,11 +783,27 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			})
 		}
 	})
+	window.recordHeight(rootID, titleRow)
 }
 
-func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node, depth int, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node, depth int, fullscreen bool, focusJustMoved *bool, cb Callbacks, window *outlineWindow) {
 	pal := theme.Ocean()
+	var skipped float32
+	flush := func() {
+		if skipped > 0 {
+			ui.Box(c).FillWidth().Height(skipped - theme.Space2).Shrink(0)
+			skipped = 0
+		}
+	}
 	for _, ch := range parent.Children {
+		if window != nil {
+			m := window.rows[ch.ID]
+			if !m.pinned && (m.y+m.subtree < window.top || m.y > window.bottom) {
+				skipped += m.subtree + theme.Space2
+				continue
+			}
+			flush()
+		}
 		node := ch
 		hasKids := len(node.Children) > 0
 		focused := st.OutlineFocusID == node.ID
@@ -796,6 +813,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 			row := ui.Row(c.Key(fmt.Sprintf("mm-out-row-%s-%d", id, node.ID))).
 				FillWidth().Padding(theme.Space2, theme.Space6, theme.Space2, 0).
 				AlignItems(ui.Start).Radius(theme.RadiusSM)
+			window.recordHeight(node.ID, row)
 			rowHovered := row.Hovered()
 			inRange := st.outlineRangeSet[node.ID]
 			dropPos := DropNone
@@ -1201,11 +1219,12 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						cx := float32(math.Round(float64(r.X + r.W*0.5)))
 						p.Line(cx, r.Y, cx, r.Y+r.H, 1, pal.ListGuide)
 					})
-					st.renderOutlineBranch(c, id, node, depth+1, fullscreen, focusJustMoved, cb)
+					st.renderOutlineBranch(c, id, node, depth+1, fullscreen, focusJustMoved, cb, window)
 				})
 			}
 		})
 	}
+	flush()
 }
 
 func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, depth int, hasKids, focused bool) {
