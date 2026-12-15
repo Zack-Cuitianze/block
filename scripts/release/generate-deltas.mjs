@@ -16,7 +16,10 @@ import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { WINDOWS_INSTALLER_GUARD_PATHS, windowsInstallerFingerprint } from "../app-bundle.mjs";
 import {
+  CHUNK_BASELINE,
+  CHUNK_FORMAT,
   DELTA_TARGET_ASSETS,
   deltaAssetName,
   isDeltaAsset,
@@ -24,13 +27,9 @@ import {
 } from "./allowed-assets.mjs";
 import { compareVersions, gh, REPO, ROOT, versionFromTag } from "./select-release.mjs";
 
-const VALID_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1"]);
+const VALID_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1", CHUNK_FORMAT]);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SHA256_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
-const WINDOWS_INSTALLER_GUARD_PATHS = [
-  "scripts/release/block.nsi",
-  "scripts/file-associations.mjs",
-];
 
 function warn(msg) {
   const safe = String(msg || "").replace(/[\r\n]+/g, " ");
@@ -228,25 +227,21 @@ export async function windowsInstallerChangedSince(fromTag, { headRef = "HEAD", 
   } catch {}
 
   try {
-    let resolvedHead = headRef;
-    if (headRef === "HEAD") {
-      resolvedHead = execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: ROOT,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
+    // Packaging runs on a shallow checkout. Compare the actual installer
+    // inputs: GitHub's compare endpoint truncates long lists of changed files.
+    const content = async (ref, path) => {
+      if (ref === "HEAD") return readFileSync(join(ROOT, path));
+      const url = `https://api.github.com/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`;
+      const file = await fetchJsonWithRetry(url, { attempts: 2 });
+      if (file?.encoding !== "base64" || !file.content) throw new Error(`Missing ${path} at ${ref}`);
+      return Buffer.from(file.content, "base64");
+    };
+    const files = [];
+    for (const path of WINDOWS_INSTALLER_GUARD_PATHS) {
+      const [before, after] = await Promise.all([content(fromTag, path), content(headRef, path)]);
+      if (!before.equals(after)) files.push(path);
     }
-    if (resolvedHead) {
-      const compare = await fetchJsonWithRetry(
-        `https://api.github.com/repos/${repo}/compare/${encodeURIComponent(fromTag)}...${encodeURIComponent(resolvedHead)}`,
-        { attempts: 2 },
-      );
-      const guardSet = new Set(WINDOWS_INSTALLER_GUARD_PATHS);
-      const files = (Array.isArray(compare?.files) ? compare.files : [])
-        .map((f) => String(f?.filename || "").trim())
-        .filter((f) => guardSet.has(f));
-      return { changed: files.length > 0, files, source: "github-compare" };
-    }
+    return { changed: files.length > 0, files, source: "github-contents" };
   } catch (err) {
     warn(`Unable to verify Windows installer diff since ${fromTag}: ${err?.message || err}`);
   }
@@ -401,9 +396,10 @@ function prepareBpatchRunner(explicitBin, workDir) {
   return { cmd: "go", prefixArgs: ["run", "./cmd/bpatch"] };
 }
 
-function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath }, codec = "auto") {
-  const args = [...runner.prefixArgs, subcommand];
+function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath, installerSHA }, codec = "auto") {
+  const args = [...runner.prefixArgs, subcommand, "--engine", "fast"];
   if (codec !== "auto") args.push("--codec", codec);
+  if (installerSHA) args.push("--installer-sha256", installerSHA);
   args.push(basePath, targetPath, outPath);
   return new Promise((resolveDiff, rejectDiff) => {
     const child = spawn(runner.cmd, args, {
@@ -470,10 +466,6 @@ async function buildReleasePatch(runner, input) {
   }
   rmSync(input.outPath, { force: true });
   return runBpatchDiff(runner, input, "brotli");
-}
-
-function maxDeltaRatioForTarget(target) {
-  return target === "linux-x64" ? 0.7 : 0.55;
 }
 
 function uploadSingleDeltaAsset(uploadUrl, filePath, name) {
@@ -551,8 +543,11 @@ export async function generateDeltas({
   fromTags = [],
   bpatchBin = "",
   repo = REPO,
+  withChunks = false,
   maxNightly = 2,
-  maxStable = 1,
+  // Bridge the four stable builds that understand only exact-base patches.
+  // New clients can always use the index, regardless of these limits.
+  maxStable = withChunks ? 4 : 1,
   uploadToTag = "",
 } = {}) {
   const assetName = DELTA_TARGET_ASSETS[target];
@@ -589,6 +584,12 @@ export async function generateDeltas({
       maxStable,
     });
 
+    // This is built from the exact target on the packaging runner. Backfills
+    // for older tags must not attach today's Windows installer fingerprint.
+    if (withChunks) {
+      if (uploadToTag) throw new Error("Chunk patches must be packaged with their original installers");
+      baselines.unshift({ tag: "chunks", version: CHUNK_BASELINE, chunks: true });
+    }
     if (baselines.length === 0) {
       console.log(`[${target}] No eligible baseline releases found for v${normalizedToVersion}.`);
       writeFileSync(
@@ -600,14 +601,13 @@ export async function generateDeltas({
     }
 
     const runner = prepareBpatchRunner(bpatchBin, workDir);
-    const maxRatio = maxDeltaRatioForTarget(target);
-    const maxBytes = Math.floor(fullSize * maxRatio);
     const subcommand = target.startsWith("macos-") ? "diff-bundle" : "diff-file";
 
     console.log(
-      `[${target}] Generating deltas for v${normalizedToVersion} from ${baselines.length} baseline(s): ${baselines.map((b) => b.tag).join(", ")} (limit ${(maxRatio * 100).toFixed(0)}% = ${maxBytes} bytes)`,
+      `[${target}] Generating deltas for v${normalizedToVersion}: ${baselines.map((b) => b.tag).join(", ")}`,
     );
 
+    const latestStable = baselines.find((b) => !b.chunks && !b.prerelease);
     const processBaseline = async (baseline) => {
       const patchName = deltaAssetName({
         target,
@@ -619,12 +619,12 @@ export async function generateDeltas({
       let mountPoint = "";
 
       try {
-        if (target === "windows-x64") {
+        if (!baseline.chunks && target === "windows-x64") {
           const guard = await windowsInstallerChangedSince(baseline.tag, {
             headRef: uploadToTag || "HEAD",
             repo,
           });
-          if (guard.changed) {
+          if (guard.changed || guard.source === "unavailable") {
             console.log(
               `[${target}] Skipping ${baseline.tag} -> v${normalizedToVersion}: Windows installer/file-association changed (${guard.files.join(", ")})`,
             );
@@ -632,31 +632,33 @@ export async function generateDeltas({
           }
         }
 
-        const downloadedPath = join(baseWorkDir, assetName);
-        await downloadAsset(baseline.asset, downloadedPath, { repo });
-
-        let baseInputPath = downloadedPath;
-        if (target.startsWith("macos-")) {
-          mountPoint = join(baseWorkDir, "mnt");
-          baseInputPath = mountDmg(downloadedPath, mountPoint);
-        } else if (target === "windows-x64") {
-          baseInputPath = extractWindowsExe(downloadedPath, join(baseWorkDir, "extract"));
+        let baseInputPath = "-";
+        if (!baseline.chunks) {
+          const downloadedPath = join(baseWorkDir, assetName);
+          baseInputPath = await downloadAsset(baseline.asset, downloadedPath, { repo });
+          if (target.startsWith("macos-")) {
+            mountPoint = join(baseWorkDir, "mnt");
+            baseInputPath = mountDmg(downloadedPath, mountPoint);
+          } else if (target === "windows-x64") {
+            baseInputPath = extractWindowsExe(downloadedPath, join(baseWorkDir, "extract"));
+          }
         }
 
         rmSync(patchPath, { force: true });
-        const diffResult = await buildReleasePatch(runner, {
-          subcommand,
-          basePath: baseInputPath,
-          targetPath: resolvedTargetPath,
-          outPath: patchPath,
-        });
+        const input = { subcommand, basePath: baseInputPath, targetPath: resolvedTargetPath, outPath: patchPath };
+        if (baseline.chunks && target === "windows-x64") input.installerSHA = windowsInstallerFingerprint(ROOT);
+        const diffResult = baseline.chunks
+          ? await runBpatchDiff(runner, input, "chunks")
+          : await buildReleasePatch(runner, input);
 
         const patchSize = statSync(patchPath).size;
-        if (patchSize <= 0 || patchSize >= fullSize || patchSize > maxBytes) {
-          const pct = ((patchSize / fullSize) * 100).toFixed(1);
-          warn(
-            `[${target}] Dropping ${patchName}: size ${patchSize} bytes (${pct}% of full ${fullSize}) exceeds ${(maxRatio * 100).toFixed(0)}% limit`,
-          );
+        if (patchSize <= 0 || patchSize > 64 * 1024 * 1024 || Boolean(baseline.chunks) !== (diffResult.format === CHUNK_FORMAT)) {
+          throw new Error(`Invalid format or mirror size for ${patchName} (${patchSize} bytes)`);
+        }
+        // The indexed archive is read via ranges. Its physical size is not
+        // the transfer size. Exact-base patches must save bytes on their own.
+        if (!baseline.chunks && patchSize >= fullSize) {
+          warn(`[${target}] Dropping ${patchName}: no smaller than the installer`);
           rmSync(patchPath, { force: true });
           return;
         }
@@ -686,6 +688,7 @@ export async function generateDeltas({
         );
       } catch (err) {
         rmSync(patchPath, { force: true });
+        if (baseline.chunks || (withChunks && baseline === latestStable)) throw err;
         warn(`[${target}] Failed baseline ${baseline.tag} -> v${normalizedToVersion}: ${err?.message || err}`);
       } finally {
         if (mountPoint) {
@@ -697,7 +700,7 @@ export async function generateDeltas({
 
     const concurrency = Math.min(2, baselines.length);
     let cursor = 0;
-    await Promise.all(
+    const workers = await Promise.allSettled(
       Array.from({ length: concurrency }, async () => {
         while (cursor < baselines.length) {
           const idx = cursor++;
@@ -705,6 +708,10 @@ export async function generateDeltas({
         }
       }),
     );
+    // Let both workers unmount their DMGs before removing the shared directory.
+    for (const result of workers) {
+      if (result.status === "rejected") throw result.reason;
+    }
 
     produced.sort((a, b) => compareVersions(b.from_version, a.from_version));
     writeFileSync(
@@ -763,6 +770,7 @@ function parseCliArgs(argv) {
     else if (arg.startsWith("--repo=")) opts.repo = arg.slice("--repo=".length).trim();
     else if (arg === "--upload-to-tag") opts.uploadToTag = take(i++, arg).trim();
     else if (arg.startsWith("--upload-to-tag=")) opts.uploadToTag = arg.slice("--upload-to-tag=".length).trim();
+    else if (arg === "--with-chunks") opts.withChunks = true;
     else if (arg === "--strict") opts.strict = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -779,7 +787,7 @@ if (isMain) {
     opts = parseCliArgs(process.argv.slice(2));
     await generateDeltas(opts);
   } catch (err) {
-    warn(`Delta generation failed (non-fatal): ${err?.message || err}`);
+    warn(`Delta generation failed: ${err?.message || err}`);
     if (opts?.outDir && opts?.target) {
       try {
         const outDir = resolve(opts.outDir);

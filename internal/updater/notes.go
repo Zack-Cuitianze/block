@@ -107,6 +107,7 @@ func (d DeltaAsset) EffectiveSHA256() string {
 // ReleaseEntry represents one published version in updates/feed.json or GitHub Releases.
 type ReleaseEntry struct {
 	signedMirror bool           // Set only after signature verification, never restored from JSON.
+	apiAssets    []ReleaseAsset // Only from the official API. Read patch headers lazily at download time.
 	Version      string         `json:"version"`
 	Tag          string         `json:"tag"`
 	PublishedAt  string         `json:"published_at,omitempty"`

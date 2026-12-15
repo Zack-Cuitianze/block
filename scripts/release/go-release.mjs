@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { feedbackBuildHash, feedbackLdflags, resolveFeedbackBuildConfig } from "../app-bundle.mjs";
+import { feedbackBuildHash, feedbackLdflags, resolveFeedbackBuildConfig, windowsInstallerFingerprint } from "../app-bundle.mjs";
 import { withArrival } from "../mygo-arrival.mjs";
 import { ensureWindowsIconSyso } from "./gen-windows-syso.mjs";
 import { applyReleasePlanVersion, normalizeReleaseChannel, readPackageVersion, ROOT } from "./select-release.mjs";
@@ -97,7 +97,9 @@ export function goRelease({ goos, goarch, outFile = releaseBinaryPath(goos, goar
   const ldflagParts = [
     "-s",
     "-w",
-    ...(goos === "windows" ? ["-H=windowsgui"] : []),
+    ...(goos === "windows"
+      ? ["-H=windowsgui", `-X block/internal/updater.BuildInstallerSHA256=${windowsInstallerFingerprint(ROOT)}`]
+      : []),
     `-X block/internal/updater.BuildVersion=${version}`,
     `-X block/internal/updater.BuildChannel=${channel}`,
     ...feedbackLdflags(ROOT),

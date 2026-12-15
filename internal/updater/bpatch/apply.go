@@ -42,12 +42,8 @@ func ApplyFile(patchPath, basePath, outPath string, expected *Header) (string, e
 		return "", err
 	}
 
-	baseHash, _, err := HashFile(basePath)
-	if err != nil {
-		return "", fmt.Errorf("bpatch: hash base file: %w", err)
-	}
-	if baseHash != hdr.FromSHA256 {
-		return "", fmt.Errorf("bpatch: base file sha256 mismatch: got %s, want %s", hex.EncodeToString(baseHash[:]), hdr.FromHex())
+	if err := cur.checkBase(hdr, basePath); err != nil {
+		return "", err
 	}
 
 	opCount, err := cur.readUint32()
@@ -61,6 +57,9 @@ func ApplyFile(patchPath, basePath, outPath string, expected *Header) (string, e
 	opType, err := cur.readUint8()
 	if err != nil {
 		return "", err
+	}
+	if hdr.Codec == CodecChunks && opType != OpWriteLiteral {
+		return "", errors.New("bpatch: chunked file must be a literal")
 	}
 	relPath, err := cur.readString16(MaxRelPathLen)
 	if err != nil {
@@ -249,12 +248,8 @@ func ApplyMacBundle(patchPath, baseAppDir, outAppDir string, expected *Header) (
 		return "", err
 	}
 
-	baseHash, _, err := HashMacBundleBase(baseAppDir)
-	if err != nil {
-		return "", fmt.Errorf("bpatch: hash base bundle binary: %w", err)
-	}
-	if baseHash != hdr.FromSHA256 {
-		return "", fmt.Errorf("bpatch: base bundle sha256 mismatch: got %s, want %s", hex.EncodeToString(baseHash[:]), hdr.FromHex())
+	if err := cur.checkBase(hdr, baseAppDir); err != nil {
+		return "", err
 	}
 
 	opCount, err := cur.readUint32()
@@ -285,6 +280,9 @@ func ApplyMacBundle(patchPath, baseAppDir, outAppDir string, expected *Header) (
 		opType, err := cur.readUint8()
 		if err != nil {
 			return "", fmt.Errorf("bpatch: op %d read type: %w", i, err)
+		}
+		if hdr.Codec == CodecChunks && opType != OpWriteLiteral && opType != OpSymlink {
+			return "", errors.New("bpatch: unexpected operation in chunked bundle")
 		}
 		relPath, err := cur.readString16(MaxRelPathLen)
 		if err != nil {
@@ -580,6 +578,9 @@ func applyWriteLiteralToFile(patchF *os.File, codec uint8, secOff, secLen int64,
 	dec, err := newDecompressor(codec, sr)
 	if err != nil {
 		return err
+	}
+	if closer, ok := dec.(io.Closer); ok {
+		defer closer.Close()
 	}
 	h := sha256.New()
 	bw := bufio.NewWriterSize(dst, 64*1024)

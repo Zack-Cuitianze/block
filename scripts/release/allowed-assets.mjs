@@ -13,6 +13,10 @@ export const INSTALLERS = [
 
 export const RELEASE_ASSETS = [...INSTALLERS];
 
+// Reserved source for an indexed .bpatch usable from any installation.
+export const CHUNK_BASELINE = "0.0.0";
+export const CHUNK_FORMAT = "bpatch-chunks-v1";
+
 export const DELTA_TARGET_ASSETS = {
   "macos-arm64": "block-macos-arm64.dmg",
   "macos-x64": "block-macos-x64.dmg",

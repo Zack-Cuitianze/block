@@ -24,6 +24,16 @@ export const lsregisterPath =
 export const logDir = join(homedir(), "Library/Application Support/Block/logs");
 export const runtimeLogPath = join(logDir, "block.log");
 
+export const WINDOWS_INSTALLER_GUARD_PATHS = ["scripts/release/block.nsi", "scripts/file-associations.mjs"];
+
+export function windowsInstallerFingerprint(root) {
+  const hash = createHash("sha256");
+  for (const name of WINDOWS_INSTALLER_GUARD_PATHS) {
+    hash.update(createHash("sha256").update(readFileSync(join(root, name))).digest());
+  }
+  return hash.digest("hex");
+}
+
 export function logIssue(level, msg) {
   const ts = (Date.now() / 1000).toFixed(3);
   const line = `[${ts}] [${level}] (build) ${msg}\n`;
@@ -391,7 +401,7 @@ export async function goBuild({
     "-w",
   ];
   if (goos === "windows") {
-    ldflags.push("-H=windowsgui");
+    ldflags.push("-H=windowsgui", `-X block/internal/updater.BuildInstallerSHA256=${windowsInstallerFingerprint(root)}`);
   }
   const args = ["build", "-trimpath"];
   if (ldflags.length) {

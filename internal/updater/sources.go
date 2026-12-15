@@ -507,6 +507,12 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 	}
 
 	var raw []byte
+	limit := maxFeedBytes
+	if cand.Kind == "github-api" {
+		// A stable lookup can contain 100 releases with verbose per-asset
+		// GitHub metadata, including all platforms' incremental patches.
+		limit = 2 * maxFeedBytes
+	}
 	signature := resp.Header.Get("X-Cos-Meta-Ed25519")
 	fetchedAt := time.Now().UTC().Format(time.RFC3339)
 	if notModified {
@@ -517,7 +523,7 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 			signature = cached.signature
 		}
 	} else {
-		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	}
 	elapsedMs := time.Since(started).Milliseconds()
 	if err != nil {
@@ -526,7 +532,7 @@ func fetchOneCandidateDetailed(ctx context.Context, cand LabeledURL, timeout tim
 		node.ErrorKind, node.Error = classifyNetworkError(err, resp.StatusCode)
 		return nil, nil, node, err
 	}
-	if len(raw) > maxFeedBytes {
+	if len(raw) > limit {
 		sizeErr := errors.New("update metadata exceeds the size limit")
 		node.LatencyMs = elapsedMs
 		node.ProbedAt = time.Now()
@@ -720,6 +726,7 @@ func parseGitHubAPIReleasesForChannel(raw []byte, ch ReleaseChannel) ([]ReleaseE
 			entryCh = string(ReleaseNightly)
 		}
 		out = append(out, ReleaseEntry{
+			apiAssets:   item.Assets,
 			Version:     ver,
 			Tag:         tag,
 			PublishedAt: item.PublishedAt,
@@ -828,6 +835,7 @@ func fetchOfficialReleaseRawByTagForChannel(ctx context.Context, tag string, ch 
 		entryCh = string(ReleaseNightly)
 	}
 	return &ReleaseEntry{
+		apiAssets:   rawAssets,
 		Version:     ver,
 		Tag:         parsedTag,
 		PublishedAt: item.PublishedAt,
@@ -1311,16 +1319,26 @@ func fetchColdFeed(ctx context.Context, ch ReleaseChannel, mirrorHint, githubHin
 
 // stalledBody aborts an HTTP stream if zero bytes arrive within stallTimeout.
 type stalledBody struct {
-	body    io.ReadCloser
-	cancel  context.CancelFunc
-	timeout time.Duration
-	lastNs  atomic.Int64
-	stalled atomic.Bool
-	closed  atomic.Bool
-	timer   *time.Timer
+	body        io.ReadCloser
+	resolvedURL string
+	cancel      context.CancelFunc
+	timeout     time.Duration
+	lastNs      atomic.Int64
+	stalled     atomic.Bool
+	closed      atomic.Bool
+	timer       *time.Timer
 }
 
 func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.ReadCloser, int64, error) {
+	return openDownloadBytes(ctx, rawURL, expectedSHA, 0, 0, 0)
+}
+
+// A nonzero size requires the exact [start,end) response. Never accept a
+// 200 and silently transfer the whole archive for each missing range.
+func openDownloadBytes(ctx context.Context, rawURL, expectedSHA string, start, end, size int64) (*stalledBody, int64, error) {
+	if size != 0 && (start < 0 || start >= end || end > size || size > maxUpdateBytes) {
+		return nil, 0, errors.New("invalid update byte range")
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, 0, err
@@ -1335,6 +1353,10 @@ func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.Rea
 		return nil, 0, err
 	}
 	req.Header.Set("User-Agent", "Block-Updater/"+CurrentVersion())
+	if size != 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	client := *sharedHTTPClient
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if len(via) >= 10 || !isTrustedDownloadRedirect(req.URL, next.URL) {
@@ -1347,7 +1369,15 @@ func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.Rea
 		cancel()
 		return nil, 0, err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if size != 0 {
+		expected := fmt.Sprintf("bytes %d-%d/%d", start, end-1, size)
+		if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != expected ||
+			(resp.ContentLength >= 0 && resp.ContentLength != end-start) {
+			resp.Body.Close()
+			cancel()
+			return nil, 0, fmt.Errorf("invalid update range response (HTTP %d)", resp.StatusCode)
+		}
+	} else if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
 		cancel()
 		return nil, 0, fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -1358,9 +1388,10 @@ func openDownloadStream(ctx context.Context, rawURL, expectedSHA string) (io.Rea
 		return nil, 0, errors.New("mirror slot no longer matches this release")
 	}
 	sb := &stalledBody{
-		body:    resp.Body,
-		cancel:  cancel,
-		timeout: stallTimeout,
+		body:        resp.Body,
+		resolvedURL: resp.Request.URL.String(),
+		cancel:      cancel,
+		timeout:     stallTimeout,
 	}
 	sb.lastNs.Store(time.Now().UnixNano())
 	sb.timer = time.AfterFunc(stallTimeout/4, sb.watch)

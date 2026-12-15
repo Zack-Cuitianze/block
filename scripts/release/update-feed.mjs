@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeltaAsset, parseDeltaAssetName, RELEASE_ASSETS } from "./allowed-assets.mjs";
+import { CHUNK_BASELINE, CHUNK_FORMAT, isDeltaAsset, parseDeltaAssetName, RELEASE_ASSETS } from "./allowed-assets.mjs";
 import {
   compareVersions,
   fetchReleasePage,
@@ -19,11 +19,12 @@ export const BPATCH_HEADER_SIZE = 80;
 const ASSET_ORDER = new Map(RELEASE_ASSETS.map((name, index) => [name, index]));
 const SHA256_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
-const VALID_DELTA_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1"]);
+const VALID_DELTA_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1", CHUNK_FORMAT]);
 const BPATCH_MAGIC = Buffer.from("BPATCH01", "ascii");
 const CODEC_TO_FORMAT = {
   1: "bpatch-br-v1",
   2: "bpatch-xz-v1",
+  3: CHUNK_FORMAT,
 };
 const KIND_NAMES = {
   1: "file",
@@ -496,7 +497,8 @@ function formatLatestDeltas(release, { repo, version, tag, formattedAssets, fall
     if (!sha256 || size <= 0) continue;
 
     const fullSize = fullSizeByAsset.get(parsed.asset) || 0;
-    if (fullSize > 0 && size >= fullSize) continue;
+    const chunks = parsed.fromVersion === CHUNK_BASELINE;
+    if (!chunks && fullSize > 0 && size >= fullSize) continue;
 
     const expectedUrl = `https://github.com/${repo}/releases/download/${tag}/${asset.name}`;
     const downloadUrl = String(asset.browser_download_url || "").trim() || expectedUrl;
@@ -504,6 +506,7 @@ function formatLatestDeltas(release, { repo, version, tag, formattedAssets, fall
 
     const meta = deltaMeta.get(asset.name);
     if (!meta || !VALID_DELTA_FORMATS.has(meta.format)) continue;
+    if (chunks !== (meta.format === CHUNK_FORMAT)) continue;
     if (!SHA256_HEX_RE.test(meta.from_sha256) || !SHA256_HEX_RE.test(meta.to_sha256)) continue;
     if (!headerKindMatchesTarget(meta.kind, parsed.target)) continue;
 
@@ -610,6 +613,15 @@ export function buildFeedFromReleases(
           deltaMeta: deltaMetadataByTag.get(tag) || null,
         })
       : [];
+    if (index === 0 && deltaMetadataByTag.has(tag)) {
+      for (const asset of release.assets || []) {
+        const patch = parseDeltaAssetName(asset?.name);
+        if (patch?.fromVersion === CHUNK_BASELINE && patch.toVersion === version &&
+            !deltas.some((delta) => delta.name === asset.name)) {
+          throw new Error(`Refusing to drop indexed patch ${asset.name} from the update feed`);
+        }
+      }
+    }
 
     const entry = {
       version,

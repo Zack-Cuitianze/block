@@ -1391,7 +1391,9 @@ func (s *Service) StartDownload() bool {
 	s.status = StatusDownloading
 	s.lastPhase = "download"
 	s.downloadedBytes = 0
-	s.totalBytes = asset.Size
+	// A chunked transfer only knows its size after matching local content.
+	// Let the selected download report the actual bytes, including on Linux.
+	s.totalBytes = 0
 	s.speedMBps = 0
 	s.percent = 0
 	s.preparing = false

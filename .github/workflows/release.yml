@@ -210,27 +210,50 @@ jobs:
           else
             bash scripts/ci/package-installer.sh "$TARGET"
           fi
-      - name: Stage only allowlisted installers
+      - name: Stage installers and verified patches together
         env:
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GOFLAGS: -trimpath
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/installers"
           stage() {
             local name
             name=$(node scripts/release/allowed-assets.mjs "$1" "$ARCH" "$2")
             test -s "dist/release/$name"
-            mv "dist/release/$name" "$RUNNER_TEMP/installers/"
+            full="$RUNNER_TEMP/installers/$name"
+            mv "dist/release/$name" "$full"
           }
           case "$TARGET" in
-            macos-*) stage macos dmg ;;
-            linux)
-              stage linux AppImage
-              stage linux deb
+            macos-*)
+              stage macos dmg
+              input="dist/darwin-${ARCH/x64/amd64}/Block.app"
               ;;
-            windows) stage windows exe ;;
+            linux)
+              stage linux deb
+              stage linux AppImage
+              TARGET=linux-x64
+              input="$full"
+              ;;
+            windows)
+              stage windows exe
+              TARGET=windows-x64
+              input="dist/release-bin/windows-amd64/block.exe"
+              if ! command -v 7z && ! command -v 7zz; then
+                sudo apt-get update -qq
+                sudo apt-get install -y -qq --no-install-recommends p7zip-full
+              fi
+              ;;
             *) exit 2 ;;
           esac
+          # Never advertise a target before its base-independent patch exists.
+          node scripts/release/generate-deltas.mjs --strict --with-chunks \
+            --target "$TARGET" --to-version "$VERSION" --target-path "$input" \
+            --full-installer "$full" --out-dir "$RUNNER_TEMP/installers"
       - uses: actions/upload-artifact@v4
         with:
           name: block-installer-${{ matrix.target }}
@@ -326,21 +349,31 @@ jobs:
           pattern: block-installer-*
           merge-multiple: true
           path: dist/release
-      - name: Check release plan and all five packages
+      - name: Check release plan, installers and incremental coverage
         env:
           EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          mkdir -p dist/release-deltas
+          mv dist/release/deltas-*.json dist/release-deltas/
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { readFileSync, readdirSync, statSync } from 'node:fs';
-          import { RELEASE_ASSETS } from './scripts/release/allowed-assets.mjs';
+          import { CHUNK_BASELINE, DELTA_TARGET_ASSETS, RELEASE_ASSETS, deltaAssetName, parseDeltaAssetName } from './scripts/release/allowed-assets.mjs';
           const plan = JSON.parse(readFileSync('release-plan.json'));
           assert.equal(plan.commit, process.env.SOURCE_SHA);
           assert.equal(plan.version, process.env.EXPECTED_VERSION);
           assert.equal(plan.channel, process.env.RELEASE_CHANNEL);
           assert.equal(plan.publish, process.env.PUBLISH === 'true');
-          assert.deepEqual(readdirSync('dist/release').sort(), [...RELEASE_ASSETS].sort());
-          for (const file of RELEASE_ASSETS) assert.ok(statSync(`dist/release/${file}`).size > 0);
+          const files = readdirSync('dist/release');
+          for (const file of files) {
+            assert.ok(RELEASE_ASSETS.includes(file) || parseDeltaAssetName(file)?.toVersion === plan.version, file);
+            assert.ok(statSync(`dist/release/${file}`).size > 0);
+          }
+          for (const file of RELEASE_ASSETS) assert.ok(files.includes(file), file);
+          for (const target of Object.keys(DELTA_TARGET_ASSETS)) {
+            const name = deltaAssetName({target, fromVersion: CHUNK_BASELINE, toVersion: plan.version});
+            assert.ok(files.includes(name), name);
+          }
           JS
       - uses: actions/upload-artifact@v4
         if: needs.notes.outputs.publish != 'yes'

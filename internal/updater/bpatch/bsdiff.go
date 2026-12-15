@@ -31,7 +31,7 @@ func (s *bsdiffStreams) Close() {
 }
 
 // generateBsdiff produces uncompressed bsdiff ctrl/diff/extra temp files for basePath -> targetPath.
-// engine may be "", "auto" (hdiffz -> bsdiff -> go), "hdiffz", "bsdiff", or "go".
+// engine may be "", "auto" (hdiffz -> bsdiff -> go), "hdiffz", "bsdiff", "fast" or "go".
 func generateBsdiff(basePath, targetPath, engine string) (*bsdiffStreams, error) {
 	if engine == "" {
 		engine = "auto"
@@ -65,7 +65,7 @@ func generateBsdiff(basePath, targetPath, engine string) (*bsdiffStreams, error)
 			cleanupOnErr = false
 			return streams, nil
 		}
-		if err := generateBsdiffGo(basePath, targetPath, streams); err != nil {
+		if err := generateBsdiffGo(basePath, targetPath, streams, false); err != nil {
 			return nil, err
 		}
 		cleanupOnErr = false
@@ -82,8 +82,8 @@ func generateBsdiff(basePath, targetPath, engine string) (*bsdiffStreams, error)
 		}
 		cleanupOnErr = false
 		return streams, nil
-	case "go":
-		if err := generateBsdiffGo(basePath, targetPath, streams); err != nil {
+	case "go", "fast":
+		if err := generateBsdiffGo(basePath, targetPath, streams, engine == "fast"); err != nil {
 			return nil, err
 		}
 		cleanupOnErr = false
@@ -185,8 +185,8 @@ func extractBzip2Section(f *os.File, off, length int64, dstPath string) (int64, 
 }
 
 // generateBsdiffGo computes a classic Colin Percival bsdiff in pure Go using
-// Go's O(N) SA-IS index/suffixarray (with qsufsort fallback).
-func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams) error {
+// either a sampled index or Go's SA-IS suffix array (with qsufsort fallback).
+func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams, fast bool) error {
 	oldData, err := os.ReadFile(basePath)
 	if err != nil {
 		return err
@@ -223,9 +223,12 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams) error {
 	oldSize := len(oldData)
 	newSize := len(newData)
 
-	var sa []int32
-	if oldSize > 0 {
-		sa = buildSuffixArray(oldData)
+	var search func([]byte) (int, int)
+	if fast {
+		search = sampledMatches(oldData)
+	} else {
+		sa := buildSuffixArray(oldData)
+		search = func(target []byte) (int, int) { return searchSuffix(sa, oldData, target) }
 	}
 
 	var ctrlBuf [24]byte
@@ -236,7 +239,7 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams) error {
 		oldScore := 0
 		scan += matchLen
 		for scsc := scan; scan < newSize; scan++ {
-			pos, matchLen = searchSuffix(sa, oldData, newData[scan:])
+			pos, matchLen = search(newData[scan:])
 			for ; scsc < scan+matchLen; scsc++ {
 				if scsc+lastOffset >= 0 && scsc+lastOffset < oldSize && oldData[scsc+lastOffset] == newData[scsc] {
 					oldScore++
@@ -350,6 +353,30 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams) error {
 	return nil
 }
 
+// A sampled match index makes it practical to ship direct patches with the
+// installers. Collisions only affect compression: every match is byte-checked
+// and the same bsdiff streams and post-build verification are used.
+func sampledMatches(base []byte) func([]byte) (int, int) {
+	const bits = 23
+	index := make([]int32, 1<<bits)
+	key := func(b []byte) uint64 {
+		return (binary.LittleEndian.Uint64(b) * 0x9e3779b185ebca87) >> (64 - bits)
+	}
+	for i := 0; i+8 <= len(base); i += 8 {
+		index[key(base[i:])] = int32(i)
+	}
+	return func(target []byte) (int, int) {
+		if len(target) < 8 {
+			return 0, 0
+		}
+		i := int(index[key(target)])
+		if len(base)-i < 8 || binary.LittleEndian.Uint64(base[i:]) != binary.LittleEndian.Uint64(target) {
+			return 0, 0
+		}
+		return i, commonPrefixLen(base[i:], target)
+	}
+}
+
 // buildSuffixArray uses Go's O(N) SA-IS index/suffixarray and extracts the raw []int32 table
 // via streaming Index.Write decoding (zero extra copy of data), falling back to qsufsort if needed.
 func buildSuffixArray(data []byte) []int32 {
@@ -364,14 +391,14 @@ type saStreamDecoder struct {
 	sa        []int32
 	count     int
 
-	state      int // 0=read dataLen(10), 1=skip data, 2=read chunkLen(10), 3=read chunkBody
-	skipRem    int
-	hdrBuf     [binary.MaxVarintLen64]byte
-	hdrPos     int
-	chunkBuf   []byte
-	chunkNeed  int
-	chunkPos   int
-	failed     bool
+	state     int // 0=read dataLen(10), 1=skip data, 2=read chunkLen(10), 3=read chunkBody
+	skipRem   int
+	hdrBuf    [binary.MaxVarintLen64]byte
+	hdrPos    int
+	chunkBuf  []byte
+	chunkNeed int
+	chunkPos  int
+	failed    bool
 }
 
 func (d *saStreamDecoder) Write(p []byte) (int, error) {

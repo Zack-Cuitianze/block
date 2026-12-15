@@ -18,12 +18,16 @@ const (
 
 	CodecBrotli uint8 = 1
 	CodecXZ     uint8 = 2
+	CodecChunks uint8 = 3
 
 	KindFile      uint8 = 1
 	KindMacBundle uint8 = 2
 
 	FormatBrotli = "bpatch-br-v1"
 	FormatXZ     = "bpatch-xz-v1"
+	FormatChunks = "bpatch-chunks-v1"
+	// Reserved in the existing delta asset namespace. No specific base is required.
+	ChunkBaseline = "0.0.0"
 
 	OpCopyLocal    uint8 = 1
 	OpWriteLiteral uint8 = 2
@@ -55,6 +59,8 @@ func (h Header) FormatName() string {
 		return FormatBrotli
 	case CodecXZ:
 		return FormatXZ
+	case CodecChunks:
+		return FormatChunks
 	default:
 		return ""
 	}
@@ -87,7 +93,7 @@ func (h Header) MarshalBinary() ([]byte, error) {
 }
 
 func validateHeaderFields(h Header) error {
-	if h.Codec != CodecBrotli && h.Codec != CodecXZ {
+	if h.Codec != CodecBrotli && h.Codec != CodecXZ && h.Codec != CodecChunks {
 		return fmt.Errorf("bpatch: unsupported codec %d", h.Codec)
 	}
 	if h.Kind != KindFile && h.Kind != KindMacBundle {

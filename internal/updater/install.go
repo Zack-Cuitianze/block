@@ -579,15 +579,19 @@ func downloadAndStageInternal(
 		return nil, nil, errors.New("release asset metadata is invalid")
 	}
 
-	// Attempt zero-traffic local preflight + incremental delta update first;
-	// on any non-cancellation failure, silently clean up and fall back to full download.
+	// A failed direct patch can still be recovered from the chunk index.
 	if inPlace {
-		if sel, skipReason := selectDeltaForDownload(entry, asset, CurrentVersion()); sel != nil {
+		if len(entry.Deltas) == 0 && !entry.signedMirror && mode != SourceMirror {
+			entry.Deltas = recoverDeltaMetadata(ctx, entry, asset)
+		}
+		selections, skipReason := selectDeltasForDownload(entry, asset, CurrentVersion())
+		for i := range selections {
+			sel := &selections[i]
 			rec, deltaErr := downloadAndApplyDelta(ctx, dataDir, entry, asset, sel, mode, mirrorHint, githubHint, onProgress, commitGuard...)
 			if deltaErr == nil {
 				return rec, nil, nil
 			}
-			if errors.Is(deltaErr, context.Canceled) {
+			if ctx.Err() != nil || errors.Is(deltaErr, context.Canceled) {
 				logInfo("download.cancelled", "version", entry.Version, "asset", sel.Delta.Name)
 				return nil, nil, context.Canceled
 			}
@@ -596,10 +600,8 @@ func downloadAndStageInternal(
 				"asset", sel.Delta.Name,
 				"reason", sanitizeDiagString(deltaErr.Error(), dataDir),
 			)
-			if onProgress != nil {
-				onProgress(0, asset.Size, 0, "", false)
-			}
-		} else if skipReason != "" && len(entry.Deltas) > 0 {
+		}
+		if skipReason != "" {
 			logInfo("download.delta_skipped", "version", entry.Version, "asset", asset.Name, "reason", skipReason)
 		}
 	}

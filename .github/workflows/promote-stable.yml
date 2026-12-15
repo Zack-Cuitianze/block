@@ -114,11 +114,13 @@ jobs:
             if [ "$t" = "windows-x64" ]; then
               setup="$(node scripts/release/allowed-assets.mjs windows x64 exe)"
               gh release download "$RELEASE_TAG" --repo "$GH_REPO" -p "$setup" -D "$RUNNER_TEMP/target" --clobber
-              7z e -y "$RUNNER_TEMP/target/$setup" "-o$RUNNER_TEMP/target" block.exe
+              7z e -y -r "$RUNNER_TEMP/target/$setup" "-o$RUNNER_TEMP/target" block.exe.new block.exe
+              win_bin="$RUNNER_TEMP/target/block.exe"
+              if [ -f "$win_bin.new" ]; then win_bin="$win_bin.new"; fi
               node scripts/release/generate-deltas.mjs \
                 --target windows-x64 \
                 --to-version "$VERSION" \
-                --target-path "$RUNNER_TEMP/target/block.exe" \
+                --target-path "$win_bin" \
                 --full-installer "$RUNNER_TEMP/target/$setup" \
                 --from-tags "$PREV_STABLE_TAG" \
                 --out-dir dist/release-deltas \

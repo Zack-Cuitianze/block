@@ -125,7 +125,7 @@ func IsTrustedDeltaAsset(tag string, delta DeltaAsset) bool {
 	if !isStrictLowerHexSHA256(delta.FromSHA256) || !isStrictLowerHexSHA256(delta.ToSHA256) {
 		return false
 	}
-	if delta.Format != bpatch.FormatBrotli && delta.Format != bpatch.FormatXZ {
+	if _, ok := deltaFormatCodec(delta.Format); !ok || (delta.Format == bpatch.FormatChunks) != (fromVer == bpatch.ChunkBaseline) {
 		return false
 	}
 	if delta.Size < bpatch.HeaderSize || delta.Size > maxUpdateBytes {
@@ -140,25 +140,83 @@ func deltaFormatCodec(format string) (uint8, bool) {
 		return bpatch.CodecBrotli, true
 	case bpatch.FormatXZ:
 		return bpatch.CodecXZ, true
+	case bpatch.FormatChunks:
+		return bpatch.CodecChunks, true
 	default:
 		return 0, false
 	}
 }
 
+// The releases API supplies asset digests but no bpatch headers. Recover the
+// two relevant entries by exact tag when the feed was missing or incomplete.
+// Never mix a different installer or release channel into the selection.
+func recoverDeltaMetadata(ctx context.Context, entry ReleaseEntry, asset ReleaseAsset) []DeltaAsset {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	raw := entry.apiAssets
+	if raw == nil {
+		ch := ReleaseStable
+		if entry.IsNightly() {
+			ch = ReleaseNightly
+		}
+		release, assets, err := fetchOfficialReleaseRawByTagForChannel(ctx, entry.Tag, ch)
+		if err != nil || release == nil || release.Tag != entry.Tag {
+			return nil
+		}
+		raw = assets
+	}
+	parent, inPlace, _ := PickPlatformAsset(raw, runtime.GOOS, runtime.GOARCH)
+	if !inPlace || parent == nil || parent.Name != asset.Name || parent.DownloadURL != asset.DownloadURL ||
+		parent.EffectiveSHA256() != asset.EffectiveSHA256() || parent.Size != asset.Size {
+		return nil
+	}
+	var deltas []DeltaAsset
+	for _, a := range raw {
+		_, full, from, to, ok := parseDeltaAssetName(a.Name)
+		if !ok || full != asset.Name || to != entry.Version || (from != CurrentVersion() && from != bpatch.ChunkBaseline) {
+			continue
+		}
+		if delta, err := officialDeltaHeader(ctx, entry.Tag, a); err == nil {
+			deltas = append(deltas, delta)
+		}
+	}
+	return deltas
+}
+
+func officialDeltaHeader(ctx context.Context, tag string, a ReleaseAsset) (DeltaAsset, error) {
+	target, full, from, _, ok := parseDeltaAssetName(a.Name)
+	if !ok || !matchesOfficialReleaseURL(a.DownloadURL, tag, a.Name) || a.EffectiveSHA256() == "" ||
+		a.Size < bpatch.HeaderSize || a.Size > maxUpdateBytes {
+		return DeltaAsset{}, errors.New("invalid official delta metadata")
+	}
+	body, _, err := openDownloadBytes(ctx, a.DownloadURL, a.EffectiveSHA256(), 0, bpatch.HeaderSize, a.Size)
+	if err != nil {
+		return DeltaAsset{}, err
+	}
+	defer body.Close()
+	h, err := bpatch.ParseHeader(body)
+	if err != nil {
+		return DeltaAsset{}, err
+	}
+	d := DeltaAsset{Asset: full, FromVersion: from, Name: a.Name, DownloadURL: a.DownloadURL, Format: h.FormatName(),
+		FromSHA256: h.FromHex(), ToSHA256: h.ToHex(), SHA256: a.EffectiveSHA256(), Size: a.Size}
+	if (h.Kind == bpatch.KindMacBundle) != strings.HasPrefix(target, "macos-") || !IsTrustedDeltaAsset(tag, d) {
+		return DeltaAsset{}, errors.New("untrusted official delta header")
+	}
+	return d, nil
+}
+
 type deltaSelection struct {
 	Delta       DeltaAsset
 	BasePath    string
-	BaseSHA256  string
-	ApplyMode   string
 	ExpectedHdr bpatch.Header
 }
 
-// selectDeltaForDownload performs zero-traffic local preflight checks and picks the best
-// matching trusted delta patch for the running installation. Returns nil when ineligible
-// or no local baseline matches, allowing the caller to fall back cleanly to full download.
-func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersion string) (*deltaSelection, string) {
+// Prefer a small exact-base patch, then reuse matching blocks from any build
+// regardless of the installed release channel or distance to the target.
+func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersion string) ([]deltaSelection, string) {
 	if len(entry.Deltas) == 0 || asset.Size <= 0 {
-		return nil, ""
+		return nil, "no_delta_metadata"
 	}
 	candidates := make([]DeltaAsset, 0, len(entry.Deltas))
 	for _, d := range entry.Deltas {
@@ -168,20 +226,19 @@ func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersi
 		if d.Asset != asset.Name {
 			continue
 		}
-		if d.Size <= 0 || d.Size >= asset.Size {
+		if d.Format != bpatch.FormatChunks && d.Size >= asset.Size {
 			continue
 		}
 		candidates = append(candidates, d)
 	}
 	if len(candidates) == 0 {
-		return nil, ""
+		return nil, "no_platform_patch"
 	}
 
 	var (
-		basePath  string
-		baseHex   string
-		applyMode string
-		kind      uint8
+		basePath string
+		baseHex  string
+		kind     uint8
 	)
 
 	switch runtime.GOOS {
@@ -208,7 +265,6 @@ func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersi
 		}
 		basePath = bundle
 		baseHex = hexDigest
-		applyMode = ApplyModeDeltaBundle
 		kind = bpatch.KindMacBundle
 
 	case "windows":
@@ -222,7 +278,6 @@ func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersi
 		}
 		basePath = exePath
 		baseHex = hexDigest
-		applyMode = ApplyModeDeltaExe
 		kind = bpatch.KindFile
 
 	case "linux":
@@ -243,7 +298,6 @@ func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersi
 		}
 		basePath = appImage
 		baseHex = hexDigest
-		applyMode = ApplyModeFull
 		kind = bpatch.KindFile
 
 	default:
@@ -251,61 +305,46 @@ func selectDeltaForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersi
 	}
 
 	fullAssetSHA := asset.EffectiveSHA256()
-	var best *DeltaAsset
+	var best, chunks *DeltaAsset
 	for i := range candidates {
-		d := candidates[i]
-		if d.FromSHA256 != baseHex {
-			continue
-		}
+		d := &candidates[i]
 		// Linux AppImage delta restores the exact official full AppImage file.
 		if runtime.GOOS == "linux" && fullAssetSHA != "" && d.ToSHA256 != fullAssetSHA {
 			continue
 		}
+		if d.Format == bpatch.FormatChunks {
+			chunks = d
+			continue
+		}
+		if d.FromSHA256 != baseHex {
+			continue
+		}
 		if best == nil {
-			cp := d
-			best = &cp
+			best = d
 			continue
 		}
 		curBestMatchesVer := best.FromVersion == currentVersion
 		candMatchesVer := d.FromVersion == currentVersion
-		if candMatchesVer && !curBestMatchesVer {
-			cp := d
-			best = &cp
-		} else if candMatchesVer == curBestMatchesVer && d.Size < best.Size {
-			cp := d
-			best = &cp
+		if (candMatchesVer && !curBestMatchesVer) || (candMatchesVer == curBestMatchesVer && d.Size < best.Size) {
+			best = d
 		}
 	}
-	if best == nil {
+	var selected []deltaSelection
+	for _, d := range []*DeltaAsset{best, chunks} {
+		if d == nil {
+			continue
+		}
+		// All three fields were validated by IsTrustedDeltaAsset above.
+		codec, _ := deltaFormatCodec(d.Format)
+		from, _ := decodeSHA256Hex32(d.FromSHA256)
+		to, _ := decodeSHA256Hex32(d.ToSHA256)
+		selected = append(selected, deltaSelection{Delta: *d, BasePath: basePath,
+			ExpectedHdr: bpatch.Header{Codec: codec, Kind: kind, FromSHA256: from, ToSHA256: to}})
+	}
+	if len(selected) == 0 {
 		return nil, "no_baseline_match"
 	}
-
-	codec, ok := deltaFormatCodec(best.Format)
-	if !ok {
-		return nil, "unsupported_format"
-	}
-	fromBytes, err := decodeSHA256Hex32(best.FromSHA256)
-	if err != nil {
-		return nil, "invalid_from_hash"
-	}
-	toBytes, err := decodeSHA256Hex32(best.ToSHA256)
-	if err != nil {
-		return nil, "invalid_to_hash"
-	}
-
-	return &deltaSelection{
-		Delta:      *best,
-		BasePath:   basePath,
-		BaseSHA256: baseHex,
-		ApplyMode:  applyMode,
-		ExpectedHdr: bpatch.Header{
-			Codec:      codec,
-			Kind:       kind,
-			Flags:      0,
-			FromSHA256: fromBytes,
-			ToSHA256:   toBytes,
-		},
-	}, ""
+	return selected, ""
 }
 
 func verifyDeltaDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEntry, delta DeltaAsset) error {
@@ -398,6 +437,7 @@ func downloadAndApplyDelta(
 		"candidates", len(cands),
 	)
 
+	transferSize := delta.Size
 	var usedChannel string
 	var lastErr error
 	for idx, cand := range cands {
@@ -407,12 +447,20 @@ func downloadAndApplyDelta(
 		}
 		_ = os.Remove(patchPartPath)
 		started := time.Now()
-		err := downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress)
+		var err error
+		if delta.Format == bpatch.FormatChunks {
+			transferSize, err = downloadChunkPatch(ctx, cand, patchPartPath, sel, asset.Size, onProgress)
+			if errors.Is(err, errChunksUnavailable) {
+				return nil, err
+			}
+		} else {
+			err = downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress)
+		}
 		elapsedMs := time.Since(started).Milliseconds()
 		if err == nil {
 			usedChannel = cand.Channel
 			lastErr = nil
-			logInfo("download.delta_verified", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "elapsed_ms", elapsedMs)
+			logInfo("download.delta_verified", "version", entry.Version, "asset", delta.Name, "channel", cand.Channel, "downloaded_bytes", transferSize, "elapsed_ms", elapsedMs)
 			break
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -495,7 +543,7 @@ func downloadAndApplyDelta(
 			AssetName:      asset.Name,
 			DownloadURL:    asset.DownloadURL,
 			SHA256:         asset.EffectiveSHA256(),
-			Size:           delta.Size,
+			Size:           transferSize,
 			ArchivePath:    nextBundle,
 			PublishedAt:    entry.PublishedAt,
 			ReleaseURL:     entry.HTMLURL,
@@ -559,7 +607,7 @@ func downloadAndApplyDelta(
 			AssetName:      asset.Name,
 			DownloadURL:    asset.DownloadURL,
 			SHA256:         asset.EffectiveSHA256(),
-			Size:           delta.Size,
+			Size:           transferSize,
 			ArchivePath:    finalExePath,
 			PublishedAt:    entry.PublishedAt,
 			ReleaseURL:     entry.HTMLURL,
@@ -612,7 +660,7 @@ func downloadAndApplyDelta(
 			AssetName:      asset.Name,
 			DownloadURL:    asset.DownloadURL,
 			SHA256:         expectedFullSHA,
-			Size:           asset.Size,
+			Size:           transferSize,
 			ArchivePath:    finalPath,
 			PublishedAt:    entry.PublishedAt,
 			ReleaseURL:     entry.HTMLURL,
@@ -769,21 +817,28 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 			if !tagMatches {
 				continue
 			}
+			// Old feed entries contain release notes only. Verify those by
+			// exact tag below, but never override conflicting feed metadata.
+			if len(release.Assets) == 0 && len(release.Deltas) == 0 {
+				break
+			}
 			official, inPlace, _ := PickPlatformAsset(release.Assets, runtime.GOOS, runtime.GOARCH)
 			if !inPlace || official == nil || official.Name != rec.AssetName ||
 				official.DownloadURL != rec.DownloadURL || !strings.EqualFold(official.EffectiveSHA256(), rec.SHA256) {
 				return fmt.Errorf("%w: staged delta parent release asset mismatch", errStagedIntegrity)
 			}
 			for _, d := range release.Deltas {
-				if d.Name == rec.DeltaAssetName &&
-					d.Asset == rec.AssetName &&
-					strings.EqualFold(d.EffectiveSHA256(), deltaSHA) &&
-					strings.EqualFold(d.ToSHA256, targetSHA) {
-					feedDeltaVerified = true
-					matchedReleaseTag = release.Tag
-					rec.Tag = release.Tag
-					break
+				if d.Name != rec.DeltaAssetName {
+					continue
 				}
+				if d.Asset != rec.AssetName || !strings.EqualFold(d.EffectiveSHA256(), deltaSHA) ||
+					!strings.EqualFold(d.ToSHA256, targetSHA) {
+					return fmt.Errorf("%w: staged delta differs from release feed", errStagedIntegrity)
+				}
+				feedDeltaVerified = true
+				matchedReleaseTag = release.Tag
+				rec.Tag = release.Tag
+				break
 			}
 			break
 		}
@@ -820,12 +875,32 @@ func validateDeltaReadyFromOfficialSourceForChannel(dataDir string, rec *Verifie
 			continue
 		}
 		foundDelta := false
+		if !feedDeltaVerified {
+			// A newer release can replace the head of the feed before restart.
+			// Check both the exact parent installer and the official patch header.
+			parent, inPlace, _ := PickPlatformAsset(rel.Assets, runtime.GOOS, runtime.GOARCH)
+			if !inPlace || rel.Version != rec.Version || parent == nil || parent.Name != rec.AssetName ||
+				parent.DownloadURL != rec.DownloadURL || parent.EffectiveSHA256() != rec.SHA256 {
+				return fmt.Errorf("%w: official delta parent mismatch", errStagedIntegrity)
+			}
+		}
 		for _, a := range rawAssets {
 			if a.Name == rec.DeltaAssetName {
 				foundDelta = true
 				if !matchesOfficialReleaseURL(a.DownloadURL, rel.Tag, rec.DeltaAssetName) ||
 					!strings.EqualFold(a.EffectiveSHA256(), deltaSHA) {
 					return fmt.Errorf("%w: staged delta digest does not match official GitHub release", errStagedIntegrity)
+				}
+				if !feedDeltaVerified {
+					d, err := officialDeltaHeader(ctx, rel.Tag, a)
+					if err != nil {
+						return fmt.Errorf("cannot verify official patch header: %w", err)
+					}
+					if d.Asset != rec.AssetName || d.ToSHA256 != targetSHA {
+						return fmt.Errorf("%w: staged delta target differs from official patch", errStagedIntegrity)
+					}
+					rec.Tag = rel.Tag
+					return nil
 				}
 				apiVerified = true
 				rec.Tag = rel.Tag

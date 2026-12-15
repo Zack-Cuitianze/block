@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -76,8 +77,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage:
-  bpatch diff-file [--codec auto|brotli|xz] [--engine auto|hdiffz|bsdiff|go] <base> <target> <out>
-  bpatch diff-bundle [--codec auto|brotli|xz] [--engine auto|hdiffz|bsdiff|go] <base.app> <target.app> <out>
+  bpatch diff-file [--codec auto|brotli|xz|chunks] [--engine auto|hdiffz|bsdiff|go|fast] [--installer-sha256 hex] <base|-> <target> <out>
+  bpatch diff-bundle [--codec auto|brotli|xz|chunks] [--engine auto|hdiffz|bsdiff|go|fast] <base.app|-> <target.app> <out>
   bpatch apply-file <patch> <base> <out>
   bpatch apply-bundle <patch> <base.app> <out.app>
   bpatch inspect <patch>
@@ -94,8 +95,10 @@ func parseCodecFlag(s string) (uint8, error) {
 		return bpatch.CodecBrotli, nil
 	case "xz", bpatch.FormatXZ:
 		return bpatch.CodecXZ, nil
+	case "chunks", bpatch.FormatChunks:
+		return bpatch.CodecChunks, nil
 	default:
-		return 0, fmt.Errorf("invalid codec %q (expected auto, brotli, or xz)", s)
+		return 0, fmt.Errorf("invalid codec %q (expected auto, brotli, xz, or chunks)", s)
 	}
 }
 
@@ -105,8 +108,9 @@ func runDiff(args []string, isBundle bool) error {
 		name = "diff-bundle"
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	codecStr := fs.String("codec", "auto", "compression codec: auto, brotli, xz")
-	engine := fs.String("engine", "auto", "bsdiff engine: auto, hdiffz, bsdiff, go")
+	codecStr := fs.String("codec", "auto", "compression codec: auto, brotli, xz, chunks")
+	engine := fs.String("engine", "auto", "bsdiff engine: auto, hdiffz, bsdiff, go, fast")
+	installer := fs.String("installer-sha256", "", "Windows installer fingerprint for chunk patches")
 	skipVerify := fs.Bool("skip-verify", false, "skip post-creation apply verification")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -122,6 +126,13 @@ func runDiff(args []string, isBundle bool) error {
 		Codec:      codec,
 		DiffEngine: *engine,
 		SkipVerify: *skipVerify,
+	}
+	if *installer != "" {
+		sum, err := hex.DecodeString(*installer)
+		if err != nil || len(sum) != 32 || isBundle || codec != bpatch.CodecChunks {
+			return fmt.Errorf("invalid installer fingerprint or patch kind")
+		}
+		copy(opts.InstallerSHA[:], sum)
 	}
 
 	basePath := fs.Arg(0)

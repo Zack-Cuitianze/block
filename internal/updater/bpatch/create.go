@@ -29,12 +29,14 @@ const (
 
 // CreateOptions configures patch generation.
 type CreateOptions struct {
-	// Codec forces CodecBrotli or CodecXZ when non-zero.
+	// Codec forces CodecBrotli, CodecXZ or the base-independent CodecChunks.
 	// Zero (default) compresses with both codecs and selects the smaller patch.
 	Codec uint8
 	// DiffEngine selects the bsdiff generator: "" or "auto" (hdiffz -> bsdiff -> go),
-	// "hdiffz", "bsdiff", or "go".
+	// "hdiffz", "bsdiff", "fast" or "go".
 	DiffEngine string
+	// InstallerSHA binds a Windows chunk index to compatible installer scripts.
+	InstallerSHA [32]byte
 	// SkipVerify disables the post-build in-process Apply self-check when true.
 	SkipVerify bool
 }
@@ -69,13 +71,6 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 	targetPath = filepath.Clean(targetPath)
 	outPath = filepath.Clean(outPath)
 
-	baseInfo, err := os.Stat(basePath)
-	if err != nil {
-		return Header{}, err
-	}
-	if !baseInfo.Mode().IsRegular() {
-		return Header{}, fmt.Errorf("bpatch: base %q is not a regular file", basePath)
-	}
 	targetInfo, err := os.Stat(targetPath)
 	if err != nil {
 		return Header{}, err
@@ -87,9 +82,21 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 		return Header{}, fmt.Errorf("bpatch: target file size %d exceeds limit %d", targetInfo.Size(), MaxSingleFileSize)
 	}
 
-	fromSHA, _, err := HashFile(basePath)
-	if err != nil {
-		return Header{}, err
+	var fromSHA [32]byte
+	var baseSize int64
+	if opts.Codec != CodecChunks {
+		baseInfo, err := os.Stat(basePath)
+		if err != nil {
+			return Header{}, err
+		}
+		if !baseInfo.Mode().IsRegular() {
+			return Header{}, fmt.Errorf("bpatch: base %q is not a regular file", basePath)
+		}
+		baseSize = baseInfo.Size()
+		fromSHA, _, err = HashFile(basePath)
+		if err != nil {
+			return Header{}, err
+		}
 	}
 	toSHA, _, err := HashFile(targetPath)
 	if err != nil {
@@ -98,7 +105,7 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 
 	perm := uint32(targetInfo.Mode().Perm() & 0o777)
 	var op plannedOp
-	if baseInfo.Size() == targetInfo.Size() && fromSHA == toSHA {
+	if opts.Codec != CodecChunks && baseSize == targetInfo.Size() && fromSHA == toSHA {
 		op = plannedOp{
 			opType:      OpCopyLocal,
 			relPath:     "file",
@@ -107,7 +114,7 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 			targetSHA:   toSHA,
 			rawSize:     uint64(targetInfo.Size()),
 		}
-	} else if targetInfo.Size() < minBsdiffFileSize || baseInfo.Size() == 0 {
+	} else if targetInfo.Size() < minBsdiffFileSize || baseSize == 0 {
 		op = plannedOp{
 			opType:    OpWriteLiteral,
 			relPath:   "file",
@@ -167,9 +174,13 @@ func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateO
 	targetAppDir = filepath.Clean(targetAppDir)
 	outPath = filepath.Clean(outPath)
 
-	fromSHA, _, err := HashMacBundleBase(baseAppDir)
-	if err != nil {
-		return Header{}, fmt.Errorf("bpatch: hash base bundle binary: %w", err)
+	var fromSHA [32]byte
+	if opts.Codec != CodecChunks {
+		var err error
+		fromSHA, _, err = HashMacBundleBase(baseAppDir)
+		if err != nil {
+			return Header{}, fmt.Errorf("bpatch: hash base bundle binary: %w", err)
+		}
 	}
 	toSHA, _, err := HashMacBundle(targetAppDir)
 	if err != nil {
@@ -267,6 +278,11 @@ func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateO
 			return Header{}, err
 		}
 
+		if opts.Codec == CodecChunks {
+			ops = append(ops, plannedOp{opType: OpWriteLiteral, relPath: item.relPath, perm: item.perm,
+				targetSHA: targetSHA, rawSize: uint64(item.size), rawPath: item.fullPath})
+			continue
+		}
 		baseFull, baseErr := resolveSafeBaseRegularFile(baseAppDir, item.relPath)
 		if baseErr == nil {
 			baseInfo, statErr := os.Stat(baseFull)
@@ -348,7 +364,7 @@ func buildSmallestPatch(kind uint8, fromSHA, toSHA [32]byte, ops []plannedOp, op
 	switch opts.Codec {
 	case 0:
 		codecs = []uint8{CodecBrotli, CodecXZ}
-	case CodecBrotli, CodecXZ:
+	case CodecBrotli, CodecXZ, CodecChunks:
 		codecs = []uint8{opts.Codec}
 	default:
 		_ = os.RemoveAll(workDir)
@@ -381,7 +397,7 @@ func buildSmallestPatch(kind uint8, fromSHA, toSHA [32]byte, ops []plannedOp, op
 				return
 			}
 			candPath := filepath.Join(candDir, "patch.bpatch")
-			sz, err := packPatchFile(hdr, ops, candDir, candPath)
+			sz, err := packPatchFile(&hdr, ops, candDir, candPath, opts.InstallerSHA)
 			results[idx] = candidate{hdr: hdr, path: candPath, size: sz, err: err}
 		}(i, c)
 	}
@@ -407,7 +423,7 @@ func buildSmallestPatch(kind uint8, fromSHA, toSHA [32]byte, ops []plannedOp, op
 	return winner.hdr, winner.path, workDir, nil
 }
 
-func packPatchFile(hdr Header, ops []plannedOp, scratchDir, outPath string) (int64, error) {
+func packPatchFile(hdr *Header, ops []plannedOp, scratchDir, outPath string, installerSHA [32]byte) (int64, error) {
 	hdrBytes, err := hdr.MarshalBinary()
 	if err != nil {
 		return 0, err
@@ -431,6 +447,7 @@ func packPatchFile(hdr Header, ops []plannedOp, scratchDir, outPath string) (int
 		return 0, err
 	}
 
+	var chunks chunkIndex
 	for i, op := range ops {
 		if err := writeUint8(bw, op.opType); err != nil {
 			return 0, err
@@ -455,6 +472,12 @@ func packPatchFile(hdr Header, ops []plannedOp, scratchDir, outPath string) (int
 			}
 
 		case OpWriteLiteral:
+			if hdr.Codec == CodecChunks {
+				if err := chunks.writeLiteral(f, bw, op); err != nil {
+					return 0, err
+				}
+				continue
+			}
 			compPath := filepath.Join(scratchDir, fmt.Sprintf("lit-%d.comp", i))
 			compSize, err := compressFileToFile(hdr.Codec, op.rawPath, compPath, int64(op.rawSize), xzDictLiteral, brLGWinLiteral)
 			if err != nil {
@@ -553,6 +576,11 @@ func packPatchFile(hdr Header, ops []plannedOp, scratchDir, outPath string) (int
 
 	if err := bw.Flush(); err != nil {
 		return 0, err
+	}
+	if hdr.Codec == CodecChunks {
+		if err := chunks.finish(f, hdr, installerSHA); err != nil {
+			return 0, err
+		}
 	}
 	if err := f.Close(); err != nil {
 		f = nil

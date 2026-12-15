@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/andybalholm/brotli"
+	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
 	"github.com/ulikunitz/xz/lzma"
 )
@@ -22,6 +23,12 @@ func newDecompressor(codec uint8, sr *io.SectionReader) (io.Reader, error) {
 	switch codec {
 	case CodecBrotli:
 		return brotli.NewReader(sr), nil
+	case CodecChunks:
+		dec, err := zstd.NewReader(sr, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(1<<20))
+		if err != nil {
+			return nil, err
+		}
+		return dec.IOReadCloser(), nil
 	case CodecXZ:
 		if err := validateXZDictCap(sr, MaxXZDictCap); err != nil {
 			return nil, err
