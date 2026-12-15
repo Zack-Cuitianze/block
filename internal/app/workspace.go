@@ -753,14 +753,15 @@ func applyThemeFromState(st model.AppState) {
 	theme.SetZoom(float32(zoomPctFromState(st.EditorZoom)) / 100.0)
 	theme.SetFolderRules(st.FolderRules)
 	theme.SetIgnoredSearchFolders(st.IgnoredSearchFolders)
+	editor.SetDefaultRenderMarkdownCodeBlocks(st.RenderMarkdownCodeBlocks)
 }
 
 func (w *Workspace) newEditorSession(cleanPath string, doc *model.Doc) *editor.Session {
 	st := w.State()
-	return w.newEditorSessionWithOutlineView(cleanPath, doc, st.OutlineView, st.LastFormatColors, st.ShowNoteTitleOn())
+	return w.newEditorSessionWithOutlineView(cleanPath, doc, st.OutlineView, st.LastFormatColors, st.ShowNoteTitleOn(), st.RenderMarkdownCodeBlocks)
 }
 
-func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode, lastColors *model.LastFormatColors, showNoteTitle bool) *editor.Session {
+func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode, lastColors *model.LastFormatColors, showNoteTitle, renderMarkdownCodeBlocks bool) *editor.Session {
 	sess := editor.NewSession(cleanPath, doc, w.codec, w)
 	sess.SetDataDir(w.dataDir)
 	sess.SetAIEnabled(w.ai.Enabled())
@@ -768,6 +769,8 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnOutlineViewModeChange = w.setOutlineViewMode
 	sess.SetLastFormatColors(lastColors)
 	sess.OnLastFormatColorsChange = w.setLastFormatColors
+	sess.SetRenderMarkdownCodeBlocks(renderMarkdownCodeBlocks)
+	sess.OnRenderMarkdownCodeBlocksChange = w.setRenderMarkdownCodeBlocks
 	sess.SetInlineAIStreamResponder(w.inlineAIStreamRespond)
 	sess.SetAnnotationAIResponder(w.annotationAIRespond)
 	w.configureInlineTitle(sess, showNoteTitle)
@@ -1007,8 +1010,11 @@ func (w *Workspace) wireQuickNoteCallbacks() {
 		return
 	}
 	w.quick.SetAIEnabled(w.ai.Enabled())
-	w.quick.SetLastFormatColors(w.State().LastFormatColors)
+	st := w.State()
+	w.quick.SetLastFormatColors(st.LastFormatColors)
 	w.quick.OnLastFormatColorsChange = w.setLastFormatColors
+	w.quick.SetRenderMarkdownCodeBlocks(st.RenderMarkdownCodeBlocks)
+	w.quick.OnRenderMarkdownCodeBlocksChange = w.setRenderMarkdownCodeBlocks
 	w.quick.SetInlineAIStreamResponder(func(ctx context.Context, ctxText, orig, draft, instruction string, _ func(string)) (string, error) {
 		out, err := w.inlineAIStreamRespond(ctx, ctxText, orig, draft, instruction, nil)
 		if ctx.Err() != nil {
@@ -2435,7 +2441,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 			sess.SetDoc(doc)
 			sess.MarkSaved()
 		} else {
-			w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors, w.state.ShowNoteTitleOn())
+			w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors, w.state.ShowNoteTitleOn(), w.state.RenderMarkdownCodeBlocks)
 		}
 		w.sessions[clean].SetDiskFingerprint(fingerprint)
 		w.bumpDiskWriteSeqLocked(clean)
@@ -6720,6 +6726,31 @@ func (w *Workspace) setLastFormatColors(colors model.LastFormatColors) {
 	}
 }
 
+func (w *Workspace) setRenderMarkdownCodeBlocks(enabled bool) {
+	editor.SetDefaultRenderMarkdownCodeBlocks(enabled)
+	w.mu.Lock()
+	w.state.RenderMarkdownCodeBlocks = enabled
+	sessions := make([]*editor.Session, 0, len(w.sessions))
+	for _, sess := range w.sessions {
+		if sess != nil {
+			sessions = append(sessions, sess)
+		}
+	}
+	quick := w.quick
+	w.mu.Unlock()
+
+	w.updateStateAsync(func(st *model.AppState) {
+		st.RenderMarkdownCodeBlocks = enabled
+	})
+	for _, sess := range sessions {
+		sess.SetRenderMarkdownCodeBlocks(enabled)
+	}
+	if quick != nil {
+		quick.SetRenderMarkdownCodeBlocks(enabled)
+	}
+	w.RequestRedraw()
+}
+
 func (w *Workspace) onAIEnabledChanged(enabled bool) {
 	w.mu.RLock()
 	for _, sess := range w.sessions {
@@ -9619,6 +9650,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
 												activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 												activeSess.SetOutlineViewMode(stSnap.OutlineView)
+												activeSess.SetRenderMarkdownCodeBlocks(stSnap.RenderMarkdownCodeBlocks)
 												activeSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
 												activeSess.SetBlockDecorators(w.blockDecoratorsForNote(activeTab))
 												activeSess.SetBlockRenderers(w.Plugins().BlockRenderers())
@@ -9674,6 +9706,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													heldSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
 													heldSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 													heldSess.SetOutlineViewMode(stSnap.OutlineView)
+													heldSess.SetRenderMarkdownCodeBlocks(stSnap.RenderMarkdownCodeBlocks)
 													heldSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
 													heldSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
 													heldSess.Render(c, effMainW, true)

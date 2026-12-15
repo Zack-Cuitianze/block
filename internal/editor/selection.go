@@ -69,6 +69,16 @@ func (s *Session) isMindMapBlock(idx int) bool {
 	return b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap"
 }
 
+func (s *Session) codeBlockForceSourceForReadOnlySearch(idx int, b *model.Block) bool {
+	if !s.readOnly || !s.findOpen || s.findQuery == "" || b == nil {
+		return false
+	}
+	if matches, _ := s.findMatchesForBlock(idx); len(matches) > 0 {
+		return true
+	}
+	return strings.Contains(strings.ToLower(b.Code), strings.ToLower(s.findQuery))
+}
+
 func (s *Session) isPreviewOnlyCodeBlock(idx int) bool {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
@@ -80,8 +90,11 @@ func (s *Session) isPreviewOnlyCodeBlock(idx int) bool {
 	if b.Kind != model.BlockCode {
 		return false
 	}
+	if s.codeBlockForceSourceForReadOnlySearch(idx, b) {
+		return false
+	}
 	canon := codepreview.CanonicalLanguage(b.Language)
-	return !b.ShowSource && strings.TrimSpace(b.Code) != "" && (codepreview.IsPreviewLanguage(canon) || s.pluginPreview(canon, b.Code) != nil)
+	return !b.ShowSource && strings.TrimSpace(b.Code) != "" && s.isCodeBlockPreviewable(canon, b.Code)
 }
 
 func (s *Session) hasWholeAtomicSelection() bool {

@@ -27,6 +27,7 @@ func NewReadOnlyPreview(doc *model.Doc, codec model.MarkdownCodec, media func(sr
 	session.SetMinimal(true)
 	session.embedded = true
 	session.readOnly = true
+	session.renderMarkdownCodeBlocks = DefaultRenderMarkdownCodeBlocks()
 	if media == nil {
 		media = func(string, bool, bool) PreviewAsset { return PreviewAsset{Unavailable: true} }
 	}
@@ -46,6 +47,7 @@ func NewNotePreview(notePath string, doc *model.Doc, codec model.MarkdownCodec) 
 	session.flushRows = true
 	session.readOnly = true
 	session.findBarHidden = true
+	session.renderMarkdownCodeBlocks = DefaultRenderMarkdownCodeBlocks()
 	session.previewPadTop = 8
 	session.previewPadRight = 20
 	session.previewPadBottom = 16

@@ -2331,19 +2331,42 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	specs := make([]appUi.MenuItemSpec, 0, len(codeLanguages))
 	for i, lang := range codeLanguages {
 		opt := lang
-		specs = append(specs, appUi.MenuItemSpec{
+		item := appUi.MenuItemSpec{
 			ID:      fmt.Sprintf("code-lang-item-%d", i),
 			Label:   opt.Label,
 			Checked: curCanon == opt.Tag,
 			OnClick: func() {
+				if curCanon == opt.Tag {
+					s.codeLangMenuBlock = 0
+					return
+				}
 				s.pushUndo()
 				b.Language = opt.Tag
+				b.ShowSource = false
 				b.Dirty = true
 				b.CleanSource = ""
 				s.codeLangMenuBlock = 0
 				s.markDirty()
 			},
-		})
+		}
+		if opt.Tag == "markdown" && curCanon == "markdown" {
+			item.Checked = false
+			tip := theme.Tr("切换为 Block 渲染", "Switch to Block render")
+			if s.renderMarkdownCodeBlocks {
+				tip = theme.Tr("Block 渲染已开启（点击切回代码）", "Block render on (click for code)")
+			}
+			item.Switch = &appUi.MenuRowSwitchSpec{
+				ID:      "code-lang-md-render-switch",
+				ProbeID: "code-lang-md-render-toggle",
+				Label:   tip,
+				Checked: s.renderMarkdownCodeBlocks,
+				Tooltip: tip,
+				OnToggle: func(bool) {
+					s.toggleRenderMarkdownCodeBlocks()
+				},
+			}
+		}
+		specs = append(specs, item)
 	}
 
 	ui.Overlay(c, func() {

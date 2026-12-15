@@ -261,6 +261,37 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			"",
 		}, "\n")
 	}
+	if scene == "md-code-default" || scene == "md-code-menu" || scene == "md-code-rendered" {
+		sampleContent = strings.Join([]string{
+			"````markdown",
+			"## 轻量 Block 视图",
+			"支持 **粗体**、*斜体*、~~删除线~~、`行内代码` 与 [安全链接](https://example.com)。",
+			"- 无序要点",
+			"1. 有序步骤",
+			"- [x] 已完成任务（只读）",
+			"- [ ] 待办任务（只读）",
+			"> 单层引用块",
+			"---",
+			"> [!TIP]",
+			"> 轻量化单层渲染，不递归套娃。",
+			"| 能力 | 状态 |",
+			"| --- | --- |",
+			"| 轻量渲染 | 已开启 |",
+			"![架构示意](diagram.png)",
+			"```markdown",
+			"# 嵌套 Markdown 保持源码",
+			"```",
+			"```mermaid",
+			"A --> B",
+			"```",
+			"````",
+			"",
+			"```markdown",
+			"**第二个 Markdown 块**：全局切换后与上方代码块**同步**渲染。",
+			"```",
+			"",
+		}, "\n")
+	}
 	if err := os.WriteFile(sampleNotePath, []byte(sampleContent), 0o644); err != nil {
 		return SceneShotResult{}, err
 	}
@@ -754,8 +785,71 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(150 * time.Millisecond)
 		tt.Frame()
+	case "md-code-default":
+		if sess := ws.ActiveSession(); sess != nil && sess.RenderMarkdownCodeBlocks() {
+			return SceneShotResult{}, fmt.Errorf("expected RenderMarkdownCodeBlocks=false in scene %q", scene)
+		}
+	case "md-code-menu", "md-code-rendered":
+		sess := ws.ActiveSession()
+		if sess == nil || sess.Doc() == nil {
+			return SceneShotResult{}, fmt.Errorf("missing active session for scene %q", scene)
+		}
+		firstIdx := -1
+		var mdBlockIDs []model.BlockID
+		for i, b := range sess.Doc().Blocks {
+			if b.Kind == model.BlockCode && strings.EqualFold(strings.TrimSpace(b.Language), "markdown") {
+				if firstIdx < 0 {
+					firstIdx = i
+				}
+				mdBlockIDs = append(mdBlockIDs, b.ID)
+			}
+		}
+		if firstIdx < 0 || len(mdBlockIDs) < 2 {
+			return SceneShotResult{}, fmt.Errorf("expected at least 2 markdown code blocks for scene %q, got %d", scene, len(mdBlockIDs))
+		}
+		sess.FocusBlock(firstIdx)
+		tt.Frame()
+		tt.Advance(popupSettle)
+		tt.Frame()
+		langBtnID := fmt.Sprintf("code-lang-%d", mdBlockIDs[0])
+		if err := clickTarget(tt, langBtnID); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Frame()
+		tt.Advance(popupSettle)
+		tt.Frame()
+		if _, ok := blockui.TargetBounds("code-lang-md-render-toggle"); !ok {
+			return SceneShotResult{}, fmt.Errorf("missing code-lang-md-render-toggle probe in scene %q", scene)
+		}
+		if scene == "md-code-rendered" {
+			if err := clickTarget(tt, "code-lang-md-render-toggle"); err != nil {
+				return SceneShotResult{}, err
+			}
+			tt.Frame()
+			tt.Advance(popupSettle)
+			tt.Frame()
+			if !sess.RenderMarkdownCodeBlocks() {
+				return SceneShotResult{}, fmt.Errorf("clicking code-lang-md-render-toggle did not enable RenderMarkdownCodeBlocks")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			tt.Advance(popupSettle)
+			tt.Frame()
+			if _, stillOpen := blockui.TargetBounds("code-lang-md-render-toggle"); stillOpen {
+				tt.ClickAt(380, 120)
+				tt.Frame()
+				tt.Advance(popupSettle)
+				tt.Frame()
+			}
+			for _, id := range mdBlockIDs {
+				pid := fmt.Sprintf("code-preview-%d", id)
+				if _, ok := blockui.TargetBounds(pid); !ok {
+					return SceneShotResult{}, fmt.Errorf("missing rendered preview probe %q in scene %q", pid, scene)
+				}
+			}
+		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, md-code-default, md-code-menu, md-code-rendered, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()

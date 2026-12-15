@@ -250,52 +250,54 @@ type QuickNoteController struct {
 	codec   model.MarkdownCodec
 
 	// Optional workspace persistence & notification hooks.
-	OnSavedNote              func(path string)
-	OnSummonSearch           func()
-	GetQuickShortcut         func() string
-	GetQuickZoom             func() float32
-	OnQuickZoomChanged       func(zoom float32)
-	GetQuickBounds           func() *model.SavedWindowBounds
-	OnQuickBoundsChanged     func(b model.SavedWindowBounds)
-	OnLastFormatColorsChange func(colors model.LastFormatColors)
+	OnSavedNote                      func(path string)
+	OnSummonSearch                   func()
+	GetQuickShortcut                 func() string
+	GetQuickZoom                     func() float32
+	OnQuickZoomChanged               func(zoom float32)
+	GetQuickBounds                   func() *model.SavedWindowBounds
+	OnQuickBoundsChanged             func(b model.SavedWindowBounds)
+	OnLastFormatColorsChange         func(colors model.LastFormatColors)
+	OnRenderMarkdownCodeBlocksChange func(enabled bool)
 
-	mu               sync.Mutex
-	diskMu           sync.Mutex
-	diskWG           sync.WaitGroup
-	writeSeq         [quickSlotCount]atomic.Uint64
-	metaWriteSeq     atomic.Uint64
-	win              *mygo.Window
-	initialized      bool
-	visible          bool
-	activeSlot       int
-	slots            [quickSlotCount]string
-	slotDisk         [quickSlotCount]string
-	slotDiskKnown    [quickSlotCount]bool
-	slotFileEnsured  [quickSlotCount]bool
-	names            [quickSlotCount]string
-	metaDirty        bool
-	sessions         [quickSlotCount]*editor.Session
-	sessHost         *quickSessionHost
-	renaming         bool
-	renameBuf        string
-	renameSelectAll  bool
-	lastTrigger      time.Time
-	wheelAccum       float32
-	lastWheelEvent   time.Time
-	lastWheelSwitch  time.Time
-	aiDisabled       bool
-	lastFormatColors *model.LastFormatColors
-	inlineAIRespond  func(ctx context.Context, ctxBefore, orig, draft, instruction string, onDelta func(string)) (string, error)
-	zoom             float32
-	notice           string
-	savedFlash       bool
-	noticeUntil      time.Time
-	noticeSeq        uint64
-	noticeTimer      *time.Timer
-	savedBounds      *model.SavedWindowBounds
-	boundsTimer      *time.Timer
-	syncTimer        *time.Timer
-	saveFlashAt      time.Time
+	mu                       sync.Mutex
+	diskMu                   sync.Mutex
+	diskWG                   sync.WaitGroup
+	writeSeq                 [quickSlotCount]atomic.Uint64
+	metaWriteSeq             atomic.Uint64
+	win                      *mygo.Window
+	initialized              bool
+	visible                  bool
+	activeSlot               int
+	slots                    [quickSlotCount]string
+	slotDisk                 [quickSlotCount]string
+	slotDiskKnown            [quickSlotCount]bool
+	slotFileEnsured          [quickSlotCount]bool
+	names                    [quickSlotCount]string
+	metaDirty                bool
+	sessions                 [quickSlotCount]*editor.Session
+	sessHost                 *quickSessionHost
+	renaming                 bool
+	renameBuf                string
+	renameSelectAll          bool
+	lastTrigger              time.Time
+	wheelAccum               float32
+	lastWheelEvent           time.Time
+	lastWheelSwitch          time.Time
+	aiDisabled               bool
+	lastFormatColors         *model.LastFormatColors
+	renderMarkdownCodeBlocks bool
+	inlineAIRespond          func(ctx context.Context, ctxBefore, orig, draft, instruction string, onDelta func(string)) (string, error)
+	zoom                     float32
+	notice                   string
+	savedFlash               bool
+	noticeUntil              time.Time
+	noticeSeq                uint64
+	noticeTimer              *time.Timer
+	savedBounds              *model.SavedWindowBounds
+	boundsTimer              *time.Timer
+	syncTimer                *time.Timer
+	saveFlashAt              time.Time
 }
 
 // NewQuickNoteController creates a QuickNoteController backed by `dataDir/quick`.
@@ -359,6 +361,22 @@ func (q *QuickNoteController) initSessionsLocked() {
 				cb(cp)
 			}
 		}
+		sess.SetRenderMarkdownCodeBlocks(q.renderMarkdownCodeBlocks)
+		sess.OnRenderMarkdownCodeBlocksChange = func(enabled bool) {
+			q.mu.Lock()
+			q.renderMarkdownCodeBlocks = enabled
+			sessions := q.sessions
+			cb := q.OnRenderMarkdownCodeBlocksChange
+			q.mu.Unlock()
+			for _, other := range sessions {
+				if other != nil && other != sess {
+					other.SetRenderMarkdownCodeBlocks(enabled)
+				}
+			}
+			if cb != nil {
+				cb(enabled)
+			}
+		}
 		sess.SetInlineAIStreamResponder(q.inlineAIRespond)
 		sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 			q.pickImagesForSlot(slotIdx, blockID, replace)
@@ -383,6 +401,20 @@ func (q *QuickNoteController) SetLastFormatColors(colors *model.LastFormatColors
 			sess.SetLastFormatColors(cp)
 		}
 	}
+}
+
+// SetRenderMarkdownCodeBlocks updates the Markdown code block rendering preference across all Quick Note slots.
+func (q *QuickNoteController) SetRenderMarkdownCodeBlocks(enabled bool) {
+	q.mu.Lock()
+	q.renderMarkdownCodeBlocks = enabled
+	sessions := q.sessions
+	q.mu.Unlock()
+	for _, sess := range sessions {
+		if sess != nil {
+			sess.SetRenderMarkdownCodeBlocks(enabled)
+		}
+	}
+	q.Invalidate()
 }
 
 // SetInlineAIStreamResponder configures the Inline AI responder for all Quick Note editor slots.

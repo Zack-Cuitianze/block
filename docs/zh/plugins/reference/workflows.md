@@ -246,7 +246,7 @@ function reconcileTimer(timer, now) {
 
 > 可用独立代码块渲染器把自定义围栏画进正文并同步给协同访客。跨笔记查询、正文内嵌 HTML 与表格单元格快捷键导航需扩展宿主。
 
-- 在 `contributes.block_decorators` 声明 `block_kind: "code"`、`language` 和 `renderer`（纯声明可省 `entry` 和权限）。`language` 匹配 `^[a-z][a-z0-9_-]{0,47}$`，必须避开 `mermaid`、`latex`、`csv`、`mindmap`、`plaintext`、`yaml-frontmatter*` 及内置别名（如 `js`、`py`、`math`、`mmd`）。
+- 在 `contributes.block_decorators` 声明 `block_kind: "code"`、`language` 和 `renderer`（纯声明可省 `entry` 和权限）。`language` 匹配 `^[a-z][a-z0-9_-]{0,47}$`，必须避开 `mermaid`、`latex`、`csv`、`mindmap`、`plaintext`、`yaml-frontmatter*` 及内置别名（如 `js`、`py`、`math`、`mmd`）。此外，`markdown` 代码块提供可选的内置轻量单层 Block 预览（在代码块语言菜单中全局切换，按 64 KiB / 600 行 / 80 块 / 30×10 表格限流，内嵌围栏和原始 HTML 降级为静态代码高亮且不递归触发子预览），自定义渲染器仍建议使用独立语言标签。
 - 渲染器每次在全新无状态 QuickJS 实例中运行（32 MiB 内存、3 秒超时、结果 ≤ 2 MiB），只收到 `{code, language}`，没有 `callHost`、存储、笔记或主题访问。
 - 常见静默丢弃陷阱：返回 `svg` 时只能用 13 种静态标签（`svg`、`g`、`rect`、`path`、`text` 等）和十六进制 / `rgb()` / 命名颜色，出现 `<style>`、`<defs>`、`class`、`var(--...)` 或未转义 `&<>` 都会被宿主静默丢弃；返回 `rows`（≤ 256 行）并设 `task: true` 时，`line` 指向的原文行必须匹配任务复选框格式，只要有一行不匹配就会整块丢弃。
 

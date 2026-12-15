@@ -40,18 +40,20 @@ const (
 // standard switch; Loading and Error act as ergonomic aliases for Phase so
 // callers never misconfigure busy or failed states.
 type SwitchOptions struct {
-	ID          string
-	Label       string
-	Value       *bool
-	Size        SwitchSize
-	Phase       SwitchPhase
-	Loading     bool   // alias for Phase = SwitchBusy
-	Error       bool   // alias for Phase = SwitchError
-	ErrorKey    string // optional error identity; a new non-empty value retriggers the shake & fail pluck
-	AsyncEnable bool   // true when turning on starts async work: enters SwitchBusy immediately and plucks upon completion
-	Disabled    bool
-	PluckKey    string // optional key shared with PluckDivider to emit wave ripples below the switch
-	Tooltip     string // optional hover tooltip
+	ID              string
+	Label           string
+	Value           *bool
+	Size            SwitchSize
+	Phase           SwitchPhase
+	Loading         bool   // alias for Phase = SwitchBusy
+	Error           bool   // alias for Phase = SwitchError
+	ErrorKey        string // optional error identity; a new non-empty value retriggers the shake & fail pluck
+	AsyncEnable     bool   // true when turning on starts async work: enters SwitchBusy immediately and plucks upon completion
+	Disabled        bool
+	PluckKey        string // optional key shared with PluckDivider to emit wave ripples below the switch
+	Tooltip         string // optional hover tooltip
+	FollowMenuScale bool   // scale track, knob, padding, stretch and hit area via MenuPx
+	ProbeID         string // optional probe id override (defaults to ID when empty)
 }
 
 type pluckKind uint8
@@ -273,6 +275,18 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	}
 
 	trackW, trackH, knobSize, pad, maxStretch, hitH := switchMetrics(opts.Size)
+	knobOffSize := theme.SwitchKnobOffSize
+	scale := float32(1)
+	if opts.FollowMenuScale {
+		scale = MenuScale()
+		trackW = MenuPx(trackW)
+		trackH = MenuPx(trackH)
+		knobSize = MenuPx(knobSize)
+		knobOffSize = MenuPx(knobOffSize)
+		pad = MenuPx(pad)
+		maxStretch = MenuPx(maxStretch)
+		hitH = MenuPx(hitH)
+	}
 	cursor := ui.CursorPointer
 	if blocked {
 		cursor = ui.CursorDefault
@@ -353,7 +367,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		// Center the visual track vertically inside the hit box (e.g. 30px track in 44px hero hit box).
 		trackY := bounds.Y + (bounds.H-trackH)*0.5
 		trackRect := ui.Rect{
-			X: bounds.X + shakeX,
+			X: bounds.X + shakeX*scale,
 			Y: trackY,
 			W: trackW,
 			H: trackH,
@@ -367,13 +381,14 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 
 		// Keyboard focus ring (outside the track with a 2px gap).
 		if focused {
+			ringOut := 3 * scale
 			ringRect := ui.Rect{
-				X: trackRect.X - 3,
-				Y: trackRect.Y - 3,
-				W: trackRect.W + 6,
-				H: trackRect.H + 6,
+				X: trackRect.X - ringOut,
+				Y: trackRect.Y - ringOut,
+				W: trackRect.W + 2*ringOut,
+				H: trackRect.H + 2*ringOut,
 			}
-			p.Stroke(ringRect, pal.Accent, trackR+3, 1.5)
+			p.Stroke(ringRect, pal.Accent, trackR+ringOut, 1.5*scale)
 		}
 
 		// Base track surface: quiet grey when off (design V4 方案 C).
@@ -423,19 +438,21 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 
 		// Failed state inner danger ring (1.5px inset).
 		if phase == SwitchError {
+			errStroke := 1.5 * scale
+			errInset := errStroke * 0.5
 			errRect := ui.Rect{
-				X: trackRect.X + 0.75,
-				Y: trackRect.Y + 0.75,
-				W: trackRect.W - 1.5,
-				H: trackRect.H - 1.5,
+				X: trackRect.X + errInset,
+				Y: trackRect.Y + errInset,
+				W: trackRect.W - errStroke,
+				H: trackRect.H - errStroke,
 			}
-			p.Stroke(errRect, pal.Danger, max(trackR-0.75, 0), 1.5)
+			p.Stroke(errRect, pal.Danger, max(trackR-errInset, 0), errStroke)
 		}
 
 		// Knob geometry: the knob grows from the small off size to the on size as
 		// it travels; directional press stretch keeps the leading edge anchored.
 		kPos := clamp01(pos)
-		knobH := theme.SwitchKnobOffSize + (knobSize-theme.SwitchKnobOffSize)*kPos
+		knobH := knobOffSize + (knobSize-knobOffSize)*kPos
 		inset := pad + (knobSize-knobH)*0.5
 		travel := trackW - knobH - inset*2
 		extraW := maxStretch * clamp01(stretchAmt)
@@ -474,8 +491,12 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		}
 	})
 
-	if opts.ID != "" {
-		Probe(sw, opts.ID)
+	probeID := opts.ProbeID
+	if probeID == "" {
+		probeID = opts.ID
+	}
+	if probeID != "" {
+		Probe(sw, probeID)
 	}
 	if changed {
 		trackToggle(opts.ID, *valPtr)

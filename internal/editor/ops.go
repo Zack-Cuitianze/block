@@ -4864,7 +4864,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 	if lang, ok := matchCodeFencePrefix(rawPrefix); ok {
 		b.Kind = model.BlockCode
 		b.Language = codepreview.CanonicalLanguage(lang)
-		b.ShowSource = codepreview.IsPreviewLanguage(b.Language)
+		b.ShowSource = s.isCodeBlockPreviewable(b.Language, "")
 		b.Code = rest
 		b.Spans = nil
 		b.Dirty = true
@@ -5092,7 +5092,7 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 				pushUndoOnce()
 				b.Kind = model.BlockCode
 				b.Language = codepreview.CanonicalLanguage(lang)
-				b.ShowSource = codepreview.IsPreviewLanguage(b.Language)
+				b.ShowSource = s.isCodeBlockPreviewable(b.Language, "")
 				b.Code = ""
 				b.Spans = nil
 				b.Dirty = true
@@ -6658,6 +6658,16 @@ func (s *Session) gotoCurrentFindMatch() {
 		return
 	}
 	m := s.findMatches[s.findCurrent]
+	if s.doc != nil && m.BlockIdx >= 0 && m.BlockIdx < len(s.doc.Blocks) {
+		b := &s.doc.Blocks[m.BlockIdx]
+		if b.Kind == model.BlockCode && !b.ShowSource {
+			canon := codepreview.CanonicalLanguage(b.Language)
+			if s.isCodeBlockPreviewable(canon, b.Code) {
+				b.ShowSource = true
+				s.virtIndex = nil
+			}
+		}
+	}
 	s.jumpToFindMatch(m)
 	s.focusedBlock = m.BlockIdx
 	s.selAnchor = Position{Block: m.BlockIdx, Offset: m.StartRune}

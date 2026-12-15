@@ -59,6 +59,9 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.trimImageCacheLocked("")
 	s.imageMu.Unlock()
 	s.readOnly = readOnly
+	if readOnly && (s.notePreview || s.embedded) {
+		s.SetRenderMarkdownCodeBlocks(DefaultRenderMarkdownCodeBlocks())
+	}
 	s.framePathHover = nil
 	s.frameTabChildFocused = false
 	s.frameCodeComposing = false
@@ -2483,6 +2486,7 @@ type cachedCodePreview struct {
 	mmdLabels    map[string]string
 	mmdEdges     []codepreview.MermaidEdge
 	mmdErr       string
+	mdPreview    *markdownCodePreviewData
 }
 
 func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Block, baseSize float32, baseWeight int) {
@@ -2779,7 +2783,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		return
 	}
 	custom := s.pluginPreview(canon, b.Code)
-	previewable := codepreview.IsPreviewLanguage(canon) || custom != nil
+	previewable := s.isCodeBlockPreviewable(canon, b.Code)
+	forceSource := s.codeBlockForceSourceForReadOnlySearch(idx, b)
 	previewOnly := s.isPreviewOnlyCodeBlock(idx)
 	glassShell := theme.GlassShellEnabled()
 
@@ -2841,7 +2846,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			left := ui.Row(c.Key("code-hdr-left")).AlignItems(ui.Center).Gap(theme.Space6)
 			left.Children(func() {
 				if previewable {
-					srcOpen := b.ShowSource || strings.TrimSpace(b.Code) == ""
+					srcOpen := b.ShowSource || strings.TrimSpace(b.Code) == "" || forceSource
 					modeIdx := 0
 					if srcOpen {
 						modeIdx = 1
@@ -2853,6 +2858,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						TrackHeight: buttonH,
 					}) {
 						b.ShowSource = modeIdx == 1
+						s.virtIndex = nil
 						if b.ShowSource && !readOnly {
 							endOff := len([]rune(b.Code))
 							s.focusedBlock = idx
@@ -3011,15 +3017,18 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			})
 		})
 
-		// Preview rendering for Mermaid / LaTeX / CSV
+		// Preview rendering for Mermaid / LaTeX / CSV / Markdown
+		showMarkdownPreview := canon == "markdown" && previewable && !b.ShowSource && strings.TrimSpace(b.Code) != "" && !forceSource
 		if custom != nil {
 			s.renderPluginPreview(c, idx, b, custom, readOnly)
-		} else if previewable {
-			s.renderCodePreview(c, idx, b, canon, b.Code)
+		} else if showMarkdownPreview {
+			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
+		} else if previewable && canon != "markdown" && !forceSource {
+			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
 		}
 
 		// Source code editor or syntax-highlighted view
-		if !previewable || b.ShowSource || strings.TrimSpace(b.Code) == "" {
+		if !previewable || b.ShowSource || strings.TrimSpace(b.Code) == "" || forceSource {
 			cdFont := resolvedCodeFont()
 			codeFG := pal.CodeBlock().TextFG
 			codeFontSz := s.codeFontSize()
@@ -3369,6 +3378,8 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
 	case "mermaid":
 		entry.mmdNodes, entry.mmdLabels, entry.mmdEdges, entry.mmdErr = codepreview.ParseMermaid(src)
+	case "markdown":
+		entry.mdPreview = buildMarkdownCodePreview(src)
 	}
 	s.codePreviewCache[id] = entry
 	return entry
@@ -3427,7 +3438,7 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 	})
 }
 
-func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, canon, src string) {
+func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, canon, src string, readOnly bool) {
 	const (
 		maxPreviewMermaidEdges = 120
 	)
@@ -3436,6 +3447,10 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 	now := time.Now()
 	f14 := s.scale(14)
 	prev := s.cachedCodePreviewFor(id, canon, src)
+	if canon == "markdown" {
+		s.renderMarkdownCodePreview(c, idx, b, prev.mdPreview, readOnly)
+		return
+	}
 	previewPeers := s.collabCodePreviewPeers(idx, b)
 
 	if canon == "csv" && len(prev.csvRows) > 0 {

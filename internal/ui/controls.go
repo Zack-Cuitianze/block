@@ -662,6 +662,17 @@ func TogglePill(c *ui.Context, id, label string, value *bool, disabled bool) boo
 	})
 }
 
+// MenuRowSwitchSpec configures an inline trailing toggle switch inside a MenuRow.
+type MenuRowSwitchSpec struct {
+	ID       string
+	ProbeID  string
+	Label    string
+	Checked  bool
+	Tooltip  string
+	Disabled bool
+	OnToggle func(bool)
+}
+
 // MenuItemSpec describes a row in an Ocean Paper floating menu.
 type MenuItemSpec struct {
 	ID            string
@@ -673,6 +684,7 @@ type MenuItemSpec struct {
 	Icon          *icons.Icon
 	CustomIcon    func(c *ui.Context, size float32, colors theme.IconColors)
 	Checked       bool
+	Switch        *MenuRowSwitchSpec
 	Danger        bool
 	Separator     bool
 	Disabled      bool
@@ -718,6 +730,9 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	menuItemRad := MenuPx(theme.RadiusSM)
 	if glassMode {
 		menuItemRad = MenuPx(theme.RadiusListG)
+	}
+	if item.Switch != nil {
+		return renderMenuRowWithSwitch(c, pal, item, highlighted, cursor, glassMode, menuItemH, menuItemRad)
 	}
 	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).
 		Padding(0, MenuPx(theme.Space10), 0, MenuPx(theme.Space10+item.Indent)).Gap(MenuPx(theme.Space8)).
@@ -836,6 +851,166 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		Probe(row, item.ID)
 	}
 	if row.Clicked() && item.OnClick != nil {
+		trackMenu(item.ID)
+		item.OnClick()
+	}
+	return row
+}
+
+// renderMenuRowWithSwitch renders a menu row with an inline trailing switch as a sibling
+// of the left action button so clicking the switch never bubbles into the row's OnClick.
+func renderMenuRowWithSwitch(
+	c *ui.Context,
+	pal theme.Palette,
+	item MenuItemSpec,
+	highlighted bool,
+	cursor ui.Cursor,
+	glassMode bool,
+	menuItemH, menuItemRad float32,
+) ui.Element {
+	hoverPill := ui.Transparent
+	row := ui.Row(c).FillWidth().Height(menuItemH).
+		Padding(0, MenuPx(theme.Space10), 0, 0).Gap(MenuPx(theme.Space8)).
+		AlignItems(ui.Center).Justify(ui.Start).Radius(menuItemRad)
+	RevealOnHighlight(row, highlighted && !item.Disabled)
+	rawHover := row.Hovered() && !item.SuppressHover
+	hovered := (rawHover || highlighted) && !item.Disabled
+	active := hovered
+
+	fg, iconLine := pal.Text, pal.MenuIcon
+	bg := ui.Transparent
+	switch {
+	case item.Danger && active:
+		bg = pal.MenuDangerHoverBG
+		fg, iconLine = pal.MenuDangerHoverFG, pal.MenuDangerHoverFG
+	case item.Danger:
+		fg, iconLine = pal.MenuDangerFG, pal.MenuDangerFG
+	case hovered:
+		bg = pal.MenuHover
+	}
+	muted := pal.MenuMuted
+	if glassMode {
+		g := pal.Glass(false)
+		bg = glassGhostBackground(g, hovered, false, item.Checked)
+		if item.Danger && active {
+			bg = glassToneBackground(pal.Danger, hovered, false)
+			fg, iconLine = pal.MenuDangerFG, pal.MenuDangerFG
+		}
+		fg = pal.GlassTextColor(fg, bg)
+		muted = pal.TextSecondary
+		if hovered && !item.Checked && !item.Danger && !theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			hoverPill, bg = bg, ui.Transparent
+		}
+		applyGlassControlColors(row, pal, c.Preferences(), bg, ui.Transparent)
+	} else {
+		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	}
+	if item.Danger && active {
+		muted = fg
+	}
+	if item.Disabled {
+		row.Opacity(theme.DisabledOpacity)
+	}
+
+	var actionClicked bool
+	row.Children(func() {
+		action := ui.ButtonBase(c.Key("menu-action")).Grow(1).MinWidth(0).FillHeight().
+			Padding(0, 0, 0, MenuPx(theme.Space10+item.Indent)).Gap(MenuPx(theme.Space8)).
+			AlignItems(ui.Center).Justify(ui.Start).
+			Radius(menuItemRad).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).
+			Label(item.Label).FocusRing(false)
+		action.Children(func() {
+			if item.Icon != nil || item.CustomIcon != nil {
+				var ic theme.IconColors
+				lit := active || item.Checked
+				switch {
+				case item.Danger:
+					ic = pal.TintedIconColors(iconLine)
+					lit = false
+				default:
+					ic = pal.DuoIconColors(iconLine)
+				}
+				if item.Icon != nil {
+					icons.DrawAnimated(c.Key("menu-icon"), *item.Icon, MenuPx(theme.IconRow), ic, lit)
+				} else {
+					if lit && ic.Lit {
+						ic = pal.LitDuoIconColors(iconLine)
+					}
+					item.CustomIcon(c, MenuPx(theme.IconRow), ic)
+				}
+			}
+			label := HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
+				FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
+			if item.Hint == "" || !item.HintFlex {
+				label.Grow(1).MinWidth(0)
+			}
+			if item.Hint != "" {
+				hint := ui.Text(c.Key("menu-hint"), item.Hint).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
+					TextColor(muted).SingleLine().Shrink(0)
+				if item.HintFlex {
+					hintW, _ := c.MeasureText(0, ui.Span{Text: item.Hint, Font: "monospace", Size: MenuPx(theme.FontMeta)})
+					hintMin := min(float32(math.Ceil(float64(hintW)))+1, MenuPx(theme.Space24*3))
+					hint.Grow(1).Basis(0).MinWidth(hintMin).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
+				}
+			} else if item.Shortcut != "" {
+				ShortcutLabel(c.Key("menu-shortcut"), item.Shortcut, ShortcutLabelStyle{
+					FontSize:   MenuPx(theme.FontMeta),
+					LineHeight: MenuPx(theme.LineMeta),
+					Color:      muted,
+					IsShortcut: true,
+				})
+			}
+			if item.HasSubmenu {
+				chevIC := pal.DuoIconColors(pal.MenuMuted)
+				chevLit := active
+				if item.Danger && active {
+					chevIC = pal.TintedIconColors(fg)
+					chevLit = false
+				} else if glassMode {
+					chevIC = pal.DuoIconColors(muted)
+				}
+				icons.DrawAnimated(c.Key("menu-submenu"), icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
+			}
+		})
+		actionClicked = action.Clicked()
+
+		swSpec := item.Switch
+		swVal := swSpec.Checked
+		swID := swSpec.ID
+		if swID == "" && item.ID != "" {
+			swID = item.ID + "-switch"
+		}
+		swLabel := swSpec.Label
+		if swLabel == "" {
+			swLabel = swSpec.Tooltip
+		}
+		if swLabel == "" {
+			swLabel = item.Label
+		}
+		if SwitchWithOptions(c, SwitchOptions{
+			ID:              swID,
+			ProbeID:         swSpec.ProbeID,
+			Label:           swLabel,
+			Value:           &swVal,
+			Size:            SwitchCompact,
+			Disabled:        item.Disabled || swSpec.Disabled,
+			Tooltip:         swSpec.Tooltip,
+			FollowMenuScale: true,
+		}) && swSpec.OnToggle != nil {
+			swSpec.OnToggle(swVal)
+		}
+
+		// Keep the conditional hover pill last so mounting/unmounting it never shifts
+		// sibling child indices and triggers content-arrival fades on the row.
+		if hoverPill.A > 0 {
+			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).ZIndex(-1).Transition(MenuHoverPillTransitionFor(item.HoverScope))
+		}
+	})
+	if item.ID != "" {
+		Probe(row, item.ID)
+	}
+	if actionClicked && item.OnClick != nil {
 		trackMenu(item.ID)
 		item.OnClick()
 	}

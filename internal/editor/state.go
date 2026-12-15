@@ -20,6 +20,20 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
+var defaultRenderMarkdownCodeBlocks atomic.Bool
+
+// SetDefaultRenderMarkdownCodeBlocks sets the process-wide default for rendering
+// Markdown code blocks in Block view (inherited by newly created or preview sessions).
+func SetDefaultRenderMarkdownCodeBlocks(enabled bool) {
+	defaultRenderMarkdownCodeBlocks.Store(enabled)
+}
+
+// DefaultRenderMarkdownCodeBlocks reports the process-wide default for rendering
+// Markdown code blocks in Block view.
+func DefaultRenderMarkdownCodeBlocks() bool {
+	return defaultRenderMarkdownCodeBlocks.Load()
+}
+
 // Position identifies a rune offset within a block by block index.
 type Position struct {
 	Block  int
@@ -403,10 +417,12 @@ type Session struct {
 	annotFlashAlpha       float32
 
 	// Code block UI
-	codeLangMenuBlock model.BlockID
-	codeLangScroll    ui.ScrollState
-	codeCopiedBlock   model.BlockID
-	codeCopiedUntil   time.Time
+	codeLangMenuBlock                model.BlockID
+	codeLangScroll                   ui.ScrollState
+	codeCopiedBlock                  model.BlockID
+	codeCopiedUntil                  time.Time
+	renderMarkdownCodeBlocks         bool
+	OnRenderMarkdownCodeBlocksChange func(bool)
 
 	fileEmbeds map[model.BlockID]*fileEmbed
 
@@ -604,52 +620,53 @@ type ContextMenuExtra struct {
 func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host model.WorkspaceHost) *Session {
 	d := normalizeDoc(doc)
 	s := &Session{
-		notePath:           notePath,
-		inlineTitleDraft:   inlineTitleDisplayName(notePath),
-		doc:                d,
-		codec:              codec,
-		host:               host,
-		focusedBlock:       defaultFocusedBlock(d),
-		hoveredBlock:       -1,
-		dragOverIdx:        -1,
-		dragTargetIdx:      -1,
-		dragSlot:           -1,
-		dragLevelKey:       [2]int{-2, -2},
-		dragDropFrom:       -1,
-		dragDropTo:         -1,
-		mouseOriginBlock:   -1,
-		blockHandles:       make(map[model.BlockID]ui.Handle),
-		richInputs:         make(map[model.BlockID]*appUi.RichInputState),
-		tableInputs:        make(map[tableCellKey]*appUi.RichInputState),
-		blockDocRects:      make(map[model.BlockID]ui.Rect),
-		blockTextDocRects:  make(map[model.BlockID]ui.Rect),
-		tableCellDocRects:  make(map[tableCellKey]tableCellGeom),
-		textLayoutCache:    make(map[model.BlockID]cachedBlockLayout),
-		codeSyntaxCache:    make(map[model.BlockID]cachedCodeSyntax),
-		codePreviewCache:   make(map[model.BlockID]cachedCodePreview),
-		tableColCache:      make(map[model.BlockID]cachedTableCols),
-		tableGridGeoms:     make(map[model.BlockID]tableGridGeom),
-		tableHScrolls:      make(map[model.BlockID]*ui.ScrollState),
-		docRev:             1,
-		folded:             make(map[model.BlockID]bool),
-		foldTails:          make(map[model.BlockID]model.BlockID),
-		imageCache:         make(map[string]ui.ImageSource),
-		imageLastFrame:     make(map[string]uint64),
-		imageAspect:        make(map[string]float32),
-		imageLoading:       make(map[string]bool),
-		imageFailed:        make(map[string]bool),
-		videoPlayers:       make(map[string]*ui.VideoPlayer),
-		videoAspect:        make(map[string]float32),
-		videoLastFrame:     make(map[string]uint64),
-		videoFailed:        make(map[string]bool),
-		videoPosterCache:   make(map[string]ui.ImageSource),
-		videoPosterLoading: make(map[string]bool),
-		videoPosterFailed:  make(map[string]bool),
-		videoPlayRequested: make(map[string]bool),
-		imageDocRects:      make(map[model.BlockID]ui.Rect),
-		overlayBtnRects:    make(map[string]ui.Rect),
-		overlayPanelRects:  make(map[string]ui.Rect),
-		annotRowHeights:    make(map[string]float32),
+		notePath:                 notePath,
+		inlineTitleDraft:         inlineTitleDisplayName(notePath),
+		doc:                      d,
+		codec:                    codec,
+		host:                     host,
+		focusedBlock:             defaultFocusedBlock(d),
+		hoveredBlock:             -1,
+		dragOverIdx:              -1,
+		dragTargetIdx:            -1,
+		dragSlot:                 -1,
+		dragLevelKey:             [2]int{-2, -2},
+		dragDropFrom:             -1,
+		dragDropTo:               -1,
+		mouseOriginBlock:         -1,
+		blockHandles:             make(map[model.BlockID]ui.Handle),
+		richInputs:               make(map[model.BlockID]*appUi.RichInputState),
+		tableInputs:              make(map[tableCellKey]*appUi.RichInputState),
+		blockDocRects:            make(map[model.BlockID]ui.Rect),
+		blockTextDocRects:        make(map[model.BlockID]ui.Rect),
+		tableCellDocRects:        make(map[tableCellKey]tableCellGeom),
+		textLayoutCache:          make(map[model.BlockID]cachedBlockLayout),
+		codeSyntaxCache:          make(map[model.BlockID]cachedCodeSyntax),
+		codePreviewCache:         make(map[model.BlockID]cachedCodePreview),
+		tableColCache:            make(map[model.BlockID]cachedTableCols),
+		tableGridGeoms:           make(map[model.BlockID]tableGridGeom),
+		tableHScrolls:            make(map[model.BlockID]*ui.ScrollState),
+		docRev:                   1,
+		folded:                   make(map[model.BlockID]bool),
+		foldTails:                make(map[model.BlockID]model.BlockID),
+		imageCache:               make(map[string]ui.ImageSource),
+		imageLastFrame:           make(map[string]uint64),
+		imageAspect:              make(map[string]float32),
+		imageLoading:             make(map[string]bool),
+		imageFailed:              make(map[string]bool),
+		videoPlayers:             make(map[string]*ui.VideoPlayer),
+		videoAspect:              make(map[string]float32),
+		videoLastFrame:           make(map[string]uint64),
+		videoFailed:              make(map[string]bool),
+		videoPosterCache:         make(map[string]ui.ImageSource),
+		videoPosterLoading:       make(map[string]bool),
+		videoPosterFailed:        make(map[string]bool),
+		videoPlayRequested:       make(map[string]bool),
+		imageDocRects:            make(map[model.BlockID]ui.Rect),
+		overlayBtnRects:          make(map[string]ui.Rect),
+		overlayPanelRects:        make(map[string]ui.Rect),
+		annotRowHeights:          make(map[string]float32),
+		renderMarkdownCodeBlocks: DefaultRenderMarkdownCodeBlocks(),
 	}
 	s.docRevAtomic.Store(s.docRev)
 	s.savedMarkdown = s.initialSavedMarkdown()
@@ -1306,6 +1323,59 @@ func (s *Session) LastFormatColors() *model.LastFormatColors {
 	}
 	cp := *s.lastFormatColors
 	return &cp
+}
+
+// RenderMarkdownCodeBlocks reports whether Markdown code blocks render in Block view.
+func (s *Session) RenderMarkdownCodeBlocks() bool {
+	if s == nil {
+		return DefaultRenderMarkdownCodeBlocks()
+	}
+	return s.renderMarkdownCodeBlocks
+}
+
+// SetRenderMarkdownCodeBlocks switches Markdown code block rendering between source
+// and Block view without marking the note dirty or recording undo history.
+func (s *Session) SetRenderMarkdownCodeBlocks(enabled bool) {
+	if s == nil || s.renderMarkdownCodeBlocks == enabled {
+		return
+	}
+	s.renderMarkdownCodeBlocks = enabled
+	if s.doc != nil {
+		for i := range s.doc.Blocks {
+			b := &s.doc.Blocks[i]
+			if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "markdown" {
+				b.ShowSource = false
+				if enabled && strings.TrimSpace(b.Code) != "" && s.focusedBlock == i {
+					s.multiSelFocusPending = true
+				}
+			}
+		}
+	}
+	s.virtIndex = nil
+	clear(s.codeVirtCache)
+	clear(s.codePreviewCache)
+}
+
+func (s *Session) toggleRenderMarkdownCodeBlocks() {
+	if s == nil {
+		return
+	}
+	next := !s.renderMarkdownCodeBlocks
+	s.SetRenderMarkdownCodeBlocks(next)
+	if s.OnRenderMarkdownCodeBlocksChange != nil {
+		s.OnRenderMarkdownCodeBlocksChange(next)
+	}
+}
+
+func (s *Session) isMarkdownBlockPreview(canon string) bool {
+	return canon == "markdown" && s != nil && s.renderMarkdownCodeBlocks
+}
+
+func (s *Session) isCodeBlockPreviewable(canon, code string) bool {
+	if s == nil {
+		return codepreview.IsPreviewLanguage(canon)
+	}
+	return codepreview.IsPreviewLanguage(canon) || s.isMarkdownBlockPreview(canon) || s.pluginPreview(canon, code) != nil
 }
 
 func (s *Session) blockHandle(id model.BlockID) *ui.Handle {

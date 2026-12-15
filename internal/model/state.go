@@ -142,19 +142,19 @@ type ExportAIDeco struct {
 }
 
 type ExportPreferences struct {
-	Format      ExportFormat  `json:"format,omitempty"`
-	Theme       string        `json:"theme,omitempty"` // legacy alias ("light", "dark", "current") or ExportTheme name
-	Style       ExportTheme   `json:"style,omitempty"`
-	LightStyle  ExportTheme   `json:"light_style,omitempty"`
-	DarkStyle   ExportTheme   `json:"dark_style,omitempty"`
+	Format        ExportFormat  `json:"format,omitempty"`
+	Theme         string        `json:"theme,omitempty"` // legacy alias ("light", "dark", "current") or ExportTheme name
+	Style         ExportTheme   `json:"style,omitempty"`
+	LightStyle    ExportTheme   `json:"light_style,omitempty"`
+	DarkStyle     ExportTheme   `json:"dark_style,omitempty"`
 	ShowTitle     *bool         `json:"show_title,omitempty"`
 	Watermark     *bool         `json:"watermark,omitempty"`
 	WatermarkText string        `json:"watermark_text,omitempty"`
 	AIDeco        *bool         `json:"ai_deco,omitempty"`
-	IncludeMeta bool          `json:"includeMeta,omitempty"`
-	Width       int           `json:"width,omitempty"`
-	Title       string        `json:"-"`
-	AIDecoData  *ExportAIDeco `json:"-"`
+	IncludeMeta   bool          `json:"includeMeta,omitempty"`
+	Width         int           `json:"width,omitempty"`
+	Title         string        `json:"-"`
+	AIDecoData    *ExportAIDeco `json:"-"`
 }
 
 // OpenKind classifies any opened file in a tab (matching thinkly-fast/src/files/classify.rs).
@@ -244,69 +244,70 @@ type PersistedTabBinding struct {
 
 // AppState matches ~/Library/Application Support/Block/state.json 1:1.
 type AppState struct {
-	Folder               string                         `json:"folder,omitempty"`
-	Notebooks            []string                       `json:"notebooks,omitempty"`
-	NotebookIdentities   map[string]string              `json:"notebook_identities,omitempty"`
-	FileOrder            map[string][]string            `json:"file_order,omitempty"`
-	IgnoredSearchFolders []string                       `json:"ignored_search_folders,omitempty"`
-	SidebarWidth         *float32                       `json:"sidebar_width,omitempty"`
-	SidebarCollapsed     bool                           `json:"sidebar_collapsed,omitempty"`
-	AIPanelWidth         *float32                       `json:"ai_panel_width,omitempty"`
-	AIFullscreen         bool                           `json:"ai_fullscreen,omitempty"`
-	Theme                ThemeMode                      `json:"theme,omitempty"`
-	LegacyPalette        string                         `json:"interface_theme,omitempty"` // Only used for one-time plugin migration.
-	AccentColor          AccentColor                    `json:"accent_color,omitempty"`
-	Language             LanguageMode                   `json:"language,omitempty"`
-	FontFamily           FontChoice                     `json:"font_family,omitempty"`
-	FontSmoothing        *bool                          `json:"font_smoothing,omitempty"`
-	AssetsFolder         string                         `json:"assets_folder,omitempty"`
-	HideAssetsFolder     *bool                          `json:"hide_assets_folder,omitempty"`
-	HideNonMarkdownFiles *bool                          `json:"hide_non_markdown_files,omitempty"`
-	ShowHiddenFiles      bool                           `json:"show_hidden_files,omitempty"`
-	SourceSoftWrap       bool                           `json:"source_soft_wrap,omitempty"`
-	HiddenFolderRegex    string                         `json:"hidden_folder_regex,omitempty"`
-	FolderRules          []FolderRule                   `json:"folder_rules,omitempty"`
-	ShortcutSearch       string                         `json:"shortcut_search,omitempty"`
-	ShortcutQuick        string                         `json:"shortcut_quick,omitempty"`
-	CustomShortcuts      map[string]string              `json:"custom_shortcuts,omitempty"`
-	OpenTabs             []string                       `json:"open_tabs,omitempty"`
-	ActiveTab            string                         `json:"active_tab,omitempty"`
-	TabBindings          map[string]PersistedTabBinding `json:"tab_bindings,omitempty"`
-	LastFormatColors     *LastFormatColors              `json:"last_format_colors,omitempty"`
-	ExportPreferences    *ExportPreferences             `json:"export_preferences,omitempty"`
-	ExportDirectory      string                         `json:"export_directory,omitempty"`
-	MainWindowBounds     *SavedWindowBounds             `json:"main_window_bounds,omitempty"`
-	EditorZoom           *float32                       `json:"editor_zoom,omitempty"`
-	AppZoom              *float32                       `json:"app_zoom,omitempty"`
-	QuickEditorZoom      *float32                       `json:"quick_editor_zoom,omitempty"`
-	SearchWindowZoom     *float32                       `json:"search_window_zoom,omitempty"`
-	EditorFont           string                         `json:"editor_font,omitempty"`
-	CodeFont             string                         `json:"code_font,omitempty"`
-	LineHeight           LineHeightMode                 `json:"line_height,omitempty"`
-	QuickWindowBounds    *SavedWindowBounds             `json:"quick_window_bounds,omitempty"`
-	SearchWindowBounds   *SavedWindowBounds             `json:"search_window_bounds,omitempty"`
-	SearchDialogSize     *SavedModalSize                `json:"search_dialog_size,omitempty"`
-	SearchListWidth      *float32                       `json:"search_list_width,omitempty"`
-	FeedbackDraft        *FeedbackDraft                 `json:"feedback_draft,omitempty"`
-	UpdateSource         string                         `json:"update_source,omitempty"`
-	UpdateChannel         string                         `json:"update_channel,omitempty"`
-	UpdateAutoDownloadOff bool                           `json:"update_auto_download_off,omitempty"`
-	LastUpdatedFrom      string                         `json:"last_updated_from,omitempty"`
-	TelemetryOff         bool                           `json:"telemetry_off,omitempty"`
-	BrandDeco            BrandDeco                      `json:"brand_deco,omitzero"`
-	TreeSort             TreeSortMode                   `json:"tree_sort,omitempty"`
-	OutlineView          OutlineViewMode                `json:"outline_view,omitempty"`
-	PinnedTitlebarTools   []string                       `json:"pinned_titlebar_tools,omitempty"`
-	UnpinnedTitlebarTools []string                       `json:"unpinned_titlebar_tools,omitempty"`
-	PinnedPluginButtons   []string                       `json:"pinned_plugin_buttons,omitempty"`
-	UnpinnedPluginButtons []string                       `json:"unpinned_plugin_buttons,omitempty"`
-	PluginToolbarPosition string                         `json:"plugin_toolbar_position,omitempty"`
-	WindowGlass           *bool                          `json:"window_glass,omitempty"`
-	ShowNoteTitle         *bool                          `json:"show_note_title,omitempty"`
-	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
-	MindMapShortcutsSeen  bool                           `json:"mindmap_shortcuts_seen,omitempty"`
-	LaunchAtLogin         bool                           `json:"launch_at_login,omitempty"`
-	CloseToTray           bool                           `json:"close_to_tray"` // Persist false: Windows defaults to true.
+	Folder                   string                         `json:"folder,omitempty"`
+	Notebooks                []string                       `json:"notebooks,omitempty"`
+	NotebookIdentities       map[string]string              `json:"notebook_identities,omitempty"`
+	FileOrder                map[string][]string            `json:"file_order,omitempty"`
+	IgnoredSearchFolders     []string                       `json:"ignored_search_folders,omitempty"`
+	SidebarWidth             *float32                       `json:"sidebar_width,omitempty"`
+	SidebarCollapsed         bool                           `json:"sidebar_collapsed,omitempty"`
+	AIPanelWidth             *float32                       `json:"ai_panel_width,omitempty"`
+	AIFullscreen             bool                           `json:"ai_fullscreen,omitempty"`
+	Theme                    ThemeMode                      `json:"theme,omitempty"`
+	LegacyPalette            string                         `json:"interface_theme,omitempty"` // Only used for one-time plugin migration.
+	AccentColor              AccentColor                    `json:"accent_color,omitempty"`
+	Language                 LanguageMode                   `json:"language,omitempty"`
+	FontFamily               FontChoice                     `json:"font_family,omitempty"`
+	FontSmoothing            *bool                          `json:"font_smoothing,omitempty"`
+	AssetsFolder             string                         `json:"assets_folder,omitempty"`
+	HideAssetsFolder         *bool                          `json:"hide_assets_folder,omitempty"`
+	HideNonMarkdownFiles     *bool                          `json:"hide_non_markdown_files,omitempty"`
+	ShowHiddenFiles          bool                           `json:"show_hidden_files,omitempty"`
+	SourceSoftWrap           bool                           `json:"source_soft_wrap,omitempty"`
+	HiddenFolderRegex        string                         `json:"hidden_folder_regex,omitempty"`
+	FolderRules              []FolderRule                   `json:"folder_rules,omitempty"`
+	ShortcutSearch           string                         `json:"shortcut_search,omitempty"`
+	ShortcutQuick            string                         `json:"shortcut_quick,omitempty"`
+	CustomShortcuts          map[string]string              `json:"custom_shortcuts,omitempty"`
+	OpenTabs                 []string                       `json:"open_tabs,omitempty"`
+	ActiveTab                string                         `json:"active_tab,omitempty"`
+	TabBindings              map[string]PersistedTabBinding `json:"tab_bindings,omitempty"`
+	LastFormatColors         *LastFormatColors              `json:"last_format_colors,omitempty"`
+	ExportPreferences        *ExportPreferences             `json:"export_preferences,omitempty"`
+	ExportDirectory          string                         `json:"export_directory,omitempty"`
+	MainWindowBounds         *SavedWindowBounds             `json:"main_window_bounds,omitempty"`
+	EditorZoom               *float32                       `json:"editor_zoom,omitempty"`
+	AppZoom                  *float32                       `json:"app_zoom,omitempty"`
+	QuickEditorZoom          *float32                       `json:"quick_editor_zoom,omitempty"`
+	SearchWindowZoom         *float32                       `json:"search_window_zoom,omitempty"`
+	EditorFont               string                         `json:"editor_font,omitempty"`
+	CodeFont                 string                         `json:"code_font,omitempty"`
+	LineHeight               LineHeightMode                 `json:"line_height,omitempty"`
+	QuickWindowBounds        *SavedWindowBounds             `json:"quick_window_bounds,omitempty"`
+	SearchWindowBounds       *SavedWindowBounds             `json:"search_window_bounds,omitempty"`
+	SearchDialogSize         *SavedModalSize                `json:"search_dialog_size,omitempty"`
+	SearchListWidth          *float32                       `json:"search_list_width,omitempty"`
+	FeedbackDraft            *FeedbackDraft                 `json:"feedback_draft,omitempty"`
+	UpdateSource             string                         `json:"update_source,omitempty"`
+	UpdateChannel            string                         `json:"update_channel,omitempty"`
+	UpdateAutoDownloadOff    bool                           `json:"update_auto_download_off,omitempty"`
+	LastUpdatedFrom          string                         `json:"last_updated_from,omitempty"`
+	TelemetryOff             bool                           `json:"telemetry_off,omitempty"`
+	BrandDeco                BrandDeco                      `json:"brand_deco,omitzero"`
+	TreeSort                 TreeSortMode                   `json:"tree_sort,omitempty"`
+	OutlineView              OutlineViewMode                `json:"outline_view,omitempty"`
+	PinnedTitlebarTools      []string                       `json:"pinned_titlebar_tools,omitempty"`
+	UnpinnedTitlebarTools    []string                       `json:"unpinned_titlebar_tools,omitempty"`
+	PinnedPluginButtons      []string                       `json:"pinned_plugin_buttons,omitempty"`
+	UnpinnedPluginButtons    []string                       `json:"unpinned_plugin_buttons,omitempty"`
+	PluginToolbarPosition    string                         `json:"plugin_toolbar_position,omitempty"`
+	WindowGlass              *bool                          `json:"window_glass,omitempty"`
+	ShowNoteTitle            *bool                          `json:"show_note_title,omitempty"`
+	MindMapTutorialSeen      bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
+	MindMapShortcutsSeen     bool                           `json:"mindmap_shortcuts_seen,omitempty"`
+	RenderMarkdownCodeBlocks bool                           `json:"render_markdown_code_blocks,omitempty"`
+	LaunchAtLogin            bool                           `json:"launch_at_login,omitempty"`
+	CloseToTray              bool                           `json:"close_to_tray"` // Persist false: Windows defaults to true.
 }
 
 const (

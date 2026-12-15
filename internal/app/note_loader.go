@@ -782,6 +782,8 @@ func (w *Workspace) installPreparedNoteOnMain(res preparedNoteLoad) {
 			sess.SetAIEnabled(w.ai.Enabled())
 			sess.SetOutlineViewMode(st.OutlineView)
 			sess.SetLastFormatColors(st.LastFormatColors)
+			sess.SetRenderMarkdownCodeBlocks(st.RenderMarkdownCodeBlocks)
+			sess.OnRenderMarkdownCodeBlocksChange = w.setRenderMarkdownCodeBlocks
 		}
 		sess.SetDiskFingerprint(res.fingerprint)
 		sess.SetPathScopeAnchor(res.prep.NoteDir, res.prep.NoteDirInfo, res.prep.ProjRoot, res.prep.ProjRootInfo, res.prep.NoteBelongsToProj)
@@ -894,6 +896,8 @@ func (w *Workspace) tryInstallCachedNoteSync(clean string, binding model.Verifie
 			sess.SetAIEnabled(w.ai.Enabled())
 			sess.SetOutlineViewMode(st.OutlineView)
 			sess.SetLastFormatColors(st.LastFormatColors)
+			sess.SetRenderMarkdownCodeBlocks(st.RenderMarkdownCodeBlocks)
+			sess.OnRenderMarkdownCodeBlocksChange = w.setRenderMarkdownCodeBlocks
 			sess.SetInlineTitleEnabled(st.ShowNoteTitleOn())
 			noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(clean, folder)
 			sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
