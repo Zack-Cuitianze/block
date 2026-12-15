@@ -7270,12 +7270,14 @@ func (w *Workspace) SetAppZoomPct(pct int) {
 	w.RequestRedraw()
 }
 
-// StepAppZoom steps the whole-interface zoom up (+1) or down (-1) by one step.
+// StepAppZoom steps the whole-interface zoom up (+1) or down (-1) by one step, or resets it (0).
 func (w *Workspace) StepAppZoom(delta int) {
 	if delta > 0 {
 		w.SetAppZoomPct(w.AppZoomPct() + MainZoomStepPct)
 	} else if delta < 0 {
 		w.SetAppZoomPct(w.AppZoomPct() - MainZoomStepPct)
+	} else {
+		w.SetAppZoomPct(100)
 	}
 }
 
@@ -8477,7 +8479,7 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 			return
 		}
 		if c.Shortcut(ui.Cmd, ui.Key0) {
-			w.modals.ResetSearchScopeAll()
+			w.modals.ResetSearchWindow()
 			return
 		}
 		if matchAction("global_summon") {

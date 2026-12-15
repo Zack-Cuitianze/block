@@ -635,13 +635,23 @@ func (s *SearchWindowController) StepZoom(deltaPct int) float32 {
 	return s.setSearchZoom(float32(next) / 100.0)
 }
 
-// HandleZoomShortcut steps the standalone search window zoom (+1 / -1) independently from the main window.
+func (s *SearchWindowController) resetWindow() {
+	s.setSearchZoom(1)
+	s.mu.Lock()
+	win := s.win
+	s.mu.Unlock()
+	resetFloatingWindowBounds(win, int(searchWindowWidth), int(searchWindowHeight), int(searchWindowMinWidth), int(searchWindowMinH), s.persistBoundsNow)
+}
+
+// HandleZoomShortcut adjusts or resets the standalone window independently of the main window.
 func (s *SearchWindowController) HandleZoomShortcut(delta int) {
 	switch {
 	case delta > 0:
 		s.StepZoom(quickStepZoomPct)
 	case delta < 0:
 		s.StepZoom(-quickStepZoomPct)
+	default:
+		s.resetWindow()
 	}
 }
 
@@ -730,11 +740,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 						s.runSearch()
 					}
 				},
-				onResetScopeAll: func() {
-					if s.st.resetScopeAll() {
-						s.runSearch()
-					}
-				},
+				onResetZoom:   s.resetWindow,
 				onStepAppZoom: s.HandleZoomShortcut,
 				onClose:       s.Hide,
 				dragWindow:    true,
@@ -813,9 +819,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(ui.Cmd, ui.Key0) {
-		if s.st.resetScopeAll() {
-			s.runSearch()
-		}
+		s.resetWindow()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
 		s.HandleZoomShortcut(1)

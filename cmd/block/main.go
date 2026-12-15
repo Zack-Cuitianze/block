@@ -363,6 +363,14 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(0)
 				return
 			}
+			if ws.SearchWindow().IsFocused() {
+				ws.SearchWindow().HandleZoomShortcut(0)
+				return
+			}
+			if ws.Modals().IsSearchOpen() {
+				ws.Modals().ResetSearchWindow()
+				return
+			}
 			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}

@@ -810,6 +810,17 @@ func resolveFloatingWindowBoundsFromDisplays(saved *model.SavedWindowBounds, dis
 	return mygo.Rectangle{Width: defaultW, Height: defaultH}, false
 }
 
+// Restore the initial layout on the window's display, even when the pointer is elsewhere.
+func resetFloatingWindowBounds(win *mygo.Window, width, height, minW, minH int, persist func(*mygo.Window)) {
+	if win == nil || !mygo.App.IsReady() {
+		return
+	}
+	display := mygo.Screen.DisplayMatching(win.Bounds())
+	rect, _ := resolveFloatingWindowBoundsFromDisplays(nil, []mygo.Display{display}, nil, width, height, minW, minH)
+	win.SetBounds(rect)
+	persist(win)
+}
+
 func isRectVisibleOnDisplays(r mygo.Rectangle, displays []mygo.Display) bool {
 	if len(displays) == 0 {
 		return true
@@ -1248,7 +1259,9 @@ func (q *QuickNoteController) HandleZoomShortcut(mode int) {
 	sess := q.sessions[q.activeSlot]
 	win := q.win
 	q.mu.Unlock()
-	if sess != nil && sess.HandleMindMapZoom(mode) {
+	// A focused map also resets, but must not swallow the window reset.
+	mapHandled := sess != nil && sess.HandleMindMapZoom(mode)
+	if mapHandled && mode != 0 {
 		if win != nil {
 			win.Invalidate()
 		}
@@ -1786,9 +1799,14 @@ func (q *QuickNoteController) StepZoom(deltaPct int) float32 {
 	return q.setQuickZoom(float32(next) / 100.0)
 }
 
-// ResetZoom resets Quick Note editor zoom back to 100%.
+// ResetZoom restores both the Quick Note zoom and window layout.
 func (q *QuickNoteController) ResetZoom() float32 {
-	return q.setQuickZoom(1.0)
+	zoom := q.setQuickZoom(1)
+	q.mu.Lock()
+	win := q.win
+	q.mu.Unlock()
+	resetFloatingWindowBounds(win, quickDefaultWidth, quickDefaultHeight, quickMinWidth, quickMinHeight, q.persistBoundsNow)
+	return zoom
 }
 
 func (q *QuickNoteController) setQuickZoom(z float32) float32 {
@@ -1983,11 +2001,10 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			c.Invalidate()
 		}
 	} else if c.Shortcut(ui.Cmd, ui.Key0) {
-		if mindMapZoomOwner && sess.HandleMindMapZoomContext(c, 0) {
-			c.Invalidate()
-		} else {
-			zoom = q.ResetZoom()
+		if mindMapZoomOwner {
+			sess.HandleMindMapZoomContext(c, 0)
 		}
+		zoom = q.ResetZoom()
 	}
 	if c.Zoom() != zoom {
 		c.SetZoom(zoom)

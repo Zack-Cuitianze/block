@@ -588,15 +588,16 @@ func (m *Manager) IsSearchOpen() bool {
 	return m.searchOpen
 }
 
-// ResetSearchScopeAll resets the workspace search scope to All Folders (`Cmd+0`).
-func (m *Manager) ResetSearchScopeAll() {
+// ResetSearchWindow restores the centered modal without changing the query or scope.
+func (m *Manager) ResetSearchWindow() {
 	if !m.searchOpen {
 		return
 	}
-	if m.resetScopeAll() {
-		m.runSearch()
+	m.searchDialogW, m.searchDialogH = 0, 0
+	m.persistSearchDialogSize()
+	if m.OnStepAppZoom != nil {
+		m.OnStepAppZoom(0)
 	}
-	m.searchInputHandle.Focus()
 	m.requestRedraw()
 }
 
@@ -1229,11 +1230,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 								m.runSearch()
 							}
 						},
-						onResetScopeAll: func() {
-							if m.resetScopeAll() {
-								m.runSearch()
-							}
-						},
+						onResetZoom:   m.ResetSearchWindow,
 						onStepAppZoom: m.OnStepAppZoom,
 						onClose:       m.CloseSearch,
 					},
@@ -1303,9 +1300,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 			}
 		}
 		if backdrop.OverlayShortcut(ui.Cmd, ui.Key0) {
-			if m.resetScopeAll() {
-				m.runSearch()
-			}
+			m.ResetSearchWindow()
 		}
 		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyEqual) || backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
 			if m.OnStepAppZoom != nil {
@@ -1347,7 +1342,7 @@ type searchHeaderCallbacks struct {
 	onAcceptScope   func()
 	onOpenSelected  func()
 	onToggleScope   func()
-	onResetScopeAll func()
+	onResetZoom     func()
 	onStepAppZoom   func(delta int)
 	onClose         func()
 	// dragWindow 让独立搜索小窗能按住输入框四周拖动（小窗没有标题栏和底栏）。
@@ -1461,8 +1456,8 @@ func renderSearchHeaderView(
 				}
 			case ui.Key0:
 				if k.Mods == ui.Cmd {
-					if cb.onResetScopeAll != nil {
-						cb.onResetScopeAll()
+					if cb.onResetZoom != nil {
+						cb.onResetZoom()
 					}
 					return true
 				}
