@@ -76,10 +76,6 @@ type BlockState struct {
 
 	Camera               Camera
 	CameraInit           bool
-	wheelZoomAt          time.Time
-	wheelZoomIn          bool
-	preciseZoomAt        time.Time
-	preciseZoomBudget    float64
 	gestureUntil         time.Time
 	AutoFitPending       bool
 	EnsureVisiblePending bool
@@ -1590,19 +1586,21 @@ type camGlide struct {
 	start          time.Time
 }
 
-// zoomGlide eases discrete wheel / button / shortcut zoom around a screen anchor.
+// zoomGlide smoothly damps wheel / button / shortcut zoom toward targetScale
+// in log-scale space while keeping the pointer's world anchor fixed.
 type zoomGlide struct {
-	fromScale, toScale float32
-	sx, sy             float32
-	wx, wy             float32
-	last               Camera
-	start              time.Time
+	active      bool
+	targetScale float32
+	sx, sy      float32
+	wx, wy      float32
+	last        Camera
+	lastTick    time.Time
 }
 
 const (
-	focusDuration     = 150 * time.Millisecond
-	camGlideDuration  = 200 * time.Millisecond
-	zoomGlideDuration = 140 * time.Millisecond
+	focusDuration    = 150 * time.Millisecond
+	camGlideDuration = 200 * time.Millisecond
+	zoomGlideRate    = 22.0 // exponential damping rate (1/s); ~95% settled in ~135ms
 )
 
 // trackFocus notices selection and edit changes wherever they came from
@@ -1683,31 +1681,44 @@ func (st *BlockState) advanceCamGlide(c *ui.Context) {
 	c.Invalidate()
 }
 
-// advanceZoomGlide eases discrete zoom changes while keeping the anchor point fixed.
-func (st *BlockState) advanceZoomGlide(c *ui.Context) {
+// advanceZoomGlide smoothly chases the target zoom scale in log space so rapid
+// wheel ticks accumulate cleanly and settle without restart stutter.
+func (st *BlockState) advanceZoomGlide(c *ui.Context) bool {
 	g := &st.zoomGlide
-	if g.start.IsZero() {
-		return
+	if !g.active {
+		return false
 	}
-	if st.Camera != g.last || !st.mapMotionEnabled() || g.fromScale <= 0 || g.toScale <= 0 {
+	if st.Camera != g.last || !st.mapMotionEnabled() || st.Camera.Scale <= 0 || g.targetScale <= 0 {
 		*g = zoomGlide{}
-		return
+		return false
 	}
-	t := clampFloat32(float32(time.Since(g.start))/float32(zoomGlideDuration), 0, 1)
-	if t >= 1 {
-		st.Camera.Scale = g.toScale
-		st.Camera.X = g.wx - g.sx/g.toScale
-		st.Camera.Y = g.wy - g.sy/g.toScale
+	now := time.Now()
+	dt := now.Sub(g.lastTick).Seconds()
+	if dt < 0 {
+		dt = 0
+	} else if dt > 0.05 {
+		dt = 0.05
+	}
+	g.lastTick = now
+
+	curLog := math.Log(float64(st.Camera.Scale))
+	tgtLog := math.Log(float64(g.targetScale))
+	diff := tgtLog - curLog
+	if math.Abs(diff) < 0.0015 {
+		st.Camera.Scale = g.targetScale
+		st.Camera.X = g.wx - g.sx/g.targetScale
+		st.Camera.Y = g.wy - g.sy/g.targetScale
 		*g = zoomGlide{}
-		return
+		return true
 	}
-	e := 1 - (1-t)*(1-t)*(1-t)
-	scale := g.fromScale * float32(math.Pow(float64(g.toScale/g.fromScale), float64(e)))
+	alpha := 1 - math.Exp(-zoomGlideRate*dt)
+	scale := float32(math.Exp(curLog + diff*alpha))
 	st.Camera.Scale = scale
 	st.Camera.X = g.wx - g.sx/scale
 	st.Camera.Y = g.wy - g.sy/scale
 	g.last = st.Camera
 	c.Invalidate()
+	return true
 }
 
 func (st *BlockState) motionFor(n *Node) *nodeMotion {
@@ -4419,6 +4430,9 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					}
 					return false
 				}
+				if st.zoomGlide.active {
+					c.Invalidate()
+				}
 				if before != st.Camera {
 					st.saveDiffSheetCamera()
 					if st.gestureUntil.IsZero() {
@@ -4477,6 +4491,9 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 			canvas.Cursor(ui.CursorDefault)
 		}
 
+		if st.advanceZoomGlide(c) {
+			st.saveDiffSheetCamera()
+		}
 		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 			if st.Root == nil || r.W <= 0 || r.H <= 0 {
 				return
@@ -5823,6 +5840,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if !st.cameraInput(ev, fullscreen || st.hand) {
 				return false
 			}
+			if st.zoomGlide.active {
+				c.Invalidate()
+			}
 			if before != st.Camera && st.gestureUntil.IsZero() {
 				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 			}
@@ -6676,7 +6696,7 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 }
 
 func (st *BlockState) cameraMoving() bool {
-	return st.Panning || !st.gestureUntil.IsZero()
+	return st.Panning || st.zoomGlide.active || !st.gestureUntil.IsZero()
 }
 
 func (st *BlockState) finishGesture(c *ui.Context) bool {
@@ -6691,58 +6711,61 @@ func (st *BlockState) finishGesture(c *ui.Context) bool {
 	return !st.Panning
 }
 
-// On Windows, MyGo delivers fractional Ctrl+wheel ticks as InputZoom.
-// Use only the direction and share one step limit across both event kinds.
+// zoomGesture translates pinch and Cmd/Ctrl+wheel events into responsive,
+// accumulated zoom without dropping rapid wheel ticks.
 func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
-	const step = 1.36
-	const interval = 80 * time.Millisecond
 	if ev.Momentum || st.Panning {
 		return false
 	}
-	in := ev.DY < 0
 	switch {
 	case ev.Kind == ui.InputZoom:
 		if !(ev.Scale > 0) || ev.Scale == 1 {
 			return false
 		}
+		scale := clampFloat32(ev.Scale, 0.5, 2.0)
 		if runtime.GOOS != "windows" {
-			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*clampFloat32(ev.Scale, 1/step, step))
+			// Native trackpad pinch: 1:1 with fingers.
+			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*scale)
 			return true
 		}
-		in = ev.Scale > 1
+		st.zoomBySmooth(ev.X, ev.Y, scale)
+		return true
 	case ev.DY == 0:
 		return false
-	case ev.Precise && runtime.GOOS != "windows":
-		// Preserve small deltas without giving accelerated or high-rate
-		// drivers an unlimited zoom jump. Discard excess, never queue it.
-		elapsed := max(0, ev.Time.Sub(st.preciseZoomAt).Seconds())
-		st.preciseZoomAt = ev.Time
-		budget := min(0.18, st.preciseZoomBudget+elapsed*7.2)
-		delta := min(budget, max(-budget, -float64(ev.DY)*0.018))
-		st.preciseZoomBudget = budget - math.Abs(delta)
-		if delta == 0 {
-			return false
+	case ev.Precise:
+		delta := -float64(ev.DY) * 0.008
+		if delta > 0.5 {
+			delta = 0.5
+		} else if delta < -0.5 {
+			delta = -0.5
 		}
-		st.zoomAt(ev.X, ev.Y, st.Camera.Scale*float32(math.Exp(delta)))
+		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(delta)))
+		return true
+	default:
+		notchUnit := 40.0
+		if runtime.GOOS == "windows" {
+			notchUnit = 99.0
+		}
+		notches := -float64(ev.DY) / notchUnit
+		if notches > 4 {
+			notches = 4
+		} else if notches < -4 {
+			notches = -4
+		}
+		// ~20% per notch; rapid consecutive ticks accumulate directly into the
+		// glide target and follow macOS wheel acceleration naturally.
+		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(notches*0.18)))
 		return true
 	}
-	now := ev.Time
-	if in == st.wheelZoomIn && !now.Before(st.wheelZoomAt) && now.Sub(st.wheelZoomAt) < interval {
-		return false
-	}
-	st.wheelZoomAt, st.wheelZoomIn = now, in
-	factor := float32(step)
-	if !in {
-		factor = 1 / float32(step)
-	}
-	st.zoomBySmooth(ev.X, ev.Y, factor)
-	return true
 }
 
 func (st *BlockState) zoomBySmooth(sx, sy, factor float32) {
+	if !(factor > 0) || factor == 1 {
+		return
+	}
 	base := st.Camera.Scale
-	if !st.zoomGlide.start.IsZero() && st.Camera == st.zoomGlide.last && st.zoomGlide.toScale > 0 {
-		base = st.zoomGlide.toScale
+	if st.zoomGlide.active && st.Camera == st.zoomGlide.last && st.zoomGlide.targetScale > 0 {
+		base = st.zoomGlide.targetScale
 	}
 	if base <= 0 {
 		base = 1
@@ -6766,15 +6789,21 @@ func (st *BlockState) zoomToSmooth(sx, sy, targetScale float32) {
 		return
 	}
 	wx, wy := st.Camera.ScreenToWorld(sx, sy)
+	lastTick := st.zoomGlide.lastTick
+	if !st.zoomGlide.active || st.Camera != st.zoomGlide.last {
+		// Seed a 10ms initial step so the very first rendered frame responds
+		// immediately instead of waiting a full frame interval.
+		lastTick = time.Now().Add(-10 * time.Millisecond)
+	}
 	st.zoomGlide = zoomGlide{
-		fromScale: st.Camera.Scale,
-		toScale:   targetScale,
-		sx:        sx,
-		sy:        sy,
-		wx:        wx,
-		wy:        wy,
-		last:      st.Camera,
-		start:     time.Now(),
+		active:      true,
+		targetScale: targetScale,
+		sx:          sx,
+		sy:          sy,
+		wx:          wx,
+		wy:          wy,
+		last:        st.Camera,
+		lastTick:    lastTick,
 	}
 }
 
@@ -6894,10 +6923,10 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			st.FitCanvas()
 			return true
 		case ui.KeyEqual:
-			st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, st.Camera.Scale*1.15)
+			st.ZoomBy(1.15)
 			return true
 		case ui.KeyMinus:
-			st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, st.Camera.Scale/1.15)
+			st.ZoomBy(1.0 / 1.15)
 			return true
 		}
 		return false
@@ -6919,10 +6948,10 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			st.ResetZoom()
 			return true
 		case ui.KeyEqual:
-			st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, st.Camera.Scale*1.15)
+			st.ZoomBy(1.15)
 			return true
 		case ui.KeyMinus:
-			st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, st.Camera.Scale/1.15)
+			st.ZoomBy(1.0 / 1.15)
 			return true
 		case ui.KeyL:
 			st.ToggleLayout()
