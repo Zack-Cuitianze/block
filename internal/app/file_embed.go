@@ -58,10 +58,18 @@ func (w *Workspace) NewFilePreview(target model.VerifiedFileTarget) editor.FileP
 		return nil
 	}
 	entry.page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return false })
-	entry.page.SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
+	entry.page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		if isExternalHTTPURL(req.URL) || (req.UserInitiated && isHTMLPreviewAppScheme(req.URL)) {
+			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(req.URL)
+		}
+		return nil
+	})
 	entry.unsubNav = entry.page.OnWillNavigate(func(ev *mygo.NavigateEvent) {
 		if ev != nil && !isAllowedHTMLPreviewNavigation(ev.URL, token) {
 			ev.PreventDefault()
+			if ev.UserInitiated && (isExternalHTTPURL(ev.URL) || isHTMLPreviewAppScheme(ev.URL)) {
+				go func(u string) { _ = mygo.Shell.OpenExternal(u) }(ev.URL)
+			}
 		}
 	})
 	registerHTMLPreviewSession(token, &htmlPreviewSession{page: entry.page, entryName: entry.entryName, kind: kind, inlineTarget: &target})
