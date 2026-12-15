@@ -80,7 +80,7 @@ func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 			if btn.Clicked() {
 				click()
 			}
-			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
+			ui.Text(c.Key(id+"-sep"), "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 		}
 		if canExpandNav {
 			navPadX := theme.Space8
@@ -89,13 +89,13 @@ func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 			}
 			crumb("settings-appearance-nav", theme.Tr("设置", "Settings"), navPadX, toggleNav)
 		} else {
-			ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-			ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
+			ui.Text(c.Key("settings-appearance-nav-txt"), theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			ui.Text(c.Key("settings-appearance-nav-sep"), "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 		}
 		if m.appearancePage != "" {
 			crumb("settings-appearance-back", appearancePageTitle(""), theme.Space8, func() { m.setAppearancePage("") })
 		}
-		bui.FadeText(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
+		bui.FadeText(c.Key("appearance-crumb-title"), appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
 	})
 }
 
@@ -161,10 +161,10 @@ func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightM
 	bui.SettingsGroup(c, theme.Tr("排版预览", "Preview"), nil, func() {
 		ui.Column(c.Key("type-sample")).FillWidth().MinWidth(0).Padding(theme.Space20).Gap(theme.Space6).Children(func() {
 			if st.ShowNoteTitleOn() {
-				ui.Text(c, theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+				ui.Text(c.Key("type-sample-title"), theme.Tr("山间手记", "Mountain notes")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			}
-			ui.Text(c, theme.Tr("清晨六点，山谷还浸在雾里。\n沿着小路向前走，第一缕光落在屋顶。", "At six the valley is still in mist.\nThe first light falls on the rooftops.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
-			ui.Text(c, `const sunrise = "06:12";`).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+			ui.Text(c.Key("type-sample-body"), theme.Tr("清晨六点，山谷还浸在雾里。\n沿着小路向前走，第一缕光落在屋顶。", "At six the valley is still in mist.\nThe first light falls on the rooftops.")).Font(theme.ResolvedEditorFont()).FontSize(theme.FontEditor).FixedLineHeight(theme.FontEditor * lh.Factor()).TextColor(pal.Text)
+			ui.Text(c.Key("type-sample-code"), `const sunrise = "06:12";`).Font(theme.ResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 		})
 	})
 }

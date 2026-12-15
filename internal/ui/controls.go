@@ -451,12 +451,12 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 			if opts.Style == ButtonSecondary || opts.Style == ButtonGhost || opts.Style == ButtonAccentOutline || opts.Style == ButtonAccentSoft || opts.Style == ButtonModalCancel {
 				spCol = pal.Accent
 			}
-			sp := ui.Spinner(c).FontSize(spinnerSize).TextColor(spCol)
+			sp := ui.Spinner(c.Key("btn-spinner")).FontSize(spinnerSize).TextColor(spCol)
 			if a11yLabel != "" {
 				sp.Label(a11yLabel)
 			}
 		} else if opts.LeadingDot {
-			ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
+			ui.Box(c.Key("btn-dot")).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
 				Radius(theme.RadiusPill).Background(fg).Shrink(0)
 		} else if opts.Leading != nil || opts.LeadingCustom != nil {
 			var ic theme.IconColors
@@ -478,12 +478,12 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 				ic = pal.TintedIconColors(pal.Accent)
 			}
 			if opts.Leading != nil {
-				icons.DrawAnimated(c, *opts.Leading, theme.IconAction, ic, hovered || pressed)
+				icons.DrawAnimated(c.Key("btn-leading"), *opts.Leading, theme.IconAction, ic, hovered || pressed)
 			} else {
 				opts.LeadingCustom(theme.IconAction, ic, hovered || pressed)
 			}
 		}
-		txt := ui.Text(c, opts.Label).FontSize(fontSize).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(fg).SingleLine()
+		txt := ui.Text(c.Key("btn-label"), opts.Label).FontSize(fontSize).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(fg).SingleLine()
 		if opts.TabularLabelWidth > 0 {
 			ApplyUIFontFeatures(txt.Width(opts.TabularLabelWidth).TextAlign(ui.End).Shrink(0), "tnum")
 		}
@@ -628,23 +628,19 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				if isAct || hovered || pressed {
 					col = pal.Text
 				}
-				if opt.Spinning || opt.DotColor != nil || opt.Badge != "" {
-					ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-						if opt.Spinning {
-							ui.Spinner(c).FontSize(theme.FontMeta).TextColor(pal.Accent).Label(opt.Label)
-						} else if opt.DotColor != nil {
-							ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-								Radius(theme.RadiusPill).Background(*opt.DotColor).Shrink(0)
-						}
-						ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).
-							FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
-						if opt.Badge != "" {
-							CountTag(c, opt.Badge, isAct)
-						}
-					})
-					return
-				}
-				ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
+				ui.Row(c.Key("seg-content")).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					if opt.Spinning {
+						ui.Spinner(c.Key("seg-spinner")).FontSize(theme.FontMeta).TextColor(pal.Accent).Label(opt.Label)
+					} else if opt.DotColor != nil {
+						ui.Box(c.Key("seg-dot")).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
+							Radius(theme.RadiusPill).Background(*opt.DotColor).Shrink(0)
+					}
+					ui.Text(c.Key("seg-label"), opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).
+						FontWeight(weight).TextColor(col).SingleLine().Ellipsis("…")
+					if opt.Badge != "" {
+						CountTag(c.Key("seg-badge"), opt.Badge, isAct)
+					}
+				})
 			})
 		}
 	})
@@ -769,10 +765,6 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		row.Opacity(theme.DisabledOpacity)
 	}
 	row.Children(func() {
-		if hoverPill.A > 0 {
-			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).ZIndex(-1).Transition(MenuHoverPillTransitionFor(item.HoverScope))
-		}
 		if item.Icon != nil || item.CustomIcon != nil {
 			var ic theme.IconColors
 			lit := active || item.Checked
@@ -784,7 +776,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				ic = pal.DuoIconColors(iconLine)
 			}
 			if item.Icon != nil {
-				icons.DrawAnimated(c, *item.Icon, MenuPx(theme.IconRow), ic, lit)
+				icons.DrawAnimated(c.Key("menu-icon"), *item.Icon, MenuPx(theme.IconRow), ic, lit)
 			} else {
 				if lit && ic.Lit {
 					ic = pal.LitDuoIconColors(iconLine)
@@ -792,19 +784,19 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				item.CustomIcon(c, MenuPx(theme.IconRow), ic)
 			}
 		}
-		label := HighlightedFadeText(c, item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
+		label := HighlightedFadeText(c.Key("menu-label"), item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
 			FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
 		if item.Hint == "" || !item.HintFlex {
 			label.Grow(1).MinWidth(0)
 		}
 		if item.Hint != "" {
-			hint := ui.Text(c, item.Hint).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
+			hint := ui.Text(c.Key("menu-hint"), item.Hint).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
 				TextColor(muted).SingleLine().Shrink(0)
 			if item.HintFlex {
 				hint.Grow(1).Basis(0).MinWidth(MenuPx(theme.Space24 * 5)).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
 			}
 		} else if item.Shortcut != "" {
-			ShortcutLabel(c, item.Shortcut, ShortcutLabelStyle{
+			ShortcutLabel(c.Key("menu-shortcut"), item.Shortcut, ShortcutLabelStyle{
 				FontSize:   MenuPx(theme.FontMeta),
 				LineHeight: MenuPx(theme.LineMeta),
 				Color:      muted,
@@ -820,14 +812,20 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			} else if glassMode {
 				chevIC = pal.DuoIconColors(muted)
 			}
-			icons.DrawAnimated(c, icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
+			icons.DrawAnimated(c.Key("menu-submenu"), icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
 		}
 		if item.Checked {
 			checkColor := pal.Accent
 			if glassMode {
 				checkColor = pal.GlassTextColor(checkColor, bg)
 			}
-			icons.Draw(c, icons.Check, MenuPx(theme.IconMenuCheck), pal.MinimalIconColors(checkColor))
+			icons.Draw(c.Key("menu-check"), icons.Check, MenuPx(theme.IconMenuCheck), pal.MinimalIconColors(checkColor))
+		}
+		// Keep the conditional hover pill last so mounting/unmounting it never shifts
+		// sibling child indices and triggers content-arrival fades on the row.
+		if hoverPill.A > 0 {
+			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).ZIndex(-1).Transition(MenuHoverPillTransitionFor(item.HoverScope))
 		}
 	})
 	if item.ID != "" {

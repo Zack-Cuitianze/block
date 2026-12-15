@@ -115,7 +115,7 @@ func ProgressBarWithColor(c *ui.Context, id string, percent, height float32, fil
 		Background(trackBG).Clip().Role(ui.RoleProgress)
 	shown := SpringTo(track, "pbPct", percent)
 	track.Children(func() {
-		ui.Box(c).WidthPercent(max(0, min(shown, 100))).Height(height).Radius(radius).Background(fill)
+		ui.Box(c).WidthPercent(max(0, min(shown, 100))).Height(height).Radius(radius).Background(fill).Opacity(1)
 	})
 	return track
 }

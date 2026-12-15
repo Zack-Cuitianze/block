@@ -334,7 +334,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 					}
 					btn.Children(func() {
 						if hasPeers {
-							dots := ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0)
+							dots := ui.Row(c.Key("sheet-peers")).AlignItems(ui.Center).Gap(2).Shrink(0)
 							dots.Children(func() {
 								limit := min(len(sPeers), 2)
 								for j := range limit {
@@ -347,7 +347,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 								}
 							})
 						}
-						bui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
+						bui.FadeText(c.Key("sheet-name"), name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
 					if !cb.ReadOnly && btn.DoubleClicked() {
 						st.sheetAction("go", i, cb)
@@ -466,6 +466,7 @@ func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks)
 	bar.Children(func() {
 		for i, g := range groups {
 			if i > 0 {
+				c.Key(fmt.Sprintf("mm-sel-div-%d", i))
 				mapDivider(c)
 			}
 			for _, a := range g {
@@ -1319,9 +1320,9 @@ func (st *BlockState) renderDiffTabs(c *ui.Context, id string, w, reserveRight, 
 					}
 					btn.Children(func() {
 						if hasDot {
-							ui.Box(c).Size(5, 5).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+							ui.Box(c.Key("diff-sheet-dot")).Size(5, 5).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 						}
-						bui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
+						bui.FadeText(c.Key("diff-sheet-name"), name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
 					if btn.Clicked() {
 						st.switchDiffSheet(diff, idx, onSheet)

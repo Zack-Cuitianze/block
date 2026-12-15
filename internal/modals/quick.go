@@ -2347,12 +2347,12 @@ func (q *QuickNoteController) renderPager(c *ui.Context, active int, names [quic
 					ui.Box(c.Key(slotID+"-bar")).Absolute().
 						Left((theme.QuickSlotWidth-theme.QuickSlotActiveBarW)/2).Bottom(theme.QuickSlotActiveBarY).
 						Size(theme.QuickSlotActiveBarW, theme.QuickSlotActiveBarH).
-						Radius(theme.RadiusPill).Background(qn.SlotActiveFG)
+						Radius(theme.RadiusPill).Background(qn.SlotActiveFG).Opacity(1)
 				} else if occupied[slot] {
 					ui.Box(c.Key(slotID+"-dot")).Absolute().
 						Left((theme.QuickSlotWidth-theme.QuickSlotDotSize)/2).Bottom(theme.QuickSlotDotY).
 						Size(theme.QuickSlotDotSize, theme.QuickSlotDotSize).
-						Radius(theme.RadiusPill).Background(qn.SlotOccupiedDot)
+						Radius(theme.RadiusPill).Background(qn.SlotOccupiedDot).Opacity(1)
 				}
 			})
 			internalui.Probe(btn, slotID)

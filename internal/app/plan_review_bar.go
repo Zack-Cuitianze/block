@@ -329,13 +329,13 @@ func (w *Workspace) renderPlanReviewBar(c *ui.Context, pal theme.Palette, active
 							case curOp.Kind == model.PlanOpCreateNote:
 								dotCol = pal.Success
 							}
-							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+							ui.Box(c.Key("plan-bar-picker-dot")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 						}
-						blockui.FadeText(c, curLabel).
+						blockui.FadeText(c.Key("plan-bar-picker-label"), curLabel).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightControl).TextColor(pal.Text).
 							Shrink(1).MinWidth(0)
-						icons.Draw(c, icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
+						icons.Draw(c.Key("plan-bar-picker-chev"), icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
 					})
 					b := picker.Bounds()
 					if w.planReviewBar.menuOpen && b.W > 0 {

@@ -108,9 +108,9 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 				}
 				el.Children(func() {
 					if item.Icon != nil {
-						pluginui.DrawDuoSpec(c, *item.Icon, theme.IconInline, pal.DuoIconColors(fg))
+						pluginui.DrawDuoSpec(c.Key("status-icon"), *item.Icon, theme.IconInline, pal.DuoIconColors(fg))
 					}
-					ui.Text(c, item.Text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(fg).SingleLine()
+					ui.Text(c.Key("status-text"), item.Text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(fg).SingleLine()
 				})
 				bui.Probe(el, key)
 				if item.Command != "" && el.Clicked() {

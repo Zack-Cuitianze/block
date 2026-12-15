@@ -1462,7 +1462,7 @@ func (h *PageHistoryView) Render(
 					return
 				}
 
-				previewCol := blockui.Scroll(c, &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
+				previewCol := blockui.Scroll(c.Key("history-diff-scroll"), &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
 				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()

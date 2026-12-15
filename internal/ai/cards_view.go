@@ -207,9 +207,9 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 						}
 					})
 					if isCreate && pending {
-						ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
+						ui.Text(cUI.Key("plan-create-preview"), theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
 					}
-					ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
+					ui.Text(cUI.Key("plan-badge"), badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
 				})
 				if summary != "" {
 					ui.Text(cUI, summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
@@ -327,7 +327,7 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 		}
 
 		if status == "pending" || status == "applied" || status == "undo_conflict" {
-			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Wrap().Children(func() {
+			ui.Row(cUI.Key("plan-actions")).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Wrap().Children(func() {
 				switch status {
 				case "pending":
 					rejectLabel := theme.Tr("拒绝", "Reject")
@@ -709,7 +709,7 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, m ch
 		}
 
 		enabled := choice != model.ApprovalPending && !submitted
-		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+		ui.Row(cUI.Key("approval-actions")).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			skipBtn := bui.BtnSkip(cUI, "ai-approval-skip", bui.PresetOptions{Disabled: submitted})
 			if skipBtn.Clicked() && !submitted {
 				c.mu.Lock()

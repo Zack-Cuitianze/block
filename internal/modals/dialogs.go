@@ -611,7 +611,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		}
 
 		// Two-column body: snapshot list + diff/preview pane.
-		body := ui.Row(c).FillWidth().Height(bodyHeight)
+		body := ui.Row(c.Key("history-body")).FillWidth().Height(bodyHeight)
 		if glassShell {
 			body.MinWidth(0).Padding(theme.Space12, theme.Space16, theme.Space16, theme.Space16).Gap(theme.GlassGroupGap)
 		}

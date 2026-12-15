@@ -850,13 +850,13 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 										ic = pal.DuoIconColors(pal.Text)
 									}
 									if ent.DrawIcon != nil {
+										iconOp := float32(1)
 										if disabled {
-											ui.Box(c).Shrink(0).Opacity(theme.DisabledOpacity).Children(func() {
-												ent.DrawIcon(c, theme.IconRow, ic, lit)
-											})
-										} else {
-											ent.DrawIcon(c, theme.IconRow, ic, lit)
+											iconOp = theme.DisabledOpacity
 										}
+										ui.Box(c.Key("nav-icon")).Shrink(0).Opacity(iconOp).Children(func() {
+											ent.DrawIcon(c, theme.IconRow, ic, lit)
+										})
 									}
 									col := pal.TextSecondary
 									weight := theme.WeightRegular
@@ -868,7 +868,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									} else if hovered || pressed {
 										col = pal.Text
 									}
-									ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+									ui.Row(c.Key("nav-label")).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 										internalui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1)
 										if ent.Beta {
 											betaCol := pal.TextSecondary
@@ -1864,7 +1864,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				autoDownloadOn = snap.AutoDownload
 			}
 			autoDownloadLabel := theme.Tr("自动下载更新", "Auto-download updates")
-			internalui.SettingsRow(c, autoDownloadLabel, func() {
+			internalui.SettingsRow(c.Key("settings-about-auto-download"), autoDownloadLabel, func() {
 				if internalui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
 					enabled := autoDownloadOn
 					if m.Updater != nil {
@@ -1883,7 +1883,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			}
 			srcModes := []updater.SourceMode{updater.SourceAuto, updater.SourceMirror, updater.SourceGitHub}
 			srcIdx := max(slices.Index(srcModes, srcMode), 0)
-			internalui.SettingsRow(c, theme.Tr("更新源", "Update Source"), func() {
+			internalui.SettingsRow(c.Key("settings-about-update-source"), theme.Tr("更新源", "Update Source"), func() {
 				if internalui.SettingsSegmented(c, "settings-update-source-seg", &srcIdx, []internalui.SegmentOption{
 					{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
 					{ID: "settings-upd-src-mirror", Label: theme.Tr("国内加速", "Mirror")},
@@ -2059,15 +2059,13 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		internalui.RecordBounds(id, r)
 	})
 	btn.Children(func() {
-		if isDefault {
-			suffix, gap := defaultFontSuffix()
-			ui.Row(c).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
-				internalui.FadeText(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
-				ui.Text(c, suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
-			})
-		} else {
-			internalui.FadeText(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
-		}
+		suffix, gap := defaultFontSuffix()
+		ui.Row(c.Key("font-trigger-label")).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
+			internalui.FadeText(c.Key("font-trigger-name"), label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
+			if isDefault {
+				ui.Text(c.Key("font-trigger-default"), suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
+			}
+		})
 		glyph := icons.ChevronDown
 		if open {
 			glyph = icons.ChevronUp
@@ -2076,7 +2074,7 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		if open || hovered || pressed {
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		icons.DrawAnimated(c, glyph, theme.IconMicro, ic, open || hovered || pressed)
+		icons.DrawAnimated(c.Key("font-trigger-chev"), glyph, theme.IconMicro, ic, open || hovered || pressed)
 	})
 	if btn.Clicked() {
 		if open {
@@ -3223,7 +3221,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 			if !hasPlugins {
 				trailing = resetAll
 			}
-			internalui.SettingsGroup(c, theme.Tr("全局", "Global"), trailing, func() {
+			internalui.SettingsGroup(c.Key("settings-shortcuts-global"), theme.Tr("全局", "Global"), trailing, func() {
 				internalui.SettingsRow(c, theme.Tr("全局唤出", "Global Summon"), func() {
 					m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
 				})
@@ -3232,7 +3230,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				})
 			})
 
-			internalui.SettingsGroup(c, theme.Tr("应用内", "In App"), nil, func() {
+			internalui.SettingsGroup(c.Key("settings-shortcuts-inapp"), theme.Tr("应用内", "In App"), nil, func() {
 				internalui.SettingsRow(c, theme.Tr("快速打开", "Quick Open"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-quick-open", "quick_open", EffectiveShortcut(st, "quick_open"))
 				})
@@ -3285,7 +3283,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				groups[idx].cmds = append(groups[idx].cmds, cmd)
 			}
 			for _, grp := range groups {
-				internalui.SettingsGroup(c, grp.name, func() {
+				internalui.SettingsGroup(c.Key("settings-shortcuts-plugin-"+grp.id), grp.name, func() {
 					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(pal.TextSecondary).SingleLine()
 				}, func() {

@@ -236,10 +236,10 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 	}
 	header.Children(func() {
 		if pluginMode {
-			icons.Draw(cUI, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
+			icons.Draw(cUI.Key("ai-header-plugin-icon"), icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
 		}
-		bui.DockTitle(cUI, title, fullscreen)
-		ui.Spacer(cUI)
+		bui.DockTitle(cUI.Key("ai-header-title"), title, fullscreen)
+		ui.Spacer(cUI.Key("ai-header-spacer"))
 
 		if glassShell {
 			capRow := bui.GlassCapsuleSurface(
@@ -1074,7 +1074,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					})
 				}
 
-				centerCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				centerCol := ui.Column(cUI.Key("ai-deck-center")).Grow(1).MinWidth(0)
 				type deckModelCursorKey struct{}
 				deckCursor := ui.Local(centerCol, deckModelCursorKey{}, func() int { return -1 })
 				bui.ObserveMenuPointer(cUI, centerCol, deckCursor)
@@ -1086,7 +1086,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
 						BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
 						if showSearch {
-							icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
+							icons.Draw(cUI.Key("ai-deck-search-icon"), icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
 							q := search
 							sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
 								Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
@@ -1146,10 +1146,10 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							if len(visible) == 0 {
 								hdrTitle = theme.Tr("模型", "Models")
 							}
-							bui.FadeText(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+							bui.FadeText(cUI.Key("ai-deck-hdr-title"), hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						}
 
-						ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+						ui.Row(cUI.Key("ai-deck-hdr-actions")).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 							if showTopBackendTabs {
 								for _, kind := range visible {
 									renderBackendTab(kind, tabSz, tabIco)
@@ -2343,7 +2343,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 			selManaged := managedProviderPreset(selPreset) != nil
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
 				if !selManaged {
-					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Column(cUI.Key("ai-add-provider-name-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
 						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						nm := draftName
 						nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
@@ -2359,7 +2359,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 						}
 					})
 
-					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Column(cUI.Key("ai-add-provider-url-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
 						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						u := draftURL
 						uFrame, uIn := bui.TextInput(cUI, &u, bui.TextInputOptions{
@@ -2378,7 +2378,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					})
 				}
 
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+				ui.Column(cUI.Key("ai-add-provider-apikey-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
 					ui.Text(cUI, theme.Tr("API 密钥", "API Key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 						k := draftKey
@@ -2413,14 +2413,14 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 			})
 
 			if testErr != "" {
-				ui.Box(cUI).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
+				ui.Box(cUI.Key("ai-add-provider-test-err")).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
 					Background(pal.DangerSurface).Children(func() {
 					ui.Text(cUI, testErr).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
 
 			// Footer actions
-			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				tLbl := theme.Tr("连接测试", "Test")
 				tIcon := icons.Zap
 				tStyle := bui.ButtonSecondary
@@ -2917,7 +2917,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			})
 
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+				ui.Column(cUI.Key("ai-add-agent-name-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
 					ui.Text(cUI, theme.Tr("显示名称", "Display Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
 					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
@@ -2936,13 +2936,13 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			})
 
 			if errMsg != "" {
-				ui.Box(cUI).FillWidth().MinWidth(0).Padding(8, 12).Radius(theme.RadiusMD).
+				ui.Box(cUI.Key("ai-add-agent-err")).FillWidth().MinWidth(0).Padding(8, 12).Radius(theme.RadiusMD).
 					Background(pal.DangerSurface).Children(func() {
 					ui.Text(cUI, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
 
-			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(cUI.Key("ai-add-agent-footer")).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				reLbl := theme.Tr("重新检测", "Verify")
 				if probing {
 					reLbl = theme.Tr("检测中…", "Checking…")
@@ -3290,7 +3290,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 				}
 
 				// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
-				annotCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				annotCol := ui.Column(cUI.Key("annot-model-col")).Grow(1).MinWidth(0)
 				type annotModelCursorKey struct{}
 				annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
 				bui.ObserveMenuPointer(cUI, annotCol, annotCursor)

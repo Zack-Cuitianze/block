@@ -8678,10 +8678,10 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				)
 			}
 			for i, it := range items {
-				itemRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
+				itemRow := ui.Row(c.Key(fmt.Sprintf("mm-hint-%d", i))).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				itemRow.Children(func() {
 					if it.dotKey {
-						dotKey := ui.Row(c).Size(theme.KeycapHeight, theme.KeycapHeight).
+						dotKey := ui.Row(c.Key("hint-dot")).Size(theme.KeycapHeight, theme.KeycapHeight).
 							Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 						if theme.GlassShellEnabled() {
 							g := pal.Glass(false)
@@ -8702,11 +8702,11 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent)
 						})
 					}
-					for _, key := range it.keys {
+					for ki, key := range it.keys {
 						if it.highlight {
-							bui.KeycapWithOptions(c, key, bui.KeycapOptions{Accent: true})
+							bui.KeycapWithOptions(c.Key(fmt.Sprintf("hint-k-%d", ki)), key, bui.KeycapOptions{Accent: true})
 						} else {
-							bui.Keycap(c, key)
+							bui.Keycap(c.Key(fmt.Sprintf("hint-k-%d", ki)), key)
 						}
 					}
 					lblCol := pal.TextSecondary
@@ -8715,11 +8715,11 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 						lblCol = pal.Text
 						lblWeight = theme.WeightControl
 					}
-					ui.Text(c, it.label).FontSize(theme.FontMeta).FontWeight(lblWeight).
+					ui.Text(c.Key("hint-lbl"), it.label).FontSize(theme.FontMeta).FontWeight(lblWeight).
 						TextColor(lblCol).SingleLine().Shrink(0)
 				})
 				if it.divider && i < len(items)-1 {
-					ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+					ui.Box(c.Key(fmt.Sprintf("mm-hint-div-%d", i))).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
 				}
 			}
 		})
@@ -8776,7 +8776,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			}
 		}
 
-		ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+		ui.Box(c.Key("mm-sc-sep-"+id)).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
 		scBtn := ui.ButtonBase(c.Key("mm-sc-btn-" + id)).
 			Height(theme.HeightControl).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
 			Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("快捷键", "Shortcuts")).KeepFocus()

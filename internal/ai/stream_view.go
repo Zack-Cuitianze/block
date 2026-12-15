@@ -1601,7 +1601,7 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string,
 
 	thinkBox.Children(func() {
 		if showTitle {
-			ui.Text(cUI, title).
+			ui.Text(cUI.Key("think-title"), title).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).FillWidth()
 		}
@@ -1612,7 +1612,7 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string,
 			if collapsible && !*fullPtr {
 				displayText = truncateThinkPreview(paras, 3, 180)
 			}
-			ui.Text(cUI, displayText).
+			ui.Text(cUI.Key("think-body"), displayText).
 				FontSize(theme.FontSmall).LineHeight(1.55).
 				TextColor(pal.TextSecondary.Alpha(0.84)).FillWidth()
 
@@ -1698,17 +1698,17 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			titleCol = pal.Danger
 		}
 		if live := st.ID == "streaming" && !st.Done; live && detail != "" {
-			bui.FadeText(cUI, detail).
+			bui.FadeText(cUI.Key("step-detail"), detail).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.Text).Grow(1).MinWidth(0)
 		} else {
-			stepTitle := bui.FadeText(cUI, st.Title).
+			stepTitle := bui.FadeText(cUI.Key("step-title"), st.Title).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(titleCol).Shrink(0)
 			if detail == "" {
 				stepTitle.Grow(1).Shrink(1).MinWidth(0)
 			} else {
-				bui.FadeText(cUI, detail).
+				bui.FadeText(cUI.Key("step-detail"), detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			}
@@ -1722,7 +1722,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 		if active {
 			chevCol = pal.TextSecondary
 		}
-		icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
+		icons.DrawStroke(cUI.Key("step-chev"), chev, theme.IconMicro, chevCol)
 	})
 	if row.Clicked() {
 		c.mu.Lock()
@@ -1799,7 +1799,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 				statusLabel = statusBase + " · " + strings.TrimSpace(st.Title)
 			}
 
-			ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
+			ui.Row(cUI.Key("step-detail-status")).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
 				ui.Box(cUI).Size(theme.IconMicro, theme.LineSmall).Center().Shrink(0).Children(func() {
 					switch {
 					case stepFailed:
@@ -1822,7 +1822,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 }
 
 func renderProcessNotesRow(cUI *ui.Context, pal theme.Palette, turnKey string, notes []string) {
-	ui.Row(cUI).FillWidth().MinWidth(0).
+	ui.Row(cUI.Key("ai-process-notes-"+turnKey)).FillWidth().MinWidth(0).
 		Padding(theme.Space2, theme.Space6, 0, theme.Space6).
 		AlignItems(ui.Center).Gap(theme.Space6).Wrap().Children(func() {
 		ui.Text(cUI, theme.Tr("引用", "Refs")).

@@ -355,25 +355,25 @@ func renderTooltipCardBody(c *ui.Context, tip ui.Element, anchor ui.Element, pal
 	tip.Children(func() {
 		ui.Column(c).MinWidth(0).Gap(MenuPx(theme.Space4)).Children(func() {
 			if title != "" || code != "" {
-				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(MenuPx(theme.Space6)).Wrap().Children(func() {
+				ui.Row(c.Key("tip-hdr")).MinWidth(0).AlignItems(ui.Center).Gap(MenuPx(theme.Space6)).Wrap().Children(func() {
 					if title != "" {
-						ui.Text(c, title).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
+						ui.Text(c.Key("tip-title"), title).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
 							FontWeight(theme.WeightControl).TextColor(titleCol).SingleLine()
 					}
 					if code != "" {
-						ui.Text(c, code).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
+						ui.Text(c.Key("tip-code"), code).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
 							FontWeight(theme.WeightMono).TextColor(pal.TooltipSecondaryFG()).SingleLine()
 					}
 				})
 			}
 			if body != "" {
-				ui.Text(c, body).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+				ui.Text(c.Key("tip-body"), body).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
 					FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipPrimaryFG())
 			}
 			if note != "" {
 				noteMargin := MenuPx(theme.Space2)
-				ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
-				ui.Text(c, note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+				ui.Box(c.Key("tip-note-div")).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
+				ui.Text(c.Key("tip-note"), note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
 					FixedLineHeight(MenuPx(theme.LineMeta)).TextColor(pal.TooltipSecondaryFG())
 			}
 		})

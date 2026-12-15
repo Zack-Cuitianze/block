@@ -327,12 +327,12 @@ func WindowDismissDot(c *ui.Context, id, label, tooltip, shortcut string) ui.Ele
 			alpha := min(max(vis, 0), 1)
 			sc := 0.72 + 0.28*vis
 			dot.Children(func() {
-				glyphWrap := ui.Row(c).Size(8, 8).Center()
+				glyphWrap := ui.Row(c).Size(8, 8).Center().Opacity(alpha)
 				if !almostZero(sc-1, 0.01) {
 					glyphWrap.Scale(sc, sc)
 				}
 				glyphWrap.Children(func() {
-					icons.Draw(c, icons.Close, 7, pal.MonoIconColors(pal.Danger.Alpha(alpha)))
+					icons.Draw(c, icons.Close, 7, pal.MonoIconColors(pal.Danger))
 				})
 			})
 		}

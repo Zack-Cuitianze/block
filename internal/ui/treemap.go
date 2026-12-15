@@ -243,14 +243,14 @@ func RenderStorageTreemap(
 				})
 				ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 					if active.FileCount > 0 {
-						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount)).
+						ui.Text(c.Key("tm-hdr-count"), fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount)).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 					}
-					ui.Text(c, FormatBytesIEC(active.Bytes)).
+					ui.Text(c.Key("tm-hdr-bytes"), FormatBytesIEC(active.Bytes)).
 						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
-					ui.Text(c, FormatPercent(active.Bytes, totalBytes)).
+					ui.Text(c.Key("tm-hdr-pct"), FormatPercent(active.Bytes, totalBytes)).
 						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 				})
@@ -320,23 +320,23 @@ func RenderStorageTreemap(
 						WrappedTooltip(c, nameEl, tip)
 						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 							if e.Count > 1 {
-								ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count)).
+								ui.Text(c.Key("tm-row-count"), fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count)).
 									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							}
 							const barTrackW float32 = 56
-							ui.Row(c).Size(barTrackW, theme.Space4).Radius(theme.RadiusPill).Background(pal.Hover).Shrink(0).Children(func() {
+							ui.Row(c.Key("tm-row-bar")).Size(barTrackW, theme.Space4).Radius(theme.RadiusPill).Background(pal.Hover).Shrink(0).Children(func() {
 								if ratio > 0 {
 									fillW := max(float32(3), barTrackW*ratio)
-									ui.Box(c).Size(fillW, theme.Space4).Radius(theme.RadiusPill).Background(activeTC.Dot)
+									ui.Box(c.Key("tm-row-bar-fill")).Size(fillW, theme.Space4).Radius(theme.RadiusPill).Background(activeTC.Dot).Opacity(1)
 								}
 							})
-							ui.Row(c).Width(68).Justify(ui.End).Shrink(0).Children(func() {
+							ui.Row(c.Key("tm-row-bytes")).Width(68).Justify(ui.End).Shrink(0).Children(func() {
 								ui.Text(c, FormatBytesIEC(e.Bytes)).
 									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 									TextColor(pal.Text).Shrink(0).SingleLine()
 							})
-							ui.Row(c).Width(42).Justify(ui.End).Shrink(0).Children(func() {
+							ui.Row(c.Key("tm-row-pct")).Width(42).Justify(ui.End).Shrink(0).Children(func() {
 								ui.Text(c, FormatPercent(e.Bytes, active.Bytes)).
 									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 									TextColor(pal.TextSecondary).Shrink(0).SingleLine()

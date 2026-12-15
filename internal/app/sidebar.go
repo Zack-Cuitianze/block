@@ -2608,6 +2608,15 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											blockui.Probe(iconBtn, "nb-switcher-icon:"+nb)
 											rowIconRect = iconBtn.Bounds()
 											rowIconClicked = iconBtn.Clicked()
+										} else if !missing && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil {
+											// Keep the same ButtonBase element kind while confirming delete so the icon never flashes.
+											iconBtn := ui.ButtonBase(c.Key("nb-switcher-icon:"+nb)).
+												Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
+												Radius(theme.RadiusSM).Cursor(ui.CursorDefault).FocusRing(false).
+												Disabled(true).DimDisabled(false)
+											iconBtn.Children(func() {
+												drawNBRowIcon(checked || rowHover || kbActive, false)
+											})
 										} else {
 											passiveFileIcon(c.Key("nb-switcher-icon:"+nb), func() { drawNBRowIcon(checked || rowHover || kbActive, false) })
 										}

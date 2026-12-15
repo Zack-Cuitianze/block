@@ -1909,13 +1909,13 @@ func renderLightboxStatusCard(
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
 			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(theme.EmptyActionWidth - theme.Space24*2)
 		if len(metaTags) > 0 {
-			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row(c.Key("lb-status-tags")).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
 				for _, tag := range metaTags {
 					SemanticTag(c, TagOptions{Label: tag, Tone: TagNeutral, Mono: true, Compact: true})
 				}
 			})
 		}
-		ui.Text(c, message).
+		ui.Text(c.Key("lb-status-msg"), message).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.TextSecondary)
 		if !loading && onOpenURL != nil {
@@ -2016,13 +2016,13 @@ func renderLightboxFileCard(
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
 			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(max(cardW-theme.Space24*2, 1))
 		if tags := lightboxMetaTags(item); len(tags) > 0 {
-			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row(c.Key("lb-file-tags")).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
 				for _, tag := range tags {
 					SemanticTag(c, TagOptions{Label: tag, Tone: TagNeutral, Mono: true, Compact: true})
 				}
 			})
 		}
-		ui.Text(c, theme.Tr("此文件暂不支持直接预览，可打开所在目录查看。", "Preview unavailable for this file type; open its folder to inspect.")).
+		ui.Text(c.Key("lb-file-msg"), theme.Tr("此文件暂不支持直接预览，可打开所在目录查看。", "Preview unavailable for this file type; open its folder to inspect.")).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.TextSecondary)
 

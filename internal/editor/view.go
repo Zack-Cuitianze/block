@@ -1695,6 +1695,9 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 		if edFont != "" {
 			rt.Font(edFont)
 		}
+		// Keep non-editable text solid when swapping back from RichInput on blur
+		// so moving focus between blocks never triggers a 180ms arrival flash.
+		rt.Opacity(1)
 		if pathCursor {
 			rt.Cursor(ui.CursorPointer)
 		} else {
@@ -1859,7 +1862,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 							lbl = theme.Tr("正在加载图片…", "Loading image…")
 						}
 						if phActive {
-							appUi.SemanticTag(c, appUi.TagOptions{
+							appUi.SemanticTag(c.Key("inline-img-ph-retry"), appUi.TagOptions{
 								Label:   theme.Tr("点击重试", "Click to retry"),
 								Tone:    appUi.TagAccent,
 								Pill:    true,
@@ -1871,7 +1874,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 							txtCol = pal.Text
 						}
 						if lbl != "" {
-							appUi.FadeText(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
+							appUi.FadeText(c.Key("inline-img-ph-label"), lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
 						}
 					})
 				}
@@ -3306,7 +3309,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						})
 					}
 				}
-				rt.Cursor(ui.CursorText)
+				rt.Opacity(1).Cursor(ui.CursorText)
 				s.recordBlockTextLayoutBounds(id, rt)
 				rt.DrawOver(drawCodeOverlay)
 			}
@@ -4036,14 +4039,13 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					appUi.AnimateSurfaceColors(addCol, addColBG, ui.Transparent, false)
 					appUi.TactileCard(addCol, addCol.Hovered(), addCol.Pressed() && !isColDrag, false, isColDrag)
 					addCol.Children(func() {
+						iconBox := ui.Box(c.Key("table-add-col-icon")).Center().IgnoreInput(true)
 						if stickyOK {
-							ui.Box(c.Key("table-add-col-icon")).Absolute().Left(0).Right(0).Top(iconTop).Height(iconSz).
-								Center().IgnoreInput(true).Children(func() {
-								icons.DrawAnimated(c, icons.Plus, iconSz, pal.HoverIconColors(addColActive), addColActive)
-							})
-						} else {
-							icons.DrawAnimated(c, icons.Plus, iconSz, pal.HoverIconColors(addColActive), addColActive)
+							iconBox.Absolute().Left(0).Right(0).Top(iconTop).Height(iconSz)
 						}
+						iconBox.Children(func() {
+							icons.DrawAnimated(c, icons.Plus, iconSz, pal.HoverIconColors(addColActive), addColActive)
+						})
 					})
 					appUi.Probe(addCol, "table-add-col")
 					s.handleTableExtendGesture(c, addCol, idx, id, tableExtendCol, colWidths)
@@ -4372,12 +4374,12 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			var cellPathCursor bool
 			if txt == "" {
 				t = ui.Text(c.Key("cell-txt"), "").PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
-					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
+					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
 			} else {
 				runs := cachedDisplaySpans(box, &cellBlock, tFontSz, weight, edFont, pal)
 				codeRanges := runs.code
 				t = ui.RichText(c.Key("cell-txt"), runs.render...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
-					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
+					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
 				var cellBands []appUi.RichBand
 				findBands := s.tableCellFindBands(blockIdx, cellBase, cellLen)
 				var cellSelRange [2]int
@@ -4968,14 +4970,14 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							}
 						}
 						if canRetry {
-							appUi.SemanticTag(c, appUi.TagOptions{
+							appUi.SemanticTag(c.Key("img-ph-retry"), appUi.TagOptions{
 								Label:   theme.Tr("点击重试", "Click to retry"),
 								Tone:    appUi.TagAccent,
 								Pill:    true,
 								Compact: true,
 							})
 						}
-						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
+						ui.Text(c.Key("img-ph-label"), lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
 					})
 				}
 				if previewExpandable {

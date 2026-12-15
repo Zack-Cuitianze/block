@@ -1087,7 +1087,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			// Floating top-center OSD pill, transient for seek/volume/speed/loop.
 			if !opts.HideVideo && !st.BoostActive && osdActive {
 				osdTop := max(opts.TopInset, theme.Space12)
-				ui.Row(c).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
+				ui.Row(c.Key(opts.ID+"-osd-wrap")).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
 					pill := ui.Row(c.Key(opts.ID+"-osd")).
 						Padding(theme.Space6, theme.Space12).Gap(theme.Space6).
 						AlignItems(ui.Center)
@@ -1099,12 +1099,12 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					}
 					pill.Children(func() {
 						{
-							ApplyUIFontFeatures(ui.Text(c, st.OSDText).
+							ApplyUIFontFeatures(ui.Text(c.Key("osd-text"), st.OSDText).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).
 								TextColor(pal.ImageOverlayBadgeFG()).SingleLine(), "tnum")
 							if st.OSDBadge != "" {
-								ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).
+								ui.Row(c.Key("osd-badge")).Height(theme.KeycapHeight).PaddingX(theme.Space6).
 									Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG().Alpha(0.16)).
 									Shrink(0).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, st.OSDBadge).
@@ -1115,11 +1115,11 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 							}
 							if st.OSDHasVolume {
 								volFrac := float32(clampFloat64(st.OSDVolume, 0, 1))
-								bar := ui.Box(c).Width(theme.VideoOSDVolumeBarW).Height(theme.VideoOSDVolumeBarH).
+								bar := ui.Box(c.Key("osd-vol-bar")).Width(theme.VideoOSDVolumeBarW).Height(theme.VideoOSDVolumeBarH).
 									Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG().Alpha(0.28)).Clip()
 								bar.Children(func() {
 									ui.Box(c).Width(theme.VideoOSDVolumeBarW * volFrac).Height(theme.VideoOSDVolumeBarH).
-										Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG())
+										Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG()).Opacity(1)
 								})
 							}
 						}
@@ -1292,7 +1292,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					if darkDock {
 						timeColor = pal.LightboxChromeMutedFG()
 					}
-					ApplyUIFontFeatures(ui.Text(c, timeStr).
+					ApplyUIFontFeatures(ui.Text(c.Key("vid-time"), timeStr).
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(timeColor).SingleLine().Shrink(0).
 						Margin(0, 0, 0, theme.Space4), "tnum")

@@ -1048,36 +1048,40 @@ func (c *Controller) renderSidebar(
 							c.ToggleShowTitle()
 						}
 						if formatSupportsWatermark(format) {
-							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
-							wmVal := watermark
-							if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
-								c.ToggleWatermark()
-							}
-							if watermark {
-								c.renderWatermarkInput(ctx, watermarkText)
-							}
+							ui.Column(ctx.Key("export-elem-watermark")).FillWidth().Children(func() {
+								ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+								wmVal := watermark
+								if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
+									c.ToggleWatermark()
+								}
+								if watermark {
+									c.renderWatermarkInput(ctx, watermarkText)
+								}
+							})
 						}
 						if formatSupportsAIDeco(format) {
-							c.mu.Lock()
-							aiDeco := c.aiDeco
-							aiReady := c.isAIReadyLocked()
-							aiLoading := c.aiLoading
-							aiErr := c.aiErr
-							aiHint := c.aiHint
-							c.mu.Unlock()
-							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
-							aiVal := aiDeco && aiReady
-							if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
-								c.ToggleAIDeco()
-							}
-							if !aiReady {
-								ui.Box(ctx).FillWidth().Padding(0, 0, 8, 0).Children(func() {
-									ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
-										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-								})
-							} else if aiDeco {
-								c.renderAIDecoPrompt(ctx, pal, aiLoading, aiErr, aiHint)
-							}
+							ui.Column(ctx.Key("export-elem-ai-deco")).FillWidth().Children(func() {
+								c.mu.Lock()
+								aiDeco := c.aiDeco
+								aiReady := c.isAIReadyLocked()
+								aiLoading := c.aiLoading
+								aiErr := c.aiErr
+								aiHint := c.aiHint
+								c.mu.Unlock()
+								ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+								aiVal := aiDeco && aiReady
+								if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
+									c.ToggleAIDeco()
+								}
+								if !aiReady {
+									ui.Box(ctx.Key("export-ai-unready")).FillWidth().Padding(0, 0, 8, 0).Children(func() {
+										ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
+											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+									})
+								} else if aiDeco {
+									c.renderAIDecoPrompt(ctx, pal, aiLoading, aiErr, aiHint)
+								}
+							})
 						}
 					})
 				})
@@ -1094,7 +1098,7 @@ func (c *Controller) renderSidebar(
 		}
 		footer.Children(func() {
 			if notice != "" {
-				noticeRow := ui.Row(ctx).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
+				noticeRow := ui.Row(ctx.Key("export-footer-notice")).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
 				if glassShell {
 					internalui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
 				} else {
@@ -1123,7 +1127,7 @@ func (c *Controller) renderSidebar(
 				})
 			}
 
-			ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
+			ui.Column(ctx.Key("export-footer-actions")).FillWidth().Gap(theme.Space8).Children(func() {
 				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Children(func() {
 					saveLbl := saveButtonLabel(format)
 					saveBtn := renderFooterButton(ctx, pal, "export-save", saveLbl, icons.Download, true, busy)
@@ -1297,27 +1301,27 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 	chipBorder := pal.Export().ChipBorder
 
 	btn.Children(func() {
-		if slidePill {
-			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
-		}
-		ui.Box(ctx).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
+		ui.Box(ctx.Key("swatch-thumb")).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
 			Radius(thumbRadius).
 			Draw(func(p *ui.Painter, r ui.Rect) {
 				c.prewarmThemeThumbs(r.W, r.H)
 				markdown.PaintThemeThumb(p, r, st, thumbRadius)
 				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, max(thumbRadius-0.5, 0), 1)
 			})
-		ui.Row(ctx).FillWidth().PaddingX(theme.Space4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space4).Children(func() {
-			label := ui.Text(ctx, spec.Label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
+		ui.Row(ctx.Key("swatch-footer")).FillWidth().PaddingX(theme.Space4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space4).Children(func() {
+			label := ui.Text(ctx.Key("swatch-label"), spec.Label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
 			if glassShell {
 				label.FixedLineHeight(theme.LineSmall).MaxLines(2)
 			} else {
 				label.SingleLine().Ellipsis("…")
 			}
 			if selected {
-				icons.DrawAnimated(ctx, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), hovered || pressed)
+				icons.DrawAnimated(ctx.Key("swatch-check"), icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), hovered || pressed)
 			}
 		})
+		if slidePill {
+			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
+		}
 	})
 	internalui.Probe(btn, id)
 	return btn.Clicked()
@@ -1329,7 +1333,7 @@ func renderSwitchRow(ctx *ui.Context, pal theme.Palette, id, label string, value
 
 func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label string, value *bool, disabled bool) bool {
 	var changed bool
-	ui.Row(ctx).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+	ui.Row(ctx.Key("export-row-"+id)).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		col := pal.Text
 		if disabled {
 			col = pal.TextSecondary

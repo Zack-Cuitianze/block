@@ -630,7 +630,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 		}
 
 		if ready && wc.codePath == f.dir && wc.code.bitmap != nil {
-			ui.Row(c).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
+			ui.Row(c.Key("collab-folder-share-card")).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
 				Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 				qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
 					Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
@@ -710,8 +710,8 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 		}
 	}
 
-	bui.MenuDivider(c, pal.Hairline, 0)
-	ui.Box(c).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
+	bui.MenuDivider(c.Key("collab-folder-end-div"), pal.Hairline, 0)
+	ui.Box(c.Key("collab-folder-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 		stopIcon := icons.Stop
 		endLabel := theme.Tr("结束本次协同", "End Sharing")
 		if busy {
@@ -885,7 +885,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						copyStyle = bui.ButtonAccentSoft
 					}
 				}
-				ui.Row(c).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
+				ui.Row(c.Key("collab-note-share-card")).FillWidth().Padding(theme.Space10).Gap(theme.Space10).AlignItems(ui.Center).
 					Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.Hairline).Children(func() {
 					qrBtn := ui.Box(c).Key("collab-qr-toggle").Size(collabCompactQRSize, collabCompactQRSize).
 						Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).
@@ -1007,8 +1007,8 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			}
 		}
 		if hostActiveCard {
-			bui.MenuDivider(c, pal.Hairline, 0)
-			ui.Box(c).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
+			bui.MenuDivider(c.Key("collab-note-end-div"), pal.Hairline, 0)
+			ui.Box(c.Key("collab-note-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 				stopIcon := icons.Stop
 				endLabel := theme.Tr("结束本次协同", "End Sharing")
 				if busy {
@@ -1534,7 +1534,7 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 		})
 		ui.Text(c, theme.Tr("只有这台电脑上的 Block 在线，且你已为笔记开启协同，受邀人才能加入和同步。", "Guests can join and sync only while Block is online here and sharing is enabled for the note.")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).FillWidth().Wrap()
 		if d.problem != "" {
-			ui.Text(c, d.problem).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).FillWidth().Wrap()
+			ui.Text(c.Key("collab-settings-problem"), d.problem).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).FillWidth().Wrap()
 		}
 		if d.public != cfg.PublicEnabled || (d.public && strings.TrimSpace(d.server) != cfg.PublicServer) {
 			hosts := wc.mgr.HostedNotes()
@@ -1550,7 +1550,7 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 			if d.checking {
 				label = theme.Tr("正在连接…", "Connecting…")
 			}
-			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
+			ui.Row(c.Key("collab-settings-save-bar")).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
 				if len(hosts) > 0 {
 					warning := theme.Tr("原邀请链接会失效，其他笔记将结束协同。", "Existing links will expire. Sharing will end for other notes.")
 					if restart && len(hosts) == 1 {
@@ -1581,7 +1581,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 		d.guestDrops = make(map[string]*bui.DropdownSelectState)
 	}
 	header := fmt.Sprintf(theme.Tr("已记住的访客（%d）", "Remembered Guests (%d)"), len(allGuests))
-	bui.SettingsGroup(c, header, nil, func() {
+	bui.SettingsGroup(c.Key("collab-remembered-guests"), header, nil, func() {
 		bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, _ := bui.TextInput(c, &d.guestSearch, bui.TextInputOptions{
 				ID:          "collab-guests-search",

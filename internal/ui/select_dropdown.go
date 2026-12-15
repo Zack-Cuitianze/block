@@ -139,9 +139,9 @@ func DropdownSelect(
 
 	btn.Children(func() {
 		if activeSwatch.A > 0 {
-			ui.Box(c).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(activeSwatch).Shrink(0)
+			ui.Box(c.Key("select-swatch")).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(activeSwatch).Shrink(0)
 		}
-		FadeText(c, activeLabel).
+		FadeText(c.Key("select-label"), activeLabel).
 			FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).
 			TextColor(pal.Text).
@@ -155,7 +155,7 @@ func DropdownSelect(
 		if open || hovered || pressed {
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		icons.DrawAnimated(c, glyph, theme.IconInline, ic, open || hovered || pressed)
+		icons.DrawAnimated(c.Key("select-chevron"), glyph, theme.IconInline, ic, open || hovered || pressed)
 	})
 	if btn.Clicked() {
 		state.Open = !state.Open

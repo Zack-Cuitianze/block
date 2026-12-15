@@ -768,7 +768,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 			}
 			if sel != nil || len(refs) > 0 || len(skills) > 0 {
-				tagRow := ui.Row(cUI).FillWidth().Gap(theme.Space6).Wrap()
+				tagRow := ui.Row(cUI.Key("ai-composer-tags")).FillWidth().Gap(theme.Space6).Wrap()
 				tagRow.Children(func() {
 					if sel != nil {
 						c.renderSelectionChip(cUI, pal, sel)

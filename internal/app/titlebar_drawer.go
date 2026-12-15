@@ -94,6 +94,7 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 			renderTitlebarCollabButton(c, p)
 		}
 		if showCollab || showFeedback || m.showAI {
+			c.Key("titlebar-tool-divider")
 			divider()
 		}
 		renderToolDrawerButton(c, p, showCollab, showFeedback)

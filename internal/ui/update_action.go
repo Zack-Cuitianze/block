@@ -322,26 +322,30 @@ func renderUpdateProgressSurface(
 
 	}
 	btn.Children(func() {
-		ui.Row(c.Key("update-prog-content")).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).
+		contentKey := "update-prog-content"
+		if opts.Done {
+			contentKey = "update-done-content"
+		}
+		ui.Row(c.Key(contentKey)).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).
 			Transition(PanelContentSwapTransition()).Children(func() {
 			if opts.Done {
-				icons.Draw(c, icons.Check, checkSize, pal.MinimalIconColors(textCol))
+				icons.Draw(c.Key("update-done-icon"), icons.Check, checkSize, pal.MinimalIconColors(textCol))
 				if opts.DoneLabel != "" {
-					ui.Text(c, opts.DoneLabel).
+					ui.Text(c.Key("update-done-label"), opts.DoneLabel).
 						FontSize(fontSize).FixedLineHeight(lineHeight).
 						FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 				}
 				return
 			}
 			if opts.InCapsule {
-				UpdateProgressRing(c, checkSize, pct)
+				UpdateProgressRing(c.Key("update-prog-ring"), checkSize, pct)
 			}
 			if opts.BusyLabel != "" {
-				ui.Text(c, opts.BusyLabel).
+				ui.Text(c.Key("update-busy-label"), opts.BusyLabel).
 					FontSize(fontSize).FixedLineHeight(lineHeight).
 					FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 			}
-			ui.Text(c, fmt.Sprintf("%d%%", pct)).Font("monospace").
+			ui.Text(c.Key("update-prog-pct"), fmt.Sprintf("%d%%", pct)).Font("monospace").
 				FontSize(fontSize).FixedLineHeight(lineHeight).
 				FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 		})

@@ -80,20 +80,20 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 				st.SeekBy(target, videoSeekStep, now)
 			}
 
-			timeText := func(d time.Duration) {
-				ApplyUIFontFeatures(ui.Text(c, FormatMediaDuration(d)).
+			timeText := func(key string, d time.Duration) {
+				ApplyUIFontFeatures(ui.Text(c.Key(key), FormatMediaDuration(d)).
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 					TextColor(muted).SingleLine().Shrink(0), "tnum")
 			}
-			ui.Box(c).Width(theme.Space4)
-			timeText(pos)
-			ui.Box(c).Grow(1).MinWidth(theme.VideoVolumeSliderW).Children(func() {
+			ui.Box(c.Key("dock-gap-l")).Width(theme.Space4)
+			timeText("dock-pos", pos)
+			ui.Box(c.Key("dock-scrubber-wrap")).Grow(1).MinWidth(theme.VideoVolumeSliderW).Children(func() {
 				renderVideoScrubber(c, opts.ID+"-scrubber", pal, theater, target, st, pos, dur, opts.OnInteract)
 			})
 			if dur > 0 {
-				timeText(dur)
+				timeText("dock-dur", dur)
 			}
-			ui.Box(c).Width(theme.Space4)
+			ui.Box(c.Key("dock-gap-r")).Width(theme.Space4)
 
 			vol := player.Volume()
 			isMuted := player.Muted() || vol <= 0.001

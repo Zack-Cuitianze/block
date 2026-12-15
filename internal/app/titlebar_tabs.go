@@ -485,7 +485,7 @@ func renderTabCollabBadge(c *ui.Context, state collabBadgeState) {
 	if state == collabBadgePaused {
 		tint = pal.Warning
 	}
-	icons.DrawStroke(c, icons.Collab, theme.IconMicro, tint)
+	icons.DrawStroke(c.Key("tab-collab-badge"), icons.Collab, theme.IconMicro, tint)
 }
 
 // A shared cap shrinks only long titles. Reuse the sorted widths for
@@ -518,7 +518,7 @@ func tabDirtyDot(c *ui.Context) ui.Element {
 }
 
 func renderTabPlanDot(c *ui.Context) {
-	dot := ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(theme.Ocean().Accent)
+	dot := ui.Box(c.Key("tab-plan-dot")).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(theme.Ocean().Accent)
 	blockui.Tooltip(c, dot, theme.Tr("AI 待审阅修改", "Pending AI edit"))
 }
 
@@ -1160,7 +1160,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			}
 			tabLabel(c.Key("tab-title"), label, fg)
 			if dirSuffix != "" {
-				tabLabel(c, dirSuffix, pal.MenuMuted)
+				tabLabel(c.Key("tab-dir-suffix"), dirSuffix, pal.MenuMuted)
 			}
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))

@@ -79,18 +79,18 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 	tile.Children(func() {
 		icons.Draw(c, icons.Folder, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-			ui.Text(c, s.Name).
+			ui.Text(c.Key("ft-name"), s.Name).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightRegular).TextColor(pal.Text).
 				SingleLine().MinWidth(0).Shrink(1).Ellipsis("…").TruncateMiddle()
 			if s.Shown {
-				ui.Text(c, theme.Tr("显示", "Shown")).
+				ui.Text(c.Key("ft-shown"), theme.Tr("显示", "Shown")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightRegular).TextColor(pal.TextSecondary).
 					SingleLine().Shrink(0)
 			}
 			if s.Note != "" {
-				ui.Text(c, s.Note).
+				ui.Text(c.Key("ft-note"), s.Note).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightRegular).TextColor(pal.TextSecondary).
 					SingleLine().Shrink(0)

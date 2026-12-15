@@ -510,10 +510,12 @@ func SlidesSelection(c *ui.Context) bool {
 	return theme.GlassShellEnabled() && !theme.GlassUsesOpaqueSurface(c.Preferences())
 }
 
-// SlidingSelectionPill paints the selected-row capsule as the row's first
-// child; rows sharing match pass the capsule between them, so it slides from
-// the old selection to the new one, as the Finder sidebar's does. A list
-// synchronized with another animation can opt into the same timing.
+// SlidingSelectionPill paints the selected-row capsule as an absolute ZIndex(-1)
+// overlay; callers MUST place it as the row's last child so mounting/unmounting
+// it never shifts earlier sibling indices. Rows sharing match pass the capsule
+// between them, so it slides from the old selection to the new one, as the
+// Finder sidebar's does. A list synchronized with another animation can opt into
+// the same timing.
 func SlidingSelectionPill(c *ui.Context, match any, timing ...*ui.Animation) ui.Element {
 	g := theme.Ocean().Glass(false)
 	t := SelectionPillTransition(match)

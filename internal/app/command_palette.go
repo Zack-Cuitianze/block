@@ -311,9 +311,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 								if selected || hovered || pressed {
 									ic = pal.DuoIconColors(pal.Text)
 								}
-								pluginui.DrawDuoSpecAnimated(c, *item.Icon, theme.IconRow, ic, selected || hovered || pressed)
+								pluginui.DrawDuoSpecAnimated(c.Key("cp-icon"), *item.Icon, theme.IconRow, ic, selected || hovered || pressed)
 							}
-							ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+							ui.Column(c.Key("cp-text")).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 								var titleMarks, subMarks [][2]int
 								if strings.TrimSpace(p.query) != "" {
 									titleMarks = fuzzy.HighlightRanges(item.Title, p.query)
@@ -321,15 +321,15 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 										subMarks = fuzzy.HighlightRanges(item.Subtitle, p.query)
 									}
 								}
-								blockui.HighlightedFadeText(c, item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
+								blockui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
 									LineHeight(theme.LineBody / theme.FontBody)
 								if item.Subtitle != "" {
-									blockui.HighlightedFadeText(c, item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
+									blockui.HighlightedFadeText(c.Key("cp-sub"), item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
 										LineHeight(theme.LineSmall / theme.FontSmall)
 								}
 							})
 							if item.Shortcut != "" {
-								blockui.ShortcutKeycap(c, item.Shortcut)
+								blockui.ShortcutKeycap(c.Key("cp-shortcut"), item.Shortcut)
 							}
 						})
 						if slidePill {

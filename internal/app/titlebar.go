@@ -531,10 +531,10 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				renderHiddenMarkUpdateButton(c, p, brandMarkGap)
 			}
 			if p.SidebarWide {
-				ui.Spacer(c)
+				ui.Spacer(c.Key("titlebar-left-spacer"))
 
 				if !p.InSettings {
-					ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Row(c.Key("titlebar-nav-group")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
 						backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
 							ID:          "nav-back",
 							Size:        26,

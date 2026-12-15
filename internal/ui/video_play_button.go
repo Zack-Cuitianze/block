@@ -143,7 +143,7 @@ func renderVideoPulse(c *ui.Context, key string, st *VideoControlState, now time
 		glyph = svgVidPlay
 	}
 	fg := ring.Alpha(0.9 * (1 - t))
-	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
+	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Opacity(1).Children(func() {
 		box := ui.Box(c).Size(theme.VideoPulseSize, theme.VideoPulseSize).Center()
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
@@ -174,7 +174,7 @@ func renderVideoConfetti(c *ui.Context, key string, st *VideoControlState, now t
 	t := float32(el) / float32(videoConfettiDuration)
 	pal := theme.Ocean()
 	colors := []ui.Color{pal.Accent, pal.Success, pal.Warning, pal.AccentHover, pal.Danger}
-	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).IgnoreInput(true).Opacity(1).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 		ease := 1 - (1-t)*(1-t)
 		reach := theme.VideoPulseSize * 0.9

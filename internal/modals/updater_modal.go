@@ -440,26 +440,28 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 						})
 					}
 
-					if snap.ViewMode == updater.ViewByVersion && len(snap.Notes.Versions) > 0 {
-						renderVersionHangingList(c, snap.Notes.Versions, showEn, pal)
-						return
-					}
-
-					tagged := snap.Notes.TaggedForLanguage(showEn)
-					if tagged.IsEmpty() {
-						if snap.Status == updater.StatusError {
+					ui.Column(c.Key("updater-notes-list")).FillWidth().MinWidth(0).Children(func() {
+						if snap.ViewMode == updater.ViewByVersion && len(snap.Notes.Versions) > 0 {
+							renderVersionHangingList(c, snap.Notes.Versions, showEn, pal)
 							return
 						}
-						emptyMsg := updaterTr(showEn, "暂无可展示的更新日志", "No release notes available yet")
-						if snap.Status == updater.StatusChecking {
-							emptyMsg = updaterTr(showEn, "正在获取更新日志…", "Loading release notes…")
+
+						tagged := snap.Notes.TaggedForLanguage(showEn)
+						if tagged.IsEmpty() {
+							if snap.Status == updater.StatusError {
+								return
+							}
+							emptyMsg := updaterTr(showEn, "暂无可展示的更新日志", "No release notes available yet")
+							if snap.Status == updater.StatusChecking {
+								emptyMsg = updaterTr(showEn, "正在获取更新日志…", "Loading release notes…")
+							}
+							ui.Row(c).FillWidth().PaddingY(theme.Space16).Justify(ui.Center).Children(func() {
+								ui.Text(c, emptyMsg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+							})
+							return
 						}
-						ui.Row(c).FillWidth().PaddingY(theme.Space16).Justify(ui.Center).Children(func() {
-							ui.Text(c, emptyMsg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
-						})
-						return
-					}
-					renderTaggedHangingList(c, tagged, snap.Notes.VersionCount > 1, showEn, pal)
+						renderTaggedHangingList(c, tagged, snap.Notes.VersionCount > 1, showEn, pal)
+					})
 				})
 			}
 			if snap.Status == updater.StatusDownloading {
@@ -1046,7 +1048,7 @@ func (m *Manager) renderUpdaterSourcePicker(
 			})
 		}
 		if badgeText != "" {
-			ui.Box(c).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
+			ui.Box(c.Key("upd-src-badge")).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
 				Background(badgeBG).Shrink(0).Children(func() {
 				ui.Text(c, badgeText).Font("monospace").
 					FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
@@ -1057,7 +1059,7 @@ func (m *Manager) renderUpdaterSourcePicker(
 		if open {
 			chev = icons.ChevronDown
 		}
-		icons.Draw(c, chev, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
+		icons.Draw(c.Key("upd-src-chev"), chev, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
 	})
 	if btn.Clicked() {
 		nextOpen := !m.updaterSourceMenu.Open
@@ -1342,18 +1344,18 @@ func (m *Manager) renderUpdaterSourcePopover(
 						FontWeight(theme.WeightControl).TextColor(pal.Text).
 						SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					if !anyProbing && bestCh == route.channel && route.st == updater.ProbeOK {
-						ui.Box(c).Padding(0, theme.Space6).Radius(theme.RadiusXS).
+						ui.Box(c.Key("route-fastest")).Padding(0, theme.Space6).Radius(theme.RadiusXS).
 							Background(uPal.BadgeGoodBG).Shrink(0).Children(func() {
 							ui.Text(c, updaterTr(showEn, "最快", "Fastest")).
 								FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
 								FontWeight(theme.WeightTitle).TextColor(uPal.BadgeGoodFG).SingleLine()
 						})
 					}
-					ui.Box(c).Grow(1).MinWidth(0)
-					ui.Text(c, msText).Font("monospace").
+					ui.Box(c.Key("route-spacer")).Grow(1).MinWidth(0)
+					ui.Text(c.Key("route-ms"), msText).Font("monospace").
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(rowFG).SingleLine().Shrink(0)
-					ui.Box(c).Size(theme.IconAction, theme.IconAction).Center().Shrink(0).Children(func() {
+					ui.Box(c.Key("route-check")).Size(theme.IconAction, theme.IconAction).Center().Shrink(0).Children(func() {
 						if checked {
 							icons.Draw(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent))
 						}
