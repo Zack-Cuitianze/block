@@ -386,11 +386,18 @@ func (c *Controller) streamACP(turn *assistantTurn, kind model.BackendKind, scan
 	}
 	prompting := false
 	conn.onUpdate = func(frame map[string]any) {
-		if frame["method"] != "session/update" || !prompting {
+		if frame["method"] != "session/update" {
 			return
 		}
 		params, _ := frame["params"].(map[string]any)
 		upd, _ := params["update"].(map[string]any)
+		if upd["sessionUpdate"] == "available_commands_update" {
+			c.recordLiveACPCommands(kind, dir, upd)
+			return
+		}
+		if !prompting {
+			return
+		}
 		switch upd["sessionUpdate"] {
 		case "agent_message_chunk":
 			content, _ := upd["content"].(map[string]any)

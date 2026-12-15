@@ -92,16 +92,20 @@ const (
 	pickFolder pickKind = iota
 	pickPage
 	pickSkill
+	pickBackendCommand
 	pickNewConv
 	pickCreatePlugin
 )
 
 type pickItem struct {
-	kind  pickKind
-	value string
-	label string
-	hint  string
-	root  string
+	kind      pickKind
+	value     string
+	label     string
+	hint      string
+	root      string
+	backend   model.BackendKind
+	aliases   []string
+	inputHint string
 }
 
 type questionUIState struct {
@@ -275,6 +279,7 @@ type Controller struct {
 	backendStatuses   map[model.BackendKind]BackendStatus
 	backendModels     map[model.BackendKind][]ModelOption
 	filteredModels    map[model.BackendKind][]ModelOption
+	backendCommands   backendCommandsStore
 	modelStatus       map[model.BackendKind]string
 	modelRefreshed    map[model.BackendKind]time.Time
 	modelGeneration   map[model.BackendKind]uint64
@@ -3272,12 +3277,20 @@ type cachedSkillEntry struct {
 
 func (c *Controller) refreshPickerIfNeeded() {
 	c.mu.Lock()
+	tok, active := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	if !c.pickerInjected && active && strings.HasPrefix(tok, "/") {
+		selected := c.selectedBackendLocked()
+		c.mu.Unlock()
+		c.ensureBackendCommandsAsync(selected, false)
+		c.mu.Lock()
+		tok, active = activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	}
 	if c.pickerInjected || c.host == nil {
 		c.mu.Unlock()
 		return
 	}
 	// Only @, / and restored skill references need a notebook scan.
-	if _, active := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed); !active && len(c.draftSkills) == 0 {
+	if !active && len(c.draftSkills) == 0 {
 		c.mu.Unlock()
 		return
 	}

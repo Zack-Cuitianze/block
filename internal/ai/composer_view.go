@@ -39,12 +39,15 @@ type pickerItemsCache struct {
 	rawRoot     string
 	rawNotePath string
 	pickerRoot  string
+	backend     model.BackendKind
 	foldersHash uint64
 	foldersLen  int
 	pagesHash   uint64
 	pagesLen    int
 	skillsHash  uint64
 	skillsLen   int
+	cmdsHash    uint64
+	cmdsLen     int
 	refsHash    uint64
 	refsLen     int
 	localeEn    bool
@@ -102,9 +105,11 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 	if c.host != nil {
 		rawNotePath = c.host.ActiveNotePath()
 	}
+	selected := c.selectedBackendLocked()
 	foldersHash := hashStringSlice64(c.pickerFolders)
 	pagesHash := hashStringSlice64(c.pickerPages)
 	skillsHash := hashSkillSlice64(c.pickerSkills)
+	cmdsHash, cmdsLen := c.backendCommandsHashLocked(selected)
 	refsHash := hashStringSlice64(c.draftRefs)
 	localeEn := theme.IsEn()
 
@@ -114,12 +119,15 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 		c.pickerCache.rawRoot == rawRoot &&
 		c.pickerCache.rawNotePath == rawNotePath &&
 		c.pickerCache.pickerRoot == c.pickerRoot &&
+		c.pickerCache.backend == selected &&
 		c.pickerCache.foldersLen == len(c.pickerFolders) &&
 		c.pickerCache.foldersHash == foldersHash &&
 		c.pickerCache.pagesLen == len(c.pickerPages) &&
 		c.pickerCache.pagesHash == pagesHash &&
 		c.pickerCache.skillsLen == len(c.pickerSkills) &&
 		c.pickerCache.skillsHash == skillsHash &&
+		c.pickerCache.cmdsLen == cmdsLen &&
+		c.pickerCache.cmdsHash == cmdsHash &&
 		c.pickerCache.refsLen == len(c.draftRefs) &&
 		c.pickerCache.refsHash == refsHash &&
 		c.pickerCache.localeEn == localeEn {
@@ -135,12 +143,15 @@ func (c *Controller) pickerItemsLocked(token string) []pickItem {
 		rawRoot:     rawRoot,
 		rawNotePath: rawNotePath,
 		pickerRoot:  c.pickerRoot,
+		backend:     selected,
 		foldersHash: foldersHash,
 		foldersLen:  len(c.pickerFolders),
 		pagesHash:   pagesHash,
 		pagesLen:    len(c.pickerPages),
 		skillsHash:  skillsHash,
 		skillsLen:   len(c.pickerSkills),
+		cmdsHash:    cmdsHash,
+		cmdsLen:     cmdsLen,
 		refsHash:    refsHash,
 		refsLen:     len(c.draftRefs),
 		localeEn:    localeEn,
@@ -263,7 +274,12 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 				hint:  theme.Tr("开启空白对话", "Start a new chat"),
 			},
 		}
+		existingLower := map[string]bool{
+			"create-plugin": true,
+			"new":           true,
+		}
 		for _, sk := range c.pickerSkills {
+			existingLower[strings.ToLower(strings.TrimSpace(sk.Name))] = true
 			all = append(all, pickItem{
 				kind:  pickSkill,
 				value: sk.Name,
@@ -271,6 +287,7 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 				hint:  sk.Description,
 			})
 		}
+		all = append(all, c.pickerBackendCommandItemsLocked(c.selectedBackendLocked(), existingLower)...)
 		if q == "" {
 			return all
 		}
@@ -285,6 +302,11 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 			case pickNewConv:
 				primary = []string{"new", "新会话", it.label}
 				secondary = []string{it.hint, "开启空白对话", "Start a new chat"}
+			case pickBackendCommand:
+				primary = make([]string, 0, 2+len(it.aliases))
+				primary = append(primary, it.value, it.label)
+				primary = append(primary, it.aliases...)
+				secondary = []string{it.hint, it.inputHint}
 			default:
 				primary = []string{it.value, it.label}
 				secondary = []string{it.hint}
@@ -360,6 +382,8 @@ func (c *Controller) applyPickerChoiceLocked(it pickItem, token string) (newDraf
 		if !containsString(c.draftSkills, it.value) {
 			c.draftSkills = append(c.draftSkills, it.value)
 		}
+	case pickBackendCommand:
+		return c.applyBackendCommandPickLocked(it, token)
 	case pickNewConv, pickCreatePlugin:
 		return "", true
 	}
@@ -384,6 +408,9 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	}
 	loading := c.pickerLoading
 	pickerRootSnap := c.pickerRoot
+	selectedBackend := c.selectedBackendLocked()
+	cmdLoading := c.backendCommandsLoadingLocked(selectedBackend)
+	hasBackendCmds := len(c.backendCommandsLocked(selectedBackend)) > 0
 	c.mu.Unlock()
 
 	_, winH := cUI.Size()
@@ -394,12 +421,14 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 
 	isRef := strings.HasPrefix(token, "@")
 	probeID := "ai-skill-picker"
-	headerTitle := theme.Tr("指令与技能", "Commands & Skills")
+	headerTitle := pickerSlashHeaderTitle(selectedBackend, cmdLoading, hasBackendCmds)
 	emptyMsg := theme.Tr("没有匹配的指令或技能", "No matching commands or skills")
 	if isRef {
 		probeID = "ai-ref-picker"
 		headerTitle = theme.Tr("引用文件", "Reference File")
 		emptyMsg = theme.Tr("没有匹配的文件", "No matching files")
+	} else if cmdLoading && !hasBackendCmds {
+		loading = true
 	}
 
 	padTop, padBottom := float32(0), theme.PopoverGap
@@ -531,25 +560,33 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 					hasActiveRow = true
 				}
 				row.Children(func() {
-					ic := icons.Sparkles
-					switch it.kind {
-					case pickFolder:
-						ic = icons.FolderIcon(it.label, false)
-					case pickPage:
-						ic = icons.FileIconOrDefault(it.value)
-					case pickNewConv:
-						ic = icons.AiPlus
-					case pickCreatePlugin:
-						ic = icons.Sparkles
-					}
 					active := isSel || hovered || pressed
-					iconColors := pal.DuoIconColors(pal.TextSecondary)
-					iconLit := active
-					if isFeatured {
-						iconColors = pal.DuoIconColors(accentFG)
-						iconLit = true
+					if it.kind == pickBackendCommand {
+						brandTint := pal.TextSecondary
+						if active {
+							brandTint = pal.Text
+						}
+						icons.Brand(cUI, it.backend, theme.IconRow, brandTint)
+					} else {
+						ic := icons.Sparkles
+						switch it.kind {
+						case pickFolder:
+							ic = icons.FolderIcon(it.label, false)
+						case pickPage:
+							ic = icons.FileIconOrDefault(it.value)
+						case pickNewConv:
+							ic = icons.AiPlus
+						case pickCreatePlugin:
+							ic = icons.Sparkles
+						}
+						iconColors := pal.DuoIconColors(pal.TextSecondary)
+						iconLit := active
+						if isFeatured {
+							iconColors = pal.DuoIconColors(accentFG)
+							iconLit = true
+						}
+						icons.DrawAnimated(cUI, ic, theme.IconRow, iconColors, iconLit).Shrink(0)
 					}
-					icons.DrawAnimated(cUI, ic, theme.IconRow, iconColors, iconLit).Shrink(0)
 					pickQ := strings.TrimSpace(token[1:])
 					var labelMarks [][2]int
 					if pickQ != "" {
@@ -604,7 +641,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 			}
 			bui.AutoHideScrollbars(cUI, pickerListEl)
 
-			if !isRef && hasActiveRow && strings.TrimSpace(activeItem.hint) != "" {
+			if !isRef && hasActiveRow && (strings.TrimSpace(activeItem.hint) != "" || strings.TrimSpace(activeItem.inputHint) != "") {
 				showTooltip := true
 				if rb, lb := activeRowEl.Bounds(), pickerListEl.Bounds(); rb.H > 0 && lb.H > 0 {
 					midY := rb.Y + rb.H*0.5
@@ -617,10 +654,14 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 					if activeItem.kind == pickCreatePlugin {
 						titleTone = bui.TooltipToneAccent
 					}
+					body := pickerTooltipBody(activeItem.hint)
+					if activeItem.kind == pickBackendCommand {
+						body = formatBackendCommandTooltipBody(activeItem)
+					}
 					bui.AttachedTooltipCard(cUI, "ai-picker-selection-tooltip", activeRowEl, bui.TooltipCardSpec{
 						Title:     activeItem.label,
 						TitleTone: titleTone,
-						Body:      pickerTooltipBody(activeItem.hint),
+						Body:      body,
 						Placement: bui.TooltipLeading,
 						MaxWidth:  280,
 					}, "ai-picker-tooltip")
