@@ -20,14 +20,13 @@ const (
 
 // Pinned controls take only the space left by the fixed rails and tab titles.
 // The measured tail excludes last frame's optional controls, including dividers.
-func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
+func planTitlebar(c *ui.Context, p TitlebarProps, width float32) {
 	m := p.MenuState
 	if m == nil || p.InSettings || p.AIImmersive {
 		return
 	}
-	gap, size := theme.Space4, float32(theme.ChromeBoxSize)
-	if glass {
-		gap, size = theme.Space2, theme.GlassCapsuleBtnSize
+	size, gap := titlebarButtonMetrics()
+	if theme.GlassShellEnabled() {
 		nav := 2
 		if !p.SidebarWide {
 			nav++

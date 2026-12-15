@@ -8492,6 +8492,7 @@ func (w *Workspace) TriggerFind(replace bool) bool {
 		}
 	}
 	if handled {
+		w.tabMenu.Close()
 		w.RequestRedraw()
 	}
 	return handled
@@ -9522,6 +9523,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		// A provider can finish loading between any two of those draws.
 		var fileIcons workspaceFileIcons
 		var tbProps TitlebarProps
+		var solidHeader ui.Element
 		if aiImmersive {
 			w.tabMenu.Close()
 		} else {
@@ -9886,13 +9888,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				StartupReveal:              reveal.Active,
 				RevealOpacity:              reveal.Opacity,
 			}
-			if glassShell && !inSettings && noteEditorLive {
-				tbProps.FindActive = activeSess.FindCapsuleOpen
-				tbProps.FindWidth = activeSess.FindCapsuleWidth
-				tbProps.RenderFind = activeSess.RenderFindCapsule
-			}
 			if !glassShell {
-				RenderTitlebar(c, tbProps)
+				// Reserve the normal titlebar row now, then fill it after the editor
+				// has handed us its live query and actions for this frame.
+				solidHeader = ui.Box(c.Key("solid-titlebar-host")).FillWidth().Height(TitlebarHeight).Shrink(0)
 			}
 		}
 
@@ -10157,10 +10156,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											// keep their native glyph and punctuation shapes.
 											noteArea.FontFeatures()
 										}
-										var findHost *TitlebarProps
-										if glassShell && glassTitlebarHasRightCapsule(tbProps) {
-											findHost = &tbProps
-										}
 										noteArea.Children(func() {
 											switch {
 											case activeStage != nil && !activeStage.FullWindow:
@@ -10179,7 +10174,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.RenderHTMLPreview(c, paperPal, activeSurf)
 												} else {
 													activeSurf.Render(
-														c, previewTop, findHost,
+														c, previewTop, &tbProps,
 														func(p string) {
 															if mygo.App.IsReady() {
 																mygo.Shell.ShowItemInFolder(p)
@@ -10196,7 +10191,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												w.renderNoteSource(c, activeSess, findHost)
+												w.renderNoteSource(c, activeSess, &tbProps)
 												w.syncCollabFrame(activeSess, activeTab)
 											case activeSess != nil:
 												headlessLock := !mygo.App.IsReady()
@@ -10223,17 +10218,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
-												activeSess.SetFindInCapsule(tbProps.RenderFind != nil && glassTitlebarHasRightCapsule(tbProps))
+												activeSess.SetFindInCapsule(true)
 												activeSess.Render(c, effMainW, activeSess.IsCollabReadOnly())
+												tbProps.findOpen = activeSess.FindCapsuleOpen()
+												tbProps.find = activeSess.TitlebarFind
 												w.syncCollabFrame(activeSess, activeTab)
 												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {
 													w.sidebarUI.CancelRename()
 												}
-												scrolledPast := activeSess.InlineTitleScrolledPast()
-												if !glassShell && scrolledPast != tbProps.TitleScrolledPast {
-													c.Invalidate()
-												}
-												tbProps.TitleScrolledPast = scrolledPast
+												tbProps.TitleScrolledPast = activeSess.InlineTitleScrolledPast()
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus(c))
 												}
@@ -10400,6 +10393,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 		})
 
+		if solidHeader.Valid() {
+			tbProps.dockLeft = layout.SidebarWidth
+			solidHeader.Children(func() { RenderTitlebar(c, tbProps) })
+		}
+
 		// 2.9. Chrome menus (titlebar, sidebar) above editor floating toolbars.
 		// If the icon picker was opened from the titlebar while the sidebar is hidden,
 		// render its overlay directly so clicking the titlebar notebook icon still works.
@@ -10417,8 +10415,17 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		// Find bars belong to the note, so chrome menus and modals (global search) cover them.
 		if !aiImmersive && !inSettings {
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect, tbProps))
+			anchor := resolveEditorCornerDockAnchor(c, editorPaneRect, tbProps)
+			underlay := anchor
+			if !glassShell && tbProps.findOpen {
+				// Replace follows the window-wide field even with a right panel.
+				// Toasts below still belong to the editor pane.
+				underlay.Right = max(theme.Space8, solidTitlebarTrailing(blockui.TitleBar(c).Right))
+				underlay.Top, underlay.Snap = TitlebarHeight+blockui.TitlebarReplaceTop(), true
+			}
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, underlay)
 			blockui.RenderCornerDockUnderlay(c, blockui.CornerDockEditor)
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, anchor)
 		}
 		w.flushChromePopups()
 

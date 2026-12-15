@@ -32,8 +32,13 @@ func renderFileTools(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind
 // The content measures at its natural width, including localized labels.
 // Only the viewport changes width. The drawer and More never move as a file
 // gains or loses actions. An exit is a paint copy, never a live old command.
-func renderGlassFileTools(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind, group string, availW float32, divider func()) {
-	const gap = theme.Space2
+func renderAnimatedFileTools(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind, group string, availW float32, divider func()) {
+	_, gap := titlebarButtonMetrics()
+	// Solid controls already have their own outlines. Keep the existing
+	// single gap to the tools instead of adding the capsule's dividers.
+	if !theme.GlassShellEnabled() {
+		divider = nil
+	}
 	slot := ui.Row(c.Key("file-tools")).Shrink(0).FillHeight().Margin(0, -gap, 0, 0)
 	prev := slot.LayoutBounds()
 	snap := prev.H == 0 || c.Instant() || c.Preferences().ReduceMotion || testing.Testing()
@@ -48,7 +53,9 @@ func renderGlassFileTools(c *ui.Context, p TitlebarProps, surface TitlebarSurfac
 		tools.Children(func() {
 			has = renderFileTools(c, p, surface, group, availW, divider)
 			if has {
-				divider()
+				if divider != nil {
+					divider()
+				}
 				tools.Padding(0, gap, 0, 0)
 			}
 		})

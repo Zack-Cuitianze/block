@@ -24,7 +24,8 @@ type titlebarPins struct {
 
 // Keep the animation on the persistent bar, including while the buttons are
 // reparented into the open drawer. Only the final inline list consumes budget.
-func planGlassPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *titlebarPins {
+func planTitlebarPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *titlebarPins {
+	size, gap := titlebarButtonMetrics()
 	pins := ui.Local(bar, "inline-plugins", func() titlebarPins { return titlebarPins{} })
 	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
 	items := pins.items
@@ -66,7 +67,7 @@ func planGlassPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *titleb
 		if !sameSlots || testing.Testing() {
 			bar.Jump("pin-order:"+id, pos)
 		} else {
-			item.offset = (bar.AnimateTo("pin-order:"+id, pos, motion) - pos) * (theme.GlassCapsuleBtnSize + theme.Space2)
+			item.offset = (bar.AnimateTo("pin-order:"+id, pos, motion) - pos) * (size + gap)
 		}
 		target := float32(1)
 		if item.leaving {
@@ -83,14 +84,14 @@ func planGlassPins(bar ui.Element, p TitlebarProps, vpW, availW float32) *titleb
 			continue
 		}
 		pins.items = append(pins.items, item)
-		pins.delta += (item.progress - target) * (theme.GlassCapsuleBtnSize + theme.Space2)
+		pins.delta += (item.progress - target) * (size + gap)
 		pins.divider = min(1, pins.divider+item.progress)
 	}
 	dividerTarget := float32(0)
 	if len(inline) > 0 {
 		dividerTarget = 1
 	}
-	dividerCost := 1 + 3*theme.Space2
+	dividerCost := 1 + 2*theme.Space2 + gap
 	if p.PluginToolbarPosition == model.PluginToolbarAfterAI && resolveTitlebarSurface(p) != SurfaceEmpty {
 		dividerCost *= 2
 	}
@@ -102,12 +103,12 @@ func (pins *titlebarPins) render(c *ui.Context, p TitlebarProps, before, after b
 	if pins.divider <= 0 {
 		return
 	}
-	// Both the slot and the gap beside it yield space. At rest this is the
-	// original 28 px button and 1 px hairline with 2 px margins on each side.
+	size, gap := titlebarButtonMetrics()
+	// Both the slot and the gap beside it yield space.
 	slot := func(id string, w, t, offset float32, leaving bool, draw func()) {
 		alpha := smoothStep((t - 0.7) / 0.3)
-		box := ui.Row(c.Key(id)).Width(w*t).Height(theme.GlassCapsuleBtnSize).Shrink(0).
-			Margin(0, -theme.Space2*(1-t), 0, 0).AlignItems(ui.Center).
+		box := ui.Row(c.Key(id)).Width(w*t).Height(size).Shrink(0).
+			Margin(0, -gap*(1-t), 0, 0).AlignItems(ui.Center).
 			Opacity(alpha).IgnoreInput(leaving || t < 1)
 		if offset != 0 {
 			box.Translate(offset, 0).IgnoreInput(true)
@@ -133,7 +134,7 @@ func (pins *titlebarPins) render(c *ui.Context, p TitlebarProps, before, after b
 			continue
 		}
 		b := item.button
-		slot("pin-slot:"+pluginButtonSlotID(b), theme.GlassCapsuleBtnSize, item.progress, item.offset, item.leaving, func() {
+		slot("pin-slot:"+pluginButtonSlotID(b), size, item.progress, item.offset, item.leaving, func() {
 			props := p
 			if item.leaving || item.progress < 1 {
 				b.Tooltip = ""

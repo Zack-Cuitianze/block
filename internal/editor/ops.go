@@ -6252,6 +6252,7 @@ func (s *Session) ToggleFind() {
 	if s.findOpen {
 		if seed := s.findSeedFromSelection(); seed == "" || strings.EqualFold(seed, s.findQuery) {
 			s.CloseFind()
+			s.findToggleAt = now // Still guard a duplicate accelerator from this key press.
 			return
 		}
 	}
@@ -6279,7 +6280,7 @@ func (s *Session) findSeedFromSelection() string {
 	return part
 }
 
-// OpenFind shows the floating find bar. It never changes the document layout.
+// OpenFind shows the find controls. It never changes the document layout.
 func (s *Session) OpenFind() {
 	s.findOpen = true
 	s.findFocusPending = true
@@ -6291,7 +6292,7 @@ func (s *Session) OpenFind() {
 	s.recomputeFind(true)
 }
 
-// OpenFindReplace shows the floating find bar with the replace row expanded.
+// OpenFindReplace also expands the replace row.
 func (s *Session) OpenFindReplace() {
 	s.OpenFind()
 	if s.readOnly {
@@ -6310,6 +6311,11 @@ func (s *Session) CloseFind() {
 	}
 	s.findOpen = false
 	s.findReplaceOpen = false
+	// Escape and the close button end the previous shortcut gesture.
+	s.findToggleAt = time.Time{}
+	s.findFocusPending, s.findReplaceFocusPending = false, false
+	s.findCompose, s.findComposing = "", false
+	delete(s.overlayPanelRects, "find-bar")
 	s.selAnchor = s.selHead
 	s.focusPending = true
 	s.focusPreventScroll = true

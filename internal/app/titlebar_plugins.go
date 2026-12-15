@@ -27,18 +27,21 @@ type pluginButtonDragItem struct {
 	FromTray bool
 }
 
+func solidTitlebarTrailing(rightInset float32) float32 {
+	if theme.IsMacOS() {
+		return theme.TitleBarActionTrailing()
+	}
+	if rightInset > 0 {
+		return rightInset + theme.Space8
+	}
+	return 0
+}
+
 func titlebarAvailableWidth(vpW, leftW, rightInset float32) float32 {
 	if vpW <= 0 {
 		return 0
 	}
-	tailPad := float32(titlebarActionTrailing)
-	if !theme.IsMacOS() {
-		tailPad = 0
-		if rightInset > 0 {
-			tailPad = rightInset + 8
-		}
-	}
-	return max(vpW-leftW-tailPad, 1)
+	return max(vpW-leftW-solidTitlebarTrailing(rightInset), 1)
 }
 
 func isNarrowTitlebar(vpW, availW float32) bool {

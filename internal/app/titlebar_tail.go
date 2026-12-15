@@ -14,8 +14,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// titlebarActionTrailing matches thinkly-fast TITLEBAR_ACTION_TRAILING (TRAFFIC_X - 4 on macOS).
-const titlebarActionTrailing = 12
+// The room reserved by each animated slot must include its own row gap.
+func titlebarButtonMetrics() (size, gap float32) {
+	if theme.GlassShellEnabled() {
+		return theme.GlassCapsuleBtnSize, theme.Space2
+	}
+	return theme.ChromeBoxSize, theme.Space4
+}
+
+// Tabs consume the preceding frame's remaining movement together with that
+// frame's measured width. Only then start accounting for the new layout.
+func (p TitlebarProps) beginTailLayout() {
+	if m := p.MenuState; m != nil {
+		m.railRemaining, m.railMeasuring = 0, false
+		if p.pins != nil {
+			m.railRemaining = -p.pins.delta
+		}
+	}
+}
 
 func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSource, htmlHasSource bool) plugins.TitlebarSurfaceMode {
 	switch surface {
@@ -47,36 +63,23 @@ func hasTitlebarTail(p TitlebarProps) bool {
 }
 
 // renderTitlebarTail keeps pinned tools next to their drawer, before page actions.
-func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
-	glassMode := theme.GlassShellEnabled()
-	pad := float32(titlebarActionTrailing)
-	if glassMode {
-		pad = 0
-	} else if !theme.IsMacOS() {
-		pad = 0
-		if rightInset > 0 {
-			pad = rightInset + 8
-		}
-	}
+func renderTitlebarTail(c *ui.Context, p TitlebarProps, availW float32) {
 	surface := resolveTitlebarSurface(p)
 	// Keep the empty-state rail independent of how many buttons fit.
 	showMore := surface != SurfaceEmpty
 	pos := p.PluginToolbarPosition
 	pluginsRenderedAfterAI := false
-	tailGap := float32(4)
-	if glassMode {
-		tailGap = theme.Space2
-	}
-	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
+	_, tailGap := titlebarButtonMetrics()
+	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap)
 	if m := p.MenuState; m != nil {
 		if b := tail.Bounds(); b.W > 0 {
-			m.drawerRight = b.X + b.W - pad
-			if glassMode {
+			m.drawerRight = b.X + b.W
+			if theme.GlassShellEnabled() {
 				m.drawerRight += theme.Space4 // outer edge of the capsule
 			}
 		}
 		if w := tail.LayoutBounds().W; w > 0 {
-			fixed := max(0, w-pad-m.tailExtraW)
+			fixed := max(0, w-m.tailExtraW)
 			if delta := fixed - m.fixedTailW; delta > 0.5 || delta < -0.5 {
 				m.fixedTailW = fixed
 				c.Invalidate()
@@ -92,11 +95,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
 	}
 	tail.Children(func() {
-		if glassMode {
-			renderGlassFileTools(c, p, surface, group, availW, renderCapsuleDivider)
-		} else {
-			renderFileTools(c, p, surface, group, availW, nil)
-		}
+		renderAnimatedFileTools(c, p, surface, group, availW, renderCapsuleDivider)
 		plugins.ForEachTitlebarTailSlot(group, func(slotID string) {
 			switch slotID {
 			case plugins.TitlebarSlotPlugins:

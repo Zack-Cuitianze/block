@@ -57,10 +57,7 @@ func renderTitlebarTools(c *ui.Context, p TitlebarProps, availW float32, divider
 	}
 	showCollab, showFeedback := p.toolInline(toolCollab, availW), p.toolInline(toolFeedback, availW)
 	// The leading edge of the entire tool group remains the drop target regardless of pins.
-	gap := float32(theme.Space4)
-	if theme.GlassShellEnabled() {
-		gap = theme.Space2
-	}
+	_, gap := titlebarButtonMetrics()
 	group := ui.Row(c.Key("titlebar-tool-group")).AlignItems(ui.Center).Shrink(0).Gap(gap)
 	if p.OnSetPluginToolbarPosition != nil {
 		if dragged, over := ui.DragOver[pluginButtonDragItem](group); over && dragged.SlotID != "" {
@@ -292,7 +289,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 						m.drawerHeaderW = w + 2*theme.MenuPadding
 						c.Invalidate()
 					}
-					header.Children(func() { renderTitlebarTail(c, p, 0, availW) })
+					header.Children(func() { renderTitlebarTail(c, p, availW) })
 				})
 			}
 			renderBody := func() {

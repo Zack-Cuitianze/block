@@ -1,14 +1,13 @@
 package app
 
 import (
-	"block/internal/icons"
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
 
-// The editor builds before the glass titlebar. Hand this frame's FindBar to
+// The editor builds before the titlebar. Hand this frame's FindBar to
 // the header, never copy it to another frame or another tab.
 type sourceFindFrame struct {
 	inCapsule, open bool
@@ -32,15 +31,9 @@ type sourceFindView struct {
 	query, status, compose   string
 	composing, invalid       bool
 	sensitive, regex         bool
+	canReplace, replacing    bool
 	matches                  int
 	focusReplace, focusQuery bool
-}
-
-type sourceFindCapsule struct {
-	view                          *sourceFindView
-	bar                           *codeed.FindBar
-	limit, shown, input, controls float32
-	options, arrows, count        bool
 }
 
 func (frame *sourceFindFrame) attach(outer ui.Element, host *TitlebarProps) {
@@ -52,133 +45,61 @@ func (frame *sourceFindFrame) attach(outer ui.Element, host *TitlebarProps) {
 	frame.bar = nil
 	if f != nil {
 		view.query = *f.Query()
+		view.canReplace, view.replacing = f.CanReplace(), f.Replacing()
 		view.sensitive, view.regex = *f.CaseSensitive(), *f.Regexp()
 		view.status, view.matches, view.invalid = sourceFindStatus(f)
 	} else {
 		view.compose, view.composing = "", false
 		view.focusReplace, view.focusQuery = false, false
 	}
-	cap := &sourceFindCapsule{bar: f, view: view}
-	host.sourceFind = cap
-	host.FindActive = func() bool { return f != nil }
-	host.FindWidth = cap.width
-	host.RenderFind = cap.render
+	host.findSource, host.findOpen = true, f != nil
+	host.find = func(c *ui.Context) blockui.TitlebarFind { return view.titlebarFind(c, f) }
 }
 
-// Give up navigation first on a narrow pane. Enter and Shift+Enter remain
-// available even when the arrows cannot fit.
-func (cap *sourceFindCapsule) width(c *ui.Context, maxInput float32) float32 {
-	v := cap.view
-	const base = theme.Space10 + theme.GlassCapsuleBtnSize
-	const optionW = 2*theme.HeightMicro + 2*theme.Space4 + theme.Space2
-	const arrowW = 2 * theme.GlassCapsuleBtnSize
-	room := max(0, cap.limit-base-3*theme.Space24)
-	countW := blockui.FindCapsuleCountWidth(c, v.status)
-	cap.controls = 0
-	if cap.options = room >= optionW; cap.options {
-		cap.controls += optionW
-	}
-	if cap.count = countW > 0 && room >= cap.controls+countW; cap.count {
-		cap.controls += countW
-	}
-	if cap.arrows = v.matches > 0 && room >= cap.controls+arrowW; cap.arrows {
-		cap.controls += arrowW
-	}
-	cap.input = min(blockui.FindCapsuleInputWidth(c, v.query, v.compose, v.composing, maxInput),
-		max(0, cap.limit-base-cap.controls))
-	return base + cap.input + cap.controls
-}
-
-func (cap *sourceFindCapsule) render(c *ui.Context, live bool, _ float32) {
-	v, f := cap.view, cap.bar
-	pal := theme.Ocean()
-	const size = theme.GlassCapsuleBtnSize
-	row := ui.Row(c.Key("source-find-capsule")).Width(cap.shown).Shrink(0).
-		AlignItems(ui.Center).Padding(0, 0, 0, theme.Space10)
-	blockui.Probe(row, "source-find-bar")
-	if live {
-		sourceFindShortcuts(row, f)
-	}
-	row.Children(func() {
-		// Keep the start of the query in view throughout the reveal. Only
-		// expose additional tools once their entire hit area fits.
-		room := max(0, cap.shown-size-theme.Space10)
-		// Let the input absorb a text-width change. The switches remain
-		// visible and anchored when an IME composition gets longer.
-		input := min(room, max(min(cap.input, blockui.FindCapsuleMinInput), room-cap.controls))
-		if live {
-			cap.renderInput(c, input)
-		} else {
-			text, color := v.query, pal.Text
-			if text == "" {
-				text, color = theme.Tr("查找…", "Find…"), pal.Placeholder
+func (v *sourceFindView) titlebarFind(c *ui.Context, f *codeed.FindBar) blockui.TitlebarFind {
+	return blockui.TitlebarFind{
+		Query: v.query, Compose: v.compose, Composing: v.composing,
+		Status: v.status, Invalid: v.invalid, HasMatches: v.matches > 0,
+		CanReplace: v.canReplace, Replacing: v.replacing,
+		Bind: func(row ui.Element) { sourceFindShortcuts(row, f) },
+		ToggleReplace: func() {
+			v.focusReplace, v.focusQuery = !f.Replacing(), f.Replacing()
+			f.SetReplacing(v.focusReplace)
+		},
+		RenderInput: func(width float32) { v.renderInput(c, f, width) },
+		RenderOptions: func() {
+			sensitive, regex := &v.sensitive, &v.regex
+			if f != nil {
+				sensitive, regex = f.CaseSensitive(), f.Regexp()
 			}
-			ui.Row(c).Width(input).ClipX().Shrink(0).Children(func() {
-				ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(color).SingleLine()
+			ui.Row(c).PaddingX(theme.Space4).Gap(theme.Space2).Shrink(0).Children(func() {
+				sourceFindOptions(c, sensitive, regex)
 			})
-		}
-		button := func(id string, glyph icons.Icon, label, shortcut string) bool {
-			return blockui.IconButton(c, glyph, blockui.IconButtonOptions{
-				ID: id, Label: label, Tooltip: label, Shortcut: shortcut, ChromeHover: true,
-				Size: size, Radius: theme.RadiusPill, IconSize: theme.IconInline,
-			}).KeepFocus().Clicked() && live
-		}
-		space := room - input
-		alpha := smoothStep((space - cap.controls + theme.Space8) / theme.Space8)
-		ui.Row(c.Key("source-find-controls")).Width(space).Shrink(0).AlignItems(ui.Center).
-			Justify(ui.End).ClipX().Opacity(alpha).IgnoreInput(!live || alpha < 1).Children(func() {
-			if cap.options {
-				sensitive, regex := &v.sensitive, &v.regex
-				if live {
-					sensitive, regex = f.CaseSensitive(), f.Regexp()
-				}
-				ui.Row(c).PaddingX(theme.Space4).Gap(theme.Space2).Shrink(0).Children(func() {
-					sourceFindOptions(c, sensitive, regex)
-				})
-				if live && (*sensitive != v.sensitive || *regex != v.regex) {
-					c.Invalidate()
-				}
+			if f != nil && (*sensitive != v.sensitive || *regex != v.regex) {
+				c.Invalidate()
 			}
-			if cap.count {
-				color := pal.TextSecondary
-				if v.invalid {
-					color = pal.Danger
-				}
-				blockui.FindCapsuleCount(c, v.status, color)
+		},
+		Previous: func() { f.Previous() },
+		Next:     func() { f.Next() },
+		Close:    func() { f.Close() },
+		RenderReplace: func() {
+			if !v.canReplace || !f.Replacing() {
+				return
 			}
-			if cap.arrows {
-				if button("source-find-prev", icons.ChevronUp, theme.Tr("上一处", "Previous match"), shortcutLabel("⇧↩", "Shift+Enter")) {
-					f.Previous()
-					c.Invalidate()
-				}
-				if button("source-find-next", icons.ChevronDown, theme.Tr("下一处", "Next match"), shortcutLabel("↩", "Enter")) {
-					f.Next()
-					c.Invalidate()
-				}
-			}
-		})
-		if button("source-find-close", icons.Close, theme.Tr("关闭查找", "Close find"), "Esc") {
-			f.Close()
-			c.Invalidate()
-			return
-		}
-		if live && f.Replacing() {
 			blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
 				Key: "source-find-replace", Order: blockui.CornerDockOrderFindBar,
-				UnderlayHeight: func(float32) float32 { return blockui.FindBarHeight(false) },
+				UnderlayHeight: func(float32) float32 { return blockui.TitlebarReplaceHeight() },
 				Render: func(c *ui.Context) {
-					bar := ui.Column(c.Key("source-find-replace-bar")).Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space12+theme.Space2).
-						TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
-					blockui.FloatingSurface(bar, blockui.FloatingFindBar).Radius(theme.RadiusPill)
+					bar := blockui.TitlebarReplaceBar(c, "source-find-replace-bar")
+					blockui.Probe(bar, "source-find-replace-bar")
 					bar.Children(func() { renderSourceReplaceRow(c, f, v) })
 				},
 			})
-		}
-	})
+		},
+	}
 }
 
-func (cap *sourceFindCapsule) renderInput(c *ui.Context, width float32) {
-	v, f := cap.view, cap.bar
+func (v *sourceFindView) renderInput(c *ui.Context, f *codeed.FindBar, width float32) {
 	in := sourceQueryInput(c, f, width).Shrink(0)
 	// Observe sees pre-edit text and host shortcuts even when the native
 	// text field consumes them before an OnTextKey handler could run.

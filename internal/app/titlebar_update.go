@@ -42,10 +42,14 @@ func titlebarUpdateLabel(snap updater.Indicator) string {
 
 // Measure the localized button at its final size. Only a status change (or
 // a change of language or typeface) gives the rail a new width to animate.
-func planGlassUpdate(c *ui.Context, bar ui.Element, p TitlebarProps) titlebarUpdateSlot {
-	slot := titlebarUpdateSlot{gap: theme.Space2}
+func planTitlebarUpdate(c *ui.Context, bar ui.Element, p TitlebarProps) titlebarUpdateSlot {
+	_, gap := titlebarButtonMetrics()
+	slot := titlebarUpdateSlot{gap: gap}
 	if p.InSettings {
-		slot.gap = theme.Space6
+		slot.gap = theme.Space8
+		if theme.GlassShellEnabled() {
+			slot.gap = theme.Space6
+		}
 		if p.SidebarWide && p.RenderSettingsTrailing == nil {
 			slot.gap = 0
 		}
@@ -71,18 +75,15 @@ func planGlassUpdate(c *ui.Context, bar ui.Element, p TitlebarProps) titlebarUpd
 }
 
 func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
-	if !theme.GlassShellEnabled() {
-		renderTitlebarUpdateButton(c, p, true)
-		return
-	}
 	s := p.updateSlot
 	if s.shown <= 0 && s.target <= 0 {
 		return
 	}
 	// The slot owns the gap all the way to zero. Neither the ring nor the
 	// wider restart label can cover the preceding control.
+	size, _ := titlebarButtonMetrics()
 	slot := ui.Row(c.Key("titlebar-update-slot")).Width(max(0, s.shown-s.gap)).
-		Margin(0, 0, 0, min(0, s.shown-s.gap)).Height(theme.GlassCapsuleBtnSize).Shrink(0).ClipX()
+		Margin(0, 0, 0, min(0, s.shown-s.gap)).Height(size).Shrink(0).ClipX()
 	if m := p.MenuState; m != nil && !p.InSettings {
 		m.tailExtraW += s.shown
 		m.railRemaining += s.target - s.shown
@@ -117,17 +118,17 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 	}
 
 	opts := blockui.ActionButtonOptions{
-		ID:       "titlebar-update-action",
-		Label:    titlebarUpdateLabel(snap),
-		Style:    blockui.ButtonGhost,
-		Height:   theme.HeightChrome,
-		PaddingX: theme.Space8,
-		Radius:   theme.RadiusSM,
+		ID:                "titlebar-update-action",
+		Label:             titlebarUpdateLabel(snap),
+		Style:             blockui.ButtonGhost,
+		Width:             p.updateSlot.target - p.updateSlot.gap,
+		TabularLabelWidth: p.updateSlot.numberW,
+		Height:            theme.HeightChrome,
+		PaddingX:          theme.Space8,
+		Radius:            theme.RadiusSM,
 	}
 	if theme.GlassShellEnabled() {
 		opts.InCapsule = true
-		opts.TabularLabelWidth = p.updateSlot.numberW
-		opts.Width = p.updateSlot.target - p.updateSlot.gap
 		opts.Radius = theme.RadiusPill
 	}
 	var action func()
@@ -161,7 +162,6 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 		refresh := icons.Refresh
 		opts.Leading = &refresh
 		opts.Style = blockui.ButtonPrimary
-		opts.Radius = theme.RadiusPill
 		action = p.OnInstallUpdate
 	case updater.StatusInstalling:
 		opts.Loading = true

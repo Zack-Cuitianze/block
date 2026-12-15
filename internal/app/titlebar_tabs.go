@@ -308,7 +308,9 @@ func multiTabStripChrome(n int) float32 {
 	if theme.GlassShellEnabled() {
 		return gaps + 2*theme.Space4 + theme.GlassCapsuleBtnSize + theme.Space2
 	}
-	return gaps + 20 + (theme.ChromeBoxSize + tabStripGap) + (tabDragSpacerW + tabStripGap)
+	// Solid chrome has 4 px padding on each side and 4 px gaps
+	// between the strip, the new-tab button and the drag spacer.
+	return gaps + 4*theme.Space4 + theme.ChromeBoxSize + tabDragSpacerW
 }
 
 func titlebarTabCustomIcon(p TitlebarProps, path string) (plugins.ResolvedFileIcon, bool) {
@@ -528,8 +530,8 @@ type tabListMotion struct {
 	start, end, from float32
 }
 
-func (m *TabMenuState) tabListProgress(strip ui.Element, glass bool, centerW float32, count int) float32 {
-	if glass && count > 1 && !m.TabListOpen && centerW > 0 {
+func (m *TabMenuState) tabListProgress(strip ui.Element, centerW float32, count int) float32 {
+	if count > 1 && !m.TabListOpen && centerW > 0 {
 		if m.railMeasuring {
 			return m.tabListT
 		}
@@ -607,14 +609,11 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
 		m.tabsFitW = used
 		// The list button eases in and out, and the pills yield to it in step.
-		m.tabListT = m.tabListProgress(strip, metrics.glass, centerW, len(p.Tabs))
+		m.tabListT = m.tabListProgress(strip, centerW, len(p.Tabs))
 		listMoving = m.tabListT > 0 && m.tabListT < 1
 		if m.tabListT > 0 {
-			listW := float32(theme.ChromeBoxSize) + tabStripGap
-			if theme.GlassShellEnabled() {
-				listW = theme.GlassCapsuleBtnSize + theme.Space2
-			}
-			limit = metrics.widthLimit(centerW, ghostReserveW+listW*m.tabListT)
+			size, gap := titlebarButtonMetrics()
+			limit = metrics.widthLimit(centerW, ghostReserveW+(size+gap)*m.tabListT)
 		}
 	}
 	var middleClosePath string
@@ -662,6 +661,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			c.After(16 * time.Millisecond)
 		}
 		p.MenuState.tabStripRect = strip.Bounds()
+		p.MenuState.activeTabRect = ui.Rect{}
 	}
 	blockui.Probe(strip, "titlebar-tab-strip")
 	strip.Children(func() {
@@ -1005,14 +1005,14 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	// The pill taking or losing its close button grows in step with its
 	// neighbours moving; a resized strip follows at once.
 	motion := tabTransition()
-	motion.Width = animateWidth
+	motion.Width = true
 	c.Key("tab:" + path)
 	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, 0, 0, pillPadL).Gap(theme.Space6).
 		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip()
 	if !p.StartupReveal {
-		if p.MenuState != nil && p.MenuState.tabMetrics.iconFrame == c.Now() {
-			// Geometry already follows the icon curve. With no explicit
-			// property MyGo animates every property, including size again.
+		if !animateWidth || (p.MenuState != nil && p.MenuState.tabMetrics.iconFrame == c.Now()) {
+			// The toolbar or icon already drives both size and position. A
+			// second position spring would let widening pills overlap.
 			motion = ui.ElementTransition{Duration: -1}
 		}
 		pill.Transition(motion)
@@ -1176,8 +1176,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			closeBtn(tail)
 		}
 	})
-	if shouldReveal && active {
-		revealActiveTabPill(p.MenuState, pill.Bounds())
+	if active && p.MenuState != nil {
+		p.MenuState.activeTabRect = pill.Bounds()
+		if shouldReveal {
+			revealActiveTabPill(p.MenuState, p.MenuState.activeTabRect)
+		}
 	}
 	if blockui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -1250,12 +1253,9 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	slot := ui.Row(c.Key("tab-list-slot")).Shrink(0).AlignItems(ui.Center)
 	if t := m.tabListT; t < 1 {
 		// The row's gap before the slot grows with it as well.
-		gap := float32(tabStripGap)
-		if theme.GlassShellEnabled() {
-			gap = theme.Space2
-		}
+		_, gap := titlebarButtonMetrics()
 		slot.Width(opts.Size*t).Margin(0, 0, 0, -gap*(1-t)).ClipX().Opacity(smoothStep(t)).
-			IgnoreInput((theme.GlassShellEnabled() || !m.tabsOverflow) && !m.TabListOpen)
+			IgnoreInput(!m.TabListOpen)
 	}
 	var btn ui.Element
 	slot.Children(func() { btn = blockui.IconButton(c, icons.ChevronDown, opts) })
@@ -1361,6 +1361,25 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 			m.Close()
 		}
 	})
+}
+
+// The header already animates the available width. Track its moving edge
+// directly so a second scroll spring cannot clip the active tab mid-flight.
+func (m *TabMenuState) followFindEdge(centerW float32) {
+	pill, strip := m.activeTabRect, m.tabStripRect
+	if pill.W <= 0 || strip.W <= 0 || !m.tabsOverflow || m.GhostActive {
+		return
+	}
+	size, gap := titlebarButtonMetrics()
+	w := centerW - (multiTabStripChrome(1) - tabActiveExtraW) - (size+gap)*m.tabListT
+	if w <= 0 || w >= strip.W-0.5 {
+		return
+	}
+	margin := min(float32(tabEdgeFadeW), max(0, (w-pill.W)/2))
+	shift := pill.X - strip.X + min(pill.W, w) + margin - w
+	if shift > 0 {
+		m.TabScroll.X += shift
+	}
 }
 
 // revealActiveTabPill scrolls the strip only as far as it takes to show the

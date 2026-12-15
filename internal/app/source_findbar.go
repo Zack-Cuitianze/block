@@ -175,11 +175,13 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 	pal := theme.Ocean()
 	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).
 		Transition(blockui.CascadeItemTransition(0, true)).Children(func() {
-		inputW := sourceFindInputW
+		inputW, height := sourceFindInputW, theme.HeightControl
 		if view == nil {
 			ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
-		} else {
+		} else if theme.GlassShellEnabled() {
 			inputW = 132
+		} else {
+			inputW, height = blockui.FindCapsuleMinInput, theme.HeightChrome
 		}
 		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(inputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
@@ -220,7 +222,7 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 		replaceButton := func(id, label string) bool {
 			btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 				ID: id, Label: label, Style: blockui.ButtonGhost,
-				Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
+				Height: height, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 			})
 			if view != nil {
 				btn.KeepFocus()

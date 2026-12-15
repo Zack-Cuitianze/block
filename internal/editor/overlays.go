@@ -132,7 +132,6 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		return
 	}
 	if s.findInCapsule {
-		s.renderFindReplaceDock(c)
 		return
 	}
 	pal := theme.Ocean()
@@ -293,24 +292,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	}
 }
 
-// findCapsuleInputWidth sizes the capsule's query field to its text, within maxW.
-func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
-	return appUi.FindCapsuleInputWidth(c, s.findQuery, s.findCompose, s.findComposing, maxW)
-}
-
-// FindCapsuleWidth is the width RenderFindCapsule will take, so the titlebar
-// can grow its capsule toward it before the content is laid out.
-func (s *Session) FindCapsuleWidth(c *ui.Context, maxInputW float32) float32 {
-	w := theme.Space10 + s.findCapsuleInputWidth(c, maxInputW) + theme.GlassCapsuleBtnSize
-	w += appUi.FindCapsuleCountWidth(c, s.findCountText())
-	if len(s.findMatches) > 0 {
-		w += 2 * theme.GlassCapsuleBtnSize
-	}
-	return w
-}
-
-// SetFindInCapsule moves find from the floating bar into the titlebar capsule,
-// which the host then draws with RenderFindCapsule.
+// SetFindInCapsule hands find to the host instead of overlaying the editor.
 func (s *Session) SetFindInCapsule(on bool) {
 	s.findInCapsule = on
 }
@@ -320,67 +302,39 @@ func (s *Session) FindCapsuleOpen() bool {
 	return s.findInCapsule && s.hasVisibleFindBar()
 }
 
-// RenderFindCapsule draws find as the content of the titlebar capsule: the
-// query, the match count and close, plus previous/next once there are matches
-// to step through. live is false while the capsule is animating shut, when the
-// query is shown as plain text.
-func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32) {
-	pal := theme.Ocean()
-	inputW := s.findCapsuleInputWidth(c, maxInputW)
-	row := ui.Row(c.Key("find-capsule")).Shrink(0).AlignItems(ui.Center).Padding(0, 0, 0, theme.Space10)
-	appUi.Probe(row, "find-bar")
-	row.Children(func() {
-		if live {
-			s.renderFindInput(c, inputW, !s.readOnly)
-		} else {
-			ui.Row(c).Width(inputW).Height(theme.HeightCompact).Shrink(0).AlignItems(ui.Center).ClipX().Children(func() {
-				text, color := s.findQuery, pal.Text
-				if text == "" {
-					text, color = theme.Tr("查找…", "Find…"), pal.Placeholder
-				}
-				ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(color).SingleLine()
-			})
-		}
-		if count := s.findCountText(); count != "" {
-			appUi.FindCapsuleCount(c, count, pal.TextSecondary)
-		}
-		button := func(id string, icon icons.Icon, label, shortcut string) bool {
-			return appUi.IconButton(c, icon, appUi.IconButtonOptions{
-				ID: id, Label: label, Tooltip: label, Shortcut: shortcut,
-				Size: theme.GlassCapsuleBtnSize, IconSize: theme.IconInline, Radius: theme.RadiusPill,
-				ChromeHover: true,
-			}).Clicked() && live
-		}
-		if len(s.findMatches) > 0 {
-			if button("find-prev", icons.ChevronUp, theme.Tr("上一处", "Previous match"), formatShortcutDisplay("⇧↩", "Shift+Enter")) {
-				s.FindPrev()
-			}
-			if button("find-next", icons.ChevronDown, theme.Tr("下一处", "Next match"), formatShortcutDisplay("↩", "Enter")) {
-				s.FindNext()
-			}
-		}
-		if button("find-close", icons.Close, theme.Tr("关闭查找", "Close find"), "Esc") {
-			s.CloseFind()
-		}
-	})
+// TitlebarFind keeps the document and IME state in the session while the
+// window allocates space for its controls.
+func (s *Session) TitlebarFind(c *ui.Context) appUi.TitlebarFind {
+	return appUi.TitlebarFind{
+		Query: s.findQuery, Compose: s.findCompose, Composing: s.findComposing,
+		Status: s.findCountText(), HasMatches: len(s.findMatches) > 0,
+		CanReplace: !s.readOnly, Replacing: s.findReplaceOpen,
+		ToggleReplace: func() {
+			s.findReplaceOpen = !s.findReplaceOpen
+			s.findReplaceFocusPending = s.findReplaceOpen
+			s.findFocusPending = !s.findReplaceOpen
+		},
+		RenderInput: func(width float32) {
+			s.renderFindInput(c, width, !s.readOnly).Shrink(0).FocusRing(false)
+		},
+		Previous: s.FindPrev, Next: s.FindNext, Close: s.CloseFind,
+		RenderReplace: func() { s.renderFindReplaceDock(c) },
+	}
 }
 
 // renderFindReplaceDock hangs the replace row under the titlebar capsule while
 // find lives in it.
 func (s *Session) renderFindReplaceDock(c *ui.Context) {
-	if s.readOnly || !s.findReplaceOpen {
+	if !s.hasVisibleFindBar() || s.readOnly || !s.findReplaceOpen {
 		delete(s.overlayPanelRects, "find-bar")
 		return
 	}
 	appUi.RegisterCornerDockItem(c, appUi.CornerDockEditor, appUi.CornerDockItem{
 		Key:            "find-bar",
 		Order:          appUi.CornerDockOrderFindBar,
-		UnderlayHeight: func(float32) float32 { return appUi.FindBarHeight(false) },
+		UnderlayHeight: func(float32) float32 { return appUi.TitlebarReplaceHeight() },
 		Render: func(c *ui.Context) {
-			bar := ui.Column(c.Key("find-replace-bar")).
-				Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space12+theme.Space2).
-				TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransitionDir(0, -4))
-			appUi.FloatingSurface(bar, appUi.FloatingFindBar).Radius(theme.RadiusPill)
+			bar := appUi.TitlebarReplaceBar(c, "find-replace-bar")
 			bar.HandleInput(s.ForwardDocumentScroll)
 			appUi.Probe(bar, "find-replace-bar")
 			s.recordOverlayPanel("find-bar", bar)
@@ -465,6 +419,8 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 	}
 	if in.Changed() {
 		s.SetFindQuery(s.findQuery)
+		// The document and the titlebar width were measured before the edit.
+		c.Invalidate()
 	}
 	return in
 }
@@ -474,6 +430,10 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled() && !hug
+	height := theme.HeightControl
+	if hug && !theme.GlassShellEnabled() {
+		height, inputW = theme.HeightChrome, appUi.FindCapsuleMinInput
+	}
 	row := ui.Row(c.Key("find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center)
 	if glassShell {
 		row.FillWidth()
@@ -538,17 +498,17 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) 
 		none := len(s.findMatches) == 0
 		one := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
 			ID: "find-replace-one", Label: theme.Tr("替换", "Replace"), Style: appUi.ButtonGhost,
-			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
+			Height: height, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
-		appUi.Probe(one, "find-replace-one")
+		one.KeepFocus()
 		if one.Clicked() {
 			s.ReplaceCurrentFind()
 		}
 		all := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
 			ID: "find-replace-all", Label: theme.Tr("全部替换", "Replace all"), Style: appUi.ButtonGhost,
-			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
+			Height: height, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
-		appUi.Probe(all, "find-replace-all")
+		all.KeepFocus()
 		if all.Clicked() {
 			s.ReplaceAllFind()
 		}

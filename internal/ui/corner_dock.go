@@ -59,14 +59,19 @@ func FindCapsuleCountWidth(c *ui.Context, text string) float32 {
 	if text == "" {
 		return 0
 	}
+	// Reserve enough digits for the last match, even while on the first.
+	if _, total, ok := strings.Cut(text, " / "); ok {
+		text = total + " / " + total
+	}
 	features := strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")
 	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontSmall, Features: features})
 	return theme.Space8 + float32(math.Ceil(float64(w))) + theme.Space4
 }
 
 // FindCapsuleCount draws the count or the no-match / invalid-query message.
-func FindCapsuleCount(c *ui.Context, text string, color ui.Color) {
-	ui.Row(c.Key("find-count")).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
+func FindCapsuleCount(c *ui.Context, text string, width float32, color ui.Color) {
+	ui.Row(c.Key("find-count")).Width(width).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).
+		AlignItems(ui.Center).Justify(ui.End).Children(func() {
 		ApplyUIFontFeatures(ui.Text(c, text).FontSize(theme.FontSmall).TextColor(color).SingleLine(), "tnum")
 	})
 }

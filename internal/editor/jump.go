@@ -293,12 +293,13 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 func (s *Session) findJumpTopClearance() float32 {
 	clearance := appUI.CornerDockTopOffset(!s.embedded && !s.minimal) + appUI.FindBarHeight(s.findReplaceOpen && !s.readOnly) + theme.FindBarJumpGap
 	if s.findInCapsule {
-		// Find sits in the titlebar capsule; only the replace row hangs below it.
-		clearance = appUI.CornerDockTopOffset(true) + theme.FindBarJumpGap
+		// Only a floating header and an expanded replacement can cover the text.
+		clearance = s.scale(theme.Space24)
+		if theme.GlassShellEnabled() {
+			clearance = appUI.CornerDockTopOffset(true) + theme.FindBarJumpGap - theme.Space12
+		}
 		if s.findReplaceOpen && !s.readOnly {
-			clearance += appUI.FindBarHeight(false)
-		} else {
-			clearance -= theme.Space12
+			clearance = appUI.TitlebarReplaceTop() + appUI.TitlebarReplaceHeight() + theme.FindBarJumpGap
 		}
 	}
 	if r, ok := s.overlayPanelRects["find-bar"]; ok && r.H > 0 && s.scrollRect.H > 0 && r.Y >= s.scrollRect.Y {
