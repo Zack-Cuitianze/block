@@ -227,6 +227,44 @@ func (s *Session) Render(c *ui.Context, width, height float32) {
 	})
 }
 
+// Preview is a read-only rendering of Markdown that looks exactly like the editor.
+// It has no scroll of its own: the host places it inside its own scroll view.
+type Preview struct {
+	id   uint64
+	sess *editor.Session
+}
+
+// NewPreview parses md into a read-only preview. openURL handles link clicks (nil = ignore).
+func NewPreview(md string, openURL func(url string)) *Preview {
+	codec := markdown.NewCodec()
+	inner := editor.NewReadOnlyPreview(codec.Parse(md), codec, nil)
+	inner.SetAIEnabled(false)
+	inner.SetAnnotationsEnabled(false)
+	inner.SetFlushRows(true)
+	if openURL != nil {
+		inner.OnOpenURL = openURL
+	}
+	return &Preview{id: sessionSeq.Add(1), sess: inner}
+}
+
+// Render draws the preview at width, growing to its content height.
+func (p *Preview) Render(c *ui.Context, width float32) {
+	if p == nil || p.sess == nil || c == nil {
+		return
+	}
+	theme.WithSurface("paper", func() {
+		pal := theme.Ocean()
+		paperTheme := pal.ToUITheme("")
+		// 不铺纸面底色，文字直接落在宿主的浮层上。
+		paperTheme.Background = ui.Transparent
+		ui.Column(c.Key(fmt.Sprintf("editorkit-preview-%d", p.id))).FillWidth().MinWidth(0).Children(func() {
+			ui.Themed(c, &paperTheme).FillWidth().MinWidth(0).Children(func() {
+				p.sess.Render(c, width, true)
+			})
+		})
+	})
+}
+
 // Markdown serializes the current document to Markdown text.
 func (s *Session) Markdown() string {
 	if s == nil || s.closed || s.sess == nil {
