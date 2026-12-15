@@ -194,12 +194,16 @@ func writeSourceTextToDisk(p sourceWriteParams, text string, snap *codeed.Snapsh
 					body = strings.NewReader(text)
 				}
 				draft := sourceOutput{body: body, bom: p.bom}
+				statusMsg = sourceSaveErrorText(err)
 				if draftErr := p.recovery.Save(p.path, draft, p.expectedFP, p.encoding); draftErr != nil {
-					err = errors.Join(err, fmt.Errorf("%s: %w", theme.Tr("恢复草稿写入失败", "Could not save recovery draft"), draftErr))
+					label := theme.Tr("恢复草稿写入失败", "Could not save recovery draft")
+					err = errors.Join(err, fmt.Errorf("%s: %w", label, draftErr))
+					statusMsg += " · " + label + " · " + sourceSaveErrorText(draftErr)
 				} else {
-					err = fmt.Errorf("%w · %s", err, theme.Tr("本地修改已保留为恢复草稿", "Local edits kept in a recovery draft"))
+					label := theme.Tr("本地修改已保留为恢复草稿", "Local edits kept in a recovery draft")
+					err = fmt.Errorf("%w · %s", err, label)
+					statusMsg += " · " + label
 				}
-				statusMsg = err.Error()
 			}()
 		}
 	}
@@ -319,14 +323,30 @@ func (s *TabSurface) runAsyncSourceSave() {
 	}
 }
 
-func (s *TabSurface) reportSaveFailure(msg string) {
-	if msg == "" || s.StatusMsg == msg {
+// A new temporary file is used on each retry. Keep its random name out of
+// the user-facing status so the same failure doesn't create duplicate alerts.
+func sourceSaveErrorText(err error) string {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return theme.Tr("没有写入权限", "Permission denied")
+	case errors.Is(err, os.ErrNotExist):
+		return theme.Tr("找不到文件或文件夹", "File or folder not found")
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) && strings.HasPrefix(filepath.Base(pathErr.Path), ".block-tmp-") {
+		return pathErr.Err.Error()
+	}
+	return err.Error()
+}
+
+func (s *TabSurface) setSourceSaveStatus(msg string) {
+	if s.StatusMsg == msg {
 		return
 	}
 	s.StatusMsg = msg
-	if s.Source.Lightweight && !s.Source.BinaryPlist && s.code != nil && s.onSaveFailure != nil {
-		s.onSaveFailure(msg)
-	} else if s.OnNotify != nil {
+	if s.Source.Lightweight && !s.Source.BinaryPlist && s.code != nil && s.onSaveStatus != nil {
+		s.onSaveStatus(msg)
+	} else if msg != "" && s.OnNotify != nil {
 		s.OnNotify(msg, "error")
 	}
 }
@@ -339,7 +359,9 @@ func (s *TabSurface) applyPendingSaveResult() {
 	res, failure := s.saveState.result, s.saveState.failure
 	s.saveState.result, s.saveState.failure = nil, ""
 	s.saveState.mu.Unlock()
-	s.reportSaveFailure(failure)
+	if res != nil || failure != "" {
+		s.setSourceSaveStatus(failure)
+	}
 	if res == nil {
 		return
 	}
@@ -350,7 +372,6 @@ func (s *TabSurface) applyPendingSaveResult() {
 	s.DiskFingerprint = res.newFP
 	s.Source.DiskFingerprint = res.newFP
 	s.FileSize = res.writtenSize
-	s.StatusMsg = failure
 	current := s.code != nil && s.code.Buffer != nil && s.code.Buffer.Version() == res.version
 	s.setSaveDiverged(!current)
 	if current {
@@ -399,15 +420,46 @@ func (w *Workspace) offerRecoveryCopy() {
 	if draft == nil {
 		return
 	}
-	w.offerSourceCopy(draft.Path, "", func() sourceOutput {
+	w.offerSourceCopy("save_recovery_copy", draft.Path, "", func() sourceOutput {
 		text, bom := strings.CutPrefix(draft.Source, "\ufeff")
 		return sourceOutput{body: strings.NewReader(text), bom: bom, encoding: draft.Encoding}
-	}, func() { w.clearRecoveredDraft(draft) })
+	}, func(saved bool) {
+		if saved {
+			w.clearRecoveredDraft(draft)
+		} else {
+			w.offerRecoveryCopy()
+		}
+	})
+}
+
+// Scope the alert to its editor, even for files sharing a basename or a
+// still-pending startup recovery. A successful retry clears only this alert.
+func (w *Workspace) showSourceSaveStatus(s *TabSurface, msg string) {
+	if w.pluginUI == nil {
+		return
+	}
+	id := fmt.Sprintf("save_source_copy_%p", s)
+	w.pluginUI.dismissHostToastIf(func(t pluginToast) bool { return t.Action != nil && t.Action.ID == id })
+	if msg == "" {
+		return
+	}
+	buf, bom, enc := s.code.Buffer, s.Source.BOM, s.Source.Encoding
+	w.offerSourceCopy(id, s.Path, msg, func() sourceOutput {
+		return sourceOutput{body: buf.Snapshot(), bom: bom, encoding: enc}
+	}, func(saved bool) {
+		if !saved {
+			w.RunOnMain(func() {
+				if s.StatusMsg == msg && s.code != nil && s.code.Buffer == buf {
+					w.showSourceSaveStatus(s, msg)
+				}
+			})
+		}
+	})
 }
 
 // Snapshot the live buffer on the button press. The user can continue
 // editing while the native save dialog or the copy operation is running.
-func (w *Workspace) offerSourceCopy(original, failure string, snapshot func() sourceOutput, saved func()) {
+func (w *Workspace) offerSourceCopy(actionID, original, failure string, snapshot func() sourceOutput, finish func(bool)) {
 	tone := "info"
 	if failure != "" {
 		tone = "error"
@@ -415,7 +467,7 @@ func (w *Workspace) offerSourceCopy(original, failure string, snapshot func() so
 	w.notifyBanner(plugins.ToastRequest{
 		Message: fmt.Sprintf(theme.Tr("“%s”有未保存的修改", "Unsaved changes in “%s”"), filepath.Base(original)),
 		Tone:    tone, Body: failure,
-		Action: &plugins.ToastAction{ID: "save_recovery_copy", Label: theme.Tr("另存副本", "Save a Copy")},
+		Action: &plugins.ToastAction{ID: actionID, Label: theme.Tr("另存副本", "Save a Copy")},
 		OnAction: func() {
 			source := snapshot()
 			go func() {
@@ -428,9 +480,7 @@ func (w *Workspace) offerSourceCopy(original, failure string, snapshot func() so
 				if err == nil && path != "" {
 					err = writeRecoveryCopy(original, path, source)
 					if err == nil {
-						if saved != nil {
-							saved()
-						}
+						finish(true)
 						w.notify(theme.Tr("已保存恢复副本", "Recovered copy saved"), "success")
 						return
 					}
@@ -438,7 +488,7 @@ func (w *Workspace) offerSourceCopy(original, failure string, snapshot func() so
 				if err != nil {
 					w.notify(err.Error(), "error")
 				}
-				w.offerSourceCopy(original, failure, snapshot, saved)
+				finish(false)
 			}()
 		},
 	})

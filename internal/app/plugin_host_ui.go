@@ -722,11 +722,15 @@ func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) {
 
 // dismissHostToast removes the visible or queued host toast showing msg.
 func (h *pluginHostUI) dismissHostToast(msg string) {
+	h.dismissHostToastIf(func(t pluginToast) bool { return t.Message == msg })
+}
+
+func (h *pluginHostUI) dismissHostToastIf(match func(pluginToast) bool) {
 	var id uint64
 	h.mu.Lock()
 	for _, list := range [][]pluginToast{h.visibleToastsQ, h.queuedToasts} {
 		for _, t := range list {
-			if t.PluginID == "" && t.Message == msg {
+			if t.PluginID == "" && match(t) {
 				id = t.ID
 			}
 		}

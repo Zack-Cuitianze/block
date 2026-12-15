@@ -124,7 +124,7 @@ type TabSurface struct {
 	pdf pdfViewerState
 
 	code             *codeed.State
-	onSaveFailure    func(string)
+	onSaveStatus     func(string)
 	codeVersion      uint64
 	codeLangGen      uint64
 	longLineWrap     *bool // tab-local choice while the source contains very long lines

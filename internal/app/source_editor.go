@@ -781,7 +781,7 @@ func (s *TabSurface) saveSource() error {
 	}
 	s.cancelAndWaitAsyncSave()
 	if !s.IsDirty() {
-		s.StatusMsg = ""
+		s.setSourceSaveStatus("")
 		return nil
 	}
 	params := s.captureWriteParams()
@@ -795,7 +795,7 @@ func (s *TabSurface) saveSource() error {
 	}
 	newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, s.Source.Text, stream)
 	if err != nil {
-		s.reportSaveFailure(statusMsg)
+		s.setSourceSaveStatus(statusMsg)
 		return err
 	}
 	if newInfo != nil && s.OnSavedIdentity != nil {
@@ -809,6 +809,6 @@ func (s *TabSurface) saveSource() error {
 	if s.code != nil {
 		s.code.Buffer.MarkSaved()
 	}
-	s.StatusMsg = ""
+	s.setSourceSaveStatus("")
 	return nil
 }

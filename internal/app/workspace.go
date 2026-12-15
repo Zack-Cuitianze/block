@@ -2141,11 +2141,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 
 func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
 	w.bindSurfaceCallbacks(surf)
-	surf.onSaveFailure = func(msg string) {
-		w.offerSourceCopy(surf.Path, msg, func() sourceOutput {
-			return sourceOutput{body: surf.code.Buffer.Snapshot(), bom: surf.Source.BOM, encoding: surf.Source.Encoding}
-		}, nil)
-	}
+	surf.onSaveStatus = func(msg string) { w.showSourceSaveStatus(surf, msg) }
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
 		// Ordinary paths may follow an existing symlink, but the resolved
