@@ -260,13 +260,20 @@ func parseSingleHalf(text string) LocalizedNotes {
 			continue
 		}
 
-		if (strings.HasPrefix(line, "🌈") || strings.Contains(line, "本次更新重点") || strings.Contains(line, "Highlights")) && out.Highlights == "" {
+		// “Editor: Highlights …” 等列表正文仍属于原分类，摘要只认行首标记。
+		if out.Highlights == "" && section != "skip" {
 			hl := strings.TrimLeft(line, "🌈# ")
-			for _, p := range []string{"本次更新重点：", "本次更新重点:", "Highlights:", "Highlights："} {
-				hl = strings.TrimPrefix(hl, p)
+			matched := strings.HasPrefix(line, "🌈")
+			for _, prefix := range []string{"本次更新重点：", "本次更新重点:", "Highlights:", "Highlights："} {
+				if text, ok := strings.CutPrefix(hl, prefix); ok {
+					hl, matched = text, true
+					break
+				}
 			}
-			out.Highlights = strings.TrimSpace(hl)
-			continue
+			if matched {
+				out.Highlights = strings.TrimSpace(hl)
+				continue
+			}
 		}
 
 		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "✨") || strings.HasPrefix(line, "🪐") || strings.HasPrefix(line, "🐛") {
@@ -277,7 +284,7 @@ func parseSingleHalf(text string) LocalizedNotes {
 				continue
 			case hLower == "download" || hLower == "install" || strings.Contains(h, "下载") || strings.Contains(h, "安装"):
 				section = "skip"
-			case hLower == "new" || strings.Contains(h, "新功能") || strings.HasPrefix(hLower, "new "):
+			case hLower == "new" || h == "新增" || strings.Contains(h, "新功能") || strings.HasPrefix(hLower, "new "):
 				section = "new"
 			case hLower == "improvements" || hLower == "improved" || strings.Contains(h, "改进") || strings.Contains(h, "优化"):
 				section = "improvements"

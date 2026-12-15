@@ -41,10 +41,10 @@ function emptyLangNotes() {
 }
 
 function detectHalfLang(part) {
-  if (/^##\s*中文\b/m.test(part)) return "zh";
+  if (/^##\s*中文\s*$/m.test(part)) return "zh";
   if (/^##\s*English\b/im.test(part)) return "en";
 
-  const hasZhMarker = /(?:^|\n)\s*(?:🌈\s*)?本次更新重点\s*[：:]|^(?:#{1,6}\s*)?(?:✨\s*新功能|🪐\s*(?:优化|改进)|🐛\s*修复|新功能|改进|优化|修复|其他|下载)\s*$/m.test(part);
+  const hasZhMarker = /(?:^|\n)\s*(?:🌈\s*)?本次更新重点\s*[：:]|^(?:#{1,6}\s*)?(?:✨\s*(?:新功能|新增)|🪐\s*(?:优化|改进)|🐛\s*修复|新功能|新增|改进|优化|修复|其他|下载)\s*$/m.test(part);
   const hasEnMarker = /(?:^|\n)\s*(?:🌈\s*)?Highlights\s*[：:]|^(?:#{1,6}\s*)?(?:✨\s*New|🪐\s*(?:Improved|Improvements)|🐛\s*(?:Fixed|Fixes)|New|Improvements|Improved|Fixes|Fixed|Other|Download)\s*$/im.test(part);
 
   if (hasZhMarker && !hasEnMarker) return "zh";
@@ -56,7 +56,7 @@ function detectHalfLang(part) {
 }
 
 function matchSectionKey(line) {
-  if (/^(?:#{1,6}\s*)?(?:✨\s*)?(?:New|新功能)\s*$/i.test(line)) return "new";
+  if (/^(?:#{1,6}\s*)?(?:✨\s*)?(?:New|新功能|新增)\s*$/i.test(line)) return "new";
   if (/^(?:#{1,6}\s*)?(?:🪐\s*)?(?:Improvements|Improved|改进|优化)\s*$/i.test(line)) return "improvements";
   if (/^(?:#{1,6}\s*)?(?:🐛\s*)?(?:Fixes|Fixed|修复)\s*$/i.test(line)) return "fixes";
   if (/^(?:#{1,6}\s*)?(?:[📦🔧📝🛠️]\s*)?(?:Other|其他)\s*$/i.test(line)) return "other";
