@@ -1,10 +1,84 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T08:41:56.954Z",
-  "latest_version": "1.0.1142",
-  "latest_tag": "v1.0.1142",
+  "updated_at": "2026-12-15T09:02:00.374Z",
+  "latest_version": "1.0.1153",
+  "latest_tag": "v1.0.1153",
   "releases": [
+    {
+      "version": "1.0.1153",
+      "tag": "v1.0.1153",
+      "published_at": "2026-12-15T09:01:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1153",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "更新日志：保留开发者提供的中英文说明和分类，避免重复改写。",
+          "AI 对话：名称放不下时尾部渐隐，搜索范围按钮随窗口宽度伸缩。",
+          "标签栏：未选中的标签不再为关闭按钮预留空间，标题可以显示更多内容。悬停时标题末尾渐隐，关闭按钮随之淡入。",
+          "编辑器：笔记内查找开关时，标签栏会平滑让位和恢复，不再瞬间跳动。"
+        ],
+        "fixes": [
+          "检查更新：修复部分英文条目被误当成摘要的问题，并让“新增”分类与“新功能”一致。",
+          "笔记内查找：打拼音时不再挤掉已输入的字，无结果时收起上下箭头，胶囊宽度随输入平滑变化，打开时输入框默认宽度更宽。",
+          "大纲：长标题在空间不足时正确收缩，不再溢出。",
+          "AI 对话：步骤标题在空间不足时正确收缩，不再溢出。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Release Notes: Developer-provided descriptions and categories are preserved in both languages.",
+          "AI Chat: Names that don't fit now fade out at the end, and the search scope button scales with the window width.",
+          "Tabs: Unselected tabs no longer reserve space for the close button, so their titles have more room. On hover, the end of the title fades out and the close button fades in.",
+          "Editor: Find-in-note now animates the tab bar when the find bar opens and closes, instead of jumping instantly."
+        ],
+        "fixes": [
+          "Updates: English list items containing Highlights stay in their category, and both Chinese headings for new features are recognized.",
+          "Find in Note: Typing with pinyin no longer pushes out text you've already entered, the up and down arrows are hidden when there are no results, and the capsule width changes smoothly as you type. The input also opens with a wider default width.",
+          "Outline: Long headings now shrink to fit instead of overflowing.",
+          "AI Chat: Step titles now shrink to fit instead of overflowing."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-arm64.dmg",
+          "size": 39089723,
+          "sha256": "aa7754c4f8c5adfc200a9f2aad828d1bbb6b849592ca17ca3f956e0b6d13a982"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-x64.dmg",
+          "size": 42108769,
+          "sha256": "6d6da85eba58e40df10de04fcfc9d275129eadd3d0351fd9c5ce0175668e8306"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-windows-x64-setup.exe",
+          "size": 37244853,
+          "sha256": "a5342b61bf4c0ba03d4af5746c60d00783bb97eeecfc0089bd58470e446029b6"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64.deb",
+          "size": 38042606,
+          "sha256": "7020260b7020347be28e464ca681d32e05116ff1751123283ddd8aa20e6e5d3e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64.AppImage",
+          "size": 46909944,
+          "sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae"
+        }
+      ]
+    },
     {
       "version": "1.0.1142",
       "tag": "v1.0.1142",
@@ -32,38 +106,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-macos-arm64.dmg",
-          "size": 39071095,
-          "sha256": "9a11094b0a768f2b6442f7e3b2f75d9238483b193e2d7495b4cc529602bbc844"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-macos-x64.dmg",
-          "size": 42090882,
-          "sha256": "937bc5e1e5d91a2906edf26e575c10e97e61125e386d3023fcd8dd83a1817f6f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-windows-x64-setup.exe",
-          "size": 37241706,
-          "sha256": "ab5636f1a6b26b31513725fcb93666789fdba3913f95796c58132e8562724939"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-linux-x64.deb",
-          "size": 38023526,
-          "sha256": "1c3c086f59a4bae304fa54f75e182c63903378ad1fea9ea9c5abab5b31f03bf9"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-linux-x64.AppImage",
-          "size": 46893560,
-          "sha256": "0b6d6601920ce1bae10f1b649a7b6c3d8d0f136982e6672b424d764416e81808"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1139",
@@ -2422,61 +2465,6 @@
           "Area: Build preserves local feedback service configuration in worktree and isolated archive builds.",
           "Installer: The disk image background now labels the three installation steps."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1084",
-      "tag": "v1.0.1084",
-      "published_at": "2026-12-10T09:38:51Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1084",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "网页预览：链接现在会在预览中原地打开，前进、后退和双指轻扫会优先使用网页历史记录。",
-          "视频：标签页中的视频现在支持真正的全屏播放，打开时默认显示封面。",
-          "视频：现在可以播放同一文件夹中的上一个或下一个视频，Block 也会记住播放进度。"
-        ],
-        "improvements": [
-          "编辑器：在正文或顶栏上移动鼠标时，不再重建整个窗口。",
-          "图标：悬停变色现在在绘制时推进，不再每帧重建整个窗口。",
-          "界面：顶栏胶囊的悬停效果和插件商店轮播倒计时现在在绘制时推进，不再每帧重建整个窗口。",
-          "插件商店：轮播进度条现在限制为每秒 30 帧。",
-          "标题栏：侧栏收起且空间不足时，品牌标识现在会为标签页让位。",
-          "视频：应用现在关联更多系统可播放的视频格式，并在非苹果系统上声明视频类型。"
-        ],
-        "fixes": [
-          "网页预览：网页预览现在可以加载 CDN 样式、脚本和字体等外链资源，效果与浏览器一致。",
-          "同步：外部文件改动现在会与当前笔记合并。双方不冲突的修改都会保留；发生冲突时保留本地内容，并在提示块中加入磁盘版本。",
-          "视频：控制栏现在显示上一个、播放和下一个按钮；3 倍速提示不再遮挡画面，短视频的播放进度也会保存。",
-          "界面：全屏视频和模态浮层中的按钮不再意外获得焦点或显示提示气泡。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "HTML Preview: Links now open in place, and back, forward, and two finger swipe navigation use the web page’s history first.",
-          "Video: Videos in tabs now support true full screen playback and show their cover when opened.",
-          "Video: You can play the previous or next video in the same folder, and Block remembers playback progress."
-        ],
-        "improvements": [
-          "Editor: Moving the pointer over the document or title bar no longer rebuilds the entire window.",
-          "Icons: Hover color changes now advance during drawing instead of rebuilding the entire window on every frame.",
-          "Interface: Hover effects on title bar capsules and the plugin store carousel countdown now advance during drawing instead of rebuilding the entire window on every frame.",
-          "Plugin Store: The carousel progress bar is now limited to 30 frames per second.",
-          "Title Bar: When the sidebar is collapsed and space is limited, the brand mark now gives way to tabs.",
-          "Video: The app now associates with additional system playable video formats and declares video types on non Apple systems."
-        ],
-        "fixes": [
-          "HTML Preview: External resources such as CDN stylesheets, scripts, and fonts now load in web previews as they do in the browser.",
-          "Sync: External file changes are now merged with the current note. Non conflicting edits from both versions are retained; conflicts keep the local text and add the disk version in a caution block.",
-          "Video: The controls now show previous, play, and next buttons; the 3× speed indicator no longer obscures the video, and short videos now have their playback progress saved.",
-          "Interface: Buttons no longer receive accidental focus or show tooltips over full screen videos and modal overlays."
-        ],
-        "other": []
       },
       "assets": []
     }
