@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T13:57:53.019Z",
-  "latest_version": "1.0.1181",
-  "latest_tag": "v1.0.1181",
+  "updated_at": "2026-12-15T14:01:17.481Z",
+  "latest_version": "1.0.1183",
+  "latest_tag": "v1.0.1183",
   "releases": [
+    {
+      "version": "1.0.1183",
+      "tag": "v1.0.1183",
+      "published_at": "2026-12-15T14:01:16Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1183",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "素笺：在标题栏内查找笔记和源码，按需展开替换。标签和工具平滑让位，快速重开查找时输入不再误入正文。"
+        ],
+        "fixes": [
+          "思维导图：修复 Windows 平滑滚轮导致的缩放跳变，每档最多变化约 4%，最高可放大到 500%。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Vellum: Find in notes and source files from the title bar and expand Replace on demand. Tabs and tools move smoothly, and reopening Find quickly keeps typing out of the document."
+        ],
+        "fixes": [
+          "Mind maps: Fixed sudden zoom jumps with smooth scrolling on Windows. Each wheel step changes zoom by up to 4%, with a maximum zoom of 500%."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1183/block-macos-arm64.dmg",
+          "size": 42356548,
+          "sha256": "28b9b9ac4777baae36554283cb325a280b6a053287549f043b03ecca0c5b6e5d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1183/block-macos-x64.dmg",
+          "size": 45393007,
+          "sha256": "90b401f3374e88a2c2989333364587939b13512544a743ba65b11be11ca4359e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1183/block-windows-x64-setup.exe",
+          "size": 40450304,
+          "sha256": "fc98e9b94fa41e6596301621e9916c597d907ee2985f1f254f5a78ba7eb14312"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1183/block-linux-x64.deb",
+          "size": 41249574,
+          "sha256": "993f0ce443c9ef7310c4ca66de17046e4c9cb3b26ce7dc78bf5f79a270c5d345"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1183/block-linux-x64.AppImage",
+          "size": 50108920,
+          "sha256": "0c4a6d94efb76c3d9e49895239516081f1379ad5f7d561b3fff233fbe5501e97"
+        }
+      ]
+    },
     {
       "version": "1.0.1181",
       "tag": "v1.0.1181",
@@ -38,38 +100,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-macos-arm64.dmg",
-          "size": 42357957,
-          "sha256": "217460112af3d8b31f0e15d4b960a5206f09c0bfc31704f7b2eb94201665e8c8"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-macos-x64.dmg",
-          "size": 45394486,
-          "sha256": "fddd9fd7089fa08973e08eb9e7b84a4a76af28581d751969bbfa8c085691b54e"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-windows-x64-setup.exe",
-          "size": 40445048,
-          "sha256": "c4407f9f4915f01e6f502db739c496e6027d207beaad1fceda04c7caed13b5ea"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-linux-x64.deb",
-          "size": 41248130,
-          "sha256": "1614dc614e35b883f2274628ce719e9c81dff6d20048c65f18f446926cc72e59"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-linux-x64.AppImage",
-          "size": 50117112,
-          "sha256": "facc2d8f653876bcd2b4678037c3a55597fb0064ddff3f5308cf96bcb523553a"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1176",
@@ -2479,59 +2510,6 @@
           "Collaboration: Real-time collaboration now syncs mind map nodes, tables, images, and code selections, and keeps web page titles aligned with the desktop document body."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1093",
-      "tag": "v1.0.1093",
-      "published_at": "2026-12-12T14:41:16Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1093",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "主题插件：可按需替换界面图标、昼夜插画、侧栏装饰和空白页操作，并可在插件管理中逐项开关。"
-        ],
-        "improvements": [
-          "窗口顶栏：页面历史与媒体预览的顶栏已对齐；系统全屏时，AI 与导出预览预留的空间会自动收回。",
-          "右侧面板：AI、反馈和插件面板统一了拖拽手柄与宽度限制，宽度会按窗口实际可用空间调整。",
-          "设置：侧栏分类与插件图标已对齐，启用开关的点击范围收进顶栏。",
-          "外观与字体：明暗模式改用缩略图切换，配色和强调色并排展示，语言与窗口设置更加紧凑。",
-          "应用商店：插件详情顶栏统一为带悬停提示的轻量图标。",
-          "海洋主题：改为可卸载的预装插件，配色迁移为海盐蓝，主题可自带侧栏动画。"
-        ],
-        "fixes": [
-          "编辑器：经过思维导图标题、画布和工具栏时不再卡住，桌面与网页协同统一为纵向滚动。",
-          "玻璃顶栏：修复 AI 切换全屏等过渡期间读取失效控件导致的闪退。",
-          "素笺顶栏：消除历史和导出预览底部分隔线造成的半点偏移。",
-          "侧栏：图标选择器悬停时跟随当前选中的颜色，点击图标后立即关闭菜单。",
-          "媒体预览：视频封面与播放画面共用顶栏和显示区域，加载后不再跳位。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Theme Plugins: Icons, day and night illustrations, sidebar decorations, and empty-page actions can now be replaced on demand, and each item can be toggled separately in Plugin Management."
-        ],
-        "improvements": [
-          "Window Titlebar: Page history and media preview titlebars are now aligned. In system full-screen mode, the space reserved for AI and export preview is released.",
-          "Right Panel: AI, feedback, and plugin panels now share the same drag handle and width limits, and widths adjust to the window's actual available space.",
-          "Settings: Sidebar categories and plugin icons are now aligned, and the click area for toggle switches is limited to the titlebar.",
-          "Appearance & Fonts: Light and dark mode switching now uses thumbnails. Color schemes and accent colors are shown side by side, and language and window settings are more compact.",
-          "Plugin Store: Plugin detail titlebars now use lightweight icons with hover tooltips.",
-          "Ocean Theme: The theme is now a preinstalled plugin that can be uninstalled. Its color scheme has moved to Sea Salt Blue, and themes can include their own sidebar animations."
-        ],
-        "fixes": [
-          "Editor: Scrolling no longer gets stuck when passing mind map titles, canvases, and toolbars. Desktop and web collaboration now use consistent vertical scrolling.",
-          "Glass Titlebar: Fixed a crash caused by reading unavailable controls during transitions such as switching AI or entering full screen.",
-          "Paper Titlebar: Removed the half-pixel offset caused by the bottom divider lines in history and export preview.",
-          "Sidebar: The icon picker's hover state now follows the currently selected color, and the menu closes immediately after an icon is selected.",
-          "Media Preview: Video covers and playback now share the same titlebar and display area, so the layout no longer jumps after loading."
-        ],
         "other": []
       },
       "assets": []
