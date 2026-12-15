@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"block/internal/files"
 )
 
 // Manager coordinates Plan 1 (embedded host + tunnels), Plan 2 (standalone server connect & admin),
@@ -81,7 +83,9 @@ func (m *Manager) ensureDeviceSecret() {
 	m.mu.Lock()
 	if strings.TrimSpace(m.cfg.DeviceSecret) == "" {
 		m.cfg.DeviceSecret = GenerateDeviceSecret()
-		_ = m.saveConfigLocked()
+		if err := m.saveConfigLocked(); err != nil {
+			files.LogWarnf("collab: save device secret failed: %v", err)
+		}
 	}
 	m.mu.Unlock()
 }
@@ -239,7 +243,9 @@ func (m *Manager) UpdateConfig(fn func(*ClientConfig)) {
 	m.mu.Lock()
 	fn(&m.cfg)
 	sessOnly := m.cfg.SessionOnlyTun
-	m.saveConfigLocked()
+	if err := m.saveConfigLocked(); err != nil {
+		files.LogWarnf("collab: save config failed: %v", err)
+	}
 	m.mu.Unlock()
 	if m.tunnels != nil {
 		m.tunnels.SetSessionOnly(sessOnly)

@@ -111,7 +111,7 @@ func resolveStoreEmptySpec(
 			primaryLabel: theme.Tr("重置筛选", "Reset filters"),
 			primaryIcon:  icons.Refresh,
 			onPrimary: func() {
-				ctrl.storeSource = ""
+				ctrl.setStoreSource("")
 				ctrl.setStoreCategory("")
 				c.Invalidate()
 			},

@@ -782,6 +782,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						if exitBtn.Clicked() {
 							c.mu.Lock()
 							c.draftPluginMode = false
+							c.persistActiveDraftLocked()
 							c.mu.Unlock()
 							c.requestRedraw()
 						}

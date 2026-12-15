@@ -84,14 +84,20 @@ func (s *Supervisor) saveStartupSkinCacheLocked() {
 		}
 	}
 	path := startupSkinCachePath(s.cfg.AppDataDir)
+	s.cacheWG.Add(1)
 	go func() {
+		defer s.cacheWG.Done()
 		raw, err := json.Marshal(cache)
 		if err != nil {
+			files.LogWarnf("plugins: marshal startup skin cache failed: %v", err)
 			return
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			files.LogWarnf("plugins: create startup skin cache dir failed: %v", err)
 			return
 		}
-		_ = files.WriteFileAtomic(path, raw, 0o600)
+		if err := files.WriteFileAtomic(path, raw, 0o600); err != nil {
+			files.LogWarnf("plugins: write startup skin cache failed: %v", err)
+		}
 	}()
 }

@@ -32,9 +32,22 @@ func (w *Workspace) PickEmbedFile(done func(string)) {
 }
 
 func (w *Workspace) NewFilePreview(target model.VerifiedFileTarget) editor.FilePreview {
+	return w.NewFilePreviewWithState("", "", target)
+}
+
+func (w *Workspace) NewFilePreviewWithState(notePath, embedKey string, target model.VerifiedFileTarget) editor.FilePreview {
 	isPDF := files.IsPDFPath(target.AbsPath)
 	if isPDF && pdf.NativeSupported() {
-		return &inlineFilePreview{surface: &TabSurface{Path: target.AbsPath, IsPDF: true, OnRedraw: w.RequestRedraw, inlinePDF: true}}
+		surf := &TabSurface{
+			Path:           target.AbsPath,
+			IsPDF:          true,
+			OnRedraw:       w.RequestRedraw,
+			inlinePDF:      true,
+			inlineNotePath: notePath,
+			inlineEmbedKey: embedKey,
+		}
+		surf.restoreViewState()
+		return &inlineFilePreview{surface: surf}
 	}
 	win := w.Window()
 	if win == nil || win.IsDestroyed() || RegisterHTMLPreviewRuntime() != nil {
@@ -127,6 +140,12 @@ func (p *inlineFilePreview) Pages() (int, int) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.currentPage + 1, len(st.pageSizes)
+}
+
+func (p *inlineFilePreview) FlushViewState() {
+	if p != nil && p.surface != nil {
+		p.surface.persistViewState()
+	}
 }
 
 func (p *inlineFilePreview) Close() {

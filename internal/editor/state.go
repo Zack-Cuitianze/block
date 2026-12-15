@@ -432,9 +432,10 @@ type Session struct {
 	mindMapCfg               mindmap.Config
 	mindMapCfgSet            bool
 	mindMapTutorialAutoShown bool
-	onMindMapTutorialSeen    func()
-	onMindMapShortcutsSeen   func()
-	mindMapAIHost            MindMapAIHost
+	onMindMapTutorialSeen      func()
+	onMindMapShortcutsSeen     func()
+	onMindMapExportThemeChange func(string)
+	mindMapAIHost              MindMapAIHost
 	onNotify                 func(msg, tone string)
 
 	// Callout block UI
@@ -526,8 +527,13 @@ type Session struct {
 	dragDropTo      int
 
 	// Layout & Scroll
-	bodyScroll           ui.ScrollState
-	viewportWidth        float32
+	bodyScroll              ui.ScrollState
+	pendingRestoreScrollY   float32
+	hasPendingRestoreScroll bool
+	pendingScrollFrames     int
+	lastPersistedScrollY    float32
+	lastScrollPersistAt     time.Time
+	viewportWidth           float32
 	viewportHeight       float32
 	editorRect           ui.Rect
 	scrollRect           ui.Rect
@@ -671,7 +677,7 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 	s.docRevAtomic.Store(s.docRev)
 	s.savedMarkdown = s.initialSavedMarkdown()
 	s.initDefaultPathScope()
-	s.restoreFolds()
+	s.restorePersistedViewState()
 	return s
 }
 
@@ -720,6 +726,9 @@ func (s *Session) SetNotePath(p string) {
 	}
 	old := s.notePath
 	moveFoldMemory(old, p)
+	if old != "" && p != "" {
+		files.MoveNoteViewState(old, p)
+	}
 	s.notePath = p
 	s.releaseEmbeds()
 	if !s.inlineTitleEditing {
@@ -846,7 +855,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 		return
 	}
 	s.flushAnnotationEdit()
-	s.rememberFolds()
+	s.flushPersistedViewState()
 	var oldBlocks []model.Block
 	if s.doc != nil && s.doc != doc {
 		oldBlocks = s.doc.Blocks
@@ -910,6 +919,8 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.resetMedia()
 	s.trailingPlus = false
 	s.restoreFolds()
+	s.restoreEmbedStates()
+	s.restoreCodeShowSource()
 	clear(s.foldTails)
 	clear(s.richInputs)
 	clear(s.tableInputs)
@@ -983,7 +994,7 @@ func (s *Session) Close() {
 		return
 	}
 	s.ClearCollabState()
-	s.rememberFolds()
+	s.flushPersistedViewState()
 	s.cancelInlineAI()
 	s.disposeMindMaps()
 	s.releaseEmbeds()
@@ -1009,7 +1020,7 @@ func (s *Session) ParkInactive() {
 		return
 	}
 	s.settleVirtDebt()
-	s.rememberFolds()
+	s.flushPersistedViewState()
 	s.closeTransientOverlays()
 	s.ClearFocus()
 	for _, p := range s.videoPlayers {

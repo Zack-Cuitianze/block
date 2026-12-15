@@ -255,6 +255,7 @@ func (s *Session) jumpToRange(idx, row, col, startRune, endRune int) bool {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
 	}
+	s.cancelPendingScrollRestore()
 	s.ensureBlockUnfolded(idx)
 	block := &s.doc.Blocks[idx]
 	table := block.Table

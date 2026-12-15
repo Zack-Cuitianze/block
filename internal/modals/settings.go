@@ -922,9 +922,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									if toggleHov {
 										toggleFG = pal.Text
 									}
+									installedCollapsed := m.currentState().SettingsInstalledCollapsed
+									m.settingsInstalledCollapsed = installedCollapsed
 									toggleBtn.Children(func() {
 										chevIcon := icons.ChevronDown
-										if m.settingsInstalledCollapsed {
+										if installedCollapsed {
 											chevIcon = icons.ChevronRight
 										}
 										icons.Draw(c, chevIcon, theme.IconMicro, pal.DuoIconColors(toggleFG))
@@ -935,7 +937,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 											TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 									})
 									if toggleBtn.Clicked() {
-										m.settingsInstalledCollapsed = !m.settingsInstalledCollapsed
+										next := !installedCollapsed
+										m.settingsInstalledCollapsed = next
+										m.mutateState(func(s *model.AppState) {
+											s.SettingsInstalledCollapsed = next
+										})
 									}
 									addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
 										ID:       "settings-installed-add",

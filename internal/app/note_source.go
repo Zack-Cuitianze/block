@@ -204,6 +204,32 @@ func (w *Workspace) openNoteSourceFind(replace bool) bool {
 	return opened
 }
 
+func (w *Workspace) persistNoteSourceMode(tab string, on bool) {
+	if tab == "" || isDraftTabPath(tab) {
+		return
+	}
+	files.UpdateNoteViewState(tab, func(nv *files.NoteViewState) {
+		nv.SourceMode = on
+	})
+}
+
+func (w *Workspace) syncActiveNoteSourceMode(tab string, sess *editor.Session) {
+	if tab == "" || sess == nil || isDraftTabPath(tab) {
+		w.noteSourceSyncedTab = tab
+		return
+	}
+	if w.noteSourceSyncedTab == tab {
+		return
+	}
+	w.noteSourceSyncedTab = tab
+	if w.noteSourceActive(tab) {
+		return
+	}
+	if files.GetNoteViewState(tab).SourceMode {
+		w.openNoteSource(tab, sess, false)
+	}
+}
+
 func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	if w.noteSourceActive(tab) || sess == nil {
 		if w.noteSourceActive(tab) {
@@ -215,10 +241,12 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 				delete(w.lastDiskMarkdown, filepath.Clean(tab))
 				w.mu.Unlock()
 			}
+			w.persistNoteSourceMode(tab, false)
 		}
 		w.mu.Lock()
 		w.noteSource = noteSourceView{}
 		w.mu.Unlock()
+		w.noteSourceSyncedTab = tab
 		if sess != nil {
 			sess.FocusBlock(0)
 		}
@@ -226,6 +254,16 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 		return
 	}
 
+	w.openNoteSource(tab, sess, true)
+	w.persistNoteSourceMode(tab, true)
+	w.noteSourceSyncedTab = tab
+	w.RequestRedraw()
+}
+
+func (w *Workspace) openNoteSource(tab string, sess *editor.Session, focus bool) {
+	if sess == nil || tab == "" {
+		return
+	}
 	w.mu.RLock()
 	prevSourceTab := w.noteSource.tab
 	hasPrevSource := w.noteSource.st != nil && prevSourceTab != "" && prevSourceTab != tab
@@ -268,7 +306,9 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 		Label:    filepath.Base(tab),
 		ReadOnly: sess.IsCollabReadOnly(),
 	}
-	sess.ClearFocus()
+	if focus {
+		sess.ClearFocus()
+	}
 	w.mu.Lock()
 	w.noteSource = noteSourceView{
 		tab:          tab,
@@ -278,10 +318,9 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 		savedText:    savedText,
 		dirty:        sessDirty || text != savedText,
 		docRev:       sess.DocRev(),
-		focusPending: true,
+		focusPending: focus,
 	}
 	w.mu.Unlock()
-	w.RequestRedraw()
 }
 
 func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHost *TitlebarProps) {

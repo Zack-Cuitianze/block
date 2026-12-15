@@ -110,12 +110,13 @@ func ResolveExportPalette(mode ExportTheme) theme.Palette {
 
 // Config controls native mindmap rendering.
 type Config struct {
-	Enabled       bool
-	DefaultLayout LayoutMode
-	Height        HeightMode
-	ShowHints     bool
-	TutorialSeen  bool
-	ShortcutsSeen bool
+	Enabled            bool
+	DefaultLayout      LayoutMode
+	Height             HeightMode
+	ShowHints          bool
+	TutorialSeen       bool
+	ShortcutsSeen      bool
+	InitialExportTheme string
 }
 
 // DefaultConfig returns the standard enabled mindmap configuration.

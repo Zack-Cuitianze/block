@@ -206,6 +206,7 @@ type Supervisor struct {
 	idleTimer          *time.Timer
 	idleSweepArmed     bool
 	evictWG            sync.WaitGroup
+	cacheWG            sync.WaitGroup
 	freeMemTimer       *time.Timer
 	freeMemSeq         uint64
 	lastFreeOSMem      time.Time
@@ -4259,6 +4260,9 @@ func (s *Supervisor) ShutdownAll() {
 	if c, ok := s.cfg.UI.(interface{ HostClosing() }); ok {
 		c.HostClosing()
 	}
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	s.FlushPendingAutosaves(flushCtx)
+	flushCancel()
 	s.CloseActiveStage()
 	s.clearAllPluginAssets()
 	s.clearAllThemeSkins()
@@ -4291,6 +4295,12 @@ func (s *Supervisor) ShutdownAll() {
 	for _, v := range s.views {
 		if v == nil {
 			continue
+		}
+		for _, edit := range v.autosave.edits {
+			if edit != nil && edit.timer != nil {
+				edit.timer.Stop()
+				edit.timer = nil
+			}
 		}
 		if v.actionCancel != nil {
 			cancels = append(cancels, v.actionCancel)
@@ -4358,6 +4368,17 @@ func (s *Supervisor) ShutdownAll() {
 		case <-warmupTimer.C:
 			warmupFinished = false
 		}
+	}
+	cacheDone := make(chan struct{})
+	go func() {
+		s.cacheWG.Wait()
+		close(cacheDone)
+	}()
+	cacheTimer := time.NewTimer(300 * time.Millisecond)
+	select {
+	case <-cacheDone:
+		cacheTimer.Stop()
+	case <-cacheTimer.C:
 	}
 	if warmupFinished && evictFinished && s.wasmEngine != nil {
 		_ = s.wasmEngine.Close(context.Background())

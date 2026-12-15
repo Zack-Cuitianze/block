@@ -1197,6 +1197,9 @@ func (s *Session) clearInlinePathContextMenuLock() {
 func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 	if ev.Kind == ui.InputScroll || ev.Kind == ui.InputKeyDown {
 		s.scrollInputSeen = true
+		if ev.Kind == ui.InputScroll {
+			s.cancelPendingScrollRestore()
+		}
 	}
 	isContextClick := ev.Kind == ui.InputPointerDown && (ev.Button == 1 || (runtime.GOOS == "darwin" && ev.Button == 0 && ev.Mods&ui.Ctrl != 0))
 	if isContextClick {

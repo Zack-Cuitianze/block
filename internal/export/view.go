@@ -201,7 +201,20 @@ func (c *Controller) savePreferencesLocked() {
 	if err != nil {
 		return
 	}
-	_ = files.WriteFileAtomic(filepath.Join(c.dataDir, exportPrefsFilename), append(raw, '\n'), 0o600)
+	if err := files.WriteFileAtomic(filepath.Join(c.dataDir, exportPrefsFilename), append(raw, '\n'), 0o600); err != nil {
+		files.LogWarnf("save export preferences failed: %v", err)
+	}
+}
+
+// Flush cancels any pending watermark debounce timer and synchronously saves
+// modified export preferences before application exit.
+func (c *Controller) Flush() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.flushWatermarkPendingLocked()
+	c.mu.Unlock()
 }
 
 func (c *Controller) notifyRedraw() {

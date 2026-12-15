@@ -16,8 +16,8 @@ import (
 
 // ThinkingOption describes one selectable reasoning/thinking level for a model.
 type ThinkingOption struct {
-	Value string
-	Label string
+	Value string `json:"value"`
+	Label string `json:"label,omitempty"`
 }
 
 var defaultThinkingLevels = []ThinkingOption{
@@ -180,10 +180,31 @@ func resolveThinkingLevel(opts []ThinkingOption, desired string) string {
 }
 
 // resolveThinkingForOption returns the UI options and active thinking value for
-// a model. When opt is nil or does not declare ThinkingManaged, the standard
+// a model. When opt is nil (models not yet discovered or offline), any known
+// desired thinking level (such as xhigh/max) is preserved rather than clamped
+// down to high. When opt does not declare ThinkingManaged, the standard
 // Low/Medium/High set is returned.
 func resolveThinkingForOption(opt *ModelOption, desired string) ([]ThinkingOption, string) {
-	if opt == nil || !opt.ThinkingManaged {
+	if opt == nil {
+		levels := defaultThinkingOptions()
+		if norm := normalizeThinkingLevel(desired); norm != "" {
+			for _, lv := range levels {
+				if lv.Value == norm {
+					return levels, norm
+				}
+			}
+			levels = sortThinkingOptions(append(levels, ThinkingOption{
+				Value: norm,
+				Label: thinkingDisplayLabel(norm),
+			}))
+			return levels, norm
+		}
+		if strings.TrimSpace(desired) == "" {
+			return levels, "high"
+		}
+		return levels, resolveThinkingLevel(levels, desired)
+	}
+	if !opt.ThinkingManaged {
 		levels := defaultThinkingOptions()
 		if strings.TrimSpace(desired) == "" {
 			return levels, "high"

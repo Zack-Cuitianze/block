@@ -108,9 +108,13 @@ var (
 )
 
 func newPluginHostUI(w *Workspace) *pluginHostUI {
+	initialW := ChatDefaultW
+	if w != nil && w.state.PluginPanelWidth > 0 {
+		initialW = ClampChatWidth(w.state.PluginPanelWidth)
+	}
 	h := &pluginHostUI{
 		w:             w,
-		panelWidthVal: ChatDefaultW,
+		panelWidthVal: initialW,
 		insertSource:  map[string]string{},
 		closing:       make(chan struct{}),
 	}

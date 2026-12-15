@@ -78,9 +78,17 @@ type pdfViewerState struct {
 	lastScale    float32
 	lastVPW      float32
 	lastVPH      float32
-	pendingPage  int
-	hasPendingPg bool
-	allSelected  bool
+	pendingPage      int
+	hasPendingPg     bool
+	restorePage      int
+	hasRestorePage   bool
+	restoreScrollY   float32
+	hasRestoreScroll bool
+	lastSavedPage    int
+	lastSavedScrollY float32
+	lastSavedZoom    string
+	lastSavedScale   float32
+	allSelected      bool
 }
 
 func (s *TabSurface) ensurePDFOpened(syncMode bool) {
@@ -157,6 +165,7 @@ func (s *TabSurface) releasePDF() {
 	if s == nil {
 		return
 	}
+	s.persistViewState()
 	st := &s.pdf
 	st.mu.Lock()
 	doc := st.doc
@@ -272,6 +281,7 @@ func (s *TabSurface) setPDFZoomManual(scale float32) {
 	s.pdf.zoomMode = pdfZoomManual
 	s.pdf.lastScale = scale
 	s.FitScale = scale
+	s.persistViewState()
 }
 
 func (s *TabSurface) setPDFZoomFit(mode pdfZoomMode) {
@@ -281,6 +291,7 @@ func (s *TabSurface) setPDFZoomFit(mode pdfZoomMode) {
 	s.pdf.zoomMode = mode
 	s.ZoomFitMode = true
 	s.Zoom = 1.0
+	s.persistViewState()
 }
 
 func (s *TabSurface) handlePDFZoom(delta int) bool {
@@ -540,6 +551,15 @@ func (s *TabSurface) renderPDFPreview(
 			}
 		}
 
+		if st.hasRestoreScroll || st.hasRestorePage {
+			if st.hasRestoreScroll && st.restoreScrollY > 0 {
+				st.scroll.Y = st.restoreScrollY
+			} else if st.hasRestorePage && st.restorePage >= 0 && st.restorePage < len(slots) {
+				st.scroll.Y = max(slots[st.restorePage].top-topPad, 0)
+			}
+			st.hasRestoreScroll = false
+			st.hasRestorePage = false
+		}
 		if st.hasPendingPg {
 			target := st.pendingPage
 			if target >= 0 && target < len(slots) {
@@ -657,6 +677,19 @@ func (s *TabSurface) renderPDFPreview(
 				c.Invalidate()
 			}
 			st.currentPage = bestPage
+		}
+		if !s.inlinePDF || (s.inlineNotePath != "" && s.inlineEmbedKey != "") {
+			zMode := pdfZoomModeString(st.zoomMode)
+			if st.currentPage != st.lastSavedPage ||
+				math.Abs(float64(st.scroll.Y-st.lastSavedScrollY)) >= 2 ||
+				zMode != st.lastSavedZoom ||
+				(st.zoomMode == pdfZoomManual && math.Abs(float64(s.Zoom-st.lastSavedScale)) >= 0.005) {
+				st.lastSavedPage = st.currentPage
+				st.lastSavedScrollY = st.scroll.Y
+				st.lastSavedZoom = zMode
+				st.lastSavedScale = s.Zoom
+				s.persistViewState()
+			}
 		}
 
 		renderStart := max(firstVis-pdfPrefetchMargin, 0)

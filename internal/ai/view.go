@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"block/internal/files"
 	"block/internal/fuzzy"
 	"block/internal/icons"
 	"block/internal/model"
@@ -1168,7 +1169,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 										if c.isConvStreamingLocked(c.currentID) {
 											c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
 										} else {
-											_ = c.setBackendModelLocked(selected, pickVal)
+											if err := c.setBackendModelLocked(selected, pickVal); err != nil {
+												files.LogWarnf("ai: save model selection failed: %v", err)
+											}
 											c.deckOpen = false
 										}
 										c.mu.Unlock()
@@ -1355,7 +1358,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								if c.isConvStreamingLocked(c.currentID) {
 									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
 								} else {
-									_ = c.setBackendModelLocked(selected, m.Value)
+									if err := c.setBackendModelLocked(selected, m.Value); err != nil {
+										files.LogWarnf("ai: save model selection failed: %v", err)
+									}
 									c.deckOpen = false
 								}
 								c.mu.Unlock()
@@ -1409,7 +1414,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 									})
 									if btn.Clicked() {
 										c.mu.Lock()
-										_ = c.setBackendThinkingLocked(selected, level)
+										if err := c.setBackendThinkingLocked(selected, level); err != nil {
+											files.LogWarnf("ai: save thinking level failed: %v", err)
+										}
 										c.mu.Unlock()
 									}
 								}
@@ -3554,7 +3561,9 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 									next.Provider = ""
 								}
 								next.Model = opt.Value
-								_ = c.saveAnnotationConfigLocked(next)
+								if err := c.saveAnnotationConfigLocked(next); err != nil {
+									files.LogWarnf("ai: save annotation model failed: %v", err)
+								}
 								c.annotMenuOpen = false
 								c.mu.Unlock()
 							}
@@ -3609,7 +3618,9 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 										c.mu.Lock()
 										next := c.annotCfg
 										next.Thinking = level
-										_ = c.saveAnnotationConfigLocked(next)
+										if err := c.saveAnnotationConfigLocked(next); err != nil {
+											files.LogWarnf("ai: save annotation thinking level failed: %v", err)
+										}
 										c.mu.Unlock()
 									}
 								}

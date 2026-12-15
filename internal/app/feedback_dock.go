@@ -45,7 +45,11 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		pal := theme.Ocean()
 		blockui.DockResizeHandle(c, "feedback-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, func(width float32) {
-			w.feedbackPanelW = width
+			clamped := ClampChatWidth(width)
+			if w.feedbackPanelW != clamped {
+				w.feedbackPanelW = clamped
+				w.scheduleSaveFeedbackPanelWidth(clamped)
+			}
 		})
 		host := ui.Row(c.Key("feedback-panel-host")).FillHeight().Shrink(0)
 		if wrap != nil {

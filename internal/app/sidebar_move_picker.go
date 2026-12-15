@@ -57,6 +57,7 @@ func (s *SidebarUIState) noteRecentMove(dst string) {
 		}
 	}
 	s.RecentMoveDirs = out
+	s.notifyUIStateChanged()
 }
 
 // seedMovePicker resets the picker for a fresh open: empty search, and only

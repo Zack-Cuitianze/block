@@ -525,6 +525,7 @@ func (s *SidebarUIState) CollapseAllDirs() {
 	}
 	clear(s.ExpandedDirs)
 	s.RevealRoot = ""
+	s.notifyUIStateChanged()
 }
 
 func findFileEntryByPath(entries []model.FileEntry, targetPath string) *model.FileEntry {
@@ -569,6 +570,7 @@ func (s *SidebarUIState) SetSubtreeExpanded(entries []model.FileEntry, dirPath s
 	e := findFileEntryByPath(entries, dirPath)
 	if e == nil || !e.IsDir {
 		s.ExpandedDirs[filepath.Clean(dirPath)] = expand
+		s.notifyUIStateChanged()
 		return
 	}
 	var walk func(node *model.FileEntry)
@@ -587,6 +589,7 @@ func (s *SidebarUIState) SetSubtreeExpanded(entries []model.FileEntry, dirPath s
 	if expand {
 		s.RevealRoot = e.Path
 	}
+	s.notifyUIStateChanged()
 }
 
 // ToggleDirRecursive expands the entire subtree when dirPath is collapsed, or

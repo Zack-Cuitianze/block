@@ -105,19 +105,24 @@ func (s *Supervisor) saveCachedSettingsViewAsync(pluginID, pluginVersion, nbRoot
 		Page:          page,
 		Values:        valCopy,
 	}
+	s.cacheWG.Add(1)
 	go func() {
+		defer s.cacheWG.Done()
 		raw, err := json.Marshal(snap)
 		if err != nil || len(raw) == 0 || len(raw) > maxViewCacheFileBytes {
 			return
 		}
 		dir := filepath.Dir(path)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
+			files.LogWarnf("plugins: create view cache dir failed: %v", err)
 			return
 		}
 		mu := viewCacheFileLock(path)
 		mu.Lock()
 		defer mu.Unlock()
-		_ = files.WriteFileAtomic(path, raw, 0o600)
+		if err := files.WriteFileAtomic(path, raw, 0o600); err != nil {
+			files.LogWarnf("plugins: write view cache failed (%s): %v", pluginID, err)
+		}
 	}()
 }
 

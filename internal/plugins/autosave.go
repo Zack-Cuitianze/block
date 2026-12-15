@@ -23,8 +23,56 @@ type formAutosave struct {
 	edits    map[string]*autosaveEdit
 	order    uint64
 	running  bool
+	done     chan struct{}
 	focused  string
 	deferred *autosavePageUpdate
+}
+
+func finishAutosaveLocked(state *formAutosave) {
+	state.running = false
+	if state.done != nil {
+		close(state.done)
+		state.done = nil
+	}
+}
+
+// FlushPendingAutosaves immediately dispatches all debounced plugin form edits
+// and waits for active autosave actions to finish until ctx expires.
+func (s *Supervisor) FlushPendingAutosaves(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	var waiters []<-chan struct{}
+	for key, view := range s.views {
+		if view == nil {
+			continue
+		}
+		for _, edit := range view.autosave.edits {
+			if edit != nil && edit.order == 0 {
+				s.queueAutosaveLocked(key, view, edit)
+			}
+		}
+		if view.autosave.running && view.autosave.done != nil {
+			waiters = append(waiters, view.autosave.done)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, ch := range waiters {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 type autosavePageUpdate struct {
@@ -139,6 +187,7 @@ func (s *Supervisor) queueAutosaveLocked(key viewKey, view *PluginViewState, edi
 	edit.order = state.order
 	if !state.running {
 		state.running = true
+		state.done = make(chan struct{})
 		go s.runAutosaves(key, view)
 	}
 }
@@ -159,7 +208,7 @@ func (s *Supervisor) runNextAutosave(key viewKey, view *PluginViewState) bool {
 	s.mu.Lock()
 	state := &view.autosave
 	if s.views[key] != view || s.stopping || s.replacingID == key.pluginID {
-		state.running = false
+		finishAutosaveLocked(state)
 		s.mu.Unlock()
 		return false
 	}
@@ -176,7 +225,7 @@ func (s *Supervisor) runNextAutosave(key viewKey, view *PluginViewState) bool {
 		}
 	}
 	if actionID == "" {
-		state.running = false
+		finishAutosaveLocked(state)
 		s.mu.Unlock()
 		return false
 	}

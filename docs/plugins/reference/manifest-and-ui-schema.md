@@ -930,7 +930,7 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`) |
 | `tab_menu` | Tab bar right-click menu (works on out-of-notebook file tabs too): `id`, `title`, `command`, optional `icon` |
 | `panels` | Right sidebar panel: `id`, `title`, `icon`; surface `panel:<id>` toggled via `host.ui.open_panel`/`toggle_panel` |
-| `sidebar_sections` | Collapsible card under the file tree: `id`, `title`, `icon`, optional `collapsible`/`default_collapsed`; surface `sidebar_section:<id>` |
+| `sidebar_sections` | Collapsible card under the file tree: `id`, `title`, `icon`, optional `collapsible`/`default_collapsed` (user toggle state persists per notebook across restarts); surface `sidebar_section:<id>` |
 | `file_badges` | Trailing file tree badges (two slots per row, `<= 512`/scope, `text <= 4`, `tooltip <= 120`, zero Emoji): `id`, `icon`, optional `tooltip`; updated via `host.sidebar.set_badges` |
 | `file_icons` | Custom icon pack (max 1, `<= 2048`/scope, `recent <= 6`): `id`, `pack` (relative `.json <= 512 KiB`, always strict: `schema_version: 1`, `categories` 1–16, `icons` 1–256 using `ref` or `spec`, `keywords <= 24`), optional `title`, `picker`/`sync_tabs` (default `false`), `context_menu` (default `true`) |
 | `ignored_dirs` | Exact directory name strings (`<= 32`, 1–128 bytes, not `.`/`..`, no `/`/`\`/NUL), excluded from tree, scans, and search |

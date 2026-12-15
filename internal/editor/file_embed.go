@@ -29,10 +29,10 @@ type fileEmbedHost interface {
 const defaultEmbedHeight = 480
 
 type fileEmbed struct {
-	link                           string
-	height                         float32
-	open, active, loading, missing bool
-	preview                        FilePreview
+	link                                     string
+	height                                   float32
+	open, active, loading, missing, resizing bool
+	preview                                  FilePreview
 }
 
 func (s *Session) embedLink(b *model.Block) string {
@@ -103,6 +103,7 @@ func (s *Session) toggleEmbed(id model.BlockID, link string) {
 	if st.open && s.focusedBlock == s.blockIndexByID(id) {
 		s.ClearFocus()
 	}
+	s.persistEmbedState(id, st)
 	s.requestRedraw()
 }
 
@@ -126,6 +127,13 @@ func (s *Session) openEmbedTab(svc ui.Services, link string) {
 
 func (s *Session) loadEmbed(id model.BlockID, st *fileEmbed) {
 	host := s.host.(fileEmbedHost)
+	statefulHost, hasStatefulHost := s.host.(StatefulFileEmbedHost)
+	notePath := ""
+	embedKey := ""
+	if hasStatefulHost && s.persistsViewState() {
+		notePath = s.notePath
+		embedKey = s.embedStateKeyForBlock(id)
+	}
 	dir, root := s.mediaDir(), s.projectRootDir()
 	anchor := s.pathScopeSnapshot(dir, root)
 	st.loading = true
@@ -137,7 +145,11 @@ func (s *Session) loadEmbed(id model.BlockID, st *fileEmbed) {
 			}
 			st.loading = false
 			if act.kind == pathActionOpenClassified {
-				st.preview = host.NewFilePreview(act.target)
+				if hasStatefulHost && notePath != "" && embedKey != "" {
+					st.preview = statefulHost.NewFilePreviewWithState(notePath, embedKey, act.target)
+				} else {
+					st.preview = host.NewFilePreview(act.target)
+				}
 			}
 			st.missing = st.preview == nil
 			s.requestRedraw()
@@ -164,6 +176,7 @@ func (s *Session) replaceEmbed(id model.BlockID, st *fileEmbed) {
 		if s.sharedBlocks != nil {
 			eachAsset(blocks[0], s.sharedBlocks.allow)
 		}
+		oldKey := s.embedStateKeyForBlock(id)
 		s.pushUndo()
 		b := &s.doc.Blocks[i]
 		sp := b.Spans[0]
@@ -174,7 +187,9 @@ func (s *Session) replaceEmbed(id model.BlockID, st *fileEmbed) {
 		b.Spans = []model.Span{sp}
 		b.Dirty = true
 		b.CleanSource = ""
-		s.fileEmbeds[id] = &fileEmbed{link: sp.Link, open: true, height: st.height}
+		nextSt := &fileEmbed{link: sp.Link, open: true, height: st.height}
+		s.fileEmbeds[id] = nextSt
+		s.migrateEmbedStateKey(oldKey, s.embedStateKeyForBlock(id), nextSt)
 		s.markDirty()
 		s.requestRedraw()
 	})
@@ -268,21 +283,31 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 		grip := ui.Box(c.Key("embed-height")).FillWidth().Height(14).Cursor(ui.CursorResizeNS).Focusable().Label(theme.Tr("拖动调整高度，双击恢复默认", "Drag to resize, double-click to reset"))
 		if grip.Focused() {
 			if c.Shortcut(0, ui.KeyDown) {
-				st.height = min(1600, st.height+20)
+				st.height = min(maxEmbedHeight, st.height+20)
+				s.persistEmbedState(id, st)
 				c.Invalidate()
 			}
 			if c.Shortcut(0, ui.KeyUp) {
-				st.height = max(180, st.height-20)
+				st.height = max(minEmbedHeight, st.height-20)
+				s.persistEmbedState(id, st)
 				c.Invalidate()
 			}
 		}
 		_, dy, held := grip.Dragged()
-		if held && dy != 0 {
-			st.height = max(180, min(1600, st.height+dy/s.scale(1)))
-			c.Invalidate()
+		if held {
+			st.resizing = true
+			if dy != 0 {
+				st.height = max(minEmbedHeight, min(maxEmbedHeight, st.height+dy/s.scale(1)))
+				c.Invalidate()
+			}
+		} else if st.resizing {
+			st.resizing = false
+			s.persistEmbedState(id, st)
 		}
 		if grip.DoubleClicked() {
 			st.height = defaultEmbedHeight
+			st.resizing = false
+			s.persistEmbedState(id, st)
 			c.Invalidate()
 		}
 		color := pal.TextSecondary

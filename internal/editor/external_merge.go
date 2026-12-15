@@ -28,6 +28,7 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 	s.flushAnnotationEdit()
 	s.persistAnnotations()
 	s.rememberFolds()
+	s.persistAllMindMapViewStates()
 	prev := s.captureUndoSnapshot()
 	doc = normalizeDoc(doc)
 	oldBlocks := s.doc.Blocks
@@ -53,6 +54,8 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 	}
 
 	s.restoreFolds()
+	s.restoreEmbedStates()
+	s.restoreCodeShowSource()
 	clear(s.foldTails)
 	clear(s.blockIdxCache)
 	s.blockIdxRev = 0

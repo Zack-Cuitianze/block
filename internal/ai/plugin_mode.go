@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
@@ -107,7 +108,9 @@ func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	if !c.isBackendConfiguredLocked(c.backendsCfg.Selected) {
 		if configured := c.configuredBackendsLocked(); len(configured) > 0 {
 			c.backendsCfg.Selected = configured[0]
-			_ = c.writeJSONFile("ai-backends.json", c.backendsCfg)
+			if err := c.writeJSONFile("ai-backends.json", c.backendsCfg); err != nil {
+				files.LogWarnf("ai: write ai-backends.json failed: %v", err)
+			}
 		}
 	}
 	c.scrollToBottom = false
@@ -126,14 +129,22 @@ func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.lightboxOpen = false
 	c.pickIndex = 0
 	c.pickerDismissed = false
+	wasOpen := c.open
 	if c.providerCfg.Enabled {
 		c.open = true
+		c.preferOpen = true
+		c.openExplicit = true
 	}
+	onOpenChanged := c.onOpenChanged
+	openNow := c.open
 	c.composerEpoch++
 	c.composerHandle.Focus()
 	c.persistActiveDraftLocked()
 	shouldRefresh := c.open && !c.mockResponder
 	c.mu.Unlock()
+	if !wasOpen && openNow && onOpenChanged != nil {
+		onOpenChanged(true)
+	}
 	if shouldRefresh {
 		c.refreshPanelModelsAsync(false)
 	}

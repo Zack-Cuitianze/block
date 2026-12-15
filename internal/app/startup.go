@@ -381,23 +381,36 @@ waitAssets:
 		w.startup.pendingNote = ""
 		wanted := pending && !w.startup.closed.Load() && w.state.ActiveTab == active && w.state.Folder == startupRoot &&
 			w.sessions[active] == nil && w.surfaces[active] == nil && containsString(w.state.OpenTabs, active)
+		var closedTabs []string
+		var closedActive string
 		if wanted && result.err != nil {
 			// Never fall through to an unchecked synchronous retry of a stale binding.
 			w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, active, active)
 			delete(w.tabBindings, active)
+			closedTabs = append([]string(nil), w.state.OpenTabs...)
+			closedActive = w.state.ActiveTab
 		}
 		w.mu.Unlock()
 		if !wanted || result.err != nil {
+			if wanted && result.err != nil {
+				w.persistTabs(closedTabs, closedActive)
+			}
 			result.sess.Close()
 			return
 		}
 		w.installPreparedNoteOnMain(result)
-		w.nav.Push(active)
+		w.mu.Lock()
+		if w.nav.Current() != active {
+			w.nav.Push(active)
+		}
 		w.recentNotes.Touch(active)
+		w.mu.Unlock()
 		w.lastNotifiedNote = active
 	}
 
 	installActive := func() {
+		w.restoreGlobalRecentNotes()
+		w.restoreNotebookUIState(startupRoot)
 		w.mu.Lock()
 		// Respect any tabs already opened externally (e.g. Finder Open-With or deep links)
 		// while async hydration was in flight.
@@ -522,6 +535,7 @@ func (w *Workspace) triggerPostRevealWarmup() {
 				return
 			}
 			go func() {
+				files.WarmUIState()
 				files.WarmNoteAnnotations(w.dataDir)
 				if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
 					w.mu.Lock()

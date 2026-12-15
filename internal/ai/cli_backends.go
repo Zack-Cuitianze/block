@@ -46,16 +46,16 @@ type BackendStatus struct {
 
 // ModelOption represents one selectable model entry for a backend.
 type ModelOption struct {
-	Value string
-	Label string
-	Group string
+	Value string `json:"value"`
+	Label string `json:"label,omitempty"`
+	Group string `json:"group,omitempty"`
 	// ThinkingManaged indicates this model explicitly declares its supported
 	// thinking levels in ThinkingLevels (empty means not configurable).
-	ThinkingManaged bool
-	ThinkingLevels  []ThinkingOption
+	ThinkingManaged bool             `json:"thinking_managed,omitempty"`
+	ThinkingLevels  []ThinkingOption `json:"thinking_levels,omitempty"`
 	// ThinkingModels maps a normalized thinking level to a backend's legacy
 	// suffixed model ID (e.g. "medium" -> "gemini-4-neon-medium").
-	ThinkingModels map[string]string
+	ThinkingModels map[string]string `json:"thinking_models,omitempty"`
 }
 
 func (c *Controller) SetBackendStatusOverride(kind model.BackendKind, status *BackendStatus) {
@@ -650,7 +650,9 @@ func (c *Controller) selectBackendLocked(kind model.BackendKind) {
 	c.saveTabDraftLocked()
 	c.persistActiveDraftLocked()
 	c.backendsCfg.Selected = kind
-	_ = c.writeJSONFile("ai-backends.json", c.backendsCfg)
+	if err := c.writeJSONFile("ai-backends.json", c.backendsCfg); err != nil {
+		files.LogWarnf("ai: write ai-backends.json failed: %v", err)
+	}
 }
 
 func (c *Controller) isCLIAvailableLocked(kind model.BackendKind) bool {
@@ -970,6 +972,7 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 	if kind == model.BackendBuiltin {
 		c.syncProviderModelsFromBuiltinLocked(opts)
 	}
+	c.persistModelsCacheLocked()
 	if kind == model.BackendAgy && len(opts) > 0 {
 		if c.backendsCfg.Adapters != nil {
 			if aOpt, ok := c.backendsCfg.Adapters[string(kind)]; ok && !aOpt.Locked && strings.TrimSpace(aOpt.Model) != "" {
@@ -979,7 +982,9 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 						aOpt.ThinkingLevel = inferredLv
 					}
 					c.backendsCfg.Adapters[string(kind)] = aOpt
-					_ = c.writeJSONFile("ai-backends.json", c.backendsCfg)
+					if err := c.writeJSONFile("ai-backends.json", c.backendsCfg); err != nil {
+						files.LogWarnf("ai: write ai-backends.json failed: %v", err)
+					}
 				}
 			}
 		}
@@ -1058,7 +1063,9 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 			}
 		}
 		if next != c.annotCfg {
-			_ = c.saveAnnotationConfigLocked(next)
+			if err := c.saveAnnotationConfigLocked(next); err != nil {
+				files.LogWarnf("ai: write ai-annotations.json failed: %v", err)
+			}
 		}
 	}
 	return true

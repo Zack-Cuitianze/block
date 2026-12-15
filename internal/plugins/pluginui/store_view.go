@@ -202,23 +202,29 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element, h
 	if !ctrl.storeFilterOpen || ctrl.storeFilterAnchor.W <= 0 {
 		return
 	}
-	pick := func(target *string, value string) func() {
+	pickSource := func(value string) func() {
 		return func() {
-			*target = value
+			ctrl.setStoreSource(value)
+			ctrl.storeFilterOpen = false
+		}
+	}
+	pickSort := func(value string) func() {
+		return func() {
+			ctrl.setStoreSort(value)
 			ctrl.storeFilterOpen = false
 		}
 	}
 	source, sortBy := ctrl.storeSource, ctrl.storeSort
 	items := []bui.MenuItemSpec{
-		{ID: "app-store-source-all", Label: theme.Tr("全部来源", "All sources"), Checked: source == "", OnClick: pick(&ctrl.storeSource, "")},
-		{ID: "app-store-source-official", Label: theme.Tr("官方", "Official"), Checked: source == storeSourceOfficial, OnClick: pick(&ctrl.storeSource, storeSourceOfficial)},
-		{ID: "app-store-source-reviewed", Label: theme.Tr("已审核", "Reviewed"), Checked: source == storeSourceReviewed, OnClick: pick(&ctrl.storeSource, storeSourceReviewed)},
-		{ID: "app-store-source-unreviewed", Label: theme.Tr("社区", "Community"), Checked: source == storeSourceUnreviewed, OnClick: pick(&ctrl.storeSource, storeSourceUnreviewed)},
+		{ID: "app-store-source-all", Label: theme.Tr("全部来源", "All sources"), Checked: source == "", OnClick: pickSource("")},
+		{ID: "app-store-source-official", Label: theme.Tr("官方", "Official"), Checked: source == storeSourceOfficial, OnClick: pickSource(storeSourceOfficial)},
+		{ID: "app-store-source-reviewed", Label: theme.Tr("已审核", "Reviewed"), Checked: source == storeSourceReviewed, OnClick: pickSource(storeSourceReviewed)},
+		{ID: "app-store-source-unreviewed", Label: theme.Tr("社区", "Community"), Checked: source == storeSourceUnreviewed, OnClick: pickSource(storeSourceUnreviewed)},
 		{Separator: true},
-		{ID: "app-store-sort-newest", Label: theme.Tr("最新上架", "Newest"), Checked: sortBy == "", OnClick: pick(&ctrl.storeSort, "")},
-		{ID: "app-store-sort-updated", Label: theme.Tr("最近更新", "Recently updated"), Checked: sortBy == storeSortUpdated, OnClick: pick(&ctrl.storeSort, storeSortUpdated)},
-		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == storeSortDownloads, OnClick: pick(&ctrl.storeSort, storeSortDownloads)},
-		{ID: "app-store-sort-name", Label: theme.Tr("按名称", "By name"), Checked: sortBy == storeSortName, OnClick: pick(&ctrl.storeSort, storeSortName)},
+		{ID: "app-store-sort-newest", Label: theme.Tr("最新上架", "Newest"), Checked: sortBy == "", OnClick: pickSort("")},
+		{ID: "app-store-sort-updated", Label: theme.Tr("最近更新", "Recently updated"), Checked: sortBy == storeSortUpdated, OnClick: pickSort(storeSortUpdated)},
+		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == storeSortDownloads, OnClick: pickSort(storeSortDownloads)},
+		{ID: "app-store-sort-name", Label: theme.Tr("按名称", "By name"), Checked: sortBy == storeSortName, OnClick: pickSort(storeSortName)},
 	}
 	vpW, _ := c.Size()
 	menuW := min(theme.StoreFilterMenuWidth, max(vpW-theme.Space16, 1))
@@ -452,12 +458,16 @@ func renderStoreCategoryTabs(
 			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, theme.Tr("排序", "Sort")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				ctrl.storeSortSelect.Compact = true
-				bui.DropdownSelect(c, "app-store-sort", &ctrl.storeSort, []bui.SelectOption{
+				sortVal := ctrl.storeSort
+				bui.DropdownSelect(c, "app-store-sort", &sortVal, []bui.SelectOption{
 					{Value: "", Label: theme.Tr("最新上架", "Newest")},
 					{Value: storeSortUpdated, Label: theme.Tr("最近更新", "Recently updated")},
 					{Value: storeSortDownloads, Label: theme.Tr("最多下载", "Most downloaded")},
 					{Value: storeSortName, Label: theme.Tr("按名称", "By name")},
 				}, &ctrl.storeSortSelect, "")
+				if sortVal != ctrl.storeSort {
+					ctrl.setStoreSort(sortVal)
+				}
 			})
 		})
 	})

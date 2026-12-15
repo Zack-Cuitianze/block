@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -108,8 +109,12 @@ type SidebarUIState struct {
 	IconPickerRevealCurrent bool
 	IconPickerScroll        ui.ScrollState
 
-	treeScroll       ui.ScrollState
-	treeRows         []flatTreeRow
+	treeScroll           ui.ScrollState
+	restoreScrollY       float32
+	hasRestoreScroll     bool
+	lastSavedTreeScrollY float32
+	OnUIStateChanged     func()
+	treeRows             []flatTreeRow
 	treeRowsKey      sidebarRowCacheKey
 	treeRowsValid    bool
 	treeRowIndex     map[string]int
@@ -140,6 +145,12 @@ func NewSidebarUIState() *SidebarUIState {
 	}
 }
 
+func (s *SidebarUIState) notifyUIStateChanged() {
+	if s != nil && s.OnUIStateChanged != nil {
+		s.OnUIStateChanged()
+	}
+}
+
 // ToggleDir expands or collapses a folder, remembering an expansion as the
 // reveal root so its rows cascade in tree order.
 func (s *SidebarUIState) ToggleDir(path string) {
@@ -148,6 +159,7 @@ func (s *SidebarUIState) ToggleDir(path string) {
 	if expand {
 		s.RevealRoot = path
 	}
+	s.notifyUIStateChanged()
 }
 
 // OpenBlankContextMenu opens the tree context menu for blank space (no target entry):
@@ -823,6 +835,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					blockui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
 					scrollH = scrollBounds.H
+					if p.State.hasRestoreScroll && len(rows) > 0 && scrollH > 0 {
+						p.State.treeScroll.Y = p.State.restoreScrollY
+						p.State.lastSavedTreeScrollY = p.State.restoreScrollY
+						p.State.hasRestoreScroll = false
+						c.Invalidate()
+					}
 					blockui.ScrollEdgeFade(treeScroll, &p.State.treeScroll, scrollBounds.H)
 					treeScroll.Children(func() {
 						if p.ActiveNotebook == "" {
@@ -916,6 +934,13 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						p.State.PendingMiddleOpenPath = ""
 					})
+					if len(rows) > 0 && !p.State.hasRestoreScroll && scrollH > 0 {
+						curY := max(p.State.treeScroll.Y, 0)
+						if math.Abs(float64(curY-p.State.lastSavedTreeScrollY)) >= 4 {
+							p.State.lastSavedTreeScrollY = curY
+							p.State.notifyUIStateChanged()
+						}
+					}
 				})
 
 				if p.State.RenamingPath == "" && !p.State.HasActiveOverlay() {

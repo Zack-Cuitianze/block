@@ -1,10 +1,12 @@
 package pluginui
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/modals"
 	"block/internal/plugins"
@@ -115,8 +117,11 @@ func NewController(sup *plugins.Supervisor) *Controller {
 	if sup != nil && !bui.IsSmokeActive() {
 		sup.StartCatalogAutoRefresh()
 	}
+	savedSort, savedSource := files.GetPluginStorePrefs()
 	return &Controller{
 		sup:               sup,
+		storeSort:         normalizeStoreSort(savedSort),
+		storeSource:       normalizeStoreSource(savedSource),
 		logMedia:          newLogMediaStore(),
 		storeWasUpdating:  make(map[string]bool),
 		storeUpdateDoneAt: make(map[string]time.Time),
@@ -127,6 +132,53 @@ func NewController(sup *plugins.Supervisor) *Controller {
 		treemapStates:     make(map[string]map[string]*bui.TreemapState),
 		cardExpanded:      make(map[string]map[string]bool),
 	}
+}
+
+func normalizeStoreSort(raw string) string {
+	switch raw {
+	case storeSortUpdated, storeSortDownloads, storeSortName:
+		return raw
+	default:
+		return ""
+	}
+}
+
+func normalizeStoreSource(raw string) string {
+	switch raw {
+	case storeSourceOfficial, storeSourceReviewed, storeSourceUnreviewed:
+		return raw
+	default:
+		return ""
+	}
+}
+
+func (c *Controller) setStoreSort(v string) {
+	v = normalizeStoreSort(v)
+	if c.storeSort == v {
+		return
+	}
+	c.storeSort = v
+	files.SetPluginStorePrefs(c.storeSort, c.storeSource)
+}
+
+func (c *Controller) setStoreSource(v string) {
+	v = normalizeStoreSource(v)
+	if c.storeSource == v {
+		return
+	}
+	c.storeSource = v
+	files.SetPluginStorePrefs(c.storeSort, c.storeSource)
+}
+
+func persistedPluginCardKey(nbRoot, pluginID string, surface plugins.Surface, cardID string) string {
+	cleanRoot := strings.TrimSpace(nbRoot)
+	if cleanRoot != "" {
+		cleanRoot = filepath.Clean(cleanRoot)
+	}
+	if surface == "" {
+		surface = plugins.SurfaceSettingsPage
+	}
+	return cleanRoot + "|" + pluginID + "|" + string(surface) + "|" + cardID
 }
 
 // Supervisor returns the underlying plugin Supervisor.
@@ -800,6 +852,10 @@ func (c *Controller) inputBindingsForSurface(pluginID string, surface plugins.Su
 			c.sup.PickSurfaceFileForControl(pluginID, surface, controlID, title, extensions)
 		}
 	}
+	nbRoot := ""
+	if c.sup != nil {
+		nbRoot = c.sup.NotebookRoot()
+	}
 	stateKey := c.surfaceStateKey(pluginID, surface)
 	var pickChecklistFolder func(controlID, title string)
 	if c.sup.CanPickDirectory() {
@@ -816,28 +872,58 @@ func (c *Controller) inputBindingsForSurface(pluginID string, surface plugins.Su
 		SetInputFocus:       c.sup.SurfaceInputFocus(pluginID, surface),
 		IsCardExpanded: func(cardID string, defaultCollapsed bool) bool {
 			c.mu.Lock()
-			defer c.mu.Unlock()
-			if c.cardExpanded[stateKey] == nil {
-				c.cardExpanded[stateKey] = make(map[string]bool)
+			if m := c.cardExpanded[stateKey]; m != nil {
+				if expanded, ok := m[cardID]; ok {
+					c.mu.Unlock()
+					return expanded
+				}
 			}
-			if expanded, ok := c.cardExpanded[stateKey][cardID]; ok {
-				return expanded
-			}
+			c.mu.Unlock()
+
+			persistKey := persistedPluginCardKey(nbRoot, pluginID, surface, cardID)
 			initial := !defaultCollapsed
-			c.cardExpanded[stateKey][cardID] = initial
-			return initial
-		},
-		ToggleCardExpanded: func(cardID string, defaultCollapsed bool) {
+			if saved, ok := files.GetPluginCardExpanded(persistKey); ok {
+				initial = saved
+			}
+
 			c.mu.Lock()
 			if c.cardExpanded[stateKey] == nil {
 				c.cardExpanded[stateKey] = make(map[string]bool)
 			}
-			cur := !defaultCollapsed
-			if prev, ok := c.cardExpanded[stateKey][cardID]; ok {
-				cur = prev
+			if expanded, ok := c.cardExpanded[stateKey][cardID]; ok {
+				c.mu.Unlock()
+				return expanded
 			}
-			c.cardExpanded[stateKey][cardID] = !cur
+			c.cardExpanded[stateKey][cardID] = initial
 			c.mu.Unlock()
+			return initial
+		},
+		ToggleCardExpanded: func(cardID string, defaultCollapsed bool) {
+			persistKey := persistedPluginCardKey(nbRoot, pluginID, surface, cardID)
+			c.mu.Lock()
+			if c.cardExpanded[stateKey] == nil {
+				c.cardExpanded[stateKey] = make(map[string]bool)
+			}
+			cur, hasCached := c.cardExpanded[stateKey][cardID]
+			c.mu.Unlock()
+
+			if !hasCached {
+				if saved, ok := files.GetPluginCardExpanded(persistKey); ok {
+					cur = saved
+				} else {
+					cur = !defaultCollapsed
+				}
+			}
+			next := !cur
+
+			c.mu.Lock()
+			if c.cardExpanded[stateKey] == nil {
+				c.cardExpanded[stateKey] = make(map[string]bool)
+			}
+			c.cardExpanded[stateKey][cardID] = next
+			c.mu.Unlock()
+
+			files.SetPluginCardExpanded(persistKey, next)
 			c.sup.NotifyRedraw()
 		},
 		TreemapState: func(controlID string) *bui.TreemapState {

@@ -311,10 +311,10 @@ func (w *Workspace) captureMainWindowBounds(win *mygo.Window) (model.SavedWindow
 
 	if isMax || isFull {
 		var b model.SavedWindowBounds
+		r := win.Bounds()
 		if prev != nil && prev.Width >= WindowMinW && prev.Height >= WindowMinH {
 			b = *prev
 		} else {
-			r := win.Bounds()
 			bw := max(float32(r.Width), MainWindowDefaultW)
 			bh := max(float32(r.Height), MainWindowDefaultH)
 			b = model.SavedWindowBounds{
@@ -322,6 +322,13 @@ func (w *Workspace) captureMainWindowBounds(win *mygo.Window) (model.SavedWindow
 				Y:      float32(r.Y),
 				Width:  bw,
 				Height: bh,
+			}
+		}
+		if mygo.App.IsReady() && r.Width > 0 && r.Height > 0 {
+			d := mygo.Screen.DisplayMatching(r)
+			if d.ID != 0 || d.Bounds.Width > 0 {
+				did := uint32(d.ID)
+				b.DisplayID = &did
 			}
 		}
 		b.Maximized = isMax
@@ -421,7 +428,7 @@ func (w *Workspace) FlushWindowBounds() {
 	win := w.win
 	persist := w.persistWindowBounds
 	w.mu.Unlock()
-	if persist && win != nil && !win.IsDestroyed() {
+	if persist && win != nil && !win.IsDestroyed() && win.IsVisible() {
 		w.persistMainBoundsNow(win)
 	}
 }

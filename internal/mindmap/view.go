@@ -47,9 +47,11 @@ type Callbacks struct {
 	OnRequestFocus    func()
 	OnDocumentScroll  func(ui.InputEvent) bool
 	OnHostNavKey      func(key ui.Key, mods ui.Modifiers) bool
-	OnTutorialSeen    func()
-	OnShortcutsSeen   func()
-	AIOpen            bool
+	OnTutorialSeen      func()
+	OnShortcutsSeen     func()
+	OnExportThemeChange func(theme string)
+	OnViewStateChange   func(PersistedViewState)
+	AIOpen              bool
 	AIShortcut        string
 	OnToggleAI        func()
 	RightOverlayInset float32
@@ -80,6 +82,7 @@ type BlockState struct {
 	EnsureVisiblePending bool
 	LastCanvasW          float32
 	LastCanvasH          float32
+	lastCanvasMeasured   bool
 	Measure              MeasureCache
 
 	layoutCacheValid       bool
@@ -255,6 +258,10 @@ type BlockState struct {
 	inlineCanvasW              float32
 	inlineCanvasH              float32
 	inlineHeightOverride       float32
+	inlineHeightResizing       bool
+	lastSavedViewState         PersistedViewState
+	hasSavedViewState          bool
+	lastViewStateCheck         time.Time
 	lastCfg                    Config
 	lastCfgSet                 bool
 	reduceMotion               bool
@@ -284,6 +291,7 @@ type BlockState struct {
 	fsCamTo                Camera
 	fsCamFromValid         bool
 	fsCamToValid           bool
+	fsCamToFromSaved       bool
 	fsCamFromW, fsCamFromH float32
 	fsCamToW, fsCamToH     float32
 	fsInlineJustLanded     bool
@@ -310,12 +318,18 @@ func NewBlockState(cfg Config) *BlockState {
 		View:           ViewMap,
 		Layout:         lay,
 		defaultLayout:  lay,
+		ExportTheme:    ParseExportTheme(cfg.InitialExportTheme),
 		AutoFitPending: true,
 	}
 }
 
 // SyncSource reconciles the in-memory tree with the underlying block Markdown source.
 func (st *BlockState) SyncSource(src string, cfg Config) {
+	if st.ExportTheme == "" {
+		if et := ParseExportTheme(cfg.InitialExportTheme); et != "" {
+			st.ExportTheme = et
+		}
+	}
 	if cfg.DefaultLayout.Valid() && cfg.DefaultLayout != st.defaultLayout {
 		st.defaultLayout = cfg.DefaultLayout
 		st.restoreLayout()
@@ -4059,6 +4073,9 @@ func (st *BlockState) EnterFullscreen(cb Callbacks) {
 		st.fsSavedInlineLayout = st.Layout
 		st.fsSavedInlineCanvasW, st.fsSavedInlineCanvasH = st.currentInlineCanvasSize()
 		st.fsBorderFocused = st.lastInlineFocused
+		if len(st.sheets) > 0 && st.active >= 0 && st.active < len(st.sheets) && st.CameraInit && st.Camera.Scale > 0 {
+			st.sheets[st.active].camera[0] = st.Camera
+		}
 	}
 	st.Fullscreen = true
 	st.fsInlineJustLanded = false
@@ -4082,6 +4099,7 @@ func (st *BlockState) EnterFullscreen(cb Callbacks) {
 		st.fsAnimStart = time.Time{}
 		st.fsCamProgress = 0
 		st.fsCamToValid = false
+		st.fsCamToFromSaved = false
 		if st.View == ViewMap && st.Root != nil {
 			st.fsCamAnimActive = true
 			if fromP > 0 && st.CameraInit && st.LastCanvasW > 0 && st.LastCanvasH > 0 {
@@ -4106,7 +4124,24 @@ func (st *BlockState) EnterFullscreen(cb Callbacks) {
 	st.fsAnimEntering = false
 	st.fsVisualProgress = 1
 	st.fsCamAnimActive = false
-	st.AutoFitPending = true
+	if len(st.sheets) > 0 && st.active >= 0 && st.active < len(st.sheets) && st.sheets[st.active].camera[1].Scale > 0 {
+		st.Camera = st.sheets[st.active].camera[1]
+		st.CameraInit = true
+		st.AutoFitPending = false
+	} else {
+		st.AutoFitPending = true
+	}
+}
+
+func (st *BlockState) activeSheetSavedCam(slot int) (Camera, bool) {
+	if st == nil || slot < 0 || slot > 1 || len(st.sheets) == 0 || st.active < 0 || st.active >= len(st.sheets) {
+		return Camera{}, false
+	}
+	cam := st.sheets[st.active].camera[slot]
+	if cam.Scale <= 0 {
+		return Camera{}, false
+	}
+	return cam, true
 }
 
 func (st *BlockState) finishExitAnimation() {
@@ -4129,18 +4164,26 @@ func (st *BlockState) finishExitAnimation() {
 		st.Camera = st.fsSavedInlineCam
 		st.CameraInit = true
 		st.AutoFitPending = false
+		st.fsCamToFromSaved = true
 	} else if st.fsCamToValid {
 		st.Camera = st.fsCamTo
 		st.CameraInit = true
 		st.AutoFitPending = false
+	} else if cam, ok := st.activeSheetSavedCam(0); ok {
+		st.Camera = cam
+		st.CameraInit = true
+		st.AutoFitPending = false
+		st.fsCamToFromSaved = true
 	} else {
 		st.AutoFitPending = true
+		st.fsCamToFromSaved = false
 	}
 	if w, h := st.expectedCanvasSize(false); w > 0 && h > 0 {
 		st.LastCanvasW, st.LastCanvasH = w, h
 	} else {
 		st.LastCanvasW, st.LastCanvasH = 0, 0
 	}
+	st.lastCanvasMeasured = false
 }
 
 func (st *BlockState) consumeFullscreenFocusRestore() bool {
@@ -4233,6 +4276,9 @@ func (st *BlockState) ExitFullscreen(cb Callbacks) {
 		return
 	}
 	wasFullscreen := st.Fullscreen
+	if wasFullscreen && len(st.sheets) > 0 && st.active >= 0 && st.active < len(st.sheets) && st.CameraInit && st.Camera.Scale > 0 {
+		st.sheets[st.active].camera[1] = st.Camera
+	}
 	st.Fullscreen = false
 	st.fsFocusRestorePending = false
 	st.fsFocusRestoreUntil = time.Time{}
@@ -4258,8 +4304,20 @@ func (st *BlockState) ExitFullscreen(cb Callbacks) {
 				st.fsCamTo = st.fsSavedInlineCam
 				st.fsCamToW, st.fsCamToH = st.fsSavedInlineCanvasW, st.fsSavedInlineCanvasH
 				st.fsCamToValid = true
+				st.fsCamToFromSaved = true
+			} else if cam, ok := st.activeSheetSavedCam(0); ok {
+				if inlineW, inlineH := st.expectedCanvasSize(false); inlineW > 0 && inlineH > 0 {
+					st.fsCamTo = cam
+					st.fsCamToW, st.fsCamToH = inlineW, inlineH
+					st.fsCamToValid = true
+					st.fsCamToFromSaved = true
+				} else {
+					st.fsCamToValid = false
+					st.fsCamToFromSaved = false
+				}
 			} else {
 				st.fsCamToValid = false
+				st.fsCamToFromSaved = false
 			}
 		} else {
 			st.fsCamAnimActive = false
@@ -4269,6 +4327,7 @@ func (st *BlockState) ExitFullscreen(cb Callbacks) {
 	}
 
 	st.fsCamToValid = false
+	st.fsCamToFromSaved = false
 	st.finishExitAnimation()
 }
 
@@ -4473,12 +4532,20 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 				Left(theme.RadiusMenuG).Right(theme.RadiusMenuG).Bottom(0).
 				Height(theme.ResizeHitWidth).Cursor(ui.CursorResizeNS).ZIndex(5)
 			_, dy, held := grip.Dragged()
-			if held && dy != 0 {
-				st.inlineHeightOverride = max(180, min(1600, st.inlineCanvasHeight(cfg)+dy))
-				c.Invalidate()
+			if held {
+				st.inlineHeightResizing = true
+				if dy != 0 {
+					st.inlineHeightOverride = max(minInlineHeightOverride, min(maxInlineHeightOverride, st.inlineCanvasHeight(cfg)+dy))
+					c.Invalidate()
+				}
+			} else if st.inlineHeightResizing {
+				st.inlineHeightResizing = false
+				st.notifyViewStateNow(cb)
 			}
 			if grip.DoubleClicked() {
 				st.inlineHeightOverride = 0
+				st.inlineHeightResizing = false
+				st.notifyViewStateNow(cb)
 				c.Invalidate()
 			}
 			if card.Hovered() || held {
@@ -4493,6 +4560,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			}
 		}
 	})
+	st.maybeNotifyViewState(c.Now(), cb)
 	return !st.IsFullscreenOverlayActive() && card.Hovered()
 }
 
@@ -4709,6 +4777,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 			}
 		}
 	})
+	st.maybeNotifyViewState(c.Now(), cb)
 }
 
 func (st *BlockState) renderFullscreenEscHint(c *ui.Context, id string, cfg Config) {
@@ -5398,18 +5467,20 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 	if !st.fsAnimActive && hasMeasuredBounds && !(fullscreen && st.fsInlineJustLanded) {
 		if st.fsInlineJustLanded {
-			if !st.canReuseSavedInlineCam() && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
+			if !st.canReuseSavedInlineCam() && !st.fsCamToFromSaved && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
 				math.Abs(float64(cw-st.LastCanvasW)) > 4 || math.Abs(float64(ch-st.LastCanvasH)) > 4) {
 				st.AutoFitPending = true
 			}
 			st.fsInlineJustLanded = false
-		} else if st.LastCanvasW > 0 &&
+			st.fsCamToFromSaved = false
+		} else if st.lastCanvasMeasured && st.LastCanvasW > 0 &&
 			(math.Abs(float64(cw-st.LastCanvasW)) > 24 || math.Abs(float64(ch-st.LastCanvasH)) > 24) {
 			st.AutoFitPending = true
 		}
 	}
 	if hasMeasuredBounds {
 		st.LastCanvasW, st.LastCanvasH = cw, ch
+		st.lastCanvasMeasured = true
 		if br := canvas.Bounds(); br.W > 0 && br.H > 0 {
 			st.canvasRect = br
 		}
@@ -6209,13 +6280,17 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		worldBounds := st.ensureLayout(p)
 		if !fullscreen && !st.fsAnimActive && st.fsInlineJustLanded {
-			if !st.canReuseSavedInlineCam() && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
+			if !st.canReuseSavedInlineCam() && !st.fsCamToFromSaved && (st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
 				math.Abs(float64(r.W-st.LastCanvasW)) > 4 || math.Abs(float64(r.H-st.LastCanvasH)) > 4) {
 				st.AutoFitPending = true
 			}
 			st.fsInlineJustLanded = false
+			st.fsCamToFromSaved = false
 		}
 		st.LastCanvasW, st.LastCanvasH = r.W, r.H
+		if r.W > 0 && r.H > 0 {
+			st.lastCanvasMeasured = true
+		}
 		if canvas.Valid() {
 			st.canvasRect = canvas.LayoutBounds()
 		}
@@ -6226,7 +6301,13 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if st.fsAnimEntering {
 				fullW, fullH := st.expectedCanvasSize(true)
 				if (!st.fsCamToValid || st.fsCamToW != fullW || st.fsCamToH != fullH) && fullW > 0 && fullH > 0 {
-					st.fsCamTo = st.fitCanvas(worldBounds, fullW, fullH)
+					if cam, ok := st.activeSheetSavedCam(1); ok {
+						st.fsCamTo = cam
+						st.fsCamToFromSaved = true
+					} else {
+						st.fsCamTo = st.fitCanvas(worldBounds, fullW, fullH)
+						st.fsCamToFromSaved = false
+					}
 					st.fsCamToW, st.fsCamToH = fullW, fullH
 					st.fsCamToValid = true
 				}
@@ -6245,7 +6326,13 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			} else {
 				inlineW, inlineH := st.expectedCanvasSize(false)
 				if !st.fsCamToValid && inlineW > 0 && inlineH > 0 {
-					st.fsCamTo = fitWorkspace(worldBounds, inlineW, inlineH)
+					if cam, ok := st.activeSheetSavedCam(0); ok {
+						st.fsCamTo = cam
+						st.fsCamToFromSaved = true
+					} else {
+						st.fsCamTo = fitWorkspace(worldBounds, inlineW, inlineH)
+						st.fsCamToFromSaved = false
+					}
 					st.fsCamToW, st.fsCamToH = inlineW, inlineH
 					st.fsCamToValid = true
 				}
@@ -6259,16 +6346,17 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if !st.fsAnimActive {
 				st.fsCamAnimActive = false
 				if st.fsCamToValid {
-					if math.Abs(float64(r.W-st.fsCamToW)) > 2 || math.Abs(float64(r.H-st.fsCamToH)) > 2 {
+					if !st.fsCamToFromSaved && (math.Abs(float64(r.W-st.fsCamToW)) > 2 || math.Abs(float64(r.H-st.fsCamToH)) > 2) {
 						// Target was fitted for an estimated viewport; refit to the real one so it stays centered.
 						st.Camera = st.fitCanvas(worldBounds, r.W, r.H)
 					} else {
-						// Land exactly on the target so subsequent panel resizes can recognize auto-fit.
+						// Land exactly on the target so subsequent panel resizes can recognize auto-fit or keep saved camera.
 						st.Camera = st.fsCamTo
 					}
 					st.CameraInit = true
 					st.AutoFitPending = false
 				}
+				st.fsCamToFromSaved = false
 			}
 		} else if !st.CameraInit || st.AutoFitPending {
 			st.Camera = st.fitCanvas(worldBounds, r.W, r.H)
@@ -8049,6 +8137,9 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 							})
 							if btn.Clicked() {
 								st.ExportTheme = o.mode
+								if cb.OnExportThemeChange != nil {
+									cb.OnExportThemeChange(string(o.mode))
+								}
 								st.focusCanvas(c, cb)
 							}
 						}

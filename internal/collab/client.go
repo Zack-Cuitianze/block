@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"block/internal/files"
 	"github.com/gorilla/websocket"
 )
 
@@ -224,6 +225,7 @@ func (rc *RoomClient) persistLocalCache() {
 	}
 	enc, err := EncryptPayload(keys.E2EEKey, epoch, []byte("cache:"+rc.roomID), snap)
 	if err != nil {
+		files.LogWarnf("collab: encrypt local cache failed (room=%s): %v", rc.roomID, err)
 		return
 	}
 	item := cachedClientState{
@@ -233,9 +235,15 @@ func (rc *RoomClient) persistLocalCache() {
 		UpdatedAt:     time.Now().UTC(),
 	}
 	raw, err := json.Marshal(item)
-	if err == nil && writeFileAtomic(p, raw, 0o600) == nil {
-		rc.cacheRev, rc.cacheEpoch = rev, epoch
+	if err != nil {
+		files.LogWarnf("collab: marshal local cache failed (room=%s): %v", rc.roomID, err)
+		return
 	}
+	if err := writeFileAtomic(p, raw, 0o600); err != nil {
+		files.LogWarnf("collab: write local cache failed (room=%s): %v", rc.roomID, err)
+		return
+	}
+	rc.cacheRev, rc.cacheEpoch = rev, epoch
 }
 
 func (rc *RoomClient) loadLocalCache() {

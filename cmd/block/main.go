@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"block/assets"
@@ -707,6 +709,8 @@ func main() {
 					e.PreventDefault()
 					return
 				}
+				ws.FlushBackgroundState()
+				ws.AI().Flush()
 				e.PreventDefault()
 				win.Hide()
 				app.ScheduleMemoryRelease(1500 * time.Millisecond)
@@ -875,12 +879,11 @@ func main() {
 		app.CancelScheduledMemoryRelease()
 		ws.StopExternalSync()
 		modals.SetAppQuitting(true)
-		ws.FlushWindowBounds()
 		if u := ws.Updater(); u != nil && u.Snapshot().Status == updater.StatusReady {
 			ws.RecordLastUpdatedFrom(updater.CurrentVersion())
 		}
-		ws.FlushPendingState()
-		ws.AI().Flush()
+		ws.FlushBackgroundState()
+		ws.AI().Shutdown()
 		ws.MarkCleanExit()
 		if sup := ws.Plugins(); sup != nil {
 			sup.ShutdownAll()
@@ -1060,6 +1063,29 @@ func main() {
 			app.ScheduleMemoryRelease(5 * time.Second)
 		}
 	})
+
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-sigCh
+		files.LogInfof("received exit signal: %v", sig)
+		if mygo.App.IsReady() {
+			mygo.RunOnMain(func() { mygo.App.Quit() })
+			time.AfterFunc(4*time.Second, func() {
+				os.Exit(0)
+			})
+			return
+		}
+		_ = ws.FlushDirtySessionsForQuit()
+		if q := ws.QuickNote(); q != nil {
+			_ = q.Flush()
+		}
+		ws.FlushBackgroundState()
+		if a := ws.AI(); a != nil {
+			a.Shutdown()
+		}
+		os.Exit(0)
+	}()
 
 	if err := mygo.App.Run(); err != nil {
 		files.LogErrorf("App.Run exited with error: %v", err)

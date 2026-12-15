@@ -318,6 +318,7 @@ func (c *Controller) mergeProviderModelsIntoBuiltinLocked(provID string, pureOpt
 	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 	c.modelStatus[model.BackendBuiltin] = "ready"
 	c.modelRefreshed[model.BackendBuiltin] = time.Now()
+	c.persistModelsCacheLocked()
 }
 
 func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {

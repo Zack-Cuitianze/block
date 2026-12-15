@@ -46,8 +46,18 @@ func (s *Session) SetMindMapConfig(cfg mindmap.Config) {
 	if s == nil {
 		return
 	}
+	prevTheme := s.mindMapCfg.InitialExportTheme
 	s.mindMapCfg = cfg
 	s.mindMapCfgSet = true
+	if cfg.InitialExportTheme != prevTheme {
+		if et := mindmap.ParseExportTheme(cfg.InitialExportTheme); et != "" {
+			for _, st := range s.mindMapStates {
+				if st != nil {
+					st.ExportTheme = et
+				}
+			}
+		}
+	}
 }
 
 // SetNotifyFunc registers a host toast callback used for MindMap import/export feedback.
@@ -77,6 +87,15 @@ func (s *Session) SetMindMapShortcutsSeenFunc(fn func()) {
 	s.onMindMapShortcutsSeen = fn
 }
 
+// SetMindMapExportThemeChangeFunc registers a host callback invoked when the user
+// changes the MindMap raster/PDF export background theme so it persists in AppState.
+func (s *Session) SetMindMapExportThemeChangeFunc(fn func(theme string)) {
+	if s == nil {
+		return
+	}
+	s.onMindMapExportThemeChange = fn
+}
+
 func (s *Session) effectiveMindMapConfig() mindmap.Config {
 	if s != nil && s.mindMapCfgSet {
 		return s.mindMapCfg
@@ -95,6 +114,7 @@ func (s *Session) mindMapState(id model.BlockID) *mindmap.BlockState {
 	}
 	st := mindmap.NewBlockState(s.effectiveMindMapConfig())
 	s.mindMapStates[id] = st
+	s.restoreMindMapViewState(id, st)
 	return st
 }
 
@@ -637,6 +657,22 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 			if s.onMindMapShortcutsSeen != nil {
 				s.onMindMapShortcutsSeen()
 			}
+		},
+		OnExportThemeChange: func(mode string) {
+			s.mindMapCfg.InitialExportTheme = mode
+			if et := mindmap.ParseExportTheme(mode); et != "" {
+				for _, other := range s.mindMapStates {
+					if other != nil {
+						other.ExportTheme = et
+					}
+				}
+			}
+			if s.onMindMapExportThemeChange != nil {
+				s.onMindMapExportThemeChange(mode)
+			}
+		},
+		OnViewStateChange: func(snap mindmap.PersistedViewState) {
+			s.persistMindMapViewState(blockID, snap)
 		},
 		AIOpen:            s.mindMapAIHost.AIOpen,
 		AIShortcut:        s.mindMapAIHost.AIShortcut,

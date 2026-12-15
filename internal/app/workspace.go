@@ -84,6 +84,7 @@ type Workspace struct {
 	headlessMainMu       sync.Mutex                      // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
 	ghostTitle           string                          // title typed on the no-note ghost page
 	noteSource           noteSourceView                  // editable Markdown source view of the active note
+	noteSourceSyncedTab  string                          // last active tab whose saved source mode was synced
 
 	codec        *markdown.Codec
 	loader       *noteLoader
@@ -159,10 +160,19 @@ type Workspace struct {
 	lastRenderedMu      sync.Mutex
 	lastRenderedSess    *editor.Session
 	deferredCloseSess   []*editor.Session
-	sidebarWidthTimer   *time.Timer
-	pendingSidebarWidth float32
-	hasPendingSidebarW  bool
-	lastSnapAt          map[string]time.Time
+	sidebarWidthTimer    *time.Timer
+	pendingSidebarWidth  float32
+	hasPendingSidebarW   bool
+	aiWidthTimer         *time.Timer
+	pendingAIWidth       float32
+	hasPendingAIW        bool
+	pluginWidthTimer     *time.Timer
+	pendingPluginWidth   float32
+	hasPendingPluginW    bool
+	feedbackWidthTimer   *time.Timer
+	pendingFeedbackWidth float32
+	hasPendingFeedbackW  bool
+	lastSnapAt           map[string]time.Time
 	bgSaveMu            sync.Mutex
 	saveGeneration      uint64
 	selfWriteUntil      time.Time
@@ -268,6 +278,21 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		historyView:          &PageHistoryView{Mode: "diff"},
 		lastSnapAt:           make(map[string]time.Time),
 	}
+	if st.FeedbackPanelWidth > 0 {
+		w.feedbackPanelW = ClampChatWidth(st.FeedbackPanelWidth)
+	}
+	if st.HistoryViewMode == "clean" || st.HistoryViewMode == "diff" {
+		w.historyView.Mode = st.HistoryViewMode
+	}
+	w.historyView.OnModeChanged = func(mode string) {
+		w.mu.Lock()
+		w.state.HistoryViewMode = mode
+		w.mu.Unlock()
+		w.updateStateAsync(func(s *model.AppState) {
+			s.HistoryViewMode = mode
+		})
+	}
+	w.sidebarUI.OnUIStateChanged = w.persistSidebarUIState
 	if opts.DeferredStartup {
 		w.startup.deferred = true
 		w.startup.phase.Store(int32(startupPhaseShell))
@@ -281,6 +306,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	var startupRoot, startupMove string
 	var available bool
 	if !opts.DeferredStartup {
+		files.WarmUIState()
 		if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
 			w.recoveryPath = recPath
 			w.recoveryContent = recContent
@@ -316,7 +342,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 				s.UpdateSource = string(mode)
 			}); err == nil {
 				w.mu.Lock()
-				w.state = next
+				w.applySyncedStateLocked(next, true)
 				w.mu.Unlock()
 			}
 		},
@@ -325,7 +351,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 				s.UpdateChannel = string(ch)
 			}); err == nil {
 				w.mu.Lock()
-				w.state = next
+				w.applySyncedStateLocked(next, true)
 				w.mu.Unlock()
 			}
 		},
@@ -334,14 +360,14 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 				s.UpdateAutoDownloadOff = !enabled
 			}); err == nil {
 				w.mu.Lock()
-				w.state = next
+				w.applySyncedStateLocked(next, true)
 				w.mu.Unlock()
 			}
 		},
 		FlushBeforeUpdate: func(fromVersion string) error {
 			saveErr := errors.New("editor is unavailable")
 			save := func() {
-				w.flushPendingSidebarWidth()
+				w.flushPendingPanelWidths()
 				saveErr = w.flushDirtySessionsOpts(false)
 				if saveErr != nil {
 					return
@@ -352,14 +378,13 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 					}
 				}); err == nil {
 					w.mu.Lock()
-					w.state = next
+					w.applySyncedStateLocked(next, true)
 					w.mu.Unlock()
 				}
-				w.FlushWindowBounds()
 				if w.quick != nil {
 					saveErr = w.quick.Flush()
 				}
-				w.FlushPendingState()
+				w.FlushBackgroundState()
 			}
 			if mygo.App.IsReady() {
 				mygo.RunOnMain(save)
@@ -572,6 +597,19 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 			st.AIFullscreen = fullscreen
 		})
 	})
+	w.ai.BindOpenPreference(w.state.AIPanelOpen, func(open bool) {
+		w.mu.Lock()
+		w.state.AIPanelOpen = open
+		w.mu.Unlock()
+		w.updateStateAsync(func(st *model.AppState) {
+			st.AIPanelOpen = open
+		})
+	})
+	initialAIW := float32(0)
+	if w.state.AIPanelWidth != nil && *w.state.AIPanelWidth > 0 {
+		initialAIW = ClampChatWidth(*w.state.AIPanelWidth)
+	}
+	w.ai.BindPanelWidthPreference(initialAIW, w.scheduleSaveAIPanelWidth)
 	w.exportCtrl.SetAIProvider(w.ai.IsLiveProviderReady, w.ai.CompletePrompt)
 	w.ai.SetOnEnabledChanged(w.onAIEnabledChanged)
 	w.ai.SetOnDismissFloating(func() {
@@ -705,7 +743,7 @@ func (w *Workspace) RecordLastUpdatedFrom(fromVersion string) {
 		}
 	}); err == nil {
 		w.mu.Lock()
-		w.state = next
+		w.applySyncedStateLocked(next, true)
 		w.mu.Unlock()
 	}
 }
@@ -1211,7 +1249,7 @@ func (w *Workspace) wireModalCallbacks() {
 			w.mu.Unlock()
 		} else {
 			w.mu.Lock()
-			w.state = next
+			w.applySyncedStateLocked(next, true)
 			nextScan = w.scanOptionsLocked()
 			w.mu.Unlock()
 		}
@@ -1283,12 +1321,8 @@ func (w *Workspace) wireModalCallbacks() {
 		clamped := min(ClampSidebarWidth(nw), w.sidebarMaxWidth())
 		w.mu.Lock()
 		w.sidebarWidth = clamped
-		w.state.SidebarWidth = &clamped
 		w.mu.Unlock()
-		w.updateStateAsync(func(st *model.AppState) {
-			v := clamped
-			st.SidebarWidth = &v
-		})
+		w.scheduleSaveSidebarWidth(clamped)
 	}
 	w.modals.OnForgetNotebook = w.ForgetNotebook
 	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
@@ -1509,6 +1543,8 @@ func (w *Workspace) hydrateInitialWorkspace() {
 	if changed {
 		w.persistTabs(validTabs, active)
 	}
+	w.restoreGlobalRecentNotes()
+	w.restoreNotebookUIState(w.state.Folder)
 	if active != "" {
 		if w.state.Folder != "" && strings.HasPrefix(active, w.state.Folder+string(filepath.Separator)) {
 			dir := filepath.Dir(active)
@@ -2079,9 +2115,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 }
 
 func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
-	surf.OnRedraw = w.RequestRedraw
-	surf.OnNotify = w.notify
-	surf.OnOpenSiblingVideo = w.openSiblingVideo
+	w.bindSurfaceCallbacks(surf)
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
 		// Ordinary paths may follow an existing symlink, but the resolved
@@ -2408,9 +2442,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 		}
 		if cf, err := files.ClassifyFile(clean); err == nil {
 			ns := NewTabSurface(clean, cf)
-			ns.OnRedraw = w.RequestRedraw
-			ns.OnNotify = w.notify
-			ns.OnOpenSiblingVideo = w.openSiblingVideo
+			w.bindSurfaceCallbacks(ns)
 			w.mu.Lock()
 			w.surfaces[clean] = ns
 			w.mu.Unlock()
@@ -3826,12 +3858,20 @@ func (w *Workspace) SetNotebook(folder string) error {
 	}
 	w.mu.RUnlock()
 	switched := prevFolder != clean
+	var restoredTabs []string
+	var restoredActive string
 	if switched {
 		w.ghostTitle = ""
 		if err := w.flushDirtySessionsLocked(); err != nil {
 			w.bgSaveMu.Unlock()
 			return err
 		}
+		w.flushAllActiveSessionViewStates()
+		w.persistAllActiveSurfaceStates()
+		if prevFolder != "" {
+			w.persistNotebookUIStateSnapshot(prevFolder)
+		}
+		restoredTabs, restoredActive = w.restoreNotebookTabs(clean)
 	}
 
 	next, saveErr := w.updateStateSync(func(st *model.AppState) {
@@ -3840,8 +3880,8 @@ func (w *Workspace) SetNotebook(folder string) error {
 			savedPrev = filepath.Clean(st.Folder)
 		}
 		if savedPrev != clean {
-			st.OpenTabs = nil
-			st.ActiveTab = ""
+			st.OpenTabs = restoredTabs
+			st.ActiveTab = restoredActive
 		}
 		st.Folder = clean
 		already := false
@@ -3860,9 +3900,21 @@ func (w *Workspace) SetNotebook(folder string) error {
 		files.LogErrorf("workspace switch state save failed: folder=%s err=%v", clean, saveErr)
 		return saveErr
 	}
+	var oldSessions []*editor.Session
+	var oldSurfaces []*TabSurface
 	w.mu.Lock()
-	w.state = next
+	w.applySyncedStateLocked(next, !switched)
 	if switched {
+		for _, sess := range w.sessions {
+			if sess != nil {
+				oldSessions = append(oldSessions, sess)
+			}
+		}
+		for _, sf := range w.surfaces {
+			if sf != nil {
+				oldSurfaces = append(oldSurfaces, sf)
+			}
+		}
 		w.sessions = make(map[string]*editor.Session)
 		w.surfaces = make(map[string]*TabSurface)
 		w.tabBindings = make(map[string]model.VerifiedFileTarget)
@@ -3872,9 +3924,9 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.entries = nil
 		w.entriesRevision++
 		w.noteSource = noteSourceView{}
+		w.noteSourceSyncedTab = ""
 		w.closed = NewClosedTabs()
 		w.nav = NewNavHistory()
-		w.recentNotes = NewRecentNoteHistory()
 		w.historyToast = nil
 		if w.historyView != nil {
 			w.historyView.Close()
@@ -3890,6 +3942,32 @@ func (w *Workspace) SetNotebook(folder string) error {
 	}
 	w.mu.Unlock()
 	if switched {
+		for _, sess := range oldSessions {
+			w.closeSessionSafely(sess)
+		}
+		for _, sf := range oldSurfaces {
+			sf.releaseVideo()
+			sf.releasePDF()
+		}
+		if w.videoSurf != nil {
+			w.videoSurf = nil
+		}
+		w.restoreNotebookUIState(clean)
+		if restoredActive != "" {
+			if strings.HasPrefix(restoredActive, clean+string(filepath.Separator)) {
+				w.mu.Lock()
+				dir := filepath.Dir(restoredActive)
+				for dir != "" && dir != clean && strings.HasPrefix(dir, clean) {
+					w.sidebarUI.ExpandedDirs[dir] = true
+					parent := filepath.Dir(dir)
+					if parent == dir {
+						break
+					}
+					dir = parent
+				}
+				w.mu.Unlock()
+			}
+		}
 		if w.htmlPreviewCtrl != nil {
 			w.htmlPreviewCtrl.DestroyAll()
 		}
@@ -3910,6 +3988,15 @@ func (w *Workspace) SetNotebook(folder string) error {
 	w.RescanNotebook()
 	w.warmSearchIndexAsync(false)
 	if switched {
+		if restoredActive != "" {
+			_ = w.ensureTabLoaded(restoredActive)
+			w.mu.Lock()
+			if w.nav.Current() != restoredActive {
+				w.nav.Push(restoredActive)
+			}
+			w.recentNotes.Touch(restoredActive)
+			w.mu.Unlock()
+		}
 		notes, dirs := countWorkspaceEntries(w.Entries())
 		files.LogInfof("workspace switched: folder=%s notes=%d dirs=%d", clean, notes, dirs)
 		if sup := w.Plugins(); sup != nil {
@@ -4067,7 +4154,7 @@ func (w *Workspace) ReorderSiblings(parentDir string, srcPaths []string, targetP
 	})
 	if err == nil {
 		w.mu.Lock()
-		w.state = nextState
+		w.applySyncedStateLocked(nextState, true)
 		w.mu.Unlock()
 	}
 	w.RescanNotebook()
@@ -4133,9 +4220,21 @@ func (w *Workspace) ForgetNotebook(root string) {
 		}
 	})
 	if err == nil {
+		var oldSessions []*editor.Session
+		var oldSurfaces []*TabSurface
 		w.mu.Lock()
-		w.state = next
+		w.applySyncedStateLocked(next, !switched)
 		if switched {
+			for _, sess := range w.sessions {
+				if sess != nil {
+					oldSessions = append(oldSessions, sess)
+				}
+			}
+			for _, sf := range w.surfaces {
+				if sf != nil {
+					oldSurfaces = append(oldSurfaces, sf)
+				}
+			}
 			w.lastScanErr = ""
 			w.sessions = make(map[string]*editor.Session)
 			w.surfaces = make(map[string]*TabSurface)
@@ -4146,9 +4245,10 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.entries = nil
 			w.entriesRevision++
 			w.noteSource = noteSourceView{}
+			w.noteSourceSyncedTab = ""
 			w.closed = NewClosedTabs()
 			w.nav = NewNavHistory()
-			w.recentNotes = NewRecentNoteHistory()
+			w.recentNotes.RemoveUnder(clean)
 			w.historyToast = nil
 			if w.historyView != nil {
 				w.historyView.Close()
@@ -4169,6 +4269,17 @@ func (w *Workspace) ForgetNotebook(root string) {
 		}
 		w.mu.Unlock()
 		if switched {
+			for _, sess := range oldSessions {
+				w.closeSessionSafely(sess)
+			}
+			for _, sf := range oldSurfaces {
+				sf.releaseVideo()
+				sf.releasePDF()
+			}
+			if w.videoSurf != nil {
+				w.videoSurf = nil
+			}
+			w.persistRecentNotes()
 			if w.htmlPreviewCtrl != nil {
 				w.htmlPreviewCtrl.DestroyAll()
 			}
@@ -4316,6 +4427,8 @@ func (w *Workspace) handleExternalNotebookReclaim(renamedFrom, newRoot, nbID str
 	})
 	if err == nil && changed {
 		files.RebaseFileOrder(oldClean, newClean)
+		files.MoveNotebookUIState(oldClean, newClean)
+		MoveVideoProgress(oldClean, newClean)
 		order := files.LoadState().FileOrder
 		w.mu.Lock()
 		w.state.Folder = next.Folder
@@ -4693,13 +4806,19 @@ func (w *Workspace) materializeDraftWithContent(draftPath string, pendingPaste b
 	if w.tabMenu.TabMenuOpen && filepath.Clean(w.tabMenu.TabMenuPath) == cleanDraft {
 		w.tabMenu.TabMenuPath = cleanCreated
 	}
+	materializedInSource := false
 	if w.noteSource.st != nil && filepath.Clean(w.noteSource.tab) == cleanDraft {
 		w.noteSource.tab = cleanCreated
 		w.noteSource.st.Label = filepath.Base(cleanCreated)
+		w.noteSourceSyncedTab = cleanCreated
+		materializedInSource = true
 	}
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
 	w.mu.Unlock()
+	if materializedInSource {
+		w.persistNoteSourceMode(cleanCreated, true)
+	}
 
 	sess.SetDiskFingerprint(files.TextFingerprint("", false))
 	sess.SetNotePath(cleanCreated)
@@ -4817,7 +4936,7 @@ func (w *Workspace) placeCreatedFolderAtBottom(targetDir, created string) bool {
 		})
 		if err == nil {
 			w.mu.Lock()
-			w.state = nextState
+			w.applySyncedStateLocked(nextState, true)
 			w.mu.Unlock()
 		}
 		return false
@@ -4859,7 +4978,7 @@ func (w *Workspace) placeCreatedFolderAtBottom(targetDir, created string) bool {
 	})
 	if err == nil {
 		w.mu.Lock()
-		w.state = nextState
+		w.applySyncedStateLocked(nextState, true)
 		w.mu.Unlock()
 	}
 	return createdIdx != lastDirIdx
@@ -4963,13 +5082,19 @@ func (w *Workspace) materializeDraftTabWithTitle(draftPath, newTitle string) (st
 	if w.tabMenu.TabMenuOpen && filepath.Clean(w.tabMenu.TabMenuPath) == cleanDraft {
 		w.tabMenu.TabMenuPath = cleanCreated
 	}
+	materializedInSource := false
 	if w.noteSource.st != nil && filepath.Clean(w.noteSource.tab) == cleanDraft {
 		w.noteSource.tab = cleanCreated
 		w.noteSource.st.Label = filepath.Base(cleanCreated)
+		w.noteSourceSyncedTab = cleanCreated
+		materializedInSource = true
 	}
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
 	w.mu.Unlock()
+	if materializedInSource {
+		w.persistNoteSourceMode(cleanCreated, true)
+	}
 
 	sess.SetDiskFingerprint(files.TextFingerprint("", false))
 	sess.SetNotePath(cleanCreated)
@@ -5722,6 +5847,8 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	if err := files.MoveNoteAnnotations("", cleanFrom, cleanTo); err != nil {
 		files.LogWarnf("move annotations %s -> %s: %v", cleanFrom, cleanTo, err)
 	}
+	files.MoveDirViewState(cleanFrom, cleanTo)
+	MoveVideoProgress(cleanFrom, cleanTo)
 	rebase := func(p string) (string, bool) { return rebasePath(p, cleanFrom, cleanTo) }
 
 	w.mu.Lock()
@@ -6030,6 +6157,8 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	for _, sf := range closedSurfaceObjs {
 		sf.releasePDF()
 	}
+	files.DeleteNoteViewState(cleanTarget)
+	DeleteVideoProgress(cleanTarget)
 	if w.htmlPreviewCtrl != nil {
 		for _, p := range closedSurfaces {
 			w.htmlPreviewCtrl.ClosePath(p)
@@ -6594,6 +6723,7 @@ func (w *Workspace) NavigateBack() {
 			return
 		}
 		if err := w.openNoteInternal(target, false, false, 0); err == nil {
+			w.persistNotebookNavAndClosed()
 			return
 		}
 	}
@@ -6615,6 +6745,7 @@ func (w *Workspace) NavigateForward() {
 			return
 		}
 		if err := w.openNoteInternal(target, false, false, 0); err == nil {
+			w.persistNotebookNavAndClosed()
 			return
 		}
 	}
@@ -6928,19 +7059,25 @@ func (w *Workspace) updateStateAsync(mut func(*model.AppState)) {
 	w.mu.RLock()
 	syncMode := w.win == nil || blockui.IsProbeEnabled()
 	w.mu.RUnlock()
-	if syncMode {
-		_, _ = files.UpdateState(mut)
+	w.enqueueStateUpdate(mut, syncMode)
+}
+
+func (w *Workspace) enqueueStateUpdate(mut func(*model.AppState), forceSync bool) {
+	if mut == nil {
 		return
 	}
 	w.stateSaveMu.Lock()
 	w.stateSavePending = append(w.stateSavePending, mut)
-	if !w.stateSaveRunning {
+	if !forceSync && !w.stateSaveRunning {
 		w.stateSaveRunning = true
 		done := make(chan struct{})
 		w.stateSaveDone = done
 		go w.drainStateSaveQueue(done)
 	}
 	w.stateSaveMu.Unlock()
+	if forceSync {
+		w.drainStateSaveQueueSync()
+	}
 }
 
 func (w *Workspace) drainStateSaveQueue(done chan struct{}) {
@@ -6956,16 +7093,17 @@ func (w *Workspace) drainStateSaveQueue(done chan struct{}) {
 		w.stateSavePending = nil
 		w.stateSaveMu.Unlock()
 
-		_, _ = files.UpdateState(func(st *model.AppState) {
+		if _, err := files.UpdateState(func(st *model.AppState) {
 			for _, fn := range batch {
 				fn(st)
 			}
-		})
+		}); err != nil {
+			files.LogWarnf("async UpdateState failed: %v", err)
+		}
 	}
 }
 
-// FlushPendingState waits for any queued background state.json updates to finish writing.
-func (w *Workspace) FlushPendingState() {
+func (w *Workspace) drainStateSaveQueueSync() {
 	for {
 		w.stateSaveMu.Lock()
 		if !w.stateSaveRunning {
@@ -6976,12 +7114,14 @@ func (w *Workspace) FlushPendingState() {
 			batch := w.stateSavePending
 			w.stateSavePending = nil
 			w.stateSaveMu.Unlock()
-			_, _ = files.UpdateState(func(st *model.AppState) {
+			if _, err := files.UpdateState(func(st *model.AppState) {
 				for _, fn := range batch {
 					fn(st)
 				}
-			})
-			return
+			}); err != nil {
+				files.LogWarnf("flush UpdateState failed: %v", err)
+			}
+			continue
 		}
 		done := w.stateSaveDone
 		w.stateSaveMu.Unlock()
@@ -6989,6 +7129,13 @@ func (w *Workspace) FlushPendingState() {
 			<-done
 		}
 	}
+}
+
+// FlushPendingState flushes debounced panel widths and waits for any queued
+// background state.json updates to finish writing.
+func (w *Workspace) FlushPendingState() {
+	w.flushPendingPanelWidths()
+	w.drainStateSaveQueueSync()
 }
 
 func (w *Workspace) persistTabs(tabs []string, active string) {
@@ -7006,6 +7153,7 @@ func (w *Workspace) persistTabs(tabs []string, active string) {
 		}
 	}
 	w.mu.RLock()
+	folder := w.state.Folder
 	bindings := w.snapshotPersistedTabBindingsLocked(persistedTabs)
 	w.mu.RUnlock()
 	w.updateStateAsync(func(st *model.AppState) {
@@ -7013,6 +7161,9 @@ func (w *Workspace) persistTabs(tabs []string, active string) {
 		st.ActiveTab = persistedActive
 		st.TabBindings = bindings
 	})
+	w.persistNotebookTabs(folder, persistedTabs, persistedActive)
+	w.persistNotebookNavAndClosed()
+	w.persistRecentNotes()
 	w.emitNoteOpenedIfChanged(active)
 }
 
@@ -7354,10 +7505,13 @@ func (w *Workspace) scheduleSaveSidebarWidth(clamped float32) {
 	w.mu.Lock()
 	if w.win == nil || blockui.IsProbeEnabled() {
 		w.hasPendingSidebarW = false
+		v := clamped
+		w.state.SidebarWidth = &v
 		w.mu.Unlock()
-		_, _ = files.UpdateState(func(st *model.AppState) {
-			st.SidebarWidth = &clamped
-		})
+		w.enqueueStateUpdate(func(st *model.AppState) {
+			vv := clamped
+			st.SidebarWidth = &vv
+		}, true)
 		return
 	}
 	w.pendingSidebarWidth = clamped
@@ -7387,10 +7541,10 @@ func (w *Workspace) flushPendingSidebarWidth() {
 	w.hasPendingSidebarW = false
 	w.state.SidebarWidth = &clamped
 	w.mu.Unlock()
-	w.updateStateAsync(func(st *model.AppState) {
+	w.enqueueStateUpdate(func(st *model.AppState) {
 		v := clamped
 		st.SidebarWidth = &v
-	})
+	}, false)
 }
 
 // FlushDirtySessions writes all modified non-virtual editor sessions to disk atomically.
@@ -8804,6 +8958,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if activeSurf == nil {
 		activeSess = w.SessionFor(activeTab)
 		if activeSess != nil {
+			w.syncActiveNoteSourceMode(activeTab, activeSess)
 			noteStats = activeSess.NoteStats
 		}
 	}
@@ -9262,6 +9417,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					if activeSurf != nil {
 						wasSource := activeSurf.SVGShowSource
 						activeSurf.SVGShowSource = showSource
+						activeSurf.persistViewState()
 						if showSource {
 							activeSurf.RequestFocus()
 						} else if wasSource {
@@ -9274,6 +9430,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnSelectHTMLSource: func(showSource bool) {
 					if activeSurf != nil {
 						activeSurf.HTMLShowSource = showSource
+						activeSurf.persistViewState()
 						activeSurf.RequestFocus()
 						w.RequestRedraw()
 					}
@@ -9657,6 +9814,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetMindMapShortcutsSeenFunc(w.markMindMapShortcutsSeen)
+												activeSess.SetMindMapExportThemeChangeFunc(w.setMindMapExportTheme)
 												var mmToggleAI func()
 												if aiEnabled {
 													mmToggleAI = func() { w.ToggleAIPanel() }
@@ -9999,16 +10157,37 @@ func (w *Workspace) nativeMindMapConfig() mindmap.Config {
 	st := w.State()
 	cfg.TutorialSeen = st.MindMapTutorialSeen
 	cfg.ShortcutsSeen = st.MindMapShortcutsSeen
+	cfg.InitialExportTheme = st.MindMapExportTheme
 	return cfg
 }
 
+func (w *Workspace) setMindMapExportTheme(themeName string) {
+	themeName = strings.TrimSpace(themeName)
+	w.mu.Lock()
+	if w.state.MindMapExportTheme == themeName {
+		w.mu.Unlock()
+		return
+	}
+	w.state.MindMapExportTheme = themeName
+	w.mu.Unlock()
+	w.updateStateAsync(func(s *model.AppState) {
+		s.MindMapExportTheme = themeName
+	})
+}
+
 func (w *Workspace) markMindMapTutorialSeen() {
+	w.mu.Lock()
+	w.state.MindMapTutorialSeen = true
+	w.mu.Unlock()
 	w.updateStateAsync(func(s *model.AppState) {
 		s.MindMapTutorialSeen = true
 	})
 }
 
 func (w *Workspace) markMindMapShortcutsSeen() {
+	w.mu.Lock()
+	w.state.MindMapShortcutsSeen = true
+	w.mu.Unlock()
 	w.updateStateAsync(func(s *model.AppState) {
 		s.MindMapShortcutsSeen = true
 	})

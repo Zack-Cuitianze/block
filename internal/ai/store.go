@@ -43,6 +43,38 @@ type tabDraft struct {
 	Retry       *model.SentDraft
 }
 
+type persistedTabDraft struct {
+	Text        string             `json:"text,omitempty"`
+	Refs        []string           `json:"refs,omitempty"`
+	Skills      []string           `json:"skills,omitempty"`
+	Attachments []model.Attachment `json:"attachments,omitempty"`
+	Retry       *model.SentDraft   `json:"retry,omitempty"`
+}
+
+type persistedNotebookSessionState struct {
+	Conversation *uint64                      `json:"conversation,omitempty"`
+	Text         string                       `json:"text,omitempty"`
+	Refs         []string                     `json:"refs,omitempty"`
+	Skills       []string                     `json:"skills,omitempty"`
+	Attachments  []model.Attachment           `json:"attachments,omitempty"`
+	Retry        *model.SentDraft             `json:"retry,omitempty"`
+	PluginMode   bool                         `json:"plugin_mode,omitempty"`
+	TabDrafts    map[uint64]persistedTabDraft `json:"tab_drafts,omitempty"`
+}
+
+type persistedActiveDraft struct {
+	ReopenedAt   map[uint64]int64                         `json:"reopened_at,omitempty"`
+	Conversation *uint64                                  `json:"conversation"`
+	Text         string                                   `json:"text"`
+	Refs         []string                                 `json:"refs"`
+	Skills       []string                                 `json:"skills"`
+	Attachments  []model.Attachment                       `json:"attachments,omitempty"`
+	Retry        *model.SentDraft                         `json:"retry,omitempty"`
+	PluginMode   bool                                     `json:"plugin_mode,omitempty"`
+	TabDrafts    map[uint64]persistedTabDraft             `json:"tab_drafts,omitempty"`
+	ByNotebook   map[string]persistedNotebookSessionState `json:"by_notebook,omitempty"`
+}
+
 // EditorSelection holds a snapshot of the last non-empty editor selection attached to the composer.
 type EditorSelection struct {
 	NotePath               string
@@ -205,10 +237,14 @@ type Controller struct {
 	services ui.Services
 
 	open                bool
+	preferOpen          bool
+	openExplicit        bool
+	onOpenChanged       func(bool)
 	fullscreen          bool
 	preferFullscreen    bool
 	onFullscreenChanged func(bool)
 	panelWidth          float32
+	onPanelWidthChanged func(float32)
 	renderWidth         float32
 	emptyCentered       bool
 
@@ -219,7 +255,7 @@ type Controller struct {
 	convs           []model.Conversation
 	currentID       uint64
 	activeNotebook  string
-	notebookStates  map[string]model.NotebookSessionState
+	notebookStates  map[string]persistedNotebookSessionState
 	pluginBridge    PluginToolBridge
 	draftPluginMode bool
 
@@ -304,8 +340,10 @@ type Controller struct {
 	streamRedrawLast      time.Time
 	streamRedrawTimer     *time.Timer
 	draftPersistTimer     *time.Timer
-	draftPersistPending   *model.ActiveDraft
+	draftPersistPending   *persistedActiveDraft
 	draftPersistDone      chan struct{}
+	modelCachePending     *cachedModelsPayload
+	modelCacheDone        chan struct{}
 	chatPersistMu         sync.Mutex
 	chatPersistTimer      *time.Timer
 	chatPersistDirty      bool
@@ -418,7 +456,7 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 	ctrl := &Controller{
 		dataDir:               dataDir,
 		panelWidth:            defaultPanelWidth,
-		notebookStates:        make(map[string]model.NotebookSessionState),
+		notebookStates:        make(map[string]persistedNotebookSessionState),
 		tabDrafts:             make(map[uint64]tabDraft),
 		runs:                  make(map[uint64]*convRunState),
 		backendStatuses:       make(map[model.BackendKind]BackendStatus),
@@ -469,6 +507,7 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		}
 		convs := ctrl.readChatsFile()
 		deferredDrafts := ctrl.readFailedDraftsFile()
+		cachedModels := ctrl.readModelsCacheFile()
 
 		ctrl.mu.Lock()
 		ctrl.providerCfg = normCfg
@@ -477,6 +516,7 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		for k, v := range statuses {
 			ctrl.backendStatuses[k] = v
 		}
+		ctrl.applyModelsCacheLocked(cachedModels)
 		ctrl.convs = convs
 		ctrl.deferredDrafts = deferredDrafts
 		ctrl.mu.Unlock()
@@ -486,6 +526,10 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		ctrl.mu.Lock()
 		ctrl.host, ctrl.codec = host, codec
 		needAnnotRefresh := ctrl.restoreNotebookState()
+		if !ctrl.openExplicit && ctrl.preferOpen && ctrl.providerCfg.Enabled {
+			ctrl.open = true
+			ctrl.rotateIdleConversationLocked()
+		}
 		ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 		ctrl.syncSettingsFieldsLocked()
 		ctrl.messagesList.FollowEnd = true
@@ -514,7 +558,7 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 	ctrl := &Controller{
 		dataDir:               dataDir,
 		panelWidth:            defaultPanelWidth,
-		notebookStates:        make(map[string]model.NotebookSessionState),
+		notebookStates:        make(map[string]persistedNotebookSessionState),
 		tabDrafts:             make(map[uint64]tabDraft),
 		runs:                  make(map[uint64]*convRunState),
 		backendStatuses:       make(map[model.BackendKind]BackendStatus),
@@ -568,6 +612,7 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 			}
 			convs := ctrl.readChatsFile()
 			deferredDrafts := ctrl.readFailedDraftsFile()
+			cachedModels := ctrl.readModelsCacheFile()
 
 			ctrl.mu.Lock()
 			ctrl.providerCfg = normCfg
@@ -576,9 +621,16 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 			for k, v := range statuses {
 				ctrl.backendStatuses[k] = v
 			}
+			ctrl.applyModelsCacheLocked(cachedModels)
 			ctrl.convs = convs
 			ctrl.deferredDrafts = deferredDrafts
 			needAnnotRefresh := ctrl.restoreNotebookState()
+			restoredOpen := false
+			if !ctrl.openExplicit && ctrl.preferOpen && ctrl.providerCfg.Enabled && !ctrl.open {
+				ctrl.open = true
+				ctrl.rotateIdleConversationLocked()
+				restoredOpen = true
+			}
 			ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 			ctrl.syncSettingsFieldsLocked()
 			enabled := ctrl.providerCfg.Enabled
@@ -589,6 +641,9 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 
 			if enabled && onEnabled != nil {
 				onEnabled(true)
+			}
+			if restoredOpen && !mock {
+				ctrl.refreshPanelModelsAsync(false)
 			}
 			if enabled && !mock && needAnnotRefresh != "" {
 				ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
@@ -626,7 +681,7 @@ func (c *Controller) restoreNotebookState() model.BackendKind {
 	if c.inferLegacyConversationNotebooksLocked(active.ByNotebook) {
 		c.persistChatsLocked()
 	}
-	c.notebookStates = make(map[string]model.NotebookSessionState)
+	c.notebookStates = make(map[string]persistedNotebookSessionState)
 	for rawKey, st := range active.ByNotebook {
 		key := normalizeNotebookRoot(rawKey)
 		if key == "" {
@@ -634,13 +689,15 @@ func (c *Controller) restoreNotebookState() model.BackendKind {
 		}
 		c.notebookStates[key] = c.sanitizeNotebookStateLocked(key, st)
 	}
-	legacyTop := model.NotebookSessionState{
+	legacyTop := persistedNotebookSessionState{
 		Conversation: active.Conversation,
 		Text:         active.Text,
 		Refs:         append([]string(nil), active.Refs...),
 		Skills:       append([]string(nil), active.Skills...),
 		Attachments:  slices.Clone(active.Attachments),
 		Retry:        cloneSentDraft(active.Retry),
+		PluginMode:   active.PluginMode,
+		TabDrafts:    clonePersistedTabDrafts(active.TabDrafts),
 	}
 	if active.Conversation != nil {
 		if conv := c.findConvLocked(*active.Conversation); conv != nil && conv.Notebook != "" {
@@ -701,7 +758,9 @@ func (c *Controller) loadOrSeedAnnotationConfigLocked() model.BackendKind {
 		Thinking: c.backendThinkingLocked(sel),
 	}
 	c.annotMenuBackend = sel
-	_ = c.writeJSONFile("ai-annotations.json", c.annotCfg)
+	if err := c.writeJSONFile("ai-annotations.json", c.annotCfg); err != nil {
+		files.LogWarnf("ai: write ai-annotations.json failed: %v", err)
+	}
 	_, needRefresh := c.ensureValidAnnotationConfigLocked()
 	return needRefresh
 }
@@ -828,7 +887,9 @@ func (c *Controller) ensureValidAnnotationConfigLocked() (changed bool, needRefr
 
 	if next != c.annotCfg {
 		changed = true
-		_ = c.saveAnnotationConfigLocked(next)
+		if err := c.saveAnnotationConfigLocked(next); err != nil {
+			files.LogWarnf("ai: save ai-annotations.json failed: %v", err)
+		}
 	}
 	if c.annotMenuBackend == "" || !c.isBackendAvailableLocked(c.annotMenuBackend) || changed {
 		c.annotMenuBackend = c.annotCfg.Backend
@@ -910,8 +971,8 @@ func (c *Controller) readChatsFile() []model.Conversation {
 	return convs
 }
 
-func (c *Controller) readActiveDraftFile() model.ActiveDraft {
-	var draft model.ActiveDraft
+func (c *Controller) readActiveDraftFile() persistedActiveDraft {
+	var draft persistedActiveDraft
 	_ = c.readJSONFile("ai-active-draft.json", &draft)
 	return draft
 }
@@ -989,14 +1050,20 @@ func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) b
 		return false
 	}
 	data, err := json.Marshal(snap)
-	if err == nil && files.WriteFileAtomic(c.filePath("ai-chats.json"), data, 0o600) == nil {
-		c.chatPersistWrittenSeq = seq
-		return true
+	if err != nil {
+		files.LogWarnf("ai: marshal ai-chats.json failed: %v", err)
+		return false
 	}
-	return false
+	if err := files.WriteFileAtomic(c.filePath("ai-chats.json"), data, 0o600); err != nil {
+		files.LogWarnf("ai: write ai-chats.json failed: %v", err)
+		return false
+	}
+	c.chatPersistWrittenSeq = seq
+	return true
 }
 
-// Flush synchronously persists any pending conversation or active draft writes to disk.
+// Flush synchronously persists any pending conversation, active draft, and model cache writes to disk
+// without interrupting active streaming turns.
 func (c *Controller) Flush() {
 	c.WaitReady()
 	c.mu.Lock()
@@ -1015,6 +1082,7 @@ func (c *Controller) Flush() {
 		c.writeActiveDraftLocked()
 	}
 	draftDone := c.draftPersistDone
+	modelCacheDone := c.modelCacheDone
 	c.mu.Unlock()
 	if needChats {
 		c.flushChatsSnapshot(snap, seq, rev)
@@ -1022,6 +1090,19 @@ func (c *Controller) Flush() {
 	if draftDone != nil {
 		<-draftDone
 	}
+	if modelCacheDone != nil {
+		<-modelCacheDone
+	}
+}
+
+// Shutdown stops any in-flight streaming turns so partial replies and process steps
+// are preserved in conversation history, then synchronously flushes all pending AI state to disk.
+func (c *Controller) Shutdown() {
+	c.WaitReady()
+	c.mu.Lock()
+	c.stopAllStreamingLocked()
+	c.mu.Unlock()
+	c.Flush()
 }
 
 func (c *Controller) cancelDraftPersistLocked() {
@@ -1057,14 +1138,14 @@ func (c *Controller) writeActiveDraftLocked() {
 	if c.activeNotebook != "" {
 		c.notebookStates[c.activeNotebook] = curState
 	}
-	var byNotebook map[string]model.NotebookSessionState
+	var byNotebook map[string]persistedNotebookSessionState
 	if len(c.notebookStates) > 0 {
-		byNotebook = make(map[string]model.NotebookSessionState, len(c.notebookStates))
+		byNotebook = make(map[string]persistedNotebookSessionState, len(c.notebookStates))
 		for k, st := range c.notebookStates {
 			byNotebook[k] = cloneNotebookSessionState(st)
 		}
 	}
-	draft := model.ActiveDraft{
+	draft := persistedActiveDraft{
 		ReopenedAt:   maps.Clone(c.reopenedAt),
 		Conversation: curState.Conversation,
 		Text:         curState.Text,
@@ -1072,10 +1153,14 @@ func (c *Controller) writeActiveDraftLocked() {
 		Skills:       append([]string(nil), curState.Skills...),
 		Attachments:  slices.Clone(curState.Attachments),
 		Retry:        cloneSentDraft(curState.Retry),
+		PluginMode:   curState.PluginMode,
+		TabDrafts:    clonePersistedTabDrafts(curState.TabDrafts),
 		ByNotebook:   byNotebook,
 	}
 	if testing.Testing() {
-		_ = c.writeJSONFile("ai-active-draft.json", draft)
+		if err := c.writeJSONFile("ai-active-draft.json", draft); err != nil {
+			files.LogWarnf("ai: write ai-active-draft.json failed: %v", err)
+		}
 		return
 	}
 	// One writer preserves ordering without holding the UI lock over disk I/O.
@@ -1098,12 +1183,16 @@ func (c *Controller) drainDrafts() {
 		}
 		c.draftPersistPending = nil
 		c.mu.Unlock()
-		_ = c.writeJSONFile("ai-active-draft.json", draft)
+		if err := c.writeJSONFile("ai-active-draft.json", draft); err != nil {
+			files.LogWarnf("ai: write ai-active-draft.json failed: %v", err)
+		}
 	}
 }
 
 func (c *Controller) persistFailedDraftsLocked() {
-	_ = c.writeJSONFile("ai-failed-drafts.json", c.deferredDrafts)
+	if err := c.writeJSONFile("ai-failed-drafts.json", c.deferredDrafts); err != nil {
+		files.LogWarnf("ai: write ai-failed-drafts.json failed: %v", err)
+	}
 }
 
 func (c *Controller) requestRedraw() {
@@ -1276,6 +1365,26 @@ func (c *Controller) CloseTransientPopups() {
 	c.mu.Unlock()
 }
 
+// BindOpenPreference restores the last open state (once AI config is ready and enabled)
+// and registers a callback invoked whenever the panel open state changes.
+func (c *Controller) BindOpenPreference(open bool, onChange func(bool)) {
+	c.mu.Lock()
+	c.preferOpen = open
+	c.onOpenChanged = onChange
+	shouldRefresh := false
+	if !c.openExplicit && c.providerCfg.Enabled && c.open != open {
+		c.open = open
+		if open {
+			c.rotateIdleConversationLocked()
+			shouldRefresh = !c.mockResponder
+		}
+	}
+	c.mu.Unlock()
+	if shouldRefresh {
+		c.refreshPanelModelsAsync(false)
+	}
+}
+
 // SetOpen sets the AI panel open state.
 func (c *Controller) SetOpen(open bool) {
 	c.mu.Lock()
@@ -1284,6 +1393,7 @@ func (c *Controller) SetOpen(open bool) {
 		return
 	}
 	dismissFn := c.onDismissFloating
+	c.openExplicit = true
 	if c.open == open {
 		if !open {
 			c.historyOpen = false
@@ -1299,6 +1409,7 @@ func (c *Controller) SetOpen(open bool) {
 		return
 	}
 	c.open = open
+	c.preferOpen = open
 	if open {
 		c.rotateIdleConversationLocked()
 	}
@@ -1314,8 +1425,12 @@ func (c *Controller) SetOpen(open bool) {
 	} else {
 		c.composerHandle.Focus()
 	}
+	onOpenChanged := c.onOpenChanged
 	shouldRefresh := open && !c.mockResponder
 	c.mu.Unlock()
+	if onOpenChanged != nil {
+		onOpenChanged(open)
+	}
 	if !open && dismissFn != nil {
 		dismissFn()
 	}
@@ -1335,6 +1450,8 @@ func (c *Controller) ToggleOpen() {
 	}
 	next := !c.open
 	c.open = next
+	c.preferOpen = next
+	c.openExplicit = true
 	if next {
 		c.rotateIdleConversationLocked()
 	}
@@ -1350,8 +1467,12 @@ func (c *Controller) ToggleOpen() {
 	} else {
 		c.composerHandle.Focus()
 	}
+	onOpenChanged := c.onOpenChanged
 	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
+	if onOpenChanged != nil {
+		onOpenChanged(next)
+	}
 	if shouldRefresh {
 		c.refreshPanelModelsAsync(false)
 	}
@@ -1399,6 +1520,8 @@ func (c *Controller) ToggleFullscreen() {
 	wasOpen := c.open
 	if !c.open {
 		c.open = true
+		c.preferOpen = true
+		c.openExplicit = true
 		c.fullscreen = true
 	} else {
 		c.fullscreen = !c.fullscreen
@@ -1408,8 +1531,13 @@ func (c *Controller) ToggleFullscreen() {
 	}
 	c.preferFullscreen = c.fullscreen
 	fullscreen, onChange := c.fullscreen, c.onFullscreenChanged
+	onOpenChanged := c.onOpenChanged
+	openNow := c.open
 	shouldRefresh := !wasOpen && c.open && !c.mockResponder
 	c.mu.Unlock()
+	if !wasOpen && openNow && onOpenChanged != nil {
+		onOpenChanged(true)
+	}
 	if onChange != nil {
 		onChange(fullscreen)
 	}
@@ -1439,12 +1567,28 @@ func clampPanelWidth(w float32) float32 {
 	return w
 }
 
+// BindPanelWidthPreference restores the saved sidebar width (when > 0) and
+// registers a callback invoked whenever the user resizes the AI panel.
+func (c *Controller) BindPanelWidthPreference(width float32, onChange func(float32)) {
+	c.mu.Lock()
+	if width > 0 {
+		c.panelWidth = clampPanelWidth(width)
+	}
+	c.onPanelWidthChanged = onChange
+	c.mu.Unlock()
+}
+
 // SyncPanelWidth clamps and updates the AI panel width without requesting a redraw.
 func (c *Controller) SyncPanelWidth(w float32) {
 	w = clampPanelWidth(w)
 	c.mu.Lock()
+	changed := c.panelWidth != w
 	c.panelWidth = w
+	onChange := c.onPanelWidthChanged
 	c.mu.Unlock()
+	if changed && onChange != nil {
+		onChange(w)
+	}
 }
 
 // SetPanelWidth clamps and updates the AI panel width.
@@ -1456,7 +1600,11 @@ func (c *Controller) SetPanelWidth(w float32) {
 		return
 	}
 	c.panelWidth = w
+	onChange := c.onPanelWidthChanged
 	c.mu.Unlock()
+	if onChange != nil {
+		onChange(w)
+	}
 	c.requestRedraw()
 }
 
@@ -1588,9 +1736,14 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	}
 	enabledChanged := c.providerCfg.Enabled != norm.Enabled
 	c.providerCfg = norm
+	closedByDisable := false
 	if enabledChanged && !norm.Enabled {
 		c.panelProbedOnce = false
+		if c.open {
+			closedByDisable = true
+		}
 		c.open = false
+		c.preferOpen = false
 		c.fullscreen = c.preferFullscreen
 		c.historyOpen = false
 		c.deckOpen = false
@@ -1602,6 +1755,7 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 		c.draftSelection = nil
 		c.stopAllStreamingLocked()
 	}
+	onOpenChanged := c.onOpenChanged
 	onEnabledChanged := c.onEnabledChanged
 	if c.settingsExpandedProv == "" {
 		c.settingsExpandedProv = norm.Provider
@@ -1618,6 +1772,9 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	shouldPrewarm := enabledChanged && norm.Enabled && !c.mockResponder
 	shouldRefresh := !shouldPrewarm && norm.Enabled && !c.mockResponder
 	c.mu.Unlock()
+	if closedByDisable && onOpenChanged != nil {
+		onOpenChanged(false)
+	}
 	if enabledChanged && onEnabledChanged != nil {
 		onEnabledChanged(norm.Enabled)
 	}
@@ -2344,10 +2501,10 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 		if st, ok := c.notebookStates[nextRoot]; ok {
 			c.applyNotebookStateLocked(st, nextRoot)
 		} else {
-			c.applyNotebookStateLocked(model.NotebookSessionState{}, nextRoot)
+			c.applyNotebookStateLocked(persistedNotebookSessionState{}, nextRoot)
 		}
 	} else {
-		c.applyNotebookStateLocked(model.NotebookSessionState{}, "")
+		c.applyNotebookStateLocked(persistedNotebookSessionState{}, "")
 	}
 	c.saveTabDraftLocked()
 	c.scrollToBottom = c.currentID != 0
@@ -2847,11 +3004,24 @@ func (c *Controller) stopConvStreamingLocked(convID uint64) {
 		c.clearStreamRedrawLocked()
 	}
 	partial := st.partialTextSnapshotLocked()
+	partialThink := strings.TrimSpace(st.partialThinkSnapshotLocked())
+	var partialSteps []model.ProcessStep
+	if len(st.partialSteps) > 0 {
+		partialSteps = append([]model.ProcessStep(nil), st.partialSteps...)
+	}
+	if partialThink != "" {
+		partialSteps = append(partialSteps, model.ProcessStep{
+			Title:  theme.Tr("思考过程", "Thinking"),
+			Detail: partialThink,
+			Done:   true,
+		})
+	}
 	st.resetPartialLocked()
-	if strings.TrimSpace(partial) != "" && convID != 0 {
+	if (strings.TrimSpace(partial) != "" || len(partialSteps) > 0) && convID != 0 {
 		c.pushMessageToConvLocked(convID, model.ChatMessage{
 			Role:    "assistant",
 			Content: partial,
+			Process: partialSteps,
 		})
 	}
 }
@@ -3059,23 +3229,75 @@ func (c *Controller) hasConvInActiveNotebookLocked(id uint64) bool {
 	return conv != nil && c.convMatchesActiveNotebookLocked(*conv)
 }
 
-func (c *Controller) currentNotebookStateLocked() model.NotebookSessionState {
+func tabDraftEmpty(td tabDraft) bool {
+	return td.Text == "" && len(td.Refs) == 0 && len(td.Skills) == 0 && len(td.Attachments) == 0 && td.Retry == nil
+}
+
+func persistedTabDraftEmpty(td persistedTabDraft) bool {
+	return td.Text == "" && len(td.Refs) == 0 && len(td.Skills) == 0 && len(td.Attachments) == 0 && td.Retry == nil
+}
+
+func clonePersistedTabDrafts(src map[uint64]persistedTabDraft) map[uint64]persistedTabDraft {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[uint64]persistedTabDraft, len(src))
+	for id, td := range src {
+		if persistedTabDraftEmpty(td) {
+			continue
+		}
+		out[id] = persistedTabDraft{
+			Text:        td.Text,
+			Refs:        append([]string(nil), td.Refs...),
+			Skills:      append([]string(nil), td.Skills...),
+			Attachments: slices.Clone(td.Attachments),
+			Retry:       cloneSentDraft(td.Retry),
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (c *Controller) currentNotebookStateLocked() persistedNotebookSessionState {
 	var convPtr *uint64
 	if c.currentID != 0 {
 		id := c.currentID
 		convPtr = &id
 	}
-	return model.NotebookSessionState{
+	var savedTabs map[uint64]persistedTabDraft
+	for id, td := range c.tabDrafts {
+		if id == c.currentID || tabDraftEmpty(td) {
+			continue
+		}
+		if id != 0 && !c.hasConvInActiveNotebookLocked(id) {
+			continue
+		}
+		if savedTabs == nil {
+			savedTabs = make(map[uint64]persistedTabDraft)
+		}
+		savedTabs[id] = persistedTabDraft{
+			Text:        td.Text,
+			Refs:        append([]string(nil), td.Refs...),
+			Skills:      append([]string(nil), td.Skills...),
+			Attachments: slices.Clone(td.Attachments),
+			Retry:       cloneSentDraft(td.Retry),
+		}
+	}
+	return persistedNotebookSessionState{
 		Conversation: convPtr,
 		Text:         c.draftTextWithPendingAttachmentsLocked(),
 		Refs:         append([]string(nil), c.draftRefs...),
 		Skills:       append([]string(nil), c.draftSkills...),
 		Attachments:  slices.Clone(c.draftAttachments),
 		Retry:        cloneSentDraft(c.retryDraft),
+		PluginMode:   c.currentID == 0 && c.draftPluginMode,
+		TabDrafts:    savedTabs,
 	}
 }
 
-func (c *Controller) sanitizeNotebookStateLocked(root string, st model.NotebookSessionState) model.NotebookSessionState {
+func (c *Controller) sanitizeNotebookStateLocked(root string, st persistedNotebookSessionState) persistedNotebookSessionState {
 	var convPtr *uint64
 	if st.Conversation != nil && *st.Conversation != 0 {
 		if conv := c.findConvLocked(*st.Conversation); conv != nil && c.convMatchesNotebookLocked(*conv, root) {
@@ -3087,17 +3309,49 @@ func (c *Controller) sanitizeNotebookStateLocked(root string, st model.NotebookS
 	if st.Retry != nil && convPtr != nil && st.Retry.Conversation == *convPtr {
 		retry = cloneSentDraft(st.Retry)
 	}
-	return model.NotebookSessionState{
+	var cleanTabs map[uint64]persistedTabDraft
+	for id, td := range st.TabDrafts {
+		if persistedTabDraftEmpty(td) {
+			continue
+		}
+		if id != 0 {
+			conv := c.findConvLocked(id)
+			if conv == nil || !c.convMatchesNotebookLocked(*conv, root) {
+				continue
+			}
+		}
+		var tdRetry *model.SentDraft
+		if td.Retry != nil && id != 0 && td.Retry.Conversation == id {
+			tdRetry = cloneSentDraft(td.Retry)
+		}
+		clean := persistedTabDraft{
+			Text:        td.Text,
+			Refs:        append([]string(nil), td.Refs...),
+			Skills:      append([]string(nil), td.Skills...),
+			Attachments: slices.Clone(td.Attachments),
+			Retry:       tdRetry,
+		}
+		if persistedTabDraftEmpty(clean) {
+			continue
+		}
+		if cleanTabs == nil {
+			cleanTabs = make(map[uint64]persistedTabDraft)
+		}
+		cleanTabs[id] = clean
+	}
+	return persistedNotebookSessionState{
 		Conversation: convPtr,
 		Text:         st.Text,
 		Refs:         append([]string(nil), st.Refs...),
 		Skills:       append([]string(nil), st.Skills...),
 		Attachments:  slices.Clone(st.Attachments),
 		Retry:        retry,
+		PluginMode:   convPtr == nil && st.PluginMode,
+		TabDrafts:    cleanTabs,
 	}
 }
 
-func (c *Controller) applyNotebookStateLocked(st model.NotebookSessionState, root string) {
+func (c *Controller) applyNotebookStateLocked(st persistedNotebookSessionState, root string) {
 	clean := c.sanitizeNotebookStateLocked(root, st)
 	if clean.Conversation != nil {
 		c.currentID = *clean.Conversation
@@ -3111,9 +3365,21 @@ func (c *Controller) applyNotebookStateLocked(st model.NotebookSessionState, roo
 	c.resetInlineAttachmentStateLocked()
 	c.ensureDraftAttachmentTokensLocked()
 	c.retryDraft = cloneSentDraft(clean.Retry)
+	c.draftPluginMode = c.currentID == 0 && clean.PluginMode
+	c.tabDrafts = make(map[uint64]tabDraft, len(clean.TabDrafts)+1)
+	for id, td := range clean.TabDrafts {
+		c.tabDrafts[id] = tabDraft{
+			Text:        td.Text,
+			Refs:        append([]string(nil), td.Refs...),
+			Skills:      append([]string(nil), td.Skills...),
+			Attachments: slices.Clone(td.Attachments),
+			Retry:       cloneSentDraft(td.Retry),
+		}
+	}
+	c.saveTabDraftLocked()
 }
 
-func (c *Controller) inferLegacyConversationNotebooksLocked(byNotebook map[string]model.NotebookSessionState) bool {
+func (c *Controller) inferLegacyConversationNotebooksLocked(byNotebook map[string]persistedNotebookSessionState) bool {
 	var known []string
 	seen := make(map[string]bool)
 	// Many conversations share one root. Limit filesystem resolution to
@@ -3210,19 +3476,21 @@ func cloneSentDraft(d *model.SentDraft) *model.SentDraft {
 	return &cp
 }
 
-func cloneNotebookSessionState(st model.NotebookSessionState) model.NotebookSessionState {
+func cloneNotebookSessionState(st persistedNotebookSessionState) persistedNotebookSessionState {
 	var convPtr *uint64
 	if st.Conversation != nil {
 		id := *st.Conversation
 		convPtr = &id
 	}
-	return model.NotebookSessionState{
+	return persistedNotebookSessionState{
 		Conversation: convPtr,
 		Text:         st.Text,
 		Refs:         append([]string(nil), st.Refs...),
 		Skills:       append([]string(nil), st.Skills...),
 		Attachments:  slices.Clone(st.Attachments),
 		Retry:        cloneSentDraft(st.Retry),
+		PluginMode:   st.PluginMode,
+		TabDrafts:    clonePersistedTabDrafts(st.TabDrafts),
 	}
 }
 

@@ -43,7 +43,7 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 			})
 			if btn.Clicked() {
 				ctrl.closeStoreMenus()
-				ctrl.storeSort = storeSortUpdated
+				ctrl.setStoreSort(storeSortUpdated)
 				ctrl.storeJumpToCatalog = true
 			}
 		})

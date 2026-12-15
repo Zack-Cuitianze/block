@@ -329,6 +329,7 @@ func (w *Workspace) OpenExternalFilesAtTabIndex(paths []string, insertIdx int) i
 
 	opened := 0
 	firstOpened := ""
+	reordered := false
 	for _, filePath := range validFiles {
 		clean := filePath
 		w.mu.RLock()
@@ -344,6 +345,7 @@ func (w *Workspace) OpenExternalFilesAtTabIndex(paths []string, insertIdx int) i
 		w.mu.Lock()
 		if nextTabs, changed := w.tabOps.InsertOrMoveTab(w.state.OpenTabs, clean, slot); changed {
 			w.state.OpenTabs = nextTabs
+			reordered = true
 		}
 		w.mu.Unlock()
 
@@ -356,6 +358,13 @@ func (w *Workspace) OpenExternalFilesAtTabIndex(paths []string, insertIdx int) i
 
 	if opened > 0 && firstOpened != "" {
 		w.activateExternalTab(firstOpened)
+		if reordered {
+			w.mu.RLock()
+			tabs := append([]string(nil), w.state.OpenTabs...)
+			active := w.state.ActiveTab
+			w.mu.RUnlock()
+			w.persistTabs(tabs, active)
+		}
 	}
 	return opened
 }

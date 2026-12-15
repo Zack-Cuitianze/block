@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ var videoProgress struct {
 	loaded  bool
 	items   map[string]videoProgressEntry
 	writeMu sync.Mutex
+	writeWG sync.WaitGroup
 }
 
 func videoProgressDisabled() bool {
@@ -122,7 +124,13 @@ func rememberVideoProgress(path string, pos, dur time.Duration, ended bool) {
 	}
 	videoProgress.mu.Unlock()
 
+	scheduleVideoProgressWrite()
+}
+
+func scheduleVideoProgressWrite() {
+	videoProgress.writeWG.Add(1)
 	go func() {
+		defer videoProgress.writeWG.Done()
 		// One writer at a time, each writing the newest state, so a slow write never lands last.
 		videoProgress.writeMu.Lock()
 		defer videoProgress.writeMu.Unlock()
@@ -130,19 +138,87 @@ func rememberVideoProgress(path string, pos, dur time.Duration, ended bool) {
 		raw, err := json.Marshal(videoProgress.items)
 		videoProgress.mu.Unlock()
 		if err != nil {
+			files.LogWarnf("marshal video progress failed: %v", err)
 			return
 		}
 		dir := files.AppDataDir()
 		if err := os.MkdirAll(dir, 0o755); err != nil {
+			files.LogWarnf("create video progress dir failed: %v", err)
 			return
 		}
 		target := filepath.Join(dir, videoProgressFile)
-		tmp := target + ".tmp"
-		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-			return
-		}
-		if err := os.Rename(tmp, target); err != nil {
-			_ = os.Remove(tmp)
+		if err := files.WriteFileAtomic(target, raw, 0o600); err != nil {
+			files.LogWarnf("write video progress failed: %v", err)
 		}
 	}()
+}
+
+// FlushVideoProgress waits for any pending asynchronous video-progress.json writes to finish.
+func FlushVideoProgress() {
+	videoProgress.writeWG.Wait()
+}
+
+// MoveVideoProgress re-keys persisted video playback positions when a file or folder moves.
+func MoveVideoProgress(oldPath, newPath string) {
+	if strings.TrimSpace(oldPath) == "" || strings.TrimSpace(newPath) == "" || videoProgressDisabled() {
+		return
+	}
+	cleanOld := filepath.Clean(oldPath)
+	cleanNew := filepath.Clean(newPath)
+	if cleanOld == cleanNew {
+		return
+	}
+	sepPrefix := cleanOld + string(filepath.Separator)
+
+	videoProgress.mu.Lock()
+	loadVideoProgressLocked()
+	moved := false
+	keys := make([]string, 0, len(videoProgress.items))
+	for k := range videoProgress.items {
+		keys = append(keys, k)
+	}
+	for _, k := range keys {
+		ck := filepath.Clean(k)
+		var next string
+		switch {
+		case ck == cleanOld:
+			next = cleanNew
+		case strings.HasPrefix(ck, sepPrefix):
+			next = filepath.Join(cleanNew, strings.TrimPrefix(ck, sepPrefix))
+		default:
+			continue
+		}
+		entry := videoProgress.items[k]
+		delete(videoProgress.items, k)
+		videoProgress.items[next] = entry
+		moved = true
+	}
+	videoProgress.mu.Unlock()
+	if moved {
+		scheduleVideoProgressWrite()
+	}
+}
+
+// DeleteVideoProgress removes persisted playback positions for path (and descendants if directory).
+func DeleteVideoProgress(path string) {
+	if strings.TrimSpace(path) == "" || videoProgressDisabled() {
+		return
+	}
+	cleanTarget := filepath.Clean(path)
+	sepPrefix := cleanTarget + string(filepath.Separator)
+
+	videoProgress.mu.Lock()
+	loadVideoProgressLocked()
+	removed := false
+	for k := range videoProgress.items {
+		ck := filepath.Clean(k)
+		if ck == cleanTarget || strings.HasPrefix(ck, sepPrefix) {
+			delete(videoProgress.items, k)
+			removed = true
+		}
+	}
+	videoProgress.mu.Unlock()
+	if removed {
+		scheduleVideoProgressWrite()
+	}
 }

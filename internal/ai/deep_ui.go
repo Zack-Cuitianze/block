@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -83,7 +84,9 @@ func (c *Controller) loadDeepAIConfigLocked() {
 func (c *Controller) SetDeepAI(on bool) {
 	c.mu.Lock()
 	c.deepAI = on
-	_ = c.writeJSONFile(deepAIConfigFile, deepAIConfig{Enabled: on})
+	if err := c.writeJSONFile(deepAIConfigFile, deepAIConfig{Enabled: on}); err != nil {
+		files.LogWarnf("ai: write %s failed: %v", deepAIConfigFile, err)
+	}
 	c.mu.Unlock()
 	c.requestRedraw()
 }

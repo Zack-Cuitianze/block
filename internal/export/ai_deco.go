@@ -94,7 +94,9 @@ func (c *Controller) saveAIDecoCacheLocked() {
 	if err != nil {
 		return
 	}
-	_ = files.WriteFileAtomic(filepath.Join(c.dataDir, aiDecoCacheFilename), append(raw, '\n'), 0o600)
+	if err := files.WriteFileAtomic(filepath.Join(c.dataDir, aiDecoCacheFilename), append(raw, '\n'), 0o600); err != nil {
+		files.LogWarnf("save export ai deco cache failed: %v", err)
+	}
 }
 
 func aiDecoLang() string {

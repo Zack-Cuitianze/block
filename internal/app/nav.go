@@ -50,6 +50,47 @@ func (h *NavHistory) Current() string {
 	return h.entries[h.cursor]
 }
 
+// Snapshot returns up to maxEntries tail entries and the adjusted cursor for persistence.
+func (h *NavHistory) Snapshot(maxEntries int) ([]string, int) {
+	if h == nil || len(h.entries) == 0 {
+		return nil, -1
+	}
+	entries := h.entries
+	cursor := h.cursor
+	if maxEntries > 0 && len(entries) > maxEntries {
+		drop := len(entries) - maxEntries
+		entries = entries[drop:]
+		cursor -= drop
+		if cursor < 0 {
+			cursor = 0
+		}
+	}
+	if cursor >= len(entries) {
+		cursor = len(entries) - 1
+	}
+	return append([]string(nil), entries...), cursor
+}
+
+// Restore loads persisted navigation history entries and cursor.
+func (h *NavHistory) Restore(entries []string, cursor int) {
+	if h == nil {
+		return
+	}
+	if len(entries) == 0 {
+		h.entries = nil
+		h.cursor = -1
+		return
+	}
+	h.entries = append([]string(nil), entries...)
+	if cursor < 0 {
+		cursor = 0
+	} else if cursor >= len(h.entries) {
+		cursor = len(h.entries) - 1
+	}
+	h.cursor = cursor
+	h.dedupPreservingCursor()
+}
+
 // CanBack reports whether there is a previous entry.
 func (h *NavHistory) CanBack() bool {
 	return h.cursor > 0 && len(h.entries) > 1
@@ -327,6 +368,32 @@ func (r *RecentNoteHistory) Clear() {
 	r.entries = nil
 }
 
+// Restore loads persisted MRU entries (newest-first slice).
+func (r *RecentNoteHistory) Restore(newestFirst []string) {
+	if r == nil {
+		return
+	}
+	r.entries = nil
+	if len(newestFirst) == 0 {
+		return
+	}
+	seen := make(map[string]struct{}, len(newestFirst))
+	rev := make([]string, 0, len(newestFirst))
+	for i := len(newestFirst) - 1; i >= 0; i-- {
+		p := strings.TrimSpace(newestFirst[i])
+		if p == "" {
+			continue
+		}
+		clean := filepath.Clean(p)
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		rev = append(rev, clean)
+	}
+	r.entries = rev
+}
+
 // ClosedTabEntry records a closed tab path together with its original strip index.
 type ClosedTabEntry struct {
 	Path  string
@@ -412,6 +479,32 @@ func (c *ClosedTabs) PopEntry() (ClosedTabEntry, bool) {
 // Len returns the number of reopenable tabs.
 func (c *ClosedTabs) Len() int {
 	return len(c.stack)
+}
+
+// Snapshot returns up to maxEntries most recently closed tab entries (oldest-to-newest stack order).
+func (c *ClosedTabs) Snapshot(maxEntries int) []ClosedTabEntry {
+	if c == nil || len(c.stack) == 0 {
+		return nil
+	}
+	src := c.stack
+	if maxEntries > 0 && len(src) > maxEntries {
+		src = src[len(src)-maxEntries:]
+	}
+	return append([]ClosedTabEntry(nil), src...)
+}
+
+// Restore loads persisted closed tab entries into the stack.
+func (c *ClosedTabs) Restore(entries []ClosedTabEntry) {
+	if c == nil {
+		return
+	}
+	c.stack = nil
+	for _, e := range entries {
+		if strings.TrimSpace(e.Path) == "" {
+			continue
+		}
+		c.PushAt(filepath.Clean(e.Path), e.Index)
+	}
 }
 
 // Remove drops a deleted note path from the closed-tab stack.

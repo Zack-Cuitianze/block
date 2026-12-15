@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -107,6 +108,25 @@ func (s *TabSurface) ensureVideoPlayer() *ui.VideoPlayer {
 		if start.rate > 0 {
 			p.SetRate(start.rate)
 		}
+	} else if s.GetVideoPrefs != nil {
+		vol, hasVol, muted, rate, fill := s.GetVideoPrefs()
+		if hasVol {
+			p.SetVolume(vol)
+			s.videoCtrl.SavedVolume = vol
+		}
+		if muted {
+			p.SetMuted(true)
+		}
+		if rate > 0 {
+			p.SetRate(rate)
+			s.videoCtrl.BaseRate = rate
+		}
+		s.videoFill = fill
+		s.videoPrefInit = true
+		s.lastPrefVol = p.Volume()
+		s.lastPrefMuted = p.Muted()
+		s.lastPrefRate = p.Rate()
+		s.lastPrefFill = fill
 	}
 	s.videoOpenPos, s.videoMoved = 0, false
 	if pos := s.videoCtrl.SavedPosition; pos > 0 {
@@ -239,6 +259,36 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		}
 		blockui.RenderVideoPlayer(c, player, &s.videoCtrl, opts)
 	})
+	s.syncVideoPrefs(player)
+}
+
+func (s *TabSurface) syncVideoPrefs(p *ui.VideoPlayer) {
+	if s == nil || p == nil || s.OnVideoPrefsChanged == nil || s.videoCtrl.VolScrubbing || s.videoCtrl.BoostActive {
+		return
+	}
+	vol := p.Volume()
+	muted := p.Muted()
+	rate := s.videoCtrl.BaseRate
+	if rate <= 0 {
+		rate = p.Rate()
+	}
+	fill := s.videoFill
+	if !s.videoPrefInit {
+		s.videoPrefInit = true
+		s.lastPrefVol = vol
+		s.lastPrefMuted = muted
+		s.lastPrefRate = rate
+		s.lastPrefFill = fill
+		return
+	}
+	if math.Abs(vol-s.lastPrefVol) < 0.005 && muted == s.lastPrefMuted && math.Abs(rate-s.lastPrefRate) < 0.005 && fill == s.lastPrefFill {
+		return
+	}
+	s.lastPrefVol = vol
+	s.lastPrefMuted = muted
+	s.lastPrefRate = rate
+	s.lastPrefFill = fill
+	s.OnVideoPrefsChanged(vol, muted, rate, fill)
 }
 
 // videoHandoff carries a player's fullscreen mode and listening settings to the video that

@@ -221,6 +221,7 @@ func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e 
 			})
 			if row.Line > 0 && row.Line <= len(lines) && !readOnly && el.Clicked() {
 				b.ShowSource = true
+				s.persistCodeShowSource()
 				off := len([]rune(strings.Join(lines[:row.Line], "\n")))
 				s.selHead = Position{Block: idx, Offset: off}
 				s.selAnchor = s.selHead

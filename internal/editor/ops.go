@@ -6807,16 +6807,23 @@ func (s *Session) ensureBlockUnfolded(idx int) {
 	if s.doc.Blocks[idx].Kind.IsHeading() {
 		bLevel = s.doc.Blocks[idx].Kind.HeadingLevel()
 	}
+	changed := false
 	for i := idx - 1; i >= 0; i-- {
 		prev := &s.doc.Blocks[i]
 		if prev.Kind.IsHeading() {
 			lvl := prev.Kind.HeadingLevel()
 			if lvl < bLevel {
+				if s.folded[prev.ID] {
+					changed = true
+				}
 				delete(s.folded, prev.ID)
 				delete(s.foldTails, prev.ID)
 				bLevel = lvl
 			}
 		}
+	}
+	if changed {
+		s.rememberFolds()
 	}
 }
 

@@ -122,9 +122,14 @@ func (h *pluginHostUI) panelWidth() float32 {
 }
 
 func (h *pluginHostUI) setPanelWidth(w float32) {
+	clamped := ClampChatWidth(w)
 	h.mu.Lock()
-	h.panelWidthVal = ClampChatWidth(w)
+	changed := h.panelWidthVal != clamped
+	h.panelWidthVal = clamped
 	h.mu.Unlock()
+	if changed && h.w != nil {
+		h.w.scheduleSavePluginPanelWidth(clamped)
+	}
 }
 
 func (h *pluginHostUI) currentOrClosingPanel() *pluginPanelRef {

@@ -79,6 +79,7 @@ func (s *Session) ResetScroll() {
 	if s == nil {
 		return
 	}
+	s.cancelPendingScrollRestore()
 	s.bodyScroll.X = 0
 	s.bodyScroll.Y = 0
 }

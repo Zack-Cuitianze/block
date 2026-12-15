@@ -440,6 +440,34 @@ func (s *SearchWindowController) Hide() {
 	}
 }
 
+// Flush cancels any pending bounds debounce timer and synchronously persists
+// search window bounds and list width before application exit.
+func (s *SearchWindowController) Flush() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.boundsTimer != nil {
+		s.boundsTimer.Stop()
+		s.boundsTimer = nil
+	}
+	var flushListW float32
+	if s.st.listWidthDirty && s.st.listWidth > 0 {
+		s.st.listWidthDirty = false
+		flushListW = s.st.listWidth
+	}
+	win := s.win
+	vis := s.visible
+	s.mu.Unlock()
+
+	if flushListW > 0 {
+		s.persistListWidth(flushListW)
+	}
+	if win != nil && vis {
+		s.persistBoundsNow(win)
+	}
+}
+
 func (s *SearchWindowController) persistListWidth(w float32) {
 	if !isFiniteFloat32(w) || w <= 0 {
 		return

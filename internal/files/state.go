@@ -68,35 +68,67 @@ func normalizeState(st *model.AppState) {
 		v := true
 		st.ShowNoteTitle = &v
 	}
-	if st.EditorZoom != nil {
-		v := float64(*st.EditorZoom)
-		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
-			st.EditorZoom = nil
+	normalizeZoomPtr(&st.EditorZoom, 70, 130)
+	normalizeZoomPtr(&st.AppZoom, 70, 130)
+	normalizeZoomPtr(&st.QuickEditorZoom, 70, 200)
+	normalizeZoomPtr(&st.SearchWindowZoom, 70, 200)
+	normalizeWindowBounds(&st.MainWindowBounds)
+	normalizeWindowBounds(&st.QuickWindowBounds)
+	normalizeWindowBounds(&st.SearchWindowBounds)
+	if st.SearchDialogSize != nil {
+		if !isFiniteFloat32(st.SearchDialogSize.Width) || !isFiniteFloat32(st.SearchDialogSize.Height) ||
+			st.SearchDialogSize.Width <= 0 || st.SearchDialogSize.Height <= 0 {
+			st.SearchDialogSize = nil
+		}
+	}
+	if st.SearchListWidth != nil && (!isFiniteFloat32(*st.SearchListWidth) || *st.SearchListWidth <= 0) {
+		st.SearchListWidth = nil
+	}
+	if st.SidebarWidth != nil {
+		if !isFiniteFloat32(*st.SidebarWidth) || *st.SidebarWidth <= 0 {
+			st.SidebarWidth = nil
 		} else {
-			var pct int
-			if v > 10 {
-				pct = int(math.Round(v))
-			} else {
-				pct = int(math.Round(v * 100))
-			}
-			pct = max(70, min(((pct+5)/10)*10, 130))
-			z := float32(pct) / 100.0
-			st.EditorZoom = &z
+			v := min(max(*st.SidebarWidth, theme.SidebarMinWidth), theme.SidebarMaxWidth)
+			st.SidebarWidth = &v
 		}
 	}
-	if st.MainWindowBounds != nil {
-		b := st.MainWindowBounds
-		invalid := false
-		for _, f := range []float32{b.X, b.Y, b.Width, b.Height} {
-			if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
-				invalid = true
-				break
-			}
-		}
-		if invalid || b.Width <= 0 || b.Height <= 0 {
-			st.MainWindowBounds = nil
+	if st.AIPanelWidth != nil {
+		if !isFiniteFloat32(*st.AIPanelWidth) || *st.AIPanelWidth <= 0 {
+			st.AIPanelWidth = nil
+		} else {
+			v := min(max(*st.AIPanelWidth, theme.AIPanelMinWidth), theme.AIPanelMaxWidth)
+			st.AIPanelWidth = &v
 		}
 	}
+	if !isFiniteFloat32(st.PluginPanelWidth) || st.PluginPanelWidth <= 0 {
+		st.PluginPanelWidth = 0
+	} else {
+		st.PluginPanelWidth = min(max(st.PluginPanelWidth, theme.AIPanelMinWidth), theme.AIPanelMaxWidth)
+	}
+	if !isFiniteFloat32(st.FeedbackPanelWidth) || st.FeedbackPanelWidth <= 0 {
+		st.FeedbackPanelWidth = 0
+	} else {
+		st.FeedbackPanelWidth = min(max(st.FeedbackPanelWidth, theme.AIPanelMinWidth), theme.AIPanelMaxWidth)
+	}
+	switch st.HistoryViewMode {
+	case "", "diff", "clean":
+	default:
+		st.HistoryViewMode = ""
+	}
+	if st.VideoVolume != nil {
+		if !isFiniteFloat32(*st.VideoVolume) {
+			st.VideoVolume = nil
+		} else {
+			v := min(max(*st.VideoVolume, 0), 1)
+			st.VideoVolume = &v
+		}
+	}
+	if !isFiniteFloat32(st.VideoRate) || st.VideoRate <= 0 {
+		st.VideoRate = 0
+	} else {
+		st.VideoRate = min(max(st.VideoRate, 0.25), 4.0)
+	}
+	st.MindMapExportTheme = strings.TrimSpace(st.MindMapExportTheme)
 
 	// Deduplicate notebooks preserving order and skipping empty entries.
 	dedup := make([]string, 0, len(st.Notebooks)+1)
@@ -251,6 +283,42 @@ func normalizeState(st *model.AppState) {
 	}
 }
 
+func isFiniteFloat32(v float32) bool {
+	f := float64(v)
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
+func normalizeZoomPtr(p **float32, minPct, maxPct int) {
+	if p == nil || *p == nil {
+		return
+	}
+	v := float64(**p)
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		*p = nil
+		return
+	}
+	var pct int
+	if v > 10 {
+		pct = int(math.Round(v))
+	} else {
+		pct = int(math.Round(v * 100))
+	}
+	pct = max(minPct, min(((pct+5)/10)*10, maxPct))
+	z := float32(pct) / 100.0
+	*p = &z
+}
+
+func normalizeWindowBounds(bp **model.SavedWindowBounds) {
+	if bp == nil || *bp == nil {
+		return
+	}
+	b := *bp
+	if !isFiniteFloat32(b.X) || !isFiniteFloat32(b.Y) || !isFiniteFloat32(b.Width) || !isFiniteFloat32(b.Height) ||
+		b.Width <= 0 || b.Height <= 0 {
+		*bp = nil
+	}
+}
+
 func normalizeFormatColorName(raw string, isBG bool) string {
 	name := strings.ToLower(strings.TrimSpace(raw))
 	if name == "" {
@@ -328,8 +396,8 @@ func UpdateState(fn func(*model.AppState)) (model.AppState, error) {
 	path := stateFilePath()
 	st, err := loadStateLocked(path)
 	if err != nil {
-		LogWarnf("load state before update failed: %v", err)
-		st = defaultState()
+		LogWarnf("load state before update failed, skipping write: %v", err)
+		return st, err
 	}
 	if fn != nil {
 		fn(&st)

@@ -51,6 +51,8 @@ type TabSurface struct {
 	IsAudio              bool
 	IsPDF                bool
 	inlinePDF            bool
+	inlineNotePath       string
+	inlineEmbedKey       string
 	PluginViewerPluginID string
 	PluginViewerID       string
 	PluginViewerEditable bool
@@ -101,6 +103,14 @@ type TabSurface struct {
 	videoSiblingsAsked   bool
 	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
 	OnOpenSiblingVideo func(from *TabSurface, path string)
+	// GetVideoPrefs / OnVideoPrefsChanged persist default video playback preferences.
+	GetVideoPrefs       func() (volume float64, hasVolume bool, muted bool, rate float64, fill bool)
+	OnVideoPrefsChanged func(volume float64, muted bool, rate float64, fill bool)
+	videoPrefInit       bool
+	lastPrefVol         float64
+	lastPrefMuted       bool
+	lastPrefRate        float64
+	lastPrefFill        bool
 	// videoStart is applied to the next player this tab opens.
 	videoStart         videoStartState
 	videoResumeChecked bool
@@ -230,6 +240,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		ZoomFitMode:          true,
 		PreviewBytes:         previewBytes,
 	}
+	s.restoreViewState()
 	if isSVG {
 		if !hasSource {
 			if len(cf.PreviewBytes) > 0 {
@@ -529,6 +540,7 @@ func (s *TabSurface) ZoomStep(factor float32) {
 	}
 	s.Zoom = z
 	s.ZoomFitMode = false
+	s.persistViewState()
 }
 
 // ZoomActual resets zoom to 100% (1:1).
@@ -542,6 +554,7 @@ func (s *TabSurface) ZoomActual() {
 	}
 	s.Zoom = 1.0
 	s.ZoomFitMode = false
+	s.persistViewState()
 }
 
 // ZoomFit enables Fit-to-viewport mode.
@@ -555,6 +568,220 @@ func (s *TabSurface) ZoomFit() {
 	}
 	s.Zoom = 1.0
 	s.ZoomFitMode = true
+	s.persistViewState()
+}
+
+func pdfZoomModeString(m pdfZoomMode) string {
+	switch m {
+	case pdfZoomFitPage:
+		return "fit_page"
+	case pdfZoomManual:
+		return "manual"
+	default:
+		return "fit_width"
+	}
+}
+
+func parsePDFZoomMode(raw string) pdfZoomMode {
+	switch strings.TrimSpace(raw) {
+	case "fit_page":
+		return pdfZoomFitPage
+	case "manual":
+		return pdfZoomManual
+	default:
+		return pdfZoomFitWidth
+	}
+}
+
+func (s *TabSurface) restoreViewState() {
+	if s == nil {
+		return
+	}
+	if s.inlinePDF {
+		if strings.TrimSpace(s.inlineNotePath) == "" || strings.TrimSpace(s.inlineEmbedKey) == "" {
+			return
+		}
+		ev, ok := files.GetNoteViewState(s.inlineNotePath).Embeds[s.inlineEmbedKey]
+		if !ok {
+			return
+		}
+		mode := parsePDFZoomMode(ev.PDFZoom)
+		s.pdf.zoomMode = mode
+		if mode == pdfZoomManual && ev.PDFScale > 0 {
+			z := min(max(ev.PDFScale, pdfMinZoom), pdfMaxZoom)
+			s.Zoom = z
+			s.ZoomFitMode = false
+			s.pdf.lastScale = z
+			s.FitScale = z
+		} else {
+			s.Zoom = 1.0
+			s.ZoomFitMode = true
+		}
+		if ev.PDFPage > 0 {
+			s.pdf.currentPage = ev.PDFPage
+			s.pdf.restorePage = ev.PDFPage
+			s.pdf.hasRestorePage = true
+		}
+		if ev.PDFScroll > 0 {
+			s.pdf.restoreScrollY = ev.PDFScroll
+			s.pdf.hasRestoreScroll = true
+		}
+		s.pdf.lastSavedPage = s.pdf.currentPage
+		s.pdf.lastSavedScrollY = ev.PDFScroll
+		s.pdf.lastSavedZoom = ev.PDFZoom
+		s.pdf.lastSavedScale = s.Zoom
+		return
+	}
+	if strings.TrimSpace(s.Path) == "" {
+		return
+	}
+	nv := files.GetNoteViewState(s.Path)
+	if s.IsHTML && s.HasSource {
+		s.HTMLShowSource = nv.SourceMode
+	}
+	if s.IsSVG && s.HasSource {
+		s.SVGShowSource = nv.SourceMode
+	}
+	if s.IsPDF {
+		mode := parsePDFZoomMode(nv.PDFZoomMode)
+		s.pdf.zoomMode = mode
+		if mode == pdfZoomManual && nv.Zoom > 0 {
+			z := min(max(nv.Zoom, pdfMinZoom), pdfMaxZoom)
+			s.Zoom = z
+			s.ZoomFitMode = false
+			s.pdf.lastScale = z
+			s.FitScale = z
+		} else {
+			s.Zoom = 1.0
+			s.ZoomFitMode = true
+		}
+		if nv.PDFPage > 0 {
+			s.pdf.currentPage = nv.PDFPage
+			s.pdf.restorePage = nv.PDFPage
+			s.pdf.hasRestorePage = true
+		}
+		if nv.PDFScroll > 0 {
+			s.pdf.restoreScrollY = nv.PDFScroll
+			s.pdf.hasRestoreScroll = true
+		}
+		s.pdf.lastSavedPage = s.pdf.currentPage
+		s.pdf.lastSavedScrollY = nv.PDFScroll
+		s.pdf.lastSavedZoom = nv.PDFZoomMode
+		s.pdf.lastSavedScale = s.Zoom
+		return
+	}
+	if nv.Zoom > 0 {
+		s.Zoom = min(max(nv.Zoom, 0.1), 8.0)
+	}
+	if nv.ZoomFit != nil {
+		s.ZoomFitMode = *nv.ZoomFit
+	}
+}
+
+func (s *TabSurface) persistViewState() {
+	if s == nil {
+		return
+	}
+	if s.inlinePDF {
+		if strings.TrimSpace(s.inlineNotePath) == "" || strings.TrimSpace(s.inlineEmbedKey) == "" {
+			return
+		}
+		notePath := s.inlineNotePath
+		embedKey := s.inlineEmbedKey
+		pdfPage := s.pdf.currentPage
+		if s.pdf.hasRestorePage {
+			pdfPage = s.pdf.restorePage
+		}
+		pdfPage = max(pdfPage, 0)
+		pdfScroll := s.pdf.scroll.Y
+		if s.pdf.hasRestoreScroll {
+			pdfScroll = s.pdf.restoreScrollY
+		}
+		pdfScroll = max(pdfScroll, 0)
+		pdfZoomModeStr := pdfZoomModeString(s.pdf.zoomMode)
+		pdfScale := s.Zoom
+		files.UpdateNoteViewState(notePath, func(nv *files.NoteViewState) {
+			if nv.Embeds == nil {
+				nv.Embeds = make(map[string]files.EmbedViewState)
+			}
+			ev := nv.Embeds[embedKey]
+			ev.PDFPage = pdfPage
+			ev.PDFScroll = pdfScroll
+			if pdfZoomModeStr == "fit_width" {
+				ev.PDFZoom = ""
+				ev.PDFScale = 0
+			} else {
+				ev.PDFZoom = pdfZoomModeStr
+				if pdfZoomModeStr == "manual" {
+					ev.PDFScale = pdfScale
+				} else {
+					ev.PDFScale = 0
+				}
+			}
+			nv.Embeds[embedKey] = ev
+		})
+		return
+	}
+	if strings.TrimSpace(s.Path) == "" {
+		return
+	}
+	if s.IsVideo || s.IsAudio {
+		return
+	}
+	path := s.Path
+	isHTML, hasSource, htmlSrc := s.IsHTML, s.HasSource, s.HTMLShowSource
+	isSVG, svgSrc := s.IsSVG, s.SVGShowSource
+	isPDF := s.IsPDF
+	zoom, zoomFit := s.Zoom, s.ZoomFitMode
+	pdfPage := s.pdf.currentPage
+	if s.pdf.hasRestorePage {
+		pdfPage = s.pdf.restorePage
+	}
+	pdfScroll := s.pdf.scroll.Y
+	if s.pdf.hasRestoreScroll {
+		pdfScroll = s.pdf.restoreScrollY
+	}
+	pdfZoomModeStr := pdfZoomModeString(s.pdf.zoomMode)
+
+	files.UpdateNoteViewState(path, func(nv *files.NoteViewState) {
+		if isHTML && hasSource {
+			nv.SourceMode = htmlSrc
+		} else if isSVG && hasSource {
+			nv.SourceMode = svgSrc
+		}
+		if isPDF {
+			if pdfZoomModeStr == "fit_width" {
+				nv.PDFZoomMode = ""
+				nv.Zoom = 0
+				nv.ZoomFit = nil
+			} else {
+				nv.PDFZoomMode = pdfZoomModeStr
+				if pdfZoomModeStr == "manual" {
+					nv.Zoom = zoom
+					f := false
+					nv.ZoomFit = &f
+				} else {
+					nv.Zoom = 0
+					nv.ZoomFit = nil
+				}
+			}
+			nv.PDFPage = max(pdfPage, 0)
+			if pdfScroll > 0 {
+				nv.PDFScroll = pdfScroll
+			} else {
+				nv.PDFScroll = 0
+			}
+			return
+		}
+		if zoomFit && math.Abs(float64(zoom-1.0)) < 0.001 {
+			nv.Zoom = 0
+			nv.ZoomFit = nil
+		} else {
+			nv.Zoom = zoom
+			zf := zoomFit
+			nv.ZoomFit = &zf
+		}
+	})
 }
 
 // IsPreviewZoomActive reports whether this surface is currently displaying a zoomable image, SVG, or native PDF preview.
@@ -832,6 +1059,7 @@ type PageHistoryView struct {
 	ConfirmOpen      bool
 	ErrorMsg         string
 	OnRedraw         func()
+	OnModeChanged    func(mode string)
 
 	lastStatCheck         time.Time
 	lastStatMod           time.Time
@@ -1387,6 +1615,9 @@ func (h *PageHistoryView) Render(
 						h.Mode = "clean"
 					} else {
 						h.Mode = "diff"
+					}
+					if h.OnModeChanged != nil {
+						h.OnModeChanged(h.Mode)
 					}
 				}
 

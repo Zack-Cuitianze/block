@@ -559,6 +559,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				}
 			})
 			scroll.Children(renderCanvas)
+			s.applyPendingScrollRestore(c)
 		}
 
 		if s.needsDetachedSelectionFocus() {
@@ -631,6 +632,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			s.reserveOutlineNavKeys(c)
 		}
 	})
+	s.maybePersistScrollY(c.Now())
 }
 
 func (s *Session) focusOrInsertBottomParagraph() {
@@ -2858,6 +2860,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						TrackHeight: buttonH,
 					}) {
 						b.ShowSource = modeIdx == 1
+						s.persistCodeShowSource()
 						s.virtIndex = nil
 						if b.ShowSource && !readOnly {
 							endOff := len([]rune(b.Code))
@@ -5315,6 +5318,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					s.pushUndo()
 					b.ImageAlign = item.align
 					b.Dirty = true
+					b.CleanSource = ""
 					s.markDirty()
 				}
 			}
