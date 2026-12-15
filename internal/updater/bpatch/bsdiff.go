@@ -248,7 +248,25 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams, fast bool
 		search = func(target []byte) (int, int) { return searchSuffix(sa, oldData, target) }
 	}
 
+	// A better match can move the base cursor repeatedly without producing
+	// bytes. Fold those seeks into the previous tuple: deployed readers
+	// reject long runs of zero-progress tuples. Only an initial seek can
+	// need its own tuple.
 	var ctrlBuf [24]byte
+	var add, copyLen, seek int64
+	flushCtrl := func() error {
+		if add == 0 && copyLen == 0 && seek == 0 {
+			return nil
+		}
+		offtout(add, ctrlBuf[0:8])
+		offtout(copyLen, ctrlBuf[8:16])
+		offtout(seek, ctrlBuf[16:24])
+		if _, err := ctrlW.Write(ctrlBuf[:]); err != nil {
+			return err
+		}
+		ctrlN += 24
+		return nil
+	}
 	scan, matchLen, pos := 0, 0, 0
 	lastScan, lastPos, lastOffset := 0, 0, 0
 
@@ -331,13 +349,13 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams, fast bool
 				extraN += int64(extraLen)
 			}
 
-			offtout(int64(lenf), ctrlBuf[0:8])
-			offtout(int64(extraLen), ctrlBuf[8:16])
-			offtout(int64((pos-lenb)-(lastPos+lenf)), ctrlBuf[16:24])
-			if _, err := ctrlW.Write(ctrlBuf[:]); err != nil {
-				return err
+			if lenf != 0 || extraLen != 0 {
+				if err := flushCtrl(); err != nil {
+					return err
+				}
+				add, copyLen, seek = int64(lenf), int64(extraLen), 0
 			}
-			ctrlN += 24
+			seek += int64((pos - lenb) - (lastPos + lenf))
 
 			lastScan = scan - lenb
 			lastPos = pos - lenb
@@ -345,6 +363,9 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams, fast bool
 		}
 	}
 
+	if err := flushCtrl(); err != nil {
+		return err
+	}
 	if err := ctrlW.Flush(); err != nil {
 		return err
 	}
