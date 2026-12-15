@@ -334,7 +334,7 @@ function findUnusedAssets(entries, notes, incomplete) {
 
 - `manifest.network_domains` 支持 `localhost:11434`、`127.0.0.1:11434`、`127.0.0.1:23119` 或局域网 IP。配置 `network_domains` 时，宿主仅阻断外部域名 DNS 重绑定到回环或私网 IP，显式声明的 `localhost` / `*.localhost` 与字面 IP 均放行，可用于 Ollama、LM Studio、本地嵌入服务或 Zotero Better BibTeX，且不敞开公网访问。
 - `host.http.request` 整包缓冲响应（无 SSE 流式回调，最长 120 秒、响应 ≤ 64 MiB）。调用本机模型务必传 `stream: false`，并在面板按钮 `plugin.action`（120 秒）中发起，避免在 30 秒的 `plugin.command` 里超时。
-- 外部工具（Raycast、快捷指令、浏览器扩展）可通过 `blockmd://plugin/<id>/<action>?...` 唤醒已声明 `contributes.uri_handlers` 与 `events:uri` 的插件。外部 AI Agent 连接本机回环 MCP（`http://127.0.0.1:27182/mcp` + Bearer Token）已可直接调用 `list_notebooks`、`list_notes`、`search_notes`、`read_note`、`write_note`（覆盖已有笔记强制校验 `expected_revision` 与脏缓冲）和 `open_note`。WASI 沙盒本身不能绑定监听端口，无法在插件内自建 Local REST API 服务端。
+- 外部工具（Raycast、快捷指令、浏览器扩展）可通过 `blockmd://plugin/<id>/<action>?...` 唤醒已声明 `contributes.uri_handlers` 与 `events:uri` 的插件。外部 AI Agent 连接本机回环 MCP（`http://127.0.0.1:27182/mcp` + Bearer Token）已可直接调用 `block_capabilities`、`patch_note`、`list_notebooks`、`list_notes`、`search_notes`、`read_note`、`write_note`（覆盖已有笔记强制校验 `expected_revision` 与脏缓冲）和 `open_note`。WASI 沙盒本身不能绑定监听端口，无法在插件内自建 Local REST API 服务端。
 
 ## patterns/privacy 笔记加密、隐私脱敏与防误发检查（Meld Encrypt）
 

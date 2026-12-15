@@ -14,15 +14,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/ai"
 	"block/internal/files"
 )
 
 const (
+	fullWriteHashThreshold     = 64 << 10
 	mcpListNotesDefaultLimit   = 200
 	mcpListNotesMaxLimit       = 1000
 	mcpSearchNotesDefaultLimit = 50
 	mcpSearchNotesMaxLimit     = 200
-	mcpSearchMaxFileBytes      = 2 * 1024 * 1024 // 2 MiB
+	mcpSearchMaxFileBytes      = maxPluginNote
 	mcpSearchMaxQueryBytes     = 1024
 	mcpSearchPreviewMaxRunes   = 200
 )
@@ -34,6 +36,28 @@ var (
 
 func mcpNoteToolDefinitions() []map[string]any {
 	return []map[string]any{
+		{
+			"name":        "block_capabilities",
+			"description": "Discover Block version, mode, note size, available tools and integrity rules before editing.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		},
+		{
+			"name":        "patch_note",
+			"description": "Replace exactly one literal anchor (include the anchor for insertion), or append at EOF. Preserves all other bytes. Never use partial reads as whole-note replacements.",
+			"inputSchema": map[string]any{
+				"type":                 "object",
+				"required":             []string{"path", "expected_revision", "content", "operation"},
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"path":              map[string]any{"type": "string"},
+					"notebook_root":     map[string]any{"type": "string"},
+					"expected_revision": map[string]any{"type": "string"},
+					"operation":         map[string]any{"type": "string", "enum": []string{"replace", "append"}},
+					"anchor":            map[string]any{"type": "string"},
+					"content":           map[string]any{"type": "string"},
+				},
+			},
+		},
 		{
 			"name":        "list_notebooks",
 			"description": "List all notebooks registered in Block with their id, name, absolute path, and active status.",
@@ -77,6 +101,7 @@ func mcpNoteToolDefinitions() []map[string]any {
 				"required":             []string{"query"},
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"offset": map[string]any{"type": "integer", "minimum": 0},
 					"query": map[string]any{
 						"type":        "string",
 						"description": "Non-empty search substring to match against note paths and lines.",
@@ -104,6 +129,9 @@ func mcpNoteToolDefinitions() []map[string]any {
 				"required":             []string{"path"},
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"offset":            map[string]any{"type": "integer", "minimum": 0, "description": "UTF-8 byte offset from next_offset. Continuing requires expected_revision."},
+					"max_bytes":         map[string]any{"type": "integer", "minimum": 4, "maximum": maxPluginNote, "description": "Page size in bytes. Prefer 8192 for long notes. Omit for full content."},
+					"expected_revision": map[string]any{"type": "string"},
 					"path": map[string]any{
 						"type":        "string",
 						"description": "Notebook-relative path to a visible Markdown note (e.g. \"Inbox/todo.md\").",
@@ -123,6 +151,7 @@ func mcpNoteToolDefinitions() []map[string]any {
 				"required":             []string{"path", "content"},
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"expected_sha256": map[string]any{"type": "string", "description": "SHA-256 of the intended UTF-8 result; required for full writes above 64 KiB."},
 					"path": map[string]any{
 						"type":        "string",
 						"description": "Notebook-relative path to a visible Markdown note (e.g. \"Inbox/note.md\").",
@@ -420,9 +449,11 @@ func (s *Supervisor) toolListNotes(rawArgs json.RawMessage) (string, bool) {
 	defer root.Close()
 
 	ignored := s.IgnoredDirs()
+	skipped := 0
 	all := make([]NoteMeta, 0, 64)
 	err = fs.WalkDir(root.FS(), ".", func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			skipped++
 			return nil
 		}
 		if p == "." {
@@ -443,6 +474,7 @@ func (s *Supervisor) toolListNotes(rawArgs json.RawMessage) (string, bool) {
 		}
 		info, infoErr := entry.Info()
 		if infoErr != nil {
+			skipped++
 			return nil
 		}
 		all = append(all, NoteMeta{
@@ -467,8 +499,8 @@ func (s *Supervisor) toolListNotes(rawArgs json.RawMessage) (string, bool) {
 		"total":         total,
 		"offset":        args.Offset,
 		"limit":         limit,
-		"truncated":     end < total,
-		"notes":         page,
+		"truncated":     end < total, "complete": end == total && skipped == 0, "skipped": skipped, "next_offset": end,
+		"notes": page,
 	}), false
 }
 
@@ -477,17 +509,19 @@ func makeSearchPreview(line, needle string, caseSensitive bool) string {
 	if utf8.RuneCountInString(cleaned) <= mcpSearchPreviewMaxRunes {
 		return cleaned
 	}
-	idx := -1
-	if caseSensitive {
-		idx = strings.Index(cleaned, needle)
-	} else {
-		idx = strings.Index(strings.ToLower(cleaned), strings.ToLower(needle))
+	// Case mapping can change UTF-8 byte lengths. Count runes in the
+	// matched string rather than slicing the original at a folded offset.
+	haystack := cleaned
+	if !caseSensitive {
+		haystack = strings.ToLower(cleaned)
+		needle = strings.ToLower(needle)
 	}
+	idx := strings.Index(haystack, needle)
 	if idx < 0 {
 		return truncateRunes(cleaned, mcpSearchPreviewMaxRunes)
 	}
 	runes := []rune(cleaned)
-	matchRune := utf8.RuneCountInString(cleaned[:idx])
+	matchRune := utf8.RuneCountInString(haystack[:idx])
 	start := max(0, matchRune-mcpSearchPreviewMaxRunes/3)
 	end := min(len(runes), start+mcpSearchPreviewMaxRunes)
 	if end-start < mcpSearchPreviewMaxRunes && start > 0 {
@@ -505,6 +539,7 @@ func makeSearchPreview(line, needle string, caseSensitive bool) string {
 
 func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
+		Offset        int    `json:"offset"`
 		Query         string `json:"query"`
 		NotebookRoot  string `json:"notebook_root"`
 		CaseSensitive bool   `json:"case_sensitive"`
@@ -519,6 +554,9 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 	}
 	if len(query) > mcpSearchMaxQueryBytes {
 		return fmt.Sprintf("query exceeds maximum length (%d bytes)", mcpSearchMaxQueryBytes), true
+	}
+	if args.Offset < 0 {
+		return "negative search offset", true
 	}
 	if args.Limit < 0 {
 		return "limit must not be negative", true
@@ -558,10 +596,24 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 	}
 	matches := make([]searchMatch, 0, min(limit, 32))
 	truncated := false
+	skipped, seen := 0, 0
+	add := func(m searchMatch) error {
+		seen++
+		if seen <= args.Offset {
+			return nil
+		}
+		if len(matches) >= limit {
+			truncated = true
+			return errMCPSearchLimitReached
+		}
+		matches = append(matches, m)
+		return nil
+	}
 	ignored := s.IgnoredDirs()
 
 	walkErr := fs.WalkDir(root.FS(), ".", func(p string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			skipped++
 			return nil
 		}
 		if p == "." {
@@ -578,25 +630,13 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 		}
 		relSlash := filepath.ToSlash(p)
 		if matchText(relSlash) {
-			if len(matches) >= limit {
-				truncated = true
-				return errMCPSearchLimitReached
+			if err := add(searchMatch{Path: relSlash, Preview: relSlash}); err != nil {
+				return err
 			}
-			matches = append(matches, searchMatch{
-				Path:    relSlash,
-				Line:    0,
-				Preview: relSlash,
-			})
-		}
-		info, infoErr := entry.Info()
-		if infoErr != nil || info.Size() > mcpSearchMaxFileBytes {
-			return nil
 		}
 		data, readErr := readPluginFile(root, filepath.FromSlash(relSlash), mcpSearchMaxFileBytes)
-		if readErr != nil || len(data) == 0 {
-			return nil
-		}
-		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+		if readErr != nil || bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			skipped++
 			return nil
 		}
 		scanner := bufio.NewScanner(bytes.NewReader(data))
@@ -606,16 +646,13 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 			lineNo++
 			line := scanner.Text()
 			if matchText(line) {
-				if len(matches) >= limit {
-					truncated = true
-					return errMCPSearchLimitReached
+				if err := add(searchMatch{Path: relSlash, Line: lineNo, Preview: makeSearchPreview(line, query, args.CaseSensitive)}); err != nil {
+					return err
 				}
-				matches = append(matches, searchMatch{
-					Path:    relSlash,
-					Line:    lineNo,
-					Preview: makeSearchPreview(line, query, args.CaseSensitive),
-				})
 			}
+		}
+		if scanner.Err() != nil {
+			skipped++
 		}
 		return nil
 	})
@@ -626,13 +663,16 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 		"notebook_root": nbRoot,
 		"query":         query,
 		"count":         len(matches),
-		"truncated":     truncated,
-		"matches":       matches,
+		"truncated":     truncated, "skipped": skipped, "complete": !truncated && skipped == 0, "next_offset": args.Offset + len(matches),
+		"matches": matches,
 	}), false
 }
 
 func (s *Supervisor) toolReadNote(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
+		Offset       int    `json:"offset"`
+		MaxBytes     int    `json:"max_bytes"`
+		Expected     string `json:"expected_revision"`
 		Path         string `json:"path"`
 		NotebookRoot string `json:"notebook_root"`
 	}
@@ -658,17 +698,38 @@ func (s *Supervisor) toolReadNote(rawArgs json.RawMessage) (string, bool) {
 	if !utf8.Valid(b) {
 		return "note file is not valid UTF-8", true
 	}
+	rev := noteRevision(b)
+	if (args.Offset != 0 || args.Expected != "") && args.Expected != rev {
+		return ErrNoteConflict.Error(), true
+	}
+	if args.Offset < 0 || args.Offset > len(b) || (args.Offset < len(b) && !utf8.RuneStart(b[args.Offset])) {
+		return "invalid UTF-8 byte offset", true
+	}
+	end := len(b)
+	if args.MaxBytes != 0 {
+		if args.MaxBytes < 4 || args.MaxBytes > maxPluginNote {
+			return "invalid max_bytes", true
+		}
+		end = min(end, args.Offset+args.MaxBytes)
+		for end < len(b) && !utf8.RuneStart(b[end]) {
+			end--
+		}
+	}
 	return marshalPrettyJSON(map[string]any{
+		"offset": args.Offset, "next_offset": end, "total_bytes": len(b), "complete": end == len(b),
 		"notebook_root": rootPath,
 		"path":          filepath.ToSlash(cleanRel),
-		"content":       string(b),
-		"revision":      noteRevision(b),
+		"content":       string(b[args.Offset:end]),
+		"revision":      rev,
 	}), false
 }
 
-func (s *Supervisor) toolWriteNote(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) toolWriteNote(rawArgs json.RawMessage, patch bool) (string, bool) {
 	var args struct {
 		Path             string  `json:"path"`
+		Operation        string  `json:"operation"`
+		Anchor           string  `json:"anchor"`
+		SHA              string  `json:"expected_sha256"`
 		Content          *string `json:"content"`
 		NotebookRoot     string  `json:"notebook_root"`
 		ExpectedRevision *string `json:"expected_revision"`
@@ -706,40 +767,69 @@ func (s *Supervisor) toolWriteNote(rawArgs json.RawMessage) (string, bool) {
 		expectedRev = strings.ToLower(strings.TrimSpace(*args.ExpectedRevision))
 	}
 
+	base, readErr := readPluginFile(root, cleanRel, maxPluginNote)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return readErr.Error(), true
+	}
+	if readErr == nil && !hasExpected {
+		return errMCPMissingExpectedRevision.Error(), true
+	}
+	if hasExpected && (readErr != nil || noteRevision(base) != expectedRev) {
+		return ErrNoteConflict.Error(), true
+	}
+	if !utf8.Valid(base) {
+		return "note file is not valid UTF-8", true
+	}
+	before := string(base)
+	if patch {
+		if !hasExpected {
+			return errMCPMissingExpectedRevision.Error(), true
+		}
+		switch args.Operation {
+		case "append":
+			if args.Anchor != "" {
+				return "append does not take an anchor", true
+			}
+			content = before + content
+		case "replace":
+			i := strings.Index(before, args.Anchor)
+			if args.Anchor == "" || i < 0 || strings.Contains(before[i+1:], args.Anchor) {
+				return "anchor must match exactly once", true
+			}
+			content = before[:i] + content + before[i+len(args.Anchor):]
+		default:
+			return "expected replace or append", true
+		}
+	} else if args.Operation != "" || args.Anchor != "" {
+		return "use patch_note for partial updates", true
+	} else if max(len(base), len(content)) > fullWriteHashThreshold && args.SHA == "" {
+		return "large full writes require expected_sha256 of the complete result; prefer patch_note", true
+	}
+	if len(content) > maxPluginNote {
+		return "result exceeds note size limit", true
+	}
+	if args.SHA != "" && args.SHA != noteRevision([]byte(content)) {
+		return "incomplete content: SHA-256 mismatch", true
+	}
+	if err := ai.ValidateMarkdownPreflight(before, content); err != nil {
+		return err.Error(), true
+	}
 	absPath := filepath.Join(rootPath, cleanRel)
-	created := false
+	created := !hasExpected
 	write := func() (bool, error) {
 		if _, err := s.resolveMCPNotebookRoot(rootPath); err != nil {
 			return false, err
 		}
-		prior, readErr := readPluginFile(root, cleanRel, maxPluginNote)
-		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
-			return false, readErr
+		// Recheck after dispatch to the UI thread, including races that
+		// happen to produce identical bytes before a create.
+		prior, err := readPluginFile(root, cleanRel, maxPluginNote)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
 		}
-		exists := readErr == nil
-		if exists {
-			if !utf8.Valid(prior) {
-				return false, errors.New("note file is not valid UTF-8")
-			}
-			// Hard safety invariant: existing notes MUST provide a matching expected_revision.
-			if !hasExpected {
-				return false, errMCPMissingExpectedRevision
-			}
-			if noteRevision(prior) != expectedRev {
-				return false, ErrNoteConflict
-			}
-			created = false
-			expCopy := expectedRev
-			return writePluginNote(root, cleanRel, content, &expCopy)
-		}
-		// Target does not exist yet: reject a stale non-empty expected_revision;
-		// otherwise pass empty expected revision so concurrent creation is atomically rejected.
-		if hasExpected {
+		if (err == nil) != hasExpected || hasExpected && noteRevision(prior) != expectedRev {
 			return false, ErrNoteConflict
 		}
-		created = true
-		emptyExp := ""
-		return writePluginNote(root, cleanRel, content, &emptyExp)
+		return files.WriteNoteConditionalAt(root, cleanRel, content, &expectedRev, ErrNoteConflict)
 	}
 
 	var changed bool
@@ -753,11 +843,15 @@ func (s *Supervisor) toolWriteNote(rawArgs json.RawMessage) (string, bool) {
 	if err != nil {
 		return err.Error(), true
 	}
-	if changed {
+	saved, verifyErr := readPluginFile(root, cleanRel, maxPluginNote)
+	if verifyErr != nil || !bytes.Equal(saved, []byte(content)) {
+		return "write outcome uncertain: read back before retrying", true
+	}
+	if changed && s.cfg.ApplyNoteWrite != nil {
 		s.NotifyNoteSaved(absPath)
 	}
 	return marshalPrettyJSON(map[string]any{
-		"ok":            true,
+		"ok": true, "verified": true, "total_bytes": len(saved),
 		"notebook_root": rootPath,
 		"path":          filepath.ToSlash(cleanRel),
 		"created":       created,

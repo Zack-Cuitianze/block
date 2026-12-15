@@ -10,7 +10,7 @@ import (
 	"github.com/andybalholm/brotli"
 )
 
-//go:embed app-icon/apple-touch-icon.png app-icon/cat-mark.png app-icon/cat-mark-dark.png fonts/*.ttf.br icons/*.svg mascot/*.svg agents/*.svg skills/*.md media/*.mp4
+//go:embed app-icon/apple-touch-icon.png app-icon/cat-mark.png app-icon/cat-mark-dark.png fonts/*.ttf.br icons/*.svg mascot/*.svg agents/*.svg skills/*.md skills/to-block media/*.mp4
 var FS embed.FS
 
 // The tray must work even when the titlebar artwork changes. Bind the icon
@@ -24,7 +24,7 @@ func AppIcon48PNG() []byte { return []byte(appIcon48) }
 
 // Read returns the embedded bytes for a relative asset path such as
 // "icons/note.fill.svg", "mascot/no-note.1.svg", "agents/codex.svg",
-// or "skills/markdown.md".
+// or "skills/to-block/markdown.md".
 func Read(rel string) ([]byte, error) {
 	return FS.ReadFile(path.Clean(rel))
 }

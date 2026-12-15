@@ -29,6 +29,19 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--to-block" {
+		var err error
+		if os.Args[2] == "install" {
+			err = syncNoteSkill(true)
+		} else {
+			err = plugins.RunNoteBridge(os.Args[2], updater.CurrentVersion(), os.Stdin, os.Stdout)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if maybeRunMacOpenRelay() {
 		return
 	}
@@ -151,6 +164,24 @@ func main() {
 		if strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
 			plugins.SetFileAssociationSyncEnabled(true)
 		}
+	}
+
+	leaseDir := dataDirFlag
+	if leaseDir == "" {
+		leaseDir = files.AppDataDir()
+	}
+	lease, leaseErr := plugins.DesktopNoteLease(leaseDir)
+	if leaseErr != nil {
+		fmt.Fprintln(os.Stderr, leaseErr)
+		return
+	}
+	defer lease.Close()
+	if !isIsolatedRun && os.Getenv("BLOCK_DATA_DIR") == "" {
+		go func() {
+			if err := syncNoteSkill(false); err != nil {
+				files.LogWarnf("to-block: %v", err)
+			}
+		}()
 	}
 
 	mygo.App.SetName("Block")

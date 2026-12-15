@@ -6,7 +6,7 @@
 
 ## 执行
 
-- 对每个目标先用 `readPage` 读完整篇（传 `pageId`，省略时读发送时打开的页面），再构造修改。
+- 对每个目标先用 `readPage` 读完整篇（传 `pageId`，省略时读发送时打开的页面），再构造修改。返回 nextByte 且 hasMore 为 true 时，使用 startByte=nextByte 和 expectedRevision=首页 revision 继续到末尾。版本变化从头重读；整篇 edit 传入 expectedRevision，禁止用部分结果覆盖整篇。
 - 只改用户要求改动的部分，未触及段落保持原样。
 - 局部修改优先用 `search_replace`：`oldString` 从 `readPage` 原文原样复制并确保在文中唯一匹配（多处命中时补充上下文，或明确传 `replaceAll: true`）；追加时取文末稳定片段。
 - 仅在整页重写、空页填满，或 `search_replace` 无法表达时用 `edit`。

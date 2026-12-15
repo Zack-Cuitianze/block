@@ -8,6 +8,7 @@
  * Runs on "main" or on a short-lived worktree branch "wt/<task>": either way the
  * commit is rebased onto origin/main and pushed as HEAD:main.
  */
+import { reviewNoteImpact } from "./note-impact.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
@@ -290,7 +291,7 @@ function reserveVersion(floor, dir) {
   }
 }
 
-function commitAndRebase(files, message, version, note) {
+async function commitAndRebase(files, message, version, note) {
   const fileSet = new Set(files);
   const stagedBefore = getStagedFiles().filter((f) => !fileSet.has(f));
 
@@ -302,6 +303,7 @@ function commitAndRebase(files, message, version, note) {
   }
   const body = `${message}\n\n${note}Block-Version: ${version}`;
   if (files.length) {
+    await reviewNoteImpact(files);
     run("git", ["commit", "--only", "-m", body, "--", ...files]);
   } else {
     // A standalone build records its number without taking anyone's staged files.
@@ -407,7 +409,7 @@ async function shipLocked(standaloneBuild, options, dir) {
     fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
   let version = reserveVersion(versionFloor("origin/main"), dir);
-  commitAndRebase(files, message, version, note);
+  await commitAndRebase(files, message, version, note);
 
   let headSha, result, saveInstall;
   const build = async (compile, sourceDir) => {
@@ -436,6 +438,7 @@ async function shipLocked(standaloneBuild, options, dir) {
       run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\n${note}Block-Version: ${version}`]);
     }
     headSha = gitText("rev-parse", "HEAD");
+    if (!standaloneBuild) await reviewNoteImpact(files, true);
     process.env.BLOCK_SHIP_VERSION = version;
     console.log(`[ship] v${version} (${headSha.slice(0, 7)})`);
     if (standaloneBuild) {

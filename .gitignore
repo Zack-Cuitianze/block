@@ -37,3 +37,5 @@ debug*
 *.trace
 __pycache__/
 /.ai-map.md
+
+!/assets/skills/to-block/SKILL.md

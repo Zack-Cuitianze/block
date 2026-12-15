@@ -2,7 +2,8 @@ package ai
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,6 +97,10 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 		}
 
 		op := &ops[idx]
+		expected, _ := item["expectedRevision"].(string)
+		if (expected != "" || kind == "edit" && len(op.before) > maxInitialActivePageBytes) && expected != fmt.Sprintf("%x", sha256.Sum256([]byte(op.before))) {
+			return fail(theme.Tr("请重读并传入最新 expectedRevision，局部修改请用 search_replace", "Read again and pass expectedRevision or use search_replace for local edits"))
+		}
 		switch kind {
 		case "create", "edit":
 			md, ok := item["markdown"].(string)
@@ -131,7 +136,7 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 	}
 
 	for _, op := range ops {
-		if err := validateMarkdownPreflight(op.before, op.after); err != nil {
+		if err := ValidateMarkdownPreflight(op.before, op.after); err != nil {
 			return fail(err.Error())
 		}
 	}
@@ -142,26 +147,29 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 		if ctx.Err() != nil {
 			return fail(theme.Tr("本轮已结束", "This turn has ended"))
 		}
-		var writeErr error
-		if op.isCreate {
-			temp := filepath.Join(filepath.Dir(op.name), ".block-ai-"+rand.Text()+".tmp")
-			if err := files.WriteNoteAt(root, temp, op.after); err != nil {
-				writeErr = err
-			} else {
-				writeErr = root.Link(temp, op.name)
-				_ = root.Remove(temp)
+		conflict := errors.New(theme.Tr("笔记已变化，请重新读取", "Note changed; read again"))
+		expected := ""
+		if !op.isCreate {
+			expected = fmt.Sprintf("%x", sha256.Sum256([]byte(op.before)))
+		}
+		_, writeErr := files.WriteNoteConditionalAt(root, op.name, op.after, &expected, conflict)
+		if writeErr == nil {
+			saved, err := readNotebookNote(context.Background(), root, op.name)
+			if err != nil || saved != op.after {
+				return fail(fmt.Sprintf("%s: %s", op.page, theme.Tr("写后核对失败，请重读并检查本批次已写入的文件", "Readback failed; recheck files already written in this batch")))
 			}
-		} else if op.after != op.before {
-			writeErr = files.WriteNoteAt(root, op.name, op.after)
 		}
 		if writeErr != nil {
-			// Roll back earlier writes in this batch.
+			// Roll back only our own bytes. Never overwrite a newer revision.
 			for j := i - 1; j >= 0; j-- {
 				prev := ops[j]
 				if prev.isCreate {
-					_ = root.Remove(prev.name)
+					if cur, e := readNotebookNote(context.Background(), root, prev.name); e == nil && cur == prev.after {
+						_ = root.Remove(prev.name)
+					}
 				} else {
-					_ = files.WriteNoteAt(root, prev.name, prev.before)
+					rev := fmt.Sprintf("%x", sha256.Sum256([]byte(prev.after)))
+					_, _ = files.WriteNoteConditionalAt(root, prev.name, prev.before, &rev, conflict)
 				}
 			}
 			return fail(fmt.Sprintf("%s: %v", op.page, writeErr))
@@ -177,7 +185,7 @@ func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope
 	}
 
 	return marshalJSON(map[string]any{
-		"status": "applied",
-		"files":  writtenFiles,
+		"status": "applied", "verified": true,
+		"files": writtenFiles,
 	}), sources
 }

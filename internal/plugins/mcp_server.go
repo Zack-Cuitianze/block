@@ -785,11 +785,16 @@ func (s *Supervisor) callPluginTool(name string, rawArgs json.RawMessage, opts P
 		}
 		text, isErr := s.toolReadNote(rawArgs)
 		return text, isErr, true
-	case "write_note":
+	case "block_capabilities":
+		if s == nil {
+			return "unavailable", true, true
+		}
+		return s.noteCapabilities(), false, true
+	case "write_note", "patch_note":
 		if s == nil {
 			return "plugin supervisor is unavailable", true, true
 		}
-		text, isErr := s.toolWriteNote(rawArgs)
+		text, isErr := s.toolWriteNote(rawArgs, name == "patch_note")
 		return text, isErr, true
 	case "open_note":
 		if s == nil {

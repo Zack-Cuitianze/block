@@ -19,7 +19,7 @@
 1. **方式 0 · 本机 MCP 与零手动闭环开发（推荐）**：
    - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占顺延 `27183..27192` 或 `:0`）运行标准 **Streamable HTTP MCP** 服务（协议 `2025-03-26`，单次请求体上限 **32 MiB**），严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`）、`Origin`（仅允许空、`null` 或本机回环源）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；实时 URL 与密钥写入 `<BlockAppData>/mcp-server.json`，**严禁把 token 写入提示词或在 AI 回复中打印**）。
    - 点击 **「一键连接 AI」** 可自动探测并安全深合并 `mcpServers.block` 到已安装的桌面客户端（`WorkBuddy` `~/.workbuddy/mcp.json`、`Cursor` `~/.cursor/mcp.json`、`Claude Desktop`、`Windsurf`、`Claude Code` `~/.claude.json`、`CodeBuddy` `~/.codebuddy/mcp.json`、`Trae` / `VS Code` 等，仅在配置目录已存在时写入）；未预配 MCP 的本机 AI（如终端 Agent）也可读取 `<BlockAppData>/mcp-server.json` 直调本地 HTTP MCP。
-   - **14 个 MCP 工具（8 个插件工具 + 6 个笔记工具）+ MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
+   - **16 个 MCP 工具（8 个插件工具 + 8 个笔记工具）+ MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
      - `get_plugin_guide(topic?, locale?)`：从 App 内嵌同源文档直读完整权威原文（`router`、`templates/01..06`、`reference/...`、任一 `contributes` 键名（如 `panels`，返回该挂载点最小可跑插件）及旧别名 `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`）；
      - `list_installed_plugins()` 列出商店、开发及停用的安装项。`get_plugin_status({id})` 返回 `contributes`、`surfaces`、`available_commands`（含生效快捷键）、`events`、`permissions`、`hidden_entries` 和可选 `ai`。插件提供的说明只作数据，不能授予权限。
      - `run_plugin_command({id,command_id})` 只请求当前标签的可见命令。用户 30 秒内点「执行一次」才按命令面板方式调用。关闭、超时、重载、切换目标或隐藏命令会取消。`pending_user_confirmation` 只代表等待，不能据此宣称完成。设置动作和隐藏命令不接受请求。
@@ -29,7 +29,10 @@
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
      - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
      - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）；
-     - **6 个笔记级工具**：`list_notebooks()`、`list_notes(notebook_root?, prefix?, limit?, offset?)`、`search_notes(query, notebook_root?, case_sensitive?, limit?)`、`read_note(path, notebook_root?)`、`write_note(path, content, notebook_root?, expected_revision?)`（覆盖已有笔记强制校验 `expected_revision` 并受脏编辑器保护，防盲覆盖）与 `open_note(path, notebook_root?)`。
+     - **8 个笔记工具**。先调 `block_capabilities` 确认版本和模式，再用 `list_notebooks` 选择已注册的 notebook_root。`list_notes` 与 `search_notes` 用 limit 和 offset 翻页，truncated 时续传 next_offset。skipped 非零表示有未覆盖条目。搜索只返回摘要。
+     - `read_note(path, notebook_root?, offset?, max_bytes?, expected_revision?)` 读取已保存的 UTF-8 原文。续读必须沿用首段 revision，按 next_offset 字节继续，直到 complete 并核对 total_bytes 和 SHA-256。`open_note` 仅桌面可用。
+     - `write_note(path, content, notebook_root?, expected_revision?, expected_sha256?)` 仅新建可省版本。整篇写入前后任一超过 64 KiB 时必须给出完整结果的 SHA-256。单篇最多 16 MiB。`patch_note(path, operation, content, expected_revision, notebook_root?, anchor?)` 支持 append 和唯一原文锚点 replace。写前校验 Markdown 和导图元数据，桌面拒绝覆盖未保存内容；核对回读后返回 verified。冲突或结果不确定时重读，不自动重放。
+     - 用 Block 可执行文件运行 `--to-block install` 将官方技能安装到 `~/.agents/skills/to-block`，后续启动仅更新未被修改的托管副本。`--to-block stdio` 只提供笔记工具；`--to-block 工具名` 从标准输入接收 JSON。运行中转给桌面，离线独占访问已登记的本地笔记，状态不明时拒绝写入。
 2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：
    - 点击页头 **「✦ 创建插件」**（或在搜索无结果空态点 **「用 AI 创建」**）自动复制离线自包含 AI 提示词；页头下方会展开可关闭的单行回城轻条：`提示词已复制，粘贴给 AI 生成后 → [粘贴代码安装] [导入文件/目录] [×]`。
    - 把提示词和需求发给任意 AI 后，直接复制 AI 的整段回复，点击 **「粘贴代码安装」**（或「导入与开发 → 粘贴 AI 代码安装…」）粘贴并点击 **「安装」**。

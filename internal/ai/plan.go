@@ -8,11 +8,14 @@ import (
 	"strings"
 
 	"block/internal/codepreview"
+	"block/internal/markdown"
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 )
+
+var mapMetadata = regexp.MustCompile(`<!-- @(sheet|map|pos)\b[^\r\n]*?-->`)
 
 var htmlTableTagRE = regexp.MustCompile(`(?i)<(/?)(table|thead|tbody|tfoot|tr|td|th)(?:\s[^>]*|/)?>`)
 
@@ -184,7 +187,11 @@ func extractMindMapBlocks(src string) []string {
 	return blocks
 }
 
-func validateMarkdownPreflight(before, after string) error {
+// ValidateMarkdownPreflight is shared by built-in AI and external note tools.
+func ValidateMarkdownPreflight(before, after string) error {
+	if strings.ContainsRune(after, 0) {
+		return errors.New("Markdown contains a NUL byte")
+	}
 	prev := unclosedConstructs(before)
 	for _, code := range unclosedConstructs(after) {
 		found := false
@@ -200,6 +207,23 @@ func validateMarkdownPreflight(before, after string) error {
 		}
 	}
 	afterMaps := extractMindMapBlocks(after)
+	if strings.Contains(before, "<!-- @") {
+		// Count duplicates too: coordinates may be shared across sheets.
+		preserved := make(map[string]int)
+		for _, block := range afterMaps {
+			for _, tag := range mapMetadata.FindAllString(block, -1) {
+				preserved[tag]++
+			}
+		}
+		for _, block := range extractMindMapBlocks(before) {
+			for _, tag := range mapMetadata.FindAllString(block, -1) {
+				preserved[tag]--
+				if preserved[tag] < 0 {
+					return errors.New("mindmap metadata lost or changed; preserve @sheet, @map and @pos")
+				}
+			}
+		}
+	}
 	if len(afterMaps) > 0 {
 		prevCounts := make(map[string]int)
 		for _, blk := range extractMindMapBlocks(before) {
@@ -215,9 +239,28 @@ func validateMarkdownPreflight(before, after string) error {
 			}
 		}
 	}
+	doc := markdown.ParseMarkdown(after)
+	if len(afterMaps) > 0 {
+		// CleanRaw can round-trip verbatim even when a fence became plain text.
+		renderable := make(map[string]int)
+		for _, b := range doc.Blocks {
+			if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap" {
+				renderable[strings.TrimSpace(strings.ReplaceAll(b.Code, "\r\n", "\n"))]++
+			}
+		}
+		for _, src := range afterMaps {
+			key := strings.TrimSpace(src)
+			renderable[key]--
+			if renderable[key] < 0 {
+				return errors.New(theme.Tr("导图未完整解析，请检查围栏与缩进", "Mind map did not parse completely; check fences and indentation"))
+			}
+		}
+	}
+	if markdown.SerializeMarkdown(doc) != after {
+		return errors.New(theme.Tr("Block 解析后内容发生变化，已停止写入，请核对原文", "Markdown round trip changed content; original preserved"))
+	}
 	return nil
 }
-
 
 func validateRelativePagePath(page string) error {
 	if strings.TrimSpace(page) == "" || !filepath.IsLocal(filepath.FromSlash(page)) || strings.ContainsAny(page, "\\:\x00") {
