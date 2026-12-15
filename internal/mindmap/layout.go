@@ -2,6 +2,7 @@ package mindmap
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1468,33 +1469,48 @@ const (
 	DropAfter
 )
 
-func isNoOpDrop(dragged, target *Node, pos DragDropPos) bool {
-	if dragged == nil || target == nil || dragged.Parent == nil || dragged == target {
-		return true
+// dropSlot returns the insertion index before detaching the selected branches.
+func dropSlot(nodes []*Node, target *Node, pos DragDropPos) (*Node, int) {
+	if len(nodes) == 0 || target == nil {
+		return nil, 0
 	}
-	if dragged.IsAncestorOf(target) {
-		return true
+	for _, n := range nodes {
+		if n.IsTopic() || n.Parent == nil || n.IsAncestorOf(target) {
+			return nil, 0
+		}
 	}
+	parent, idx := target, len(target.Children)
 	switch pos {
 	case DropInside:
-		return dragged.Parent == target && dragged.IndexInParent() == len(target.Children)-1
-	case DropBefore:
-		return target.Parent == nil || (dragged.Parent == target.Parent && dragged.IndexInParent() == target.IndexInParent()-1)
-	case DropAfter:
-		return target.Parent == nil || (dragged.Parent == target.Parent && dragged.IndexInParent() == target.IndexInParent()+1)
+	case DropBefore, DropAfter:
+		if target.IsTopic() || target.Parent == nil {
+			return nil, 0
+		}
+		parent, idx = target.Parent, target.IndexInParent()
+		if pos == DropAfter {
+			idx++
+		}
 	default:
-		return true
+		return nil, 0
 	}
+	start := idx
+	if pos != DropAfter {
+		start -= len(nodes)
+	}
+	if start >= 0 && start+len(nodes) <= len(parent.Children) && slices.Equal(parent.Children[start:start+len(nodes)], nodes) {
+		return nil, 0
+	}
+	return parent, idx
 }
 
-// HitTestDropTarget finds a valid drop target node and relative insertion position
-// for dragged at world coordinates (wx, wy). Never matches dragged or its descendants,
-// and returns (nil, DropNone) when dropping would be a no-op or out of range.
-func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos) {
-	if root == nil || dragged == nil || dragged.Parent == nil {
+func hitTestDropTarget(root *Node, nodes []*Node, wx, wy float32) (*Node, DragDropPos) {
+	if root == nil || len(nodes) == 0 {
 		return nil, DropNone
 	}
-
+	moving := make(map[*Node]bool, len(nodes))
+	for _, n := range nodes {
+		moving[n] = true
+	}
 	// Dragging onto the dragged node itself or any visible descendant always cancels.
 	var hitSelfOrDesc func(n *Node) bool
 	hitSelfOrDesc = func(n *Node) bool {
@@ -1511,16 +1527,17 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 		}
 		return false
 	}
-	if hitSelfOrDesc(dragged) {
-		return nil, DropNone
+	for _, n := range nodes {
+		if hitSelfOrDesc(n) {
+			return nil, DropNone
+		}
 	}
-
-	// Step 1: Explicit DropInside when pointer is over the outward third-middle of a node,
+	// Prefer nesting over the body of a node,
 	// clearly past its outward edge (mirrored for left-side branches), or over the root topic.
 	var insideTarget *Node
 	var findInside func(n *Node) bool
 	findInside = func(n *Node) bool {
-		if n == dragged {
+		if moving[n] {
 			return false
 		}
 		if n.Virtual {
@@ -1545,13 +1562,16 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 			if dir == 0 {
 				dir = 1
 			}
-			// Only a clear move past the node's outward edge nests it, so vertical
-			// reordering inside a column never turns into an accidental reparent.
+			// Leave narrow strips along the top and bottom for sibling sorting.
+			if wx >= n.X-5 && wx <= n.X+n.W+5 && wy >= n.Y-n.H*.35 && wy <= n.Y+n.H*.35 {
+				insideTarget = n
+				return true
+			}
 			outward := wx - (n.X + n.W)
 			if dir < 0 {
 				outward = n.X - wx
 			}
-			const minOutward = float32(14)
+			const minOutward = float32(0)
 			maxOutward := float32(68)
 			if n.IsOpen() {
 				maxOutward = max(layoutHGap*0.55, minOutward+8)
@@ -1573,7 +1593,7 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 		return false
 	}
 	if findInside(root) {
-		if isNoOpDrop(dragged, insideTarget, DropInside) {
+		if parent, _ := dropSlot(nodes, insideTarget, DropInside); parent == nil {
 			return nil, DropNone
 		}
 		return insideTarget, DropInside
@@ -1589,7 +1609,7 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 	var groups []siblingGroup
 	var collectGroups func(p *Node)
 	collectGroups = func(p *Node) {
-		if p == nil || !p.IsOpen() || p == dragged || dragged.IsAncestorOf(p) {
+		if p == nil || !p.IsOpen() || moving[p] {
 			return
 		}
 		if p.IsTopic() {
@@ -1629,15 +1649,20 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 			return true
 		}
 		n := len(topic.Children)
-		if dragged.Parent != topic {
-			n++
-		}
 		idx := target.IndexInParent()
 		if pos == DropAfter {
 			idx++
 		}
-		if dragged.Parent == topic && dragged.IndexInParent() < idx {
-			idx--
+		targetIndex := idx
+		for i, ch := range topic.Children {
+			if moving[ch] && i < targetIndex {
+				idx--
+			}
+		}
+		for _, node := range nodes {
+			if node.Parent != topic {
+				n++
+			}
 		}
 		k := (n + 1) / 2
 		if g.dir > 0 {
@@ -1743,7 +1768,7 @@ func HitTestDropTarget(root, dragged *Node, wx, wy float32) (*Node, DragDropPos)
 		}
 	}
 
-	if !hasBest || isNoOpDrop(dragged, bestTarget, bestPos) {
+	if parent, _ := dropSlot(nodes, bestTarget, bestPos); !hasBest || parent == nil {
 		return nil, DropNone
 	}
 	return bestTarget, bestPos
@@ -1943,6 +1968,17 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		scale = 1
 	}
 
+	isDragged := func(n *Node) bool {
+		if opt.DragNodeID == 0 {
+			return false
+		}
+		for ; n != nil; n = n.Parent {
+			if n.ID == opt.DragNodeID || opt.SelectedIDs[n.ID] && !n.IsTopic() {
+				return true
+			}
+		}
+		return false
+	}
 	var draggedNode *Node
 	if opt.DragNodeID != 0 {
 		draggedNode = root.FindByID(opt.DragNodeID)
@@ -2027,7 +2063,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					col = col.Alpha(dc.DimAlpha)
 				}
 			}
-			if draggedNode != nil && draggedNode.IsAncestorOf(n) {
+			if isDragged(n) {
 				col = col.Alpha(0.35)
 			} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
 				col = col.Alpha(0.28)
@@ -2152,7 +2188,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					if n.Depth > 0 {
 						bc = branches[n.Branch%len(branches)]
 					}
-					if draggedNode != nil && draggedNode.IsAncestorOf(n) {
+					if isDragged(n) {
 						bc = bc.Alpha(0.35)
 					} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
 						bc = bc.Alpha(0.28)
@@ -2214,7 +2250,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		paintNodes = func(n *Node) {
 			m := opt.motions[n]
 			col := branches[n.Branch%len(branches)]
-			dimmed := draggedNode != nil && draggedNode.IsAncestorOf(n)
+			dimmed := isDragged(n)
 			isFindMatch := opt.FindActive && opt.FindMatchIDs[n.ID]
 			isFindCurrent := opt.FindActive && n.ID == opt.FindCurrentID
 			findDimmed := opt.FindActive && !isFindMatch
@@ -2929,6 +2965,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			label := truncateRunes(strings.ReplaceAll(strings.TrimSpace(draggedNode.Text), "\n", " "), 18)
 			if label == "" {
 				label = " "
+			}
+			if count := len(opt.SelectedIDs); count > 1 {
+				label += " × " + strconv.Itoa(count)
 			}
 			titleSpan := ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text}
 			tw, th := p.MeasureText(0, titleSpan)

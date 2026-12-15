@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2293,63 +2294,46 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 	st.commitChange(cb)
 }
 
+func (st *BlockState) dragBranches(dragged *Node) []*Node {
+	if st.SelectedIDs[dragged.ID] {
+		return st.topLevelSelectedNodesExcludingRoot()
+	}
+	return []*Node{dragged}
+}
+
 func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Callbacks) {
-	if cb.ReadOnly || st.Root == nil || dragged == nil || target == nil || dragged.IsTopic() || dragged == target {
+	if cb.ReadOnly || st.Root == nil || dragged == nil {
 		return
 	}
-	if lock, ok := st.lockedInSubtree(dragged); ok {
-		st.notifyNodeLocked(time.Now(), lock)
+	nodes := st.dragBranches(dragged)
+	parent, idx := dropSlot(nodes, target, pos)
+	if parent == nil {
 		return
 	}
-	if dragged.IsAncestorOf(target) {
-		return
-	}
-	if (pos == DropBefore || pos == DropAfter) && target.IsTopic() {
-		return
-	}
-	// Skip no-op drops so undo history stays clean.
-	switch pos {
-	case DropInside:
-		if dragged.Parent == target && dragged.IndexInParent() == len(target.Children)-1 {
+	for _, n := range nodes {
+		if lock, ok := st.lockedInSubtree(n); ok {
+			st.notifyNodeLocked(time.Now(), lock)
 			return
 		}
-	case DropBefore:
-		if dragged.Parent == target.Parent && dragged.IndexInParent() == target.IndexInParent()-1 {
-			return
-		}
-	case DropAfter:
-		if dragged.Parent == target.Parent && dragged.IndexInParent() == target.IndexInParent()+1 {
-			return
-		}
-	default:
-		return
 	}
-
 	st.pushTreeUndo()
-	oldParent := dragged.Parent
-	oldIdx := dragged.IndexInParent()
-	oldParent.Children = append(oldParent.Children[:oldIdx], oldParent.Children[oldIdx+1:]...)
-
+	for _, n := range nodes {
+		old, i := n.Parent, n.IndexInParent()
+		if old == parent && i < idx {
+			idx--
+		}
+		old.Children = slices.Delete(old.Children, i, i+1)
+	}
 	if pos == DropInside {
 		st.setFolded(target, false)
-		dragged.Parent = target
-		target.Children = append(target.Children, dragged)
-	} else {
-		newParent := target.Parent
-		targetIdx := target.IndexInParent()
-		insIdx := targetIdx
-		if pos == DropAfter {
-			insIdx = targetIdx + 1
-		}
-		kids := newParent.Children
-		kids = append(kids, nil)
-		copy(kids[insIdx+1:], kids[insIdx:])
-		kids[insIdx] = dragged
-		newParent.Children = kids
-		dragged.Parent = newParent
 	}
-	st.motionFor(dragged).born = time.Now()
-	st.setSingleSelection(dragged.ID)
+	parent.Children = slices.Insert(parent.Children, idx, nodes...)
+	now := time.Now()
+	for _, n := range nodes {
+		n.Parent = parent
+		st.motionFor(n).born = now
+	}
+	st.SelectedID = dragged.ID
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 }
@@ -5521,10 +5505,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					dy := float64(ev.Y - st.DragStartY)
 					if math.Hypot(dx, dy) >= 6 {
 						if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil {
-							if lock, ok := st.lockedInSubtree(dragged); ok {
-								st.resetDrag()
-								st.notifyNodeLocked(c.Now(), lock)
-								return true
+							for _, branch := range st.dragBranches(dragged) {
+								if lock, ok := st.lockedInSubtree(branch); ok {
+									st.resetDrag()
+									st.notifyNodeLocked(c.Now(), lock)
+									return true
+								}
 							}
 						}
 						st.DragActive = true
@@ -5538,7 +5524,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.DragPos = DropNone
 					} else if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil {
 						wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
-						target, pos := HitTestDropTarget(st.Root, dragged, wx, wy)
+						target, pos := hitTestDropTarget(st.Root, st.dragBranches(dragged), wx, wy)
 						if target != nil {
 							st.DragTargetID = target.ID
 							st.DragPos = pos
@@ -5693,7 +5679,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.toggleMultiSelectNode(hit.Node.ID)
 					return true
 				}
-				st.setSingleSelection(hit.Node.ID)
+				if cb.ReadOnly || hit.Node.IsTopic() || ev.Clicks >= 2 || !st.SelectedIDs[hit.Node.ID] {
+					st.setSingleSelection(hit.Node.ID)
+				}
 				if ev.Clicks >= 2 && !cb.ReadOnly {
 					st.beginEdit(hit.Node, false)
 					return true
@@ -5813,6 +5801,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				return true
 			}
 			if st.DragNodeID != 0 {
+				if !ev.Canceled && !st.DragActive {
+					st.setSingleSelection(st.DragNodeID)
+				}
 				// Re-resolve the drop at the actual release point, not the last move.
 				if !ev.Canceled && st.DragActive && st.Root != nil {
 					st.DragTargetID, st.DragPos = 0, DropNone
@@ -5820,7 +5811,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						(ev.X >= 0 && ev.X <= st.LastCanvasW && ev.Y >= 0 && ev.Y <= st.LastCanvasH)
 					if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil && inCanvas {
 						wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
-						if target, pos := HitTestDropTarget(st.Root, dragged, wx, wy); target != nil {
+						if target, pos := hitTestDropTarget(st.Root, st.dragBranches(dragged), wx, wy); target != nil {
 							st.DragTargetID, st.DragPos = target.ID, pos
 						}
 					}
