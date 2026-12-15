@@ -297,6 +297,8 @@ type Session struct {
 	findFocusPending bool
 	// findBarHidden 用在只读预览里：照常标出命中，但不画查找栏。
 	findBarHidden bool
+	// findInCapsule：查找画在宿主的标题栏胶囊里，这里不再画浮动的查找栏。
+	findInCapsule bool
 	findToggleAt  time.Time
 	// Replace row of the find bar
 	findReplace             string

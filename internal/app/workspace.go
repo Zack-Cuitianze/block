@@ -9681,6 +9681,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				PluginTabMenu:              w.pluginTabMenuItems(),
 				OnPluginTabMenu:            w.onPluginTabMenuItem,
 			}
+			if glassShell && !inSettings && noteEditorLive {
+				tbProps.FindActive = activeSess.FindCapsuleOpen
+				tbProps.FindWidth = activeSess.FindCapsuleWidth
+				tbProps.RenderFind = activeSess.RenderFindCapsule
+			}
 			if !glassShell {
 				RenderTitlebar(c, tbProps)
 			}
@@ -9991,6 +9996,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
+												activeSess.SetFindInCapsule(tbProps.RenderFind != nil && glassTitlebarHasRightCapsule(tbProps))
 												activeSess.Render(c, effMainW, activeSess.IsCollabReadOnly())
 												w.syncCollabFrame(activeSess, activeTab)
 												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {

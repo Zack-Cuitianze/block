@@ -131,6 +131,10 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	if !s.findOpen || s.findBarHidden {
 		return
 	}
+	if s.findInCapsule {
+		s.renderFindReplaceDock(c)
+		return
+	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	vp, winW, _ := s.overlayViewport(c)
@@ -229,68 +233,9 @@ func (s *Session) renderFindBar(c *ui.Context) {
 					}
 					icons.DrawAnimated(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), s.findQuery != "")
 
-					in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
-						Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-						Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
-						Bind(&s.findInputHandle)
+					in := s.renderFindInput(c, inputW, canReplace)
 					if glassShell {
 						in.MinWidth(0).Shrink(1)
-					}
-					appUi.InputEditMenu(in)
-					appUi.Probe(in, "find-input")
-					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-						if k.Key == ui.KeyEnter {
-							if k.Mods == ui.Shift {
-								s.FindPrev()
-							} else {
-								s.FindNext()
-							}
-							return true
-						}
-						if k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift) {
-							if k.Mods == ui.Shift {
-								s.FindPrev()
-							} else {
-								s.FindNext()
-							}
-							return true
-						}
-						if theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) {
-							if k.Mods&ui.Shift != 0 {
-								s.FindPrev()
-							} else {
-								s.FindNext()
-							}
-							return true
-						}
-						if canReplace && ((!theme.IsMacOS() && k.Mods == ui.Cmd && k.Key == ui.KeyH) ||
-							(theme.IsMacOS() && k.Mods == ui.Cmd|ui.Alt && k.Key == ui.KeyF)) {
-							s.findReplaceOpen = true
-							s.findReplaceFocusPending = true
-							c.Invalidate()
-							return true
-						}
-						if k.Key == ui.KeyEscape {
-							s.CloseFind()
-							return true
-						}
-						if k.Key == ui.KeyTab && k.Mods == 0 && canReplace {
-							s.findReplaceOpen = true
-							s.findReplaceFocusPending = true
-							c.Invalidate()
-							return true
-						}
-						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
-							return true
-						}
-						return false
-					}))
-					if s.findFocusPending {
-						in.Focus()
-						s.findFocusPending = false
-					}
-					if in.Changed() {
-						s.SetFindQuery(s.findQuery)
 					}
 
 					ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
@@ -338,7 +283,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 					}
 				})
 				if canReplace && s.findReplaceOpen {
-					s.renderFindReplaceRow(c, inputW)
+					s.renderFindReplaceRow(c, inputW, false)
 				}
 			})
 		},
@@ -348,17 +293,179 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	}
 }
 
-func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
+// findCapsuleInputWidth sizes the capsule's query field to its text, within maxW.
+func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
+	textW, _ := c.MeasureText(0, ui.Span{Text: s.findQuery, Size: theme.FontBody})
+	holdW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("查找…", "Find…"), Size: theme.FontBody})
+	w := float32(math.Ceil(float64(max(textW, holdW)))) + theme.Space8
+	return clampFloat32(w, min(theme.Space24*2, maxW), max(maxW, theme.Space24*2))
+}
+
+// FindCapsuleWidth is the width RenderFindCapsule will take, so the titlebar
+// can grow its capsule toward it before the content is laid out.
+func (s *Session) FindCapsuleWidth(c *ui.Context, maxInputW float32) float32 {
+	countW, _ := c.MeasureText(0, ui.Span{Text: s.findCountText(), Size: theme.FontSmall})
+	return theme.Space10 + s.findCapsuleInputWidth(c, maxInputW) + theme.Space8 +
+		float32(math.Ceil(float64(countW))) + theme.Space4 + 3*theme.GlassCapsuleBtnSize
+}
+
+// SetFindInCapsule moves find from the floating bar into the titlebar capsule,
+// which the host then draws with RenderFindCapsule.
+func (s *Session) SetFindInCapsule(on bool) {
+	s.findInCapsule = on
+}
+
+// FindCapsuleOpen reports whether the titlebar capsule should show find.
+func (s *Session) FindCapsuleOpen() bool {
+	return s.findInCapsule && s.hasVisibleFindBar()
+}
+
+// RenderFindCapsule draws find as the content of the titlebar capsule: the
+// query, the match count and previous/next/close. live is false while the
+// capsule is animating shut, when the query is shown as plain text.
+func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32) {
 	pal := theme.Ocean()
-	glassShell := theme.GlassShellEnabled()
+	inputW := s.findCapsuleInputWidth(c, maxInputW)
+	row := ui.Row(c.Key("find-capsule")).Shrink(0).AlignItems(ui.Center).Padding(0, 0, 0, theme.Space10)
+	appUi.Probe(row, "find-bar")
+	row.Children(func() {
+		if live {
+			s.renderFindInput(c, inputW, !s.readOnly)
+		} else {
+			ui.Row(c).Width(inputW).Height(theme.HeightCompact).Shrink(0).AlignItems(ui.Center).ClipX().Children(func() {
+				ui.Text(c, s.findQuery).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).SingleLine()
+			})
+		}
+		ui.Row(c).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, s.findCountText()).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		})
+		none := len(s.findMatches) == 0
+		button := func(id string, icon icons.Icon, label, shortcut string, disabled bool) bool {
+			return appUi.IconButton(c, icon, appUi.IconButtonOptions{
+				ID: id, Label: label, Tooltip: label, Shortcut: shortcut,
+				Size: theme.GlassCapsuleBtnSize, IconSize: theme.IconInline, Radius: theme.RadiusPill,
+				ChromeHover: true, Disabled: disabled,
+			}).Clicked() && live
+		}
+		if button("find-prev", icons.ChevronUp, theme.Tr("上一处", "Previous match"), formatShortcutDisplay("⇧↩", "Shift+Enter"), none) {
+			s.FindPrev()
+		}
+		if button("find-next", icons.ChevronDown, theme.Tr("下一处", "Next match"), formatShortcutDisplay("↩", "Enter"), none) {
+			s.FindNext()
+		}
+		if button("find-close", icons.Close, theme.Tr("关闭查找", "Close find"), "Esc", false) {
+			s.CloseFind()
+		}
+	})
+}
+
+// renderFindReplaceDock hangs the replace row under the titlebar capsule while
+// find lives in it.
+func (s *Session) renderFindReplaceDock(c *ui.Context) {
+	if s.readOnly || !s.findReplaceOpen {
+		delete(s.overlayPanelRects, "find-bar")
+		return
+	}
+	appUi.RegisterCornerDockItem(c, appUi.CornerDockEditor, appUi.CornerDockItem{
+		Key:            "find-bar",
+		Order:          appUi.CornerDockOrderFindBar,
+		UnderlayHeight: func(float32) float32 { return appUi.FindBarHeight(false) },
+		Render: func(c *ui.Context) {
+			bar := ui.Column(c.Key("find-replace-bar")).
+				Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space12+theme.Space2).
+				TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransitionDir(0, -4))
+			appUi.FloatingSurface(bar, appUi.FloatingFindBar).Radius(theme.RadiusPill)
+			bar.HandleInput(s.ForwardDocumentScroll)
+			appUi.Probe(bar, "find-replace-bar")
+			s.recordOverlayPanel("find-bar", bar)
+			bar.Children(func() {
+				s.renderFindReplaceRow(c, 132, true)
+			})
+		},
+	})
+}
+
+// renderFindInput draws the query field shared by the floating bar and the titlebar capsule.
+func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool) ui.Element {
+	pal := theme.Ocean()
+	in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
+		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
+		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
+		Bind(&s.findInputHandle)
+	appUi.InputEditMenu(in)
+	appUi.Probe(in, "find-input")
+	in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+		if k.Key == ui.KeyEnter {
+			if k.Mods == ui.Shift {
+				s.FindPrev()
+			} else {
+				s.FindNext()
+			}
+			return true
+		}
+		if k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift) {
+			if k.Mods == ui.Shift {
+				s.FindPrev()
+			} else {
+				s.FindNext()
+			}
+			return true
+		}
+		if theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) {
+			if k.Mods&ui.Shift != 0 {
+				s.FindPrev()
+			} else {
+				s.FindNext()
+			}
+			return true
+		}
+		if canReplace && ((!theme.IsMacOS() && k.Mods == ui.Cmd && k.Key == ui.KeyH) ||
+			(theme.IsMacOS() && k.Mods == ui.Cmd|ui.Alt && k.Key == ui.KeyF)) {
+			s.findReplaceOpen = true
+			s.findReplaceFocusPending = true
+			c.Invalidate()
+			return true
+		}
+		if k.Key == ui.KeyEscape {
+			s.CloseFind()
+			return true
+		}
+		if k.Key == ui.KeyTab && k.Mods == 0 && canReplace {
+			s.findReplaceOpen = true
+			s.findReplaceFocusPending = true
+			c.Invalidate()
+			return true
+		}
+		if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
+			return true
+		}
+		return false
+	}))
+	if s.findFocusPending {
+		in.Focus()
+		s.findFocusPending = false
+	}
+	if in.Changed() {
+		s.SetFindQuery(s.findQuery)
+	}
+	return in
+}
+
+// renderFindReplaceRow draws the replace field and its two actions. hug is the
+// standalone capsule under the titlebar: no lead-in aligning it with a find row above.
+func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) {
+	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled() && !hug
 	row := ui.Row(c.Key("find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center)
 	if glassShell {
 		row.FillWidth()
 	}
 	row.Children(func() {
-		lead := ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
-		if glassShell {
-			lead.Shrink(0)
+		if !hug {
+			lead := ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
+			if glassShell {
+				lead.Shrink(0)
+			}
 		}
 
 		in := ui.TextInputBase(c.Key("find-replace-input"), &s.findReplace).Width(inputW).Height(theme.HeightCompact).

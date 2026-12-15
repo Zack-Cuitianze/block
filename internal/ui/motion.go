@@ -25,6 +25,10 @@ var (
 	TreeDrawerClose = ui.Animation{Duration: 150 * time.Millisecond, Ease: treeDrawerEase}
 	TreeChevronAnim = ui.Animation{Duration: 180 * time.Millisecond, Ease: treeDrawerEase}
 
+	// A titlebar capsule swapping its content: unhurried in, a little quicker out.
+	capsuleMorphIn  = ui.Animation{Duration: 260 * time.Millisecond, Ease: treeDrawerEase}
+	capsuleMorphOut = ui.Animation{Duration: 200 * time.Millisecond, Ease: treeDrawerEase}
+
 	// FadeColor is used where the moving indicator itself also changes tint.
 	FadeColor = ui.Animation{
 		Duration:  80 * time.Millisecond,
@@ -566,6 +570,24 @@ func RevealTo(el ui.Element, key string, target float32) float32 {
 		return target
 	}
 	return el.AnimateTo(key, target, SpringPanel)
+}
+
+// CapsuleMorphTo animates a titlebar capsule swapping its content: 0 is the
+// resting content, 1 the one taking over. It returns exactly 0 or 1 at rest,
+// under tests and when the desktop asks for less motion.
+func CapsuleMorphTo(el ui.Element, on bool) float32 {
+	target, motion := float32(0), capsuleMorphOut
+	if on {
+		target, motion = 1, capsuleMorphIn
+	}
+	if testing.Testing() {
+		return target
+	}
+	t := el.AnimateTo("capsule-morph", target, motion)
+	if el.Settled("capsule-morph") {
+		return target
+	}
+	return min(1, max(0, t))
 }
 
 // SpringTo animates a scalar toward target with the control motion, jumping

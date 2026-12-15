@@ -292,6 +292,15 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 
 func (s *Session) findJumpTopClearance() float32 {
 	clearance := appUI.CornerDockTopOffset(!s.embedded && !s.minimal) + appUI.FindBarHeight(s.findReplaceOpen && !s.readOnly) + theme.FindBarJumpGap
+	if s.findInCapsule {
+		// Find sits in the titlebar capsule; only the replace row hangs below it.
+		clearance = appUI.CornerDockTopOffset(true) + theme.FindBarJumpGap
+		if s.findReplaceOpen && !s.readOnly {
+			clearance += appUI.FindBarHeight(false)
+		} else {
+			clearance -= theme.Space12
+		}
+	}
 	if r, ok := s.overlayPanelRects["find-bar"]; ok && r.H > 0 && s.scrollRect.H > 0 && r.Y >= s.scrollRect.Y {
 		measured := (r.Y - s.scrollRect.Y) + r.H + theme.FindBarJumpGap
 		clearance = max(clearance, measured)

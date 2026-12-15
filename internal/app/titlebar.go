@@ -78,6 +78,8 @@ type TabMenuState struct {
 	drawerExpanded                         bool
 	drawerHeaderW, drawerProgress          float32
 	fixedTailW, tailExtraW, nextTailExtraW float32
+	// findTailW is the page actions' width, where the find capsule grows from and shrinks back to.
+	findTailW float32
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
 	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
@@ -277,6 +279,13 @@ type TitlebarProps struct {
 	AnnotGenerating   bool
 	AnnotHasAny       bool
 	OnSendAnnotations func()
+
+	// Find in the right glass capsule: while FindActive, RenderFind replaces the
+	// page actions there (live is false while it animates shut) and FindWidth
+	// is the width it will take.
+	FindActive func() bool
+	FindWidth  func(c *ui.Context, maxInputW float32) float32
+	RenderFind func(c *ui.Context, live bool, maxInputW float32)
 
 	MenuState *TabMenuState
 
@@ -967,6 +976,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			}
 		} else if glassTitlebarHasRightCapsule(p) {
 			rightCap := ui.Row(c.Key("glass-cap-tail")).Shrink(0).Height(theme.GlassCapsuleHeight)
+			findT := blockui.CapsuleMorphTo(rightCap, p.RenderFind != nil && p.FindActive != nil && p.FindActive())
 			// Keep the tab strip in place while the live controls move into the drawer header.
 			if m := p.MenuState; m != nil {
 				if b := rightCap.Bounds(); b.W > 0 {
@@ -992,9 +1002,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				}
 				m.drawerHeaderW = 0
 			}
-			blockui.GlassToolbarCapsuleSurface(rightCap.PaddingX(theme.Space4).AlignItems(ui.Center)).Children(func() {
-				renderTitlebarTail(c, p, 0, availW)
-			})
+			renderGlassTailCapsule(c, p, rightCap, findT, availW)
 		}
 	})
 
