@@ -45,15 +45,23 @@ type tabDraft struct {
 
 // EditorSelection holds a snapshot of the last non-empty editor selection attached to the composer.
 type EditorSelection struct {
-	NotePath     string
-	Markdown     string
-	PlainPreview string
-	StartLine    int // 1-based inclusive start block index
-	EndLine      int // 1-based inclusive end block index
-	AnchorBlock  int
-	AnchorOffset int
-	HeadBlock    int
-	HeadOffset   int
+	NotePath               string
+	Markdown               string
+	PlainPreview           string
+	Tooltip                string // optional rich tooltip; falls back to PlainPreview
+	StartLine              int    // 1-based inclusive start block index
+	EndLine                int    // 1-based inclusive end block index
+	AnchorBlock            int
+	AnchorOffset           int
+	HeadBlock              int
+	HeadOffset             int
+	IsMindMap              bool
+	MindMapKey             string
+	MindMapSheet           string
+	MindMapPath            string
+	MindMapNodeCount       int
+	MindMapDescendantCount int
+	MindMapMessageLabel    string
 }
 
 type selectionIdentity struct {
@@ -62,6 +70,8 @@ type selectionIdentity struct {
 	anchorOffset int
 	headBlock    int
 	headOffset   int
+	isMindMap    bool
+	mindMapKey   string
 }
 
 func (s EditorSelection) identity() selectionIdentity {
@@ -71,6 +81,8 @@ func (s EditorSelection) identity() selectionIdentity {
 		anchorOffset: s.AnchorOffset,
 		headBlock:    s.HeadBlock,
 		headOffset:   s.HeadOffset,
+		isMindMap:    s.IsMindMap,
+		mindMapKey:   s.MindMapKey,
 	}
 }
 
@@ -244,6 +256,7 @@ type Controller struct {
 	clipSeq               uint64
 	pendingClip           *pendingAttachmentClip
 	onEnabledChanged      func(bool)
+	glassOverlayMode      bool
 
 	activePlan     *ActivePlanPreview
 	planInFlight   string
@@ -2513,8 +2526,12 @@ func (c *Controller) SendPrompt(text string) {
 	if notebook != nil {
 		defer notebook.Close()
 	}
+	activePageReferenced := false
 	for _, ref := range refs {
 		page := referencePageID(scope.root, ref)
+		if page != "" && page == scope.page {
+			activePageReferenced = true
+		}
 		filename, err := noteFilename(page)
 		if notebook == nil || err != nil {
 			c.setTurnErrorLocked(c.currentID, theme.Tr("请移除无法读取或属于其他笔记本的引用。", "Remove unavailable or out-of-notebook references."), false)
@@ -2556,20 +2573,28 @@ func (c *Controller) SendPrompt(text string) {
 	}
 	ctxBuf.WriteString(attachmentText)
 	if sel != nil {
-		marker := "「" + selectionExcerpt(sel, 16) + "」 "
+		markerText := selectionExcerpt(sel, 16)
+		if sel.IsMindMap && strings.TrimSpace(sel.MindMapMessageLabel) != "" {
+			markerText = sel.MindMapMessageLabel
+		}
+		marker := "「" + markerText + "」 "
 		shownBuf.WriteString(marker)
 
 		noteName := filepath.Base(sel.NotePath)
 		if noteName == "" || noteName == "." || noteName == string(filepath.Separator) {
 			noteName = theme.Tr("当前笔记", "current note")
 		}
-		var lineLabel string
-		if sel.StartLine == sel.EndLine {
-			lineLabel = fmt.Sprintf(theme.Tr("第 %d 段", "paragraph %d"), sel.StartLine)
+		if sel.IsMindMap {
+			ctxBuf.WriteString(formatMindMapSelectionContext(noteName, sel))
 		} else {
-			lineLabel = fmt.Sprintf(theme.Tr("第 %d–%d 段", "paragraphs %d–%d"), sel.StartLine, sel.EndLine)
+			var lineLabel string
+			if sel.StartLine == sel.EndLine {
+				lineLabel = fmt.Sprintf(theme.Tr("第 %d 段", "paragraph %d"), sel.StartLine)
+			} else {
+				lineLabel = fmt.Sprintf(theme.Tr("第 %d–%d 段", "paragraphs %d–%d"), sel.StartLine, sel.EndLine)
+			}
+			ctxBuf.WriteString(fmt.Sprintf(theme.Tr("\n\n# 用户选中的内容（来自 %s，%s）\n\n%s", "\n\n# User selection (from %s, %s)\n\n%s"), noteName, lineLabel, sel.Markdown))
 		}
-		ctxBuf.WriteString(fmt.Sprintf(theme.Tr("\n\n# 用户选中的内容（来自 %s，%s）\n\n%s", "\n\n# User selection (from %s, %s)\n\n%s"), noteName, lineLabel, sel.Markdown))
 	}
 	for _, sk := range skills {
 		shownBuf.WriteString("/")
@@ -2596,6 +2621,13 @@ func (c *Controller) SendPrompt(text string) {
 		slicesEqual(c.retryDraft.Skills, skills) &&
 		slices.Equal(c.retryDraft.Attachments, atts) &&
 		sel == nil
+
+	isFirstTurn := existingConv == nil || (retryMatch && c.retryDraft.MessageIndex == 0)
+	if isFirstTurn && !pluginMode && notebook != nil && scope.page != "" && !activePageReferenced {
+		if activeCtx := formatInitialActivePageContext(notebook, scope.page); activeCtx != "" {
+			ctxBuf.WriteString(activeCtx)
+		}
+	}
 
 	var sentDraft *model.SentDraft
 	if retryMatch {
@@ -3539,6 +3571,62 @@ func selectionExcerpt(sel *EditorSelection, maxRunes int) string {
 		return string(runes)
 	}
 	return strings.TrimRight(string(runes[:min(maxRunes, len(runes))]), " ") + "…"
+}
+
+func formatMindMapSelectionContext(noteName string, sel *EditorSelection) string {
+	var b strings.Builder
+	loc := fmt.Sprintf(theme.Tr("来自 %s，第 %d 块", "from %s, block %d"), noteName, sel.StartLine)
+	if sel.MindMapSheet != "" {
+		loc += fmt.Sprintf(theme.Tr("，画布：%s", ", sheet: %s"), sel.MindMapSheet)
+	}
+	b.WriteString(fmt.Sprintf(theme.Tr("\n\n# 用户选中的思维导图节点（%s）\n\n", "\n\n# User-selected mind map nodes (%s)\n\n"), loc))
+	b.WriteString(theme.Tr(
+		"以下内容是思维导图（`mindmap` 代码块）中当前选中的节点及其全部子节点（`#` 表示中心主题，列表层级缩进表示父子关系）：\n",
+		"The following is the currently selected node and all of its descendants from a mind map (`mindmap` code block; `#` is a central topic and list indentation represents parent-child hierarchy):\n",
+	))
+	if sel.MindMapPath != "" {
+		b.WriteString(theme.Tr("- 节点路径：", "- Node path: "))
+		b.WriteString(sel.MindMapPath)
+		b.WriteByte('\n')
+	}
+	if sel.MindMapNodeCount > 0 {
+		if sel.MindMapDescendantCount > 0 {
+			b.WriteString(fmt.Sprintf(
+				theme.Tr("- 选中范围：%d 个节点，包含其全部 %d 个子节点\n", "- Selection scope: %d node(s) with all %d descendant(s)\n"),
+				sel.MindMapNodeCount, sel.MindMapDescendantCount,
+			))
+		} else {
+			b.WriteString(fmt.Sprintf(
+				theme.Tr("- 选中范围：%d 个节点（无子节点）\n", "- Selection scope: %d node(s) (leaf)\n"),
+				sel.MindMapNodeCount,
+			))
+		}
+	}
+	fence := mindMapSelectionFence(sel.Markdown)
+	b.WriteString("\n")
+	b.WriteString(fence)
+	b.WriteString("mindmap\n")
+	b.WriteString(strings.TrimRight(sel.Markdown, "\n"))
+	b.WriteString("\n")
+	b.WriteString(fence)
+	return b.String()
+}
+
+func mindMapSelectionFence(body string) string {
+	maxRun := 0
+	cur := 0
+	for i := 0; i < len(body); i++ {
+		if body[i] == '`' {
+			cur++
+			if cur > maxRun {
+				maxRun = cur
+			}
+		} else {
+			cur = 0
+		}
+	}
+	n := max(3, maxRun+1)
+	return strings.Repeat("`", n)
 }
 
 func truncateRunes(s string, maxRunes int) string {

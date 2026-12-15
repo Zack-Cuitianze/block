@@ -162,19 +162,58 @@ func missingPageIDError(scope notebookScope) string {
 	)
 }
 
+const maxInitialActivePageBytes = 24 * 1024
+
+func formatPageWithFile(page string) string {
+	if page == "" {
+		return "（无当前打开页面）"
+	}
+	if name, err := noteFilename(page); err == nil {
+		slash := filepath.ToSlash(name)
+		if slash != page {
+			return fmt.Sprintf("%s（文件：%s）", page, slash)
+		}
+	}
+	return page
+}
+
+func formatInitialActivePageContext(notebook *os.Root, page string) string {
+	if notebook == nil || strings.TrimSpace(page) == "" {
+		return ""
+	}
+	filename, err := noteFilename(page)
+	if err != nil {
+		return ""
+	}
+	md, err := readNotebookNote(context.Background(), notebook, filename)
+	if err != nil || strings.TrimSpace(md) == "" {
+		return ""
+	}
+	slash := filepath.ToSlash(filename)
+	truncated := false
+	if len(md) > maxInitialActivePageBytes {
+		cut := maxInitialActivePageBytes
+		for cut > 0 && !utf8.RuneStart(md[cut]) {
+			cut--
+		}
+		md = md[:cut]
+		truncated = true
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, theme.Tr("\n\n# 当前打开的页面：%s（pageId: %s，文件：%s）\n\n%s", "\n\n# Currently open page: %s (pageId: %s, file: %s)\n\n%s"), page, page, slash, md)
+	if truncated {
+		fmt.Fprintf(&b, theme.Tr("\n\n[注：当前页面较长，以上仅附带前段内容；如需完整内容请直接读取 %s。]", "\n\n[Note: This page is long and was truncated above; read %s directly if you need the full content.]"), slash)
+	}
+	return b.String()
+}
+
 func formatTurnContextBlock(scope notebookScope) string {
 	notebookName := "（无）"
 	if scope.root != "" {
 		notebookName = filepath.Base(scope.root)
 	}
-	originLabel := "（无当前打开页面）"
-	if scope.originPage != "" {
-		originLabel = scope.originPage
-	}
-	curLabel := "（无当前打开页面）"
-	if scope.page != "" {
-		curLabel = scope.page
-	}
+	originLabel := formatPageWithFile(scope.originPage)
+	curLabel := formatPageWithFile(scope.page)
 	if scope.pageSwitched || (scope.originPage != "" && scope.originPage != scope.page) {
 		return fmt.Sprintf("# 当前上下文\n\n- 当前笔记本：%s\n- 会话起点页：%s\n- 本条发送时打开的页面：%s",
 			notebookName, originLabel, curLabel)
