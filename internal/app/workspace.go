@@ -178,6 +178,7 @@ type Workspace struct {
 	hasAISelKey      bool
 	aiSelNote        string
 	lastNotifiedNote string
+	mindMapAIHandle  ui.Handle
 
 	startup        startupState
 	startupNanos   atomic.Int64
@@ -206,10 +207,13 @@ func (w *Workspace) rememberDiskCleanRevLocked(clean string, sess *editor.Sessio
 }
 
 type aiSelectionSyncKey struct {
-	notePath string
-	docRev   uint64
-	anchor   editor.Position
-	head     editor.Position
+	notePath       string
+	docRev         uint64
+	anchor         editor.Position
+	head           editor.Position
+	isMindMap      bool
+	mindMapBlockID model.BlockID
+	mindMapKey     string
 }
 
 // NewWorkspace constructs and hydrates a Workspace backed by dataDir (or platform default when empty).
@@ -7362,8 +7366,14 @@ func (w *Workspace) ToggleAIPanel() bool {
 	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.ai.ToggleOpen()
-	if w.ai.IsOpen() && w.pluginUI != nil {
-		w.pluginUI.closePanelLocal("", "")
+	if w.ai.IsOpen() {
+		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapFullscreen() {
+			// Keep AI in side-panel mode so it floats as a glass panel over the fullscreen MindMap.
+			w.ai.SetFullscreen(false)
+		}
+		if w.pluginUI != nil {
+			w.pluginUI.closePanelLocal("", "")
+		}
 	}
 	w.RequestRedraw()
 	return true
@@ -8590,7 +8600,17 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 	if w.modals.IsFeedbackLightboxOpen() || w.isVideoTheaterOpen() {
 		return
 	}
-	if sess := w.ActiveSession(); sess != nil && (sess.IsLightboxOpen() || sess.HasMindMapFullscreen()) {
+	if sess := w.ActiveSession(); sess != nil && sess.IsLightboxOpen() {
+		return
+	}
+	if sess := w.ActiveSession(); sess != nil && sess.HasMindMapFullscreen() {
+		if w.ai.Enabled() && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() {
+			st := w.State()
+			if mods, key, ok := blockui.ParseShortcut(modals.EffectiveShortcut(st, "toggle_ai")); ok && c.Shortcut(mods, key) && !c.ShortcutRepeated() {
+				files.LogActionf("shortcut toggle_ai")
+				w.ToggleAIPanel()
+			}
+		}
 		return
 	}
 	if w.ai != nil && w.ai.IsLightboxOpen() {
@@ -9449,6 +9469,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		c, w, vpW, layout, inSettings, aiImmersive, activeSess,
 	)
 	noteEditorLive := activeSess != nil && activeSurf == nil && !w.noteSourceActive(activeTab)
+	mindMapFS := noteEditorLive && !inSettings && !aiImmersive && activeSess.HasMindMapFullscreen()
+	mindMapAIOpen := mindMapFS && aiEnabled && w.ai.IsOpen()
+	if mindMapFS {
+		canEdgeRight = false
+		if w.edgeFloat.RightOpen() {
+			w.edgeFloat.DismissAll(w)
+		}
+	}
+	var mindMapAIPanelW, mindMapAIMaxW, mindMapAITop, mindMapAIRightInset float32
+	if mindMapAIOpen {
+		pad := theme.GlassShellPad
+		mindMapAIMaxW = min(ChatMaxW, max(vpW-2*pad-120, ChatMinW))
+		mindMapAIPanelW = min(ClampChatWidth(w.ai.PanelWidth()), mindMapAIMaxW)
+		hdrM := blockui.FullWindowCapsuleHeaderMetrics(c, vpW, theme.GlassShellPad)
+		mindMapAITop = hdrM.Height
+		mindMapAIRightInset = mindMapAIPanelW + pad
+	}
 	webPreviewPath := w.activeWebPreviewPath()
 	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
@@ -10208,6 +10245,17 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetMindMapShortcutsSeenFunc(w.markMindMapShortcutsSeen)
+												var mmToggleAI func()
+												if aiEnabled {
+													mmToggleAI = func() { w.ToggleAIPanel() }
+												}
+												activeSess.SetMindMapAIHost(editor.MindMapAIHost{
+													AIOpen:            mindMapAIOpen,
+													AIShortcut:        modals.EffectiveShortcut(stSnap, "toggle_ai"),
+													OnToggleAI:        mmToggleAI,
+													RightOverlayInset: mindMapAIRightInset,
+													BlockEscape:       mindMapAIOpen && (w.ai.BlocksEscape() || w.mindMapAIHandle.FocusWithin(c)),
+												})
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
 												if showPlanReviewBar && glassShell {
@@ -10281,6 +10329,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
 								} else {
 									w.chatDockP = blockui.DockPanelHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
+										if mindMapAIOpen {
+											ui.Box(c.Key("ai-mindmap-fs-placeholder")).Width(layout.ChatWidth).FillHeight().Shrink(0)
+											return
+										}
 										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
 											Transition(blockui.AIDockMorphTransition()).Children(func() {
 											blockui.DockResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, w.ai.SyncPanelWidth)
@@ -10300,6 +10352,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						// 18px glass slabs beside the solid paper card.
 						if glassShell {
 							w.chatDockP = blockui.DockPanelGapHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, dockHandoff, func() {
+								if mindMapAIOpen {
+									ui.Box(c.Key("ai-mindmap-fs-placeholder")).Width(layout.ChatWidth).FillHeight().Shrink(0)
+									return
+								}
 								blockui.DockResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, w.ai.SyncPanelWidth)
 								aiSlab := blockui.GlassSlabSurface(
 									ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
@@ -10429,6 +10485,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, anchor)
 		}
 		w.flushChromePopups()
+
+		if mindMapAIOpen {
+			w.renderMindMapFullscreenAIPanel(c, stSnap, mindMapAIPanelW, mindMapAIMaxW, mindMapAITop)
+		}
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
 		w.modals.RenderModals(c)
@@ -11499,50 +11559,136 @@ func (w *Workspace) syncAIEditorSelectionHidden(activeTab string) {
 	w.hasAISelKey = false
 }
 
-func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
-	notePath, docRev, anchor, head, nonEmpty := sess.SelectionKey()
-	if !nonEmpty {
-		w.hasAISelKey = false
-		if notePath != w.aiSelNote || sess.HasFocus(c) {
-			w.ai.ClearEditorSelection()
-			w.aiSelNote = notePath
-		}
-		return
-	}
-	key := aiSelectionSyncKey{
-		notePath: notePath,
-		docRev:   docRev,
-		anchor:   anchor,
-		head:     head,
-	}
-	if w.hasAISelKey && w.aiSelKey == key {
-		return
-	}
-	noteChanged := notePath != w.aiSelNote
-	w.aiSelKey = key
-	w.hasAISelKey = true
-	w.aiSelNote = notePath
-
-	md, preview, startLine, endLine, ok := sess.ExportSelectionSnapshot()
-	if !ok {
-		if noteChanged || sess.HasFocus(c) {
-			w.ai.ClearEditorSelection()
-		} else {
-			w.ai.HideEditorSelection()
-		}
-		return
-	}
-	w.ai.SetEditorSelection(&ai.EditorSelection{
-		NotePath:     notePath,
-		Markdown:     md,
-		PlainPreview: preview,
-		StartLine:    startLine,
-		EndLine:      endLine,
-		AnchorBlock:  anchor.Block,
-		AnchorOffset: anchor.Offset,
-		HeadBlock:    head.Block,
-		HeadOffset:   head.Offset,
+func (w *Workspace) renderMindMapFullscreenAIPanel(c *ui.Context, stSnap model.AppState, panelW, maxW, panelTop float32) {
+	pad := theme.GlassShellPad
+	ui.Overlay(c, func() {
+		host := ui.Row(c.Key("mindmap-ai-glass-host")).Absolute().
+			Right(pad).Top(panelTop).Bottom(pad).
+			AlignItems(ui.Stretch).
+			Transition(blockui.EdgeFloatCardTransition(true))
+		host.Children(func() {
+			if maxW >= theme.AIPanelMinWidth {
+				curW := panelW
+				if blockui.SeamlessInvertResizeHandle(c, "mindmap-ai-panel-resize", &curW, theme.AIPanelMinWidth, maxW, theme.AIPanelDefaultWidth) {
+					w.ai.SyncPanelWidth(curW)
+					c.Invalidate()
+				}
+			}
+			aiCard := blockui.GlassFloatingPanelSurface(
+				ui.Column(c.Key("mindmap-ai-glass-panel")).
+					Width(panelW).FillHeight().Shrink(0).
+					Bind(&w.mindMapAIHandle),
+			)
+			blockui.Probe(aiCard, "mindmap-ai-glass-panel")
+			aiCard.Children(func() {
+				w.ai.SetRenderWidth(panelW)
+				w.ai.RenderPanelWithOptions(c, ai.PanelRenderOptions{
+					FloatingGlass: true,
+					OnClose: func() {
+						w.ai.SetOpen(false)
+					},
+					CloseShortcut: modals.EffectiveShortcut(stSnap, "toggle_ai"),
+				})
+			})
+			if !w.ai.BlocksEscape() && w.mindMapAIHandle.FocusWithin(c) && aiCard.OverlayShortcut(0, ui.KeyEscape) {
+				w.ai.SetOpen(false)
+				c.Invalidate()
+			}
+		})
 	})
+}
+
+func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
+	mmFS := sess.HasMindMapFullscreen()
+	notePath, docRev, anchor, head, textNonEmpty := sess.SelectionKey()
+
+	if !mmFS && textNonEmpty {
+		key := aiSelectionSyncKey{
+			notePath: notePath,
+			docRev:   docRev,
+			anchor:   anchor,
+			head:     head,
+		}
+		if w.hasAISelKey && w.aiSelKey == key {
+			return
+		}
+		noteChanged := notePath != w.aiSelNote
+		w.aiSelKey = key
+		w.hasAISelKey = true
+		w.aiSelNote = notePath
+
+		md, preview, startLine, endLine, ok := sess.ExportSelectionSnapshot()
+		if !ok {
+			if noteChanged || sess.HasFocus(c) || sess.HasMindMapFocus(c) {
+				w.ai.ClearEditorSelection()
+			} else {
+				w.ai.HideEditorSelection()
+			}
+			return
+		}
+		w.ai.SetEditorSelection(&ai.EditorSelection{
+			NotePath:     notePath,
+			Markdown:     md,
+			PlainPreview: preview,
+			StartLine:    startLine,
+			EndLine:      endLine,
+			AnchorBlock:  anchor.Block,
+			AnchorOffset: anchor.Offset,
+			HeadBlock:    head.Block,
+			HeadOffset:   head.Offset,
+		})
+		return
+	}
+
+	mmNotePath, mmDocRev, mmBlockID, mmKey, mmNonEmpty := sess.MindMapSelectionKey(c)
+	if mmNonEmpty {
+		key := aiSelectionSyncKey{
+			notePath:       mmNotePath,
+			docRev:         mmDocRev,
+			isMindMap:      true,
+			mindMapBlockID: mmBlockID,
+			mindMapKey:     mmKey,
+		}
+		if w.hasAISelKey && w.aiSelKey == key {
+			return
+		}
+		noteChanged := mmNotePath != w.aiSelNote
+		w.aiSelKey = key
+		w.hasAISelKey = true
+		w.aiSelNote = mmNotePath
+
+		snap, blockLine, ok := sess.ExportMindMapSelectionSnapshot(c)
+		if !ok {
+			if noteChanged || sess.HasFocus(c) || sess.HasMindMapFocus(c) {
+				w.ai.ClearEditorSelection()
+			} else {
+				w.ai.HideEditorSelection()
+			}
+			return
+		}
+		w.ai.SetEditorSelection(&ai.EditorSelection{
+			NotePath:               mmNotePath,
+			Markdown:               snap.Markdown,
+			PlainPreview:           snap.ChipLabel,
+			Tooltip:                snap.Tooltip,
+			StartLine:              blockLine,
+			EndLine:                blockLine,
+			IsMindMap:              true,
+			MindMapKey:             fmt.Sprintf("%d:%s", mmBlockID, snap.Key),
+			MindMapSheet:           snap.SheetName,
+			MindMapPath:            snap.NodePath,
+			MindMapNodeCount:       snap.SelectedCount,
+			MindMapDescendantCount: snap.DescendantCount,
+			MindMapMessageLabel:    snap.MessageMarker,
+		})
+		return
+	}
+
+	w.hasAISelKey = false
+	if notePath != w.aiSelNote || sess.HasFocus(c) || sess.HasMindMapFocus(c) {
+		w.ai.ClearEditorSelection()
+		w.aiSelNote = notePath
+	}
 }
 
 // runSearchPassthroughShortcut 执行搜索框开着时按下的 App 快捷键，搜索框已经收起。

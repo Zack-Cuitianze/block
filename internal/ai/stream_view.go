@@ -445,7 +445,7 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 }
 
 func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, fullscreen bool, chrome *streamChromeState) {
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences())
 	c.mu.Lock()
 	if c.streamCache == nil {
@@ -863,7 +863,7 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 			}
 			if hasText || len(atts) == 0 {
 				bubble := ui.Box(cUI).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12)
-				if theme.GlassShellEnabled() {
+				if c.panelGlassStyle() {
 					bui.GlassUserBubbleSurface(bubble)
 					if theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
 						bubble.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar))
@@ -874,7 +874,7 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 				bui.Probe(bubble, "ai-user-message")
 				bubble.Children(func() {
 					lineHeight := float32(20.0 / 14.0)
-					if theme.GlassShellEnabled() {
+					if c.panelGlassStyle() {
 						lineHeight = m.lineHeight()
 					}
 					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)

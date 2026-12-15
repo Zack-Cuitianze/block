@@ -404,7 +404,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 
 	padTop, padBottom := float32(0), theme.PopoverGap
 	inset := theme.AIComposerInset
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	if glassShell {
 		inset = theme.GlassShellPad
 	}
@@ -686,7 +686,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		ph = theme.Tr("继续追问…", "Ask a follow-up…")
 	}
 
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	padTop, inset := theme.Space8, theme.AIComposerInset
 	if glassShell {
 		padTop, inset = theme.GlassGroupGap, theme.GlassShellPad
@@ -1063,7 +1063,7 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	if sel == nil {
 		return
 	}
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	label := selectionExcerpt(sel, 16)
 	chip := bui.ChipSurface(ui.Row(cUI.Key("ai-selection-chip")), false)
 	if glassShell {
@@ -1073,11 +1073,19 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 		bui.GlassControlSurface(chip, chip.Hovered(), false, false).MaxWidthPercent(100).MinWidth(0)
 	}
 	bui.Probe(chip, "ai-selection-chip")
-	if sel.PlainPreview != "" {
-		bui.Tooltip(cUI, chip, sel.PlainPreview)
+	tip := sel.Tooltip
+	if tip == "" {
+		tip = sel.PlainPreview
+	}
+	if tip != "" {
+		bui.Tooltip(cUI, chip, tip)
+	}
+	chipIcon := icons.Quote
+	if sel.IsMindMap {
+		chipIcon = icons.Diagram
 	}
 	chip.Children(func() {
-		icons.Draw(cUI, icons.Quote, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+		icons.Draw(cUI, chipIcon, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 		bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       "ai-selection-chip-x",
@@ -1110,7 +1118,7 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 		border = pal.BtnBorder
 		bg = ais.HoverBG
 	}
-	if theme.GlassShellEnabled() {
+	if c.panelGlassStyle() {
 		bui.GlassControlSurface(chip, hovered, false, false)
 	} else {
 		bui.AnimateSurfaceColors(chip, bg, border, true)
@@ -1181,7 +1189,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		maxTrigW = min(max(panelW-68, 140), 340)
 	}
 
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	ais := pal.AISurface()
 	btn := ui.ButtonBase(cUI.Key("ai-deck-trigger")).Height(theme.AIComposerActionSize).PaddingX(theme.Space6).Gap(theme.Space4).
 		Shrink(1).MinWidth(0).

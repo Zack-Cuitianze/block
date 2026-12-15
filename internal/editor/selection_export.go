@@ -3,6 +3,8 @@ package editor
 import (
 	"strings"
 
+	"block/internal/mindmap"
+	"block/internal/model"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,6 +44,34 @@ func (s *Session) HasAnyFocus(c *ui.Context) bool {
 // without serializing Markdown.
 func (s *Session) SelectionKey() (notePath string, docRev uint64, anchor, head Position, nonEmpty bool) {
 	return s.notePath, s.docRev, s.selAnchor, s.selHead, s.hasNonEmptySelection()
+}
+
+// MindMapSelectionKey returns cheap change-detection fields for the active
+// MindMap node selection (inline focused or fullscreen) without serializing.
+func (s *Session) MindMapSelectionKey(c *ui.Context) (notePath string, docRev uint64, blockID model.BlockID, selKey string, nonEmpty bool) {
+	_, id, st := s.activeMindMapForSelection(c)
+	if st == nil {
+		return s.notePath, s.docRev, 0, "", false
+	}
+	k, ok := st.SelectionKey()
+	if !ok {
+		return s.notePath, s.docRev, id, "", false
+	}
+	return s.notePath, s.docRev, id, k, true
+}
+
+// ExportMindMapSelectionSnapshot builds an AI-ready MindMap selection snapshot
+// containing the selected node(s) and their descendants, plus the 1-based block index.
+func (s *Session) ExportMindMapSelectionSnapshot(c *ui.Context) (snap mindmap.SelectionSnapshot, blockLine int, ok bool) {
+	idx, _, st := s.activeMindMapForSelection(c)
+	if st == nil || idx < 0 {
+		return mindmap.SelectionSnapshot{}, 0, false
+	}
+	snap, ok = st.ExportSelectionSnapshot()
+	if !ok {
+		return mindmap.SelectionSnapshot{}, 0, false
+	}
+	return snap, idx + 1, true
 }
 
 // ExportSelectionSnapshot serializes the current non-empty selection to Markdown,

@@ -29,7 +29,12 @@ func DockResizeHandle(c *ui.Context, id string, width, limit float32, setWidth f
 // DockHeader aligns the right-hand panels. Only glass panels share a row
 // with the window controls. Solid panels start below the title bar.
 func DockHeader(c *ui.Context, key string, overlay, fullscreen bool) ui.Element {
-	glass := theme.GlassShellEnabled()
+	return DockHeaderGlass(c, key, overlay, fullscreen, theme.GlassShellEnabled())
+}
+
+// DockHeaderGlass is DockHeader with an explicit glass-surface override, used
+// by floating glass panels that stay translucent even on the classic solid shell.
+func DockHeaderGlass(c *ui.Context, key string, overlay, fullscreen, glass bool) ui.Element {
 	left, right, height := theme.Space16, theme.DockPanelInset, theme.DockHeaderHeight
 	if glass {
 		right, height = theme.GlassShellPad, theme.GlassTitlebarHeight

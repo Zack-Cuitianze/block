@@ -19,8 +19,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// PanelRenderOptions customizes how RenderPanelWithOptions draws the AI panel
+// when hosted inside a floating glass overlay (e.g. over fullscreen MindMap).
+type PanelRenderOptions struct {
+	FloatingGlass bool   // render translucent glass chrome even when the outer shell is solid
+	OnClose       func() // replace the AI-fullscreen button with a close button
+	CloseShortcut string // optional tooltip shortcut for the close button
+}
+
+func (c *Controller) panelGlassStyle() bool {
+	return theme.GlassShellEnabled() || c.glassOverlayMode
+}
+
 // RenderPanel renders the complete AI assistant side/fullscreen panel.
 func (c *Controller) RenderPanel(cUI *ui.Context) {
+	c.RenderPanelWithOptions(cUI, PanelRenderOptions{})
+}
+
+// RenderPanelWithOptions renders the AI assistant panel with optional floating-glass
+// overlay styling and close callback.
+func (c *Controller) RenderPanelWithOptions(cUI *ui.Context, opts PanelRenderOptions) {
+	prevGlassOverlay := c.glassOverlayMode
+	c.glassOverlayMode = opts.FloatingGlass
+	defer func() { c.glassOverlayMode = prevGlassOverlay }()
 	c.mu.Lock()
 	if !c.providerCfg.Enabled {
 		c.mu.Unlock()
@@ -66,7 +87,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.emptyCentered = centered
 	c.mu.Unlock()
 
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	panel := ui.Column(cUI.Key("ai-chat-panel")).FillHeight().TextColor(pal.Text)
 	if !glassShell {
 		panel.Background(pal.Paper)
@@ -96,7 +117,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 
 	floatingComposer := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !centered
 	panel.Children(func() {
-		c.renderPanelHeader(cUI, pal, fullscreen, blocked, panelW)
+		c.renderPanelHeader(cUI, pal, fullscreen, blocked, panelW, opts)
 
 		if blocked {
 			c.renderBlockedCover(cUI, pal, fullscreen, provCfg.Enabled)
@@ -104,7 +125,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 		}
 
 		c.renderMessageStream(cUI, pal, fullscreen, chrome)
-		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && c.messagesScroll.Y > theme.Space2 {
+		if glassShell && !opts.FloatingGlass && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && c.messagesScroll.Y > theme.Space2 {
 			bui.GlassTopScrollEdge(cUI, "ai-header-scroll-edge", pal.Glass(false).SlabBG)
 		}
 		if floatingComposer {
@@ -154,7 +175,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.renderAttachmentLightbox(cUI)
 }
 
-func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32) {
+func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32, opts PanelRenderOptions) {
 	c.mu.RLock()
 	pluginMode := c.isCurrentPluginModeLocked()
 	title := theme.Tr("新会话", "New Chat")
@@ -166,8 +187,8 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 	histOpen := c.historyOpen
 	c.mu.RUnlock()
 
-	glassShell := theme.GlassShellEnabled()
-	header := bui.DockHeader(cUI, "ai-header", !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()), fullscreen)
+	glassShell := c.panelGlassStyle()
+	header := bui.DockHeaderGlass(cUI, "ai-header", !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()), fullscreen, glassShell)
 
 	var histAnchor ui.Element
 	renderHeaderButtons := func() {
@@ -216,22 +237,37 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			}
 		}
 
-		fsIcon := icons.WindowMax
-		fsTip := theme.Tr("全屏", "Full screen")
-		if fullscreen {
-			fsIcon = icons.WindowRestore
-			fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
-		}
-		fsBtn := bui.IconButton(cUI, fsIcon, bui.IconButtonOptions{
-			ID:      "ai-fullscreen-toggle",
-			Label:   fsTip,
-			Tooltip: fsTip,
-			Active:  fullscreen,
-			Size:    btnSize,
-			Radius:  btnRad,
-		})
-		if fsBtn.Clicked() {
-			c.ToggleFullscreen()
+		if opts.OnClose != nil {
+			closeTip := theme.Tr("关闭面板", "Close panel")
+			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
+				ID:       "ai-overlay-close",
+				Label:    closeTip,
+				Tooltip:  closeTip,
+				Shortcut: bui.FormatShortcutDisplay(opts.CloseShortcut),
+				Size:     btnSize,
+				Radius:   btnRad,
+			})
+			if closeBtn.Clicked() {
+				opts.OnClose()
+			}
+		} else {
+			fsIcon := icons.WindowMax
+			fsTip := theme.Tr("全屏", "Full screen")
+			if fullscreen {
+				fsIcon = icons.WindowRestore
+				fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
+			}
+			fsBtn := bui.IconButton(cUI, fsIcon, bui.IconButtonOptions{
+				ID:      "ai-fullscreen-toggle",
+				Label:   fsTip,
+				Tooltip: fsTip,
+				Active:  fullscreen,
+				Size:    btnSize,
+				Radius:  btnRad,
+			})
+			if fsBtn.Clicked() {
+				c.ToggleFullscreen()
+			}
 		}
 	}
 	header.Children(func() {
@@ -288,7 +324,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		}
 		panelBox = ui.Rect{X: px, Y: 0, W: panelW, H: winH}
 	}
-	glassShell := theme.GlassShellEnabled()
+	glassShell := c.panelGlassStyle()
 	headerH, inset, buttonSize := theme.DockHeaderHeight, theme.Space8, theme.ChromeBoxSize
 	if fullscreen {
 		headerH = theme.TitleBarHeight

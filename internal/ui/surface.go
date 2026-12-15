@@ -219,6 +219,16 @@ func GlassDrawerSurface(el ui.Element) ui.Element {
 	return FloatingSurface(el, FloatingDrawer)
 }
 
+// GlassFloatingPanelSurface styles a floating side panel (such as the AI panel
+// floating above a fullscreen MindMap canvas) as a frosted translucent glass
+// slab with real backdrop blur, hairline specular border, top highlight, and
+// elevation shadow, even when the outer window uses the classic solid shell.
+func GlassFloatingPanelSurface(el ui.Element) ui.Element {
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.MenuTint, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, true)
+}
+
 // GlassCapsuleSurface styles titlebar and panel capsules with refracting glass.
 func GlassCapsuleSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()

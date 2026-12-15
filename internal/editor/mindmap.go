@@ -24,6 +24,23 @@ func init() {
 
 const maxMindMapImportBytes = 32 * 1024 * 1024 // 32 MiB hard read cap for imported files
 
+// MindMapAIHost carries workspace AI overlay state into fullscreen MindMap chrome.
+type MindMapAIHost struct {
+	AIOpen            bool
+	AIShortcut        string
+	OnToggleAI        func()
+	RightOverlayInset float32
+	BlockEscape       bool
+}
+
+// SetMindMapAIHost updates workspace AI overlay integration for MindMap blocks.
+func (s *Session) SetMindMapAIHost(host MindMapAIHost) {
+	if s == nil {
+		return
+	}
+	s.mindMapAIHost = host
+}
+
 // SetMindMapConfig updates the native MindMap renderer configuration.
 func (s *Session) SetMindMapConfig(cfg mindmap.Config) {
 	if s == nil {
@@ -621,6 +638,11 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 				s.onMindMapShortcutsSeen()
 			}
 		},
+		AIOpen:            s.mindMapAIHost.AIOpen,
+		AIShortcut:        s.mindMapAIHost.AIShortcut,
+		OnToggleAI:        s.mindMapAIHost.OnToggleAI,
+		RightOverlayInset: s.mindMapAIHost.RightOverlayInset,
+		BlockEscape:       s.mindMapAIHost.BlockEscape,
 		OnRequestFocus: func() {
 			if idx := s.blockIndexByID(blockID); idx >= 0 {
 				s.focusedBlock = idx
@@ -803,6 +825,46 @@ func (s *Session) OpenFirstMindMapTutorial(firstRun bool) bool {
 		return true
 	}
 	return false
+}
+
+func (s *Session) activeMindMapForSelection(c *ui.Context) (blockIdx int, blockID model.BlockID, st *mindmap.BlockState) {
+	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
+		return -1, 0, nil
+	}
+	// 1. A fullscreen MindMap always owns selection context.
+	for i := range s.doc.Blocks {
+		b := &s.doc.Blocks[i]
+		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
+			continue
+		}
+		if st := s.mindMapStates[b.ID]; st != nil && st.Fullscreen {
+			return i, b.ID, st
+		}
+	}
+	// 2. If the editor has a regular text/block selection, let text selection win.
+	if s.hasNonEmptySelection() {
+		return -1, 0, nil
+	}
+	// 3. Otherwise check the currently focused MindMap block (persists even after
+	//    clicking into the AI composer so the selection chip stays attached).
+	if s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) && s.isMindMapBlock(s.focusedBlock) {
+		b := &s.doc.Blocks[s.focusedBlock]
+		if st := s.mindMapStates[b.ID]; st != nil {
+			return s.focusedBlock, b.ID, st
+		}
+	}
+	if c != nil {
+		for i := range s.doc.Blocks {
+			b := &s.doc.Blocks[i]
+			if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
+				continue
+			}
+			if st := s.mindMapStates[b.ID]; st != nil && st.HasFocus(c) {
+				return i, b.ID, st
+			}
+		}
+	}
+	return -1, 0, nil
 }
 
 func (s *Session) syncMindMapLayoutsToDoc() {

@@ -49,6 +49,11 @@ type Callbacks struct {
 	OnHostNavKey      func(key ui.Key, mods ui.Modifiers) bool
 	OnTutorialSeen    func()
 	OnShortcutsSeen   func()
+	AIOpen            bool
+	AIShortcut        string
+	OnToggleAI        func()
+	RightOverlayInset float32
+	BlockEscape       bool
 	ReadOnly          bool
 }
 
@@ -4976,7 +4981,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				st.renderFullscreenEscHint(c, id, cfg)
 			}
 		})
-		if st.Fullscreen && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
+		if st.Fullscreen && !cb.BlockEscape && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
 			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
 			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
 			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
@@ -5357,6 +5362,26 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						if st.View == ViewMap {
 							st.focusCanvas(c, cb)
 						}
+						c.Invalidate()
+					}
+				}
+
+				if fullscreen && cb.OnToggleAI != nil {
+					aiTip := theme.Tr("AI 助手", "AI Assistant")
+					aiOpts := bui.IconButtonOptions{
+						ID:          "mm-ai-" + id,
+						Label:       aiTip,
+						Tooltip:     aiTip,
+						Shortcut:    bui.FormatShortcutDisplay(cb.AIShortcut),
+						Size:        btnSize,
+						IconSize:    theme.IconAction,
+						Radius:      btnRadius,
+						Active:      cb.AIOpen,
+						ActiveStyle: bui.ActiveAccent,
+					}
+					aiBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.AIAssistant, aiOpts))
+					if aiBtn.Clicked() {
+						cb.OnToggleAI()
 						c.Invalidate()
 					}
 				}
@@ -6678,7 +6703,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
 			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
 		if showTabs {
-			st.renderTabs(c, id, cw, zoomHUDWidth(cw), theme.Space10, cb)
+			rightInset := float32(0)
+			if fullscreen && cb.RightOverlayInset > 0 {
+				rightInset = cb.RightOverlayInset
+			}
+			st.renderTabs(c, id, cw, zoomHUDWidth(max(cw-rightInset, 0))+rightInset, theme.Space10, cb)
 		}
 		st.renderZoomHUD(c, id, cb)
 	}
@@ -7625,13 +7654,18 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
+	rightInset := float32(0)
+	if st.Fullscreen && cb.RightOverlayInset > 0 {
+		rightInset = cb.RightOverlayInset
+	}
 	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Shrink(0).
 		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
 		TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
-	mapBar(hud.Absolute().Right(theme.Space10).Bottom(theme.Space10))
+	mapBar(hud.Absolute().Right(theme.Space10 + rightInset).Bottom(theme.Space10))
 	buttonH := theme.GlassCapsuleBtnSize
-	wide := st.LastCanvasW >= 710
-	medium := st.LastCanvasW >= 430
+	availW := max(st.LastCanvasW-rightInset, 0)
+	wide := availW >= 710
+	medium := availW >= 430
 	hud.Children(func() {
 		if wide {
 			outBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
