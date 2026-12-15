@@ -246,6 +246,7 @@ type BlockState struct {
 	inlineRenderedLastFrame    bool
 	inlineCanvasW              float32
 	inlineCanvasH              float32
+	inlineHeightOverride       float32
 	lastCfg                    Config
 	lastCfgSet                 bool
 	reduceMotion               bool
@@ -3926,6 +3927,9 @@ func mindMapHintBandHeight() float32 {
 }
 
 func (st *BlockState) inlineCanvasHeight(cfg Config) float32 {
+	if st.inlineHeightOverride > 0 {
+		return st.inlineHeightOverride
+	}
 	height := cfg.InlineHeightDIP()
 	if theme.GlassShellEnabled() && st.editorBoundsValid && st.editorBounds.H > 0 {
 		// Leave room for the title of the note and the card's own controls on short windows.
@@ -4022,7 +4026,9 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		borderCol = pal.Accent.Alpha(0.55)
 	}
 
-	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
+	// Clip the complete surface, including custom canvas painting and floating controls.
+	card := ui.Column(c.Key("mm-card-"+id)).FillWidth().Clip().
+		ClipInset(0, 0, 0, 0, theme.RadiusMenuG)
 	bui.DisableContextMenu(card)
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card).Background(pal.CodeBG)
@@ -4091,6 +4097,30 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		st.renderBody(c, id, st.inlineCanvasHeight(cfg), false, cb)
 		if cfg.ShowHints && st.View == ViewOutline {
 			st.renderHintBar(c, id, cb)
+		}
+		if !cb.ReadOnly {
+			grip := ui.Box(c.Key("mm-height-" + id)).Absolute().
+				Left(theme.RadiusMenuG).Right(theme.RadiusMenuG).Bottom(0).
+				Height(theme.ResizeHitWidth).Cursor(ui.CursorResizeNS).ZIndex(5)
+			_, dy, held := grip.Dragged()
+			if held && dy != 0 {
+				st.inlineHeightOverride = max(180, min(1600, st.inlineCanvasHeight(cfg)+dy))
+				c.Invalidate()
+			}
+			if grip.DoubleClicked() {
+				st.inlineHeightOverride = 0
+				c.Invalidate()
+			}
+			if card.Hovered() || held {
+				color := pal.TextSecondary
+				if grip.Hovered() || held {
+					color = pal.Accent
+				}
+				grip.Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(ui.Rect{X: r.X + (r.W-theme.Space24)/2, Y: r.Y + (r.H-theme.Space4)/2,
+						W: theme.Space24, H: theme.Space4}, color, theme.RadiusPill)
+				})
+			}
 		}
 	})
 	return !st.IsFullscreenOverlayActive() && card.Hovered()
