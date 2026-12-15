@@ -1601,7 +1601,7 @@ type zoomGlide struct {
 const (
 	focusDuration    = 150 * time.Millisecond
 	camGlideDuration = 200 * time.Millisecond
-	zoomGlideRate    = 22.0 // exponential damping rate (1/s); ~95% settled in ~135ms
+	zoomGlideRate    = 19.0 // exponential damping rate (1/s); ~95% settled in ~158ms
 )
 
 // trackFocus notices selection and edit changes wherever they came from
@@ -6708,14 +6708,15 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 	if ev.Momentum || st.Panning {
 		return false
 	}
+	const sensitivity = 0.85 // Scale logarithmic deltas equally in both directions.
 	switch {
 	case ev.Kind == ui.InputZoom:
 		if !(ev.Scale > 0) || ev.Scale == 1 {
 			return false
 		}
-		scale := clampFloat32(ev.Scale, 0.5, 2.0)
+		scale := float32(math.Pow(float64(clampFloat32(ev.Scale, 0.5, 2.0)), sensitivity))
 		if runtime.GOOS != "windows" {
-			// Native trackpad pinch: 1:1 with fingers.
+			// Keep native pinch feedback immediate.
 			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*scale)
 			return true
 		}
@@ -6730,7 +6731,7 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		} else if delta < -0.5 {
 			delta = -0.5
 		}
-		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(delta)))
+		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(delta*sensitivity)))
 		return true
 	default:
 		notchUnit := 40.0
@@ -6743,9 +6744,9 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		} else if notches < -4 {
 			notches = -4
 		}
-		// ~20% per notch; rapid consecutive ticks accumulate directly into the
+		// ~16.5% per notch; rapid consecutive ticks accumulate directly into the
 		// glide target and follow macOS wheel acceleration naturally.
-		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(notches*0.18)))
+		st.zoomBySmooth(ev.X, ev.Y, float32(math.Exp(notches*0.18*sensitivity)))
 		return true
 	}
 }
