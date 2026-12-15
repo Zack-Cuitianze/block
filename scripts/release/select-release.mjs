@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EN_FOOTER, ZH_FOOTER } from "./release-notes-check.mjs";
-import { buildReleaseNotes, isExcludedCommit, listCommits } from "./release-notes.mjs";
+import { buildReleaseNotes, isExcludedCommit, listCommits, splitCommitNotes } from "./release-notes.mjs";
 import { isAncestor, resolveReleaseRange } from "./release-range.mjs";
 
 export const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -541,7 +541,10 @@ async function main() {
         target,
         `${JSON.stringify({ headSha, force, channel, currentVersion, version, previous, rangeSpec, commits }, null, 2)}\n`,
       );
+      const { missing } = splitCommitNotes(userCommits);
       writeOutputs({
+        notes_base: missing[0]?.sha || "",
+        notes_tip: missing.at(-1)?.sha || "",
         needs_release: outputFlag(true),
         channel,
         version,
@@ -556,6 +559,10 @@ async function main() {
   const userCommits = commits.filter((commit) => !isExcludedCommit(commit));
   let notes = await buildReleaseNotes({ version, commits });
   warnGeneration(notes);
+  if (notes.counts) {
+    const { supplied, cached, pending } = notes.counts;
+    summary(`更新说明按提交统计：直接采用 ${supplied}，缓存复用 ${cached}，模型补写 ${pending}。`);
+  }
 
   if (previous && notes.skip && !force) {
     summary(`自 ${previous.tag_name} 以来${notes.reason}（共扫描 ${commits.length} 条提交），跳过自动发布。`);
@@ -607,6 +614,7 @@ async function main() {
     commit: headSha,
     previousTag: previous?.tag_name || null,
     notesSource: notes.source || "fallback",
+    notesCounts: notes.counts,
     notesModel: notes.generationFailed ? "" : (notes.model || ""),
     generationFailed: Boolean(notes.generationFailed),
     generationFailure: notes.generationFailed ? (notes.reason || "") : "",

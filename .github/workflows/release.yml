@@ -55,6 +55,8 @@ jobs:
     outputs:
       build: ${{ steps.preflight.outputs.needs_release || 'no' }}
       version: ${{ steps.preflight.outputs.version }}
+      notes_base: ${{ steps.preflight.outputs.notes_base }}
+      notes_tip: ${{ steps.preflight.outputs.notes_tip }}
       release_tag: ${{ steps.preflight.outputs.release_tag }}
       sync_only_tag: ${{ steps.preflight.outputs.sync_only_tag || '' }}
       verify_windows: ${{ steps.win_verify.outputs.run || 'no' }}
@@ -117,13 +119,30 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: release-preflight-${{ env.SOURCE_SHA }}
+      - name: Restore previously generated notes for this range
+        if: needs.prepare.outputs.notes_base != ''
+        id: reuse
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/block-notes.json
+          key: notes-v1-${{ needs.prepare.outputs.notes_base }}-${{ needs.prepare.outputs.notes_tip }}
+          restore-keys: notes-v1-${{ needs.prepare.outputs.notes_base }}-
       - name: Generate release plan from the selected range
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BLOCK_USE_PREFLIGHT: '1'
+          BLOCK_NOTES_CACHE: ${{ runner.temp }}/block-notes.json
         run: node scripts/release/select-release.mjs
+      - name: Save notes before a newer push can supersede packaging
+        if: needs.prepare.outputs.notes_base != '' && steps.reuse.outputs.cache-hit != 'true' && steps.check.outputs.should_build == 'yes'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/block-notes.json
+          key: notes-v1-${{ needs.prepare.outputs.notes_base }}-${{ needs.prepare.outputs.notes_tip }}
       - uses: actions/upload-artifact@v4
         if: steps.check.outputs.should_build == 'yes'
         with:

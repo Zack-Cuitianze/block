@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -513,11 +513,7 @@ export function formatCommitNote({ releaseType, releaseNote, releaseNoteEn }) {
   );
 }
 
-export async function buildReleaseNotes({ version, commits, env = process.env }) {
-  const userCommits = commits.filter((commit) => !isExcludedCommit(commit));
-  if (userCommits.length === 0) {
-    return { skip: true, reason: "没有面向用户的新提交", markdown: "" };
-  }
+export function splitCommitNotes(userCommits) {
   const drafts = [];
   const missing = [];
   for (const commit of userCommits) {
@@ -528,18 +524,55 @@ export async function buildReleaseNotes({ version, commits, env = process.env })
       missing.push(commit);
     }
   }
+  return { drafts, missing };
+}
+
+// 模型可能把几次提交写成一条。只复用完整匹配的提交前缀，不拆分或猜测条目归属。
+function cachedNotes(path, missing) {
+  if (!path || !missing.length) return null;
+  try {
+    const { shas, markdown } = JSON.parse(readFileSync(path, "utf8"));
+    if (!Array.isArray(shas) || !shas.length || shas.length > missing.length ||
+        !shas.every((sha, i) => sha === missing[i].sha)) return null;
+    const validated = validateReleaseNotes(markdown);
+    if (!validated || listedItems(validated) < minRequiredBullets(shas.length)) return null;
+    return { count: shas.length, markdown: validated };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildReleaseNotes({ version, commits, env = process.env }) {
+  const userCommits = commits.filter((commit) => !isExcludedCommit(commit));
+  if (userCommits.length === 0) {
+    return { skip: true, reason: "没有面向用户的新提交", markdown: "" };
+  }
+  const { drafts, missing } = splitCommitNotes(userCommits);
+  const cachePath = env.BLOCK_NOTES_CACHE;
+  const cached = cachedNotes(cachePath, missing);
+  const pending = missing.slice(cached?.count || 0);
+  const generated = cached ? [cached.markdown] : [];
   let model = "";
-  if (missing.length) {
-    const polished = await polishReleaseNotes({ version, commits: missing, env });
+  if (pending.length) {
+    const polished = await polishReleaseNotes({ version, commits: pending, env });
     if (polished.status !== "polished" || !polished.markdown) {
       return { skip: false, source: "none", generationFailed: true, reason: polished.reason, markdown: "" };
     }
     model = polished.model;
-    drafts.push(polished.markdown);
+    generated.push(polished.markdown);
+    if (cachePath) {
+      const snapshot = { shas: missing.map((c) => c.sha), markdown: mergePolishedBatches(generated) };
+      try {
+        writeFileSync(cachePath, JSON.stringify(snapshot));
+      } catch {
+        console.warn("未能保存补写的更新说明，不影响本次发布。");
+      }
+    }
   }
   return {
-    skip: false, source: model ? "polished" : "commits", model, generationFailed: false,
-    markdown: mergePolishedBatches(drafts),
+    skip: false, source: model ? "polished" : cached ? "cache" : "commits", model, generationFailed: false,
+    counts: { supplied: drafts.length, cached: cached?.count || 0, pending: pending.length },
+    markdown: mergePolishedBatches([...drafts, ...generated]),
   };
 }
 
