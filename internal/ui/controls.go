@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"math"
+
 	"block/internal/icons"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -793,7 +795,9 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			hint := ui.Text(c.Key("menu-hint"), item.Hint).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
 				TextColor(muted).SingleLine().Shrink(0)
 			if item.HintFlex {
-				hint.Grow(1).Basis(0).MinWidth(MenuPx(theme.Space24 * 5)).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
+				hintW, _ := c.MeasureText(0, ui.Span{Text: item.Hint, Font: "monospace", Size: MenuPx(theme.FontMeta)})
+				hintMin := min(float32(math.Ceil(float64(hintW)))+1, MenuPx(theme.Space24*3))
+				hint.Grow(1).Basis(0).MinWidth(hintMin).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
 			}
 		} else if item.Shortcut != "" {
 			ShortcutLabel(c.Key("menu-shortcut"), item.Shortcut, ShortcutLabelStyle{

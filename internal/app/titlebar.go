@@ -1869,7 +1869,6 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 					pluginui.DrawDuoSpec(c, icSpec, size, colors)
 				}
 			}
-			spec.Hint, spec.HintFlex = pmItem.PluginName, true
 			group = append(group, spec)
 		}
 		return append(items, blockui.PluginMenuGroup(group, &p.MenuState.PluginMenuExpanded)...)
@@ -2074,7 +2073,6 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 				pluginui.DrawDuoSpec(c, icSpec, size, colors)
 			}
 		}
-		spec.Hint, spec.HintFlex = pmItem.PluginName, true
 		pluginItems = append(pluginItems, spec)
 	}
 	pluginItems = blockui.PluginMenuGroup(pluginItems, &p.MenuState.PluginMenuExpanded)

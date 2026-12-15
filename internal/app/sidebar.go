@@ -3090,7 +3090,6 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								pluginui.DrawDuoSpec(c, icSpec, size, colors)
 							}
 						}
-						spec.Hint, spec.HintFlex = pmItem.PluginName, true
 						pluginItems = append(pluginItems, spec)
 					}
 				}
