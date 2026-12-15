@@ -1062,6 +1062,14 @@ func hoverBridgeHit(n *Node, wx, wy, targetX, targetHalfH, hitPad float32) bool 
 // on activeIDs (hovered node, then the single selected node) and preserving a tapered
 // hover bridge between the node edge and that button or fold capsule.
 func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, scale float32) HitResult {
+	hit := hitActionsCore(root, activeIDs, readOnly, wx, wy, scale)
+	if hit.Node != nil || root == nil {
+		return hit
+	}
+	return hitTestExtendedAtScale(root, wx, wy, scale)
+}
+
+func hitActionsCore(root *Node, activeIDs [2]int, readOnly bool, wx, wy, scale float32) HitResult {
 	if root == nil {
 		return HitResult{}
 	}
@@ -1105,8 +1113,7 @@ func HitTestWithActions(root *Node, activeIDs [2]int, readOnly bool, wx, wy, sca
 			}
 		}
 	}
-	// Extended row / connector grab zones come last so they never steal the hover bridge.
-	return hitTestExtendedAtScale(root, wx, wy, scale)
+	return HitResult{}
 }
 
 // nodeDiffActionButtonsAtScale places the ✓ / ✕ circular action buttons just outside
@@ -1926,6 +1933,7 @@ type PaintOptions struct {
 
 	// Active selected annotation mark ID (frame / summary / relation).
 	SelectedMarkID string
+	HoveredMarkID  string
 	relationDrag   *relationDrag
 
 	// Live dashed relation preview while picking the destination topic.
@@ -2042,7 +2050,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				break
 			}
 		}
-		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID)
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
 		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)

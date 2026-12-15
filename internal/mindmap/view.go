@@ -117,14 +117,16 @@ type BlockState struct {
 	BoxCurrX     float32
 	BoxCurrY     float32
 
-	DragNodeID   int
-	DragActive   bool
-	DragStartX   float32
-	DragStartY   float32
-	DragCurrX    float32
-	DragCurrY    float32
-	DragTargetID int
-	DragPos      DragDropPos
+	DragNodeID    int
+	dragFrame     []*Node
+	hoveredMarkID string
+	DragActive    bool
+	DragStartX    float32
+	DragStartY    float32
+	DragCurrX     float32
+	DragCurrY     float32
+	DragTargetID  int
+	DragPos       DragDropPos
 
 	// Central-topic drag on a multi-topic canvas (moves the whole tree).
 	TopicDragID     int
@@ -1552,6 +1554,7 @@ func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
 
 func (st *BlockState) resetDrag() {
 	st.relationDrag = nil
+	st.dragFrame = nil
 	st.DragNodeID = 0
 	st.DragActive = false
 	st.DragTargetID = 0
@@ -2298,6 +2301,9 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 }
 
 func (st *BlockState) dragBranches(dragged *Node) []*Node {
+	if len(st.dragFrame) > 0 && st.dragFrame[0] == dragged {
+		return st.dragFrame
+	}
 	if st.SelectedIDs[dragged.ID] {
 		return st.topLevelSelectedNodesExcludingRoot()
 	}
@@ -2336,7 +2342,9 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 		n.Parent = parent
 		st.motionFor(n).born = now
 	}
-	st.SelectedID = dragged.ID
+	if len(st.dragFrame) == 0 {
+		st.SelectedID = dragged.ID
+	}
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 }
@@ -4219,7 +4227,8 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 	if st != nil {
 		st.tabFocusClaimedThisFrame = false
 		st.EditingID = 0
-		st.DragNodeID = 0
+		st.dragFrame = nil
+	st.DragNodeID = 0
 		st.DragActive = false
 		st.TopicDragID = 0
 		st.TopicDragActive = false
@@ -5648,7 +5657,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if !cb.ReadOnly && st.tool == "" && st.beginRelationDrag(wx, wy) {
 				return true
 			}
-			hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, wx, wy, st.Camera.Scale)
+			hit, marker := st.canvasHit(foldIDs, cb.ReadOnly, wx, wy)
 			if !cb.ReadOnly && st.tool != "" && hit.Node != nil {
 				kind := st.tool
 				st.tool = ""
@@ -5668,13 +5677,21 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			st.tool = ""
 			if !cb.ReadOnly && hit.Node == nil {
-				if m, ok := st.hitMarker(wx, wy); ok {
+				if m := marker; m.ID != "" {
 					st.anchor = ui.Rect{X: st.canvasRect.X + ev.X, Y: st.canvasRect.Y + ev.Y}
 					if ev.Clicks >= 2 && m.Kind != "frame" {
 						st.openMark(m)
 						st.focusField = true
 					} else {
 						st.selectMark(m.ID)
+						if m.Kind == "frame" && ev.Clicks == 1 && ev.Mods == 0 {
+							if a := findMarkerShape(st.Root, m.ID); a != nil && !a.nodes[0].IsTopic() {
+								st.dragFrame = a.nodes
+								st.DragNodeID = a.nodes[0].ID
+								st.DragStartX, st.DragStartY = ev.X, ev.Y
+								st.DragCurrX, st.DragCurrY = ev.X, ev.Y
+							}
+						}
 					}
 					return true
 				}
@@ -5786,14 +5803,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.clearPanGesture(false)
 					if menu {
 						// Dragging needs no hit test. Resolve a click at its original press point.
-						hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, downWX, downWY, st.Camera.Scale)
+						hit, hitMark := st.canvasHit(foldIDs, cb.ReadOnly, downWX, downWY)
 						var hitNode int
-						var hitMark mark
-						var hasMark bool
 						if hit.Node != nil && hit.Kind != HitNone {
 							hitNode = hit.Node.ID
-						} else {
-							hitMark, hasMark = st.hitMarker(downWX, downWY)
 						}
 						cbRect := st.canvasRect
 						st.resetTools()
@@ -5806,7 +5819,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 							}
 							st.selectedMarkID = ""
 							st.popup = "ctx-node"
-						case hasMark && !cb.ReadOnly:
+						case hitMark.ID != "" && !cb.ReadOnly:
 							st.selectMark(hitMark.ID)
 							st.ctxDirect = true
 							st.anchor = ui.Rect{X: cbRect.X + ev.X, Y: cbRect.Y + ev.Y}
@@ -5836,7 +5849,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				return true
 			}
 			if st.DragNodeID != 0 {
-				if !ev.Canceled && !st.DragActive {
+				if !ev.Canceled && !st.DragActive && len(st.dragFrame) == 0 {
 					st.setSingleSelection(st.DragNodeID)
 				}
 				// Re-resolve the drop at the actual release point, not the last move.
@@ -6103,6 +6116,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if st.finishGesture(c) && canvasHovered && !handReady {
 		st.refreshHoverAt(st.pointerX, st.pointerY, cb.ReadOnly)
 	}
+	if !canvasHovered || handReady || st.DragActive {
+		st.hoveredMarkID = ""
+	}
 	if !canvasHovered {
 		st.pointerIn = false
 	}
@@ -6131,6 +6147,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		canvas.Cursor(ui.CursorGrabbing)
 	case st.panState == "pressed" || (canvasHovered && handReady):
 		canvas.Cursor(ui.CursorGrab)
+	case canvasHovered && st.hoveredMarkID != "" && !cb.ReadOnly:
+		canvas.Cursor(ui.CursorPointer)
 	case st.tool != "" || st.BoxSelecting:
 		canvas.Cursor(ui.CursorCrosshair)
 	case canvasHovered && st.HoveredID != 0:
@@ -6315,14 +6333,15 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			LinkStatusFn: func(target string) LinkStatus {
 				return st.resolveLinkStatusCached(now, target, cb)
 			},
-			FindActive:          st.FindOpen && strings.TrimSpace(st.FindQuery) != "",
-			FindMatchIDs:        st.FindMatchSet,
-			FindCurrentID:       findCurID,
-			BoxSelectActive:     boxActive,
-			BoxSelectRect:       st.boxSelectRect(),
-			SelectedMarkID:      st.selectedMarkID,
-			relationDrag:    st.relationDrag,
-			FoldButtonID:        st.foldButtonID,
+			FindActive:      st.FindOpen && strings.TrimSpace(st.FindQuery) != "",
+			FindMatchIDs:    st.FindMatchSet,
+			FindCurrentID:   findCurID,
+			BoxSelectActive: boxActive,
+			BoxSelectRect:   st.boxSelectRect(),
+			SelectedMarkID: st.selectedMarkID,
+			HoveredMarkID: st.hoveredMarkID,
+			relationDrag: st.relationDrag,
+			FoldButtonID: st.foldButtonID,
 		}
 		if st.mapMotionEnabled() {
 			opt.motions = st.motions
@@ -6335,6 +6354,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		if st.DragActive && st.DragNodeID != 0 {
 			opt.DragNodeID = st.DragNodeID
+			if len(st.dragFrame) > 0 {
+				opt.SelectedIDs = make(map[int]bool, len(st.dragFrame))
+				for _, member := range st.dragFrame {
+					opt.SelectedIDs[member.ID] = true
+				}
+			}
 			opt.DragTargetID = st.DragTargetID
 			opt.DragPos = st.DragPos
 			opt.DragGhostX = st.DragCurrX
@@ -6668,7 +6693,8 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 		return
 	}
 	wx, wy := st.Camera.ScreenToWorld(sx, sy)
-	hit := HitTestWithActions(st.Root, st.foldButtonIDs(), readOnly, wx, wy, st.Camera.Scale)
+	hit, m := st.canvasHit(st.foldButtonIDs(), readOnly, wx, wy)
+	st.hoveredMarkID = m.ID
 	if hit.Node != nil {
 		st.HoveredID = hit.Node.ID
 		st.HoveredHit = hit.Kind

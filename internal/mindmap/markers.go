@@ -186,19 +186,51 @@ func includeMarkers(root *Node, b Bounds) Bounds {
 	}
 	return b
 }
+
+// Painted controls and topics win over annotations. Only then use generous
+// invisible row and connector targets, consistently for hover and both buttons.
+func (st *BlockState) canvasHit(ids [2]int, readOnly bool, x, y float32) (HitResult, mark) {
+	hit := hitActionsCore(st.Root, ids, readOnly, x, y, st.Camera.Scale)
+	if hit.Kind != HitNone || st.Root == nil {
+		return hit, mark{}
+	}
+	if !readOnly && st.tool == "" {
+		if m, ok := st.hitMarker(x, y); ok {
+			return HitResult{}, m
+		}
+	}
+	if hit.Node == nil {
+		hit = hitTestExtendedAtScale(st.Root, x, y, st.Camera.Scale)
+	}
+	return hit, mark{}
+}
+
 func (st *BlockState) hitMarker(x, y float32) (mark, bool) {
 	pad := 6 / max(.1, st.Camera.Scale)
-	for _, a := range markerShapes(st.Root) {
+	var marks []*markerShape
+	if st.scene != nil && st.layoutCacheValid && st.layoutCacheRoot == st.Root && st.reflow.start.IsZero() {
+		marks = st.scene.marks
+	} else {
+		marks = markerShapes(st.Root)
+	}
+	var frame *markerShape
+	for _, a := range marks {
 		b, l := a.bounds, a.label
 		if l.W > 0 && x >= l.X && x <= l.X+l.W && y >= l.Y && y <= l.Y+l.H {
 			return a.mark, true
 		}
 		if a.Kind == "frame" {
-			framePad := pad
-			if a.Style == 2 {
-				framePad = 12 / max(.1, st.Camera.Scale)
+			if x >= b.MinX-pad && x <= b.MaxX+pad && y >= b.MinY-pad && y <= b.MaxY+pad && (frame == nil || b.Width()*b.Height() < frame.bounds.Width()*frame.bounds.Height()) {
+				frame = a
 			}
-			if x >= b.MinX-framePad && x <= b.MaxX+framePad && y >= b.MinY-framePad && y <= b.MaxY+framePad && min(x-b.MinX, b.MaxX-x, y-b.MinY, b.MaxY-y) <= framePad {
+		}
+		if a.Kind == "summary" && y >= b.MinY-pad && y <= b.MaxY+pad {
+			edge := b.MaxX
+			if a.dir < 0 {
+				edge = b.MinX
+			}
+			dx := (x - edge) * a.dir
+			if dx >= 9-pad && dx <= 30+pad {
 				return a.mark, true
 			}
 		}
@@ -212,6 +244,9 @@ func (st *BlockState) hitMarker(x, y float32) (mark, bool) {
 				u, v = xx, yy
 			}
 		}
+	}
+	if frame != nil {
+		return frame.mark, true
 	}
 	return mark{}, false
 }
@@ -256,7 +291,7 @@ func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.P
 	p.StrokePath(&path, 1.7, pal.Accent)
 }
 
-func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID string) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -286,6 +321,9 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 			alpha := float32(.06)
 			if a.Style == 2 {
 				alpha = .17
+			}
+			if !selected && a.ID == hoveredMarkID {
+				alpha += .045
 			}
 			p.Fill(rect, col.Alpha(alpha), rad)
 			if a.Style == 0 {
