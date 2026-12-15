@@ -1014,17 +1014,11 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 	if c.mdOpts.LoadImage == nil {
 		c.mdOpts.LoadImage = c.loadMarkdownImage
 	}
+	if c.mdOpts.CodeLink == nil {
+		c.mdOpts.CodeLink = c.resolveAICodeLink
+	}
 	if c.mdOpts.OnLink == nil {
-		c.mdOpts.OnLink = func(url string) {
-			if ui.SafeToOpen(url) {
-				cUI := c.services
-				cUI.OpenURL(url)
-				return
-			}
-			if c.host != nil && url != "" && !strings.HasPrefix(url, "#") {
-				_ = c.host.OpenNote(url, 0)
-			}
-		}
+		c.mdOpts.OnLink = c.openAILink
 	}
 	return &c.mdOpts
 }

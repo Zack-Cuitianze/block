@@ -244,6 +244,7 @@ type Controller struct {
 	mdOpts              markdown.Options
 	mdThemeKey          mdPaletteKey
 	mdImageScope        string // note folder and notebook mdOpts' images resolved against
+	linkProbe           aiLinkProbeCache
 	streamCache         *chatStreamCache
 
 	pickIndex        int
