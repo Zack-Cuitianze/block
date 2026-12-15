@@ -691,16 +691,12 @@ func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 	}
 	s.releaseChannel = norm
 	s.channelChosen = true
+	// A running download suppresses CheckAsync. Stop it in either direction
+	// so the new channel can choose its own target and incremental patch.
+	resumeAuto := s.downloadRunning && s.autoDownload
 	var dlCancel context.CancelFunc
-	if norm == ReleaseStable && s.downloadRunning && s.latestEntry != nil && s.latestEntry.IsNightly() {
-		dlCancel = s.downloadCancel
-		s.downloadCancel = nil
-		s.downloadGen++
-		s.downloadRunning = false
-		s.preparing = false
-		s.speedMBps = 0
-		s.percent = 0
-		s.downloadedBytes = 0
+	if s.downloadRunning {
+		dlCancel, _ = s.cancelDownloadLocked()
 	}
 	if s.readyRecord != nil && !s.readyAllowedForChannelLocked(s.readyRecord) {
 		s.dropReadyLocked()
@@ -718,6 +714,10 @@ func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 		s.cfg.OnReleaseChannelChanged(norm)
 	}
 	s.notify()
+	if resumeAuto {
+		s.runScheduledCycle()
+		return
+	}
 	s.CheckAsync(false)
 }
 
@@ -983,22 +983,27 @@ func (s *Service) startProbeChannelsAsync(channels []string, retestGen uint64) {
 	}()
 }
 
-// CancelDownload cancels an in-progress download and returns to StatusAvailable.
-func (s *Service) CancelDownload() {
-	s.mu.Lock()
+func (s *Service) cancelDownloadLocked() (context.CancelFunc, <-chan struct{}) {
 	cancel := s.downloadCancel
-	done := s.downloadDone
 	s.downloadCancel = nil
-	if !s.downloadRunning {
-		s.mu.Unlock()
-		return
-	}
 	s.downloadGen++
 	s.downloadRunning = false
 	s.preparing = false
 	s.speedMBps = 0
 	s.percent = 0
 	s.downloadedBytes = 0
+	s.totalBytes = 0
+	return cancel, s.downloadDone
+}
+
+// CancelDownload cancels an in-progress download and returns to StatusAvailable.
+func (s *Service) CancelDownload() {
+	s.mu.Lock()
+	if !s.downloadRunning {
+		s.mu.Unlock()
+		return
+	}
+	cancel, done := s.cancelDownloadLocked()
 	if s.latestEntry != nil {
 		s.status = StatusAvailable
 	} else {
@@ -1384,6 +1389,7 @@ func (s *Service) StartDownload() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	s.downloadGen++
 	dlGen := s.downloadGen
+	previous := s.downloadDone
 	done := make(chan struct{})
 	s.downloadDone = done
 	s.downloadRunning = true
@@ -1404,6 +1410,14 @@ func (s *Service) StartDownload() bool {
 	go func() {
 		defer cancel()
 		defer close(done)
+		// Finish cleaning the old staging area before reusing it. Channel
+		// changes never have to wait for this on the UI thread.
+		if previous != nil {
+			<-previous
+		}
+		if ctx.Err() != nil {
+			return
+		}
 
 		rec, failedAttempts, err := downloadAndStageInternal(ctx, dataDir, entry, asset, inPlace, mode, mirrorHint, githubHint, func(dl, tot int64, speed float64, ch string, prep bool) {
 			s.mu.Lock()
@@ -1449,7 +1463,7 @@ func (s *Service) StartDownload() bool {
 			}
 			return commit()
 		})
-		if err == nil && inPlace && rec != nil {
+		if err == nil && ctx.Err() == nil && inPlace && rec != nil {
 			// Build the swap stage now (status still shows preparing) so restart is instant later.
 			// Delta records were just verified and materialized in downloadAndApplyDelta.
 			_ = PrepareInstall(dataDir, rec, rec.ApplyMode != ApplyModeFull)
@@ -1458,6 +1472,11 @@ func (s *Service) StartDownload() bool {
 		var probeOtherChannel string
 		s.mu.Lock()
 		if dlGen != s.downloadGen {
+			// A switch can land between persisting ready.json and arming
+			// the exit watcher. Do not leave the cancelled update armed.
+			if rec != nil && rec.InPlace && s.readyRecord == nil {
+				s.dropReadyLocked()
+			}
 			s.mu.Unlock()
 			return
 		}

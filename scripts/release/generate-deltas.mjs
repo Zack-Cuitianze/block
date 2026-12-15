@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -624,7 +625,10 @@ export async function generateDeltas({
             headRef: uploadToTag || "HEAD",
             repo,
           });
-          if (guard.changed || guard.source === "unavailable") {
+          if (guard.source === "unavailable") {
+            throw new Error(`Cannot confirm Windows installer compatibility with ${baseline.tag}`);
+          }
+          if (guard.changed) {
             console.log(
               `[${target}] Skipping ${baseline.tag} -> v${normalizedToVersion}: Windows installer/file-association changed (${guard.files.join(", ")})`,
             );
