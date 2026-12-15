@@ -51,7 +51,8 @@ type startupState struct {
 	phase          atomic.Int32
 	shellOnce      sync.Once
 	pendingNote    string    // protected by Workspace.mu
-	revealStart    time.Time // UI thread only
+	revealFrame    time.Time // UI thread only
+	revealElapsed  time.Duration
 	bgOnce         sync.Once
 	closed         atomic.Bool
 	mu             sync.Mutex
@@ -60,8 +61,8 @@ type startupState struct {
 }
 
 // SetStartupHooks registers callbacks invoked by the deferred startup pipeline
-// once core content is ready (for launch args/deep links) and once the entrance
-// animation completes (for non-critical background services).
+// once core content is ready (for launch args/deep links) and after the entrance
+// or its background warmup deadline (for non-critical background services).
 func (w *Workspace) SetStartupHooks(onContentReady, onPostReveal func()) {
 	w.startup.mu.Lock()
 	w.startup.onContentReady = onContentReady
@@ -101,18 +102,32 @@ func (w *Workspace) stepStartupReveal(c *ui.Context) startupRevealFrame {
 	if w.startupPhase() != startupPhaseReveal {
 		return startupRevealFrame{Opacity: 1}
 	}
-	if w.startup.revealStart.IsZero() {
-		// Start on the first actual content frame, after any main-thread delay.
-		w.startup.revealStart = c.Now()
+	s := &w.startup
+	if s.revealFrame.IsZero() {
+		// Disable component entrances on the first content frame.
 		c.DisableAnimations()
 	}
-	elapsed := c.Now().Sub(w.startup.revealStart)
-	if c.Preferences().ReduceMotion || elapsed >= blockui.ContentArrival {
+	hidden := c.WindowHidden()
+	if hidden {
+		// The visibility notification will request the next visible frame.
+		s.revealFrame = time.Time{}
+	} else {
+		if !s.revealFrame.IsZero() {
+			// A slow first layout or a missed refresh must not consume the
+			// whole fade in one step. Normal frames track the display clock.
+			delta := c.Now().Sub(s.revealFrame)
+			s.revealElapsed += min(max(delta, 0), blockui.ContentArrival/4)
+		}
+		s.revealFrame = c.Now()
+	}
+	if c.Preferences().ReduceMotion || s.revealElapsed >= blockui.ContentArrival {
 		w.finishStartupReveal()
 		return startupRevealFrame{Opacity: 1}
 	}
-	c.AnimationFrame()
-	return startupRevealFrame{Active: true, Opacity: blockui.ArrivalOpacity(elapsed)}
+	if !hidden {
+		c.AnimationFrame()
+	}
+	return startupRevealFrame{Active: true, Opacity: blockui.ArrivalOpacity(s.revealElapsed)}
 }
 
 func (w *Workspace) finishStartupReveal() {
@@ -392,10 +407,11 @@ wait:
 		}
 		files.LogInfof("startup phase: content_ready=%dms snapshot=%v icons=%v", time.Since(processStartedAt).Milliseconds(), snapshot, iconsReady)
 		w.startup.phase.Store(int32(startupPhaseReveal))
-		// Guarantee background warmup starts even if the window is hidden or minimized mid-reveal.
+		// Keep services available in a hidden window. The wall clock must
+		// never finish an animation that the renderer has not shown yet.
 		time.AfterFunc(blockui.ContentArrival+200*time.Millisecond, func() {
-			if !w.startup.closed.Load() {
-				w.finishStartupReveal()
+			if !w.startup.closed.Load() && w.startupPhase() == startupPhaseReveal {
+				w.triggerPostRevealWarmup()
 			}
 		})
 		w.RequestRedraw()
