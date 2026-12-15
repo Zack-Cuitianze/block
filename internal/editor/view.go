@@ -1914,7 +1914,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	decoratedOverride := isDecorated && draft != origPlain
 	st := s.richInputState(b.ID)
 
-	wrap := ui.Box(c.Key("edit-wrap")).FillWidth()
+	// Stay solid when swapping in for the static text on focus; a newly mounted
+	// wrapper would otherwise fade in and read as a flash on click.
+	wrap := ui.Box(c.Key("edit-wrap")).FillWidth().Opacity(1)
 	showEmptyHint := wrap.FocusWithin() || s.focusPending || (idx == 0 && s.isEmptyDocument())
 	var hint *emptyHintSpec
 	// IME preedit is visible before it becomes part of the block text.
