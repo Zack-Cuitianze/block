@@ -125,6 +125,7 @@ type BlockState struct {
 	DragNodeID    int
 	dragFrame                []*Node
 	dragOpened               []*Node
+	dragCamera               Camera
 	dragHoverID              int
 	dragHoverSince, dragTick time.Time
 	editAt                   *ui.Point
@@ -1588,7 +1589,7 @@ func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
 
 // Continue scrolling and hover expansion while the pointer is stationary.
 func (st *BlockState) advanceBranchDrag(c *ui.Context, w, h float32) {
-	if !st.DragActive || st.Root == nil || st.Camera.Scale <= 0 || w<=0 || h<=0 {
+	if !st.DragActive || st.Root == nil || st.Camera.Scale <= 0 || w <= 0 || h <= 0 {
 		return
 	}
 	x, y := st.DragCurrX, st.DragCurrY
@@ -1645,6 +1646,18 @@ func (st *BlockState) advanceBranchDrag(c *ui.Context, w, h float32) {
 }
 
 func (st *BlockState) resetDrag() {
+	// Cancelling or losing capture must also undo edge scrolling and
+	// camera compensation from temporarily opened branches.
+	if st.dragCamera.Scale > 0 {
+		st.Camera = st.dragCamera
+		st.camGlide = camGlide{}
+		st.zoomGlide = zoomGlide{}
+		st.dragCamera = Camera{}
+		st.foldAnchor = nil
+	}
+	if len(st.dragOpened) > 0 {
+		st.reflow.finish()
+	}
 	for _, n := range st.dragOpened {
 		n.Folded = true
 		st.scene = nil
@@ -2573,6 +2586,7 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 		}
 	}
 	st.dragOpened = nil
+	st.dragCamera = Camera{} // keep the destination in view after a successful drop
 	st.pushTreeUndo()
 	for _, n := range nodes {
 		old, i := n.Parent, n.IndexInParent()
@@ -4489,9 +4503,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 	if st != nil {
 		st.tabFocusClaimedThisFrame = false
 		st.EditingID = 0
-		st.dragFrame = nil
-	st.DragNodeID = 0
-		st.DragActive = false
+		st.resetDrag()
 		st.TopicDragID = 0
 		st.TopicDragActive = false
 		st.BoxSelecting = false
@@ -5840,6 +5852,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 								}
 							}
 						}
+						st.dragCamera = st.Camera
 						st.DragActive = true
 					}
 				}
