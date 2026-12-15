@@ -353,7 +353,13 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 			if b.Code == newMarkdown {
 				return
 			}
-			s.pushUndo()
+			snap := s.captureUndoSnapshot()
+			if st := s.mindMapStates[blockID]; st != nil {
+				if prev := st.TakeHistorySelection(b.Code); prev != nil {
+					snap.mindMap = &mindMapUndo{block: blockID, selection: *prev}
+				}
+			}
+			s.pushUndoSnapshot(snap)
 			b.Code = newMarkdown
 			b.Dirty = true
 			b.CleanSource = ""

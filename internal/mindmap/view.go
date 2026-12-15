@@ -331,6 +331,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 	if st.Root != nil && st.LastSource == src {
 		return
 	}
+	st.beforeSelection, st.beforeSource = nil, ""
 	hadRoot := st.Root != nil
 	foldPaths := captureFoldPaths(st.Root)
 	if hadRoot {
@@ -2964,7 +2965,6 @@ func (st *BlockState) opUndo(cb Callbacks) {
 	if cb.ReadOnly {
 		return
 	}
-	st.clearTransientNodeState()
 	if cb.OnUndo != nil {
 		cb.OnUndo()
 		return
@@ -2975,12 +2975,7 @@ func (st *BlockState) opUndo(cb Callbacks) {
 	st.Redo = append(st.Redo, st.snapshot())
 	snap := st.Undo[len(st.Undo)-1]
 	st.Undo = st.Undo[:len(st.Undo)-1]
-	if restored := st.restoreSnapshot(snap); restored != nil {
-		st.Root = restored
-		st.NextID = max(st.NextID, maxNodeID(restored))
-		if st.Root.FindByID(st.SelectedID) == nil {
-			st.SelectedID = st.rootTopicID()
-		}
+	if st.restoreSnapshot(snap) {
 		st.commitChange(cb)
 	}
 }
@@ -2989,7 +2984,6 @@ func (st *BlockState) opRedo(cb Callbacks) {
 	if cb.ReadOnly {
 		return
 	}
-	st.clearTransientNodeState()
 	if cb.OnRedo != nil {
 		cb.OnRedo()
 		return
@@ -3000,12 +2994,7 @@ func (st *BlockState) opRedo(cb Callbacks) {
 	st.Undo = append(st.Undo, st.snapshot())
 	snap := st.Redo[len(st.Redo)-1]
 	st.Redo = st.Redo[:len(st.Redo)-1]
-	if restored := st.restoreSnapshot(snap); restored != nil {
-		st.Root = restored
-		st.NextID = max(st.NextID, maxNodeID(restored))
-		if st.Root.FindByID(st.SelectedID) == nil {
-			st.SelectedID = st.rootTopicID()
-		}
+	if st.restoreSnapshot(snap) {
 		st.commitChange(cb)
 	}
 }

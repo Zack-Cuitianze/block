@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,8 @@ type sheet struct {
 	selMarkID  string
 }
 type workspace struct {
+	beforeSource    string
+	beforeSelection *HistorySelection
 	sheets         []sheet
 	active         int
 	hand           bool
@@ -231,23 +234,24 @@ func captureSelectionPaths(root *Node, primary int, multi map[int]bool) []string
 	}
 	var out []string
 	var primaryPath string
-	var walk func(n *Node, path string)
-	walk = func(n *Node, path string) {
+	// Only materialise paths for selected topics, even on wide maps.
+	var walk func(n *Node, path []byte)
+	walk = func(n *Node, path []byte) {
 		if n == nil {
 			return
 		}
 		if !n.Virtual {
 			if n.ID == primary {
-				primaryPath = path
+				primaryPath = string(path)
 			} else if multi[n.ID] {
-				out = append(out, path)
+				out = append(out, string(path))
 			}
 		}
 		for idx, ch := range n.Children {
-			walk(ch, fmt.Sprintf("%s/%d", path, idx))
+			walk(ch, strconv.AppendInt(append(path, '/'), int64(idx), 10))
 		}
 	}
-	walk(root, "r")
+	walk(root, []byte("r"))
 	if primaryPath != "" {
 		return append([]string{primaryPath}, out...)
 	}
@@ -258,44 +262,34 @@ func resolveSelectionPaths(root *Node, paths []string) (int, map[int]bool) {
 	if root == nil || len(paths) == 0 {
 		return 0, nil
 	}
-	want := make(map[string]int, len(paths))
-	for i, p := range paths {
-		want[p] = i
-	}
 	var primary int
-	var ids []int
-	var walk func(n *Node, path string)
-	walk = func(n *Node, path string) {
-		if n == nil {
-			return
-		}
-		if !n.Virtual {
-			if idx, ok := want[path]; ok {
-				if idx == 0 {
-					primary = n.ID
-				}
-				ids = append(ids, n.ID)
+	var selected map[int]bool
+	for _, path := range paths {
+		n := root
+		for part := range strings.SplitSeq(path, "/") {
+			if part == "r" {
+				continue
 			}
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= len(n.Children) {
+				n = nil
+				break
+			}
+			n = n.Children[i]
 		}
-		for idx, ch := range n.Children {
-			walk(ch, fmt.Sprintf("%s/%d", path, idx))
+		if n == nil || n.Virtual {
+			continue
 		}
+		if primary == 0 {
+			primary = n.ID
+			continue
+		}
+		if selected == nil {
+			selected = map[int]bool{primary: true}
+		}
+		selected[n.ID] = true
 	}
-	walk(root, "r")
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	if primary == 0 {
-		primary = ids[0]
-	}
-	if len(ids) == 1 {
-		return primary, nil
-	}
-	sel := make(map[int]bool, len(ids))
-	for _, id := range ids {
-		sel[id] = true
-	}
-	return primary, sel
+	return primary, selected
 }
 
 func (st *BlockState) saveViewport() {
@@ -481,25 +475,68 @@ func (st *BlockState) moveSheet(from, to int, cb Callbacks) {
 	}
 }
 
+// HistorySelection uses paths because parsing Markdown assigns fresh IDs.
+// It lives only in undo history, never in the note itself.
+type HistorySelection struct {
+	Sheet int
+	Paths []string
+	Mark  string
+}
+
+func (st *BlockState) HistorySelection() HistorySelection {
+	return HistorySelection{Sheet: st.active, Paths: captureSelectionPaths(st.Root, st.SelectedID, st.SelectedIDs), Mark: st.selectedMarkID}
+}
+
+// TakeHistorySelection hands the host the selection from before the edit.
+// The Markdown in the host still points at that revision during OnChange.
+func (st *BlockState) TakeHistorySelection(source string) *HistorySelection {
+	before, ok := st.beforeSelection, st.beforeSource == source
+	st.beforeSelection, st.beforeSource = nil, ""
+	if !ok {
+		return nil
+	}
+	return before
+}
+
+func (st *BlockState) RestoreHistorySelection(sel HistorySelection) {
+	if sel.Sheet >= 0 && sel.Sheet < len(st.sheets) && sel.Sheet != st.active {
+		st.saveViewport()
+		st.activate(sel.Sheet)
+	}
+	st.SelectedID, st.SelectedIDs = resolveSelectionPaths(st.Root, sel.Paths)
+	st.selectedMarkID = ""
+	if sel.Mark != "" {
+		if _, ok := st.findMark(sel.Mark); ok {
+			st.selectMark(sel.Mark)
+		}
+	}
+	st.EnsureVisiblePending = st.SelectedID != 0
+}
+
 type workspaceSnapshot struct {
-	Sheets []sheet
-	Active int
-	Root   *Node
+	Sheets    []sheet
+	Root      *Node
+	Selection HistorySelection
 }
 
 func (st *BlockState) snapshot() []byte {
-	data, _ := json.Marshal(workspaceSnapshot{st.sheets, st.active, st.Root})
+	sel := st.HistorySelection()
+	st.beforeSelection, st.beforeSource = &sel, st.LastSource
+	data, _ := json.Marshal(workspaceSnapshot{Sheets: st.sheets, Root: st.Root, Selection: sel})
 	return data
 }
-func (st *BlockState) restoreSnapshot(data []byte) *Node {
+func (st *BlockState) restoreSnapshot(data []byte) bool {
 	var snap workspaceSnapshot
 	if json.Unmarshal(data, &snap) != nil || snap.Root == nil {
-		return nil
+		return false
 	}
-	st.sheets, st.active = snap.Sheets, snap.Active
-	snap.Root.RepairParents(nil)
-	st.AutoFitPending = true
-	return snap.Root
+	st.clearTransientNodeState()
+	st.sheets, st.active, st.Root = snap.Sheets, snap.Selection.Sheet, snap.Root
+	st.Root.RepairParents(nil)
+	st.NextID = max(st.NextID, maxNodeID(st.Root))
+	st.AutoFitPending = !st.CameraInit
+	st.RestoreHistorySelection(snap.Selection)
+	return true
 }
 func walkMap(n *Node, visit func(*Node)) {
 	if n == nil {

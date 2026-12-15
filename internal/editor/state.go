@@ -136,7 +136,13 @@ func (edit *textUndo) apply(doc *model.Doc) {
 	doc.CleanRaw, doc.CleanVerified, doc.TrailingLine = edit.cleanRaw, edit.cleanVerified, edit.trailingLine
 }
 
+type mindMapUndo struct {
+	block     model.BlockID
+	selection mindmap.HistorySelection
+}
+
 type undoSnapshot struct {
+	mindMap           *mindMapUndo
 	text              *textUndo
 	Doc               *model.Doc
 	FocusIdx          int
@@ -1497,12 +1503,24 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 	} else {
 		reverse = s.captureUndoSnapshot()
 	}
+	if m := target.mindMap; m != nil {
+		if st := s.mindMapStates[m.block]; st != nil {
+			reverse.mindMap = &mindMapUndo{block: m.block, selection: st.HistorySelection()}
+		}
+	}
 	s.lastUndoKey = ""
 	s.lastUndoAt = time.Time{}
 	*to = append(*to, reverse)
 	(*from)[n-1] = undoSnapshot{}
 	*from = (*from)[:n-1]
 	s.restoreSnapshot(target)
+	if m := target.mindMap; m != nil {
+		if i := s.blockIndexByID(m.block); i >= 0 && i < len(s.doc.Blocks) && isMindMapBlock(&s.doc.Blocks[i]) {
+			st := s.mindMapState(m.block)
+			st.SyncSource(s.doc.Blocks[i].Code, s.effectiveMindMapConfig())
+			st.RestoreHistorySelection(m.selection)
+		}
+	}
 	return true
 }
 
