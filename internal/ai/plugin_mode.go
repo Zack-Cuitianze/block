@@ -119,6 +119,7 @@ func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.draftRefs = nil
 	c.draftSkills = nil
 	c.draftAttachments = nil
+	c.resetInlineAttachmentStateLocked()
 	c.retryDraft = nil
 	c.historyOpen = false
 	c.deckOpen = false

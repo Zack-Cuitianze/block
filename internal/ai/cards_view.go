@@ -575,6 +575,8 @@ func (c *Controller) restoreDeferredDraft() {
 	c.draftRefs = append([]string(nil), d.Refs...)
 	c.draftSkills = append([]string(nil), d.Skills...)
 	c.draftAttachments = append([]model.Attachment(nil), d.Attachments...)
+	c.resetInlineAttachmentStateLocked()
+	c.ensureDraftAttachmentTokensLocked()
 	c.retryDraft = &d
 	c.composerEpoch++
 	c.composerSelectEnd = true

@@ -919,7 +919,11 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 					if c.panelGlassStyle() {
 						lineHeight = m.lineHeight()
 					}
-					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)
+					if spans, ok := userMessageAttachmentSpans(cleanText, atts, pal); ok {
+						ui.RichText(cUI, spans...).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)
+					} else {
+						ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)
+					}
 				})
 			}
 		})

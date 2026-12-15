@@ -146,17 +146,23 @@ func (c *Controller) addAttachmentBytes(raw []byte, name string) bool {
 	dst := filepath.Join(dir, id+ext)
 	att := model.Attachment{Name: name, Path: dst, Mime: detectMime(raw, ext), Size: int64(len(raw))}
 	c.mu.Lock()
-	if slices.ContainsFunc(c.draftAttachments, func(existing model.Attachment) bool {
+	if i := slices.IndexFunc(c.draftAttachments, func(existing model.Attachment) bool {
 		return existing.Path == att.Path
-	}) {
+	}); i >= 0 {
+		c.queueInlineAttachmentLocked(c.draftAttachments[i])
+		c.saveTabDraftLocked()
+		c.persistActiveDraftLocked()
 		c.mu.Unlock()
+		c.requestRedraw()
 		return true
 	}
 	if cacheAttachment(dir, dst, raw) != nil {
 		c.mu.Unlock()
 		return false
 	}
+	att.Name = c.uniqueDraftAttachmentNameLocked(name, att.IsImage())
 	c.draftAttachments = append(c.draftAttachments, att)
+	c.queueInlineAttachmentLocked(att)
 	c.saveTabDraftLocked()
 	c.persistActiveDraftLocked()
 	c.mu.Unlock()
@@ -187,6 +193,23 @@ func (c *Controller) removeDraftAttachment(att model.Attachment) {
 	c.mu.Lock()
 	if i := slices.Index(c.draftAttachments, att); i >= 0 {
 		c.draftAttachments = slices.Delete(c.draftAttachments, i, i+1)
+		tok := attachmentInlineToken(att)
+		c.pendingInlineInsert = slices.DeleteFunc(c.pendingInlineInsert, func(p model.Attachment) bool {
+			return p.Path == att.Path || attachmentInlineToken(p) == tok
+		})
+		delete(c.recentlyRemovedAtts, tok)
+		caret := utf8.RuneCountInString(c.draftText)
+		if c.composerSelValid {
+			caret = c.composerSelStart
+		}
+		if next, nextCaret, removed := removeInlineAttachmentToken(c.draftText, tok, caret); removed {
+			c.draftText = next
+			c.composerSelStart = nextCaret
+			c.composerSelEnd = nextCaret
+			c.composerSelValid = true
+			c.composerHasPendingCaret = true
+			c.composerPendingCaret = nextCaret
+		}
 		c.saveTabDraftLocked()
 		c.persistActiveDraftLocked()
 	}

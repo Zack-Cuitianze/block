@@ -565,6 +565,7 @@ func (c *Controller) deleteConversation(id uint64) {
 		c.draftRefs = nil
 		c.draftSkills = nil
 		c.draftAttachments = nil
+		c.resetInlineAttachmentStateLocked()
 		c.retryDraft = nil
 		c.composerEpoch++
 	}

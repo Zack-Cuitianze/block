@@ -233,11 +233,19 @@ type Controller struct {
 	deferredDrafts   []model.SentDraft
 	tabDrafts        map[uint64]tabDraft
 
-	composerEpoch       int
-	composerHandle      ui.Handle
-	composerComposing   bool
-	composerSelectEnd   bool
-	composerDockH       float32
+	composerEpoch           int
+	composerHandle          ui.Handle
+	composerComposing       bool
+	composerSelectEnd       bool
+	composerMounted         bool
+	composerHasPendingCaret bool
+	composerPendingCaret    int
+	composerSelStart        int
+	composerSelEnd          int
+	composerSelValid        bool
+	pendingInlineInsert     []model.Attachment
+	recentlyRemovedAtts     map[string]model.Attachment
+	composerDockH           float32
 	messagesList        ui.ListState
 	messagesScroll      ui.ScrollState
 	scrollToBottom      bool
@@ -2176,6 +2184,7 @@ func (c *Controller) NewConversation() {
 	c.draftRefs = nil
 	c.draftSkills = nil
 	c.draftAttachments = nil
+	c.resetInlineAttachmentStateLocked()
 	c.retryDraft = nil
 	c.historyOpen = false
 	c.lightboxOpen = false
@@ -2280,6 +2289,8 @@ func (c *Controller) SelectConversation(id uint64) {
 	c.draftRefs = append([]string(nil), td.Refs...)
 	c.draftSkills = append([]string(nil), td.Skills...)
 	c.draftAttachments = slices.Clone(td.Attachments)
+	c.resetInlineAttachmentStateLocked()
+	c.ensureDraftAttachmentTokensLocked()
 	if td.Retry != nil {
 		cp := *td.Retry
 		c.retryDraft = &cp
@@ -2354,7 +2365,7 @@ func (c *Controller) saveTabDraftLocked() {
 		retryCopy = &cp
 	}
 	c.tabDrafts[c.currentID] = tabDraft{
-		Text:        c.draftText,
+		Text:        c.draftTextWithPendingAttachmentsLocked(),
 		Refs:        append([]string(nil), c.draftRefs...),
 		Skills:      append([]string(nil), c.draftSkills...),
 		Attachments: slices.Clone(c.draftAttachments),
@@ -2500,6 +2511,9 @@ func (c *Controller) SendPrompt(text string) {
 	}
 	if text != "" {
 		c.draftText = text
+		c.pendingInlineInsert = nil
+	} else {
+		c.flushPendingInlineInsertLocked()
 	}
 	original := c.draftText
 	question := strings.TrimSpace(original)
@@ -2620,6 +2634,7 @@ func (c *Controller) SendPrompt(text string) {
 	c.draftRefs = nil
 	c.draftSkills = nil
 	c.draftAttachments = nil
+	c.resetInlineAttachmentStateLocked()
 	c.draftSelection = nil
 	if c.lightboxOpen && c.lightboxSource.isDraft {
 		c.lightboxOpen = false
@@ -3014,6 +3029,8 @@ func (c *Controller) restoreFailedDraftForConvLocked(convID uint64) {
 		c.draftRefs = append([]string(nil), draft.Refs...)
 		c.draftSkills = append([]string(nil), draft.Skills...)
 		c.draftAttachments = slices.Clone(draft.Attachments)
+		c.resetInlineAttachmentStateLocked()
+		c.ensureDraftAttachmentTokensLocked()
 		if sentSel != nil && c.draftSelection == nil {
 			c.draftSelection = sentSel
 			c.dismissedSel = nil
@@ -3050,7 +3067,7 @@ func (c *Controller) currentNotebookStateLocked() model.NotebookSessionState {
 	}
 	return model.NotebookSessionState{
 		Conversation: convPtr,
-		Text:         c.draftText,
+		Text:         c.draftTextWithPendingAttachmentsLocked(),
 		Refs:         append([]string(nil), c.draftRefs...),
 		Skills:       append([]string(nil), c.draftSkills...),
 		Attachments:  slices.Clone(c.draftAttachments),
@@ -3091,6 +3108,8 @@ func (c *Controller) applyNotebookStateLocked(st model.NotebookSessionState, roo
 	c.draftRefs = append([]string(nil), clean.Refs...)
 	c.draftSkills = append([]string(nil), clean.Skills...)
 	c.draftAttachments = slices.Clone(clean.Attachments)
+	c.resetInlineAttachmentStateLocked()
+	c.ensureDraftAttachmentTokensLocked()
 	c.retryDraft = cloneSentDraft(clean.Retry)
 }
 

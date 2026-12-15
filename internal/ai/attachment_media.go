@@ -683,10 +683,18 @@ func singleImageThumbSize(iw, ih int) (float32, float32) {
 }
 
 // displayUserMessageText returns the clean text to display in a user bubble.
-// New messages (separate == true) never strip user-typed text; legacy persisted
-// messages strip the historical "[filename] " prefix that used to be injected.
+// New messages (separate == true) keep user-typed text (including inline
+// attachment annotations) unless the message consists solely of inline
+// attachment tokens; legacy persisted messages strip the historical
+// "[filename] " prefix that used to be injected.
 func displayUserMessageText(text string, atts []model.Attachment, separate bool) string {
-	if separate || len(atts) == 0 {
+	if len(atts) == 0 {
+		return text
+	}
+	if separate {
+		if strings.TrimSpace(stripInlineAttachmentTokens(text, atts)) == "" {
+			return ""
+		}
 		return text
 	}
 	return stripAttachmentPrefixes(text, atts)
@@ -722,9 +730,12 @@ func stripAttachmentPrefixes(text string, atts []model.Attachment) string {
 }
 
 // conversationTitleFromMessage builds a clean title for a conversation
-// without raw "[image.png]" prefixes.
+// without raw "[image.png]" or leading "[Image: image.png]" prefixes.
 func conversationTitleFromMessage(msg model.ChatMessage) string {
 	clean := displayUserMessageText(msg.Content, msg.Attachments, msg.AttachmentsSeparate)
+	if len(msg.Attachments) > 0 {
+		clean = titleTextFromInlineAttachments(clean, msg.Attachments)
+	}
 	if t := firstTitleLine(clean); t != "" && !isLegacyAttachmentFallback(t) {
 		return t
 	}
@@ -795,14 +806,23 @@ func displayConversationTitle(conv model.Conversation) string {
 // while the UI displays clean text + native thumbnails.
 func userMessageModelText(m model.ChatMessage, includeCurrentContext bool) string {
 	text := m.Content
-	if strings.TrimSpace(text) == "" && len(m.Attachments) > 0 {
-		text = theme.Tr("请查看附件。", "Please look at the attachments.")
+	if len(m.Attachments) > 0 {
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			text = theme.Tr("请查看附件。", "Please look at the attachments.")
+		} else if strings.TrimSpace(stripInlineAttachmentTokens(trimmed, m.Attachments)) == "" {
+			text = trimmed + " " + theme.Tr("请查看附件。", "Please look at the attachments.")
+		}
 	}
 	if !includeCurrentContext && len(m.Attachments) > 0 {
 		var missing []string
 		for _, a := range m.Attachments {
-			if a.Name != "" && !strings.Contains(text, "["+a.Name+"]") {
-				missing = append(missing, "["+a.Name+"]")
+			if a.Name == "" {
+				continue
+			}
+			inlineTok := attachmentInlineToken(a)
+			if !strings.Contains(text, "["+a.Name+"]") && !strings.Contains(text, inlineTok) {
+				missing = append(missing, inlineTok)
 			}
 		}
 		if len(missing) > 0 {

@@ -397,6 +397,9 @@ func (c *Controller) applyPickerChoiceLocked(it pickItem, token string) (newDraf
 func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen bool, below bool) {
 	c.mu.Lock()
 	token, open := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	if open && textEndsInsideAttachmentToken(c.draftText, c.draftAttachments) {
+		open = false
+	}
 	if !open {
 		c.mu.Unlock()
 		return
@@ -707,6 +710,9 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	host := c.host
 	selectEnd := c.composerSelectEnd
 	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
+	if pickerOpen && textEndsInsideAttachmentToken(c.draftText, c.draftAttachments) {
+		pickerOpen = false
+	}
 	onPickAttachments := c.onPickAttachments
 	c.mu.RUnlock()
 	var notebook string
@@ -825,6 +831,19 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 			}
 
+			c.mu.Lock()
+			c.composerMounted = true
+			prevDraft := c.draftText
+			draft = prevDraft
+			atts = append(atts[:0], c.draftAttachments...)
+			pendingInsert := c.pendingInlineInsert
+			c.pendingInlineInsert = nil
+			hasPendingCaret := c.composerHasPendingCaret
+			pendingCaret := c.composerPendingCaret
+			c.composerHasPendingCaret = false
+			selectEnd = c.composerSelectEnd
+			c.mu.Unlock()
+
 			m := chatMetricsFor(fullscreen)
 			composerKey := fmt.Sprintf("ai-composer-%d", epoch)
 			inputEl := ui.TextAreaBase(cUI.Key(composerKey), &draft).
@@ -840,12 +859,35 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			})
 			bui.InputEditMenu(inputEl)
 
+			if len(pendingInsert) > 0 {
+				selA, selB := inputEl.TextSelection()
+				c.mu.Lock()
+				toInsert := c.filterPendingInlineAttachmentsLocked(draft, pendingInsert)
+				c.mu.Unlock()
+				if len(toInsert) > 0 {
+					repStart, repEnd, repText := inlineAttachmentReplacement(draft, selA, selB, toInsert)
+					inputEl.ReplaceText(repStart, repEnd, repText)
+				}
+			}
+
 			composingNow := inputEl.Composing()
 			inputEl.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				c.mu.Lock()
+				prevText := c.draftText
 				curText := k.Text()
-				c.draftText = curText
+				if curText != prevText {
+					if remStart, remEnd, hasRem := c.reconcileDraftAttachmentsLocked(prevText, curText); hasRem {
+						bStart := runeOffsetToByteOffset(curText, remStart)
+						bEnd := runeOffsetToByteOffset(curText, remEnd)
+						curText = curText[:bStart] + curText[bEnd:]
+						k.SetText(curText)
+					}
+					c.draftText = curText
+				}
 				tok, open := activePickerToken(curText, c.composerComposing, c.pickerDismissed)
+				if open && textEndsInsideAttachmentToken(curText, c.draftAttachments) {
+					open = false
+				}
 				var items []pickItem
 				if open {
 					items = c.pickerItemsLocked(tok)
@@ -943,19 +985,52 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				c.mu.Lock()
 				c.composerSelectEnd = false
 				c.mu.Unlock()
+			} else if hasPendingCaret {
+				inputEl.SetTextSelection(pendingCaret, pendingCaret)
 			}
 
 			if inputEl.Changed() || composingNow != c.composerComposing {
+				var remStart, remEnd int
+				var hasRemnant bool
+				var attChanged bool
 				c.mu.Lock()
 				c.composerComposing = composingNow
 				if inputEl.Changed() {
+					prevAttCount := len(c.draftAttachments)
+					remStart, remEnd, hasRemnant = c.reconcileDraftAttachmentsLocked(prevDraft, draft)
+					attChanged = len(c.draftAttachments) != prevAttCount
+					if !hasRemnant {
+						c.draftText = draft
+						c.pickerDismissed = false
+						c.pickIndex = 0
+						c.saveTabDraftLocked()
+						c.schedulePersistActiveDraftLocked()
+					}
+				}
+				c.mu.Unlock()
+				if hasRemnant {
+					inputEl.ReplaceText(remStart, remEnd, "")
+					c.mu.Lock()
 					c.draftText = draft
 					c.pickerDismissed = false
 					c.pickIndex = 0
 					c.saveTabDraftLocked()
 					c.schedulePersistActiveDraftLocked()
+					c.mu.Unlock()
 				}
-				c.mu.Unlock()
+				if attChanged {
+					c.requestRedraw()
+				}
+			}
+
+			selA, selB := inputEl.TextSelection()
+			c.mu.Lock()
+			c.composerSelStart, c.composerSelEnd = min(selA, selB), max(selA, selB)
+			c.composerSelValid = true
+			atts = append(atts[:0], c.draftAttachments...)
+			c.mu.Unlock()
+			if ranges := composerAttachmentTextRanges(draft, atts, pal); len(ranges) > 0 {
+				inputEl.TextRanges(ranges...)
 			}
 
 			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8)
