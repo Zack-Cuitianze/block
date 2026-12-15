@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T07:44:11.745Z",
-  "latest_version": "1.0.1130",
-  "latest_tag": "v1.0.1130",
+  "updated_at": "2026-12-15T07:49:49.123Z",
+  "latest_version": "1.0.1131",
+  "latest_tag": "v1.0.1131",
   "releases": [
+    {
+      "version": "1.0.1131",
+      "tag": "v1.0.1131",
+      "published_at": "2026-12-15T07:49:47Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1131",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "思维导图：触控板平移和捏合缩放现在共用画布布局，滚动更精细，缩放更连续。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Mind Map: Trackpad panning and pinch-to-zoom now share the canvas layout, with finer scrolling and continuous zooming."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-macos-arm64.dmg",
+          "size": 39056350,
+          "sha256": "be65576c0a78a8c504ae6f850051bfedfed4c6408f66dc510141fd3fa3abb6db"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-macos-x64.dmg",
+          "size": 42082562,
+          "sha256": "c2ff2e031c5ef1ca92a8d78798c671b5a0bf3682958aae02f8a5c7ea6a902fb6"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-windows-x64-setup.exe",
+          "size": 37230133,
+          "sha256": "fcbb152bd04ea198c5fc6bc9163eb8dee0c032626071b11440bb2c8ad4f31008"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-linux-x64.deb",
+          "size": 38018828,
+          "sha256": "9ccc5da940ab07328b5cf395dda1b80d6aec41d15883eb3a78379d1bb4c3a599"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1131/block-linux-x64.AppImage",
+          "size": 46901752,
+          "sha256": "2c172a08b765500da672bc9406425b86fad5bb2191040f7da793c67c80c6f8ef"
+        }
+      ]
+    },
     {
       "version": "1.0.1130",
       "tag": "v1.0.1130",
@@ -34,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-macos-arm64.dmg",
-          "size": 39048810,
-          "sha256": "617e2a6237d76034addf6453a14f8ef6241a7de790f7fcb19ee4c5fc579b9933"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-macos-x64.dmg",
-          "size": 42075019,
-          "sha256": "581f993623487b6875ad052974155132cf82bf4da181574fc450238cac3863f8"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-windows-x64-setup.exe",
-          "size": 37225445,
-          "sha256": "217a7d518188d0da03a731d204a57619e72cd4b426c177ba866cfb990b7c2226"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-linux-x64.deb",
-          "size": 38009274,
-          "sha256": "93853dbee7fcb8293e5aada638b5c672ed874251dade478b244a7a431b4f5952"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1130/block-linux-x64.AppImage",
-          "size": 46901752,
-          "sha256": "fb730ce61ee8600751042ea60e7b73f28df0fcc8371302c4d23bae66a2898295"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1129",
@@ -2454,43 +2481,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1080",
-      "tag": "v1.0.1080",
-      "published_at": "2026-12-09T19:31:37Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1080",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "插件接口：接口参考现在使用统一规格，并与实际实现进行核对。",
-          "插件接口：现在可以按接口名称查询接口参考，方法总表也由规格生成。",
-          "插件接口：接口参考现在补全了各项用户界面接口的规格。",
-          "插件接口：接口参考现在补全了宿主界面与系统类方法的规格。"
-        ],
-        "fixes": [],
-        "other": [
-          "插件接口：接口参考生成器现在能在条件分支分派方法时正确提取参数。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Plugin API: The API reference now uses a shared specification and checks it against the implementation.",
-          "Plugin API: The reference can now be queried by interface name, and its method list is generated from the specifications.",
-          "Plugin API: The reference now includes specifications for each user interface entry.",
-          "Plugin API: The reference now includes specifications for host interface and system methods."
-        ],
-        "fixes": [],
-        "other": [
-          "Plugin API: The reference generator now extracts method parameters correctly during conditional dispatch."
-        ]
       },
       "assets": []
     }
