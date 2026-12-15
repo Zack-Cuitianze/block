@@ -192,7 +192,7 @@ func markerShapes(root *Node) []*markerShape {
 			if a.Text != "" {
 				a.label.W = w
 			}
-			a.route()
+			a.route(root)
 			b = a.bounds
 		case "frame", "summary":
 			for _, q := range a.nodes {
@@ -505,7 +505,7 @@ type relationDrag struct {
 	anchor         relationAnchor
 }
 
-func (a *markerShape) route() {
+func (a *markerShape) route(root *Node) {
 	n, q := a.nodes[0], a.nodes[1]
 	dx, dy := q.X+q.W/2-n.X-n.W/2, q.Y-n.Y
 	gapX, gapY := abs32(dx)-(n.W+q.W)/2, abs32(dy)-(n.H+q.H)/2
@@ -528,25 +528,113 @@ func (a *markerShape) route() {
 		}
 		gap = gapY
 	}
+	span := max(abs32(dx), abs32(dy))
+	a.setCurve(sides, max(6, min(180, gap*.42)), max(24, min(120, (abs32(dx)+abs32(dy))*.35)))
+	best := a.obstructions(root)
+	if best == 0 {
+		return
+	}
+
+	// Try shallow arcs on both sides before increasing the clearance. The
+	// route is derived from layout, never written into the user's anchors.
+	detours := [2]string{"top", "bottom"}
+	if abs32(dy) > abs32(dx) {
+		detours = [2]string{"right", "left"}
+	}
+	for _, rise := range []float32{max(40, min(120, span*.22)), max(88, min(240, span*.48))} {
+		for _, side := range detours {
+			candidate := *a
+			candidate.setCurve([2]string{side, side}, rise, 0)
+			if score := candidate.obstructions(root); score < best {
+				*a, best = candidate, score
+				if best == 0 {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (a *markerShape) setCurve(sides [2]string, reach, manualReach float32) {
 	for i, node := range a.nodes {
 		anchor := a.anchors[i]
 		if anchor.side == "" {
 			anchor.side = sides[i]
 		}
 		x, y, nx, ny := anchor.point(node)
-		reach := max(6, min(180, gap*.42))
-		if anchor.side != sides[i] {
-			reach = max(24, min(120, (abs32(dx)+abs32(dy))*.35))
-		}
 		k := 3 * i
 		a.x[k], a.y[k] = x, y
-		a.x[1+i], a.y[1+i] = x+nx*reach, y+ny*reach
+		cx, cy := nx*reach, ny*reach
+		if anchor.side != sides[i] {
+			if manualReach > 0 {
+				cx, cy = nx*manualReach, ny*manualReach
+			} else {
+				// A pinned endpoint stays put. Bend away from the obstacle
+				// while retaining an outward tangent at the topic border.
+				_, _, bx, by := (relationAnchor{side: sides[i]}).point(node)
+				if nx*bx+ny*by == 0 {
+					cx, cy = nx*reach*.55+bx*reach, ny*reach*.55+by*reach
+				}
+			}
+		}
+		a.x[1+i], a.y[1+i] = x+cx, y+cy
 	}
 	a.bounds = Bounds{slices.Min(a.x[:]) - 8, slices.Min(a.y[:]) - 8, slices.Max(a.x[:]) + 8, slices.Max(a.y[:]) + 8}
 	if a.label.W > 0 {
 		x, y := a.at(.5)
 		a.label = ui.Rect{X: x - a.label.W/2, Y: y - 14, W: a.label.W, H: 28}
 	}
+}
+
+// Use the same subdivision as hitMarker. Check segment extents rather
+// than isolated points so long connections cannot skip narrow topics.
+func (a *markerShape) obstructions(root *Node) int {
+	var segments [32]Bounds
+	x, y := a.at(0)
+	for i := range segments {
+		u, v := a.at(float32(i+1) / float32(len(segments)))
+		segments[i] = Bounds{min(x, u), min(y, v), max(x, u), max(y, v)}
+		x, y = u, v
+	}
+	l := a.label
+	label := Bounds{l.X, l.Y, l.X+l.W, l.Y+l.H}
+	score := 0
+	var visit func(*Node)
+	visit = func(n *Node) {
+		if !n.Virtual {
+			box := nodeBounds(n)
+			if l.W > 0 && label.overlapsWithin(box, 4) {
+				score += len(segments)
+			}
+			if a.bounds.overlapsWithin(box, 0) {
+				pad := float32(8)
+				if n == a.nodes[0] || n == a.nodes[1] {
+					pad = 2
+				}
+				for _, seg := range segments {
+					if seg.overlapsWithin(box, pad) {
+						score++
+					}
+				}
+			}
+		}
+		if !n.Folded {
+			for _, child := range n.Children {
+				visit(child)
+			}
+		}
+	}
+	visit(root)
+	// A relation between a parent and its child can hide under the
+	// existing horizontal branch even when there is no third topic.
+	n, q := a.nodes[0], a.nodes[1]
+	if (n.Parent == q || q.Parent == n) && abs32(n.Y-q.Y) < 12 {
+		_, midY := a.at(.5)
+		if abs32(midY-(n.Y+q.Y)/2) < 10 {
+			score += len(segments)
+		}
+	}
+	return score
 }
 
 func (r relationAnchor) point(n *Node) (x, y, nx, ny float32) {
