@@ -3,7 +3,7 @@
  * Parallel-safe atomic release script for Block main repo.
  *
  * Usage:
- *   bun run ship -- -m "<commit msg>" --files <f1> <f2> ... [--dry-run] [--no-build] [--ci-build]
+ *   bun run ship -- -m "<commit msg>" --files <f1> <f2> ... [--note <new|improvement|fix|other> <中文说明> <English>] [--dry-run] [--no-build] [--ci-build]
  *
  * Runs on "main" or on a short-lived worktree branch "wt/<task>": either way the
  * commit is rebased onto origin/main and pushed as HEAD:main.
@@ -14,7 +14,7 @@ import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
 import { buildFingerprint, buildOptions, rememberInstall, reuseInstall } from "./build-cache.mjs";
 import { acquireFileLock } from "./install-app.mjs";
-import { isExcludedCommit, listCommits } from "./release/release-notes.mjs";
+import { formatCommitNote, isExcludedCommit, listCommits } from "./release/release-notes.mjs";
 import { committedVersion } from "./local-version.mjs";
 import { assertValidWindowsPEVersion, bumpPatch, compareVersions, listGitTagVersions, readPackageVersion } from "./release/select-release.mjs";
 
@@ -52,6 +52,7 @@ function run(cmd, args, opts = {}) {
 
 function parseArgs(argv) {
   let message = "";
+  let note = "";
   const files = [];
   let dryRun = false;
   let noBuild = false;
@@ -63,6 +64,13 @@ function parseArgs(argv) {
       message = argv[++i] ?? "";
     } else if (arg.startsWith("--message=")) {
       message = arg.slice("--message=".length);
+    } else if (arg === "--note") {
+      if (note) fail("每次提交只接受一组 --note。");
+      const releaseType = argv[++i];
+      const releaseNote = argv[++i]?.trim();
+      const releaseNoteEn = argv[++i]?.trim();
+      formatCommitNote({ releaseType, releaseNote, releaseNoteEn });
+      note = `Release-Type: ${releaseType}\nRelease-Note: ${releaseNote}\nRelease-Note-En: ${releaseNoteEn}\n`;
     } else if (arg === "--files" || arg === "-f") {
       while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
         files.push(argv[++i]);
@@ -78,7 +86,7 @@ function parseArgs(argv) {
       ciBuild = true;
     } else if (arg === "-h" || arg === "--help") {
       console.log(
-        "Usage: bun run ship -- -m \"<commit msg>\" --files <f1> <f2> ... [--dry-run] [--no-build] [--ci-build]"
+        "Usage: bun run ship -- -m \"<commit msg>\" --files <f1> <f2> ... [--note <new|improvement|fix|other> <中文说明> <English>] [--dry-run] [--no-build] [--ci-build]"
       );
       process.exit(0);
     } else {
@@ -86,7 +94,8 @@ function parseArgs(argv) {
     }
   }
 
-  return { message: message.trim(), files, dryRun, noBuild, ciBuild };
+  if (note && /^Release-(?:Type|Note(?:-En)?):/im.test(message)) fail("请勿重复填写更新说明。");
+  return { message: message.trim(), note, files, dryRun, noBuild, ciBuild };
 }
 
 function isDesignFile(relPath) {
@@ -281,7 +290,7 @@ function reserveVersion(floor, dir) {
   }
 }
 
-function commitAndRebase(files, message, version) {
+function commitAndRebase(files, message, version, note) {
   const fileSet = new Set(files);
   const stagedBefore = getStagedFiles().filter((f) => !fileSet.has(f));
 
@@ -291,7 +300,7 @@ function commitAndRebase(files, message, version) {
       run("git", ["add", "-N", "--", f]);
     }
   }
-  const body = `${message}\n\nBlock-Version: ${version}`;
+  const body = `${message}\n\n${note}Block-Version: ${version}`;
   if (files.length) {
     run("git", ["commit", "--only", "-m", body, "--", ...files]);
   } else {
@@ -337,7 +346,7 @@ export async function ship(standaloneBuild, options = buildOptions()) {
 }
 
 async function shipLocked(standaloneBuild, options, dir) {
-  const { message, files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
+  const { message, note = "", files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
     ? { message: "chore(build): 本地构建" }
     : parseArgs(process.argv.slice(2));
   if (!message) fail("Commit message is required (-m \"<commit msg>\").");
@@ -398,7 +407,7 @@ async function shipLocked(standaloneBuild, options, dir) {
     fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
   let version = reserveVersion(versionFloor("origin/main"), dir);
-  commitAndRebase(files, message, version);
+  commitAndRebase(files, message, version, note);
 
   let headSha, result, saveInstall;
   const build = async (compile, sourceDir) => {
@@ -424,7 +433,7 @@ async function shipLocked(standaloneBuild, options, dir) {
     const renumber = compareVersions(version, floor) <= 0;
     if (renumber) {
       version = reserveVersion(floor, dir);
-      run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\nBlock-Version: ${version}`]);
+      run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\n${note}Block-Version: ${version}`]);
     }
     headSha = gitText("rev-parse", "HEAD");
     process.env.BLOCK_SHIP_VERSION = version;

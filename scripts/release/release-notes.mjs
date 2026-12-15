@@ -94,7 +94,7 @@ export function listCommits(root = ROOT, rangeSpec = "-n 20") {
     "--date=format-local:%Y-%m-%d",
     "--name-only",
     "-z",
-    `--format=${COMMIT_MARKER}%x00%H%x00%an%x00%cd%x00%s%x00%(trailers:key=Release-Note,valueonly,separator=%x20)%x00%(trailers:key=Release-Note-En,valueonly,separator=%x20)%x00%b%x00`,
+    `--format=${COMMIT_MARKER}%x00%H%x00%an%x00%cd%x00%s%x00%(trailers:key=Release-Note,valueonly,separator=%x20)%x00%(trailers:key=Release-Note-En,valueonly,separator=%x20)%x00%(trailers:key=Release-Type,valueonly,separator=%x20)%x00%b%x00`,
   ];
   if (rangeSpec.startsWith("-n")) args.push(...rangeSpec.split(/\s+/));
   else args.push(rangeSpec);
@@ -120,8 +120,9 @@ export function listCommits(root = ROOT, rangeSpec = "-n 20") {
     const subject = tokens[idx + 4] || "";
     const releaseNoteRaw = tokens[idx + 5] || "";
     const releaseNoteEnRaw = tokens[idx + 6] || "";
-    const body = cleanBody(tokens[idx + 7] || "");
-    idx += 8;
+    const releaseType = (tokens[idx + 7] || "").trim().toLowerCase();
+    const body = cleanBody(tokens[idx + 8] || "");
+    idx += 9;
     const paths = [];
     while (idx < tokens.length) {
       const next = tokens[idx].replace(/^\n+/, "");
@@ -137,6 +138,7 @@ export function listCommits(root = ROOT, rangeSpec = "-n 20") {
       author,
       date,
       subject,
+      releaseType,
       releaseNote: split.zh,
       releaseNoteEn: (releaseNoteEnRaw || "").trim() || split.en,
       body,
@@ -146,7 +148,7 @@ export function listCommits(root = ROOT, rangeSpec = "-n 20") {
   return commits;
 }
 
-const TRAILER_LINE = /^(?:Block-Version|Release-Note(?:-En)?|Co-authored-by|Signed-off-by|Change-Id):/i;
+const TRAILER_LINE = /^(?:Block-Version|Release-Type|Release-Note(?:-En)?|Co-authored-by|Signed-off-by|Change-Id):/i;
 const MAX_BODY = 600;
 const MAX_PATHS = 8;
 
@@ -500,17 +502,45 @@ function renderHalf(title, sections, buckets, lang) {
   return any ? lines.join("\n") : "";
 }
 
+// 校验和排版与 GitHub 正文共用一套规则。每个提交只写一对中英文条目。
+export function formatCommitNote({ releaseType, releaseNote, releaseNoteEn }) {
+  const index = ["new", "improvement", "fix", "other"].indexOf(releaseType);
+  if (index < 0 || !releaseNote || !releaseNoteEn || /[\r\n]|\|\|\|/.test(releaseNote + releaseNoteEn)) {
+    throw new Error("需要分类 new/improvement/fix/other 和单行中英文更新说明");
+  }
+  return validateReleaseNotes(
+    `## English\n${EN_SECTIONS[index]}\n- ${releaseNoteEn}\n\n---\n\n## 中文\n${ZH_SECTIONS[index]}\n- ${releaseNote}`,
+  );
+}
+
 export async function buildReleaseNotes({ version, commits, env = process.env }) {
   const userCommits = commits.filter((commit) => !isExcludedCommit(commit));
   if (userCommits.length === 0) {
     return { skip: true, reason: "没有面向用户的新提交", markdown: "" };
   }
-  const polished = await polishReleaseNotes({ version, commits: userCommits, env });
-  if (polished.status === "polished" && polished.model) {
-    return { skip: false, source: "polished", model: polished.model, generationFailed: false, markdown: polished.markdown };
+  const drafts = [];
+  const missing = [];
+  for (const commit of userCommits) {
+    try {
+      drafts.push(formatCommitNote(commit));
+    } catch {
+      // 旧提交、手工提交仍可沿用原来的补写流程。
+      missing.push(commit);
+    }
   }
-  // 所有模型都失败时不再拼凑文案，交给调用方停止发版。
-  return { skip: false, source: "none", generationFailed: true, reason: polished.reason || "没有可用的模型", markdown: "" };
+  let model = "";
+  if (missing.length) {
+    const polished = await polishReleaseNotes({ version, commits: missing, env });
+    if (polished.status !== "polished" || !polished.markdown) {
+      return { skip: false, source: "none", generationFailed: true, reason: polished.reason, markdown: "" };
+    }
+    model = polished.model;
+    drafts.push(polished.markdown);
+  }
+  return {
+    skip: false, source: model ? "polished" : "commits", model, generationFailed: false,
+    markdown: mergePolishedBatches(drafts),
+  };
 }
 
 if (import.meta.main) {
