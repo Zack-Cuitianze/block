@@ -439,10 +439,9 @@ type SidebarProps struct {
 	PluginContextMenu       []plugins.ResolvedMenuItem
 	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool)
 	RenderPluginSections    func(c *ui.Context)
-	// StartupReveal fades and glides sidebar inner content into the already-visible shell.
-	StartupReveal  bool
-	RevealSidebarP float32
-	RevealChromeP  float32
+	// StartupReveal fades sidebar inner content into the already-visible shell.
+	StartupReveal bool
+	RevealOpacity float32
 }
 
 type flatTreeRow struct {
@@ -745,7 +744,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 		allowFileDrop := p.OnDropFiles != nil
 		fileDragOver := allowFileDrop && col.FileDragOver()
 		p.State.FileDragOver = fileDragOver
-		col.Children(func() {
+		renderContents := func() {
 			if glassShell && !p.FloatingCard {
 				if p.RenderGlassBrand != nil {
 					p.RenderGlassBrand()
@@ -808,9 +807,6 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false).Bind(&p.State.treeFocusHandle)
-				if p.StartupReveal {
-					treeFocus.Opacity(p.RevealSidebarP).Translate(0, 6*(1-p.RevealSidebarP))
-				}
 				if !treeFocus.FocusWithin() && p.State.KeyboardNav {
 					p.State.KeyboardNav = false
 				}
@@ -958,9 +954,6 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			}
 			showArt := blockui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
 			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
-			if p.StartupReveal {
-				footer.Opacity(p.RevealChromeP).Translate(0, 4*(1-p.RevealChromeP))
-			}
 			if p.FloatingCard && !glassShell && !showArt {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
@@ -978,12 +971,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					filepath.Clean(p.State.IconPickerPath) == filepath.Clean(p.ActiveNotebook)
 
 				// Open state is highlight only: no border, so opening never shifts the content.
-				swPadL := float32(8)
-				swGap := float32(8)
-				if nbPickerEnabled {
-					swPadL = 6
-					swGap = 6
-				}
+				swPadL, swGap := theme.Space6, theme.Space6
 				swH := float32(32)
 				swRad := theme.RadiusSM
 				swPadR := float32(8)
@@ -991,11 +979,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					swH = theme.GlassFooterCtrlH
 					swRad = theme.RadiusPill
 					swPadR = theme.Space8
-					swGap = theme.Space4
-					if nbPickerEnabled {
-						// iconBtn (24px) already includes 4px internal padding around the 16px glyph.
-						swGap = theme.Space2
-					}
+					swGap = theme.Space2
 				}
 				c.Key("notebook-switcher")
 				sw := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(swH).Padding(0, swPadR, 0, swPadL).Gap(swGap).
@@ -1024,7 +1008,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							lineCol = pal.TextSecondary
 						}
 						ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(nbIcon.Tint), lineCol, false)
-						pluginui.DrawFileIconAnimated(c, nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen || accentHot)
+						drawAssignedFileIcon(c, nbIcon, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen || accentHot)
 						return
 					}
 					blockui.MonogramBadge(c, nbTitle)
@@ -1065,7 +1049,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							nbIconRect = iconBtn.Bounds()
 							nbIconClicked = iconBtn.Clicked()
 						} else {
-							drawFooterNBIcon(true, false)
+							passiveFileIcon(c, func() { drawFooterNBIcon(true, false) })
 						}
 					} else {
 						ic := pal.DuoIconColors(pal.Text)
@@ -1188,6 +1172,15 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			if fileDragOver {
 				renderSidebarFileDropOverlay(c, p, pal, glassShell)
 			}
+		}
+		// Leave the glass slab in place and fade all its contents together,
+		// including artwork and plugin sections added to this column.
+		col.Children(func() {
+			contents := ui.Column(c.Key("sidebar-content")).Fill()
+			if p.StartupReveal {
+				contents.Opacity(p.RevealOpacity)
+			}
+			contents.Children(renderContents)
 		})
 		if allowFileDrop {
 			if dropped := col.DroppedFiles(); len(dropped) > 0 {
@@ -1295,9 +1288,6 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
 	hdrBar := ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
 		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center)
-	if p.StartupReveal {
-		hdrBar.Opacity(p.RevealChromeP).Translate(0, -4*(1-p.RevealChromeP))
-	}
 	hdrBar.Children(func() {
 		searchLabel := theme.Tr("搜索", "Search")
 		c.Key("search-button")
@@ -1662,10 +1652,35 @@ func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow
 	})
 }
 
+// An assignment change replaces the glyph, while hover and tint updates
+// keep the same element and its existing color animation.
+func drawAssignedFileIcon(c *ui.Context, icon plugins.ResolvedFileIcon, size float32, colors theme.IconColors, lit bool) {
+	type glyphKey struct{ plugin, pack, id string }
+	c.Key(glyphKey{icon.PluginID, icon.PackID, icon.IconID})
+	pluginui.DrawFileIconAnimated(c, icon.Ref, icon.Spec, size, colors, lit)
+}
+
+// Match the interactive picker footprint even while the plugin is absent.
+// A passive glyph must not take clicks or focus away from its row.
+func passiveFileIcon(c *ui.Context, draw func()) {
+	ui.Box(c).Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().IgnoreInput(true).Children(draw)
+}
+
 func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus ui.Element, suppressHover bool, rowClicked *bool) bool {
 	pal := theme.Ocean()
 	entry := *r.Entry
 	indent := theme.TreeRowPadLeft + float32(r.Depth)*theme.TreeIndentStep
+	rowLeftPad := indent
+	rowGap := theme.Space4
+	if !entry.IsDir {
+		rowLeftPad = max(indent-3, theme.Space4)
+	}
+	// A file inside a folder starts its icon where the folder's icon starts:
+	// the folder's own indent plus its chevron and the gap after it.
+	if !entry.IsDir && r.Depth > 0 {
+		rowLeftPad = indent - theme.TreeIndentStep + theme.IconRow + rowGap
+	}
+
 	type treeRowKey string
 	glassShell := theme.GlassShellEnabled()
 
@@ -1685,19 +1700,8 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		// Mirror the normal row's padding, gap, chevron and icon box so the
 		// label does not jump sideways when entering or leaving rename.
-		renamePickerOn := p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil && sidebarRelPath(p.ActiveNotebook, entry.Path) != ""
-		renamePad, renameGap := indent, theme.Space6
-		if renamePickerOn {
-			renameGap = theme.Space4
-			if !entry.IsDir {
-				renamePad = max(indent-3, theme.Space4)
-			}
-		}
-		if !entry.IsDir && r.Depth > 0 {
-			renamePad = indent - theme.TreeIndentStep + theme.IconRow + renameGap
-		}
 		c.Key("tree-rename:" + entry.Path)
-		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, renamePad).Gap(renameGap).AlignItems(ui.Center)
+		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).AlignItems(ui.Center)
 		if glassShell {
 			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
 		} else {
@@ -1716,7 +1720,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			drawIcon := func() {
 				rel := sidebarRelPath(p.ActiveNotebook, entry.Path)
 				if customIcon, ok := p.FileIcons[rel]; ok {
-					pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconRow,
+					drawAssignedFileIcon(c, customIcon, theme.IconRow,
 						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Accent, false), true)
 				} else {
 					glyph := icons.FileIconOrDefault(filepath.Base(entry.Path))
@@ -1726,11 +1730,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 					icons.DrawAnimated(c, glyph, theme.IconRow, pal.DuoIconColors(pal.Accent), true)
 				}
 			}
-			if renamePickerOn {
-				ui.Box(c).Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().Children(drawIcon)
-			} else {
-				drawIcon()
-			}
+			passiveFileIcon(c, drawIcon)
 			c.Key("tree-rename-input")
 			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
 				BorderWidth(0).Background(ui.Transparent).Padding(0)
@@ -1789,20 +1789,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	}
 	customIcon, hasCustomIcon := p.FileIcons[relPath]
 	pickerEnabled = pickerEnabled && relPath != ""
-
-	rowLeftPad := indent
-	rowGap := theme.Space6
-	if pickerEnabled {
-		rowGap = theme.Space4
-		if !entry.IsDir {
-			rowLeftPad = max(indent-3, theme.Space4)
-		}
-	}
-	// A file inside a folder starts its icon where the folder's icon starts:
-	// the folder's own indent plus its chevron and the gap after it.
-	if !entry.IsDir && r.Depth > 0 {
-		rowLeftPad = indent - theme.TreeIndentStep + theme.IconRow + rowGap
-	}
 
 	c.Key(treeRowKey(entry.Path))
 	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
@@ -2011,7 +1997,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 		if hasCustomIcon {
 			ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), lineCol, false)
-			pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconRow, ic, iconLit)
+			drawAssignedFileIcon(c, customIcon, theme.IconRow, ic, iconLit)
 			return
 		}
 		var glyph icons.Icon
@@ -2072,7 +2058,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			iconClicked = iconBtn.Clicked()
 			iconRightClicked = iconBtn.RightClicked()
 		} else {
-			drawLeadingIcon(litRow || hovered || menuTarget, false)
+			passiveFileIcon(c, func() { drawLeadingIcon(litRow || hovered || menuTarget, false) })
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
 		blockui.FadeText(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
@@ -2483,12 +2469,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								rowPickerEnabled := !missing && !confirming && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil
 								rowPickerTarget := rowPickerEnabled && p.State.IconPickerOpen && p.State.IconPickerAnchor == "switcher" &&
 									filepath.Clean(p.State.IconPickerPath) == filepath.Clean(nb)
-								rowPadL := float32(10)
-								selGap := float32(8)
-								if rowPickerEnabled {
-									rowPadL = 7
-									selGap = 6
-								}
+								rowPadL, selGap := float32(7), theme.Space6
 								c.Key("nb-item:" + nb)
 								row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, 7, 0, rowPadL).Gap(4).AlignItems(ui.Center).Radius(theme.RadiusMD)
 								if theme.GlassShellEnabled() {
@@ -2584,7 +2565,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 										}
 										if hasNBIcon {
 											ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(nbIcon.Tint), lineCol, false)
-											pluginui.DrawFileIconAnimated(c, nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic, actIco)
+											drawAssignedFileIcon(c, nbIcon, theme.IconRow, ic, actIco)
 											return
 										}
 										icons.DrawAnimated(c, icons.Folder, theme.IconRow, pal.DuoIconColors(lineCol), actIco)
@@ -2624,7 +2605,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											rowIconRect = iconBtn.Bounds()
 											rowIconClicked = iconBtn.Clicked()
 										} else {
-											drawNBRowIcon(checked || rowHover || kbActive, false)
+											passiveFileIcon(c, func() { drawNBRowIcon(checked || rowHover || kbActive, false) })
 										}
 										blockui.FadeText(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
 										if missing && !confirming && !rowHover {

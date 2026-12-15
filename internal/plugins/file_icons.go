@@ -384,6 +384,16 @@ func validateEnglishOnlyText(field, v string) error {
 	return nil
 }
 
+func (s *Supervisor) fileIconProviders() []InstalledApp {
+	s.mu.RLock()
+	preview := s.startupIcons
+	s.mu.RUnlock()
+	if preview != nil {
+		return preview
+	}
+	return s.providerContribs("file_icons")
+}
+
 // ActiveFileIconPicker returns the highest-priority enabled ui:sidebar plugin's
 // resolved file icon pack and UI preferences, or nil if none is active.
 func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
@@ -391,7 +401,7 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 		return nil
 	}
 	loc := s.Locale()
-	contribs := s.providerContribs("file_icons")
+	contribs := s.fileIconProviders()
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
 			continue
@@ -458,7 +468,7 @@ func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]Resolv
 	if nbKey == "" {
 		return nil
 	}
-	contribs := s.providerContribs("file_icons")
+	contribs := s.fileIconProviders()
 	var out map[string]ResolvedFileIcon
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
@@ -528,7 +538,7 @@ func (s *Supervisor) NotebookIcons(notebooks []string) map[string]ResolvedFileIc
 	if s == nil || s.contrib == nil || len(notebooks) == 0 {
 		return nil
 	}
-	contribs := s.providerContribs("file_icons")
+	contribs := s.fileIconProviders()
 	var out map[string]ResolvedFileIcon
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
@@ -595,8 +605,16 @@ func (s *Supervisor) SetFileIconDirect(pluginID, notebookRoot, relPath, iconID, 
 	if s == nil || s.contrib == nil {
 		return errors.New("plugin supervisor unavailable")
 	}
-	inst, ok := s.GetInstalled(pluginID)
-	if !ok || !inst.Enabled || !inst.Manifest.HasPermission(PermUISidebar) ||
+	// Both startup and live providers have already been filtered by
+	// visibility and permission. A click never has to wait for WASM startup.
+	var inst InstalledApp
+	for _, app := range s.fileIconProviders() {
+		if app.Manifest.ID == pluginID {
+			inst = app
+			break
+		}
+	}
+	if !inst.Enabled || !inst.Manifest.HasPermission(PermUISidebar) ||
 		inst.Manifest.Contributes == nil || len(inst.Manifest.Contributes.FileIcons) == 0 {
 		return errors.New("file icon plugin is not active")
 	}

@@ -36,31 +36,22 @@ const (
 )
 
 const (
-	startupShellSettleDelay   = 16 * time.Millisecond
-	startupHydrationSoftCap   = 180 * time.Millisecond
-	startupRevealTotalDur     = 320 * time.Millisecond
-	startupRevealChromeDur    = 190 * time.Millisecond
-	startupRevealSidebarStart = 35 * time.Millisecond
-	startupRevealSidebarDur   = 200 * time.Millisecond
-	startupRevealContentStart = 65 * time.Millisecond
-	startupRevealContentDur   = 210 * time.Millisecond
-	startupRevealDecoStart    = 110 * time.Millisecond
-	startupRevealDecoDur      = 210 * time.Millisecond
+	startupShellSettleDelay = 16 * time.Millisecond
+	startupHydrationSoftCap = 180 * time.Millisecond
+	startupIconBudget       = 32 * time.Millisecond
 )
 
 type startupRevealFrame struct {
-	Active   bool
-	ChromeP  float32
-	SidebarP float32
-	ContentP float32
-	DecoP    float32
+	Active  bool
+	Opacity float32
 }
 
 type startupState struct {
 	deferred       bool
 	phase          atomic.Int32
 	shellOnce      sync.Once
-	revealStart    atomic.Int64
+	pendingNote    string    // protected by Workspace.mu
+	revealStart    time.Time // UI thread only
 	bgOnce         sync.Once
 	closed         atomic.Bool
 	mu             sync.Mutex
@@ -106,54 +97,22 @@ func (w *Workspace) stopStartupPipeline() {
 	w.startup.closed.Store(true)
 }
 
-func easeOutCubic(u float32) float32 {
-	if u <= 0 {
-		return 0
-	}
-	if u >= 1 {
-		return 1
-	}
-	inv := 1 - u
-	return 1 - inv*inv*inv
-}
-
-func revealCurve(elapsed, start, dur time.Duration) float32 {
-	if elapsed <= start {
-		return 0
-	}
-	if dur <= 0 || elapsed >= start+dur {
-		return 1
-	}
-	return easeOutCubic(float32(elapsed-start) / float32(dur))
-}
-
 func (w *Workspace) stepStartupReveal(c *ui.Context) startupRevealFrame {
 	if w.startupPhase() != startupPhaseReveal {
-		return startupRevealFrame{ChromeP: 1, SidebarP: 1, ContentP: 1, DecoP: 1}
+		return startupRevealFrame{Opacity: 1}
 	}
-	if c.Preferences().ReduceMotion {
+	if w.startup.revealStart.IsZero() {
+		// Start on the first actual content frame, after any main-thread delay.
+		w.startup.revealStart = c.Now()
+		c.DisableAnimations()
+	}
+	elapsed := c.Now().Sub(w.startup.revealStart)
+	if c.Preferences().ReduceMotion || elapsed >= blockui.ContentArrival {
 		w.finishStartupReveal()
-		return startupRevealFrame{ChromeP: 1, SidebarP: 1, ContentP: 1, DecoP: 1}
-	}
-	started := w.startup.revealStart.Load()
-	now := time.Now().UnixNano()
-	if started <= 0 {
-		started = now
-		w.startup.revealStart.Store(started)
-	}
-	elapsed := time.Duration(max(now-started, 0))
-	if elapsed >= startupRevealTotalDur {
-		w.finishStartupReveal()
-		return startupRevealFrame{ChromeP: 1, SidebarP: 1, ContentP: 1, DecoP: 1}
+		return startupRevealFrame{Opacity: 1}
 	}
 	c.AnimationFrame()
-	return startupRevealFrame{
-		Active:   true,
-		ChromeP:  revealCurve(elapsed, 0, startupRevealChromeDur),
-		SidebarP: revealCurve(elapsed, startupRevealSidebarStart, startupRevealSidebarDur),
-		ContentP: revealCurve(elapsed, startupRevealContentStart, startupRevealContentDur),
-		DecoP:    revealCurve(elapsed, startupRevealDecoStart, startupRevealDecoDur),
-	}
+	return startupRevealFrame{Active: true, Opacity: blockui.ArrivalOpacity(elapsed)}
 }
 
 func (w *Workspace) finishStartupReveal() {
@@ -209,6 +168,9 @@ func (w *Workspace) runStartupContentHydration() {
 			continue
 		}
 		clean := filepath.Clean(p)
+		if pb := persistedBindings[clean]; pb.ConfineRoot != "" && (pb.ConfineRel == "" || pb.RootIdentity == "" || pb.FileIdentity == "") {
+			continue
+		}
 		if seen[clean] {
 			continue
 		}
@@ -226,6 +188,20 @@ func (w *Workspace) runStartupContentHydration() {
 		active = cleanTabs[0]
 	}
 
+	// Only declarative icon data competes for this short budget. The catalog,
+	// runtimes and language grammars still wait until after the entrance.
+	iconsDone := make(chan struct{})
+	iconTimer := time.NewTimer(startupIconBudget)
+	defer iconTimer.Stop()
+	go func() {
+		if sup := w.Plugins(); sup != nil {
+			sup.PrepareFileIcons()
+		}
+		close(iconsDone)
+		if !w.startup.closed.Load() && !w.isStartupEmptyShell() {
+			w.RequestRedraw()
+		}
+	}()
 	treeDone := make(chan struct{})
 	noteDone := make(chan struct{})
 
@@ -269,121 +245,94 @@ func (w *Workspace) runStartupContentHydration() {
 		w.rescanNotebook()
 	}()
 
-	// Branch B: Load ONLY the active tab off the main thread (read + Markdown AST parse).
-	type activeResult struct {
-		clean     string
-		cf        *model.ClassifiedFile
-		binding   *model.VerifiedFileTarget
-		prep      *model.PreparedTabTarget
-		payload   *preparedNoteLoad
-		failed    bool
+	// Record identity constraints before any tab can be lazily opened. The
+	// regular background loader checks them and parses Markdown off-thread.
+	bindings := make(map[string]model.VerifiedFileTarget)
+	for _, path := range cleanTabs {
+		pb := persistedBindings[path]
+		if pb.ConfineRoot != "" || pb.FileIdentity != "" {
+			bindings[path] = model.VerifiedFileTarget{
+				AbsPath:         path,
+				ConfineRoot:     pb.ConfineRoot,
+				ConfineRel:      pb.ConfineRel,
+				RootIdentity:    pb.RootIdentity,
+				FileIdentity:    pb.FileIdentity,
+				EnforceIdentity: true,
+			}
+		}
 	}
-	var actRes activeResult
+	var result preparedNoteLoad
 	go func() {
 		defer close(noteDone)
 		if active == "" || w.startup.closed.Load() {
 			return
 		}
-		actRes.clean = active
-		if pb, hasPB := persistedBindings[active]; hasPB && (pb.ConfineRoot != "" || pb.FileIdentity != "") {
-			if pb.ConfineRoot != "" {
-				if pb.ConfineRel != "" && pb.RootIdentity != "" && pb.FileIdentity != "" {
-					if cf, fInfo, fID, rInfo, rID, err := files.ClassifyFileInRoot(
-						pb.ConfineRoot, pb.ConfineRel, nil, pb.RootIdentity, nil, pb.FileIdentity,
-					); err == nil {
-						b := model.VerifiedFileTarget{
-							AbsPath:         active,
-							ConfineRoot:     pb.ConfineRoot,
-							ConfineRel:      pb.ConfineRel,
-							ConfineRootInfo: rInfo,
-							FileInfo:        fInfo,
-							RootIdentity:    rID,
-							FileIdentity:    fID,
-							EnforceIdentity: true,
-						}
-						noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(active, startupRoot)
-						prep := model.PreparedTabTarget{
-							TabPath:           active,
-							Verified:          b,
-							NoteDir:           noteDir,
-							NoteDirInfo:       noteDirInfo,
-							ProjRoot:          projRoot,
-							ProjRootInfo:      projRootInfo,
-							NoteBelongsToProj: belongs,
-						}
-						actRes.cf, actRes.binding, actRes.prep = &cf, &b, &prep
-						return
-					}
-				}
-				actRes.failed = true
-				return
-			}
-			f, fInfo, err := files.OpenRegularNonBlockNoFollow(active)
-			if err != nil {
-				actRes.failed = true
-				return
-			}
-			okID := files.FileIdentityMatches(fInfo, f, pb.FileIdentity)
-			var cf model.ClassifiedFile
-			var cfErr error
-			if okID {
-				cf, cfErr = files.ClassifyFileHandle(active, f, fInfo)
-			}
-			_ = f.Close()
-			if !okID || cfErr != nil {
-				actRes.failed = true
-				return
-			}
-			b := model.VerifiedFileTarget{
-				AbsPath:         active,
-				FileInfo:        fInfo,
-				FileIdentity:    pb.FileIdentity,
-				EnforceIdentity: true,
-			}
-			noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(active, startupRoot)
-			prep := model.PreparedTabTarget{
-				TabPath:           active,
-				Verified:          b,
-				NoteDir:           noteDir,
-				NoteDirInfo:       noteDirInfo,
-				ProjRoot:          projRoot,
-				ProjRootInfo:      projRootInfo,
-				NoteBelongsToProj: belongs,
-			}
-			actRes.cf, actRes.binding, actRes.prep = &cf, &b, &prep
-			return
-		}
-		if info, err := os.Stat(active); err != nil || !info.Mode().IsRegular() {
-			actRes.failed = true
-			return
-		}
-		res := w.loadNotePayloadBackground(context.Background(), active, model.VerifiedFileTarget{}, false, startupRoot)
-		if res.err != nil {
-			actRes.failed = true
-			return
-		}
-		actRes.payload = &res
+		binding, bound := bindings[active]
+		result = w.loadNotePayloadBackground(context.Background(), active, binding, bound, startupRoot)
 	}()
 
-	// Wait for both branches with a soft cap so a slow drive never stalls reveal.
+	// A slow directory must not hide an already prepared note. Read results
+	// only after the corresponding close, including at the timeout boundary.
 	capTimer := time.NewTimer(startupHydrationSoftCap)
-	waitChan := func(ch <-chan struct{}) bool {
+	treeWait, noteWait := treeDone, noteDone
+wait:
+	for treeWait != nil || noteWait != nil {
+		select {
+		case <-treeWait:
+			treeWait = nil
+		case <-noteWait:
+			noteWait = nil
+		case <-capTimer.C:
+			break wait
+		}
+	}
+	capTimer.Stop()
+	select {
+	case <-iconsDone:
+	case <-iconTimer.C:
+	}
+	finished := func(ch <-chan struct{}) bool {
 		select {
 		case <-ch:
 			return true
-		case <-capTimer.C:
+		default:
 			return false
 		}
 	}
-	treeFinished := waitChan(treeDone)
-	noteFinished := false
-	if treeFinished {
-		noteFinished = waitChan(noteDone)
-	}
-	capTimer.Stop()
+	treeFinished, noteFinished := finished(treeDone), finished(noteDone)
+	snapshot := treeFinished && usedSnapshot
+	iconsReady := finished(iconsDone)
 
 	if w.startup.closed.Load() {
 		return
+	}
+
+	finishNote := func() {
+		if active == "" {
+			return
+		}
+		w.mu.Lock()
+		pending := w.startup.pendingNote == active
+		w.startup.pendingNote = ""
+		wanted := pending && !w.startup.closed.Load() && w.state.ActiveTab == active && w.state.Folder == startupRoot &&
+			w.sessions[active] == nil && w.surfaces[active] == nil && containsString(w.state.OpenTabs, active)
+		if wanted && result.err != nil {
+			// Never fall through to an unchecked synchronous retry of a stale binding.
+			w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, active, active)
+			delete(w.tabBindings, active)
+		}
+		w.mu.Unlock()
+		if !wanted || result.err != nil {
+			if result.sess != nil {
+				result.sess.Close()
+			}
+			return
+		}
+		w.installPreparedNoteOnMain(result)
+		w.syncSessionActivePlan(active, nil)
+		w.nav.Push(active)
+		w.recentNotes.Touch(active)
+		w.lastNotifiedNote = active
 	}
 
 	installActive := func() {
@@ -394,15 +343,15 @@ func (w *Workspace) runStartupContentHydration() {
 		// Respect any tabs already opened externally (e.g. Finder Open-With or deep links)
 		// while async hydration was in flight.
 		tabsMutated := !stringSlicesEqual(w.state.OpenTabs, rawTabs) || w.state.ActiveTab != rawActive
-		if !tabsMutated {
+		if !tabsMutated && w.state.Folder == startupRoot {
+			w.startup.pendingNote = active
+			for path, binding := range bindings {
+				if _, ok := w.tabBindings[path]; !ok {
+					w.tabBindings[path] = binding
+				}
+			}
 			w.state.OpenTabs = cleanTabs
 			w.state.ActiveTab = active
-		}
-		if actRes.binding != nil {
-			if w.tabBindings == nil {
-				w.tabBindings = make(map[string]model.VerifiedFileTarget)
-			}
-			w.tabBindings[actRes.clean] = *actRes.binding
 		}
 		folder := w.state.Folder
 		targetActive := w.state.ActiveTab
@@ -419,19 +368,8 @@ func (w *Workspace) runStartupContentHydration() {
 		}
 		w.mu.Unlock()
 
-		if !tabsMutated && noteFinished && active != "" {
-			switch {
-			case actRes.cf != nil && actRes.binding != nil && actRes.prep != nil:
-				w.installClassifiedTabPrepared(actRes.clean, *actRes.cf, actRes.binding, actRes.prep, true)
-			case actRes.payload != nil:
-				w.installPreparedNoteOnMain(*actRes.payload)
-				w.syncSessionActivePlan(actRes.clean, nil)
-			}
-			if !actRes.failed {
-				w.nav.Push(active)
-				w.recentNotes.Touch(active)
-				w.lastNotifiedNote = active
-			}
+		if noteFinished {
+			finishNote()
 		}
 	}
 
@@ -447,11 +385,10 @@ func (w *Workspace) runStartupContentHydration() {
 		if onContentReady != nil {
 			onContentReady()
 		}
-		files.LogInfof("startup phase: content_ready=%dms snapshot=%v", time.Since(processStartedAt).Milliseconds(), usedSnapshot)
-		w.startup.revealStart.Store(time.Now().UnixNano())
+		files.LogInfof("startup phase: content_ready=%dms snapshot=%v icons=%v", time.Since(processStartedAt).Milliseconds(), snapshot, iconsReady)
 		w.startup.phase.Store(int32(startupPhaseReveal))
 		// Guarantee background warmup starts even if the window is hidden or minimized mid-reveal.
-		time.AfterFunc(startupRevealTotalDur+200*time.Millisecond, func() {
+		time.AfterFunc(blockui.ContentArrival+200*time.Millisecond, func() {
 			if !w.startup.closed.Load() {
 				w.finishStartupReveal()
 			}
@@ -472,34 +409,11 @@ func (w *Workspace) runStartupContentHydration() {
 			if w.startup.closed.Load() {
 				return
 			}
-			finishNote := func() {
-				if active == "" || actRes.failed {
-					return
-				}
-				if actRes.binding != nil {
-					w.mu.Lock()
-					if w.tabBindings == nil {
-						w.tabBindings = make(map[string]model.VerifiedFileTarget)
-					}
-					w.tabBindings[actRes.clean] = *actRes.binding
-					w.mu.Unlock()
-				}
-				switch {
-				case actRes.cf != nil && actRes.binding != nil && actRes.prep != nil:
-					w.installClassifiedTabPrepared(actRes.clean, *actRes.cf, actRes.binding, actRes.prep, true)
-				case actRes.payload != nil:
-					w.installPreparedNoteOnMain(*actRes.payload)
-					w.syncSessionActivePlan(actRes.clean, nil)
-				}
-				w.nav.Push(active)
-				w.recentNotes.Touch(active)
-				w.lastNotifiedNote = active
-				w.RequestRedraw()
-			}
+			applyNote := func() { finishNote(); w.RequestRedraw() }
 			if mygo.App.IsReady() {
-				mygo.RunOnMain(finishNote)
+				mygo.RunOnMain(applyNote)
 			} else {
-				finishNote()
+				applyNote()
 			}
 		}()
 	}
@@ -529,8 +443,7 @@ func (w *Workspace) runStartupContentHydration() {
 	}()
 }
 
-// triggerPostRevealWarmup wakes non-critical subsystems on a gentle staggered
-// schedule after the reveal animation completes so zero frames are dropped.
+// Stagger background work so it does not compete with the entrance.
 func (w *Workspace) triggerPostRevealWarmup() {
 	w.startup.bgOnce.Do(func() {
 		w.startup.mu.Lock()
@@ -687,7 +600,7 @@ func (w *Workspace) validateInactiveStartupTabs() {
 			w.tabBindings = make(map[string]model.VerifiedFileTarget, len(restoredBindings))
 		}
 		for k, v := range restoredBindings {
-			if _, exists := w.tabBindings[k]; !exists {
+			if b, exists := w.tabBindings[k]; !exists || b.FileInfo == nil && b.FileIdentity == v.FileIdentity {
 				w.tabBindings[k] = v
 			}
 		}
@@ -745,7 +658,12 @@ func (w *Workspace) renderStartupEmptyShell(
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
 		root.FontFeatures(feats...)
 	}
-	blockui.Probe(root, "workspace-root")
+	// Building the view does not mean it has painted. Arm the next phase
+	// only once the renderer has actually drawn the complete empty shell.
+	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		blockui.RecordBounds("workspace-root", bounds)
+		w.markStartupShellPainted()
+	})
 
 	root.Children(func() {
 		if glassShell {
@@ -799,6 +717,7 @@ func (w *Workspace) renderStartupEmptyShell(
 					if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 						panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
 					}
+					blockui.Probe(panelCard, "workspace-panel-card")
 					panelCard.Children(func() {
 						theme.WithSurface("paper", func() {
 							paperPal := theme.Ocean()
@@ -812,6 +731,4 @@ func (w *Workspace) renderStartupEmptyShell(
 	if glassActive {
 		c.Root().Background(ui.Transparent)
 	}
-
-	w.markStartupShellPainted()
 }

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { feedbackBuildHash, feedbackLdflags, resolveFeedbackBuildConfig } from "../app-bundle.mjs";
+import { withArrival } from "../mygo-arrival.mjs";
 import { ensureWindowsIconSyso } from "./gen-windows-syso.mjs";
 import { applyReleasePlanVersion, normalizeReleaseChannel, readPackageVersion, ROOT } from "./select-release.mjs";
 
@@ -101,14 +102,14 @@ export function goRelease({ goos, goarch, outFile = releaseBinaryPath(goos, goar
     `-X block/internal/updater.BuildChannel=${channel}`,
     ...feedbackLdflags(ROOT),
   ];
-  run("go", ["build", "-trimpath", `-ldflags=${ldflagParts.join(" ")}`, "-o", outFile, "./cmd/block"], {
+  withArrival(ROOT, flag => run("go", ["build", flag, "-trimpath", `-ldflags=${ldflagParts.join(" ")}`, "-o", outFile, "./cmd/block"], {
     env: {
       ...process.env,
       CGO_ENABLED: "0",
       GOOS: goos,
       GOARCH: goarch,
     },
-  });
+  }));
   writeFileSync(
     releaseBinaryMetaPath(outFile),
     `${JSON.stringify({ version, channel, goos, goarch, sha: currentHeadSha(), feedbackHash: feedbackBuildHash(ROOT) }, null, 2)}\n`,

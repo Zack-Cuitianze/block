@@ -1,0 +1,64 @@
+//go:build ignore
+
+// Compiled inside the pinned MyGo ui package by mygo-arrival.mjs.
+package ui
+
+import "time"
+
+// Called during the existing top-down commit, before laidX/Y are updated.
+// No extra tree walk or global registry. Only the outer newly mounted node
+// fades, so a deep subtree has the same opacity as one label.
+func (rt *engine) blockCommitArrival(e *node) {
+	s, parent := e.st, e.parent
+	if parent == nil {
+		s.blockSkip = s.w != e.w || s.h != e.h || rt.instant() || rt.preferences().ReduceMotion
+		return
+	}
+	// Lists also mount rows while scrolling. Only an actual increase in
+	// item count is an arrival. Recycled viewport rows paint immediately.
+	if list := e.list; list != nil {
+		s.blockGrew = int32(list.n) > s.blockRows
+		s.blockRows = int32(list.n)
+	}
+	fresh := s.born == rt.frame
+	s.blockSkip = parent.st.blockSkip || (e.listRow && fresh && !parent.st.blockGrew) ||
+		e.kind == kindInput || e.takesText || e.flags&flagEditable != 0 || e.leaving != 0 ||
+		(e.flags&(flagScrollX|flagScrollY) != 0 && (s.laidX != s.scrollX || s.laidY != s.scrollY))
+	if start := parent.st.blockArrival; start != 0 && rt.c.now.UnixNano()-start < int64(ContentArrival) {
+		s.blockSkip = true
+	}
+
+	empty := rt.commitHidden || e.flags&flagInvisible != 0 || e.w <= 0 || e.h <= 0 ||
+		(e.kind == kindText && e.text == "") ||
+		(e.kind == kindImage && e.image == nil && e.svg == nil && e.texture == nil) ||
+		(e.kind == kindIcon && e.svg == nil)
+	added := fresh || s.blockEmpty && !empty
+	s.blockEmpty = empty
+	if s.blockSkip || empty || e.opacitySet || e.contentSet || e.webView != nil ||
+		(s.trec != nil && s.trec.built == rt.frame) {
+		s.blockArrival = 0
+		return
+	}
+	if !added || e == e.c.overlay || e.isInline() ||
+		parent.st.born == rt.frame && parent != e.c.overlay ||
+		e.flags&flagAbsolute != 0 && e.key == nil && e.first == nil {
+		return
+	}
+	s.blockArrival = rt.c.now.UnixNano()
+}
+
+// Paint-only frames leave layout, pointer coordinates and keyboard focus alone.
+// The caller restores builtStyle after painting, including on early returns.
+func (p *Painter) blockPaintArrival(e *node) {
+	if e.opacitySet {
+		e.st.blockArrival = 0
+		return
+	}
+	elapsed := time.Duration(p.Now().UnixNano() - e.st.blockArrival)
+	if elapsed >= ContentArrival || elapsed < 0 {
+		e.st.blockArrival = 0
+		return
+	}
+	e.Opacity(ArrivalOpacity(elapsed))
+	p.AnimationFrame()
+}

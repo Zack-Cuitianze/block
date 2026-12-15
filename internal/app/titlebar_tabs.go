@@ -323,21 +323,28 @@ func titlebarTabCustomIcon(p TitlebarProps, path string) (plugins.ResolvedFileIc
 	return ic, ok
 }
 
+type tabIconChange struct {
+	index                        int
+	fromWidth, toWidth, fromIcon float32
+}
+
 // Measure a strip only when its geometry changes. Both the header and
 // the scroll view use it, including during every frame of a tab switch.
 type tabStripMetrics struct {
-	tabs     []tabMetric
-	sorted   []float32
-	notebook string
-	lang     model.LanguageMode
-	font     uint64
-	glass    bool
+	iconStart, iconFrame time.Time
+	changes              []tabIconChange
+	tabs                 []tabMetric
+	sorted               []float32
+	notebook             string
+	lang                 model.LanguageMode
+	font                 uint64
+	glass                bool
 }
 
 type tabMetric struct {
 	path, title, suffix, iconKey         string
 	external, hasIcon, hasBadge, hasPlan bool
-	width                                float32
+	width, iconSpace                     float32
 }
 
 func (t *tabMetric) decorations(p *TitlebarProps) (icon, badge, plan bool) {
@@ -367,9 +374,49 @@ func (m *tabStripMetrics) matches(p *TitlebarProps) bool {
 	return true
 }
 
+// Interpolate the measured space, including the gap. Moving just the pill
+// would leave the capsule, new-tab button and overflow threshold jumping.
+func (m *tabStripMetrics) stepIcons(c *ui.Context) {
+	if len(m.changes) == 0 {
+		return
+	}
+	if m.iconFrame == c.Now() {
+		c.AnimationFrame()
+		return
+	}
+	m.iconFrame = c.Now()
+	progress := blockui.ArrivalOpacity(m.iconFrame.Sub(m.iconStart))
+	if c.Instant() || c.Preferences().ReduceMotion {
+		progress = 1
+	}
+	for _, change := range m.changes {
+		t := &m.tabs[change.index]
+		target := float32(0)
+		if t.hasIcon {
+			target = 1
+		}
+		t.width = change.fromWidth + (change.toWidth-change.fromWidth)*progress
+		t.iconSpace = change.fromIcon + (target-change.fromIcon)*progress
+	}
+	for i := range m.tabs {
+		m.sorted[i] = m.tabs[i].width
+	}
+	slices.Sort(m.sorted)
+	if progress < 1 {
+		c.AnimationFrame()
+	} else {
+		m.changes = nil
+	}
+}
+
 func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
-	if m := p.MenuState; m != nil && m.tabMetrics.matches(&p) {
-		return m.tabMetrics
+	var prev *tabStripMetrics
+	if p.MenuState != nil {
+		prev = p.MenuState.tabMetrics
+		if prev.matches(&p) {
+			prev.stepIcons(c)
+			return prev
+		}
 	}
 	m := &tabStripMetrics{
 		tabs: make([]tabMetric, len(p.Tabs)), sorted: make([]float32, len(p.Tabs)),
@@ -407,8 +454,22 @@ func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
 		}
 		w = max(w, tabNaturalMinW)
 		t.width, m.sorted[i] = w, w
+		if t.hasIcon {
+			t.iconSpace = 1
+		}
+		if prev != nil && prev.notebook == m.notebook && i < len(prev.tabs) && prev.tabs[i].path == path {
+			old := prev.tabs[i]
+			if old.iconSpace != t.iconSpace {
+				m.iconStart = c.Now()
+				m.changes = append(m.changes, tabIconChange{i, old.width, w, old.iconSpace})
+			}
+		}
 	}
-	slices.Sort(m.sorted)
+	if len(m.changes) != 0 {
+		m.stepIcons(c)
+	} else {
+		slices.Sort(m.sorted)
+	}
 	if p.MenuState != nil {
 		p.MenuState.tabMetrics = m
 	}
@@ -563,7 +624,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			if showGhost && p.MenuState.GhostIndex <= 0 {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
-			renderSingleTab(c, p, p.Tabs[0], centerW, availW)
+			renderSingleTab(c, p, &metrics.tabs[0], centerW, availW)
 			if showGhost && p.MenuState.GhostIndex >= 1 {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
@@ -604,13 +665,13 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 				lineCol = pal.Text
 			}
 			ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(p.NotebookIcon.Tint), lineCol, false)
-			pluginui.DrawFileIconAnimated(c, p.NotebookIcon.Ref, p.NotebookIcon.Spec, theme.IconRow, ic, accentHot)
+			drawAssignedFileIcon(c, *p.NotebookIcon, theme.IconRow, ic, accentHot)
 			return
 		}
 		blockui.MonogramBadge(c, nbTitle)
 	}
 	if !p.NotebookIconPicker || p.OnClickNotebookIcon == nil {
-		drawGlyph(true, false)
+		passiveFileIcon(c, func() { drawGlyph(true, false) })
 		return
 	}
 	iconBtn := ui.ButtonBase(c.Key("titlebar-nb-icon")).
@@ -723,9 +784,27 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 	}
 }
 
+func renderTabIconSlot(c *ui.Context, p TitlebarProps, tab *tabMetric, fg ui.Color, lit bool) {
+	t := tab.iconSpace
+	if t <= 0 && !tab.hasIcon {
+		return
+	}
+	slot := ui.Row(c.Key("tab-icon")).Shrink(0).Height(theme.IconInline).Width(theme.IconInline * t)
+	if t < 1 {
+		slot.Margin(0, -theme.Space6*(1-t), 0, 0).ClipX().Opacity(t)
+	}
+	if tab.hasIcon {
+		icon := p.FileIcons[tab.iconKey]
+		slot.Children(func() {
+			drawAssignedFileIcon(c, icon, theme.IconInline, theme.Ocean().TintedDuoIconColors(theme.NormalizeIconTint(icon.Tint), fg, false), lit)
+		})
+	}
+}
+
 // renderSingleTab renders the notebook badge + breadcrumb + active page title on the drag area.
 // In narrow windows or tight center cells, the notebook prefix collapses so the filename stays readable.
-func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, availW float32) {
+func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, availW float32) {
+	path := tab.path
 	pal := theme.Ocean()
 	vpW, _ := c.Size()
 	dirty := p.IsDirty != nil && p.IsDirty(path)
@@ -773,12 +852,12 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			if external {
 				renderExtPathButton(c, p, path)
 			} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
-				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
+				drawAssignedFileIcon(c, customIcon, theme.IconInline,
 					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), labelColor, false), pill.Hovered() || pill.Pressed())
 			} else {
 				icons.DrawAnimated(c, icons.FileIconOrDefault(filepath.Base(path)), theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
 			}
-			blockui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0)
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
@@ -803,12 +882,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	}
 
 	if nbTitle != "" && !compactCrumb {
-		crumbGap := float32(7)
-		if p.NotebookIconPicker && p.OnClickNotebookIcon != nil {
-			crumbGap = 5
-		}
 		c.Key("titlebar-nb-crumb")
-		crumb := ui.Row(c).Height(tabPillH).PaddingX(6).Gap(crumbGap).Shrink(0).
+		crumb := ui.Row(c).Height(tabPillH).PaddingX(6).Gap(5).Shrink(0).
 			AlignItems(ui.Center).DragWindow()
 		crumb.Children(func() {
 			renderTitlebarNotebookIcon(c, p, nbTitle, crumb)
@@ -838,11 +913,10 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	pill.Children(func() {
 		if external {
 			renderExtPathButton(c, p, path)
-		} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
-			pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
-				pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
+		} else {
+			renderTabIconSlot(c, p, tab, pal.Text, pill.Hovered() || pill.Pressed())
 		}
-		blockui.FadeText(c, title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
+		blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
 			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0)
 		if p.CollabBadge != nil {
 			renderTabCollabBadge(c, p.CollabBadge(path))
@@ -891,6 +965,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, 0, 0, pillPadL).Gap(theme.Space6).
 		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip()
 	if !p.StartupReveal {
+		if p.MenuState != nil && p.MenuState.tabMetrics.iconFrame == c.Now() {
+			// Geometry already follows the icon curve. With no explicit
+			// property MyGo animates every property, including size again.
+			motion = ui.ElementTransition{Duration: -1}
+		}
 		pill.Transition(motion)
 	}
 	showPathTip := (external && !active) || (!external && dirSuffix != "")
@@ -1032,13 +1111,9 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			if external && !active {
 				icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), hovered || sel.Pressed())
 			} else if !external {
-				if tab.hasIcon {
-					customIcon := p.FileIcons[tab.iconKey]
-					pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
-						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active || hovered || sel.Pressed())
-				}
+				renderTabIconSlot(c, p, tab, fg, active || hovered || sel.Pressed())
 			}
-			tabLabel(c, label, fg)
+			tabLabel(c.Key("tab-title"), label, fg)
 			if dirSuffix != "" {
 				tabLabel(c, dirSuffix, pal.MenuMuted)
 			}

@@ -4,7 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
-    "dev": "go run ./scripts/build-web.go && CGO_ENABLED=0 go run ./cmd/block",
+    "dev": "go run ./scripts/build-web.go && CGO_ENABLED=0 bun scripts/mygo-arrival.mjs",
     "check": "bash scripts/fast-check.sh",
     "build": "bun scripts/build-app.mjs",
     "build:ci": "bun scripts/build-app.mjs --no-install",

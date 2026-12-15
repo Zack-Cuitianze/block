@@ -1857,11 +1857,12 @@ func (w *Workspace) SurfaceFor(path string) *TabSurface {
 	w.mu.RLock()
 	surf := w.surfaces[clean]
 	_, hasSess := w.sessions[clean]
+	pending := w.startup.pendingNote == clean
 	w.mu.RUnlock()
 	if surf != nil || hasSess {
 		return surf
 	}
-	if w.loader != nil && w.loader.isLoading(clean) {
+	if pending || w.isStartupEmptyShell() || w.loader != nil && w.loader.isLoading(clean) {
 		return nil
 	}
 	_ = w.ensureTabLoaded(clean)
@@ -1879,11 +1880,12 @@ func (w *Workspace) SessionFor(path string) *editor.Session {
 	w.mu.RLock()
 	sess := w.sessions[clean]
 	_, hasSurf := w.surfaces[clean]
+	pending := w.startup.pendingNote == clean
 	w.mu.RUnlock()
 	if sess != nil || hasSurf {
 		return sess
 	}
-	if w.loader != nil && w.loader.isLoading(clean) {
+	if pending || w.isStartupEmptyShell() || w.loader != nil && w.loader.isLoading(clean) {
 		return nil
 	}
 	_ = w.ensureTabLoaded(clean)
@@ -8949,8 +8951,11 @@ func (w *Workspace) Render(c *ui.Context) {
 	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
 	blockui.ClearTargets()
 
-	w.zoomEditor.Store(w.zoomTargetsEditor(c))
-	w.handleEditorZoomShortcuts(c)
+	shell := w.isStartupEmptyShell()
+	if !shell {
+		w.zoomEditor.Store(w.zoomTargetsEditor(c))
+		w.handleEditorZoomShortcuts(c)
+	}
 
 	zoom := float32(w.ZoomPct()) / 100.0
 	if zoom <= 0 {
@@ -8960,7 +8965,7 @@ func (w *Workspace) Render(c *ui.Context) {
 	if c.Zoom() != appZoom {
 		c.SetZoom(appZoom)
 	}
-	capsuleChrome := w.hasFullWindowCapsuleChrome()
+	capsuleChrome := !shell && w.hasFullWindowCapsuleChrome()
 	blockui.SetWindowControlsDark(false)
 	blockui.SetFullWindowCapsuleChrome(capsuleChrome)
 	syncTrafficLights(appZoom)
@@ -8968,7 +8973,7 @@ func (w *Workspace) Render(c *ui.Context) {
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
-		if nextCapsule := w.hasFullWindowCapsuleChrome(); nextCapsule != capsuleChrome {
+		if nextCapsule := !shell && w.hasFullWindowCapsuleChrome(); nextCapsule != capsuleChrome {
 			blockui.SetFullWindowCapsuleChrome(nextCapsule)
 			syncTrafficLights(appZoom)
 			c.Invalidate()
@@ -8983,6 +8988,28 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
+	if w.isStartupEmptyShell() {
+		// Do not build tab, shortcut, editor or plugin state just to draw the shell.
+		c.DisableAnimations()
+		vpW, _ := c.Size()
+		if vpW <= 0 {
+			vpW = 1100
+		}
+		w.mu.RLock()
+		layout := ResolveShellLayout(w.shellInputLocked(vpW))
+		st := w.state
+		w.mu.RUnlock()
+		chrome := pal.ShellChrome()
+		glassShell, glassActive := theme.GlassShellEnabled(), w.syncWindowGlass(c, st)
+		ground := chrome.Ground
+		if glassShell {
+			ground = pal.Glass(glassActive).ShellBG
+		} else if glassActive {
+			ground = pal.GlassGround(chrome.Ground)
+		}
+		w.renderStartupEmptyShell(c, pal, chrome, layout, glassShell, glassActive, ground)
+		return
+	}
 	if w.renderIntroPlayer(c) {
 		return
 	}
@@ -9180,6 +9207,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 	}
 	activeTab := w.state.ActiveTab
+	startupLoading := w.startup.pendingNote == activeTab
 	activeNB := w.state.Folder
 	notebooks := append([]string(nil), w.state.Notebooks...)
 	// Published trees are replaced, never edited in place; sharing the slice
@@ -9227,7 +9255,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			noteStats = activeSess.NoteStats
 		}
 	}
-	loadingNote := activeSess == nil && activeSurf == nil && activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab))
+	loadingNote := activeSess == nil && activeSurf == nil && activeTab != "" && (startupLoading || w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)))
 	var heldSess *editor.Session
 	if loadingNote {
 		heldSess = w.getLastRenderedSess()
@@ -9286,10 +9314,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	} else if glassActive {
 		shellGround = pal.GlassGround(chrome.Ground)
 		c.Root().Background(ui.Transparent)
-	}
-	if w.isStartupEmptyShell() && !inSettings && !aiImmersive {
-		w.renderStartupEmptyShell(c, pal, chrome, layout, glassShell, glassActive, shellGround)
-		return
 	}
 	reveal := w.stepStartupReveal(c)
 	c.Key("workspace-root")
@@ -9350,8 +9374,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			brandBand := ui.Box(c.Key(key)).
 				Absolute().Left(0).Top(0).Right(0).Height(blockui.BrandBandHeight).
 				IgnoreInput(true).ZIndex(-1).Clip()
-			if reveal.Active {
-				brandBand.Opacity(reveal.DecoP)
+			if reveal.Active && !glassShell {
+				brandBand.Opacity(reveal.Opacity)
 			}
 			blockui.PaintBrandSceneBand(c, brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{
 				ShowOrb:    sidebarWide && !stSnap.BrandDeco.HideOrb,
@@ -9377,15 +9401,31 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 1. Build titlebar props; classic solid mode draws the full-width top bar,
 		// while Liquid Glass mode floats capsules inside the paper card and header inside the sidebar slab.
+		// Resolve a single snapshot for the titlebar, tree, footer and popups.
+		// A provider can finish loading between any two of those draws.
+		var fileIcons workspaceFileIcons
 		var tbProps TitlebarProps
 		if aiImmersive {
 			w.tabMenu.Close()
 		} else {
 			updateSnap := w.modals.UpdaterIndicator()
 			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := brandUpdateHint(updateSnap)
-			tbIconPack := w.pluginSidebarFileIconPack()
-			tbNBIcon := w.pluginNotebookIcon(activeNB)
-			tbNBPicker := activeNB != "" && tbIconPack != nil && tbIconPack.Picker
+			fileIcons.pack = w.pluginSidebarFileIconPack()
+			if fileIcons.pack != nil {
+				fileIcons.files = w.pluginSidebarFileIcons(activeNB)
+				if w.sidebarUI.SwitcherOpen || w.sidebarUI.IconPickerOpen {
+					fileIcons.notebooks = w.pluginNotebookIcons(notebooks, activeNB)
+				}
+			}
+			var tbNBIcon *plugins.ResolvedFileIcon
+			if icon, ok := fileIcons.files[plugins.NotebookFileIconRelPath]; ok {
+				tbNBIcon = &icon
+			}
+			var tabIcons map[string]plugins.ResolvedFileIcon
+			if fileIcons.pack != nil && fileIcons.pack.SyncTabs {
+				tabIcons = fileIcons.files
+			}
+			tbNBPicker := activeNB != "" && fileIcons.pack != nil && fileIcons.pack.Picker
 			tbNBPickerActive := tbNBPicker && w.sidebarUI != nil && w.sidebarUI.IconPickerOpen &&
 				w.sidebarUI.IconPickerAnchor == "titlebar" &&
 				filepath.Clean(w.sidebarUI.IconPickerPath) == filepath.Clean(activeNB)
@@ -9457,7 +9497,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				Tabs:              tabs,
 				ActiveTab:         activeTab,
 				TitleScrolledPast: displaySess != nil && activeSurf == nil && !w.noteSourceActive(activeTab) && displaySess.InlineTitleScrolledPast(),
-				FileIcons:         w.pluginTitlebarFileIcons(activeNB),
+				FileIcons:         tabIcons,
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
 				},
@@ -9730,8 +9770,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				PluginTabMenu:              w.pluginTabMenuItems(),
 				OnPluginTabMenu:            w.onPluginTabMenuItem,
 				StartupReveal:              reveal.Active,
-				RevealOpacity:              reveal.ChromeP,
-				RevealOffsetY:              -4 * (1 - reveal.ChromeP),
+				RevealOpacity:              reveal.Opacity,
 			}
 			if glassShell && !inSettings && noteEditorLive {
 				tbProps.FindActive = activeSess.FindCapsuleOpen
@@ -9814,7 +9853,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								sbRow.Transition(blockui.PanelContentSwapTransition())
 							}
 							sbRow.Children(func() {
-								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn, reveal)
+								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn, fileIcons, reveal)
 							})
 						}
 					})
@@ -9998,7 +10037,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 										noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
 										if reveal.Active {
-											noteArea.Opacity(reveal.ContentP).Translate(0, 8*(1-reveal.ContentP))
+											noteArea.Opacity(reveal.Opacity)
 										}
 										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || displaySess != nil) {
 											// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
@@ -10221,7 +10260,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							w.triggerSidebarExpandCue()
 						})
 					} else {
-						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil)
+						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil, fileIcons, reveal)
 					}
 				})
 				renderEdgeHotZone(
@@ -10240,14 +10279,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		// If the icon picker was opened from the titlebar while the sidebar is hidden,
 		// render its overlay directly so clicking the titlebar notebook icon still works.
 		if !w.sidebarPopupsQueued && !inSettings && !aiImmersive && w.sidebarUI != nil && w.sidebarUI.IconPickerOpen {
-			nbIcons := w.pluginNotebookIcons(notebooks, activeNB)
 			w.deferChromePopup(func() {
 				renderSidebarPopups(c, SidebarProps{
 					State:          w.sidebarUI,
 					ActiveNotebook: activeNB,
-					FileIcons:      w.pluginSidebarFileIcons(activeNB),
-					NotebookIcons:  nbIcons,
-					FileIconPack:   w.pluginSidebarFileIconPack(),
+					FileIcons:      fileIcons.files,
+					NotebookIcons:  fileIcons.notebooks,
+					FileIconPack:   fileIcons.pack,
 					OnSetFileIcon:  w.onSetSidebarFileIcon,
 				})
 			})
@@ -10398,16 +10436,9 @@ func (w *Workspace) pluginSidebarFileIcons(activeNB string) map[string]plugins.R
 	return sup.FileIconsForNotebook(activeNB)
 }
 
-func (w *Workspace) pluginNotebookIcon(nbRoot string) *plugins.ResolvedFileIcon {
-	sup := w.Plugins()
-	if sup == nil || nbRoot == "" {
-		return nil
-	}
-	ic, ok := sup.NotebookIcon(nbRoot)
-	if !ok {
-		return nil
-	}
-	return &ic
+type workspaceFileIcons struct {
+	pack             *plugins.ResolvedFileIconPack
+	files, notebooks map[string]plugins.ResolvedFileIcon
 }
 
 func (w *Workspace) pluginNotebookIcons(notebooks []string, activeNB string) map[string]plugins.ResolvedFileIcon {
@@ -10423,14 +10454,6 @@ func (w *Workspace) pluginNotebookIcons(notebooks []string, activeNB string) map
 		return nil
 	}
 	return sup.NotebookIcons(list)
-}
-
-func (w *Workspace) pluginTitlebarFileIcons(activeNB string) map[string]plugins.ResolvedFileIcon {
-	pack := w.pluginSidebarFileIconPack()
-	if pack == nil || !pack.SyncTabs {
-		return nil
-	}
-	return w.pluginSidebarFileIcons(activeNB)
 }
 
 func (w *Workspace) onSetSidebarFileIcon(pluginID, notebookRoot, relPath, iconID, tint string) {
@@ -10724,12 +10747,9 @@ func (w *Workspace) renderSidebarColumn(
 	isDrawer bool,
 	renderGlassTop func(),
 	renderGlassBrand func(),
-	revealOpt ...startupRevealFrame,
+	fileIcons workspaceFileIcons,
+	reveal startupRevealFrame,
 ) {
-	var reveal startupRevealFrame
-	if len(revealOpt) > 0 {
-		reveal = revealOpt[0]
-	}
 	hideNonMD := true
 	if stSnap.HideNonMarkdownFiles != nil {
 		hideNonMD = *stSnap.HideNonMarkdownFiles
@@ -10763,8 +10783,7 @@ func (w *Workspace) renderSidebarColumn(
 		BrandDeco:        stSnap.BrandDeco,
 		PauseDecoration:  pauseScene || reveal.Active,
 		StartupReveal:    reveal.Active,
-		RevealSidebarP:   reveal.SidebarP,
-		RevealChromeP:    reveal.ChromeP,
+		RevealOpacity:    reveal.Opacity,
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},
@@ -10919,9 +10938,9 @@ func (w *Workspace) renderSidebarColumn(
 			w.OpenSettings("appearance")
 		},
 		FileBadges:           w.pluginSidebarFileBadges(activeNB),
-		FileIcons:            w.pluginSidebarFileIcons(activeNB),
-		NotebookIcons:        w.pluginNotebookIcons(notebooks, activeNB),
-		FileIconPack:         w.pluginSidebarFileIconPack(),
+		FileIcons:            fileIcons.files,
+		NotebookIcons:        fileIcons.notebooks,
+		FileIconPack:         fileIcons.pack,
 		OnSetFileIcon:        w.onSetSidebarFileIcon,
 		PluginContextMenu:    w.pluginSidebarMenuItems(),
 		OnPluginContextMenu:  w.onPluginSidebarMenuItem,

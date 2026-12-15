@@ -1,3 +1,4 @@
+import { withArrival } from "./mygo-arrival.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
@@ -403,12 +404,12 @@ export async function goBuild({
     if (feedbackCfg.clientToken) out = out.replaceAll(feedbackCfg.clientToken, "<redacted-token>");
     return out;
   };
-  const result = spawnSync("go", args, {
+  const result = withArrival(root, flag => spawnSync("go", [args[0], flag, ...args.slice(1)], {
     cwd: root,
     encoding: "utf8",
     env: { ...env, GOOS: goos, GOARCH: goarch },
     maxBuffer: 64 * 1024 * 1024,
-  });
+  }));
   if (result.error) {
     throw new Error(`go build failed to start: ${redactText(result.error.message || result.error.code || "unknown error")}`);
   }

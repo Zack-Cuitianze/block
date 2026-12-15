@@ -178,6 +178,9 @@ type Supervisor struct {
 	bgCancel                 context.CancelFunc
 	catalogAutoOnce          sync.Once
 	hydrateOnce              sync.Once
+	discoveryOnce            sync.Once
+	discovery                *startupDiscovery
+	startupIcons             []InstalledApp // read-only providers until installed is published, guarded by mu
 	warmupDoneOnce           sync.Once
 	hydrated                 atomic.Bool
 	warmupDone               chan struct{}
@@ -351,6 +354,49 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	return s
 }
 
+type startupDiscovery struct {
+	installed []InstalledApp
+	err       error
+	prefs     *displayPreferences
+}
+
+// PrepareFileIcons reads declarations alongside the notebook, without starting
+// runtimes or exposing actions. Hydrate consumes the same discovery exactly once.
+func (s *Supervisor) PrepareFileIcons() {
+	s.discoveryOnce.Do(func() {
+		if s.isStopping() {
+			return
+		}
+		installed, err := s.store.ListInstalled()
+		s.contrib.loadFromDisk(s.cfg.AppDataDir)
+		prefs := readDisplayPreferences(s.cfg.AppDataDir)
+		s.discovery = &startupDiscovery{installed, err, prefs}
+		if !s.cfg.DeferredInit || err != nil {
+			return
+		}
+		var providers []InstalledApp
+		for _, app := range installed {
+			m := &app.Manifest
+			if !app.Enabled || m.Contributes == nil || len(m.Contributes.FileIcons) == 0 || !m.HasPermission(PermUISidebar) {
+				continue
+			}
+			packs := visibleItems(prefs, m.ID, "file_icons", m.Contributes.FileIcons, func(v FileIconPackContrib) string { return v.ID })
+			if len(packs) == 0 {
+				continue
+			}
+			if _, _, err := loadCachedFileIconPack(app.InstallDir, packs[0].Pack); err != nil {
+				continue
+			}
+			m.Contributes = &Contributes{FileIcons: packs}
+			providers = append(providers, app)
+		}
+		preferProvider(providers, prefs.Preferred["file_icons"])
+		s.mu.Lock()
+		s.startupIcons = providers
+		s.mu.Unlock()
+	})
+}
+
 // Hydrate performs full plugin discovery, preinstalls, language sync, theme
 // loading, catalog loading, and WASM warmup. Safe to call from a background
 // goroutine; subsequent calls are no-ops.
@@ -364,10 +410,14 @@ func (s *Supervisor) Hydrate() {
 			return
 		}
 		sm := s.store
-		_ = sm.EnsureDirs()
-		installed, listErr := sm.ListInstalled()
-		s.contrib.loadFromDisk(s.cfg.AppDataDir)
-		prefs := readDisplayPreferences(s.cfg.AppDataDir)
+		s.PrepareFileIcons()
+		d := s.discovery
+		if d == nil || s.isStopping() {
+			s.closeWarmupDone()
+			return
+		}
+		s.discovery = nil
+		installed, listErr, prefs := d.installed, d.err, d.prefs
 		if listErr == nil {
 			installed = sm.preinstallThemes(installed, s.cfg.LegacyPalette, s.contrib, prefs)
 			installed = sm.preinstallShell(installed)
@@ -388,6 +438,7 @@ func (s *Supervisor) Hydrate() {
 			return
 		}
 		s.installed = installed
+		s.startupIcons = nil
 		s.wasmEngine = wasmEng
 		s.catalog = catalog
 		s.catalogRefreshedAt = refreshedAt
