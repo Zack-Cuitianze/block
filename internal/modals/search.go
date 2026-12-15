@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"block/internal/files"
 	"block/internal/icons"
@@ -23,8 +25,8 @@ import (
 )
 
 const (
-	searchDialogDefaultW float32 = 960
-	searchDialogDefaultH float32 = 640
+	searchDialogDefaultW float32 = 860
+	searchDialogDefaultH float32 = 528
 	searchDialogMinW     float32 = 540
 	searchDialogMinH     float32 = 360
 	searchDialogMargin   float32 = theme.Space24
@@ -32,11 +34,14 @@ const (
 	searchWindowHeight   float32 = 640
 	searchWindowMinWidth float32 = 540
 	searchWindowMinH     float32 = 380
-	searchEmptyHeight    float32 = 280
 	searchModalRadius    float32 = 12
-	searchHeaderHeight   float32 = 52
+	searchHeaderHeight   float32 = 40
+	searchScopeLabelMaxW float32 = 88
+	searchIdleMaxRecent          = 12
+	searchSnippetLead            = 8 // 命中前最多留几个字，保证命中处在窄列里看得见
 	searchScopeMenuW     float32 = 236
 	searchScopeMenuH     float32 = 304
+	searchPanelPad       float32 = theme.Space8
 	searchResizeEdgeHit  float32 = 6
 	searchResizeCorner   float32 = 12
 	searchMaxHits                = 50
@@ -87,7 +92,6 @@ type searchPaletteState struct {
 	revealScopeCursor bool
 	scopeScroll       ui.ScrollState
 	resultsScroll     ui.ScrollState
-	previewScroll     ui.ScrollState
 	preview           searchPreview
 	previewCache      *searchPreviewLRU
 	previewGen        atomic.Uint64
@@ -300,7 +304,53 @@ func (st *searchPaletteState) applySearchHits(
 }
 
 func (st *searchPaletteState) isResultFresh(query string) bool {
+	if strings.TrimSpace(query) == "" {
+		return st.appliedQuery == "" && st.hitMeta != nil
+	}
 	return st.appliedGen == st.searchGen.Load() && st.appliedQuery == strings.TrimSpace(query)
+}
+
+// fillRecent 在还没输入时把最近打开的笔记当作结果列出来，方向键、回车和预览都照常可用。
+// hitMeta 为 nil 表示列表刚被清空、需要重填，所以不会每帧都读盘。
+func (st *searchPaletteState) fillRecent(query string, recentFn func() []string, hits *[]model.SearchHit, selected *int) {
+	if strings.TrimSpace(query) != "" || st.hitMeta != nil {
+		return
+	}
+	var recent []string
+	if recentFn != nil {
+		recent = recentFn()
+	}
+	roots := st.effectiveRoots()
+	includeRootName := len(st.folders) > 1
+	list := make([]model.SearchHit, 0, searchIdleMaxRecent)
+	meta := make([]searchHitMeta, 0, searchIdleMaxRecent)
+	for _, path := range recent {
+		if len(list) == searchIdleMaxRecent {
+			break
+		}
+		root := ""
+		for _, r := range roots {
+			if rel, err := filepath.Rel(r, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && len(r) > len(root) {
+				root = r
+			}
+		}
+		if root == "" {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			continue
+		}
+		title := files.DisplayName(filepath.Base(path))
+		notebook := searchFolderName(root)
+		list = append(list, model.SearchHit{Path: path, Notebook: notebook, Title: title, TitleMatch: true})
+		meta = append(meta, searchHitMeta{
+			titleMatch: true,
+			count:      1,
+			folder:     searchFolderLabel(roots, path, notebook, includeRootName),
+		})
+	}
+	st.rowRenderGen++
+	*hits, st.hitMeta, *selected = list, meta, 0
 }
 
 // searchPassthroughActions 是搜索框开着时也要照常生效的 App 快捷键：
@@ -713,22 +763,6 @@ func (st *searchPaletteState) currentNotebookScope(active string) string {
 	return ""
 }
 
-type searchPlaceholderSpec struct {
-	prefix string
-	keycap string
-	suffix string
-}
-
-func (st *searchPaletteState) searchPlaceholderParts(active string) searchPlaceholderSpec {
-	// Tab 怎么切范围写在未输入时的空状态里，输入框只留一句短提示。
-	if st.scopeFolder == "" && st.currentNotebookScope(active) != "" {
-		return searchPlaceholderSpec{prefix: theme.Tr("搜索全部笔记本", "Search all notebooks")}
-	}
-	return searchPlaceholderSpec{
-		prefix: theme.Tr("搜索标题与正文", "Search titles and content"),
-	}
-}
-
 func (st *searchPaletteState) effectiveRoots() []string {
 	if st.scopeFolder == "" {
 		return st.folders
@@ -955,20 +989,14 @@ func executeSearchWithSnapshot(
 		if cnt < 1 {
 			cnt = 1
 		}
-		folder := searchFolderLabel(roots, h.Path, h.Title, h.Notebook, includeRootName)
+		folder := searchFolderLabel(roots, h.Path, h.Notebook, includeRootName)
 		var folderMarks [][2]int
 		if isTitleMatch && folder != "" {
 			if len(titleMarks) == 0 {
 				folderMarks = files.FindTitleHighlights(folder, q)
 			} else if strings.Contains(q, "/") || len(strings.Fields(q)) > 1 {
 				// Highlight matching folder segment when query targets "folder/note" or multi-token path.
-				dirPart := folder
-				if h.Title != "" && strings.HasSuffix(folder, " / "+h.Title) {
-					dirPart = strings.TrimSuffix(folder, " / "+h.Title)
-				}
-				if dirPart != "" {
-					folderMarks = files.FindTitleHighlights(dirPart, q)
-				}
+				folderMarks = files.FindTitleHighlights(folder, q)
 			}
 		}
 		paired = append(paired, pairedHit{
@@ -1080,7 +1108,7 @@ func (m *Manager) runSearchSync(gen uint64, folders []string) {
 func (m *Manager) ensureFreshSearchHits() {
 	st := m.searchState()
 	st.consumeAsyncResult(&m.searchHits, &m.searchSelected, &m.searchErr)
-	dirty := st.indexRefreshDirty.Swap(false)
+	dirty := st.indexRefreshDirty.Swap(false) && strings.TrimSpace(m.searchQuery) != ""
 	if !dirty && st.isResultFresh(m.searchQuery) {
 		return
 	}
@@ -1210,37 +1238,43 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 			internalui.Probe(card, "search-modal")
 
 			card.Children(func() {
-				scopeTrigger = renderSearchHeaderView(
-					c, pal, st, m.searchActiveNotebookPath(), &m.searchQuery, &m.searchLastQuery, &m.searchInputHandle,
-					searchHeaderCallbacks{
-						onRunSearch:     m.runSearch,
-						onInputChanged:  m.runSearchDebounced,
-						onMoveSelection: m.moveSearchSelection,
-						onAcceptScope: func() {
-							if m.acceptScopeCursor() {
-								m.runSearch()
-							}
-						},
-						onOpenSelected: func() {
-							m.ensureFreshSearchHits()
-							m.openSelectedOrWiden()
-						},
-						onToggleScope: func() {
-							if m.toggleScope() {
-								m.runSearch()
-							}
-						},
-						onResetZoom:   m.ResetSearchWindow,
-						onStepAppZoom: m.OnStepAppZoom,
-						onClose:       m.CloseSearch,
+				renderSearchBodyView(c, pal, st, searchBodyOptions{
+					query:     &m.searchQuery,
+					cardWidth: cardW,
+					header: func() {
+						scopeTrigger = renderSearchHeaderView(
+							c, pal, st, m.searchActiveNotebookPath(), &m.searchQuery, &m.searchLastQuery, &m.searchInputHandle,
+							searchHeaderCallbacks{
+								onRunSearch:     m.runSearch,
+								onInputChanged:  m.runSearchDebounced,
+								onMoveSelection: m.moveSearchSelection,
+								onAcceptScope: func() {
+									if m.acceptScopeCursor() {
+										m.runSearch()
+									}
+								},
+								onOpenSelected: func() {
+									m.ensureFreshSearchHits()
+									m.openSelectedOrWiden()
+								},
+								onToggleScope: func() {
+									if m.toggleScope() {
+										m.runSearch()
+									}
+								},
+								onResetZoom:   m.ResetSearchWindow,
+								onStepAppZoom: m.OnStepAppZoom,
+								onClose:       m.CloseSearch,
+							},
+						)
 					},
-				)
-				renderSearchBodyView(
-					c, pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
-					true, cardW, m.SearchFn != nil,
-					m.searchActiveNotebookPath(),
-					m.widenSearchScope,
-					func(idx int) {
+					results: func() ([]model.SearchHit, int, string) {
+						st.fillRecent(m.searchQuery, m.RecentNotesFn, &m.searchHits, &m.searchSelected)
+						return m.searchHits, m.searchSelected, m.searchErr
+					},
+					allowEmptyFoldersSearch: m.SearchFn != nil,
+					onSearchAll:             m.widenSearchScope,
+					onOpenHit: func(idx int) {
 						if !st.isResultFresh(m.searchQuery) {
 							m.ensureFreshSearchHits()
 							return
@@ -1248,9 +1282,9 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						m.searchSelected = idx
 						m.openSearchHit(idx)
 					},
-					m.persistSearchListWidth,
-					m.requestRedraw,
-				)
+					onPersistListWidth: m.persistSearchListWidth,
+					onPreviewReady:     m.requestRedraw,
+				})
 				anyResizing = m.renderSearchDialogResizeHandles(c, cardW, cardH, minW, minH, maxW, maxH) || st.listResizing
 			})
 		})
@@ -1345,10 +1379,9 @@ type searchHeaderCallbacks struct {
 	onResetZoom     func()
 	onStepAppZoom   func(delta int)
 	onClose         func()
-	// dragWindow 让独立搜索小窗能按住输入框四周拖动（小窗没有标题栏和底栏）。
-	dragWindow bool
 }
 
+// renderSearchHeaderView 是左栏顶上的搜索行：放大镜、输入框和范围按钮，不加外框。
 func renderSearchHeaderView(
 	c *ui.Context,
 	pal theme.Palette,
@@ -1360,69 +1393,34 @@ func renderSearchHeaderView(
 	cb searchHeaderCallbacks,
 ) ui.Element {
 	var scopeTrigger ui.Element
-	glassShell := theme.GlassShellEnabled()
 	header := ui.Row(c.Key("search-header")).FillWidth().Height(searchHeaderHeight).Shrink(0).
-		Padding(0, 16, 0, 16).Gap(10).AlignItems(ui.Center)
-	if cb.dragWindow {
-		header.DragWindow()
-	}
+		Padding(0, 0, 0, theme.Space10).Gap(theme.Space8).AlignItems(ui.Center)
 	header.Children(func() {
-		drawSearchIcon := func() {
-			searchIcon := icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-			internalui.Probe(searchIcon, "search-header-icon")
-		}
-		if !glassShell {
-			drawSearchIcon()
-		}
+		searchIcon := icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+		internalui.Probe(searchIcon, "search-header-icon")
 
-		ph := st.searchPlaceholderParts(activeNotebook)
 		var in ui.Element
-		inputPad, placeholderRight := theme.Space2, float32(0)
-		inputWrap := ui.Box(c.Key("search-input-wrap")).Grow(1).MinWidth(0).Height(30).Clip()
-		if glassShell {
-			// 玻璃外壳下输入框是一枚胶囊，放大镜收进胶囊左侧，文字从图标后开始。
-			inputPad, placeholderRight = theme.Space10+theme.IconRow+theme.Space8, theme.Space10
-			internalui.GlassControlSurface(inputWrap, inputWrap.Hovered(), false, false)
-		}
+		inputWrap := ui.Box(c.Key("search-input-wrap")).Grow(1).MinWidth(0).Height(theme.HeightControl).Clip()
 		inputWrap.Children(func() {
-			// The inset lives on a host box: an input clips its text to its own
-			// border box, so padding on the input lets text run under the icon.
-			ui.Box(c.Key("search-input-inset")).FillWidth().Height(30).Padding(0, placeholderRight, 0, inputPad).Children(func() {
-				in = ui.TextInputBase(c.Key("search-input"), query).
-					FillWidth().Height(30).Padding(0).
-					Label(theme.Tr("搜索", "Search")).
-					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
-					Bind(inputHandle).AutoFocus()
-			})
+			in = ui.TextInputBase(c.Key("search-input"), query).
+				FillWidth().Height(theme.HeightControl).Padding(0).
+				Label(theme.Tr("搜索", "Search")).
+				FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
+				TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
+				Bind(inputHandle).AutoFocus()
 			internalui.InputEditMenu(in)
 			internalui.Probe(in, "search-input")
 
 			if *query == "" && !in.Composing() {
 				phRow := ui.Row(c.Key("search-placeholder")).
-					Absolute().Top(0).Bottom(0).Left(inputPad).Right(placeholderRight).
-					AlignItems(ui.Center).Gap(theme.Space4).IgnoreInput(true)
+					Absolute().Top(0).Bottom(0).Left(theme.Space4).Right(0).
+					AlignItems(ui.Center).IgnoreInput(true)
 				phRow.Children(func() {
-					prefix := ui.Text(c, ph.prefix).
+					ui.Text(c, theme.Tr("搜索标题与正文", "Search titles and content")).
 						FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-						TextColor(pal.Placeholder).SingleLine().Shrink(0)
-					if glassShell {
-						prefix.MinWidth(0).Shrink(1).Ellipsis("…")
-					}
-					if ph.keycap != "" {
-						internalui.Keycap(c, ph.keycap)
-					}
-					if ph.suffix != "" {
-						ui.Text(c, ph.suffix).
-							FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-							TextColor(pal.Placeholder).SingleLine().Shrink(0)
-					}
+						TextColor(pal.Placeholder).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
 				})
 				internalui.Probe(phRow, "search-placeholder")
-			}
-			if glassShell {
-				ui.Row(c.Key("search-input-icon")).Absolute().Top(0).Bottom(0).Left(theme.Space10).
-					AlignItems(ui.Center).IgnoreInput(true).Children(drawSearchIcon)
 			}
 		})
 
@@ -1519,49 +1517,42 @@ func renderSearchHeaderView(
 
 		scopeLabel := st.scopeLabel()
 		scopeTrigger = ui.ButtonBase(c.Key("search-scope-trigger")).
-			Height(30).Shrink(0).Padding(0, 10, 0, 10).Gap(6).
+			Height(theme.HeightCompact).Shrink(0).Padding(0, theme.Space6, 0, theme.Space8).Gap(theme.Space2).
 			AlignItems(ui.Center).Radius(theme.RadiusMD).
 			Cursor(ui.CursorPointer).TabStop(false).Label(scopeLabel)
-
 		hovered := scopeTrigger.Hovered()
 		pressed := scopeTrigger.Pressed()
-		bg := pal.Sidebar
-		bd := pal.BtnBorder
+		active := st.scopeMenuOpen || pressed
 		line := pal.TextSecondary
-		if st.scopeMenuOpen {
+		if active || hovered {
 			line = pal.Text
-			bg = pal.Selected
-			bd = pal.SelectedBorder
-		} else if pressed {
-			line = pal.Text
-			bg = pal.Selected
-			bd = pal.SelectedBorder
-		} else if hovered {
-			bg = pal.Hover
-			bd = pal.SelectedBorder
 		}
-		if glassShell {
-			scopeTrigger.MaxWidthPercent(46).MinWidth(0).Shrink(1)
-			internalui.GlassControlSurface(scopeTrigger, hovered, pressed, st.scopeMenuOpen)
-		} else {
-			internalui.AnimateSurfaceColors(scopeTrigger, bg, bd, true)
+		switch {
+		case active:
+			scopeTrigger.Background(pal.Selected)
+		case hovered:
+			scopeTrigger.Background(pal.Hover)
 		}
 		internalui.TactileCard(scopeTrigger, hovered, pressed, st.scopeMenuOpen, false)
 		scopeTrigger.Children(func() {
-			iconActive := st.scopeMenuOpen || hovered || pressed
-			icons.DrawAnimated(c, icons.Folder, theme.IconRow, pal.DuoIconColors(line), iconActive)
-			labelBox := ui.Box(c)
-			if glassShell {
-				labelBox.MinWidth(0).Shrink(1)
-			} else {
-				labelBox.MaxWidth(136)
-			}
-			labelBox.Children(func() {
-				ui.Text(c, scopeLabel).FontSize(theme.FontBody).LineHeight(20.0 / 14.0).
-					TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Box(c).MaxWidth(searchScopeLabelMaxW).Children(func() {
+				ui.Text(c, scopeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(line).SingleLine().Ellipsis("…")
 			})
-			icons.DrawAnimated(c, icons.ChevronDown, theme.IconInline, pal.DuoIconColors(line), iconActive)
+			icons.DrawAnimated(c, icons.ChevronDown, theme.IconInline, pal.DuoIconColors(line), active || hovered)
 		})
+		// Tab 能换范围，提示收进悬停气泡，不占界面。
+		if !st.scopeMenuOpen {
+			tabHint := ""
+			if st.scopeFolder != "" {
+				tabHint = theme.Tr("改搜全部笔记本", "Search all notebooks")
+			} else if cur := st.currentNotebookScope(activeNotebook); cur != "" {
+				tabHint = theme.Tr("只搜「"+searchFolderName(cur)+"」", "Search only "+searchFolderName(cur))
+			}
+			if tabHint != "" {
+				internalui.TooltipShortcut(c, scopeTrigger, tabHint, "Tab")
+			}
+		}
 		internalui.Probe(scopeTrigger, "search-scope-trigger")
 		if scopeTrigger.Clicked() {
 			st.toggleScopeMenu()
@@ -1709,160 +1700,125 @@ func (m *Manager) renderSearchDialogResizeHandles(c *ui.Context, cardW, cardH, m
 	return anyHeld
 }
 
-func renderSearchBodyView(
-	c *ui.Context,
-	pal theme.Palette,
-	st *searchPaletteState,
-	query string,
-	hits []model.SearchHit,
-	selected int,
-	errMsg string,
-	fillHeight bool,
-	cardWidth float32,
-	allowEmptyFoldersSearch bool,
-	activeNotebook string,
-	onSearchAll func(),
-	onOpenHit func(idx int),
-	onPersistListWidth func(float32),
-	onPreviewReady func(),
-) {
-	emptyH := searchEmptyHeight
-	if errMsg != "" {
-		if !fillHeight {
-			renderSearchNotice(c, pal, "search-error", errMsg, pal.Danger)
-			return
-		}
-		box := ui.Box(c.Key("search-error")).FillWidth().Center().Padding(theme.Space16).
-			Transition(internalui.SurfaceStageTransition())
-		box.Grow(1).MinHeight(0)
-		box.Children(func() {
-			ui.Text(c, errMsg).FontSize(theme.FontSmall).TextColor(pal.Danger)
-		})
-		return
-	}
+type searchBodyOptions struct {
+	query     *string
+	cardWidth float32
+	// header 画左栏顶上的搜索行；它可能当帧改掉关键词，所以结果要等它画完再取。
+	header                  func()
+	results                 func() (hits []model.SearchHit, selected int, errMsg string)
+	allowEmptyFoldersSearch bool
+	// dragWindow 让独立搜索小窗按住边缘和空白处就能拖动（小窗没有标题栏）。
+	dragWindow         bool
+	onSearchAll        func()
+	onOpenHit          func(idx int)
+	onPersistListWidth func(float32)
+	onPreviewReady     func()
+}
 
-	asked := strings.TrimSpace(query) != ""
-	if len(st.folders) == 0 && len(hits) == 0 {
-		// Still allow SearchFn-backed tests when no folders are configured on disk.
-		if !asked || !allowEmptyFoldersSearch {
-			hint := theme.Tr("请先在主窗口打开文件夹", "Open a folder in the main window first")
-			if !fillHeight {
-				renderSearchNotice(c, pal, "search-empty", hint, pal.TextSecondary)
-				return
-			}
-			renderSearchEmpty(c, pal, hint, fillHeight, emptyH)
-			return
-		}
-	}
-	if !asked {
-		renderSearchIdle(c, pal, st, activeNotebook, fillHeight)
-		return
-	}
-	if len(hits) == 0 {
-		if st.scopeFolder != "" && onSearchAll != nil {
-			renderSearchWidenRow(c, pal, st.scopeLabel(), fillHeight, onSearchAll)
-			return
-		}
-		hint := theme.Tr("没有找到「"+strings.TrimSpace(query)+"」", "No results for \""+strings.TrimSpace(query)+"\"")
-		if !fillHeight {
-			renderSearchNotice(c, pal, "search-empty", hint, pal.TextSecondary)
-			return
-		}
-		renderSearchEmpty(c, pal, hint, fillHeight, emptyH)
-		return
-	}
-
-	// 方案 B：左边列表挑，右边预览命中的几行；窗口太窄时只留列表。
-	glassShell := theme.GlassShellEnabled()
-	vpW, _ := c.Size()
-	cardW := cardWidth
+// renderSearchBodyView 是整个搜索面板：左栏从上到下是搜索行和结果，右边一张通顶的纸放预览；
+// 窗口太窄时只留左栏。
+func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteState, opts searchBodyOptions) {
+	cardW := opts.cardWidth
 	if cardW <= 0 {
-		cardW = vpW
+		cardW, _ = c.Size()
 	}
 	showPreview := cardW >= searchPreviewMinCardW
 	listW, listMinW, listMaxW := resolveSearchListWidth(cardW, st.listWidth)
-	divider, paneBG := pal.Hairline, pal.Paper
-	listEdgeBG := pal.Menu
-	if glassShell {
+
+	// 底板比右边的纸深一点点，和主窗口「侧栏 + 纸」是同一套层次。
+	slabTint := pal.Text.Alpha(0.04)
+	slabBase, paperBorder := pal.Menu, pal.Hairline
+	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		divider, paneBG, listEdgeBG = g.SettingsCardBorder, g.SettingsCardBG, g.ModalBG
-	}
-	if selected < 0 || selected >= len(hits) {
-		selected = 0
+		slabBase, paperBorder = g.ModalBG, g.SettingsCardBorder
 	}
 
-	split := ui.Row(c.Key("search-split")).FillWidth().MinWidth(0).AlignItems(ui.Stretch).
-		BorderWidth(0.5, 0, 0, 0).BorderColor(divider).
-		Transition(internalui.SurfaceStageTransition())
-	split.Grow(1).MinHeight(0)
+	split := ui.Row(c.Key("search-split")).FillWidth().MinWidth(0).Grow(1).MinHeight(0).
+		AlignItems(ui.Stretch).Padding(searchPanelPad).Gap(searchPanelPad).Background(slabTint)
+	if opts.dragWindow {
+		split.DragWindow()
+	}
 	split.Children(func() {
-		list := ui.Column(c.Key("search-results-wrap")).FillHeight().MinWidth(0).Clip()
+		var (
+			hits     []model.SearchHit
+			selected int
+		)
+		side := ui.Column(c.Key("search-side")).FillHeight().MinWidth(0).Gap(theme.Space4)
 		if showPreview {
-			list.Width(listW).Shrink(0)
+			side.Width(listW - searchPanelPad).Shrink(0)
 		} else {
-			list.Grow(1).MinWidth(0)
+			side.Grow(1)
 		}
-		list.Children(func() {
-			scroll := internalui.Scroll(c.Key("search-results"), &st.resultsScroll).
-				FillWidth().Grow(1).MinHeight(0).
-				Padding(theme.Space4, theme.Space8, theme.Space8, theme.Space8).Gap(theme.Space2)
-			scroll.Children(func() {
-				groups := []struct {
-					titleGroup bool
-					label      string
-				}{
-					{true, theme.Tr("标题匹配", "Title Matches")},
-					{false, theme.Tr("正文匹配", "Content Matches")},
-				}
-				hasRows := false
-				rowOrder := 0
-				for _, g := range groups {
-					var indices []int
-					total := 0
-					for ix := range hits {
-						meta := hitMetaAt(st, ix, hits[ix], query)
-						if meta.titleMatch == g.titleGroup {
-							indices = append(indices, ix)
-							total += max(meta.count, 1)
-						}
-					}
-					if len(indices) == 0 {
-						continue
-					}
-					tag := ""
-					if !g.titleGroup {
-						tag = searchMatchCountText(total)
-					}
-					pt := float32(theme.Space4)
-					if hasRows {
-						pt = theme.Space10
-					}
-					hasRows = true
-					ui.Row(c).FillWidth().Shrink(0).Padding(pt, theme.Space10, theme.Space4, theme.Space10).Gap(theme.Space8).
-						AlignItems(ui.Center).Children(func() {
-						ui.Text(c, g.label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-						if tag != "" {
-							ui.Text(c, tag).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								TextColor(pal.TextSecondary).Shrink(0).SingleLine()
-						}
-					})
-					for _, ix := range indices {
-						meta := hitMetaAt(st, ix, hits[ix], query)
-						renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, showPreview, onOpenHit)
-						rowOrder++
-					}
-				}
-			})
-			renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, listEdgeBG)
+		side.Children(func() {
+			opts.header()
+			var errMsg string
+			hits, selected, errMsg = opts.results()
+			if selected < 0 || selected >= len(hits) {
+				selected = 0
+			}
+			renderSearchResults(c, pal, st, opts, hits, selected, errMsg, showPreview, slabTint.Over(slabBase))
 		})
-		if showPreview {
-			renderSearchListResizeHandle(c, pal, st, listW, listMinW, listMaxW, divider, onPersistListWidth)
-			renderSearchPreview(c, pal, st, hits, selected, hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG, onPreviewReady)
-		} else {
+		if !showPreview {
 			st.listResizing = false
+			return
 		}
+		renderSearchListResizeHandle(c, pal, st, listW, listMinW, listMaxW, opts.onPersistListWidth)
+		paper := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().Clip().
+			Radius(theme.RadiusLG).Background(pal.Paper).Border(theme.GlassBorderWidth, paperBorder)
+		internalui.Elevate(paper, theme.ElevationCard)
+		internalui.Probe(paper, "search-preview")
+		paper.Children(func() {
+			if len(hits) > 0 {
+				renderSearchPreview(c, st, hits, selected, *opts.query, cardW-listW-searchPanelPad, opts.onPreviewReady)
+			}
+		})
 	})
+}
+
+// renderSearchResults 画搜索行下面的部分：结果列表，或者一行说明。
+func renderSearchResults(
+	c *ui.Context,
+	pal theme.Palette,
+	st *searchPaletteState,
+	opts searchBodyOptions,
+	hits []model.SearchHit,
+	selected int,
+	errMsg string,
+	showPreview bool,
+	edgeBG ui.Color,
+) {
+	query := strings.TrimSpace(*opts.query)
+	switch {
+	case errMsg != "":
+		renderSearchNotice(c, "search-error", errMsg, pal.Danger)
+		return
+	case len(hits) > 0:
+	case len(st.folders) == 0 && (query == "" || !opts.allowEmptyFoldersSearch):
+		renderSearchNotice(c, "search-empty", theme.Tr("请先在主窗口打开文件夹", "Open a folder in the main window first"), pal.TextSecondary)
+		return
+	case query == "":
+		return
+	case st.scopeFolder != "" && opts.onSearchAll != nil:
+		renderSearchWidenRow(c, pal, st.scopeLabel(), opts.onSearchAll)
+		return
+	default:
+		renderSearchNotice(c, "search-empty", theme.Tr("没有找到「"+query+"」", "No results for \""+query+"\""), pal.TextSecondary)
+		return
+	}
+
+	list := ui.Column(c.Key("search-results-wrap")).FillWidth().Grow(1).MinHeight(0).Clip()
+	list.Children(func() {
+		scroll := internalui.Scroll(c.Key("search-results"), &st.resultsScroll).
+			FillWidth().Grow(1).MinHeight(0).Gap(theme.Space2)
+		scroll.Children(func() {
+			// 结果已按「标题命中在前、正文命中在后」排好，直接往下画。
+			for ix := range hits {
+				renderSearchHitRowView(c, pal, st, ix, hits[ix], hitMetaAt(st, ix, hits[ix], query), ix == selected, opts.onOpenHit)
+			}
+		})
+		renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, edgeBG)
+	})
+	internalui.Probe(list, "search-results-wrap")
 }
 
 func renderSearchListResizeHandle(
@@ -1870,15 +1826,15 @@ func renderSearchListResizeHandle(
 	pal theme.Palette,
 	st *searchPaletteState,
 	displayW, minW, maxW float32,
-	divider ui.Color,
 	onPersist func(float32),
 ) {
 	wasResizing := st.listResizing
-	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).ZIndex(1)
+	// 两栏之间的空隙就是拖动区，平时不画线，悬停或拖动时才出现。
+	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).Margin(0, -searchPanelPad, 0, 0).ZIndex(1)
 	slot.Children(func() {
 		hitW := theme.ResizeHitWidth
 		h := ui.Box(c.Key("search-list-resize")).
-			Absolute().Left(-hitW / 2).Top(0).Bottom(0).Width(hitW).
+			Absolute().Left(-(searchPanelPad + hitW) / 2).Top(0).Bottom(0).Width(hitW).
 			Cursor(ui.CursorResizeColumn)
 
 		dx, _, held := h.Dragged()
@@ -1908,15 +1864,12 @@ func renderSearchListResizeHandle(
 
 		hovered := h.Hovered()
 		h.Draw(func(p *ui.Painter, r ui.Rect) {
-			lineW, color := float32(0.5), divider
-			switch {
-			case held:
-				lineW, color = theme.ResizeLineWidth, pal.Accent
-			case hovered:
-				lineW, color = theme.ResizeLineWidth, pal.MenuBorder
-				if theme.GlassShellEnabled() {
-					color = pal.BtnBorder
-				}
+			if !held && !hovered {
+				return
+			}
+			lineW, color := theme.ResizeLineWidth, pal.BtnBorder
+			if held {
+				color = pal.Accent
 			}
 			edge := r.X + r.W*0.5
 			p.Fill(ui.Rect{X: edge - lineW/2, Y: r.Y, W: lineW, H: r.H}, color, 0)
@@ -1925,139 +1878,71 @@ func renderSearchListResizeHandle(
 	})
 }
 
-// renderSearchIdle 是还没输入时的空状态：一张「笔记 + 放大镜」小图、
-// 说明这次在哪搜，以及按 Tab 能换到哪。让搜索框看起来是一个完整的框，而不是一条。
-func renderSearchIdle(c *ui.Context, pal theme.Palette, st *searchPaletteState, activeNotebook string, fillHeight bool) {
-	title := theme.Tr("在全部笔记本里找", "Search every notebook")
-	tabHint := ""
-	if st.scopeFolder != "" {
-		title = theme.Tr("在「"+st.scopeLabel()+"」里找", "Search in "+st.scopeLabel())
-		tabHint = theme.Tr("改搜全部笔记本", "search all notebooks")
-	} else if cur := st.currentNotebookScope(activeNotebook); cur != "" {
-		tabHint = theme.Tr("只搜「"+searchFolderName(cur)+"」", "only "+searchFolderName(cur))
-	}
-
-	box := ui.Column(c.Key("search-idle")).FillWidth().MinWidth(0).
-		AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space12).
-		Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24).
+// renderSearchNotice 在结果区用一行说明代替列表。
+func renderSearchNotice(c *ui.Context, key, text string, color ui.Color) {
+	row := ui.Box(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space10, theme.Space8, theme.Space10).
 		Transition(internalui.SurfaceStageTransition())
-	box.Grow(1).MinHeight(0)
-	internalui.Probe(box, "search-idle")
-	box.Children(func() {
-		const tile, badge float32 = 64, 30
-		ui.Box(c.Key("search-idle-art")).Size(tile+8, tile+8).Shrink(0).IgnoreInput(true).Children(func() {
-			ui.Box(c).Absolute().Left(0).Top(0).Size(tile, tile).
-				Radius(theme.RadiusXL).Background(pal.Shell).Center().Children(func() {
-				icons.Draw(c, icons.Note, theme.StoreEmptyIconGlyph, pal.DuoIconColors(pal.TextSecondary))
-			})
-			ui.Box(c).Absolute().Right(0).Bottom(0).Size(badge, badge).
-				Radius(badge/2).Background(pal.Menu).Border(1.5, pal.Shell).Center().Children(func() {
-				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.Accent))
-			})
-		})
-		ui.Column(c).AlignItems(ui.Center).Gap(theme.Space4).MinWidth(0).Children(func() {
-			ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
-			ui.Text(c, theme.Tr("标题和正文都会搜到", "Matches titles and note content")).
-				FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-		})
-		if tabHint != "" {
-			ui.Row(c.Key("search-idle-tab")).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-				internalui.Keycap(c, "Tab")
-				ui.Text(c, tabHint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			})
-		}
-	})
-}
-
-// renderSearchNotice 用一行说明代替整块空白，弹窗只长到刚好放下这一行。
-func renderSearchNotice(c *ui.Context, pal theme.Palette, key, text string, color ui.Color) {
-	pad := float32(8)
-	if theme.GlassShellEnabled() {
-		pad = theme.Space8
-	}
-	wrap := ui.Column(c.Key(key)).FillWidth().MinWidth(0).Padding(0, pad, pad, pad).
-		Transition(internalui.SurfaceStageTransition())
-	internalui.Probe(wrap, key)
-	wrap.Children(func() {
-		ui.Box(c).FillWidth().MinWidth(0).Padding(10, 12, 10, 12).Children(func() {
-			ui.Text(c, text).FontSize(theme.FontSmall).TextColor(color).SingleLine().Ellipsis("…")
-		})
+	internalui.Probe(row, key)
+	row.Children(func() {
+		ui.Text(c, text).FillWidth().FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(color)
 	})
 }
 
 // renderSearchWidenRow 在当前范围没搜到时，给一步「去全部笔记本搜」，回车或点击即切换。
-func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, fillHeight bool, onSearchAll func()) {
-	label := theme.Tr(scope+" 里没有，去全部笔记本搜", "Nothing in "+scope+", search all notebooks")
-	if fillHeight {
-		wrap := ui.Column(c.Key("search-widen-wrap")).FillWidth().MinWidth(0).Grow(1).MinHeight(0).
-			AlignItems(ui.Center).Justify(ui.Center).Padding(theme.Space24).
-			Transition(internalui.SurfaceStageTransition())
-		wrap.Children(func() {
-			row := ui.ButtonBase(c.Key("search-widen")).Padding(theme.Space10, theme.Space16, theme.Space10, theme.Space16).Gap(theme.Space10).
-				AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
-			hovered := row.Hovered()
-			internalui.ListRowSurface(row, true, hovered)
-			internalui.Probe(row, "search-widen")
-			row.Children(func() {
-				ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine().Ellipsis("…")
-				internalui.Keycap(c, "↵")
-			})
-			if row.Clicked() {
-				onSearchAll()
-			}
-		})
-		return
-	}
-	pad := float32(theme.Space8)
-	ui.Column(c.Key("search-widen-wrap")).FillWidth().MinWidth(0).Padding(0, pad, pad, pad).
-		Transition(internalui.SurfaceStageTransition()).Children(func() {
-		row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).Gap(theme.Space8).
-			AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
-		hovered := row.Hovered()
-		internalui.ListRowSurface(row, true, hovered)
-		internalui.Probe(row, "search-widen")
-		row.Children(func() {
-			ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			internalui.Keycap(c, "↵")
-		})
-		if row.Clicked() {
-			onSearchAll()
-		}
-	})
-}
-
-func renderSearchEmpty(c *ui.Context, pal theme.Palette, hint string, fillHeight bool, emptyH float32) {
-	box := ui.Box(c.Key("search-empty")).FillWidth().Center().Padding(0, 24, 0, 24).
+func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, onSearchAll func()) {
+	label := theme.Tr("搜全部笔记本", "Search all notebooks")
+	none := theme.Tr("「"+scope+"」里没有", "Nothing in "+scope)
+	row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Shrink(0).
+		Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Gap(theme.Space8).
+		AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(none + " " + label).
 		Transition(internalui.SurfaceStageTransition())
-	if fillHeight {
-		box.Grow(1).MinHeight(0)
-	} else {
-		if emptyH <= 0 {
-			emptyH = searchEmptyHeight
-		}
-		box.Height(emptyH)
-	}
-	internalui.Probe(box, "search-empty")
-	if hint != "" {
-		box.Children(func() {
-			ui.Text(c, hint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+	internalui.ListRowSurface(row, true, row.Hovered())
+	internalui.Probe(row, "search-widen")
+	row.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
+				TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Text(c, none).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 		})
+		icons.Draw(c, icons.KeyReturn, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+	})
+	if row.Clicked() {
+		onSearchAll()
 	}
 }
 
-// renderSearchHitRowView 画列表里的一条：第一行标题，第二行是文件夹与命中数标签。
-// 没有预览栏（窗口太窄）时第二行换成命中片段。
+// searchSnippetAround 把片段开头裁到命中处附近，窄列里也能直接看到命中的字。
+func searchSnippetAround(text string, marks [][2]int) (string, [][2]int) {
+	if len(marks) == 0 || marks[0][0] <= 0 || marks[0][0] > len(text) {
+		return text, marks
+	}
+	start := marks[0][0]
+	for n := 0; start > 0 && n < searchSnippetLead; n++ {
+		_, size := utf8.DecodeLastRuneInString(text[:start])
+		start -= size
+	}
+	if start == 0 {
+		return text, marks
+	}
+	const lead = "…"
+	out := make([][2]int, len(marks))
+	for i, r := range marks {
+		out[i] = [2]int{r[0] - start + len(lead), r[1] - start + len(lead)}
+	}
+	return lead + text[start:], out
+}
+
+// renderSearchHitRowView 画列表里的一条：第一行标题；第二行正文命中给片段，标题命中给所在文件夹。
+// 选中的那条在右边带一个回车图标。
 func renderSearchHitRowView(
 	c *ui.Context,
 	pal theme.Palette,
 	st *searchPaletteState,
 	idx int,
-	orderIdx int,
 	hit model.SearchHit,
 	meta searchHitMeta,
 	selected bool,
-	withPreview bool,
 	onOpenHit func(idx int),
 ) {
 	rowID := fmt.Sprintf("search-hit-%d", idx)
@@ -2068,9 +1953,9 @@ func renderSearchHitRowView(
 	}
 
 	row := ui.ButtonBase(c.Key(rowKey)).FillWidth().Shrink(0).
-		Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Gap(1).
+		Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).
 		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label).
-		Transition(internalui.CascadeItemTransition(orderIdx, false))
+		Transition(internalui.CascadeItemTransition(idx, false))
 	hovered := row.Hovered()
 	pressed := row.Pressed()
 	internalui.ListRowSurface(row, selected || pressed, hovered)
@@ -2081,26 +1966,22 @@ func renderSearchHitRowView(
 		st.revealSelected = false
 	}
 
-	showSnippet := !withPreview && hit.Snippet != ""
-	showCount := !meta.titleMatch && meta.count > 1
-
+	sub, subMarks := meta.folder, meta.folderMarks
+	if !meta.titleMatch && strings.TrimSpace(hit.Snippet) != "" {
+		sub, subMarks = searchSnippetAround(hit.Snippet, meta.snippetMarks)
+		// 正文命中的副行给了片段，所在文件夹放进悬停气泡，重名笔记也分得清。
+		internalui.Tooltip(c, row, meta.folder)
+	}
 	row.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
-			internalui.HighlightedText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight)
-			if showSnippet {
-				internalui.HighlightedText(c, hit.Snippet, meta.snippetMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight)
-			} else if meta.folder != "" || showCount {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					if meta.folder != "" {
-						internalui.HighlightedText(c, meta.folder, meta.folderMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight).
-							Grow(1).MinWidth(0).Shrink(1)
-					}
-					if showCount {
-						internalui.CountTag(c, searchMatchCountText(meta.count), selected)
-					}
-				})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+			internalui.HighlightedText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).FixedLineHeight(theme.LineBody)
+			if sub != "" {
+				internalui.HighlightedText(c, sub, subMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight).FixedLineHeight(theme.LineSmall)
 			}
 		})
+		if selected {
+			icons.Draw(c, icons.KeyReturn, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+		}
 	})
 
 	internalui.Probe(row, rowID)
@@ -2141,7 +2022,8 @@ func hitMetaAt(st *searchPaletteState, idx int, hit model.SearchHit, query strin
 	}
 }
 
-func searchFolderLabel(roots []string, hitPath, stem, fallbackNotebook string, includeRootName bool) string {
+// searchFolderLabel 给出笔记所在的文件夹，不含笔记名（标题就在上一行）。
+func searchFolderLabel(roots []string, hitPath, fallbackNotebook string, includeRootName bool) string {
 	cleanHit := filepath.Clean(hitPath)
 	var matchedRoot string
 	for _, r := range roots {
@@ -2159,18 +2041,10 @@ func searchFolderLabel(roots []string, hitPath, stem, fallbackNotebook string, i
 		return ""
 	}
 
-	relDir := ""
+	folder := ""
 	if rel, err := filepath.Rel(matchedRoot, filepath.Dir(cleanHit)); err == nil && rel != "." && rel != "" && !strings.HasPrefix(rel, "..") {
 		parts := strings.Split(filepath.ToSlash(rel), "/")
-		relDir = strings.Join(parts, " / ")
-	}
-	folder := ""
-	if relDir != "" {
-		if stem != "" {
-			folder = relDir + " / " + stem
-		} else {
-			folder = relDir
-		}
+		folder = strings.Join(parts, " / ")
 	}
 	if !includeRootName {
 		return folder

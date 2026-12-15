@@ -28,6 +28,7 @@ type SearchWindowController struct {
 	OnSearchListWidthChanged func(width float32)
 	SearchFn                 func(query string, allNotebooks bool) ([]model.SearchHit, error)
 	OnOpenHit                func(hit model.SearchHit)
+	RecentNotesFn            func() []string // 最近打开的笔记，新的在前；还没输入时列出来
 
 	mu          sync.Mutex
 	win         *mygo.Window
@@ -553,7 +554,7 @@ func (s *SearchWindowController) runSearchSync(gen uint64, folders []string) {
 
 func (s *SearchWindowController) ensureFreshHits() {
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
-	dirty := s.st.indexRefreshDirty.Swap(false)
+	dirty := s.st.indexRefreshDirty.Swap(false) && strings.TrimSpace(s.query) != ""
 	if !dirty && s.st.isResultFresh(s.query) {
 		return
 	}
@@ -705,59 +706,63 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	var scopeTrigger ui.Element
 	activeNotebook := s.activeNotebookPath()
 	root.Children(func() {
-		scopeTrigger = renderSearchHeaderView(
-			c, pal, &s.st, activeNotebook, &s.query, &s.lastQuery, &s.inputHandle,
-			searchHeaderCallbacks{
-				onRunSearch: s.runSearch,
-				onInputChanged: func() {
-					s.mu.Lock()
-					s.selectAllOnFocus = false
-					s.mu.Unlock()
-					s.runSearchDebounced()
-				},
-				onMoveSelection: func(delta int) {
-					stepHitSelection(&s.selected, len(s.hits), &s.st, delta)
-				},
-				onAcceptScope: func() {
-					if s.st.acceptScopeCursor() {
-						s.runSearch()
-					}
-					s.inputHandle.Focus()
-				},
-				onOpenSelected: func() {
-					s.ensureFreshHits()
-					if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
-						if s.st.resetScopeAll() {
-							s.runSearch()
-						}
-						s.inputHandle.Focus()
-						return
-					}
-					s.openHit(s.selected)
-				},
-				onToggleScope: func() {
-					if s.st.toggleScope(activeNotebook) {
-						s.runSearch()
-					}
-				},
-				onResetZoom:   s.resetWindow,
-				onStepAppZoom: s.HandleZoomShortcut,
-				onClose:       s.Hide,
-				dragWindow:    true,
+		renderSearchBodyView(c, pal, &s.st, searchBodyOptions{
+			query: &s.query,
+			header: func() {
+				scopeTrigger = renderSearchHeaderView(
+					c, pal, &s.st, activeNotebook, &s.query, &s.lastQuery, &s.inputHandle,
+					searchHeaderCallbacks{
+						onRunSearch: s.runSearch,
+						onInputChanged: func() {
+							s.mu.Lock()
+							s.selectAllOnFocus = false
+							s.mu.Unlock()
+							s.runSearchDebounced()
+						},
+						onMoveSelection: func(delta int) {
+							stepHitSelection(&s.selected, len(s.hits), &s.st, delta)
+						},
+						onAcceptScope: func() {
+							if s.st.acceptScopeCursor() {
+								s.runSearch()
+							}
+							s.inputHandle.Focus()
+						},
+						onOpenSelected: func() {
+							s.ensureFreshHits()
+							if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
+								if s.st.resetScopeAll() {
+									s.runSearch()
+								}
+								s.inputHandle.Focus()
+								return
+							}
+							s.openHit(s.selected)
+						},
+						onToggleScope: func() {
+							if s.st.toggleScope(activeNotebook) {
+								s.runSearch()
+							}
+						},
+						onResetZoom:   s.resetWindow,
+						onStepAppZoom: s.HandleZoomShortcut,
+						onClose:       s.Hide,
+					},
+				)
 			},
-		)
-		vpW, _ := c.Size()
-		renderSearchBodyView(
-			c, pal, &s.st, s.query, s.hits, s.selected, s.errMsg,
-			true, vpW, s.SearchFn != nil,
-			activeNotebook,
-			func() {
+			results: func() ([]model.SearchHit, int, string) {
+				s.st.fillRecent(s.query, s.RecentNotesFn, &s.hits, &s.selected)
+				return s.hits, s.selected, s.errMsg
+			},
+			allowEmptyFoldersSearch: s.SearchFn != nil,
+			dragWindow:              true,
+			onSearchAll: func() {
 				if s.st.resetScopeAll() {
 					s.runSearch()
 				}
 				s.inputHandle.Focus()
 			},
-			func(idx int) {
+			onOpenHit: func(idx int) {
 				if !s.st.isResultFresh(s.query) {
 					s.ensureFreshHits()
 					return
@@ -765,9 +770,9 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				s.selected = idx
 				s.openHit(idx)
 			},
-			s.persistListWidth,
-			s.Invalidate,
-		)
+			onPersistListWidth: s.persistListWidth,
+			onPreviewReady:     s.Invalidate,
+		})
 	})
 
 	if scopeTrigger.Valid() {

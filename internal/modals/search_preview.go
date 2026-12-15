@@ -23,20 +23,21 @@ import (
 )
 
 const (
-	searchListDefaultWidth   float32 = 280
-	searchListMinWidth       float32 = 180
-	searchListMaxWidth       float32 = 520
-	searchPreviewMinWidth    float32 = 240
-	searchPreviewMinCardW    float32 = 560 // 比这窄就只留列表，不放预览
-	searchPreviewPadX        float32 = theme.Space20
-	searchPreviewMaxBytes            = 2 << 20
-	searchPreviewRenderBytes         = 512 << 10 // 比这大的笔记不整篇渲染，只列命中的行
-	searchPreviewSyncBytes           = 24 << 10  // 小笔记直接在当帧同步解析（<0.5ms）
-	searchPreviewMaxExcerpts         = 6
-	searchPreviewLineCap             = 480
-	searchPreviewCacheCap            = 24
-	searchPreviewWindowBefore        = 45
-	searchPreviewWindowAfter         = 75
+	searchListDefaultWidth    float32 = 280
+	searchListMinWidth        float32 = 220
+	searchListMaxWidth        float32 = 520
+	searchPreviewMinWidth     float32 = 240
+	searchPreviewMinCardW     float32 = 560 // 比这窄就只留列表，不放预览
+	searchPreviewPadX         float32 = theme.Space24
+	searchPreviewPadY         float32 = theme.Space20
+	searchPreviewMaxBytes             = 2 << 20
+	searchPreviewRenderBytes          = 512 << 10 // 比这大的笔记不整篇渲染，只列命中的行
+	searchPreviewSyncBytes            = 24 << 10  // 小笔记直接在当帧同步解析（<0.5ms）
+	searchPreviewMaxExcerpts          = 6
+	searchPreviewLineCap              = 480
+	searchPreviewCacheCap             = 24
+	searchPreviewWindowBefore         = 45
+	searchPreviewWindowAfter          = 75
 )
 
 // searchExcerpt 是预览里的一段：文件里命中的一整行（太长时截取命中附近）。
@@ -246,7 +247,6 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	if st.preview.partial && st.preview.doc != nil {
 		st.preview.doc.ClosePreview()
 	}
-	st.previewScroll.X, st.previewScroll.Y = 0, 0
 
 	// Synchronous path for tests/probes or small notes (<= 24 KB parses in < 0.5 ms).
 	syncBuild := testing.Testing() || internalui.IsProbeEnabled() || !hasMeta || size <= searchPreviewSyncBytes
@@ -428,6 +428,27 @@ func noteDocForPreview(path, content string) *model.Doc {
 	return searchPreviewCodec.Parse(fence + lang + "\n" + strings.TrimRight(content, "\n") + "\n" + fence + "\n")
 }
 
+// withPreviewTitle 在预览最前面补上笔记标题；正文自己已经以标题开头时不再叠一行。
+func withPreviewTitle(hit model.SearchHit, doc *model.Doc) *model.Doc {
+	title := strings.TrimSpace(hit.Title)
+	if doc == nil || title == "" || !files.IsMarkdown(hit.Path) {
+		return doc
+	}
+	for i := range doc.Blocks {
+		if strings.TrimSpace(doc.Blocks[i].PlainText()) == "" {
+			continue
+		}
+		if doc.Blocks[i].Kind.IsHeading() {
+			return doc
+		}
+		break
+	}
+	head := model.Block{ID: model.NewBlockID(), Kind: model.BlockHeading1}
+	head.SetText(title)
+	doc.Blocks = append([]model.Block{head}, doc.Blocks...)
+	return doc
+}
+
 // sliceMarkdownWindowAroundLine extracts a fence-aware window of lines around targetLine (1-based)
 // from raw UTF-8 bytes in O(N) time without allocating the whole file as a string, so giant notes
 // render their matched context on Frame 0 in < 0.5 ms.
@@ -549,7 +570,7 @@ func buildInstantWindowPreview(hit model.SearchHit, query string, raw []byte, si
 	if len(raw) > 0 {
 		window := sliceMarkdownWindowAroundLine(raw, hit.Path, hit.Line, searchPreviewWindowBefore, searchPreviewWindowAfter)
 		pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, window), searchPreviewCodec)
-		pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+		pv.doc.SetPreviewPadding(searchPreviewPadY, searchPreviewPadX, searchPreviewPadY, searchPreviewPadX)
 		pv.doc.HighlightSearch(q)
 		if q != "" {
 			if cnt := files.CountExactMatchesBytes(raw, q); cnt > 0 {
@@ -569,8 +590,8 @@ func buildInstantWindowPreview(hit model.SearchHit, query string, raw []byte, si
 			pv.lines = 1
 		}
 	}
-	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts), searchPreviewCodec)
-	pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts, pv.lines-len(pv.excerpts)), searchPreviewCodec)
+	pv.doc.SetPreviewPadding(searchPreviewPadY, searchPreviewPadX, searchPreviewPadY, searchPreviewPadX)
 	pv.doc.HighlightSearch(q)
 	return pv
 }
@@ -589,8 +610,8 @@ func buildFullSearchPreview(hit model.SearchHit, query string, raw []byte, size 
 		}
 	}
 	if len(raw) > 0 && size <= searchPreviewRenderBytes {
-		pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, string(raw)), searchPreviewCodec)
-		pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+		pv.doc = editor.NewNotePreview(hit.Path, withPreviewTitle(hit, noteDocForPreview(hit.Path, string(raw))), searchPreviewCodec)
+		pv.doc.SetPreviewPadding(searchPreviewPadY, searchPreviewPadX, searchPreviewPadY, searchPreviewPadX)
 		pv.lines = pv.doc.HighlightSearch(q)
 		return pv
 	}
@@ -646,13 +667,13 @@ func buildExcerptPreview(hit model.SearchHit, query string, raw []byte, size int
 			pv.lines = 1
 		}
 	}
-	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts), searchPreviewCodec)
-	pv.doc.SetPreviewPadding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX)
+	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts, pv.lines-len(pv.excerpts)), searchPreviewCodec)
+	pv.doc.SetPreviewPadding(searchPreviewPadY, searchPreviewPadX, searchPreviewPadY, searchPreviewPadX)
 	pv.doc.HighlightSearch(q)
 	return pv
 }
 
-func excerptDocForPreview(hit model.SearchHit, excerpts []searchExcerpt) *model.Doc {
+func excerptDocForPreview(hit model.SearchHit, excerpts []searchExcerpt, more int) *model.Doc {
 	label := hit.Title
 	if label == "" {
 		label = searchFolderName(hit.Path)
@@ -674,6 +695,11 @@ func excerptDocForPreview(hit model.SearchHit, excerpts []searchExcerpt) *model.
 		body := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph}
 		body.SetText(ex.text)
 		blocks = append(blocks, body)
+	}
+	if len(excerpts) > 0 && more > 0 {
+		rest := model.Block{ID: model.NewBlockID(), Kind: model.BlockQuote}
+		rest.SetText(theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more)))
+		blocks = append(blocks, rest)
 	}
 	if len(blocks) == 0 {
 		return model.NewEmptyDoc()
@@ -721,81 +747,21 @@ func clipPreviewLine(line string, marks [][2]int) (string, [][2]int) {
 	return text, out
 }
 
-func searchMatchCountText(n int) string {
-	if theme.IsEn() {
-		if n == 1 {
-			return "1 match"
+// renderSearchPreview 画右边纸上的预览：整篇笔记按编辑器的样子虚拟化渲染，
+// 标出每一处命中并定位到第一处。
+func renderSearchPreview(c *ui.Context, st *searchPaletteState, hits []model.SearchHit, selected int, query string, paneW float32, onReady func()) {
+	pv := st.previewFor(hits[selected], query, hits, selected, onReady)
+	body := ui.Box(c.Key("search-preview-scroll")).FillWidth().Grow(1).MinHeight(0).Clip()
+	body.Children(func() {
+		if pv.doc == nil {
+			return
 		}
-		return fmt.Sprintf("%d matches", n)
-	}
-	return fmt.Sprintf("%d 处", n)
-}
-
-// renderSearchPreview 是右边的预览：顶上一行位置与命中标签，下面整篇笔记按编辑器的样子虚拟化渲染、
-// 标出每一处命中并瞬间定位到第一处；底部提示回车打开到哪一行。
-func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hits []model.SearchHit, selected int, meta searchHitMeta, query string, paneW float32, bg ui.Color, onReady func()) {
-	hit := hits[selected]
-	pv := st.previewFor(hit, query, hits, selected, onReady)
-	hasHeader := meta.folder != "" || pv.lines > 0 || meta.titleMatch
-
-	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
-		Background(bg)
-	internalui.Probe(pane, "search-preview")
-	pane.Children(func() {
-		if hasHeader {
-			ui.Row(c).FillWidth().MinWidth(0).Shrink(0).
-				Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX).
-				Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				if meta.folder != "" {
-					ui.Text(c, meta.folder).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
-				} else {
-					ui.Box(c).Grow(1).MinWidth(0)
-				}
-				switch {
-				case pv.lines > 0:
-					internalui.CountTag(c, searchMatchCountText(pv.lines), true)
-				case meta.titleMatch:
-					internalui.SemanticTag(c, internalui.TagOptions{
-						Label:   theme.Tr("标题匹配", "Title match"),
-						Tone:    internalui.TagAccent,
-						Pill:    true,
-						Compact: true,
-					})
-				}
-			})
+		docKey := pv.docKey
+		if docKey == "" {
+			docKey = pv.key
 		}
-		body := ui.Box(c.Key("search-preview-scroll")).FillWidth().Grow(1).MinHeight(0).Clip()
-		body.Children(func() {
-			if pv.doc != nil {
-				docKey := pv.docKey
-				if docKey == "" {
-					docKey = pv.key
-				}
-				ui.Box(c.Key("search-preview-doc:" + docKey)).Fill().Children(func() {
-					pv.doc.Render(c, max(paneW, 160), true)
-				})
-			}
-		})
-		open := theme.Tr("打开", "Open")
-		if hit.Line > 0 {
-			open = theme.Tr(fmt.Sprintf("打开到第 %d 行", hit.Line), fmt.Sprintf("Open at line %d", hit.Line))
-		}
-		hasMoreExcerpts := len(pv.excerpts) > 0 && pv.lines > len(pv.excerpts)
-		ui.Row(c.Key("search-preview-open")).FillWidth().Shrink(0).
-			Padding(theme.Space8, searchPreviewPadX, theme.Space12, searchPreviewPadX).
-			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			if hasMoreExcerpts {
-				more := pv.lines - len(pv.excerpts)
-				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
-			} else {
-				ui.Box(c).Grow(1).MinWidth(0)
-			}
-			ui.Row(c).Shrink(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				internalui.Keycap(c, "↵")
-				ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			})
+		ui.Box(c.Key("search-preview-doc:" + docKey)).Fill().Children(func() {
+			pv.doc.Render(c, max(paneW, 160), true)
 		})
 	})
 }

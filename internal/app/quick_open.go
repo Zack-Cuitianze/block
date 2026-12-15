@@ -45,3 +45,10 @@ func quickOpenEntries(tree []model.FileEntry) []model.FileEntry {
 	collect(tree)
 	return entries
 }
+
+// recentNotePaths lists recently opened notes, newest first.
+func (w *Workspace) recentNotePaths() []string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.recentNotes.CandidatesDesc()
+}

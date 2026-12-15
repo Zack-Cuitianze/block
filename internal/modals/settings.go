@@ -241,6 +241,7 @@ type Manager struct {
 	// Search modal state.
 	searchPalette        searchPaletteState
 	onOpenSearchHit      func(hit model.SearchHit)
+	RecentNotesFn        func() []string // 最近打开的笔记，新的在前；全局搜索没输入时列出来
 	searchOpen           bool
 	searchQuery          string
 	searchLastQuery      string

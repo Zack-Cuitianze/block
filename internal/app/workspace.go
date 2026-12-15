@@ -1134,6 +1134,7 @@ func (w *Workspace) wireSearchWindowCallbacks() {
 			st.SearchListWidth = &c
 		})
 	}
+	w.searchWin.RecentNotesFn = w.recentNotePaths
 	w.searchWin.OnOpenHit = func(hit model.SearchHit) {
 		if w.OnRevealMainWindow != nil {
 			w.OnRevealMainWindow()
@@ -1254,6 +1255,7 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.OnForgetNotebook = w.ForgetNotebook
 	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
 	w.modals.OnStepAppZoom = w.StepAppZoom
+	w.modals.RecentNotesFn = w.recentNotePaths
 	w.modals.SetOpenFromSearchFn(func(hit model.SearchHit) {
 		_ = w.OpenFromSearch(hit)
 	})
