@@ -94,6 +94,7 @@ type BlockState struct {
 	layoutCacheNodeCount   int
 	layoutCacheDiffEpoch   uint64
 	layoutCacheBounds      Bounds
+	scene                  *sceneIndex
 
 	diffEpoch        uint64
 	diffLastPtr      *MapDiff
@@ -364,6 +365,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 }
 
 func (st *BlockState) clearTransientNodeState() {
+	st.scene = nil
 	st.reflow.finish()
 	st.motions = nil
 	st.endTopicDrag(false, Callbacks{})
@@ -918,7 +920,7 @@ func (st *BlockState) selectedNode() *Node {
 	if st.Root == nil || st.SelectedID == 0 {
 		return nil
 	}
-	if n := st.Root.FindByID(st.SelectedID); n != nil {
+	if n := st.canvasNode(st.SelectedID); n != nil {
 		return n
 	}
 	top := FirstTopic(st.Root)
@@ -1371,6 +1373,7 @@ func (st *BlockState) commitChange(cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
 	}
+	st.scene = nil
 	st.Root = NormalizeForest(st.Root)
 	for _, t := range Topics(st.Root) {
 		if t != nil && t.ID == 0 {
@@ -1586,7 +1589,7 @@ func (st *BlockState) trackFocus(c *ui.Context, readOnly bool) *focusFx {
 	fx := &st.focus
 	var sel, edit *Node
 	if st.Root != nil {
-		sel = st.Root.FindByID(st.SelectedID)
+		sel = st.canvasNode(st.SelectedID)
 		if !readOnly {
 			if st.EditingID != 0 {
 				edit = st.Root.FindByID(st.EditingID)
@@ -1680,6 +1683,7 @@ func (st *BlockState) mapMotionEnabled() bool {
 func (st *BlockState) setFolded(n *Node, folded bool) {
 	if n.Folded != folded {
 		st.captureRows()
+		st.scene = nil
 		m := st.motionFor(n)
 		m.closing = nil
 		if folded && st.mapMotionEnabled() && st.View == ViewMap {
@@ -1698,7 +1702,7 @@ func (st *BlockState) advanceMotions(c *ui.Context) {
 	if len(st.motions) == 0 && len(st.reflow.rows) == 0 {
 		return
 	}
-	if !st.mapMotionEnabled() {
+	if !st.mapMotionEnabled() || (st.Panning && st.layoutCacheNodeCount >= sceneIndexThreshold) {
 		st.motions = nil
 		st.reflow.finish()
 		return
@@ -4248,23 +4252,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					st.releaselessMoves = 0
 				}
 				if st.Panning && st.Camera.Scale > 0 {
-					dxTotal := ev.X - st.panStartX
-					dyTotal := ev.Y - st.panStartY
-					if !st.panMoved {
-						if math.Hypot(float64(dxTotal), float64(dyTotal)) < 4 {
-							return true
-						}
-						st.panMoved = true
-						st.panState = "pan"
-					}
-					if st.panPrevCam.Scale > 0 {
-						st.Camera.X = st.panPrevCam.X - dxTotal/st.Camera.Scale
-						st.Camera.Y = st.panPrevCam.Y - dyTotal/st.Camera.Scale
-					} else {
-						st.Camera.X -= (ev.X - st.PanLastX) / st.Camera.Scale
-						st.Camera.Y -= (ev.Y - st.PanLastY) / st.Camera.Scale
-					}
-					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					st.movePan(ev.X, ev.Y)
 					st.saveDiffSheetCamera()
 					return true
 				}
@@ -4316,6 +4304,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					c.Invalidate()
 					return true
 				case HitFoldBadge:
+					st.scene = nil
 					hit.Node.Folded = false
 					st.saveDiffSheetCamera()
 					st.setSingleSelection(hit.Node.ID)
@@ -4356,6 +4345,9 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 			case ui.InputPointerUp:
 				if st.Panning {
 					if ev.Button == st.panButton || ev.Canceled {
+						if !ev.Canceled {
+							st.movePan(ev.X, ev.Y)
+						}
 						st.clearPanGesture(ev.Canceled)
 						st.saveDiffSheetCamera()
 					}
@@ -4400,6 +4392,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 			case ui.InputKeyDown:
 				if ev.Key == ui.KeySpace && ev.Mods == 0 {
 					if n := st.selectedNode(); n != nil && len(n.Children) > 0 {
+						st.scene = nil
 						n.Folded = !n.Folded
 						st.saveDiffSheetCamera()
 						c.Invalidate()
@@ -4484,6 +4477,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 					ActionNodeIDs:    st.diffActionIDs(activeDiffMeta),
 				}
 			}
+			opt.scene = st.scene
 			PaintScene(p, st.Root, r, st.Camera, opt)
 		})
 
@@ -5451,27 +5445,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.releaselessMoves = 0
 			}
 			if st.Panning && st.Camera.Scale > 0 {
-				dxTotal := ev.X - st.panStartX
-				dyTotal := ev.Y - st.panStartY
-				if !st.panMoved {
-					if math.Hypot(float64(dxTotal), float64(dyTotal)) < 4 {
-						return true
-					}
-					st.panMoved = true
-					st.panState = "pan"
-					st.fsCamAnimActive = false
-					if st.SpaceHeld {
-						st.SpaceUsedForPan = true
-					}
-				}
-				if st.panPrevCam.Scale > 0 {
-					st.Camera.X = st.panPrevCam.X - dxTotal/st.Camera.Scale
-					st.Camera.Y = st.panPrevCam.Y - dyTotal/st.Camera.Scale
-				} else {
-					st.Camera.X -= (ev.X - st.PanLastX) / st.Camera.Scale
-					st.Camera.Y -= (ev.Y - st.PanLastY) / st.Camera.Scale
-				}
-				st.PanLastX, st.PanLastY = ev.X, ev.Y
+				st.movePan(ev.X, ev.Y)
 				return true
 			}
 			if st.BoxSelecting {
@@ -5545,7 +5519,6 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.finishEdit(true, cb)
 			}
 			wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
-			hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, wx, wy, st.Camera.Scale)
 
 			if st.Panning {
 				return true
@@ -5581,16 +5554,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.PanLastX, st.PanLastY = ev.X, ev.Y
 				st.panDownWorldX, st.panDownWorldY = wx, wy
 				st.panMoved = false
-				st.panHitNodeID = 0
-				st.panHasMark = false
-				st.panHitMark = mark{}
+				st.panFoldIDs = foldIDs
+				st.camGlide = camGlide{}
 				if isRight {
-					if hit.Node != nil && hit.Kind != HitNone {
-						st.panHitNodeID = hit.Node.ID
-					} else if m, ok := st.hitMarker(wx, wy); ok {
-						st.panHitMark = m
-						st.panHasMark = true
-					}
 					c.After(rightHoldThreshold + 5*time.Millisecond)
 				}
 				return true
@@ -5608,6 +5574,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				cb.OnRequestFocus()
 			}
 
+			hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, wx, wy, st.Camera.Scale)
 			if !cb.ReadOnly && st.tool != "" && hit.Node != nil {
 				kind := st.tool
 				st.tool = ""
@@ -5728,14 +5695,22 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.clearPanGesture(true)
 						return true
 					}
-					moved := st.panMoved || math.Hypot(float64(ev.X-st.panStartX), float64(ev.Y-st.panStartY)) >= 4
-					wasRight := st.panRight
-					hitNode := st.panHitNodeID
-					hasMark := st.panHasMark
-					hitMark := st.panHitMark
+					st.movePan(ev.X, ev.Y)
+					menu := st.panRight && !st.panMoved
 					downWX, downWY := st.panDownWorldX, st.panDownWorldY
+					foldIDs := st.panFoldIDs
 					st.clearPanGesture(false)
-					if !moved && wasRight {
+					if menu {
+						// Dragging needs no hit test. Resolve a click at its original press point.
+						hit := HitTestWithActions(st.Root, foldIDs, cb.ReadOnly, downWX, downWY, st.Camera.Scale)
+						var hitNode int
+						var hitMark mark
+						var hasMark bool
+						if hit.Node != nil && hit.Kind != HitNone {
+							hitNode = hit.Node.ID
+						} else {
+							hitMark, hasMark = st.hitMarker(downWX, downWY)
+						}
 						cbRect := st.canvasRect
 						st.resetTools()
 						st.anchor = ui.Rect{X: cbRect.X + ev.X, Y: cbRect.Y + ev.Y}
@@ -6294,6 +6269,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			opt.DragPos = st.DragPos
 			opt.DragGhostX = st.DragCurrX
 			opt.DragGhostY = st.DragCurrY
+		}
+		if len(opt.motions) == 0 {
+			opt.scene = st.scene
 		}
 		PaintScene(p, st.Root, r, st.Camera, opt)
 	})

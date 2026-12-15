@@ -263,7 +263,7 @@ func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.P
 	p.StrokePath(&path, 1.7, pal.Accent)
 }
 
-func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID string) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID string) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -271,8 +271,16 @@ func paintMarkers(p *ui.Painter, root *Node, pal theme.Palette, cam Camera, r ui
 	x := func(t float32) float32 { return r.X + (t-cam.X)*z }
 	y := func(t float32) float32 { return r.Y + (t-cam.Y)*z }
 	sw := max(1, 1.5*z)
-	for _, a := range markerShapes(root) {
+	view := Bounds{cam.X, cam.Y, cam.X + r.W/z, cam.Y + r.H/z}
+	for _, a := range marks {
 		b := a.bounds
+		extent := b
+		if l := a.label; l.W > 0 {
+			extent = extent.union(Bounds{l.X, l.Y, l.X+l.W, l.Y+l.H})
+		}
+		if !extent.overlapsWithin(view, 32/z+16) {
+			continue
+		}
 		col := pal.MindMapBranchColors()[a.branch%6]
 		selected := selectedMarkID != "" && a.ID == selectedMarkID
 		d := a.dir

@@ -267,7 +267,12 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	hasTM := validMeasurer(tm) != nil
 	fontEpoch := theme.FontEpoch()
 	overrideID, overrideTxt := st.Measure.TextOverride()
-	treeHash, nodeCount := computeLayoutSignature(st.Root)
+	// A captured pan changes only the camera. Recheck the signature on
+	// release, and invalidate immediately for edits or folds during capture.
+	treeHash, nodeCount := st.layoutCacheTreeHash, st.layoutCacheNodeCount
+	if st.panScene() == nil {
+		treeHash, nodeCount = computeLayoutSignature(st.Root)
+	}
 	if st.layoutCacheValid &&
 		st.layoutCacheRoot == st.Root &&
 		st.layoutCacheMode == st.Layout &&
@@ -280,11 +285,14 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 		st.layoutCacheDiffEpoch == st.diffEpoch {
 		if st.reflow.start.IsZero() {
 			st.reflow = mapReflow{}
+			st.ensureSceneIndex(nodeCount)
 		}
 		return st.layoutCacheBounds
 	}
 	bounds := ComputeLayout(st.Root, st.Layout, tm, &st.Measure)
 	st.reflow.retarget(st.EditingID)
+	st.scene = nil
+	st.ensureSceneIndex(nodeCount)
 	st.layoutCacheValid = true
 	st.layoutCacheRoot = st.Root
 	st.layoutCacheMode = st.Layout
@@ -338,6 +346,11 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 			mixString(m.ID)
 			mixString(m.Text)
 			mixString(m.Kind)
+			mixUint64(uint64(m.Style))
+			mixUint64(uint64(m.Tone))
+			if m.End {
+				mixUint64(1)
+			}
 		}
 		var flags uint64
 		if n.Task != nil {
@@ -959,8 +972,12 @@ func nodeFoldBadgeAtScale(n *Node, scale float32, exportMode bool) foldBadgeLayo
 	if scale <= 0 {
 		scale = 1
 	}
+	return foldBadgeWithCount(n, scale, exportMode, n.DescendantCount())
+}
+
+func foldBadgeWithCount(n *Node, scale float32, exportMode bool, count int) foldBadgeLayout {
 	_, ay, sign, stem, nearX, worldH, effScale := nodeFoldBadgeBase(n, scale, exportMode)
-	shaped := shapeFoldLabel(strconv.Itoa(n.DescendantCount()), theme.FontMicro*effScale)
+	shaped := shapeFoldLabel(strconv.Itoa(count), theme.FontMicro*effScale)
 	glyphs, textW := shaped.glyphs, shaped.textW
 	screenW := max(layoutFoldPillMinW*effScale, textW+layoutFoldPillPadX*2*effScale)
 	worldW := screenW / scale
@@ -1844,6 +1861,7 @@ func branchCurve(path *ui.Path, x0, y0, x1, y1, t float32) {
 
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
 type PaintOptions struct {
+	scene         *sceneIndex
 	motions       map[*Node]*nodeMotion
 	focus         *focusFx
 	SelectedID    int
@@ -1962,8 +1980,16 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	}
 
 	p.Clip(r, 0, func() {
-		paintMarkers(p, root, pal, cam, r, opt.SelectedMarkID)
+		view := Bounds{visMinX, visMinY, visMaxX, visMaxY}
+		var marks []*markerShape
+		if opt.scene != nil {
+			marks = opt.scene.marks
+		} else {
+			marks = markerShapes(root)
+		}
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID)
 		// Pass 1: Bezier branch edges + leaf underlines (drawn behind nodes).
+		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
@@ -2029,6 +2055,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				edgeMinY := min(py, ny)
 				edgeMaxY := max(py, ny)
 				if edgeMaxX >= visMinX && edgeMinX <= visMaxX && edgeMaxY >= visMinY && edgeMinY <= visMaxY {
+					if opt.scene != nil && opt.Diff == nil && !opt.FindActive && draggedNode == nil && !n.Folded && fan.overlaps(n, nx-px, py, ny, scale, view) {
+						return
+					}
 					start := opened
 					if !opened.IsZero() {
 						start = opened.Add(time.Duration(min(level, 2)) * branchStagger)
@@ -2042,26 +2071,36 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						curve = min(1, t/0.62)
 						underline = max(0, (t-0.62)/0.38)
 					}
-					var path ui.Path
-					path.Cap(ui.RoundCap).Join(ui.RoundJoin)
-					path.MoveTo(wxToScreen(px), wyToScreen(py))
-					branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
 					// The line runs unbroken under a leaf in every state; the edit field sits on it.
+					endX := nx
 					if curve >= 1 && n.Depth > 1 && n.Decor.Style == 0 && !diffChanged {
-						endX := n.X
+						endX = n.X
 						if d > 0 {
 							endX = n.X + n.W
 						}
-						path.LineTo(wxToScreen(lerpFloat32(nx, endX, underline)), wyToScreen(ny))
-					}
-					if diffDashedEdge {
-						path.Dash(0, max(4.5*scale, 3.0), max(3.5*scale, 2.5))
+						endX = lerpFloat32(nx, endX, underline)
 					}
 					sw := float32(1.6)
 					if n.Depth == 1 {
 						sw = 2.2
 					}
-					p.StrokePath(&path, max(sw*scale, 1), col)
+					width := max(sw*scale, 1)
+					if opt.scene != nil && curve == 1 && col.A == 255 && !diffDashedEdge {
+						strokeBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny),
+							wxToScreen(endX), wyToScreen(visMinY), wyToScreen(visMaxY), width, col)
+					} else {
+						var path ui.Path
+						path.Cap(ui.RoundCap).Join(ui.RoundJoin)
+						path.MoveTo(wxToScreen(px), wyToScreen(py))
+						branchCurve(&path, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), curve)
+						if endX != nx {
+							path.LineTo(wxToScreen(endX), wyToScreen(ny))
+						}
+						if diffDashedEdge {
+							path.Dash(0, max(4.5*scale, 3.0), max(3.5*scale, 2.5))
+						}
+						p.StrokePath(&path, width, col)
+					}
 					_ = diffMeta
 					isNodeSel := n.ID == opt.SelectedID || opt.SelectedIDs[n.ID] || n.ID == opt.EditingID
 					if n == glideTo {
@@ -2122,6 +2161,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 				return
 			}
+			if opt.scene != nil {
+				return
+			}
 			if m != nil && !m.fold.IsZero() && opened.IsZero() {
 				opened, level = m.fold, -1
 			}
@@ -2133,7 +2175,11 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				paintEdges(ch, start, level+1)
 			}
 		}
-		paintEdges(root, time.Time{}, 0)
+		if opt.scene != nil {
+			opt.scene.eachVisible(view, &fan, func(n *Node) { paintEdges(n, time.Time{}, 0) })
+		} else {
+			paintEdges(root, time.Time{}, 0)
+		}
 
 		if glideTo != nil {
 			s := glideShape
@@ -2708,7 +2754,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			if n.Folded && len(n.Children) > 0 {
 				cx0, cy0, cx1, cy1 := foldBadgeCoarseRect(n, scale, opt.ExportMode)
 				if cx1 >= visMinX && cx0 <= visMaxX && cy1 >= visMinY && cy0 <= visMaxY {
-					fb := nodeFoldBadgeAtScale(n, scale, opt.ExportMode)
+					var fb foldBadgeLayout
+					if opt.scene != nil {
+						fb = foldBadgeWithCount(n, scale, opt.ExportMode, opt.scene.foldCounts[n])
+					} else {
+						fb = nodeFoldBadgeAtScale(n, scale, opt.ExportMode)
+					}
 					bc := branches[0]
 					if n.Depth > 0 {
 						bc = branches[n.Branch%len(branches)]
@@ -2774,11 +2825,17 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 				return
 			}
-			for _, ch := range n.Children {
-				paintNodes(ch)
+			if opt.scene == nil {
+				for _, ch := range n.Children {
+					paintNodes(ch)
+				}
 			}
 		}
-		paintNodes(root)
+		if opt.scene != nil {
+			opt.scene.eachVisible(view, nil, paintNodes)
+		} else {
+			paintNodes(root)
+		}
 
 		// Pass 2.4: Floating collaborator pill badges above nodes (drawn above all edges & nodes).
 		if !opt.ExportMode && len(peerBadgeAnchors) > 0 {

@@ -439,6 +439,9 @@ func (st *BlockState) selectionBarVisible(cb Callbacks) bool {
 		return false
 	}
 	if st.selectedMarkID != "" {
+		if scene := st.panScene(); scene != nil {
+			return scene.marker(st.selectedMarkID) != nil
+		}
 		return findMarkerShape(st.Root, st.selectedMarkID) != nil
 	}
 	if st.selectedNode() == nil {
@@ -452,9 +455,11 @@ func (st *BlockState) selectionBarVisible(cb Callbacks) bool {
 // at the top center and never follows the selection, so it can't cover the map. Folding stays on
 // the branch edge; edit, link and delete of topics stay in the right-click menu.
 func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks) {
-	groups := st.topicActions(c, cb)
+	var groups [][]selectionAction
 	if st.selectedMarkID != "" {
 		groups = st.markActions(c, cb)
+	} else {
+		groups = st.topicActions(c, cb)
 	}
 	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Gap(theme.Space2))
 	mapBar(bar)
@@ -488,7 +493,6 @@ func (st *BlockState) renderSelectionBar(c *ui.Context, id string, cb Callbacks)
 }
 
 func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAction {
-	nodes := st.selection()
 	var groups [][]selectionAction
 	if !st.hasMultiSelect() {
 		sibling := theme.Tr("添加同级主题", "Add sibling topic")
@@ -504,8 +508,20 @@ func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAct
 	}
 
 	allTasks := true
-	for _, n := range nodes {
-		allTasks = allTasks && n.Task != nil
+	count := len(st.SelectedIDs)
+	if scene := st.panScene(); scene != nil && count > 1 {
+		for id := range st.SelectedIDs {
+			if n := scene.byID[id]; n == nil || n.Task == nil {
+				allTasks = false
+				break
+			}
+		}
+	} else {
+		nodes := st.selection()
+		count = len(nodes)
+		for _, n := range nodes {
+			allTasks = allTasks && n.Task != nil
+		}
 	}
 	taskLabel := theme.Tr("设为任务", "Set as task")
 	if allTasks {
@@ -537,7 +553,7 @@ func (st *BlockState) topicActions(c *ui.Context, cb Callbacks) [][]selectionAct
 		}}
 	}
 	var marks []selectionAction
-	if len(nodes) <= 2 {
+	if count <= 2 {
 		marks = append(marks, marker("relation", icons.MapRelation, theme.Tr("关联线", "Relation")))
 	}
 	return append(groups, append(marks,

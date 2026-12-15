@@ -52,9 +52,7 @@ type workspace struct {
 	panRight      bool
 	panDownAt     time.Time
 	panPrevCam    Camera
-	panHitNodeID  int
-	panHitMark    mark
-	panHasMark    bool
+	panFoldIDs    [2]int
 	panDownWorldX float32
 	panDownWorldY float32
 	panMoved      bool
@@ -507,6 +505,12 @@ func walkMap(n *Node, visit func(*Node)) {
 	}
 }
 func (st *BlockState) selection() []*Node {
+	if len(st.SelectedIDs) == 0 {
+		if n := st.canvasNode(st.SelectedID); n != nil {
+			return []*Node{n}
+		}
+		return nil
+	}
 	var list []*Node
 	walkMap(st.Root, func(n *Node) {
 		if n.ID == st.SelectedID || st.SelectedIDs[n.ID] {
@@ -589,6 +593,29 @@ func (st *BlockState) showNotice(now time.Time, text string) {
 	st.noticeUntil = now.Add(workspaceNoticeDuration)
 }
 
+// Use the original camera so coalesced moves (even a release without
+// a final move event) follow the pointer without accumulating drift.
+func (st *BlockState) movePan(x, y float32) {
+	dx, dy := x-st.panStartX, y-st.panStartY
+	if st.Camera.Scale <= 0 || (!st.panMoved && dx*dx+dy*dy < 16) {
+		return
+	}
+	st.panMoved = true
+	st.panState = "pan"
+	st.fsCamAnimActive = false
+	if st.SpaceHeld {
+		st.SpaceUsedForPan = true
+	}
+	if st.panPrevCam.Scale > 0 {
+		st.Camera.X = st.panPrevCam.X - dx/st.Camera.Scale
+		st.Camera.Y = st.panPrevCam.Y - dy/st.Camera.Scale
+	} else {
+		st.Camera.X -= (x - st.PanLastX) / st.Camera.Scale
+		st.Camera.Y -= (y - st.PanLastY) / st.Camera.Scale
+	}
+	st.PanLastX, st.PanLastY = x, y
+}
+
 func (st *BlockState) clearPanGesture(restoreCam bool) {
 	if restoreCam && st.Panning && st.panPrevCam.Scale > 0 {
 		st.Camera = st.panPrevCam
@@ -597,9 +624,7 @@ func (st *BlockState) clearPanGesture(restoreCam bool) {
 	st.panState = ""
 	st.panRight = false
 	st.panDownAt = time.Time{}
-	st.panHitNodeID = 0
-	st.panHitMark = mark{}
-	st.panHasMark = false
+	st.panFoldIDs = [2]int{}
 	st.panMoved = false
 }
 
@@ -620,6 +645,11 @@ func (st *BlockState) selectMark(id string) {
 func (st *BlockState) findMark(id string) (mark, bool) {
 	if st.Root == nil || id == "" {
 		return mark{}, false
+	}
+	if scene := st.panScene(); scene != nil {
+		if shape := scene.marker(id); shape != nil {
+			return shape.mark, true
+		}
 	}
 	var found mark
 	var ok bool
@@ -812,7 +842,7 @@ func (st *BlockState) saveDiffSheetCamera() {
 	if st.CameraInit && st.Camera.Scale > 0 {
 		st.sheets[st.active].camera[0] = st.Camera
 	}
-	if st.Root != nil {
+	if st.Root != nil && !st.Panning {
 		st.sheets[st.active].folds = captureFoldPaths(st.Root)
 	}
 }
@@ -842,7 +872,7 @@ func (st *BlockState) syncDiffState(diff *MapDiff, cfg Config) {
 		if st.CameraInit && st.Camera.Scale > 0 {
 			st.sheets[st.active].camera[0] = st.Camera
 		}
-		if st.Root != nil && st.diffLastPtr == diff {
+		if st.Root != nil && st.diffLastPtr == diff && !st.Panning {
 			st.sheets[st.active].folds = captureFoldPaths(st.Root)
 		}
 	}
@@ -906,7 +936,7 @@ func (st *BlockState) syncDiffState(diff *MapDiff, cfg Config) {
 	} else {
 		st.Root = sd.MergedRoot
 	}
-	if st.Root != nil && len(st.sheets[st.active].folds) > 0 {
+	if st.Root != nil && !st.Panning && len(st.sheets[st.active].folds) > 0 {
 		restoreFoldPaths(st.Root, st.sheets[st.active].folds)
 	}
 	// Encode diff epoch, view mode, and sheet index into layout cache epoch without touching Camera.
