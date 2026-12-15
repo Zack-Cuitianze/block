@@ -269,6 +269,11 @@ func (w *Workspace) runStartupContentHydration() {
 		}
 		binding, bound := bindings[active]
 		result = w.loadNotePayloadBackground(context.Background(), active, binding, bound, startupRoot)
+		// Session setup also reads persisted annotations and restores folds.
+		// Keep it within the same background budget as Markdown parsing.
+		if result.err == nil && result.cf.Kind == model.OpenKindMarkdown && !w.startup.closed.Load() {
+			result.sess = w.newEditorSession(active, result.doc)
+		}
 	}()
 
 	// A slow directory must not hide an already prepared note. Read results
@@ -304,6 +309,8 @@ wait:
 	iconsReady := finished(iconsDone)
 
 	if w.startup.closed.Load() {
+		<-noteDone
+		result.sess.Close()
 		return
 	}
 
@@ -323,9 +330,7 @@ wait:
 		}
 		w.mu.Unlock()
 		if !wanted || result.err != nil {
-			if result.sess != nil {
-				result.sess.Close()
-			}
+			result.sess.Close()
 			return
 		}
 		w.installPreparedNoteOnMain(result)
@@ -336,9 +341,6 @@ wait:
 	}
 
 	installActive := func() {
-		if w.startup.closed.Load() {
-			return
-		}
 		w.mu.Lock()
 		// Respect any tabs already opened externally (e.g. Finder Open-With or deep links)
 		// while async hydration was in flight.
@@ -379,6 +381,9 @@ wait:
 
 	applyAndReveal := func() {
 		if w.startup.closed.Load() {
+			if noteFinished {
+				result.sess.Close()
+			}
 			return
 		}
 		installActive()
@@ -407,6 +412,7 @@ wait:
 		go func() {
 			<-noteDone
 			if w.startup.closed.Load() {
+				result.sess.Close()
 				return
 			}
 			applyNote := func() { finishNote(); w.RequestRedraw() }

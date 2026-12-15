@@ -207,6 +207,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	entries []model.FileEntry,
 	activeTab string,
 	activeSess *editor.Session,
+	fileIcons workspaceFileIcons,
 ) {
 	if !canLeft && !canRight {
 		ef.leftZoneHovered = false
@@ -433,7 +434,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 					w.triggerSidebarExpandCue()
 				})
 			} else {
-				w.renderFloatingSidebarCard(c, leftCardW, stSnap, activeNB, notebooks, entries, activeTab)
+				w.renderFloatingSidebarCard(c, leftCardW, stSnap, activeNB, notebooks, entries, activeTab, fileIcons)
 			}
 		})
 		if !inSettings && w.sidebarUI != nil && w.sidebarUI.FileDragOver {
@@ -500,6 +501,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 	notebooks []string,
 	entries []model.FileEntry,
 	activeNote string,
+	fileIcons workspaceFileIcons,
 ) {
 	fw := cardWidth
 	var deferPopups func(func())
@@ -644,8 +646,9 @@ func (w *Workspace) renderFloatingSidebarCard(
 			w.OpenSettings("appearance")
 		},
 		FileBadges:           w.pluginSidebarFileBadges(activeNB),
-		FileIcons:            w.pluginSidebarFileIcons(activeNB),
-		FileIconPack:         w.pluginSidebarFileIconPack(),
+		FileIcons:            fileIcons.files,
+		NotebookIcons:        fileIcons.notebooks,
+		FileIconPack:         fileIcons.pack,
 		OnSetFileIcon:        w.onSetSidebarFileIcon,
 		PluginContextMenu:    w.pluginSidebarMenuItems(),
 		OnPluginContextMenu:  w.onPluginSidebarMenuItem,

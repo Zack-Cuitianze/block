@@ -1722,6 +1722,7 @@ type contribRegistry struct {
 	status          map[string]statusOverlay                                   // "<plugin>/<item>" -> text/icon
 	menubar         map[string]menubarOverlay                                  // "<plugin>/<item>" -> title/tooltip/dynamic menu
 	refreshed       map[string]time.Time                                       // surface refresh requests "<plugin>|<surface>"
+	iconCache       *notebookIconCache                                         // one immutable snapshot of the active notebook
 	// commandNote maps a plugin to the note its in-flight command targets.
 	commandNote      map[string]string
 	onMenubarChanged func()
@@ -1780,6 +1781,7 @@ func (r *contribRegistry) loadFromDisk(appDataDir string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.path = path
+	r.iconCache = nil
 	if !parsed {
 		return
 	}
@@ -1922,6 +1924,8 @@ func (r *contribRegistry) loadFromDisk(appDataDir string) {
 }
 
 func (r *contribRegistry) saveLocked() {
+	// All icon changes, including renames and plugin RPCs, converge here.
+	r.iconCache = nil
 	if r.path == "" {
 		return
 	}

@@ -9410,12 +9410,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		} else {
 			updateSnap := w.modals.UpdaterIndicator()
 			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := brandUpdateHint(updateSnap)
-			fileIcons.pack = w.pluginSidebarFileIconPack()
-			if fileIcons.pack != nil {
-				fileIcons.files = w.pluginSidebarFileIcons(activeNB)
-				if w.sidebarUI.SwitcherOpen || w.sidebarUI.IconPickerOpen {
-					fileIcons.notebooks = w.pluginNotebookIcons(notebooks, activeNB)
-				}
+			fileIcons.pack, fileIcons.files = w.Plugins().FileIconSnapshot(activeNB)
+			if fileIcons.pack != nil && (w.sidebarUI.SwitcherOpen || w.sidebarUI.IconPickerOpen) {
+				fileIcons.notebooks = w.pluginNotebookIcons(notebooks, activeNB)
 			}
 			var tbNBIcon *plugins.ResolvedFileIcon
 			if icon, ok := fileIcons.files[plugins.NotebookFileIconRelPath]; ok {
@@ -10217,7 +10214,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			// Scheme A Edge-Summoned Floating Sidebar / AI Cards & Colored Edge Hot-Zones.
 			w.edgeFloat.RenderBodyOverlays(
 				c, body, w, vpW, inSettings, canEdgeLeft, canEdgeRight,
-				stSnap, activeNB, notebooks, entries, activeTab, activeSess,
+				stSnap, activeNB, notebooks, entries, activeTab, activeSess, fileIcons,
 			)
 
 			// Floating Sidebar Card when narrow and explicitly toggled open via button / Alt+B (unified with Scheme A card).
@@ -10418,22 +10415,6 @@ func (w *Workspace) pluginSidebarFileBadges(activeNB string) map[string][]plugin
 		return nil
 	}
 	return sup.FileBadgesForNotebook(activeNB)
-}
-
-func (w *Workspace) pluginSidebarFileIconPack() *plugins.ResolvedFileIconPack {
-	sup := w.Plugins()
-	if sup == nil {
-		return nil
-	}
-	return sup.ActiveFileIconPicker()
-}
-
-func (w *Workspace) pluginSidebarFileIcons(activeNB string) map[string]plugins.ResolvedFileIcon {
-	sup := w.Plugins()
-	if sup == nil || activeNB == "" {
-		return nil
-	}
-	return sup.FileIconsForNotebook(activeNB)
 }
 
 type workspaceFileIcons struct {

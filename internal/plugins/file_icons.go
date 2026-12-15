@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -394,15 +396,33 @@ func (s *Supervisor) fileIconProviders() []InstalledApp {
 	return s.providerContribs("file_icons")
 }
 
-// ActiveFileIconPicker returns the highest-priority enabled ui:sidebar plugin's
-// resolved file icon pack and UI preferences, or nil if none is active.
-func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
+// The pack cache replaces the pack and its index together on a file change.
+// Provider order resolves conflicts when several plugins assign the same path.
+type fileIconSource struct {
+	plugin, id string
+	pack       *FileIconPack
+	byID       map[string]FileIconDef
+}
+
+type notebookIconCache struct {
+	root    string
+	sources []fileIconSource
+	icons   map[string]ResolvedFileIcon
+}
+
+// FileIconSnapshot returns the picker and a read-only assignment map from the
+// same providers. Only the active notebook is retained. A frame with unchanged
+// icons does not copy and resolve every assignment in the notebook again.
+func (s *Supervisor) FileIconSnapshot(notebookRoot string) (*ResolvedFileIconPack, map[string]ResolvedFileIcon) {
 	if s == nil || s.contrib == nil {
-		return nil
+		return nil, nil
 	}
-	loc := s.Locale()
-	contribs := s.fileIconProviders()
-	for _, a := range contribs {
+	root := cleanNotebookKey(notebookRoot)
+	providers := s.fileIconProviders()
+	var sources []fileIconSource
+	var primary *Manifest
+	for i := range providers {
+		a := &providers[i]
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
 			continue
 		}
@@ -411,106 +431,90 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 		if err != nil || pack == nil {
 			continue
 		}
-		picker := spec.Picker
-		syncTabs := spec.SyncTabs
-		contextMenu := true
-		if spec.ContextMenu != nil {
-			contextMenu = *spec.ContextMenu
-		}
-		var recent []string
-		s.contrib.mu.RLock()
-		if pref, ok := s.contrib.fileIconPrefs[a.Manifest.ID]; ok {
-			if pref.Picker != nil {
-				picker = *pref.Picker
+		sources = append(sources, fileIconSource{a.Manifest.ID, spec.ID, pack, byID})
+		if primary == nil {
+			primary = &a.Manifest
+			if root == "" {
+				break
 			}
-			if pref.SyncTabs != nil {
-				syncTabs = *pref.SyncTabs
-			}
-			if pref.ContextMenu != nil {
-				contextMenu = *pref.ContextMenu
-			}
-		}
-		if rec := s.contrib.fileIconRecents[a.Manifest.ID]; len(rec) > 0 {
-			recent = make([]string, 0, len(rec))
-			for _, id := range rec {
-				if _, ok := byID[id]; ok {
-					recent = append(recent, id)
-				}
-			}
-		}
-		s.contrib.mu.RUnlock()
-		title := spec.Title.Resolve(loc)
-		if title == "" {
-			title = a.Manifest.Name.Resolve(loc)
-		}
-		return &ResolvedFileIconPack{
-			PluginID:    a.Manifest.ID,
-			PackID:      spec.ID,
-			Title:       title,
-			Picker:      picker,
-			SyncTabs:    syncTabs,
-			ContextMenu: contextMenu,
-			Recent:      recent,
-			Pack:        pack,
-			ByID:        byID,
 		}
 	}
-	return nil
+	if primary == nil {
+		return nil, nil
+	}
+	loc := s.Locale()
+	spec := primary.Contributes.FileIcons[0]
+	title := spec.Title.Resolve(loc)
+	if title == "" {
+		title = primary.Name.Resolve(loc)
+	}
+	r := s.contrib
+	// Resolve files and locale before locking. The critical section only reads
+	// in-memory preferences and publishes an immutable map on a cache miss.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	src := sources[0]
+	picker := spec.Picker
+	syncTabs := spec.SyncTabs
+	contextMenu := true
+	if spec.ContextMenu != nil {
+		contextMenu = *spec.ContextMenu
+	}
+	var recent []string
+	if pref, ok := r.fileIconPrefs[src.plugin]; ok {
+		if pref.Picker != nil {
+			picker = *pref.Picker
+		}
+		if pref.SyncTabs != nil {
+			syncTabs = *pref.SyncTabs
+		}
+		if pref.ContextMenu != nil {
+			contextMenu = *pref.ContextMenu
+		}
+	}
+	if rec := r.fileIconRecents[src.plugin]; len(rec) > 0 {
+		recent = make([]string, 0, len(rec))
+		for _, id := range rec {
+			if _, ok := src.byID[id]; ok {
+				recent = append(recent, id)
+			}
+		}
+	}
+
+	active := &ResolvedFileIconPack{
+		PluginID: src.plugin, PackID: src.id, Title: title,
+		Picker: picker, SyncTabs: syncTabs, ContextMenu: contextMenu, Recent: recent,
+		Pack: src.pack, ByID: src.byID,
+	}
+	return active, r.resolveNotebookIconsLocked(root, sources)
 }
 
-// FileIconsForNotebook returns a snapshot map of notebook-relative slash paths
-// (notes and folders) to resolved custom icons from enabled ui:sidebar plugins.
-func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]ResolvedFileIcon {
-	if s == nil || s.contrib == nil {
+func (r *contribRegistry) resolveNotebookIconsLocked(root string, sources []fileIconSource) map[string]ResolvedFileIcon {
+	if root == "" {
 		return nil
 	}
-	nbKey := cleanNotebookKey(notebookRoot)
-	if nbKey == "" {
-		return nil
+	if prev := r.iconCache; prev != nil && prev.root == root && slices.EqualFunc(prev.sources, sources, func(a, b fileIconSource) bool {
+		return a.plugin == b.plugin && a.id == b.id && a.pack == b.pack
+	}) {
+		return prev.icons
 	}
-	contribs := s.fileIconProviders()
 	var out map[string]ResolvedFileIcon
-	for _, a := range contribs {
-		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileIcons) == 0 {
-			continue
-		}
-		spec := a.Manifest.Contributes.FileIcons[0]
-		s.contrib.mu.RLock()
-		entries := s.contrib.fileIcons[a.Manifest.ID][nbKey]
-		var snap map[string]FileIconEntry
-		if len(entries) > 0 {
-			snap = make(map[string]FileIconEntry, len(entries))
-			for rel, ent := range entries {
-				snap[rel] = ent
+	for _, source := range sources {
+		entries := r.fileIcons[source.plugin][root]
+		for rel, ent := range entries {
+			if _, exists := out[rel]; exists {
+				continue
 			}
-		}
-		s.contrib.mu.RUnlock()
-		if len(snap) == 0 {
-			continue
-		}
-		_, byID, err := loadCachedFileIconPack(a.InstallDir, spec.Pack)
-		if err != nil || len(byID) == 0 {
-			continue
-		}
-		for rel, ent := range snap {
-			if out != nil {
-				if _, exists := out[rel]; exists {
-					continue
-				}
-			}
-			def, ok := byID[ent.Icon]
+			def, ok := source.byID[ent.Icon]
 			if !ok {
 				continue
 			}
 			if out == nil {
-				out = make(map[string]ResolvedFileIcon, len(snap))
+				out = make(map[string]ResolvedFileIcon, len(entries))
 			}
 			resolved := ResolvedFileIcon{
-				PluginID: a.Manifest.ID,
-				PackID:   spec.ID,
-				IconID:   def.ID,
-				Tint:     normalizeFileIconTint(ent.Tint),
-				Ref:      def.Ref,
+				PluginID: source.plugin, PackID: source.id, IconID: def.ID,
+				Tint: normalizeFileIconTint(ent.Tint), Ref: def.Ref,
 			}
 			if def.Spec != nil {
 				resolved.Spec = *def.Spec
@@ -518,7 +522,20 @@ func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]Resolv
 			out[rel] = resolved
 		}
 	}
+	r.iconCache = &notebookIconCache{root: root, sources: sources, icons: out}
 	return out
+}
+
+// ActiveFileIconPicker resolves only the highest-priority visible icon pack.
+func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
+	picker, _ := s.FileIconSnapshot("")
+	return picker
+}
+
+// FileIconsForNotebook returns a private copy for callers outside the renderer.
+func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]ResolvedFileIcon {
+	_, icons := s.FileIconSnapshot(notebookRoot)
+	return maps.Clone(icons)
 }
 
 // NotebookIcon returns the resolved custom icon assigned to notebookRoot itself
