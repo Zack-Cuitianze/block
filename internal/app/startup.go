@@ -392,7 +392,6 @@ waitAssets:
 			return
 		}
 		w.installPreparedNoteOnMain(result)
-		w.syncSessionActivePlan(active, nil)
 		w.nav.Push(active)
 		w.recentNotes.Touch(active)
 		w.lastNotifiedNote = active

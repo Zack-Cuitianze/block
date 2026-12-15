@@ -502,7 +502,6 @@ type aiStatusKind uint8
 const (
 	aiStatusInput aiStatusKind = iota
 	aiStatusThinking
-	aiStatusReview
 )
 
 type aiTargetPart struct {
@@ -536,8 +535,6 @@ type inlineAISession struct {
 	RestoreInput     string
 	Partial          string
 	Draft            string
-	PrevDraft        string
-	HasPrevDraft     bool
 	Tick             int
 
 	Serial        uint64
@@ -580,10 +577,6 @@ func inlineAIInputPlaceholder(emptyCtx bool) string {
 		return theme.Tr("写点什么，或直接点下面标签…", "Write something, or pick a tag below…")
 	}
 	return theme.Tr("怎么改这段话，或直接点下面标签…", "How to edit this, or pick a tag below…")
-}
-
-func inlineAIReviewPlaceholder() string {
-	return theme.Tr("不满意？直接打字继续改，或按回车完成…", "Type to refine further, or press Enter to finish…")
 }
 
 func (s *Session) precedingContext(beforeIdx int) string {
@@ -713,40 +706,37 @@ func (s *Session) applyInlineAIResult(res aiAsyncResult) {
 	if ai == nil || res.Serial != ai.Serial || ai.Status != aiStatusThinking {
 		return
 	}
-	if res.Err != "" {
-		ai.Error = res.Err
-		if ai.HasPrevDraft {
-			ai.Status = aiStatusReview
-			ai.Draft = ai.PrevDraft
-		} else {
-			ai.Status = aiStatusInput
-		}
+	restoreInput := func(errMsg string) {
+		ai.Error = errMsg
+		ai.Status = aiStatusInput
 		ai.InputText = ai.RestoreInput
 		ai.FocusPending = true
 		ai.SelectEndPending = true
+	}
+	if res.Err != "" {
+		restoreInput(res.Err)
 		return
 	}
 	clean := cleanInlineAIMarkdown(res.Draft)
 	if clean == "" {
-		ai.Error = theme.Tr("AI 未返回可写入的内容。", "AI returned empty content.")
-		if ai.HasPrevDraft {
-			ai.Status = aiStatusReview
-			ai.Draft = ai.PrevDraft
-		} else {
-			ai.Status = aiStatusInput
-		}
-		ai.InputText = ai.RestoreInput
-		ai.FocusPending = true
-		ai.SelectEndPending = true
+		restoreInput(theme.Tr("AI 未返回可写入的内容。", "AI returned empty content."))
 		return
 	}
-	ai.Error = ""
-	ai.Draft = clean
-	ai.Partial = clean
-	ai.PrevDraft = ""
-	ai.HasPrevDraft = false
-	ai.Status = aiStatusReview
-	ai.FocusPending = true
+	if !s.checkInlineAITarget() {
+		restoreInput(ai.Error)
+		return
+	}
+	firstIdx := s.blockIndexByID(ai.Parts[0].BlockID)
+	lastIdx := s.blockIndexByID(ai.Parts[len(ai.Parts)-1].BlockID)
+	s.selAnchor = Position{Block: firstIdx, Offset: ai.Parts[0].StartRune}
+	s.selHead = Position{Block: lastIdx, Offset: ai.Parts[len(ai.Parts)-1].EndRune}
+	if !s.ReplaceAIMarkdown(clean) {
+		restoreInput(theme.Tr("无法在当前选区应用此格式，请选择完整块后重试", "Select whole blocks to apply this format"))
+		return
+	}
+	s.inlineAI = nil
+	s.focusPending = true
+	s.selSyncPending = true
 }
 
 func (s *Session) aiSubmitInput() {
@@ -754,16 +744,12 @@ func (s *Session) aiSubmitInput() {
 	if ai == nil || ai.Status == aiStatusThinking {
 		return
 	}
-	isReview := ai.Status == aiStatusReview
 	scope := PromptScopeEdit
-	if !isReview && ai.isEmptyCtx() {
+	if ai.isEmptyCtx() {
 		scope = PromptScopeEmpty
 	}
 	text := strings.TrimSpace(ai.InputText)
 	if text == "" {
-		if isReview {
-			s.aiAccept()
-		}
 		return
 	}
 	s.ensurePromptStore().record(scope, text)
@@ -778,7 +764,7 @@ func (s *Session) aiSubmitInput() {
 			break
 		}
 	}
-	s.aiRun(instruction, text, true)
+	s.aiRun(instruction, text)
 }
 
 func (s *Session) aiRunPromptTarget(target promptTarget) {
@@ -787,25 +773,17 @@ func (s *Session) aiRunPromptTarget(target promptTarget) {
 		return
 	}
 	if target.Kind == "preset" {
-		s.aiRun(target.Preset.Prompt(), ai.InputText, false)
+		s.aiRun(target.Preset.Prompt(), ai.InputText)
 		return
 	}
 	clean := strings.TrimSpace(target.Text)
 	if clean != "" {
-		s.aiRun(clean, ai.InputText, false)
+		s.aiRun(clean, ai.InputText)
 	}
 }
 
 func (s *Session) aiTogglePromptStar(scope PromptScope, target promptTarget) {
 	s.ensurePromptStore().toggleStar(scope, target)
-}
-
-func (s *Session) aiRetry() {
-	ai := s.inlineAI
-	if ai == nil || strings.TrimSpace(ai.Prompt) == "" {
-		return
-	}
-	s.aiRun(ai.Prompt, ai.RestoreInput, false)
 }
 
 func (s *Session) aiStop() {
@@ -816,13 +794,7 @@ func (s *Session) aiStop() {
 	s.cancelInlineAI()
 	ai.Serial++
 	ai.Error = ""
-	if ai.HasPrevDraft {
-		ai.Status = aiStatusReview
-		ai.Draft = ai.PrevDraft
-		ai.HasPrevDraft = false
-	} else {
-		ai.Status = aiStatusInput
-	}
+	ai.Status = aiStatusInput
 	ai.InputText = ai.RestoreInput
 	ai.FocusPending = true
 	ai.SelectEndPending = true
@@ -857,7 +829,7 @@ func (s *Session) aiClose() {
 	s.focusPending = true
 }
 
-func (s *Session) aiRun(instruction, restoreInput string, refineExisting bool) {
+func (s *Session) aiRun(instruction, restoreInput string) {
 	ai := s.inlineAI
 	if ai == nil || !s.checkInlineAITarget() {
 		return
@@ -873,13 +845,6 @@ func (s *Session) aiRun(instruction, restoreInput string, refineExisting bool) {
 	ai.RestoreInput = restoreInput
 	ai.Error = ""
 	prevDraft := ""
-	hasPrev := false
-	if ai.Status == aiStatusReview && refineExisting && ai.Draft != "" {
-		prevDraft = ai.Draft
-		hasPrev = true
-	}
-	ai.PrevDraft = prevDraft
-	ai.HasPrevDraft = hasPrev
 	ai.Partial = ""
 	ai.StreamMu.Lock()
 	ai.StreamPartial = ""
@@ -1011,64 +976,6 @@ func (s *Session) checkInlineAITarget() bool {
 	}
 	s.inlineAI.Error = theme.Tr("原文或选区已变化，请重新选择后再试。", "The text or selection target changed. Select it again.")
 	return false
-}
-
-func (s *Session) aiAccept() {
-	ai := s.inlineAI
-	if ai == nil || ai.Status != aiStatusReview {
-		return
-	}
-	if !s.checkInlineAITarget() {
-		return
-	}
-	firstIdx := s.blockIndexByID(ai.Parts[0].BlockID)
-	lastIdx := s.blockIndexByID(ai.Parts[len(ai.Parts)-1].BlockID)
-	s.selAnchor = Position{Block: firstIdx, Offset: ai.Parts[0].StartRune}
-	s.selHead = Position{Block: lastIdx, Offset: ai.Parts[len(ai.Parts)-1].EndRune}
-	if !s.ReplaceAIMarkdown(ai.Draft) {
-		ai.Error = theme.Tr("无法在当前选区应用此格式，请选择完整块后重试", "Select whole blocks to apply this format")
-		return
-	}
-	s.inlineAI = nil
-	s.focusPending = true
-	s.selSyncPending = true
-}
-
-func (s *Session) aiInsertBelow() {
-	ai := s.inlineAI
-	if ai == nil || ai.Status != aiStatusReview || !s.checkInlineAITarget() {
-		return
-	}
-	lastIdx := s.blockIndexByID(ai.Parts[len(ai.Parts)-1].BlockID)
-	if lastIdx < 0 {
-		return
-	}
-	parsed := s.parseMarkdownDoc(ai.Draft)
-	if parsed == nil || len(parsed.Blocks) == 0 {
-		return
-	}
-	blocks := make([]model.Block, len(parsed.Blocks))
-	for i, blk := range parsed.Blocks {
-		blk.ID = model.NewBlockID()
-		if blk.Language == "yaml-frontmatter" {
-			blk.Language = "yaml"
-		}
-		blk.Dirty = true
-		blk.CleanSource = ""
-		blocks[i] = blk
-	}
-	s.pushUndo()
-	insertAt := lastIdx + 1
-	s.spliceBlocks(insertAt, insertAt, blocks)
-	endIdx := insertAt + len(blocks) - 1
-	endOff := len([]rune(s.doc.Blocks[endIdx].PlainText()))
-	s.focusedBlock = endIdx
-	s.selAnchor = Position{Block: endIdx, Offset: endOff}
-	s.selHead = s.selAnchor
-	s.focusPending = true
-	s.selSyncPending = true
-	s.markDirty()
-	s.inlineAI = nil
 }
 
 // ReplaceAIMarkdown replaces the current selection with Markdown-parsed native blocks in one undo step.
@@ -1391,7 +1298,7 @@ func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, top
 
 func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool) (handled bool, hovered bool) {
 	ai := s.inlineAI
-	if ai == nil || (ai.Status != aiStatusThinking && ai.Status != aiStatusReview) || len(ai.Parts) == 0 {
+	if ai == nil || ai.Status != aiStatusThinking || len(ai.Parts) == 0 {
 		return false, false
 	}
 	firstIdx := s.blockIndexByID(ai.Parts[0].BlockID)
@@ -1664,7 +1571,6 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	heightMicro := appUi.MenuPx(theme.HeightMicro)
 	space2 := appUi.MenuPx(theme.Space2)
 	space4 := appUi.MenuPx(theme.Space4)
-	space6 := appUi.MenuPx(theme.Space6)
 	space8 := appUi.MenuPx(theme.Space8)
 	space10 := appUi.MenuPx(theme.Space10)
 	space12 := appUi.MenuPx(theme.Space12)
@@ -1677,8 +1583,6 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	switch ai.Status {
 	case aiStatusThinking:
 		estH = heightLarge
-	case aiStatusReview:
-		estH = heightLarge + 1 + heightLarge
 	case aiStatusInput:
 		scope := PromptScopeEdit
 		if emptyCtx {
@@ -1751,9 +1655,6 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				} else {
 					icons.Draw(c, icons.Sparkles, appUi.MenuPx(theme.IconInline), pal.DuoIconColors(pal.Accent))
 					ph := inlineAIInputPlaceholder(emptyCtx)
-					if ai.Status == aiStatusReview {
-						ph = inlineAIReviewPlaceholder()
-					}
 					in := ui.TextInputBase(c.Key("inline-ai-input"), &ai.InputText).Grow(1).Height(appUi.MenuPx(24)).Padding(0).
 						FontSize(fontSmall).TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 						Placeholder(ph).PlaceholderColor(pal.Placeholder).
@@ -1791,7 +1692,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						s.aiSubmitInput()
 					}
 
-					canSend := ai.Status == aiStatusReview || strings.TrimSpace(ai.InputText) != ""
+					canSend := strings.TrimSpace(ai.InputText) != ""
 					sendBG := ui.Transparent
 					sendFG := pal.Placeholder
 					if canSend {
@@ -1914,52 +1815,12 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						}
 					})
 				}
-
-			case aiStatusReview:
-				acceptLabel := theme.Tr("替换", "Replace")
-				if emptyCtx {
-					acceptLabel = theme.Tr("完成", "Done")
-				}
-				actions := inlineAIFooter(ui.Row(c.Key("ai-review-actions")), pal).MinHeight(heightLarge).Padding(space6).
-					AlignItems(ui.Center).Gap(space2).Wrap()
-				actions.Children(func() {
-					renderAction := func(opts appUi.ChipOptions) ui.Element {
-						btn := appUi.Chip(c, opts).Height(heightMicro).PaddingX(space8).Gap(space4)
-						if glassShell {
-							btn.Radius(theme.RadiusPill)
-						} else {
-							btn.Radius(appUi.MenuPx(theme.RadiusSM))
-						}
-						return btn
-					}
-					accBtn := renderAction(appUi.ChipOptions{ID: "ai-accept", Label: acceptLabel, Hint: "↵", Style: appUi.ChipPrimary})
-					if accBtn.Clicked() {
-						s.aiAccept()
-					}
-					if !emptyCtx {
-						insBtn := renderAction(appUi.ChipOptions{ID: "ai-insert-below", Label: theme.Tr("插入下方", "Insert Below")})
-						if insBtn.Clicked() {
-							s.aiInsertBelow()
-						}
-					}
-					retryBtn := renderAction(appUi.ChipOptions{ID: "ai-retry", Label: theme.Tr("重写", "Regenerate")})
-					if retryBtn.Clicked() {
-						s.aiRetry()
-					}
-					ui.Spacer(c)
-					discBtn := renderAction(appUi.ChipOptions{ID: "ai-discard", Label: theme.Tr("放弃", "Discard"), Style: appUi.ChipMuted})
-					if discBtn.Clicked() {
-						s.aiClose()
-					}
-				})
 			}
 		})
 
 		if shell.PressedOutside() {
-			if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" && !ai.HasPrevDraft {
+			if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" {
 				s.aiClose()
-			} else if ai.Status == aiStatusReview {
-				ai.FocusPending = true
 			}
 		}
 	})

@@ -258,10 +258,6 @@ type Controller struct {
 	onEnabledChanged      func(bool)
 	glassOverlayMode      bool
 
-	activePlan     *ActivePlanPreview
-	planInFlight   string
-	planSelections map[planSelKey]*diffSelection
-
 	expandedProcess     map[string]bool
 	expandedStepDetails map[string]bool
 	expandedNotes       map[string]bool
@@ -362,7 +358,6 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		providerModelGen:      make(map[string]uint64),
 		modelMgrAnchors:       make(map[string]ui.Rect),
 		statusOverrides:       make(map[model.BackendKind]BackendStatus),
-		planSelections:        make(map[planSelKey]*diffSelection),
 		expandedProcess:       make(map[string]bool),
 		expandedStepDetails:   make(map[string]bool),
 		expandedNotes:         make(map[string]bool),
@@ -459,7 +454,6 @@ func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.Mark
 		providerModelGen:      make(map[string]uint64),
 		modelMgrAnchors:       make(map[string]ui.Rect),
 		statusOverrides:       make(map[model.BackendKind]BackendStatus),
-		planSelections:        make(map[planSelKey]*diffSelection),
 		expandedProcess:       make(map[string]bool),
 		expandedStepDetails:   make(map[string]bool),
 		expandedNotes:         make(map[string]bool),
@@ -2098,7 +2092,6 @@ func (c *Controller) SetMockApprovalFailOnce(on bool) {
 func (c *Controller) NewConversation() {
 	c.mu.Lock()
 	c.saveTabDraftLocked()
-	c.clearActivePlanLocked()
 	delete(c.tabDrafts, 0)
 	delete(c.runs, 0)
 	c.currentID = 0
@@ -2159,14 +2152,8 @@ func (c *Controller) rotateIdleConversationLocked() {
 	if st := c.runs[conv.ID]; st != nil && st.turn != nil && c.turnActiveLocked(st.turn) {
 		return
 	}
-	for i := range conv.Messages {
-		if p := conv.Messages[i].Plan; p != nil && p.Status == "pending" && len(p.Ops) > 0 {
-			return
-		}
-	}
 	c.saveTabDraftLocked()
 	delete(c.tabDrafts, 0)
-	c.clearActivePlanLocked()
 	delete(c.runs, 0)
 	c.currentID = 0
 	c.draftPluginMode = false
@@ -2202,14 +2189,11 @@ func (c *Controller) SelectConversation(id uint64) {
 			c.scrollToBottom = true
 			c.scrollToBottomForce = true
 		}
-		linkedPlan := c.linkLatestPendingPlanLocked()
 		c.mu.Unlock()
-		c.previewPlanInEditor(linkedPlan)
 		c.requestRedraw()
 		return
 	}
 	c.saveTabDraftLocked()
-	c.clearActivePlanLocked()
 	c.currentID = id
 	c.scrollToBottom = id != 0
 	c.scrollToBottomForce = id != 0
@@ -2231,9 +2215,7 @@ func (c *Controller) SelectConversation(id uint64) {
 	c.composerEpoch++
 	c.composerHandle.Focus()
 	c.persistActiveDraftLocked()
-	linkedPlan := c.linkLatestPendingPlanLocked()
 	c.mu.Unlock()
-	c.previewPlanInEditor(linkedPlan)
 	c.requestRedraw()
 }
 
@@ -2254,7 +2236,6 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 	if c.activeNotebook != "" {
 		c.notebookStates[c.activeNotebook] = c.currentNotebookStateLocked()
 	}
-	c.clearActivePlanLocked()
 	c.draftSelection = nil
 	c.dismissedSel = nil
 	c.historyOpen = false
@@ -2288,9 +2269,7 @@ func (c *Controller) OnNotebookSwitched(newRoot string) {
 	c.scrollToBottomForce = c.currentID != 0
 	c.composerEpoch++
 	c.persistActiveDraftLocked()
-	linkedPlan := c.linkLatestPendingPlanLocked()
 	c.mu.Unlock()
-	c.previewPlanInEditor(linkedPlan)
 	c.requestRedraw()
 }
 
@@ -2891,13 +2870,6 @@ func (c *Controller) clearTurnErrorLocked(convID uint64) {
 	}
 }
 
-func (c *Controller) linkAndPreviewPlanLocked(convID uint64, msgIdx int) *model.BatchPlan {
-	if convID == 0 || convID != c.currentID || !c.hasConvInActiveNotebookLocked(convID) {
-		return nil
-	}
-	return c.linkPlanLocked(convID, msgIdx)
-}
-
 func (c *Controller) hasPendingQuestionLocked() bool {
 	return c.hasPendingQuestionForConvLocked(c.currentID)
 }
@@ -3109,13 +3081,6 @@ func (c *Controller) inferLegacyConversationNotebooksLocked(byNotebook map[strin
 }
 
 func inferNotebookFromConversation(conv model.Conversation, known []string) string {
-	for _, m := range conv.Messages {
-		if m.Plan != nil && strings.TrimSpace(m.Plan.Root) != "" {
-			if norm := normalizeNotebookRoot(m.Plan.Root); norm != "" {
-				return norm
-			}
-		}
-	}
 	for _, m := range conv.Messages {
 		for _, s := range m.Sources {
 			for _, nb := range known {
@@ -3707,17 +3672,6 @@ func cloneConversation(conv model.Conversation) model.Conversation {
 				cp.Messages[i].Skills = append([]string(nil), m.Skills...)
 			}
 			cp.Messages[i].Attachments = slices.Clone(m.Attachments)
-			if m.Plan != nil {
-				p := *m.Plan
-				p.Ops = append([]model.PlanOp(nil), m.Plan.Ops...)
-				if m.Plan.Expected != nil {
-					p.Expected = make(map[string]string, len(m.Plan.Expected))
-					for k, v := range m.Plan.Expected {
-						p.Expected[k] = v
-					}
-				}
-				cp.Messages[i].Plan = &p
-			}
 			if m.PluginCard != nil {
 				pc := *m.PluginCard
 				cp.Messages[i].PluginCard = &pc

@@ -9,7 +9,7 @@ type MarkdownCodec interface {
 	ConvertHTMLPaste(htmlRaw, plainFallback string) (string, bool)
 }
 
-// WorkspaceHost exposes notebook, note, search, history, and diff-plan hooks
+// WorkspaceHost exposes notebook, note, search, and history hooks
 // to the Editor, AI Panel, and Modals without creating circular imports.
 type WorkspaceHost interface {
 	ActiveNotebook() string
@@ -20,10 +20,8 @@ type WorkspaceHost interface {
 	ReadNote(absPath string) (string, error)
 	WriteNote(absPath string, content string) error
 	OpenNote(absPath string, lineHint int) error
-	PreviewPlanInEditor(plan *BatchPlan) error
-	ApplyBatchPlan(plan *BatchPlan) error
-	RejectBatchPlan(planID string) error
-	UndoLastPlan(plan *BatchPlan) error
+	FlushNoteForExternalWrite(path string)
+	NotifyExternalFileChanged(path string)
 	OpenSettings(tab string)
 	RequestRedraw()
 }

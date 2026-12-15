@@ -74,7 +74,6 @@ type Workspace struct {
 	entries              []model.FileEntry
 	entriesRevision      uint64
 	lastScanErr          string
-	virtualPreview       map[string]bool                 // createNote preview tabs not yet written to disk
 	draftTabs            map[string]bool                 // blank new-tab drafts not yet written to disk
 	draftSeq             uint64                          // monotonic counter for unique draft tab paths
 	pluginInsertInFlight map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
@@ -86,25 +85,23 @@ type Workspace struct {
 	ghostTitle           string                          // title typed on the no-note ghost page
 	noteSource           noteSourceView                  // editable Markdown source view of the active note
 
-	codec       *markdown.Codec
-	loader      *noteLoader
+	codec        *markdown.Codec
+	loader       *noteLoader
 	sessions     map[string]*editor.Session
 	surfaces     map[string]*TabSurface
 	tabBindings  map[string]model.VerifiedFileTarget
 	tabFileInfos map[string]os.FileInfo
 	nav          *NavHistory
-	recentNotes *RecentNoteHistory
-	closed      *ClosedTabs
-	tabOps      TabStripOps
+	recentNotes  *RecentNoteHistory
+	closed       *ClosedTabs
+	tabOps       TabStripOps
 
 	recentTabDropPaths []string
 	recentTabDropAt    time.Time
 
-	tabMenu       *TabMenuState
-	sidebarUI     *SidebarUIState
-	edgeFloat     EdgeFloatController
-	planReviewBar planReviewBarState
-	planFrameIdx  planPendingIndex
+	tabMenu   *TabMenuState
+	sidebarUI *SidebarUIState
+	edgeFloat EdgeFloatController
 
 	exportCtrl   *export.Controller
 	historyView  *PageHistoryView
@@ -121,23 +118,23 @@ type Workspace struct {
 	recoveryContent string
 	recoveryVersion *int64
 
-	ai               *ai.Controller
-	modals           *modals.Manager
-	updater          *updater.Service
-	pluginsUI        *pluginui.Controller
-	pluginUI         *pluginHostUI
-	stageCtrl        *pluginStageController
-	htmlPreviewCtrl  *htmlPreviewController
-	pluginViewerCtrl *pluginFileViewerController
-	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
-	videoHandoff     *videoHandoff
+	ai                  *ai.Controller
+	modals              *modals.Manager
+	updater             *updater.Service
+	pluginsUI           *pluginui.Controller
+	pluginUI            *pluginHostUI
+	stageCtrl           *pluginStageController
+	htmlPreviewCtrl     *htmlPreviewController
+	pluginViewerCtrl    *pluginFileViewerController
+	videoSurf           *TabSurface // video tab with an open player; released when another tab takes focus
+	videoHandoff        *videoHandoff
 	mindMapIntro        *mindMapIntro
 	mindMapIntroStarted atomic.Bool
 	introPlayer         *introPlayback
-	palette          CommandPalette
-	quick            *modals.QuickNoteController
-	searchWin        *modals.SearchWindowController
-	collab           *workspaceCollab
+	palette             CommandPalette
+	quick               *modals.QuickNoteController
+	searchWin           *modals.SearchWindowController
+	collab              *workspaceCollab
 
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
@@ -252,7 +249,6 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		zoomPct:              zoomPctFromState(st.EditorZoom),
 		appZoomPct:           zoomPctFromState(st.AppZoom),
 		persistWindowBounds:  true,
-		virtualPreview:       make(map[string]bool),
 		draftTabs:            make(map[string]bool),
 		pluginInsertInFlight: make(map[string]int),
 		autoSaveDeferred:     make(map[string]bool),
@@ -1942,9 +1938,8 @@ func capturePathScopeAnchor(tabPath, projRoot string) (noteDir string, noteDirIn
 func (w *Workspace) ensureTabLoaded(path string) error {
 	clean := filepath.Clean(path)
 	w.mu.RLock()
-	if sess, ok := w.sessions[clean]; ok {
+	if _, ok := w.sessions[clean]; ok {
 		w.mu.RUnlock()
-		w.syncSessionActivePlan(clean, sess)
 		return nil
 	}
 	if _, ok := w.surfaces[clean]; ok {
@@ -1960,7 +1955,6 @@ func (w *Workspace) ensureTabLoaded(path string) error {
 		return res.err
 	}
 	w.installPreparedNoteOnMain(res)
-	w.syncSessionActivePlan(clean, nil)
 	return nil
 }
 
@@ -2134,7 +2128,6 @@ func (w *Workspace) OpenExportStage() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.modals.CloseSettings()
 	w.historyView.Close()
@@ -2174,9 +2167,14 @@ func (w *Workspace) OpenPageHistory() bool {
 		return false
 	}
 	if fingerprint != sess.DiskFingerprint() {
+		doc := w.codec.Parse(curText)
+		diskEditor := w.codec.Serialize(doc)
 		sess.SetDiskFingerprint(fingerprint)
-		sess.SetDoc(w.codec.Parse(curText))
-		sess.MarkSaved()
+		if sess.Markdown() == diskEditor {
+			sess.MarkSaved()
+		} else {
+			sess.ApplyExternalDoc(doc, diskEditor)
+		}
 		w.mu.Lock()
 		w.bumpDiskWriteSeqLocked(active)
 		delete(w.lastDiskMarkdown, filepath.Clean(active))
@@ -2184,7 +2182,6 @@ func (w *Workspace) OpenPageHistory() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.modals.CloseSettings()
 	w.exportCtrl.Close()
@@ -2204,7 +2201,7 @@ func (w *Workspace) OpenPageHistory() bool {
 		func(id string) (string, error) {
 			return files.ReadHistorySnapshot(active, id)
 		},
-		files.DiffLines,
+		files.DiffHistoryLines,
 	)
 	w.mu.Unlock()
 	w.RequestRedraw()
@@ -2414,7 +2411,6 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 
 	doc := w.codec.Parse(content)
 	w.mu.Lock()
-	delete(w.virtualPreview, clean)
 	delete(w.surfaces, clean)
 	if sess, ok := w.sessions[clean]; ok {
 		sess.SetDoc(doc)
@@ -2508,12 +2504,11 @@ func (w *Workspace) applyPluginNoteWrite(absPath, content string, write func() (
 		w.mu.RLock()
 		absPath = w.openSessionPathLocked(absPath)
 		sess := w.sessions[absPath]
-		isVirtual := w.virtualPreview[absPath]
 		noteSrcActive := w.noteSourceActiveLocked(absPath)
 		noteSrcDirty := w.noteSourceDirtyLocked(absPath)
 		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(absPath)]
 		w.mu.RUnlock()
-		if sess != nil && (isVirtual || sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
+		if sess != nil && (sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
 			return false, plugins.ErrNoteConflict
 		}
 		changed, err := write()
@@ -2558,12 +2553,11 @@ func (w *Workspace) applyPluginNoteTrash(pluginID, absPath string, verify, trash
 		w.mu.RLock()
 		sessPath := w.openSessionPathLocked(absPath)
 		sess := w.sessions[sessPath]
-		isVirtual := w.virtualPreview[sessPath]
 		noteSrcActive := w.noteSourceActiveLocked(sessPath)
 		noteSrcDirty := w.noteSourceDirtyLocked(sessPath)
 		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(sessPath)]
 		w.mu.RUnlock()
-		if sess != nil && (isVirtual || sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
+		if sess != nil && (sess.Dirty() || noteSrcDirty || (hasLastDisk && !noteSrcActive && sess.Markdown() != lastDiskMD.editorText)) {
 			return plugins.ErrNoteConflict
 		}
 		if err := verify(); err != nil {
@@ -2600,7 +2594,7 @@ func (w *Workspace) isNoteEditorDirty(absPath string) bool {
 	if sess == nil {
 		return false
 	}
-	if w.virtualPreview[sessPath] || sess.Dirty() || w.noteSourceDirtyLocked(sessPath) {
+	if sess.Dirty() || w.noteSourceDirtyLocked(sessPath) {
 		return true
 	}
 	if lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(sessPath)]; hasLastDisk && !w.noteSourceActiveLocked(sessPath) && sess.Markdown() != lastDiskMD.editorText {
@@ -3380,7 +3374,6 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		w.RunOnMain(func() {
 			if w.loader.finishAsyncOpen(seq, clean) {
 				w.finishAsyncNoteOpen(res, prevTabs, prevActive, lineHint, colHint)
-				w.syncSessionActivePlan(clean, nil)
 			} else if res.sess != nil {
 				res.sess.Close()
 			}
@@ -3465,7 +3458,6 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.historyView.Close()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.sidebarUI.FocusDir = ""
 
@@ -3478,7 +3470,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 
 	// Following a link or opening a sidebar item must not end a live share or
 	// evict a pending AI plan review tab by implicitly replacing it.
-	if w.HasActiveCollab(curActiveForSettle) || w.hasPendingPlanTab(curActiveForSettle) {
+	if w.HasActiveCollab(curActiveForSettle) {
 		forceNewTab = true
 	}
 	if !forceNewTab {
@@ -3538,13 +3530,12 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		if s := w.sessions[prevActive]; s != nil && !w.virtualPreview[prevActive] && !s.HasPendingPlanReview() && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
+		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
 			evictedSess = s
 			evictedPath = prevClean
 			evictedBind = w.tabBindings[prevClean]
 			delete(w.sessions, prevActive)
 			delete(w.tabBindings, prevClean)
-			delete(w.virtualPreview, prevActive)
 			delete(w.draftTabs, prevActive)
 			delete(w.lastSnapAt, prevActive)
 			delete(w.lastDiskMarkdown, prevClean)
@@ -3624,14 +3615,13 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		w.ReconcileExternalChanges("tab-switch")
 	}
 	if sess != nil {
-		w.syncSessionActivePlan(clean, sess)
 		w.prefetchAdjacentSiblings(clean)
 	}
 	w.RequestRedraw()
 	return nil
 }
 
-func (w *Workspace) aiPlanEditorPaths(target string) []string {
+func (w *Workspace) matchingOpenSessionPaths(target string) []string {
 	w.mu.RLock()
 	openPaths := make([]string, 0, len(w.sessions))
 	for path := range w.sessions {
@@ -3657,668 +3647,33 @@ func (w *Workspace) aiPlanEditorPaths(target string) []string {
 	return paths
 }
 
-func (w *Workspace) PreviewPlanInEditor(plan *model.BatchPlan) error {
-	return w.PreviewBatchPlanContext(context.Background(), plan)
-}
-
-func (w *Workspace) PreviewBatchPlanContext(ctx context.Context, plan *model.BatchPlan) error {
-	opIdx := 0
-	if plan != nil && len(plan.Ops) > 0 {
-		if next := plan.NextPendingOpIndex(-1); next >= 0 {
-			opIdx = next
+// FlushNoteForExternalWrite flushes any unsaved in-memory edits for path before
+// an AI tool writes directly to disk, so local typing is never overwritten.
+func (w *Workspace) FlushNoteForExternalWrite(path string) {
+	clean := filepath.Clean(path)
+	if clean == "" || clean == "." {
+		return
+	}
+	for _, p := range w.matchingOpenSessionPaths(clean) {
+		if w.noteSourceActive(p) {
+			w.syncNoteSourceBuffer()
 		}
-	}
-	return w.PreviewBatchPlanPage(ctx, plan, opIdx)
-}
-
-func (w *Workspace) PreviewBatchPlanPage(ctx context.Context, plan *model.BatchPlan, opIdx int) error {
-	if plan == nil || opIdx < 0 || opIdx >= len(plan.Ops) {
-		return errors.New(theme.Tr("无效的 AI 修改计划", "Invalid AI edit plan"))
-	}
-	op := plan.Ops[opIdx]
-	if loc, _, locErr := ai.LocatePlanNote(w, plan.Root, op.Page); locErr == nil {
-		for _, p := range w.aiPlanEditorPaths(loc) {
+		w.mu.RLock()
+		sess := w.sessions[p]
+		dirty := (sess != nil && sess.Dirty()) || w.noteSourceDirtyLocked(p)
+		isDraft := w.draftTabs[p]
+		w.mu.RUnlock()
+		if dirty && !isDraft {
 			_ = w.flushSingleSession(p)
 		}
 	}
-	target, original, exists, err := ai.ReadPlanPreviewPage(ctx, w, plan, opIdx)
-	if err != nil {
-		return err
-	}
-	preview := func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !w.ai.Enabled() {
-			return errors.New(theme.Tr("AI Agent 已关闭", "AI Agent is off"))
-		}
-		paths := w.aiPlanEditorPaths(target)
-		for _, path := range paths {
-			if sess := w.SessionFor(path); (sess != nil && sess.Dirty()) || w.noteSourceDirty(path) {
-				return errors.New(theme.Tr("目标笔记有未保存的编辑。", "The target has unsaved edits."))
-			}
-		}
-		target := paths[0]
-		sess := w.SessionFor(target)
-		if !exists {
-			w.mu.RLock()
-			alreadyVirtual := w.virtualPreview[target]
-			w.mu.RUnlock()
-			var prevPlan *model.BatchPlan
-			if sess != nil {
-				prevPlan = sess.ActivePlan()
-				if prevPlan != nil && prevPlan.ID != plan.ID {
-					w.ai.DismissEditorPlan(prevPlan.ID)
-				}
-			}
-			reuseVirtual := sess != nil && alreadyVirtual && prevPlan != nil && prevPlan.ID == plan.ID
-			if !reuseVirtual {
-				sess = w.newEditorSession(target, w.codec.Parse(op.New))
-				sess.SetActivePlan(plan)
-			} else if !sess.HasPendingPlanReview() {
-				sess.SetActivePlan(plan)
-			}
-			w.mu.Lock()
-			w.virtualPreview[target] = true
-			delete(w.surfaces, target)
-			w.sessions[target] = sess
-			w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, w.state.ActiveTab, target)
-			w.mu.Unlock()
-		} else {
-			if sess == nil {
-				sess = w.newEditorSession(target, w.codec.Parse(original))
-				sess.SetDiskFingerprint(files.TextFingerprint(original, false))
-				w.mu.Lock()
-				delete(w.surfaces, target)
-				w.sessions[target] = sess
-				w.mu.Unlock()
-			}
-			if err := w.OpenNote(target, 0); err != nil {
-				return err
-			}
-			// One pending plan per note: a newer request replaces the unreviewed one.
-			if prev := sess.ActivePlan(); prev != nil && prev.ID != plan.ID {
-				w.ai.DismissEditorPlan(prev.ID)
-			}
-			if prev := sess.ActivePlan(); prev == nil || prev.ID != plan.ID || !sess.HasPendingPlanReview() {
-				sess.SetActivePlan(plan)
-			}
-		}
-		w.attachPlanToOpenSessions(plan)
-		w.RequestRedraw()
-		return nil
-	}
-	if !mygo.App.IsReady() {
-		return preview()
-	}
-	err = errors.New("editor is unavailable for AI preview")
-	mygo.RunOnMain(func() { err = preview() })
-	return err
 }
 
-func (w *Workspace) attachPlanToOpenSessions(plan *model.BatchPlan) {
-	if plan == nil || plan.Status != "pending" || len(plan.Ops) == 0 {
-		return
-	}
-	type sessEntry struct {
-		path      string
-		sess      *editor.Session
-		isVirtual bool
-	}
-	w.mu.RLock()
-	entries := make([]sessEntry, 0, len(w.sessions))
-	for p, s := range w.sessions {
-		if s != nil {
-			entries = append(entries, sessEntry{path: p, sess: s, isVirtual: w.virtualPreview[p]})
-		}
-	}
-	w.mu.RUnlock()
-
-	for _, e := range entries {
-		idx := w.planOpIndexForPath(plan, e.path)
-		if idx < 0 || idx >= len(plan.Ops) {
-			continue
-		}
-		if plan.Ops[idx].Decision != model.PlanDecisionPending {
-			if cur := e.sess.ActivePlan(); cur != nil && cur.ID == plan.ID {
-				e.sess.SetActivePlan(nil)
-			}
-			continue
-		}
-		if e.sess.Dirty() && !e.isVirtual {
-			continue
-		}
-		if prev := e.sess.ActivePlan(); prev == nil || prev.ID != plan.ID || !e.sess.HasPendingPlanReview() {
-			e.sess.SetActivePlan(plan)
-		}
-	}
-}
-
-func (w *Workspace) syncSessionActivePlan(path string, sess *editor.Session) {
-	if w == nil || w.ai == nil || path == "" {
-		return
-	}
-	ap := w.ai.ActivePlanSnapshot()
-	if ap == nil || ap.Plan == nil || ap.Plan.Status != "pending" {
-		return
-	}
-	if sess == nil {
-		sess = w.SessionFor(path)
-	}
-	if sess == nil {
-		return
-	}
-	plan := ap.Plan
-	idx := w.planOpIndexForPath(plan, path)
-	if idx < 0 || idx >= len(plan.Ops) {
-		return
-	}
-	if plan.Ops[idx].Decision != model.PlanDecisionPending {
-		if cur := sess.ActivePlan(); cur != nil && cur.ID == plan.ID {
-			sess.SetActivePlan(nil)
-		}
-		return
-	}
-	clean := filepath.Clean(path)
-	w.mu.RLock()
-	isVirtual := w.virtualPreview[path] || w.virtualPreview[clean]
-	w.mu.RUnlock()
-	if sess.Dirty() && !isVirtual {
-		return
-	}
-	if cur := sess.ActivePlan(); cur == nil || cur.ID != plan.ID || !sess.HasPendingPlanReview() {
-		sess.SetActivePlan(plan)
-	}
-}
-
-// ClearPlanPagePreview clears review state (and virtual createNote preview tab) for one rejected page.
-func (w *Workspace) ClearPlanPagePreview(planID, page, root string) {
-	var paths []string
-	if loc, _, err := ai.LocatePlanNote(w, root, page); err == nil {
-		paths = w.aiPlanEditorPaths(loc)
-	}
-	if len(paths) == 0 {
-		return
-	}
-	clearFn := func() {
-		w.mu.Lock()
-		var virtualDrops []string
-		for _, p := range paths {
-			if sess := w.sessions[p]; sess != nil {
-				if ap := sess.ActivePlan(); ap != nil && (planID == "" || ap.ID == planID) {
-					sess.SetActivePlan(nil)
-				}
-			}
-			if w.virtualPreview[p] {
-				virtualDrops = append(virtualDrops, p)
-			}
-		}
-		for _, drop := range virtualDrops {
-			delete(w.virtualPreview, drop)
-			delete(w.sessions, drop)
-			delete(w.lastDiskMarkdown, filepath.Clean(drop))
-			if w.noteSourceActiveLocked(drop) {
-				w.noteSource = noteSourceView{}
-			}
-			w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, w.state.ActiveTab, drop)
-			w.recentNotes.Remove(drop)
-		}
-		active := w.state.ActiveTab
-		if active != "" {
-			w.recentNotes.Touch(active)
-		}
-		w.mu.Unlock()
-		w.emitNoteOpenedIfChanged(active)
-		w.RequestRedraw()
-	}
-	if !mygo.App.IsReady() {
-		clearFn()
-		return
-	}
-	mygo.RunOnMain(clearFn)
-}
-
-// ResolvePlanReviewOps fills op.New from any open editor session's locally-resolved review Markdown.
-func (w *Workspace) ResolvePlanReviewOps(plan *model.BatchPlan) {
-	if plan == nil || len(plan.Ops) == 0 {
-		return
-	}
-	w.mu.RLock()
-	sessions := make(map[string]*editor.Session, len(w.sessions))
-	for p, s := range w.sessions {
-		if s != nil {
-			sessions[p] = s
-		}
-	}
-	w.mu.RUnlock()
-	for i := range plan.Ops {
-		op := &plan.Ops[i]
-		if op.Decision != model.PlanDecisionPending {
-			continue
-		}
-		loc, _, err := ai.LocatePlanNote(w, plan.Root, op.Page)
-		if err != nil {
-			continue
-		}
-		for _, p := range w.aiPlanEditorPaths(loc) {
-			sess := sessions[p]
-			if sess == nil {
-				continue
-			}
-			if ap := sess.ActivePlan(); ap != nil && ap.ID == plan.ID {
-				if md, ok := sess.ResolvedPlanPageMarkdown(); ok {
-					op.New = md
-					break
-				}
-			}
-		}
-	}
-}
-
-func (w *Workspace) OpenPlanPage(opIdx int) {
-	if w == nil || w.ai == nil {
-		return
-	}
-	ap := w.ai.ActivePlanSnapshot()
-	if ap == nil || ap.Plan == nil {
-		return
-	}
-	w.ai.OpenPlanPage(ap.Plan.ID, opIdx)
-}
-
-func (w *Workspace) SwitchPlanPage(delta int) {
-	if w == nil || w.ai == nil || delta == 0 {
-		return
-	}
-	ap := w.ai.ActivePlanSnapshot()
-	if ap == nil || ap.Plan == nil || len(ap.Plan.Ops) == 0 {
-		return
-	}
-	plan := ap.Plan
-	n := len(plan.Ops)
-	curIdx := w.planOpIndexForPath(plan, w.ActiveNotePath())
-	if curIdx < 0 {
-		curIdx = plan.OpIndexForPage(ap.Page)
-	}
-	stepDir := 1
-	if delta < 0 {
-		stepDir = -1
-	}
-	if curIdx < 0 {
-		if next := plan.NextPendingOpIndex(-1); next >= 0 {
-			w.OpenPlanPage(next)
-		} else {
-			w.OpenPlanPage(0)
-		}
-		return
-	}
-	target := -1
-	for step := 1; step < n; step++ {
-		cand := (curIdx + step*stepDir%n + n) % n
-		if plan.Ops[cand].Decision == model.PlanDecisionPending {
-			target = cand
-			break
-		}
-	}
-	if target < 0 {
-		if plan.Ops[curIdx].Decision == model.PlanDecisionPending {
-			return
-		}
-		target = (curIdx + stepDir + n) % n
-	}
-	w.OpenPlanPage(target)
-}
-
-func (w *Workspace) hasPendingPlanTab(path string) bool {
-	if w == nil || path == "" {
-		return false
-	}
-	w.mu.RLock()
-	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path]
-	w.mu.RUnlock()
-	return isVirtual || (sess != nil && sess.HasPendingPlanReview())
-}
-
-func (w *Workspace) UpdatePlanPageDraft(planID, page, resolvedNew string) {
-	if w == nil || w.ai == nil {
-		return
-	}
-	w.ai.UpdatePlanPageDraft(planID, page, resolvedNew)
-}
-
-func (w *Workspace) AcceptPlanPage(planID, page, resolvedNew string, hasResolved bool) error {
-	if w == nil || w.ai == nil {
-		return errors.New(theme.Tr("AI 修改计划已失效", "The AI plan is unavailable"))
-	}
-	if !hasResolved {
-		if ap := w.ai.ActivePlanSnapshot(); ap != nil && ap.Plan != nil && ap.Plan.ID == planID {
-			if loc, _, err := ai.LocatePlanNote(w, ap.Plan.Root, page); err == nil {
-				for _, p := range w.aiPlanEditorPaths(loc) {
-					if sess := w.SessionFor(p); sess != nil {
-						if cur := sess.ActivePlan(); cur != nil && cur.ID == planID {
-							if md, ok := sess.ResolvedPlanPageMarkdown(); ok {
-								resolvedNew = md
-								hasResolved = true
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	err := w.ai.AcceptPlanPage(planID, page, resolvedNew, hasResolved)
-	if err != nil {
-		w.setNotice(err.Error())
-	}
-	return err
-}
-
-func (w *Workspace) RejectPlanPage(planID, page string) error {
-	if w == nil || w.ai == nil {
-		return errors.New(theme.Tr("AI 修改计划已失效", "The AI plan is unavailable"))
-	}
-	err := w.ai.RejectPlanPage(planID, page)
-	if err != nil {
-		w.setNotice(err.Error())
-	}
-	return err
-}
-
-func (w *Workspace) AcceptAllPendingPlanPages(planID string) error {
-	if w == nil || w.ai == nil {
-		return nil
-	}
-	ap := w.ai.ActivePlanSnapshot()
-	if ap == nil || ap.Plan == nil || ap.Plan.ID != planID {
-		return nil
-	}
-	return w.AcceptEditorBatchPlan(ap.Plan)
-}
-
-func (w *Workspace) RejectAllPendingPlanPages(planID string) error {
-	return w.RejectBatchPlan(planID)
-}
-
-func (w *Workspace) AcceptEditorBatchPlan(plan *model.BatchPlan) error {
-	w.ResolvePlanReviewOps(plan)
-	err := w.ai.AcceptEditorPlan(plan)
-	if err != nil {
-		w.setNotice(err.Error())
-	}
-	return err
-}
-
-func (w *Workspace) ApplyBatchPlan(plan *model.BatchPlan) error {
-	return w.executeAIPlan(plan, false)
-}
-
-func (w *Workspace) flushAIPlanTargetLocked(path string) error {
-	w.mu.RLock()
-	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path]
-	srcDirty := w.noteSourceDirtyLocked(path)
-	w.mu.RUnlock()
-	if isVirtual || (sess == nil && !srcDirty) {
-		return nil
-	}
-	if !srcDirty && (sess == nil || !sess.Dirty()) {
-		return nil
-	}
-	if err := w.flushSingleSessionLocked(path); err != nil {
-		return fmt.Errorf("%s: %w", theme.Tr("目标笔记有未保存的编辑且无法自动落盘，请先处理后重试", "The target has unsaved edits that could not be saved automatically. Resolve them before retrying"), err)
-	}
-	w.mu.RLock()
-	stillDirty := w.noteSourceDirtyLocked(path) || (w.sessions[path] != nil && w.sessions[path].Dirty())
-	w.mu.RUnlock()
-	if stillDirty {
-		return errors.New(theme.Tr("目标笔记有未保存的编辑，请先处理后重试。", "The target has unsaved edits. Save them before retrying."))
-	}
-	return nil
-}
-
-func (w *Workspace) syncNoteSourceAfterDiskWriteLocked(path, content string, docRev uint64) {
-	clean := filepath.Clean(path)
-	if w.noteSource.st == nil || filepath.Clean(w.noteSource.tab) != clean {
-		return
-	}
-	if buf := w.noteSource.st.Buffer; buf != nil {
-		buf.Reset(content)
-		buf.MarkSaved()
-		w.noteSource.codeVersion = buf.Version()
-	}
-	w.noteSource.text = content
-	w.noteSource.savedText = content
-	w.noteSource.dirty = false
-	w.noteSource.recordedUndo = false
-	if docRev != 0 {
-		w.noteSource.docRev = docRev
-	}
-}
-
-func (w *Workspace) executeAIPlan(plan *model.BatchPlan, undo bool) error {
-	if plan == nil || !w.ai.Enabled() {
-		return errors.New(theme.Tr("AI 修改计划已失效", "The AI plan is unavailable"))
-	}
-	w.bgSaveMu.Lock()
-	defer w.bgSaveMu.Unlock()
-
-	w.syncNoteSourceBuffer()
-	w.mu.Lock()
-	if w.autoSaveTimer != nil {
-		w.autoSaveTimer.Stop()
-		w.autoSaveTimer = nil
-		w.autoSaveDirtySig = 0
-	}
-	w.saveGeneration++
-	w.mu.Unlock()
-
-	var targets [][]string
-	for _, op := range plan.Ops {
-		target, _, err := ai.LocatePlanNote(w, plan.Root, op.Page)
-		if err != nil {
-			return err
-		}
-		paths := w.aiPlanEditorPaths(target)
-		for _, path := range paths {
-			if err := w.flushAIPlanTargetLocked(path); err != nil {
-				return err
-			}
-		}
-		targets = append(targets, paths)
-	}
-	beforeLabel := theme.Tr("AI 修改前", "Before AI edit")
-	afterLabel := theme.Tr("AI 修改", "AI edit")
-	if undo {
-		beforeLabel = theme.Tr("撤回 AI 修改前", "Before undoing AI edit")
-		afterLabel = theme.Tr("撤回 AI 修改", "Undo AI edit")
-		if plan.ForceUndo {
-			beforeLabel = theme.Tr("强制还原前", "Before force restore")
-			afterLabel = theme.Tr("强制还原 AI 修改", "Force restore AI edit")
-		}
-	}
-	saveOriginal := func(i int, content string) error {
-		if _, err := files.RecordHistorySnapshot(targets[i][0], content, beforeLabel); err != nil {
-			return fmt.Errorf("%s: %w", theme.Tr("无法保存修改前的历史记录，已取消写入", "Could not save the original version. Write cancelled"), err)
-		}
-		return nil
-	}
-	w.markSelfWriteWindow(2 * time.Second)
-	res, err := ai.ApplyPlanFiles(w, plan, undo, saveOriginal)
-	if err != nil {
-		return err
-	}
-	w.markSelfWriteWindow(2 * time.Second)
-	w.mu.Lock()
-	w.saveGeneration++
-	w.mu.Unlock()
-
-	if !undo {
-		for i := range plan.Ops {
-			op := &plan.Ops[i]
-			if i >= len(res.Contents) {
-				continue
-			}
-			// Sync actual pre/post disk contents after 3-way merge or line-ending adaptation,
-			// without clobbering op.Old on idempotent skips (ActualBefores == Contents).
-			if op.Kind == model.PlanOpReplace && i < len(res.ActualBefores) &&
-				res.ActualBefores[i] != res.Contents[i] &&
-				(res.MergedCount > 0 || res.ActualBefores[i] != op.Old) {
-				op.Old = res.ActualBefores[i]
-				if plan.Expected == nil {
-					plan.Expected = make(map[string]string, len(plan.Ops))
-				}
-				plan.Expected[op.Page] = res.ActualBefores[i]
-			}
-			if res.MergedCount > 0 || res.Contents[i] != op.New {
-				op.New = res.Contents[i]
-			}
-		}
-	}
-
-	var firstCreated string
-	for i, op := range plan.Ops {
-		paths := targets[i]
-		content := op.New
-		if undo {
-			content = op.Old
-		}
-		if i < len(res.Contents) {
-			content = res.Contents[i]
-		}
-		if undo && op.Kind == model.PlanOpCreateNote {
-			seenClean := make(map[string]bool, len(paths))
-			for _, target := range paths {
-				clean := filepath.Clean(target)
-				w.removeClosedOrDeletedPath(target)
-				if !seenClean[clean] {
-					seenClean[clean] = true
-					w.invalidateLoaderPath(clean)
-					files.NotifySearchIndexFileRemoved(clean)
-					files.ClearRecovery(clean)
-				}
-			}
-			continue
-		}
-		wrote := true
-		if i < len(res.ActualBefores) && op.Kind == model.PlanOpReplace && res.ActualBefores[i] == content {
-			wrote = false
-		}
-		if wrote {
-			_, _ = files.RecordHistorySnapshot(paths[0], content, afterLabel)
-		}
-		fp := files.TextFingerprint(content, false)
-		seenClean := make(map[string]bool, len(paths))
-		for _, target := range paths {
-			clean := filepath.Clean(target)
-			doc := w.codec.Parse(content)
-			w.mu.Lock()
-			delete(w.virtualPreview, target)
-			delete(w.surfaces, target)
-			if sess := w.sessions[target]; sess != nil {
-				sess.SetActivePlan(nil)
-				sess.SetDiskFingerprint(fp)
-				if wrote || sess.Markdown() != content {
-					if undo || op.Kind == model.PlanOpCreateNote {
-						sess.SetDoc(doc)
-					} else {
-						sess.ApplyAcceptedDoc(doc)
-					}
-				}
-				sess.MarkSaved()
-				w.syncNoteSourceAfterDiskWriteLocked(target, content, sess.DocRev())
-				w.bumpDiskWriteSeqLocked(target)
-				delete(w.lastDiskMarkdown, clean)
-				delete(w.lastDiskCleanRev, clean)
-			} else {
-				w.syncNoteSourceAfterDiskWriteLocked(target, content, 0)
-			}
-			w.mu.Unlock()
-
-			if !seenClean[clean] {
-				seenClean[clean] = true
-				if st, stErr := os.Stat(clean); stErr == nil {
-					newID := files.FileIdentityToken(st, nil)
-					if newID == "" {
-						newID = files.PathIdentity(clean)
-					}
-					w.updateTabBindingIdentity(clean, st, newID)
-				}
-				w.invalidateLoaderPath(clean)
-				w.NotifyCollabDiskSaved(clean)
-				files.NotifySearchIndexFileChanged(clean, []byte(content))
-				w.notifyPluginNoteSaved(clean)
-				files.ClearRecovery(clean)
-			}
-		}
-		if !undo && firstCreated == "" && op.Kind == model.PlanOpCreateNote {
-			firstCreated = paths[0]
-		}
-	}
-	if firstCreated != "" {
-		_ = w.OpenNote(firstCreated, 0)
-	}
-	w.RescanNotebook()
-	switch {
-	case undo && res.MergedCount > 0:
-		w.notify(theme.Tr("已撤回 AI 修改并保留后续编辑", "Undid AI edits while keeping later changes"), "success")
-	case undo && res.AlreadyAppliedCount > 0 && res.AlreadyAppliedCount == len(plan.Ops):
-		w.notify(theme.Tr("该修改已撤回", "These changes were already undone"), "info")
-	case undo && plan.ForceUndo:
-		w.notify(theme.Tr("已强制还原到修改前版本（原版本已存入历史记录）", "Restored pre-edit version (previous content saved to History)"), "success")
-	case !undo && res.MergedCount > 0:
-		w.notify(theme.Tr("已应用 AI 修改并保留最新编辑", "Applied AI edits while keeping recent changes"), "success")
-	case !undo && res.AlreadyAppliedCount > 0 && res.AlreadyAppliedCount == len(plan.Ops):
-		w.notify(theme.Tr("目标笔记已是修改后内容", "The note already matches the proposed changes"), "info")
-	}
-	w.RequestRedraw()
-	return nil
-}
-
-func (w *Workspace) RejectBatchPlan(planID string) error {
-	w.ai.DismissEditorPlan(planID)
-	w.mu.Lock()
-	var virtualDrops []string
-	for path, sess := range w.sessions {
-		if ap := sess.ActivePlan(); ap != nil && (planID == "" || ap.ID == planID) {
-			sess.SetActivePlan(nil)
-			if w.virtualPreview[path] {
-				virtualDrops = append(virtualDrops, path)
-			}
-		}
-	}
-	for _, drop := range virtualDrops {
-		delete(w.virtualPreview, drop)
-		delete(w.sessions, drop)
-		delete(w.lastDiskMarkdown, filepath.Clean(drop))
-		if w.noteSourceActiveLocked(drop) {
-			w.noteSource = noteSourceView{}
-		}
-		w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, w.state.ActiveTab, drop)
-		w.recentNotes.Remove(drop)
-	}
-	active := w.state.ActiveTab
-	if active != "" {
-		w.recentNotes.Touch(active)
-	}
-	w.mu.Unlock()
-	w.emitNoteOpenedIfChanged(active)
-	w.RequestRedraw()
-	return nil
-}
-
-// RetryBatchPlan drops a pending plan and asks the AI again with the same request.
-func (w *Workspace) RetryBatchPlan(planID string) error {
-	if err := w.ai.RetryPlan(planID); err != nil {
-		w.setNotice(err.Error())
-		return err
-	}
-	return w.RejectBatchPlan(planID)
-}
-
-func (w *Workspace) UndoLastPlan(plan *model.BatchPlan) error {
-	return w.executeAIPlan(plan, true)
+// NotifyExternalFileChanged triggers the standard external reconciliation
+// pipeline without setting a self-write suppression window, so direct AI writes
+// follow the exact same watcher, undo, and history flow as external file edits.
+func (w *Workspace) NotifyExternalFileChanged(path string) {
+	w.ScheduleExternalReconcile("ai-write", 0)
 }
 
 func (w *Workspace) OpenPluginStoreSource(source string) {
@@ -4493,7 +3848,6 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.sessions = make(map[string]*editor.Session)
 		w.surfaces = make(map[string]*TabSurface)
 		w.tabBindings = make(map[string]model.VerifiedFileTarget)
-		w.virtualPreview = make(map[string]bool)
 		w.draftTabs = make(map[string]bool)
 		w.lastSnapAt = make(map[string]time.Time)
 		w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
@@ -4768,7 +4122,6 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.sessions = make(map[string]*editor.Session)
 			w.surfaces = make(map[string]*TabSurface)
 			w.tabBindings = make(map[string]model.VerifiedFileTarget)
-			w.virtualPreview = make(map[string]bool)
 			w.draftTabs = make(map[string]bool)
 			w.lastSnapAt = make(map[string]time.Time)
 			w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
@@ -5175,7 +4528,6 @@ func (w *Workspace) openDraftTab(focusTitle bool) {
 	w.historyView.Close()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.sidebarUI.FocusDir = ""
 
@@ -6346,7 +5698,6 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 			w.tabMenu.TabMenuPath = next
 		}
 	}
-	w.virtualPreview = rebasePathMap(w.virtualPreview, cleanFrom, cleanTo)
 	w.draftTabs = rebasePathMap(w.draftTabs, cleanFrom, cleanTo)
 	w.lastSnapAt = rebasePathMap(w.lastSnapAt, cleanFrom, cleanTo)
 	w.lastDiskMarkdown = rebasePathMap(w.lastDiskMarkdown, cleanFrom, cleanTo)
@@ -6503,7 +5854,6 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 				toClose = append(toClose, s)
 			}
 			delete(w.sessions, k)
-			delete(w.virtualPreview, k)
 			delete(w.draftTabs, k)
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
@@ -6722,7 +6072,6 @@ func (w *Workspace) CloseTab(path string) {
 	clean := filepath.Clean(path)
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean = w.settleInlineTitleDraft(clean)
 	if isDraftTabPath(clean) {
@@ -6744,8 +6093,7 @@ func (w *Workspace) CloseTab(path string) {
 			break
 		}
 	}
-	isVirtual := w.virtualPreview[clean] || w.draftTabs[clean]
-	delete(w.virtualPreview, clean)
+	isVirtual := w.draftTabs[clean]
 	delete(w.draftTabs, clean)
 	prevActive := w.state.ActiveTab
 	nextTabs, nextActive, closed := w.tabOps.CloseTab(w.state.OpenTabs, prevActive, clean)
@@ -6834,7 +6182,6 @@ func (w *Workspace) CloseActiveTab() {
 func (w *Workspace) ReopenClosedTab() bool {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	for {
 		entry, ok := w.closed.PopEntry()
@@ -6883,7 +6230,6 @@ func (w *Workspace) ReopenClosedTab() bool {
 func (w *Workspace) CloseOtherTabs(keepPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean := filepath.Clean(keepPath)
 	if active := w.ActiveNotePath(); active != "" {
@@ -6904,7 +6250,7 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 		w.mu.Unlock()
 		return
 	}
-	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
+	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.draftTabs[p] })
 	var closedSessions []*editor.Session
 	var closedSurfaces []*TabSurface
 	for _, p := range closedPaths {
@@ -6915,7 +6261,6 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 		if sf := w.surfaces[p]; sf != nil {
 			closedSurfaces = append(closedSurfaces, sf)
 		}
-		delete(w.virtualPreview, p)
 		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
@@ -6973,7 +6318,6 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	clean := filepath.Clean(pivotPath)
 	if active := w.ActiveNotePath(); active != "" {
@@ -7001,7 +6345,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 		return
 	}
 	if pivotIdx >= 0 {
-		w.closed.RecordFrom(pivotIdx+1, closedPaths, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
+		w.closed.RecordFrom(pivotIdx+1, closedPaths, func(p string) bool { return w.draftTabs[p] })
 	}
 	closedSet := make(map[string]bool, len(closedPaths))
 	var closedSessions []*editor.Session
@@ -7015,7 +6359,6 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 		if sf := w.surfaces[p]; sf != nil {
 			closedSurfaces = append(closedSurfaces, sf)
 		}
-		delete(w.virtualPreview, p)
 		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
@@ -7073,7 +6416,6 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 func (w *Workspace) CloseAllTabs() {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	if active := w.ActiveNotePath(); active != "" {
 		w.settleInlineTitleDraft(active)
@@ -7095,8 +6437,7 @@ func (w *Workspace) CloseAllTabs() {
 			closedSurfaces = append(closedSurfaces, sf)
 		}
 	}
-	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
-	w.virtualPreview = make(map[string]bool)
+	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.draftTabs[p] })
 	w.draftTabs = make(map[string]bool)
 	w.sessions = make(map[string]*editor.Session)
 	w.surfaces = make(map[string]*TabSurface)
@@ -7235,7 +6576,6 @@ func (w *Workspace) ToggleSidebar(viewportWidth float32) {
 	wasEdgeLeft := w.edgeFloat.LeftOpen()
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	if wasEdgeLeft {
 		w.sidebarUI.CancelRename()
@@ -7343,7 +6683,6 @@ func (w *Workspace) onAIEnabledChanged(enabled bool) {
 	w.quick.SetAIEnabled(enabled)
 	if !enabled {
 		w.edgeFloat.DismissRightWithCooldown(w)
-		_ = w.RejectBatchPlan("") // Close editor previews while preserving the plan in chat.
 	}
 	if w.OnAppMenuOrHotkeysChanged != nil {
 		cb := w.OnAppMenuOrHotkeysChanged
@@ -7363,7 +6702,6 @@ func (w *Workspace) ToggleAIPanel() bool {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.ai.ToggleOpen()
 	if w.ai.IsOpen() {
@@ -7661,7 +6999,7 @@ func (w *Workspace) hasDirtyNonVirtualSession() bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	for p, sess := range w.sessions {
-		if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] && !w.draftTabs[p] {
+		if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.draftTabs[p] {
 			return true
 		}
 	}
@@ -7689,7 +7027,7 @@ func (w *Workspace) markSelfWriteWindow(d time.Duration) {
 func (w *Workspace) dirtySessionsSignatureLocked() uint64 {
 	var sig uint64
 	for p, sess := range w.sessions {
-		if sess == nil || w.virtualPreview[p] || w.draftTabs[p] {
+		if sess == nil || w.draftTabs[p] {
 			continue
 		}
 		srcDirty := w.noteSourceDirtyLocked(p)
@@ -7742,7 +7080,7 @@ func (w *Workspace) flushOrScheduleDirtySessions() {
 			generation := w.saveGeneration
 			var batch []pendingSessionSave
 			for p, sess := range w.sessions {
-				if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] && !w.draftTabs[p] {
+				if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.draftTabs[p] {
 					if w.pluginInsertInFlight[p] > 0 || w.pluginInsertInFlight[filepath.Clean(p)] > 0 {
 						if w.autoSaveDeferred == nil {
 							w.autoSaveDeferred = make(map[string]bool)
@@ -7824,7 +7162,7 @@ func (w *Workspace) runSessionSaves(generation uint64, batch []pendingSessionSav
 	completed := make(map[string]bool)
 	for _, item := range batch {
 		w.mu.RLock()
-		live := w.sessions[item.path] == item.sess && !w.virtualPreview[item.path]
+		live := w.sessions[item.path] == item.sess
 		w.mu.RUnlock()
 		if !live {
 			if force {
@@ -8054,7 +7392,7 @@ func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPl
 	paths := make([]string, 0, len(w.sessions))
 	hasInFlight := false
 	for p, sess := range w.sessions {
-		if sess == nil || w.virtualPreview[p] || w.draftTabs[p] {
+		if sess == nil || w.draftTabs[p] {
 			continue
 		}
 		clean := filepath.Clean(p)
@@ -8119,7 +7457,7 @@ func (w *Workspace) isPathCleanFast(path string) bool {
 	w.mu.RLock()
 	source := w.surfaces[path]
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
+	isVirtual := w.draftTabs[path]
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
 	cleanRev, hasCleanRev := w.lastDiskCleanRev[clean]
@@ -8172,7 +7510,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 	w.mu.RLock()
 	source := w.surfaces[path]
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
+	isVirtual := w.draftTabs[path]
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0
 	lastSnap := w.lastSnapAt[path]
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
@@ -8235,7 +7573,7 @@ func (w *Workspace) flushSingleSessionNoRecovery(path string, expectedRev uint64
 	defer w.bgSaveMu.Unlock()
 	w.mu.RLock()
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
+	isVirtual := w.draftTabs[path]
 	lastSnap := w.lastSnapAt[path]
 	useSource := w.noteSourceActiveLocked(path) && w.noteSource.docRev == expectedRev
 	sourceText := w.noteSource.text
@@ -8520,7 +7858,6 @@ func (w *Workspace) ToggleCommandPalette() {
 	}
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
-	w.planReviewBar.Close()
 	w.edgeFloat.DismissAll(w)
 	w.palette.Open()
 	w.RequestRedraw()
@@ -9153,7 +8490,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		return
 	}
 	blockui.BeginCornerDocks(c)
-	w.planFrameIdx = w.buildPlanPendingIndex()
 	if w.collab != nil && !w.collaborationEnabled() {
 		w.ShutdownCollab()
 	}
@@ -9202,13 +8538,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					func(id string) {
 						w.historyView.SelectVersion(id, func(snapID string) (string, error) {
 							return files.ReadHistorySnapshot(notePath, snapID)
-						}, files.DiffLines)
+						}, files.DiffHistoryLines)
 						w.RequestRedraw()
 					},
 					func(delta int) {
 						w.historyView.Navigate(delta, func(snapID string) (string, error) {
 							return files.ReadHistorySnapshot(notePath, snapID)
-						}, files.DiffLines)
+						}, files.DiffHistoryLines)
 						w.RequestRedraw()
 					},
 					func() { w.OpenPageHistory() },
@@ -9655,7 +8991,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
 				},
-				PlanPending:     w.planPendingForPath,
 				ActiveSurface:   tbSurface,
 				SourceStatus:    srcStatus,
 				PreviewZoomPct:  zoomPctStr,
@@ -10133,8 +9468,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									if !reveal.Active {
 										mainCol.Transition(blockui.SurfaceStageTransition())
 									}
-									showPlanReviewBar := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && w.shouldShowPlanReviewBar()
-									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab) && !showPlanReviewBar
+									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab)
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
 										if activeStage == nil && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
@@ -10148,11 +9482,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										}
 									}
 									mainCol.Children(func() {
-										if showPlanReviewBar {
-											w.renderPlanReviewBar(c, paperPal, activeTab)
-										} else {
-											w.planReviewBar.Close()
-										}
 										if toast != nil && toast.Active && toast.NotePath == activeTab {
 											toast.RenderBanner(
 												c,
@@ -10258,11 +9587,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												})
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
-												if showPlanReviewBar && glassShell {
-													activeSess.SetCanvasTopPad(theme.Space24 + theme.Space8)
-												} else {
-													activeSess.SetCanvasTopPad(0)
-												}
+												activeSess.SetCanvasTopPad(0)
 												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
@@ -10968,8 +10293,6 @@ func (w *Workspace) renderSidebarColumn(
 		Notebooks:              notebooks,
 		Entries:                entries,
 		ActiveNote:             activeNote,
-		PlanBadge:              w.planBadgeForPath,
-		PlanDirHasPending:      w.planDirHasPending,
 		CollabState:            w.collabBadgeForPath,
 		CollabDirState:         w.collabBadgeForDir,
 		CollabDirCount:         w.collabCountUnderDir,
@@ -10984,15 +10307,15 @@ func (w *Workspace) renderSidebarColumn(
 		OnStartCollabFolder:    startCollabFolder,
 		OnCopyCollabFolderLink: w.copyCollabLinkForFolder,
 		OnStopCollabFolder:     w.stopCollabUnderDir,
-		SettingsOpen:       w.modals.IsSettingsOpen(),
-		SearchOpen:         w.modals.IsSearchOpen(),
-		SortMode:           stSnap.TreeSort,
-		HideNonMarkdown:    hideNonMD,
-		HideAssets:         hideAssets,
-		ShowHiddenFiles:    stSnap.ShowHiddenFiles,
-		ShortcutSearch:     modals.EffectiveShortcut(stSnap, "search"),
-		ShortcutNewFolder:  "cmd-shift-n",
-		ShortcutNewNote:    modals.EffectiveShortcut(stSnap, "new_note"),
+		SettingsOpen:           w.modals.IsSettingsOpen(),
+		SearchOpen:             w.modals.IsSearchOpen(),
+		SortMode:               stSnap.TreeSort,
+		HideNonMarkdown:        hideNonMD,
+		HideAssets:             hideAssets,
+		ShowHiddenFiles:        stSnap.ShowHiddenFiles,
+		ShortcutSearch:         modals.EffectiveShortcut(stSnap, "search"),
+		ShortcutNewFolder:      "cmd-shift-n",
+		ShortcutNewNote:        modals.EffectiveShortcut(stSnap, "new_note"),
 		OnOpenSearch: func() {
 			if isDrawer {
 				w.mu.Lock()

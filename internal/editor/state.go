@@ -402,13 +402,6 @@ type Session struct {
 	annotFlashAt          time.Time
 	annotFlashAlpha       float32
 
-	// BatchPlan diff review
-	activePlan *model.BatchPlan
-	// planReview paints the pending plan over the note; planBaseReadOnly is the
-	// caller's read-only flag before the review locks editing.
-	planReview       *planReviewState
-	planBaseReadOnly bool
-
 	// Code block UI
 	codeLangMenuBlock model.BlockID
 	codeLangScroll    ui.ScrollState
@@ -1224,19 +1217,6 @@ func (s *Session) Annotations() []*model.Annotation {
 	return out
 }
 
-func (s *Session) ActivePlan() *model.BatchPlan {
-	return s.activePlan
-}
-
-func (s *Session) SetActivePlan(plan *model.BatchPlan) {
-	s.activePlan = plan
-	if plan == nil {
-		s.planReview = nil
-		return
-	}
-	s.setupPlanReview(plan)
-}
-
 func (s *Session) SetOutlineForceNarrow(narrow bool) {
 	s.outlineForceNarrow = narrow
 }
@@ -1874,7 +1854,6 @@ func (s *Session) hasNonOutlineBlockingOverlay() bool {
 		(s.tableMenuBlock != 0 && s.tableMenuKind != "") ||
 		s.editingAnnotID != "" ||
 		s.reactionPickerAnnotID != "" ||
-		s.activePlan != nil ||
 		s.lightbox.Open
 }
 

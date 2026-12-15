@@ -1,10 +1,6 @@
 package model
 
-import (
-	"encoding/json"
-	"path/filepath"
-	"strings"
-)
+import "encoding/json"
 
 type BackendKind string
 
@@ -130,103 +126,6 @@ type AIBackendsConfig struct {
 	Adapters map[string]AIBackendAdapterOptions `json:"adapters,omitempty"`
 }
 
-type PlanOpKind string
-
-const (
-	PlanOpReplace    PlanOpKind = "replace"
-	PlanOpCreateNote PlanOpKind = "createNote"
-)
-
-const (
-	PlanDecisionPending  = ""
-	PlanDecisionAccepted = "accepted"
-	PlanDecisionRejected = "rejected"
-)
-
-type PlanOp struct {
-	Kind         PlanOpKind `json:"kind,omitempty"`
-	Page         string     `json:"page"`
-	Old          string     `json:"old"`
-	New          string     `json:"new"`
-	LineSelected []bool     `json:"-"`                  // Per-changed-hunk/row selection in editor diff review
-	Decision     string     `json:"decision,omitempty"` // Per-page review decision: "", "accepted", "rejected"
-}
-
-type BatchPlan struct {
-	ID               string            `json:"id,omitempty"`
-	Summary          string            `json:"summary,omitempty"`
-	Root             string            `json:"root"`
-	Ops              []PlanOp          `json:"ops"`
-	Expected         map[string]string `json:"expected,omitempty"` // Full snapshot before modification
-	Status           string            `json:"status,omitempty"`   // "pending", "applied", "rejected", "undone", "undo_conflict"
-	LastError        string            `json:"lastError,omitempty"`
-	ForceUndo        bool              `json:"-"`
-	ConfirmForceUndo bool              `json:"-"`
-}
-
-// PendingOpCount returns the number of operations in the plan still awaiting a decision.
-func (p *BatchPlan) PendingOpCount() int {
-	if p == nil {
-		return 0
-	}
-	n := 0
-	for i := range p.Ops {
-		if p.Ops[i].Decision == PlanDecisionPending {
-			n++
-		}
-	}
-	return n
-}
-
-// HasPendingOps reports whether at least one operation in the plan is still pending review.
-func (p *BatchPlan) HasPendingOps() bool {
-	return p.PendingOpCount() > 0
-}
-
-func normalizePlanPageKey(page string) string {
-	s := strings.TrimSpace(filepath.ToSlash(page))
-	return strings.TrimSuffix(s, ".md")
-}
-
-// OpIndexForPage returns the index of the operation matching page, or -1 if none matches.
-func (p *BatchPlan) OpIndexForPage(page string) int {
-	if p == nil || len(p.Ops) == 0 || strings.TrimSpace(page) == "" {
-		return -1
-	}
-	for i := range p.Ops {
-		if p.Ops[i].Page == page {
-			return i
-		}
-	}
-	want := normalizePlanPageKey(page)
-	for i := range p.Ops {
-		if normalizePlanPageKey(p.Ops[i].Page) == want {
-			return i
-		}
-	}
-	return -1
-}
-
-// NextPendingOpIndex returns the next pending operation index after afterIdx (wrapping around),
-// or -1 if no operations remain pending.
-func (p *BatchPlan) NextPendingOpIndex(afterIdx int) int {
-	if p == nil || len(p.Ops) == 0 {
-		return -1
-	}
-	n := len(p.Ops)
-	start := afterIdx + 1
-	if start < 0 {
-		start = 0
-	}
-	for step := 0; step < n; step++ {
-		i := (start + step) % n
-		if p.Ops[i].Decision == PlanDecisionPending {
-			return i
-		}
-	}
-	return -1
-}
-
 type ToolKind string
 
 const (
@@ -307,7 +206,6 @@ type ChatMessage struct {
 	Context             string             `json:"context,omitempty"`
 	ToolCalls           json.RawMessage    `json:"tool_calls,omitempty"`
 	ToolCallID          string             `json:"tool_call_id,omitempty"`
-	Plan                *BatchPlan         `json:"plan,omitempty"`
 	Process             []ProcessStep      `json:"process,omitempty"`
 	Sources             []SourceNote       `json:"sources,omitempty"`
 	Question            *QuestionCard      `json:"question,omitempty"`

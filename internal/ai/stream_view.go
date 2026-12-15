@@ -31,7 +31,6 @@ type cachedMsgEntry struct {
 	procLen       int
 	srcLen        int
 	attLen        int
-	planStatus    string
 	qSubmitted    bool
 	appDec        model.ApprovalDecision
 	appFailed     bool
@@ -43,7 +42,6 @@ type cachedMsgEntry struct {
 
 type cachedTurnCard struct {
 	msgIdx     int
-	plan       *model.BatchPlan
 	question   *model.QuestionCard
 	approval   *model.ApprovalCard
 	pluginCard *model.PluginInstallCard
@@ -65,7 +63,6 @@ type cachedTurn struct {
 	steps                   []model.ProcessStep
 	notes                   []string
 	sources                 []model.SourceNote
-	hasPendingPlan          bool
 	hasInteractive          bool
 	outcome                 string
 	cards                   []cachedTurnCard
@@ -170,17 +167,6 @@ func cloneSingleMessage(m model.ChatMessage) model.ChatMessage {
 	if m.Attachments != nil {
 		cp.Attachments = slices.Clone(m.Attachments)
 	}
-	if m.Plan != nil {
-		p := *m.Plan
-		p.Ops = append([]model.PlanOp(nil), m.Plan.Ops...)
-		if m.Plan.Expected != nil {
-			p.Expected = make(map[string]string, len(m.Plan.Expected))
-			for k, v := range m.Plan.Expected {
-				p.Expected[k] = v
-			}
-		}
-		cp.Plan = &p
-	}
 	if m.Question != nil {
 		q := *m.Question
 		q.Questions = append([]model.QuestionItem(nil), m.Question.Questions...)
@@ -200,13 +186,6 @@ func cloneSingleMessage(m model.ChatMessage) model.ChatMessage {
 func msgFingerprintMatches(cached cachedMsgEntry, m model.ChatMessage) bool {
 	if cached.role != m.Role || cached.content != m.Content || cached.toolCallID != m.ToolCallID ||
 		cached.procLen != len(m.Process) || cached.srcLen != len(m.Sources) || cached.attLen != len(m.Attachments) {
-		return false
-	}
-	planSt := ""
-	if m.Plan != nil {
-		planSt = m.Plan.Status
-	}
-	if cached.planStatus != planSt {
 		return false
 	}
 	qSub := m.Question != nil && m.Question.Submitted
@@ -233,10 +212,6 @@ func msgFingerprintMatches(cached cachedMsgEntry, m model.ChatMessage) bool {
 }
 
 func makeCachedMsgEntry(m model.ChatMessage) cachedMsgEntry {
-	planSt := ""
-	if m.Plan != nil {
-		planSt = m.Plan.Status
-	}
 	qSub := m.Question != nil && m.Question.Submitted
 	var appDec model.ApprovalDecision
 	var appFailed bool
@@ -258,7 +233,6 @@ func makeCachedMsgEntry(m model.ChatMessage) cachedMsgEntry {
 		procLen:       len(m.Process),
 		srcLen:        len(m.Sources),
 		attLen:        len(m.Attachments),
-		planStatus:    planSt,
 		qSubmitted:    qSub,
 		appDec:        appDec,
 		appFailed:     appFailed,
@@ -379,19 +353,18 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 			if m.Role == "turn_outcome" {
 				ct.outcome = m.Content
 			}
-			if m.Plan != nil || m.Question != nil || m.Approval != nil || m.PluginCard != nil {
+			if m.Question != nil || m.Approval != nil || m.PluginCard != nil {
 				card := cachedTurnCard{
 					msgIdx:     idx,
-					plan:       m.Plan,
 					question:   m.Question,
 					approval:   m.Approval,
 					pluginCard: m.PluginCard,
 				}
 				replacedPlugin := false
-				if m.PluginCard != nil && m.Plan == nil && m.Question == nil && m.Approval == nil {
+				if m.PluginCard != nil && m.Question == nil && m.Approval == nil {
 					for ci := range ct.cards {
 						if ct.cards[ci].pluginCard != nil && ct.cards[ci].pluginCard.PluginID == m.PluginCard.PluginID &&
-							ct.cards[ci].plan == nil && ct.cards[ci].question == nil && ct.cards[ci].approval == nil {
+							ct.cards[ci].question == nil && ct.cards[ci].approval == nil {
 							ct.cards[ci] = card
 							replacedPlugin = true
 							break
@@ -400,10 +373,6 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 				}
 				if !replacedPlugin {
 					ct.cards = append(ct.cards, card)
-				}
-				if m.Plan != nil && m.Plan.Status == "pending" {
-					ct.hasPendingPlan = true
-					ct.hasInteractive = true
 				}
 				if m.Question != nil && !m.Question.Submitted {
 					ct.hasInteractive = true
@@ -422,20 +391,18 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 		}
 		ct.estHasProc = len(ct.steps) > 0
 		ct.estCardCount = len(ct.cards)
-		if !ct.hasPendingPlan {
-			for idx := start; idx < end; idx++ {
-				m := sc.msgs[idx].msg
-				if m.Role == "assistant" && strings.TrimSpace(m.Content) != "" {
-					meta := sc.parseMarkdownMeta(m.Content)
-					ct.replies = append(ct.replies, cachedReply{
-						replyIdx: replyIdx,
-						content:  m.Content,
-					})
-					ct.estLines += meta.lineCount
-					ct.estBlocks += meta.blockCount
-					ct.estEms += meta.ems
-					replyIdx++
-				}
+		for idx := start; idx < end; idx++ {
+			m := sc.msgs[idx].msg
+			if m.Role == "assistant" && strings.TrimSpace(m.Content) != "" {
+				meta := sc.parseMarkdownMeta(m.Content)
+				ct.replies = append(ct.replies, cachedReply{
+					replyIdx: replyIdx,
+					content:  m.Content,
+				})
+				ct.estLines += meta.lineCount
+				ct.estBlocks += meta.blockCount
+				ct.estEms += meta.ems
+				replyIdx++
 			}
 		}
 		ct.nextReplyIdx = replyIdx
@@ -731,7 +698,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 					}
 
 					flushSpacer()
-					hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
+					hasCopyRow := !turnStreaming && len(t.replies) > 0
 					turnPadBottom := m.turnGap
 					if hasCopyRow {
 						turnPadBottom = max(m.turnGap-turnCopyRowHeight, 0)
@@ -764,9 +731,6 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 						if len(t.cards) > 0 {
 							renderCards := func() {
 								for _, card := range t.cards {
-									if card.plan != nil {
-										c.renderPlanCard(cUI, pal, m, convID, card.msgIdx, card.plan)
-									}
 									if card.question != nil {
 										c.renderQuestionCard(cUI, pal, m, convID, card.msgIdx, card.question)
 									}
@@ -785,7 +749,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 							}
 						}
 
-						if !t.hasPendingPlan {
+						{
 							var turnCopyText string
 							if hasCopyRow {
 								if len(t.replies) == 1 {

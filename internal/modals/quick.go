@@ -232,10 +232,8 @@ func (h *quickSessionHost) NotifyPathError(msg string) {
 	}
 }
 
-func (h *quickSessionHost) PreviewPlanInEditor(*model.BatchPlan) error { return nil }
-func (h *quickSessionHost) ApplyBatchPlan(*model.BatchPlan) error      { return nil }
-func (h *quickSessionHost) RejectBatchPlan(string) error               { return nil }
-func (h *quickSessionHost) UndoLastPlan(*model.BatchPlan) error        { return nil }
+func (h *quickSessionHost) FlushNoteForExternalWrite(string) {}
+func (h *quickSessionHost) NotifyExternalFileChanged(string) {}
 func (h *quickSessionHost) OpenSettings(tab string) {
 	if h.q.host != nil {
 		h.q.host.OpenSettings(tab)

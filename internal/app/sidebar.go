@@ -374,8 +374,6 @@ type SidebarProps struct {
 	Notebooks              []string
 	Entries                []model.FileEntry
 	ActiveNote             string
-	PlanBadge              func(path string) planSidebarBadge
-	PlanDirHasPending      func(dir string) bool
 	CollabState            func(path string) collabBadgeState
 	CollabDirState         func(dir string) collabBadgeState
 	CollabDirCount         func(dir string) int
@@ -2105,21 +2103,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				tint = pal.Warning
 			}
 			icons.DrawStroke(c.Key("tree-collab-badge"), icons.Collab, theme.IconMicro, tint)
-		}
-		if !entry.IsDir && p.PlanBadge != nil {
-			if pb := p.PlanBadge(cleanEntry); pb != planBadgeNone {
-				dotCol := pal.Accent
-				tip := theme.Tr("AI 待审阅修改", "Pending AI edit")
-				if pb == planBadgeCreated {
-					dotCol = pal.Success
-					tip = theme.Tr("AI 待审阅新建", "Pending AI new note")
-				}
-				dot := ui.Box(c.Key("tree-plan-badge")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
-				blockui.Tooltip(c, dot, tip)
-			}
-		} else if entry.IsDir && !r.Expanded && !containsActive && p.PlanDirHasPending != nil && p.PlanDirHasPending(cleanEntry) {
-			dot := ui.Box(c.Key("tree-plan-badge")).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
-			blockui.Tooltip(c, dot, theme.Tr("包含 AI 待审阅修改", "Contains pending AI edits"))
 		}
 		if extBadge != "" {
 			blockui.FileExtBadge(c.Key("tree-ext-badge"), extBadge, litRow)

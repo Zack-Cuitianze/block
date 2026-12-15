@@ -1084,7 +1084,7 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 	var notes []externalNoteRead
 	active := w.state.ActiveTab
 	add := func(path string) {
-		if sess := w.sessions[path]; sess != nil && !w.virtualPreview[path] && !w.draftTabs[path] && w.pluginInsertInFlight[path] == 0 {
+		if sess := w.sessions[path]; sess != nil && !w.draftTabs[path] && w.pluginInsertInFlight[path] == 0 {
 			notes = append(notes, externalNoteRead{
 				path: path, sess: sess, seq: w.diskWriteSeq[path], original: sess.DiskFingerprint(),
 			})
@@ -1233,7 +1233,7 @@ func externalMergeBase(snap diskMarkdownSnapshot, ok bool, fp int64, fallback st
 func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) externalApplyResult {
 	path, sess := note.path, note.sess
 	validLocked := func() bool {
-		return w.state.Folder == folder && w.sessions[path] == sess && !w.virtualPreview[path] && !w.draftTabs[path] &&
+		return w.state.Folder == folder && w.sessions[path] == sess && !w.draftTabs[path] &&
 			w.pluginInsertInFlight[path] == 0 && w.diskWriteSeq[path] == note.seq && sess.DiskFingerprint() == note.original
 	}
 	w.mu.RLock()
@@ -1262,9 +1262,13 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 
 	res := externalApplyResult{applied: true}
 	diskEditor := w.codec.Serialize(note.doc)
+	var beforeText string
+	var recordHistory bool
 	if source {
 		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sourceSaved, true)
 		local := w.noteSourceCurrentText()
+		beforeText = local
+		recordHistory = local != note.diskText
 		merged := note.diskText
 		if local != base && local != note.diskText {
 			m := textmerge.Merge3(base, local, note.diskText, w.externalMergeOptions())
@@ -1277,16 +1281,16 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 			for i, e := range edits {
 				ce[i] = codeed.Edit{Start: e.Start, End: e.End, Text: e.Text}
 			}
-			// A remote edit moves carets and rebases undo instead of resetting.
-			buf.EditRemote(ce...)
-		}
-		if !res.merged {
-			buf.MarkSaved()
+			// Record the external update as a single undoable step so Cmd/Ctrl+Z reverts it.
+			buf.Transact(func() {
+				buf.Edit(ce...)
+			})
 		}
 		sess.SetDiskFingerprint(note.diskFP)
 		w.mu.Lock()
 		if w.noteSource.st == st {
 			w.noteSource.savedText = note.diskText
+			w.noteSource.recordedUndo = false
 		}
 		w.mu.Unlock()
 		w.syncNoteSourceBuffer()
@@ -1299,6 +1303,8 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 			sess.MarkSaved()
 		}
 	} else if w.HasActiveCollab(path) {
+		beforeText = sess.Markdown()
+		recordHistory = beforeText != note.diskText
 		mergedMD, mErr := w.ForkAndMergeCollabDisk(path, diskEditor)
 		doc := note.doc
 		if mErr == nil && mergedMD != "" {
@@ -1312,6 +1318,8 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 	} else {
 		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sess.SavedMarkdown(), false)
 		local := sess.Markdown()
+		beforeText = local
+		recordHistory = local != note.diskText && local != diskEditor
 		doc := note.doc
 		if local != base && local != diskEditor {
 			m := textmerge.Merge3(base, local, diskEditor, w.externalMergeOptions())
@@ -1321,9 +1329,23 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 				doc = w.codec.Parse(m.Text)
 			}
 		}
-		// ApplyExternalDoc reads annotation storage. Keep that work outside Workspace.mu.
 		sess.SetDiskFingerprint(note.diskFP)
-		sess.ApplyExternalDoc(doc, diskEditor)
+		if local == diskEditor && !res.merged {
+			sess.MarkSaved()
+		} else {
+			// ApplyExternalDoc reads annotation storage. Keep that work outside Workspace.mu.
+			sess.ApplyExternalDoc(doc, diskEditor)
+		}
+	}
+
+	if recordHistory {
+		beforeSnap, afterSnap := beforeText, note.diskText
+		go func(p, before, after string) {
+			if before != "" {
+				_, _ = files.RecordHistorySnapshot(p, before, theme.Tr("外部修改前", "Before external change"))
+			}
+			_, _ = files.RecordHistorySnapshot(p, after, theme.Tr("外部修改", "External change"))
+		}(path, beforeSnap, afterSnap)
 	}
 
 	w.mu.Lock()

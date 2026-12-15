@@ -40,7 +40,7 @@ func (w *Workspace) noteSourceActive(tab string) bool {
 }
 
 func (w *Workspace) noteSourceDirtyLocked(tab string) bool {
-	return w.noteSourceActiveLocked(tab) && w.noteSource.dirty && !w.virtualPreview[tab]
+	return w.noteSourceActiveLocked(tab) && w.noteSource.dirty
 }
 
 func (w *Workspace) noteSourceDirty(tab string) bool {
@@ -71,7 +71,6 @@ func (w *Workspace) syncNoteSourceBuffer() {
 	ver := w.noteSource.codeVersion
 	savedText := w.noteSource.savedText
 	recordedUndo := w.noteSource.recordedUndo
-	isVirtual := w.virtualPreview[tab]
 	sess := w.sessions[tab]
 	w.mu.RUnlock()
 
@@ -85,7 +84,7 @@ func (w *Workspace) syncNoteSourceBuffer() {
 	var sb strings.Builder
 	_, _ = st.Buffer.WriteTo(&sb)
 	nextText := sb.String()
-	dirty := !isVirtual && nextText != savedText
+	dirty := nextText != savedText
 
 	var nextDocRev uint64
 	if sess != nil {
@@ -111,7 +110,7 @@ func (w *Workspace) markNoteSourceSaved(tab, savedText string) {
 	w.mu.Lock()
 	if w.noteSourceActiveLocked(tab) {
 		w.noteSource.savedText = savedText
-		w.noteSource.dirty = !w.virtualPreview[tab] && w.noteSource.text != savedText
+		w.noteSource.dirty = w.noteSource.text != savedText
 		if !w.noteSource.dirty && w.noteSource.st != nil && w.noteSource.st.Buffer != nil &&
 			w.noteSource.st.Buffer.Version() == w.noteSource.codeVersion {
 			w.noteSource.st.Buffer.MarkSaved()
@@ -168,7 +167,6 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	w.mu.RLock()
 	prevSourceTab := w.noteSource.tab
 	hasPrevSource := w.noteSource.st != nil && prevSourceTab != "" && prevSourceTab != tab
-	isVirtual := w.virtualPreview[tab]
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[filepath.Clean(tab)]
 	w.mu.RUnlock()
 
@@ -186,12 +184,12 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	text := sess.Markdown()
 	savedText := text
 	sessDirty := sess.Dirty()
-	if !sessDirty && !isVirtual {
+	if !sessDirty {
 		if diskText, _, err := w.readTabDiskNote(tab); err == nil {
 			text = diskText
 			savedText = diskText
 		}
-	} else if sessDirty && !isVirtual {
+	} else {
 		if hasLastDisk {
 			savedText = lastDiskMD.diskText
 		} else if diskText, _, err := w.readTabDiskNote(tab); err == nil {
@@ -206,7 +204,7 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	st := &codeed.State{
 		Buffer:   buf,
 		Label:    filepath.Base(tab),
-		ReadOnly: isVirtual || sess.IsCollabReadOnly(),
+		ReadOnly: sess.IsCollabReadOnly(),
 	}
 	sess.ClearFocus()
 	w.mu.Lock()
@@ -216,7 +214,7 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 		codeVersion:  buf.Version(),
 		text:         text,
 		savedText:    savedText,
-		dirty:        !isVirtual && (sessDirty || text != savedText),
+		dirty:        sessDirty || text != savedText,
 		docRev:       sess.DocRev(),
 		focusPending: true,
 	}
@@ -233,7 +231,6 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	nsText := w.noteSource.text
 	nsSavedText := w.noteSource.savedText
 	findOpen := w.noteSource.findOpen
-	isVirtual := w.virtualPreview[tab]
 	w.mu.RUnlock()
 	if st == nil {
 		return
@@ -242,7 +239,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	if sess != nil && sess.DocRev() != nsDocRev {
 		newText := sess.Markdown()
 		sessDirty := sess.Dirty()
-		if !sessDirty && !isVirtual {
+		if !sessDirty {
 			if diskText, _, err := w.readTabDiskNote(tab); err == nil {
 				newText = diskText
 			}
@@ -260,7 +257,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 			w.noteSource.codeVersion = st.Buffer.Version()
 			w.noteSource.text = newText
 			w.noteSource.savedText = savedText
-			w.noteSource.dirty = !isVirtual && sessDirty
+			w.noteSource.dirty = sessDirty
 			w.noteSource.recordedUndo = false
 			w.noteSource.docRev = sess.DocRev()
 		}
@@ -271,7 +268,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	if z <= 0 {
 		z = 1.0
 	}
-	st.ReadOnly = isVirtual || (sess != nil && sess.IsCollabReadOnly())
+	st.ReadOnly = sess != nil && sess.IsCollabReadOnly()
 	st.Font = ui.Font{Family: sourceCodeFont(), Size: 13 * z}
 	st.LineHeight = 1.54
 	st.SoftWrap = true

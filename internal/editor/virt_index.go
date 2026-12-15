@@ -599,11 +599,6 @@ func (s *Session) collectPinnedVirtIndices(n int) []int {
 	if s.tableExtend != nil {
 		addID(s.tableExtend.blockID)
 	}
-	if s.planReview != nil {
-		for id := range s.planReview.member {
-			addID(id)
-		}
-	}
 
 	slices.Sort(pinned)
 	return slices.Compact(pinned)

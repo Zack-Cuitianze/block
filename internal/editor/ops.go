@@ -7476,56 +7476,6 @@ func (s *Session) ApplyAnnotationRewrite(id, replacement string) bool {
 	return true
 }
 
-// --- BatchPlan Diff Computation & Review ---
-
-func (s *Session) acceptActivePlan() {
-	if s.activePlan == nil || !s.canAcceptPlan() {
-		return
-	}
-	// The whole plan is accepted at once.
-	plan := *s.activePlan
-	plan.Ops = append([]model.PlanOp(nil), plan.Ops...)
-	if s.host != nil {
-		var err error
-		if reviewHost, ok := s.host.(interface{ AcceptEditorBatchPlan(*model.BatchPlan) error }); ok {
-			err = reviewHost.AcceptEditorBatchPlan(&plan)
-		} else {
-			err = s.host.ApplyBatchPlan(&plan)
-		}
-		if err == nil {
-			s.SetActivePlan(nil)
-		}
-		return
-	}
-	// A standalone editor can only apply a full-document change to its own note.
-	if len(plan.Ops) != 1 {
-		return
-	}
-	op := plan.Ops[0]
-	if op.Kind != model.PlanOpReplace || (s.notePath != "" && op.Page != s.notePath) || s.Markdown() != op.Old {
-		return
-	}
-	s.pushUndo()
-	s.doc = normalizeDoc(s.parseMarkdownDoc(op.New))
-	s.focusedBlock = 0
-	s.selAnchor = Position{}
-	s.selHead = Position{}
-	s.markDirty()
-	s.SetActivePlan(nil)
-}
-
-func (s *Session) rejectActivePlan() {
-	if s.activePlan == nil {
-		return
-	}
-	plan := s.activePlan
-	plan.Status = "rejected"
-	if s.host != nil {
-		_ = s.host.RejectBatchPlan(plan.ID)
-	}
-	s.SetActivePlan(nil)
-}
-
 // --- Table Structural Edits ---
 
 func (s *Session) tableAddRow(blockID model.BlockID, at int) {

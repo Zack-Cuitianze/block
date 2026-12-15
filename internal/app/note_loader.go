@@ -1212,7 +1212,7 @@ func (w *Workspace) flushReplacedSessionAsync(path string) {
 	source := w.noteSourceActiveLocked(path)
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[filepath.Clean(path)] > 0
 	generation := w.saveGeneration
-	virtual := w.virtualPreview[path] || w.draftTabs[path]
+	virtual := w.draftTabs[path]
 	w.mu.RUnlock()
 	if virtual || inFlight {
 		return
@@ -1235,7 +1235,6 @@ func (w *Workspace) evictReplacedSession(path string, sess *editor.Session) {
 	w.mu.Lock()
 	keep := w.sessions[path] != sess || slices.Contains(w.state.OpenTabs, path) || w.state.ActiveTab == path ||
 		w.noteSourceActiveLocked(path) || w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0 ||
-		w.virtualPreview[path] || sess.HasPendingPlanReview() ||
 		sess.Dirty() || sess.IsBusy() || !w.isSessionCleanAgainstLastDiskLocked(clean, sess)
 	if keep {
 		w.mu.Unlock()
@@ -1244,7 +1243,6 @@ func (w *Workspace) evictReplacedSession(path string, sess *editor.Session) {
 	bind := w.tabBindings[clean]
 	delete(w.sessions, path)
 	delete(w.tabBindings, clean)
-	delete(w.virtualPreview, path)
 	delete(w.draftTabs, path)
 	delete(w.lastSnapAt, path)
 	delete(w.lastDiskMarkdown, clean)

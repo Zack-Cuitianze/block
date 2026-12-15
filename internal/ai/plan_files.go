@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,474 +10,174 @@ import (
 
 	"block/internal/files"
 	"block/internal/model"
-	"block/internal/textmerge"
 	"block/internal/theme"
 )
 
-var (
-	ErrPlanContentChanged  = errors.New("plan content changed")
-	ErrPlanLocationChanged = errors.New("plan location changed")
-	ErrPlanUndoConflict    = errors.New("plan undo conflict")
-)
-
-type planError struct {
-	sentinel error
-	msg      string
+type directFileOp struct {
+	name     string
+	page     string
+	absPath  string
+	isCreate bool
+	before   string
+	after    string
 }
 
-func (e *planError) Error() string { return e.msg }
-func (e *planError) Unwrap() error { return e.sentinel }
-
-func wrapPlanError(name string, sentinel error, msg string) error {
-	return fmt.Errorf("%s: %w", displayPageID(name), &planError{sentinel: sentinel, msg: msg})
-}
-
-// ApplyPlanResult reports final per-op contents and merge/idempotency stats after ApplyPlanFiles.
-type ApplyPlanResult struct {
-	Contents            []string
-	ActualBefores       []string
-	MergedCount         int
-	AlreadyAppliedCount int
-}
-
-type planFileChange struct {
-	name            string
-	before, after   string
-	existed, exists bool
-}
-
-type resolvedPlanChange struct {
-	change         planFileChange
-	actualBefore   string
-	diskExisted    bool
-	targetContent  string
-	skipWrite      bool
-	merged         bool
-	alreadyApplied bool
-}
-
-func normalizeLF(s string) string {
-	return strings.ReplaceAll(s, "\r\n", "\n")
-}
-
-func usesCRLF(s string) bool {
-	crlf := strings.Count(s, "\r\n")
-	return crlf > 0 && crlf*2 >= strings.Count(s, "\n")
-}
-
-func matchLineEndings(content, reference string) string {
-	lf := normalizeLF(content)
-	if usesCRLF(reference) {
-		return strings.ReplaceAll(lf, "\n", "\r\n")
+func executeDirectBatchPlan(ctx context.Context, host model.WorkspaceHost, scope notebookScope, root *os.Root, args map[string]any) (string, []model.SourceNote) {
+	fail := func(message string) (string, []model.SourceNote) {
+		return marshalJSON(map[string]any{"error": message}), nil
 	}
-	return lf
-}
-
-func planFileChanges(plan *model.BatchPlan, undo bool) ([]planFileChange, error) {
-	if plan == nil || len(plan.Ops) == 0 {
-		return nil, errors.New(theme.Tr("无效的 AI 修改计划", "Invalid AI edit plan"))
-	}
-	var changes []planFileChange
-	seen := make(map[string]bool)
-	for _, op := range plan.Ops {
-		name, err := noteFilename(op.Page)
-		if err != nil {
-			return nil, err
-		}
-		expected, ok := plan.Expected[op.Page]
-		if !ok || expected != op.Old || seen[name] ||
-			(op.Kind != model.PlanOpReplace && op.Kind != model.PlanOpCreateNote) {
-			return nil, errors.New(theme.Tr("计划缺少可验证的原文", "The plan is missing verifiable original text"))
-		}
-		seen[name] = true
-		create := op.Kind == model.PlanOpCreateNote
-		if create && expected != "" {
-			return nil, errors.New(theme.Tr("新建笔记计划包含原文", "A create-note plan includes original text"))
-		}
-		if !undo && !checkMarkdownPreflight(expected, op.New) {
-			return nil, errors.New(theme.Tr("所选修改包含新增的不支持 Markdown 结构，请调整后重试。", "Selected changes introduce unsupported Markdown."))
-		}
-		change := planFileChange{name: name, before: expected, after: op.New, existed: !create, exists: true}
-		if undo {
-			change = change.reverse()
-		}
-		changes = append(changes, change)
-	}
-	return changes, nil
-}
-
-func (c planFileChange) reverse() planFileChange {
-	return planFileChange{name: c.name, before: c.after, after: c.before, existed: c.exists, exists: c.existed}
-}
-
-func (c planFileChange) resolve(dir *os.Root, undo, forceUndo bool) (resolvedPlanChange, error) {
-	text, exists, err := snapshotNotebookNote(context.Background(), dir, c.name)
-	if err != nil {
-		return resolvedPlanChange{}, fmt.Errorf("%s: %w", displayPageID(c.name), err)
+	rawOps, _ := args["operations"].([]any)
+	if len(rawOps) == 0 {
+		return fail(theme.Tr("每份计划至少需要 1 个操作", "Each plan needs at least 1 operation"))
 	}
 
-	// Fast path: disk exactly matches expected pre-state.
-	if exists == c.existed {
-		if !exists {
-			return resolvedPlanChange{
-				change:        c,
-				actualBefore:  "",
-				diskExisted:   false,
-				targetContent: c.after,
-			}, nil
+	workspaceRoot := scope.root
+	if host != nil {
+		if _, resolvedWS, err := resolveNotebook(host, scope.root); err == nil && resolvedWS != "" {
+			workspaceRoot = resolvedWS
 		}
-		if text == c.before {
-			if c.exists && c.before == c.after {
-				return resolvedPlanChange{
-					change:        c,
-					actualBefore:  text,
-					diskExisted:   true,
-					targetContent: text,
-					skipWrite:     true,
-				}, nil
+	}
+
+	var ops []directFileOp
+	byPage := make(map[string]int)
+	for _, raw := range rawOps {
+		if ctx.Err() != nil {
+			return fail(theme.Tr("本轮已结束", "This turn has ended"))
+		}
+		item, ok := raw.(map[string]any)
+		if !ok {
+			return fail(theme.Tr("无效的计划操作", "Invalid plan operation"))
+		}
+		kind, _ := item["type"].(string)
+		page, _ := item["pageId"].(string)
+		if kind == "create" {
+			page, _ = item["title"].(string)
+			if strings.TrimSpace(page) == "" {
+				page = theme.Tr("未命名", "Untitled")
 			}
-			return resolvedPlanChange{
-				change:        c,
-				actualBefore:  text,
-				diskExisted:   true,
-				targetContent: c.after,
-			}, nil
-		}
-	}
-
-	// Idempotency: disk is already in the target state (e.g. undone via Cmd+Z or created note already deleted).
-	if exists == c.exists && (!exists || text == c.after || normalizeLF(text) == normalizeLF(c.after)) {
-		return resolvedPlanChange{
-			change:         c,
-			actualBefore:   text,
-			diskExisted:    exists,
-			targetContent:  text,
-			skipWrite:      true,
-			alreadyApplied: true,
-		}, nil
-	}
-
-	// File presence mismatch (moved, deleted, or unexpected existing note on create).
-	if exists != c.existed {
-		if undo {
-			return resolvedPlanChange{}, wrapPlanError(
-				c.name,
-				ErrPlanLocationChanged,
-				theme.Tr("笔记文件已被移动或删除，无法自动撤回", "The note file was moved or deleted and cannot be undone automatically"),
-			)
-		}
-		if !c.existed && exists {
-			return resolvedPlanChange{}, wrapPlanError(
-				c.name,
-				ErrPlanLocationChanged,
-				theme.Tr("目标位置已存在同名笔记，请重新审阅", "A note already exists at this location. Review it again."),
-			)
-		}
-		return resolvedPlanChange{}, wrapPlanError(
-			c.name,
-			ErrPlanLocationChanged,
-			theme.Tr("笔记文件已被移动或删除，请重新审阅", "The note file was moved or deleted. Review it again."),
-		)
-	}
-
-	// From here on, exists == c.existed == true and text != c.before.
-
-	// Explicit force restore on undo skips content comparison (still records snapshot before writing).
-	if undo && forceUndo {
-		target := c.after
-		if !c.exists {
-			target = ""
-		}
-		return resolvedPlanChange{
-			change:        c,
-			actualBefore:  text,
-			diskExisted:   true,
-			targetContent: target,
-		}, nil
-	}
-
-	// Pure CRLF / LF line-ending difference: adapt target to disk line endings and proceed.
-	if normalizeLF(text) == normalizeLF(c.before) {
-		if !c.exists {
-			return resolvedPlanChange{
-				change:        c,
-				actualBefore:  text,
-				diskExisted:   true,
-				targetContent: "",
-			}, nil
-		}
-		adapted := matchLineEndings(c.after, text)
-		return resolvedPlanChange{
-			change:        c,
-			actualBefore:  text,
-			diskExisted:   true,
-			targetContent: adapted,
-			skipWrite:     adapted == text,
-		}, nil
-	}
-
-	// Undoing a created note whose content changed after creation cannot be 3-way merged with deletion.
-	if !c.exists {
-		return resolvedPlanChange{}, wrapPlanError(
-			c.name,
-			ErrPlanUndoConflict,
-			theme.Tr("笔记在应用后已发生改动，无法自动撤回", "The note changed after applying and cannot be undone automatically"),
-		)
-	}
-
-	// Three-way merge fallback: combine (c.before -> text) with (c.before -> c.after).
-	res := textmerge.Merge3(c.before, text, c.after, textmerge.Options{})
-	if res.Conflicts == 0 {
-		mergedText := res.Text
-		if strings.Contains(text, "\n") {
-			mergedText = matchLineEndings(mergedText, text)
-		}
-		if !undo && !checkMarkdownPreflight(text, mergedText) {
-			return resolvedPlanChange{}, wrapPlanError(
-				c.name,
-				ErrPlanContentChanged,
-				theme.Tr("笔记原文已变化，请重新审阅", "Note content changed. Review it again."),
-			)
-		}
-		if mergedText == text {
-			return resolvedPlanChange{
-				change:         c,
-				actualBefore:   text,
-				diskExisted:    true,
-				targetContent:  text,
-				skipWrite:      true,
-				alreadyApplied: true,
-			}, nil
-		}
-		return resolvedPlanChange{
-			change:        c,
-			actualBefore:  text,
-			diskExisted:   true,
-			targetContent: mergedText,
-			merged:        true,
-		}, nil
-	}
-
-	if undo {
-		return resolvedPlanChange{}, wrapPlanError(
-			c.name,
-			ErrPlanUndoConflict,
-			theme.Tr("笔记在应用后与此次修改的重叠区域发生了改动，无法自动撤回", "The note changed in overlapping areas after applying and cannot be undone automatically"),
-		)
-	}
-	return resolvedPlanChange{}, wrapPlanError(
-		c.name,
-		ErrPlanContentChanged,
-		theme.Tr("笔记原文已变化，请重新审阅", "Note content changed. Review it again."),
-	)
-}
-
-func (r resolvedPlanChange) write(dir *os.Root, undo bool) error {
-	// Guard against concurrent modification between phase-1 resolve and phase-3 write.
-	text, exists, err := snapshotNotebookNote(context.Background(), dir, r.change.name)
-	if err != nil {
-		return fmt.Errorf("%s: %w", displayPageID(r.change.name), err)
-	}
-	if exists != r.diskExisted {
-		if undo {
-			return wrapPlanError(
-				r.change.name,
-				ErrPlanLocationChanged,
-				theme.Tr("笔记文件已被移动或删除，无法自动撤回", "The note file was moved or deleted and cannot be undone automatically"),
-			)
-		}
-		return wrapPlanError(
-			r.change.name,
-			ErrPlanLocationChanged,
-			theme.Tr("笔记文件已被移动或删除，请重新审阅", "The note file was moved or deleted. Review it again."),
-		)
-	}
-	if exists && text != r.actualBefore {
-		if undo {
-			return wrapPlanError(
-				r.change.name,
-				ErrPlanUndoConflict,
-				theme.Tr("笔记在应用后与此次修改的重叠区域发生了改动，无法自动撤回", "The note changed in overlapping areas after applying and cannot be undone automatically"),
-			)
-		}
-		return wrapPlanError(
-			r.change.name,
-			ErrPlanContentChanged,
-			theme.Tr("笔记原文已变化，请重新审阅", "Note content changed. Review it again."),
-		)
-	}
-
-	if !r.change.exists {
-		return dir.Remove(r.change.name)
-	}
-	if r.diskExisted {
-		return files.WriteNoteAt(dir, r.change.name, r.targetContent)
-	}
-
-	// Link a complete temporary file into place without replacing any existing target.
-	temp := filepath.Join(filepath.Dir(r.change.name), ".block-ai-"+rand.Text()+".tmp")
-	if err := files.WriteNoteAt(dir, temp, r.targetContent); err != nil {
-		return err
-	}
-	defer dir.Remove(temp)
-	return dir.Link(temp, r.change.name)
-}
-
-func (r resolvedPlanChange) rollback(dir *os.Root) error {
-	if !r.diskExisted {
-		if err := dir.Remove(r.change.name); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	return files.WriteNoteAt(dir, r.change.name, r.actualBefore)
-}
-
-// ApplyPlanFiles validates every page before writing and conditionally rolls back a partial batch.
-func ApplyPlanFiles(host model.WorkspaceHost, plan *model.BatchPlan, undo bool, saveOriginal func(index int, content string) error) (*ApplyPlanResult, error) {
-	changes, err := planFileChanges(plan, undo)
-	if err != nil {
-		return nil, err
-	}
-	root, err := AuthorizedNotebookRoot(host, plan.Root)
-	if err != nil || root != plan.Root {
-		return nil, errors.New(theme.Tr("计划的笔记本已失去授权", "The plan's notebook is no longer authorized"))
-	}
-	dir, err := openNotebook(root)
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-
-	forceUndo := undo && plan.ForceUndo
-	resolved := make([]resolvedPlanChange, len(changes))
-	result := &ApplyPlanResult{
-		Contents:      make([]string, len(changes)),
-		ActualBefores: make([]string, len(changes)),
-	}
-	for i, change := range changes {
-		r, err := change.resolve(dir, undo, forceUndo)
-		if err != nil {
-			return nil, err
-		}
-		resolved[i] = r
-		result.ActualBefores[i] = r.actualBefore
-		result.Contents[i] = r.targetContent
-		if r.merged {
-			result.MergedCount++
-		}
-		if r.alreadyApplied {
-			result.AlreadyAppliedCount++
-		}
-	}
-
-	// Secure every original before the first write, even for multi-note plans.
-	for i, r := range resolved {
-		if r.skipWrite || !r.diskExisted {
-			continue
-		}
-		if saveOriginal != nil {
-			if err := saveOriginal(i, r.actualBefore); err != nil {
-				return nil, fmt.Errorf("%s: %w", displayPageID(r.change.name), err)
-			}
-		}
-	}
-
-	for i, r := range resolved {
-		if r.skipWrite {
-			continue
-		}
-		if err := r.write(dir, undo); err != nil {
-			var rollbackErr error
-			for j := i - 1; j >= 0; j-- {
-				prev := resolved[j]
-				if prev.skipWrite {
-					continue
+		} else {
+			page = strings.TrimSpace(page)
+			if page == "" {
+				if scope.pageSwitched || scope.page == "" {
+					return fail(missingPageIDError(scope))
 				}
-				rollbackErr = errors.Join(rollbackErr, prev.rollback(dir))
+				page = scope.page
 			}
-			if rollbackErr != nil {
-				return nil, errors.Join(err, fmt.Errorf("%s: %w", theme.Tr("部分笔记无法撤回，请检查文件", "Some notes could not be reverted. Check the files."), rollbackErr))
+		}
+		name, err := noteFilename(page)
+		if err != nil {
+			return fail(err.Error())
+		}
+		page = displayPageID(name)
+		absPath := filepath.Join(workspaceRoot, name)
+
+		idx, found := byPage[name]
+		if !found {
+			// Flush any unsaved edits in the open editor session before reading disk.
+			if host != nil && kind != "create" {
+				host.FlushNoteForExternalWrite(absPath)
 			}
-			return nil, err
+			before, exists, err := snapshotNotebookNote(ctx, root, name)
+			if err != nil || exists == (kind == "create") {
+				return fail(theme.Tr("笔记无法用于该操作，请核对原文及目标是否存在", "This note cannot be used. Check the original text and that the target exists."))
+			}
+			idx = len(ops)
+			byPage[name] = idx
+			ops = append(ops, directFileOp{
+				name:     name,
+				page:     page,
+				absPath:  absPath,
+				isCreate: !exists,
+				before:   before,
+				after:    before,
+			})
+		} else if kind == "create" {
+			return fail(theme.Tr("同一笔记只能创建一次", "Each note can only be created once"))
+		}
+
+		op := &ops[idx]
+		switch kind {
+		case "create", "edit":
+			md, ok := item["markdown"].(string)
+			if !ok {
+				return fail(theme.Tr("缺少 Markdown 内容", "Missing Markdown content"))
+			}
+			op.after = md
+		case "search_replace":
+			oldText, _ := item["oldString"].(string)
+			newText, ok := item["newString"].(string)
+			if !ok || oldText == "" {
+				return fail(theme.Tr("操作无法按顺序应用，请核对原文", "Operations cannot be applied in order. Check the original text."))
+			}
+			matches := strings.Count(op.after, oldText)
+			if matches == 0 {
+				return fail(theme.Tr("操作无法按顺序应用，请核对原文", "Operations cannot be applied in order. Check the original text."))
+			}
+			all, _ := item["replaceAll"].(bool)
+			if !all && matches > 1 {
+				return fail(fmt.Sprintf(
+					theme.Tr("oldString 在原文中匹配到 %d 处，无法唯一定位；请补充更多上下文，或明确设置 replaceAll: true", "oldString matched %d occurrences; provide more surrounding context or set replaceAll: true"),
+					matches,
+				))
+			}
+			count := matches
+			if !all {
+				count = 1
+			}
+			op.after = strings.Replace(op.after, oldText, newText, count)
+		default:
+			return fail(theme.Tr("暂不支持该计划操作", "This plan operation is not supported"))
 		}
 	}
-	return result, nil
-}
 
-// LocatePlanNote returns the validated absolute note path and whether it exists.
-func LocatePlanNote(host model.WorkspaceHost, root string, page string) (string, bool, error) {
-	canonical, workspaceRoot, err := resolveNotebook(host, root)
-	if err != nil || canonical != root {
-		return "", false, errors.New(theme.Tr("计划的笔记本已失去授权", "The plan's notebook is no longer authorized"))
-	}
-	name, err := noteFilename(page)
-	if err != nil {
-		return "", false, err
-	}
-	dir, err := openNotebook(root)
-	if err != nil {
-		return "", false, err
-	}
-	defer dir.Close()
-	_, err = inspectNote(dir, name)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", false, err
-	}
-	return filepath.Join(workspaceRoot, name), err == nil, nil
-}
-
-// ReadPlanPreview checks the original before the editor opens a plan's first note.
-func ReadPlanPreview(ctx context.Context, host model.WorkspaceHost, plan *model.BatchPlan) (string, string, bool, error) {
-	return ReadPlanPreviewPage(ctx, host, plan, 0)
-}
-
-// ReadPlanPreviewPage checks the original before the editor opens a plan's opIdx-th note.
-func ReadPlanPreviewPage(ctx context.Context, host model.WorkspaceHost, plan *model.BatchPlan, opIdx int) (string, string, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return "", "", false, err
-	}
-	changes, err := planFileChanges(plan, false)
-	if err != nil {
-		return "", "", false, err
-	}
-	if opIdx < 0 || opIdx >= len(changes) {
-		return "", "", false, errors.New(theme.Tr("无效的 AI 修改页面索引", "Invalid AI edit plan page index"))
-	}
-	root, workspaceRoot, err := resolveNotebook(host, plan.Root)
-	if err != nil || root != plan.Root {
-		return "", "", false, errors.New(theme.Tr("计划的笔记本已失去授权", "The plan's notebook is no longer authorized"))
-	}
-	dir, err := openNotebook(root)
-	if err != nil {
-		return "", "", false, err
-	}
-	defer dir.Close()
-	target := changes[opIdx]
-	text, exists, err := snapshotNotebookNote(ctx, dir, target.name)
-	if err != nil {
-		return "", "", false, fmt.Errorf("%s: %w", displayPageID(target.name), err)
-	}
-	if exists != target.existed {
-		if !target.existed && exists {
-			return "", "", false, wrapPlanError(
-				target.name,
-				ErrPlanLocationChanged,
-				theme.Tr("目标位置已存在同名笔记，请重新审阅", "A note already exists at this location. Review it again."),
-			)
+	for _, op := range ops {
+		if err := validateMarkdownPreflight(op.before, op.after); err != nil {
+			return fail(err.Error())
 		}
-		return "", "", false, wrapPlanError(
-			target.name,
-			ErrPlanLocationChanged,
-			theme.Tr("笔记文件已被移动或删除，请重新审阅", "The note file was moved or deleted. Review it again."),
-		)
 	}
-	if exists && text != target.before && normalizeLF(text) != normalizeLF(target.before) {
-		return "", "", false, wrapPlanError(
-			target.name,
-			ErrPlanContentChanged,
-			theme.Tr("笔记原文已变化，请重新审阅", "Note content changed. Review it again."),
-		)
+
+	writtenFiles := make([]string, 0, len(ops))
+	sources := make([]model.SourceNote, 0, len(ops))
+	for i, op := range ops {
+		if ctx.Err() != nil {
+			return fail(theme.Tr("本轮已结束", "This turn has ended"))
+		}
+		var writeErr error
+		if op.isCreate {
+			temp := filepath.Join(filepath.Dir(op.name), ".block-ai-"+rand.Text()+".tmp")
+			if err := files.WriteNoteAt(root, temp, op.after); err != nil {
+				writeErr = err
+			} else {
+				writeErr = root.Link(temp, op.name)
+				_ = root.Remove(temp)
+			}
+		} else if op.after != op.before {
+			writeErr = files.WriteNoteAt(root, op.name, op.after)
+		}
+		if writeErr != nil {
+			// Roll back earlier writes in this batch.
+			for j := i - 1; j >= 0; j-- {
+				prev := ops[j]
+				if prev.isCreate {
+					_ = root.Remove(prev.name)
+				} else {
+					_ = files.WriteNoteAt(root, prev.name, prev.before)
+				}
+			}
+			return fail(fmt.Sprintf("%s: %v", op.page, writeErr))
+		}
+		writtenFiles = append(writtenFiles, op.page)
+		sources = append(sources, model.SourceNote{Title: op.page, Path: op.absPath})
 	}
-	return filepath.Join(workspaceRoot, target.name), text, exists, nil
+
+	if host != nil {
+		for _, op := range ops {
+			host.NotifyExternalFileChanged(op.absPath)
+		}
+	}
+
+	return marshalJSON(map[string]any{
+		"status": "applied",
+		"files":  writtenFiles,
+	}), sources
 }

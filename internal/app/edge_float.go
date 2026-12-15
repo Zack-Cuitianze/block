@@ -527,8 +527,6 @@ func (w *Workspace) renderFloatingSidebarCard(
 		Notebooks:         notebooks,
 		Entries:           entries,
 		ActiveNote:        activeNote,
-		PlanBadge:         w.planBadgeForPath,
-		PlanDirHasPending: w.planDirHasPending,
 		SettingsOpen:      w.modals.IsSettingsOpen(),
 		SearchOpen:        w.modals.IsSearchOpen(),
 		SortMode:          stSnap.TreeSort,
@@ -598,7 +596,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 			}
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
-		OnPrefetchNote: w.PrefetchNote,
+		OnPrefetchNote:       w.PrefetchNote,
 		OnOpenNotesInNewTabs: w.OpenNotesInNewTabs,
 		OnRenameItem:         w.finishSidebarRename,
 		OnMoveItem: func(srcPath, dstDir string) {

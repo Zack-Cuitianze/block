@@ -1387,7 +1387,7 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 		h.insertSource[filepath.Clean(activeTab)] = pluginID
 		h.mu.Unlock()
 		h.w.mu.Lock()
-		virtual := h.w.virtualPreview[activeTab] || h.w.draftTabs[activeTab]
+		virtual := h.w.draftTabs[activeTab]
 		syncInline := h.w.win == nil || blockui.IsProbeEnabled()
 		if !virtual && !syncInline {
 			if h.w.autoSaveTimer != nil {
@@ -1444,7 +1444,7 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 			}
 			deferred := h.w.autoSaveDeferred[res.activeTab]
 			delete(h.w.autoSaveDeferred, res.activeTab)
-			if s := h.w.sessions[res.activeTab]; s != nil && s.Dirty() && !h.w.virtualPreview[res.activeTab] && !h.w.draftTabs[res.activeTab] {
+			if s := h.w.sessions[res.activeTab]; s != nil && s.Dirty() && !h.w.draftTabs[res.activeTab] {
 				if deferred || res.stoppedAutoSaveTimer || insertSucceeded {
 					reschedule = true
 				}

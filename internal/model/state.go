@@ -433,12 +433,13 @@ type SearchHit struct {
 }
 
 type HistorySnapshot struct {
-	ID          string `json:"id"`
-	NotePath    string `json:"notePath"`
-	Timestamp   int64  `json:"timestamp"`
-	ContentHash string `json:"contentHash"`
-	Size        int    `json:"size"`
-	Summary     string `json:"summary,omitempty"`
+	ID            string `json:"id"`
+	NotePath      string `json:"notePath"`
+	Timestamp     int64  `json:"timestamp"`
+	ContentHash   string `json:"contentHash"`
+	EffectiveHash string `json:"effectiveHash,omitempty"`
+	Size          int    `json:"size"`
+	Summary       string `json:"summary,omitempty"`
 }
 
 type DiffLineKind uint8

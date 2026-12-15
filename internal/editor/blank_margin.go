@@ -167,7 +167,7 @@ func (s *Session) tryBlankMarginInsert(wx, wy float32) bool {
 	if s.readOnly || !s.isMarkdownNote() || s.doc == nil || len(s.doc.Blocks) == 0 {
 		return false
 	}
-	if s.inlineAI != nil || s.activePlan != nil {
+	if s.inlineAI != nil {
 		return false
 	}
 	if !s.inEditorPaper(wx, wy) || s.pointInInlineTitleBand(wy) {

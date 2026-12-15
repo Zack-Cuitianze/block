@@ -224,6 +224,25 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func normalizeHistoryComparable(content string) string {
+	if content == "" {
+		return ""
+	}
+	if strings.IndexByte(content, '\r') >= 0 {
+		content = strings.ReplaceAll(content, "\r\n", "\n")
+		content = strings.ReplaceAll(content, "\r", "\n")
+	}
+	lines := strings.Split(content, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
 // Keep one immutable index and one active page under historyMu. The first
 // read after a write checks the actual bytes before trusting the file stamp:
 // another process may have replaced the file immediately after our rename.
@@ -538,6 +557,11 @@ func RecordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 }
 
 func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySnapshot, error) {
+	comparable := normalizeHistoryComparable(content)
+	if comparable == "" {
+		return nil, nil
+	}
+
 	historyMu.Lock()
 	defer historyMu.Unlock()
 
@@ -566,6 +590,28 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 		return &last, nil
 	}
 
+	effectiveHash := historyStringHash(comparable)
+	if n := len(metas); n > 0 {
+		last := metas[n-1]
+		lastEffective := last.EffectiveHash
+		if lastEffective == "" {
+			lastContent, ok := PeekHistorySnapshot(absKey, last.ID)
+			if !ok {
+				if loaded, readErr := readSnapshotContentLocked(pageID, &last); readErr == nil {
+					lastContent = loaded
+					putHistorySnapCache(absKey, last.ID, loaded)
+					ok = true
+				}
+			}
+			if ok {
+				lastEffective = historyStringHash(normalizeHistoryComparable(lastContent))
+			}
+		}
+		if lastEffective != "" && lastEffective == effectiveHash {
+			return &last, nil
+		}
+	}
+
 	snapID, err := writeSnapshotFileLocked(pageID, content)
 	if err != nil {
 		if len(metas) == 0 {
@@ -575,12 +621,13 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 	}
 
 	snap := model.HistorySnapshot{
-		ID:          snapID,
-		NotePath:    absKey,
-		Timestamp:   time.Now().Unix(),
-		ContentHash: hash,
-		Size:        len(content),
-		Summary:     summary,
+		ID:            snapID,
+		NotePath:      absKey,
+		Timestamp:     time.Now().Unix(),
+		ContentHash:   hash,
+		EffectiveHash: effectiveHash,
+		Size:          len(content),
+		Summary:       summary,
 	}
 	// Keep the original version and the newest entries. The cached
 	// previous generation stays immutable even if saving this one fails.
@@ -709,15 +756,24 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 		return "", errors.New("version not found")
 	}
 
+	text, err := readSnapshotContentLocked(pageID, targetMeta)
+	if err != nil {
+		return "", err
+	}
+	putHistorySnapCache(notePath, snapshotID, text)
+	return text, nil
+}
+
+func readSnapshotContentLocked(pageID string, targetMeta *model.HistorySnapshot) (string, error) {
 	dir, err := historyPageDir(pageID)
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, historySnapshotName(snapshotID)))
+	data, err := os.ReadFile(filepath.Join(dir, historySnapshotName(targetMeta.ID)))
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(snapshotID, snappyHistoryToken+"_") {
+	if strings.HasPrefix(targetMeta.ID, snappyHistoryToken+"_") {
 		n, err := s2.DecodedLen(data)
 		if err != nil || n != targetMeta.Size || n > maxCompressedHistorySize {
 			return "", errors.New("invalid compressed snapshot size")
@@ -733,9 +789,7 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if sha256Hex(data) != targetMeta.ContentHash {
 		return "", errors.New("snapshot checksum mismatch")
 	}
-	text := string(data)
-	putHistorySnapCache(notePath, snapshotID, text)
-	return text, nil
+	return string(data), nil
 }
 
 func relocateHistory(fromPath, toPath string, isDir bool) error {
@@ -806,6 +860,43 @@ const (
 	diffDel
 	diffIns
 )
+
+// DiffHistoryLines computes a line-level diff for version history, ignoring
+// blank lines so whitespace-only changes never appear as diff noise or skew alignment.
+func DiffHistoryLines(oldText, newText string) []model.DiffLine {
+	oldLines, oldNums := filterNonBlankDiffLines(oldText)
+	newLines, newNums := filterNonBlankDiffLines(newText)
+	if len(oldLines) == 0 && len(newLines) == 0 {
+		return nil
+	}
+	diff := DiffLines(strings.Join(oldLines, "\n"), strings.Join(newLines, "\n"))
+	for i := range diff {
+		if diff[i].OldLine > 0 && diff[i].OldLine <= len(oldNums) {
+			diff[i].OldLine = oldNums[diff[i].OldLine-1]
+		}
+		if diff[i].NewLine > 0 && diff[i].NewLine <= len(newNums) {
+			diff[i].NewLine = newNums[diff[i].NewLine-1]
+		}
+	}
+	return diff
+}
+
+func filterNonBlankDiffLines(s string) ([]string, []int) {
+	raw := splitDiffLines(s)
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	lines := make([]string, 0, len(raw))
+	nums := make([]int, 0, len(raw))
+	for i, line := range raw {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		lines = append(lines, line)
+		nums = append(nums, i+1)
+	}
+	return lines, nums
+}
 
 // DiffLines computes a Myers line-level diff between oldText and newText.
 func DiffLines(oldText, newText string) []model.DiffLine {

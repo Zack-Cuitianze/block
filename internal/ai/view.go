@@ -573,7 +573,6 @@ func (c *Controller) deleteConversation(id uint64) {
 	delete(c.runs, id)
 	if c.currentID == id {
 		c.clearStreamRedrawLocked()
-		c.clearActivePlanLocked()
 		c.currentID = 0
 		c.draftPluginMode = false
 		c.draftText = ""

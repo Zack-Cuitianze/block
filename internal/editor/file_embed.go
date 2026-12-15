@@ -36,7 +36,7 @@ type fileEmbed struct {
 }
 
 func (s *Session) embedLink(b *model.Block) string {
-	if b == nil || b.Kind != model.BlockParagraph || b.QuoteDepth != 0 || s.minimal || s.previewMedia != nil || s.planReview != nil || len(b.Spans) != 1 {
+	if b == nil || b.Kind != model.BlockParagraph || b.QuoteDepth != 0 || s.minimal || s.previewMedia != nil || len(b.Spans) != 1 {
 		return ""
 	}
 	sp := b.Spans[0]

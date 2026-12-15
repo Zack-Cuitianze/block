@@ -901,31 +901,20 @@ func RunAll(baseTempDir string) (*Report, error) {
 
 		ws.AI().NewConversation()
 		ws.AI().SendPrompt("请 createNote 新建")
+		createdPath := filepath.Join(nbDir, "AI 新建笔记.md")
 		if err := waitUntil(2*time.Second, func() bool {
-			return ws.AI().ActivePlan() != nil
+			if ws.AI().IsStreaming() {
+				return false
+			}
+			_, err := os.Stat(createdPath)
+			return err == nil
 		}); err != nil {
-			return "", err
+			return "", fmt.Errorf("expected created note on disk after direct write: %w", err)
 		}
-		plan := ws.AI().ActivePlan()
-		createdPath := filepath.Join(nbDir, plan.Page+".md")
-		if _, err := os.Stat(createdPath); !os.IsNotExist(err) {
-			return "", fmt.Errorf("createNote wrote disk prematurely before Accept")
-		}
-		if err := ws.AI().AcceptPlan(plan.ConvID, plan.MsgIndex); err != nil {
-			return "", err
-		}
-		if _, err := os.Stat(createdPath); err != nil {
-			return "", fmt.Errorf("expected created note on disk after Accept: %w", err)
-		}
-		if err := ws.AI().UndoPlan(plan.ConvID, plan.MsgIndex); err != nil {
-			return "", err
-		}
-		if _, err := os.Stat(createdPath); !os.IsNotExist(err) {
-			return "", fmt.Errorf("expected created note removed after UndoPlan")
-		}
+		_ = os.Remove(createdPath)
 		ws.AI().SetOpen(false)
 		tt.Frame()
-		return "AI cover/deck/picker/IME/process/question/approval/plan all passed", nil
+		return "AI cover/deck/picker/IME/process/question/approval/direct-write all passed", nil
 	}); err != nil {
 		rep.TotalTime = time.Since(startAll)
 		return rep, err
@@ -1710,20 +1699,17 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected IsLiveProviderReady() == true after configuring live HTTP provider")
 		}
 
-		// 22a. Multi-turn chat SSE -> BatchPlan -> AcceptPlan
+		// 22a. Multi-turn chat SSE -> direct executeBatchPlan write
 		ws.AI().NewConversation()
 		ws.AI().SendPrompt("通过真实 SSE 更新当前笔记")
 		if err := waitUntil(3*time.Second, func() bool {
-			return !ws.AI().IsStreaming() && ws.AI().ActivePlan() != nil
+			if ws.AI().IsStreaming() {
+				return false
+			}
+			got, _ := ws.ReadNote(liveNote)
+			return strings.Contains(got, "Chat Plan Updated Sentence.")
 		}); err != nil {
-			return "", fmt.Errorf("live HTTP SSE chat plan timeout: %w", err)
-		}
-		ap := ws.AI().ActivePlan()
-		if err := ws.AI().AcceptPlan(ap.ConvID, ap.MsgIndex); err != nil {
-			return "", err
-		}
-		if got, _ := ws.ReadNote(liveNote); !strings.Contains(got, "Chat Plan Updated Sentence.") {
-			return "", fmt.Errorf("expected accepted SSE BatchPlan content, got %q", got)
+			return "", fmt.Errorf("live HTTP SSE chat direct write timeout: %w", err)
 		}
 
 		// 22b. Live Inline AI (`tb-ai` -> type prompt -> Enter -> wait for live HTTP SSE -> `ai-accept`)

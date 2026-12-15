@@ -366,10 +366,8 @@ func (h *embedHost) SearchWorkspace(string, bool) ([]model.SearchHit, error) { r
 func (h *embedHost) ReadNote(string) (string, error)                         { return "", nil }
 func (h *embedHost) WriteNote(string, string) error                          { return nil }
 func (h *embedHost) OpenNote(string, int) error                              { return nil }
-func (h *embedHost) PreviewPlanInEditor(*model.BatchPlan) error              { return nil }
-func (h *embedHost) ApplyBatchPlan(*model.BatchPlan) error                   { return nil }
-func (h *embedHost) RejectBatchPlan(string) error                            { return nil }
-func (h *embedHost) UndoLastPlan(*model.BatchPlan) error                     { return nil }
+func (h *embedHost) FlushNoteForExternalWrite(string)                        {}
+func (h *embedHost) NotifyExternalFileChanged(string)                        {}
 func (h *embedHost) OpenSettings(string)                                     {}
 func (h *embedHost) RequestRedraw() {
 	if h != nil && h.onRedraw != nil {

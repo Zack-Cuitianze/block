@@ -59,10 +59,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.imageFrameGen++
 	s.trimImageCacheLocked("")
 	s.imageMu.Unlock()
-	// A pending AI plan must be accepted before the note can be edited.
-	s.planBaseReadOnly = readOnly
-	s.syncPlanReview()
-	readOnly = readOnly || s.planReview != nil
 	s.readOnly = readOnly
 	s.framePathHover = nil
 	s.frameTabChildFocused = false
@@ -341,12 +337,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							s.virtIndex.drawing[s.doc.Blocks[i].ID] = struct{}{}
 						}
 						meta := s.frameBlockMetaAt(i, frameMeta)
-						if handled, hov := s.renderPlanReviewRow(c, i, meta); handled {
-							if hov {
-								nextHover = i
-							}
-							return
-						}
 						hovered := s.renderBlockRowMeta(c, i, readOnly, meta, &pal)
 						if hovered {
 							nextHover = i
@@ -621,11 +611,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			s.hoveredAnnotID = s.frameAnnotations.hovered
 			c.Invalidate()
 		}
-		if pr := s.planReview; pr != nil && pr.action != nil {
-			action := pr.action
-			pr.action = nil
-			action()
-		}
 		s.renderMediaLightbox(c)
 		s.renderMindMapFullscreen(c, readOnly)
 		s.renderMindMapTutorialOverlay(c, readOnly)
@@ -748,11 +733,6 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 		} else if s.hasAnyOverlayOpen() {
 			s.closeTransientOverlays()
 		}
-	}
-	// A pending plan makes MindMaps read-only, so the canvas yields ⌘↵ / ⌘⌫ to
-	// plan review; MindMap text inputs (find, source) keep their own keys.
-	if !s.externalFocus && (!mindMapFocused || !c.FocusTakesText()) && !inlineTitleFocused {
-		s.handlePlanReviewShortcuts(c, annotInputFocused)
 	}
 	if readOnly || s.externalFocus {
 		return

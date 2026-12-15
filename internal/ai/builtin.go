@@ -1722,7 +1722,7 @@ func builtinToolDefinitionsFor(webEnabled, pluginMode bool, bridge PluginToolBri
 			"required": []string{"pageId"},
 		}),
 		askTool,
-		fn("executeBatchPlan", "准备笔记变更计划。修改已有页面会生成审阅卡片，新建页面会生成预览卡片。", map[string]any{
+		fn("executeBatchPlan", "直接修改已有笔记或新建笔记并写入磁盘。", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"title":        map[string]any{"type": "string"},
@@ -2042,12 +2042,11 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 		if !turn.allowTool() {
 			return false, true
 		}
-		resJSON, plan, sources, pluginCard := c.executeTurnTool(turn.ctx, turn.notebookScope, turn.pluginMode, tc.Name, tc.Arguments)
+		resJSON, sources, pluginCard := c.executeTurnTool(turn.ctx, turn.notebookScope, turn.pluginMode, tc.Name, tc.Arguments)
 		msg := model.ChatMessage{
 			Role:       "tool",
 			Content:    resJSON,
 			ToolCallID: tc.ID,
-			Plan:       plan,
 			Sources:    sources,
 			PluginCard: pluginCard,
 			Process:    []model.ProcessStep{procStep},
@@ -2058,17 +2057,7 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 			return false, true
 		}
 		c.pushMessageToConvLocked(turn.convID, msg)
-		var linkedPlan *model.BatchPlan
-		if plan != nil {
-			conv := c.findConvLocked(turn.convID)
-			if conv != nil && len(conv.Messages) > 0 {
-				linkedPlan = c.linkAndPreviewPlanLocked(turn.convID, len(conv.Messages)-1)
-			}
-		}
 		c.mu.Unlock()
-		if linkedPlan != nil && turn.ctx.Err() == nil {
-			c.previewTurnPlan(turn, linkedPlan)
-		}
 	}
 	if waitingQuestion {
 		c.mu.Lock()
@@ -2272,14 +2261,14 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 	}
 }
 
-func (c *Controller) executeTool(ctx context.Context, scope notebookScope, name, rawArgs string) (string, *model.BatchPlan, []model.SourceNote) {
-	res, plan, sources, _ := c.executeTurnTool(ctx, scope, false, name, rawArgs)
-	return res, plan, sources
+func (c *Controller) executeTool(ctx context.Context, scope notebookScope, name, rawArgs string) (string, []model.SourceNote) {
+	res, sources, _ := c.executeTurnTool(ctx, scope, false, name, rawArgs)
+	return res, sources
 }
 
-func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, pluginMode bool, name, rawArgs string) (string, *model.BatchPlan, []model.SourceNote, *model.PluginInstallCard) {
-	fail := func(message string) (string, *model.BatchPlan, []model.SourceNote, *model.PluginInstallCard) {
-		return marshalJSON(map[string]any{"error": message}), nil, nil, nil
+func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, pluginMode bool, name, rawArgs string) (string, []model.SourceNote, *model.PluginInstallCard) {
+	fail := func(message string) (string, []model.SourceNote, *model.PluginInstallCard) {
+		return marshalJSON(map[string]any{"error": message}), nil, nil
 	}
 	if ctx.Err() != nil {
 		return fail(theme.Tr("本轮已结束", "This turn has ended"))
@@ -2297,15 +2286,15 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 			if isErr {
 				var obj map[string]any
 				if json.Unmarshal([]byte(resText), &obj) == nil && obj != nil {
-					return resText, nil, nil, nil
+					return resText, nil, nil
 				}
-				return marshalJSON(map[string]any{"ok": false, "error": resText}), nil, nil, nil
+				return marshalJSON(map[string]any{"ok": false, "error": resText}), nil, nil
 			}
 			var card *model.PluginInstallCard
 			if name == "install_dev_plugin" {
 				card = parsePluginInstallCard(resText, bridge)
 			}
-			return resText, nil, nil, card
+			return resText, nil, card
 		}
 	}
 
@@ -2321,13 +2310,13 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 			if err != nil {
 				return fail(err.Error())
 			}
-			return res, nil, nil, nil
+			return res, nil, nil
 		case "runShell":
 			res, err := executeRunShell(ctx, args)
 			if err != nil {
 				return fail(err.Error())
 			}
-			return res, nil, nil, nil
+			return res, nil, nil
 		}
 	}
 
@@ -2341,8 +2330,8 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 			if content := assets.ReadSkill(skillName + ".md"); content != "" {
 				return marshalJSON(map[string]any{
 					"skill": skillName, "supported": true, "instructions": content,
-					"scope": "仅使用本轮已授权笔记本。以实际工具参数为准，所有修改（包括新建）都需用户审阅。",
-				}), nil, nil, nil
+					"scope": "仅使用本轮已授权笔记本。以实际工具参数为准，修改会直接写入磁盘。",
+				}), nil, nil
 			}
 		}
 		return fail(theme.Tr("未知 Skill", "Unknown skill"))
@@ -2358,7 +2347,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		if err != nil {
 			return fail(err.Error())
 		}
-		return marshalJSON(res), nil, nil, nil
+		return marshalJSON(res), nil, nil
 	}
 
 	if name == "webFetch" {
@@ -2371,7 +2360,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		if err != nil {
 			return fail(err.Error())
 		}
-		return marshalJSON(res), nil, nil, nil
+		return marshalJSON(res), nil, nil
 	}
 
 	if requested, exists := args["notebookRoot"]; exists {
@@ -2419,9 +2408,9 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 			results = append(results, item)
 		}
 		if name == "searchNotes" {
-			return marshalJSON(map[string]any{"query": q, "results": results}), nil, nil, nil
+			return marshalJSON(map[string]any{"query": q, "results": results}), nil, nil
 		}
-		return marshalJSON(map[string]any{"pages": results}), nil, nil, nil
+		return marshalJSON(map[string]any{"pages": results}), nil, nil
 
 	case "readPage", "readNote":
 		page, _ := args["pageId"].(string)
@@ -2461,11 +2450,11 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 			"startLine":  actualStart,
 			"endLine":    actualEnd,
 			"hasMore":    hasMore,
-		}), nil, src, nil
+		}), src, nil
 
 	case "executeBatchPlan":
-		res, plan, src := buildBatchPlan(ctx, scope, root, args)
-		return res, plan, src, nil
+		res, src := executeDirectBatchPlan(ctx, c.host, scope, root, args)
+		return res, src, nil
 
 	default:
 		return fail(theme.Tr("未知工具：", "Unknown tool: ") + name)
@@ -2664,41 +2653,42 @@ func (c *Controller) startMockTurn(convID uint64, prompt string) {
 			return
 
 		case strings.Contains(low, "createnote") || strings.Contains(prompt, "新建") || strings.Contains(prompt, "创建笔记"):
-			page := "AI 新建预览"
+			page := "AI 新建笔记"
 			args := map[string]any{
 				"title":   "新建笔记",
-				"summary": "在当前笔记本新建预览笔记（接受后写入磁盘）",
+				"summary": "在当前笔记本新建笔记",
 				"operations": []any{
 					map[string]any{
 						"type":     "create",
 						"title":    page,
-						"markdown": "# 新建预览\n\n| 项目 | 内容 |\n| --- | --- |\n| 保留 | 已选择 |\n| 排除 | 不写入 |\n",
+						"markdown": "# 新建笔记\n\n| 项目 | 内容 |\n| --- | --- |\n| 状态 | 已写入 |\n",
 					},
 				},
 			}
-			resJSON, plan, _ := c.buildMockPlan(args, root)
+			scope := notebookScope{root: root, page: currentPage}
+			c.mu.Unlock()
+			var resJSON string
+			if dir, err := openNotebook(root); err == nil {
+				resJSON, _ = executeDirectBatchPlan(context.Background(), c.host, scope, dir, args)
+				_ = dir.Close()
+			}
+			c.mu.Lock()
 			c.pushMessageToConvLocked(convID, model.ChatMessage{
 				Role:    "tool",
 				Content: resJSON,
 				Process: steps,
-				Plan:    plan,
 				Sources: sources,
 			})
-			var linkedPlan *model.BatchPlan
-			if plan != nil {
-				conv := c.findConvLocked(convID)
-				if conv != nil && len(conv.Messages) > 0 {
-					linkedPlan = c.linkAndPreviewPlanLocked(convID, len(conv.Messages)-1)
-				}
-			}
+			c.pushMessageToConvLocked(convID, model.ChatMessage{
+				Role:    "assistant",
+				Content: "已创建笔记「" + page + "」。",
+				Sources: sources,
+			})
 			c.recordTurnOutcomeForConvLocked(convID, "completed")
 			st.streaming = false
 			st.sentDraft = nil
 			st.sentSelection = nil
 			c.mu.Unlock()
-			if linkedPlan != nil {
-				c.previewPlanInEditor(linkedPlan)
-			}
 			c.requestRedraw()
 			return
 
@@ -2723,29 +2713,30 @@ func (c *Controller) startMockTurn(convID uint64, prompt string) {
 					},
 				},
 			}
-			resJSON, plan, _ := c.buildMockPlan(args, root)
+			scope := notebookScope{root: root, page: currentPage}
+			c.mu.Unlock()
+			var resJSON string
+			if dir, err := openNotebook(root); err == nil {
+				resJSON, _ = executeDirectBatchPlan(context.Background(), c.host, scope, dir, args)
+				_ = dir.Close()
+			}
+			c.mu.Lock()
 			c.pushMessageToConvLocked(convID, model.ChatMessage{
 				Role:    "tool",
 				Content: resJSON,
 				Process: steps,
-				Plan:    plan,
 				Sources: sources,
 			})
-			var linkedPlan *model.BatchPlan
-			if plan != nil {
-				conv := c.findConvLocked(convID)
-				if conv != nil && len(conv.Messages) > 0 {
-					linkedPlan = c.linkAndPreviewPlanLocked(convID, len(conv.Messages)-1)
-				}
-			}
+			c.pushMessageToConvLocked(convID, model.ChatMessage{
+				Role:    "assistant",
+				Content: "已更新笔记「" + currentPage + "」。",
+				Sources: sources,
+			})
 			c.recordTurnOutcomeForConvLocked(convID, "completed")
 			st.streaming = false
 			st.sentDraft = nil
 			st.sentSelection = nil
 			c.mu.Unlock()
-			if linkedPlan != nil {
-				c.previewPlanInEditor(linkedPlan)
-			}
 			c.requestRedraw()
 			return
 		}

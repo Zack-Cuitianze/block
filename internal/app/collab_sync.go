@@ -685,7 +685,7 @@ func (wc *workspaceCollab) start(path string) {
 	w := wc.w
 	w.mu.RLock()
 	sess := w.sessions[clean]
-	unsupported := w.virtualPreview[clean] || w.draftTabs[clean]
+	unsupported := w.draftTabs[clean]
 	w.mu.RUnlock()
 	if unsupported || isDraftTabPath(clean) {
 		wc.setProblem(clean, theme.Tr("请先打开一篇已保存的笔记。", "Open a saved note first."))

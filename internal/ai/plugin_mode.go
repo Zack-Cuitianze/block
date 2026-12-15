@@ -100,7 +100,6 @@ func (c *Controller) OpenPluginCreator(prefillIdea string) {
 func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.mu.Lock()
 	c.saveTabDraftLocked()
-	c.clearActivePlanLocked()
 	delete(c.tabDrafts, 0)
 	delete(c.runs, 0)
 	c.currentID = 0
