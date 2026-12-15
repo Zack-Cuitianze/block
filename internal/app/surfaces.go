@@ -50,6 +50,7 @@ type TabSurface struct {
 	IsVideo              bool
 	IsAudio              bool
 	IsPDF                bool
+	inlinePDF            bool
 	PluginViewerPluginID string
 	PluginViewerID       string
 	PluginViewerEditable bool

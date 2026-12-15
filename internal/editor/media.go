@@ -127,8 +127,12 @@ func (s *Session) ImportImageFiles(paths []string, targetID model.BlockID, repla
 }
 
 func (s *Session) importFiles(paths []string, targetID model.BlockID, replace, imagesOnly, clipboard bool) int {
+	return s.insertImportedBlocks(s.copyFileAssets(paths, imagesOnly, clipboard), targetID, replace)
+}
+
+func (s *Session) copyFileAssets(paths []string, imagesOnly, clipboard bool) []model.Block {
 	if s.doc == nil || s.readOnly || len(paths) == 0 {
-		return 0
+		return nil
 	}
 	var root *os.Root
 	defer func() {
@@ -207,10 +211,7 @@ func (s *Session) importFiles(paths []string, targetID model.BlockID, replace, i
 			break
 		}
 	}
-	if len(inserted) == 0 {
-		return 0
-	}
-	return s.insertImportedBlocks(inserted, targetID, replace)
+	return inserted
 }
 
 func validatedAssetExtension(raw []byte, prefix, ext string) (string, error) {

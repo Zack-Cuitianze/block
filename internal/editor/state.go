@@ -66,6 +66,8 @@ const (
 	cmdMindMapToggleLayout
 	cmdMindMapFullscreen
 	cmdMindMapExport
+	cmdEmbedToggle
+	cmdEmbedTab
 	cmdExtension
 )
 
@@ -413,6 +415,8 @@ type Session struct {
 	codeCopiedBlock   model.BlockID
 	codeCopiedUntil   time.Time
 
+	fileEmbeds map[model.BlockID]*fileEmbed
+
 	// MindMap block UI
 	mindMapStates            map[model.BlockID]*mindmap.BlockState
 	mindMapHistoryTarget     model.BlockID // hovered or fullscreen in the last rendered frame
@@ -707,6 +711,7 @@ func (s *Session) SetNotePath(p string) {
 	old := s.notePath
 	moveFoldMemory(old, p)
 	s.notePath = p
+	s.releaseEmbeds()
 	if !s.inlineTitleEditing {
 		s.inlineTitleDraft = inlineTitleDisplayName(p)
 		s.inlineTitleErr = ""
@@ -971,6 +976,8 @@ func (s *Session) Close() {
 	s.rememberFolds()
 	s.cancelInlineAI()
 	s.disposeMindMaps()
+	s.releaseEmbeds()
+	clear(s.fileEmbeds)
 	s.resetMedia()
 	s.resetPathProbeCache()
 	clear(s.textLayoutCache)
@@ -1001,6 +1008,7 @@ func (s *Session) ParkInactive() {
 		}
 	}
 	s.pauseMindMapTutorials()
+	s.releaseEmbeds()
 }
 
 // TrimInactiveCaches drops decoded bitmaps and transient layout caches on background tabs
@@ -1015,6 +1023,7 @@ func (s *Session) TrimInactiveCaches() {
 		}
 	}
 	s.pauseMindMapTutorials()
+	s.releaseEmbeds()
 	s.imageMu.Lock()
 	clear(s.imageCache)
 	clear(s.imageLastFrame)

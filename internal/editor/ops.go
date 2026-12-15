@@ -5823,7 +5823,15 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 				blk = &s.doc.Blocks[bi]
 			}
 		}
-		return allHandleMenuItems(s.blockMenu.BlockIdx, n, hasFM, blk)
+		items := allHandleMenuItems(s.blockMenu.BlockIdx, n, hasFM, blk)
+		if s.embedLink(blk) != "" {
+			label := theme.Tr("展开", "Expand")
+			if st := s.fileEmbeds[blk.ID]; st != nil && st.open {
+				label = theme.Tr("作为链接", "Show as link")
+			}
+			items = append([]blockMenuItem{{Kind: cmdEmbedToggle, Label: label}, {Kind: cmdEmbedTab, Label: theme.Tr("在标签页打开", "Open in tab")}, {Separator: true}}, items...)
+		}
+		return items
 	}
 	all := slices.DeleteFunc(allSlashItems(), func(it blockMenuItem) bool {
 		if s.minimal {
@@ -6047,6 +6055,15 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 		(b.PlainText() == "" || strings.HasPrefix(b.PlainText(), "/") || strings.HasPrefix(b.PlainText(), "、"))
 
 	switch cmd {
+	case cmdEmbedToggle, cmdEmbedTab:
+		if link := s.embedLink(b); link != "" {
+			if cmd == cmdEmbedTab {
+				s.openEmbedTab(svc, link)
+			} else {
+				s.toggleEmbed(b.ID, link)
+			}
+		}
+		return
 	case cmdMediaFullscreen:
 		if b.Kind == model.BlockImage && strings.TrimSpace(b.ImageSrc) != "" {
 			s.OpenMediaLightbox(b.ID)

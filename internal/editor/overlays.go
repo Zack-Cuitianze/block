@@ -2273,6 +2273,10 @@ func cmdIcon(cmd blockCmdKind) icons.Icon {
 		return icons.ArrowDown
 	case cmdDelete:
 		return icons.Trash
+	case cmdEmbedToggle:
+		return icons.Maximize
+	case cmdEmbedTab:
+		return icons.LinkOpen
 	case cmdMediaFullscreen:
 		return icons.Maximize
 	case cmdAlignLeft:

@@ -24,6 +24,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/media"
+	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
@@ -140,14 +141,15 @@ var (
 )
 
 type htmlPreviewSession struct {
-	page        *mygo.Page
-	dir         string
-	entryName   string
-	filePath    string
-	kind        previewShellKind
-	isSVG       bool
-	getLiveHTML func() (string, bool)
-	getTheme    func() previewThemeColors
+	inlineTarget *model.VerifiedFileTarget
+	page         *mygo.Page
+	dir          string
+	entryName    string
+	filePath     string
+	kind         previewShellKind
+	isSVG        bool
+	getLiveHTML  func() (string, bool)
+	getTheme     func() previewThemeColors
 }
 
 var htmlPreviewSessions = struct {
@@ -857,7 +859,16 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	f, info, err := openHTMLPreviewFile(sess.dir, relPath)
+	var f *os.File
+	var info os.FileInfo
+	if sess.inlineTarget != nil {
+		if sess.kind == previewKindHTML {
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'")
+		}
+		f, info, err = openInlineAsset(sess.inlineTarget, relPath)
+	} else {
+		f, info, err = openHTMLPreviewFile(sess.dir, relPath)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, errHTMLPreviewPathBlocked):

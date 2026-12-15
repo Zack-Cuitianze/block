@@ -54,6 +54,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.bumpDocRev()
 	}
 	s.pruneOrphanVideoPlayers()
+	s.pruneEmbeds()
 	s.imageMu.Lock()
 	s.imageFrameGen++
 	s.trimImageCacheLocked("")
@@ -1393,7 +1394,11 @@ func (s *Session) renderBlockBody(c *ui.Context, line ui.Element, idx int, b *mo
 	case model.BlockCode, model.BlockRawHTML:
 		s.renderCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 	default:
-		s.renderRichTextBlock(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
+		if link := s.embedLink(b); link != "" {
+			s.renderFileEmbed(c, line, idx, b, link, isFocused, isHovered, readOnly, deleteArmed)
+		} else {
+			s.renderRichTextBlock(c, line, idx, b, isFocused, isHovered, readOnly, deleteArmed)
+		}
 	}
 	if !s.minimal {
 		if b.Kind.IsHeading() && s.folded[b.ID] {

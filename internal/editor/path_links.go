@@ -1383,7 +1383,15 @@ func resolveMarkdownLocalTarget(rawLink, noteDir, projectRoot string, anchor pat
 	return resolveConfinedRelativePath(decoded, noteDir, projectRoot, anchor, 0, 0)
 }
 
-func prepareConfinedTargetAction(res resolvedPathTarget, markdownLinkOnly bool, hasHost bool) preparedPathAction {
+type confinedOpenMode uint8
+
+const (
+	openInlinePath confinedOpenMode = iota
+	openMarkdownLink
+	openFileEmbed
+)
+
+func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, hasHost bool) preparedPathAction {
 	if !res.exists || res.confineRoot == "" || res.confineRel == "" {
 		if res.permErr {
 			return preparedPathAction{kind: pathActionPermissionDenied}
@@ -1423,7 +1431,7 @@ func prepareConfinedTargetAction(res resolvedPathTarget, markdownLinkOnly bool, 
 	}
 	realAbsPath := filepath.Clean(filepath.Join(res.confineRoot, resolvedRel))
 	if linfo.IsDir() {
-		if markdownLinkOnly {
+		if mode != openInlinePath {
 			return preparedPathAction{}
 		}
 		if isMacOSPackageBundle(res.absPath) || isMacOSPackageBundle(realAbsPath) {
@@ -1467,7 +1475,17 @@ func prepareConfinedTargetAction(res resolvedPathTarget, markdownLinkOnly bool, 
 		EnforceIdentity: true,
 	}
 
-	if markdownLinkOnly {
+	if mode == openFileEmbed {
+		if !files.IsHTMLPath(realAbsPath) && !files.IsPDFPath(realAbsPath) {
+			return preparedPathAction{}
+		}
+		cf, err := files.ClassifyFileHandle(realAbsPath, f, fInfo)
+		if err != nil || (cf.Kind != model.OpenKindSource && cf.Kind != model.OpenKindPreview) {
+			return preparedPathAction{}
+		}
+		return preparedPathAction{kind: pathActionOpenClassified, target: verified, classified: cf}
+	}
+	if mode == openMarkdownLink {
 		if files.IsMarkdown(realAbsPath) && hasHost {
 			cf, cfErr := files.ClassifyFileHandle(realAbsPath, f, fInfo)
 			if cfErr != nil {
@@ -1606,7 +1624,7 @@ func prepareAbsoluteTargetAction(res resolvedPathTarget, hasHost bool) preparedP
 
 func prepareResolvedPathAction(res resolvedPathTarget, hasHost bool) preparedPathAction {
 	if res.confineRoot != "" {
-		return prepareConfinedTargetAction(res, false, hasHost)
+		return prepareConfinedTargetAction(res, openInlinePath, hasHost)
 	}
 	return prepareAbsoluteTargetAction(res, hasHost)
 }
@@ -1774,7 +1792,7 @@ func (s *Session) openLocalMarkdownLink(svc ui.Services, rawLink string) {
 	}
 	s.runPathAction(svc, func(noteDir, projRoot string, anchor pathScopeAnchor, hasHost bool) preparedPathAction {
 		res := resolveMarkdownLocalTarget(rawLink, noteDir, projRoot, anchor)
-		act := prepareConfinedTargetAction(res, true, hasHost)
+		act := prepareConfinedTargetAction(res, openMarkdownLink, hasHost)
 		if act.kind == pathActionNone && !res.exists && !res.permErr {
 			return preparedPathAction{kind: pathActionNotFound}
 		}

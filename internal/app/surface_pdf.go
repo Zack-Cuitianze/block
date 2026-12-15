@@ -523,6 +523,9 @@ func (s *TabSurface) renderPDFPreview(
 
 		topPad := previewTop + theme.Space20
 		bottomPad := pdfDockBottomClear
+		if s.inlinePDF {
+			bottomPad = theme.Space20
+		}
 		pageGap := theme.Space16
 
 		slots := make([]pdfPageSlot, len(pageSizes))
@@ -650,6 +653,9 @@ func (s *TabSurface) renderPDFPreview(
 			lastVis = min(len(slots)-1, 1)
 		}
 		if !st.hasPendingPg && bestPage >= 0 && bestPage < len(slots) {
+			if s.inlinePDF && st.currentPage != bestPage {
+				c.Invalidate()
+			}
 			st.currentPage = bestPage
 		}
 
@@ -703,7 +709,9 @@ func (s *TabSurface) renderPDFPreview(
 				})
 		})
 
-		s.renderPDFToolbarDock(c, pal, len(slots), scale, onReveal, onOpenExternal)
+		if !s.inlinePDF {
+			s.renderPDFToolbarDock(c, pal, len(slots), scale, onReveal, onOpenExternal)
+		}
 	})
 }
 
