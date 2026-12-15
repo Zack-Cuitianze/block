@@ -1,10 +1,76 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T13:36:25.775Z",
-  "latest_version": "1.0.1176",
-  "latest_tag": "v1.0.1176",
+  "updated_at": "2026-12-15T13:57:53.019Z",
+  "latest_version": "1.0.1181",
+  "latest_tag": "v1.0.1181",
   "releases": [
+    {
+      "version": "1.0.1181",
+      "tag": "v1.0.1181",
+      "published_at": "2026-12-15T13:57:51Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1181",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Block 菜单：猫图标换成真实应用图标，系统菜单栏新增「打开官网」。",
+          "Windows：关闭窗口后默认在后台运行，可从系统托盘重新打开或退出，也可在设置中关闭此行为。"
+        ],
+        "fixes": [
+          "模型选择器：对话和批注均可用 Ctrl 或 Command 加上方向键提升思考强度，加下方向键降低强度。",
+          "系统托盘：修复部分版本开启后台运行后，关闭窗口仍会退出的问题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Block menu: shows the real app icon, and the system menu bar now has Open Website.",
+          "Windows: Closing the window now keeps Block running in the background by default. Reopen or quit Block from the system tray, or turn this off in Settings."
+        ],
+        "fixes": [
+          "Model picker: Use Ctrl or Command with Up to increase thinking effort or Down to decrease it in chats and annotations.",
+          "System tray: Fixed an issue where closing the window could quit Block even when background mode was enabled."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-macos-arm64.dmg",
+          "size": 42357957,
+          "sha256": "217460112af3d8b31f0e15d4b960a5206f09c0bfc31704f7b2eb94201665e8c8"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-macos-x64.dmg",
+          "size": 45394486,
+          "sha256": "fddd9fd7089fa08973e08eb9e7b84a4a76af28581d751969bbfa8c085691b54e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-windows-x64-setup.exe",
+          "size": 40445048,
+          "sha256": "c4407f9f4915f01e6f502db739c496e6027d207beaad1fceda04c7caed13b5ea"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-linux-x64.deb",
+          "size": 41248130,
+          "sha256": "1614dc614e35b883f2274628ce719e9c81dff6d20048c65f18f446926cc72e59"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1181/block-linux-x64.AppImage",
+          "size": 50117112,
+          "sha256": "facc2d8f653876bcd2b4678037c3a55597fb0064ddff3f5308cf96bcb523553a"
+        }
+      ]
+    },
     {
       "version": "1.0.1176",
       "tag": "v1.0.1176",
@@ -30,172 +96,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-arm64.dmg",
-          "size": 42360999,
-          "sha256": "d2acbf28a0628d136e42e5a4b9a87ce2f22176dc76b651b71e3a53a8b71259db"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-x64.dmg",
-          "size": 45385388,
-          "sha256": "987aab4f3ae714219fe9432f1c875f4c12ab15daa0d4e747d28e9ce271e4aec8"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-windows-x64-setup.exe",
-          "size": 40443634,
-          "sha256": "e550b4a3ee661bee115aa68aa1a64511bd67698897657fd3a7a6085cb86b9cfd"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64.deb",
-          "size": 41248240,
-          "sha256": "f10c57f5d5481dcdc62f0e371cfd84b1b5267fc25546cbdd2acf7bec853305ac"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64.AppImage",
-          "size": 50108920,
-          "sha256": "a0656e2c93b3ef9eaedd06e399054ceec144970e57fbe2045a140d5ef474e63b"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1174",
-          "from_sha256": "cb4ab66e69220ca5277c851b5f348f35dd6df7f565c7fb32277e5d5f024792ab",
-          "to_sha256": "a0656e2c93b3ef9eaedd06e399054ceec144970e57fbe2045a140d5ef474e63b",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "size": 28314313,
-          "sha256": "0ab7649840bd20903120a5b47965e49c145a7eee41602eb7da69d13556f5721d"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1171",
-          "from_sha256": "2b869bea6d6213e5952443885a3c89046bdf0f0506b8d28072cea05f9bddef5d",
-          "to_sha256": "a0656e2c93b3ef9eaedd06e399054ceec144970e57fbe2045a140d5ef474e63b",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "size": 29335441,
-          "sha256": "b69cf7a3f8b26377369da8bb8befce8b9eb74b427eb2319fb37701e557fb9c08"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1153",
-          "from_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "to_sha256": "a0656e2c93b3ef9eaedd06e399054ceec144970e57fbe2045a140d5ef474e63b",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "size": 32358181,
-          "sha256": "bc5f117fb7c706fb924951270048b129e4a47dd31a987a910daf9a14402a3c05"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1174",
-          "from_sha256": "a3a934f08baa84d253e75d9399fa6c0cccc7347074e8772fc44eecaf04f8bbec",
-          "to_sha256": "0fe7383a5506f3020cf487029741f61abdc436830001218e68421a9f3a63688c",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-arm64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "size": 10470037,
-          "sha256": "2934188383b2b6d8040fa5225dde33322ff9dd43f99e713b95898ee7750eeab1"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1171",
-          "from_sha256": "11d05a045628de6f727614108d26e06fe0827c36457b2f26f58466c075334bd4",
-          "to_sha256": "0fe7383a5506f3020cf487029741f61abdc436830001218e68421a9f3a63688c",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-arm64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "size": 11354957,
-          "sha256": "045b60f6da4202e555ce01359849671c44151688b81df6d1af9cfd81640683f9"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1153",
-          "from_sha256": "11decc2ddf944cec99c9db085d29f4cc2eb5b9beb41c169857fe053d9ed4c04e",
-          "to_sha256": "0fe7383a5506f3020cf487029741f61abdc436830001218e68421a9f3a63688c",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-arm64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "size": 15401265,
-          "sha256": "66b6e96045cff81467718d9a0f990cfd217999d02b05f56e833b7b341525a612"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1174",
-          "from_sha256": "47f16770e8447744e4967b8dc9ac78b58100508d834aeb87e5f5af3e2230f45a",
-          "to_sha256": "4ca383952afcec0b9adbeae06bb34aa547158ce378d57d7b199cd9efb41443dc",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "size": 11190681,
-          "sha256": "4d3d71cfccb13dd68e03c48aee8e85c31ce38096aba48cc7de65e30429f76f58"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1171",
-          "from_sha256": "3e72eb8e97844f90c03dcc0fa0eb24c3c075e45ce27524d67df4fe229ee084df",
-          "to_sha256": "4ca383952afcec0b9adbeae06bb34aa547158ce378d57d7b199cd9efb41443dc",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "size": 11947433,
-          "sha256": "96dc0ffa567db0906ae927772f03bef39932bb967c58e0b6e3b8b970b78fd53a"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1153",
-          "from_sha256": "0cc576f0887c21cca5b0a6136d89070f514c80378520d490b322f9732c2480d2",
-          "to_sha256": "4ca383952afcec0b9adbeae06bb34aa547158ce378d57d7b199cd9efb41443dc",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "size": 16067525,
-          "sha256": "58c8db415df4a70399d192bad03adc79490b9890706ddd58bba6b62212746c2f"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1174",
-          "from_sha256": "29161b8a14acb8594c9883bb3cc36316222e825bca2724de3a5f061c81419aee",
-          "to_sha256": "afaa6d537e52c47a35a5aa8696ab432b72721963cbb7c55c04b87ce24df1a2df",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-windows-x64-delta-1.0.1174-to-1.0.1176.bpatch",
-          "size": 10683589,
-          "sha256": "26f1d8e2d607ff4da0b738a1ea750dfc82d18026519a7eef41499621cb410608"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1171",
-          "from_sha256": "d5838ca79da8925f121f149ac0e8a57260b384c81ac7ad8fd173453934f7bbf5",
-          "to_sha256": "afaa6d537e52c47a35a5aa8696ab432b72721963cbb7c55c04b87ce24df1a2df",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-windows-x64-delta-1.0.1171-to-1.0.1176.bpatch",
-          "size": 11304461,
-          "sha256": "124e7a4653cff184d5af54c4a74f16390c58b452678939cd873bdb35a82ea108"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1153",
-          "from_sha256": "2704f0a6d63089c3d8b7032a07ec9028e009ff877d27bc4f293cf3cdadee31e4",
-          "to_sha256": "afaa6d537e52c47a35a5aa8696ab432b72721963cbb7c55c04b87ce24df1a2df",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-windows-x64-delta-1.0.1153-to-1.0.1176.bpatch",
-          "size": 15423681,
-          "sha256": "ab99395a32f58a96db123bdbffd8829003fc089715e149e218bede6439cea9d3"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1174",
@@ -2632,91 +2533,6 @@
           "Media Preview: Video covers and playback now share the same titlebar and display area, so the layout no longer jumps after loading."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1092",
-      "tag": "v1.0.1092",
-      "published_at": "2026-12-12T12:46:35Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1092",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "侧栏：正在共享的笔记会显示标记，局域网断开时会提示共享已暂停。",
-          "网页协同：扫码或打开链接即可在浏览器中直接编辑笔记，手机和电脑无需安装 Block。",
-          "外观：新增海洋主题，包含昼夜黑猫插画与侧栏海景，三种强调色可独立切换。",
-          "实时协同：网页和手机可直接编辑思维导图、表格和清单，并自动显示发起人的插件块与笔记附件。",
-          "桌面外观：Windows 和 Linux 预装素笺主题，应用商店提供澄光玻璃主题，并修复了启动时快速退出导致的崩溃。",
-          "网页协同：网页和手机共用 Block 编辑器，可直接编辑表格、思维导图、代码和插件块。"
-        ],
-        "improvements": [
-          "实时协同：局域网和自部署共享都需要发起人的 Block 保持在线，共享结束后旧链接随即失效。",
-          "顶栏：点击协同按钮即可开启共享并复制邀请链接，公网自部署改在设置中统一配置。",
-          "工具抽屉：协同和反馈默认收纳其中，支持图钉固定、右键收回和一键全部收起。",
-          "顶栏菜单：移除了与工具抽屉重复的协同入口。",
-          "海洋主题：未选择笔记时不再显示标题输入框，点击开始写作即可直接输入正文。",
-          "思维导图：精简右上角工具栏，侧键可撤销和重做，速查面板可独立滚动。",
-          "思维导图：更多菜单中去掉了与右下角重复的放大、缩小和适配画布入口。",
-          "界面图标：更新了侧栏、编辑工具、文件类型和 AI 服务的矢量图标。",
-          "界面布局：经典主题的商店和编辑区增加了留白，AI、反馈和插件面板的标题、宽度与全屏布局已统一。",
-          "工具抽屉：插件和内置工具统一在抽屉中管理，保留折叠操作，窄窗口下的标签布局更加稳定。",
-          "界面图标：统一了六种空状态插图、明暗猫标和预装素笺的窗口图标。",
-          "顶栏：协同按钮改为纯图标，共享时高亮且不可收回，点击仅打开面板；多文件管理和侧栏标签页标识也已补齐。",
-          "插件管理：插件入口和首选插件可按位置设置，菜单与状态栏统一收纳，并保护前台操作和文件显示偏好。",
-          "协同浮层：收紧了浮层尺寸、字号和按钮高度，与系统浮层比例保持一致。"
-        ],
-        "fixes": [
-          "笔记粘贴：多段引用保持为一整块，提示块、列表和待办项内的段落与嵌套层级也得以保留。",
-          "思维导图：设置页或弹窗打开时，导航快捷键不会再误改后台的导图。",
-          "插件块：窄窗口下长标签和内容会自动换行。",
-          "顶栏：红黄绿窗口按钮会随素笺与玻璃主题对齐，切换外观和缩放时留白同步调整。",
-          "顶栏：协同时保留完整按钮宽度，窄窗口下标签和插件不再被反复挤压。"
-        ],
-        "other": [
-          "README：三个系统的平台按钮已更新，并用手绘插画和昼夜海景串起海边游记。",
-          "应用商店：海洋主题插件已登记上架。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Sidebar: Notes being shared now show a marker, and a prompt appears when the LAN connection drops to pause sharing.",
-          "Web Collab: Scan a QR code or open a link to edit notes directly in a browser, with no need to install Block on phones or computers.",
-          "Appearance: The new Ocean theme adds day and night cat illustrations and a seaside sidebar scene, and the three accent colors can now be switched independently.",
-          "Collaboration: Mind maps, tables and checklists can be edited directly on the web and on phones, and the host's plugin blocks and note attachments are shown automatically.",
-          "Desktop Appearance: Windows and Linux now come with the Sujian theme preinstalled, the Store offers the Clear Glass theme, and a crash caused by quitting quickly at startup is fixed.",
-          "Web Collab: Web and phone clients now share the Block editor, so tables, mind maps, code and plugin blocks can be edited directly."
-        ],
-        "improvements": [
-          "Collaboration: LAN and self-hosted sharing now require the host's Block to stay online, and old links become invalid after sharing ends.",
-          "Titlebar: Clicking the collaboration button now starts sharing and copies the invite link, and public self-hosting is configured in Settings.",
-          "Tool Drawer: Collaboration and Feedback now live in the drawer by default. You can pin items, retract them with a right-click, or collapse everything at once.",
-          "Titlebar Menu: The duplicate collaboration entry has been removed from the More menu.",
-          "Ocean Theme: The title field is hidden when no note is selected, and clicking Start Writing takes you straight into the body.",
-          "Mind Map: The top-right toolbar is simplified, the mouse side buttons undo and redo, and the cheat sheet panel scrolls independently.",
-          "Mind Map: The More menu no longer repeats the zoom in, zoom out and fit-to-canvas options already at the bottom right.",
-          "Icons: Vector icons for the sidebar, editing tools, file types and AI services have been updated.",
-          "Layout: The Classic theme's Store and editor have more breathing room, and the AI, Feedback and Plugin panels now share consistent titles, widths and fullscreen layouts.",
-          "Tool Drawer: Plugins and built-in tools are now managed together in the drawer, collapse still works, and the tab layout stays stable in narrow windows.",
-          "Icons: The six empty-state illustrations, the light and dark cat marks and the Sujian window icon are now consistent.",
-          "Titlebar: The collaboration button is now icon-only and highlights while sharing. It cannot be retracted during sharing, and clicking it only opens the panel. Multi-file management and sidebar tab markers are also complete.",
-          "Plugins: Plugin entries and preferred plugins can be set by location, menus and the status bar share one consolidated layout, and foreground actions and file display preferences are protected.",
-          "Collab Panel: The collaboration panel is more compact, with adjusted font sizes and button heights to match system overlay proportions."
-        ],
-        "fixes": [
-          "Paste: Multi-paragraph quotes now stay together as one block, and paragraphs and nesting inside callouts, lists and to-do items are preserved.",
-          "Mind Map: Navigation shortcuts no longer change the background mind map while Settings or a dialog is open.",
-          "Plugin Blocks: Long labels and content now wrap in narrow windows.",
-          "Titlebar: On macOS, the traffic light buttons now align with the Sujian and Glass themes, and spacing adjusts when you switch appearance or zoom.",
-          "Titlebar: Buttons keep their full width while collaborating, so tabs and plugins no longer get squeezed in narrow windows."
-        ],
-        "other": [
-          "README: The platform buttons for all three systems are updated, and hand-drawn illustrations and day and night seascapes tie the seaside travelogue together.",
-          "Store: The Ocean theme plugin is now listed in the store."
-        ]
       },
       "assets": []
     }
