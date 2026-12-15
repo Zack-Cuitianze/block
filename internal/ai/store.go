@@ -255,6 +255,7 @@ type Controller struct {
 	questionUI          map[string]*questionUIState
 	approvalUI          map[string]*approvalUIState
 
+	ready                 chan struct{}
 	settingsFocused       model.BackendKind
 	settingsExpandedProv  string
 	settingsProbedOnce    bool
@@ -366,37 +367,163 @@ func PrepareController(dataDir string) func(model.WorkspaceHost, model.MarkdownC
 		Version: "Block",
 	}
 	ready := make(chan struct{})
+	ctrl.ready = ready
 	go func() {
 		defer close(ready)
 		cfg, err := loadProviderConfig(ctrl.dataDir)
-		ctrl.providerCfg = normalizeProviderConfig(cfg)
-		ctrl.providerError = err
-		ctrl.backendsCfg = ctrl.readBackendsFile()
+		normCfg := normalizeProviderConfig(cfg)
+		backendsCfg := ctrl.readBackendsFile()
+		statuses := make(map[model.BackendKind]BackendStatus)
 		// Cache the initial PATH lookup while the full background probe is pending.
 		for _, kind := range model.AllBackends {
-			if kind == model.BackendBuiltin || !ctrl.backendsCfg.Adapters[string(kind)].Added {
+			if kind == model.BackendBuiltin || !backendsCfg.Adapters[string(kind)].Added {
 				continue
 			}
 			state := BackendStateMissing
 			if isCLIInstalled(kind) {
 				state = BackendStateInstalled
 			}
-			ctrl.backendStatuses[kind] = BackendStatus{State: state}
+			statuses[kind] = BackendStatus{State: state}
 		}
-		ctrl.convs = ctrl.readChatsFile()
-		ctrl.deferredDrafts = ctrl.readFailedDraftsFile()
+		convs := ctrl.readChatsFile()
+		deferredDrafts := ctrl.readFailedDraftsFile()
+
+		ctrl.mu.Lock()
+		ctrl.providerCfg = normCfg
+		ctrl.providerError = err
+		ctrl.backendsCfg = backendsCfg
+		for k, v := range statuses {
+			ctrl.backendStatuses[k] = v
+		}
+		ctrl.convs = convs
+		ctrl.deferredDrafts = deferredDrafts
+		ctrl.mu.Unlock()
 	}()
 	return func(host model.WorkspaceHost, codec model.MarkdownCodec) *Controller {
 		<-ready
+		ctrl.mu.Lock()
 		ctrl.host, ctrl.codec = host, codec
 		needAnnotRefresh := ctrl.restoreNotebookState()
 		ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 		ctrl.syncSettingsFieldsLocked()
 		ctrl.messagesList.FollowEnd = true
-		if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
+		enabled := ctrl.providerCfg.Enabled
+		mock := ctrl.mockResponder
+		ctrl.mu.Unlock()
+		if enabled && !mock && needAnnotRefresh != "" {
 			ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
 		}
 		return ctrl
+	}
+}
+
+// PrepareControllerAsync starts loading AI config, chat history, and CLI status
+// off the main thread without blocking workspace construction. The returned
+// binder immediately returns a thread-safe Controller whose hydrated state
+// finishes binding asynchronously and notifies the host once ready.
+func PrepareControllerAsync(dataDir string) func(model.WorkspaceHost, model.MarkdownCodec) *Controller {
+	if strings.TrimSpace(dataDir) == "" {
+		if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
+			dataDir = filepath.Join(cfgDir, "Block")
+		} else {
+			dataDir = filepath.Join(os.TempDir(), "block-ai")
+		}
+	}
+	ctrl := &Controller{
+		dataDir:               dataDir,
+		panelWidth:            defaultPanelWidth,
+		notebookStates:        make(map[string]model.NotebookSessionState),
+		tabDrafts:             make(map[uint64]tabDraft),
+		runs:                  make(map[uint64]*convRunState),
+		backendStatuses:       make(map[model.BackendKind]BackendStatus),
+		backendModels:         make(map[model.BackendKind][]ModelOption),
+		modelStatus:           make(map[model.BackendKind]string),
+		modelRefreshed:        make(map[model.BackendKind]time.Time),
+		modelGeneration:       make(map[model.BackendKind]uint64),
+		providerModels:        make(map[string][]ModelOption),
+		providerModelStat:     make(map[string]string),
+		providerModelAt:       make(map[string]time.Time),
+		providerModelGen:      make(map[string]uint64),
+		modelMgrAnchors:       make(map[string]ui.Rect),
+		statusOverrides:       make(map[model.BackendKind]BackendStatus),
+		planSelections:        make(map[planSelKey]*diffSelection),
+		expandedProcess:       make(map[string]bool),
+		expandedStepDetails:   make(map[string]bool),
+		expandedNotes:         make(map[string]bool),
+		questionUI:            make(map[string]*questionUIState),
+		approvalUI:            make(map[string]*approvalUIState),
+		settingsFocused:       model.BackendBuiltin,
+		settingsProvShowKey:   make(map[string]bool),
+		settingsAgentProbing:  make(map[model.BackendKind]bool),
+		settingsAgentProbeOK:  make(map[model.BackendKind]bool),
+		settingsAgentProbeErr: make(map[model.BackendKind]string),
+		settingsAgentProbeSeq: make(map[model.BackendKind]uint64),
+		ready:                 make(chan struct{}),
+	}
+	ctrl.backendStatuses[model.BackendBuiltin] = BackendStatus{
+		State:   BackendStateReady,
+		Version: "Block",
+	}
+	ctrl.messagesList.FollowEnd = true
+	return func(host model.WorkspaceHost, codec model.MarkdownCodec) *Controller {
+		ctrl.mu.Lock()
+		ctrl.host, ctrl.codec = host, codec
+		ctrl.mu.Unlock()
+		go func() {
+			defer close(ctrl.ready)
+			cfg, err := loadProviderConfig(ctrl.dataDir)
+			normCfg := normalizeProviderConfig(cfg)
+			backendsCfg := ctrl.readBackendsFile()
+			statuses := make(map[model.BackendKind]BackendStatus)
+			for _, kind := range model.AllBackends {
+				if kind == model.BackendBuiltin || !backendsCfg.Adapters[string(kind)].Added {
+					continue
+				}
+				state := BackendStateMissing
+				if isCLIInstalled(kind) {
+					state = BackendStateInstalled
+				}
+				statuses[kind] = BackendStatus{State: state}
+			}
+			convs := ctrl.readChatsFile()
+			deferredDrafts := ctrl.readFailedDraftsFile()
+
+			ctrl.mu.Lock()
+			ctrl.providerCfg = normCfg
+			ctrl.providerError = err
+			ctrl.backendsCfg = backendsCfg
+			for k, v := range statuses {
+				ctrl.backendStatuses[k] = v
+			}
+			ctrl.convs = convs
+			ctrl.deferredDrafts = deferredDrafts
+			needAnnotRefresh := ctrl.restoreNotebookState()
+			ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
+			ctrl.syncSettingsFieldsLocked()
+			enabled := ctrl.providerCfg.Enabled
+			mock := ctrl.mockResponder
+			onEnabled := ctrl.onEnabledChanged
+			h := ctrl.host
+			ctrl.mu.Unlock()
+
+			if enabled && onEnabled != nil {
+				onEnabled(true)
+			}
+			if enabled && !mock && needAnnotRefresh != "" {
+				ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
+			}
+			if h != nil {
+				h.RequestRedraw()
+			}
+		}()
+		return ctrl
+	}
+}
+
+// WaitReady blocks until background initialization finishes (instant when already loaded).
+func (c *Controller) WaitReady() {
+	if c != nil && c.ready != nil {
+		<-c.ready
 	}
 }
 
@@ -790,6 +917,7 @@ func (c *Controller) writeChatsSnapshot(snap []model.Conversation, seq uint64) b
 
 // Flush synchronously persists any pending conversation or active draft writes to disk.
 func (c *Controller) Flush() {
+	c.WaitReady()
 	c.mu.Lock()
 	if c.chatPersistTimer != nil {
 		c.chatPersistTimer.Stop()
@@ -1110,6 +1238,7 @@ func (c *Controller) SetOpen(open bool) {
 
 // ToggleOpen toggles the AI panel open state.
 func (c *Controller) ToggleOpen() {
+	c.WaitReady()
 	c.mu.Lock()
 	if !c.providerCfg.Enabled {
 		c.mu.Unlock()

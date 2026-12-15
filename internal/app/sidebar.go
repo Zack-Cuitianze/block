@@ -439,6 +439,10 @@ type SidebarProps struct {
 	PluginContextMenu       []plugins.ResolvedMenuItem
 	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool)
 	RenderPluginSections    func(c *ui.Context)
+	// StartupReveal fades and glides sidebar inner content into the already-visible shell.
+	StartupReveal  bool
+	RevealSidebarP float32
+	RevealChromeP  float32
 }
 
 type flatTreeRow struct {
@@ -804,6 +808,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false).Bind(&p.State.treeFocusHandle)
+				if p.StartupReveal {
+					treeFocus.Opacity(p.RevealSidebarP).Translate(0, 6*(1-p.RevealSidebarP))
+				}
 				if !treeFocus.FocusWithin() && p.State.KeyboardNav {
 					p.State.KeyboardNav = false
 				}
@@ -951,6 +958,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			}
 			showArt := blockui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
 			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
+			if p.StartupReveal {
+				footer.Opacity(p.RevealChromeP).Translate(0, 4*(1-p.RevealChromeP))
+			}
 			if p.FloatingCard && !glassShell && !showArt {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
@@ -1283,8 +1293,12 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	}
 
 	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
-	ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
-		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
+	hdrBar := ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
+		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center)
+	if p.StartupReveal {
+		hdrBar.Opacity(p.RevealChromeP).Translate(0, -4*(1-p.RevealChromeP))
+	}
+	hdrBar.Children(func() {
 		searchLabel := theme.Tr("搜索", "Search")
 		c.Key("search-button")
 		searchRad := theme.RadiusSM

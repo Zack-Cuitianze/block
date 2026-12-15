@@ -91,7 +91,7 @@ var brandGlassVerticalStops = theme.BrandGlassVerticalStops()
 
 func sceneHasSkyOrSpill(id BrandSceneID, st *brandSceneState, checkSpill bool) bool {
 	has := func(sid BrandSceneID) bool {
-		sc := compiledByID[sid]
+		sc := compiledSceneByID(sid)
 		if sc == nil {
 			return false
 		}
@@ -227,8 +227,8 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 		st.elapsed = float64(wall.UnixMilli()%(24*3600*1000))/1000.0 + 1.0
 	}
 
-	curSc := compiledByID[st.curID]
-	prevSc := compiledByID[st.prevID]
+	curSc := compiledSceneByID(st.curID)
+	prevSc := compiledSceneByID(st.prevID)
 	if curSc == nil && (prevSc == nil || st.transProg >= 1) {
 		st.frame = brandSceneFrame{}
 		return brandSceneFrame{}, false
@@ -497,8 +497,7 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 	if !el.Valid() {
 		return
 	}
-	ensureCompiledScenes()
-	if id != "" && compiledByID[id] == nil {
+	if id != "" && compiledSceneByID(id) == nil {
 		id = ""
 	}
 	st := ui.Local(el, brandSceneStateKey{}, func() brandSceneState {
@@ -618,8 +617,7 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 
 // BrandSceneThumbnail renders a 54px-tall cropped landscape preview tile for Settings.
 func BrandSceneThumbnail(c *ui.Context, id BrandSceneID, showOrb bool) ui.Element {
-	ensureCompiledScenes()
-	sc := compiledByID[id]
+	sc := compiledSceneByID(id)
 	bg := sceneColor("#f1f1f1")
 	if sc != nil {
 		bg = sc.ground

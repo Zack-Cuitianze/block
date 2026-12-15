@@ -176,6 +176,7 @@ type Workspace struct {
 	aiSelNote        string
 	lastNotifiedNote string
 
+	startup        startupState
 	startupNanos   atomic.Int64
 	dirtyExit      atomic.Bool
 	telemetryArmed atomic.Bool
@@ -210,11 +211,21 @@ type aiSelectionSyncKey struct {
 
 // NewWorkspace constructs and hydrates a Workspace backed by dataDir (or platform default when empty).
 func NewWorkspace(dataDir string) *Workspace {
+	return NewWorkspaceWithOptions(dataDir, WorkspaceOptions{})
+}
+
+// NewWorkspaceWithOptions constructs a Workspace with optional deferred startup.
+func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	if strings.TrimSpace(dataDir) != "" {
 		files.SetDataDirOverride(dataDir)
 	}
 	actualDir := files.AppDataDir()
-	bindAI := ai.PrepareController(actualDir)
+	var bindAI func(model.WorkspaceHost, model.MarkdownCodec) *ai.Controller
+	if opts.DeferredStartup {
+		bindAI = ai.PrepareControllerAsync(actualDir)
+	} else {
+		bindAI = ai.PrepareController(actualDir)
+	}
 	st := files.LoadState()
 	if st.MainWindowBounds == nil {
 		if legacyBounds := loadLegacyMyGoMainWindowBounds(actualDir); legacyBounds != nil {
@@ -222,7 +233,9 @@ func NewWorkspace(dataDir string) *Workspace {
 		}
 	}
 	applyThemeFromState(st)
-	theme.EnsureBuiltinCodeFonts()
+	if !opts.DeferredStartup {
+		theme.EnsureBuiltinCodeFonts()
+	}
 
 	codec := markdown.NewCodec()
 	w := &Workspace{
@@ -252,31 +265,40 @@ func NewWorkspace(dataDir string) *Workspace {
 		historyView:          &PageHistoryView{Mode: "diff"},
 		lastSnapAt:           make(map[string]time.Time),
 	}
+	if opts.DeferredStartup {
+		w.startup.deferred = true
+		w.startup.phase.Store(int32(startupPhaseShell))
+	}
 	w.startupNanos.Store(-1)
 	w.historyView.OnRedraw = w.RequestRedraw
 	w.sidebarUI.notebookAvail()
 	if st.SidebarWidth != nil && *st.SidebarWidth > 0 {
 		w.sidebarWidth = ClampSidebarWidth(*st.SidebarWidth)
 	}
-	if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
-		w.recoveryPath = recPath
-		w.recoveryContent = recContent
-		w.recoveryVersion = version
+	var startupRoot, startupMove string
+	var available bool
+	if !opts.DeferredStartup {
+		if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
+			w.recoveryPath = recPath
+			w.recoveryContent = recContent
+			w.recoveryVersion = version
+		}
+		startupRoot = w.ActiveNotebook()
+		startupMove, available = w.reconcileNotebookRoot(startupRoot)
+		if startupMove != "" && !w.rebaseNotebookRoot(startupRoot, startupMove) {
+			startupMove = ""
+		}
+		if available && startupMove == "" {
+			w.bindNotebookTracker(startupRoot)
+		}
+		_ = files.WarmNotebookSnapshotIn(actualDir)
 	}
-
-	startupRoot := w.ActiveNotebook()
-	startupMove, available := w.reconcileNotebookRoot(startupRoot)
-	if startupMove != "" && !w.rebaseNotebookRoot(startupRoot, startupMove) {
-		startupMove = ""
-	}
-	if available && startupMove == "" {
-		w.bindNotebookTracker(startupRoot)
-	}
-	_ = files.WarmNotebookSnapshotIn(actualDir)
 	w.exportCtrl = export.NewController(actualDir, w.RequestRedraw)
 	w.modals = modals.NewManager(actualDir, w)
 	w.modals.DiagnosticSummaryFn = w.diagnosticSummary
-	go feedback.CleanTemp() // compressed copies a previous run left behind
+	if !opts.DeferredStartup {
+		go feedback.CleanTemp() // compressed copies a previous run left behind
+	}
 	w.updater = updater.NewService(updater.Config{
 		DataDir:               actualDir,
 		InitialSourceMode:     updater.NormalizeSourceMode(st.UpdateSource),
@@ -285,6 +307,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		AutoDownloadOff:       st.UpdateAutoDownloadOff,
 		LastUpdatedFrom:       st.LastUpdatedFrom,
 		IsEn:                  theme.IsEn,
+		DeferredInit:          opts.DeferredStartup,
 		OnSourceModeChanged: func(mode updater.SourceMode) {
 			if next, err := w.updateStateSync(func(s *model.AppState) {
 				s.UpdateSource = string(mode)
@@ -523,6 +546,7 @@ func NewWorkspace(dataDir string) *Workspace {
 				}
 			})
 		},
+		DeferredInit: opts.DeferredStartup,
 	}))
 	w.pluginsUI.SetOnSuggestPlugin(func(_ plugins.Category) {
 		w.modals.OpenFeedbackWithCategory("idea")
@@ -559,24 +583,26 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.wireModalCallbacks()
 	w.wireQuickNoteCallbacks()
 	w.wireSearchWindowCallbacks()
-	w.hydrateInitialWorkspace()
-	if startupMove != "" {
-		if sup := w.Plugins(); sup != nil {
-			sup.RenameNotebookRoot(startupRoot, startupMove)
-			if id := files.NotebookIDForPathIn(actualDir, startupMove); id != "" {
-				sup.EmitNotebookRenamedEvent(id, startupRoot, startupMove)
+	if !opts.DeferredStartup {
+		w.hydrateInitialWorkspace()
+		if startupMove != "" {
+			if sup := w.Plugins(); sup != nil {
+				sup.RenameNotebookRoot(startupRoot, startupMove)
+				if id := files.NotebookIDForPathIn(actualDir, startupMove); id != "" {
+					sup.EmitNotebookRenamedEvent(id, startupRoot, startupMove)
+				}
 			}
+			w.notifyNotebookMoved(startupMove)
+		} else if startupRoot != "" && !available {
+			w.checkNotebookAvailability()
 		}
-		w.notifyNotebookMoved(startupMove)
-	} else if startupRoot != "" && !available {
-		w.checkNotebookAvailability()
-	}
-	w.StartNotebookMaintenance()
-	w.warmSearchIndexAsync(false)
-	if d := time.Since(processStartedAt); d >= 0 {
-		w.startupNanos.Store(d.Nanoseconds())
-	} else {
-		w.startupNanos.Store(0)
+		w.StartNotebookMaintenance()
+		w.warmSearchIndexAsync(false)
+		if d := time.Since(processStartedAt); d >= 0 {
+			w.startupNanos.Store(d.Nanoseconds())
+		} else {
+			w.startupNanos.Store(0)
+		}
 	}
 	if updater.IsPackagedBuild() && !blockui.IsSmokeActive() {
 		if !w.State().TelemetryOff && !telemetry.EnvDisabled() {
@@ -629,8 +655,10 @@ func NewWorkspace(dataDir string) *Workspace {
 			},
 		})
 	}
-	if sup := w.Plugins(); sup != nil {
-		sup.WarmupAppearancePluginsAsync()
+	if !opts.DeferredStartup {
+		if sup := w.Plugins(); sup != nil {
+			sup.WarmupAppearancePluginsAsync()
+		}
 	}
 	w.lastNotifiedNote = w.State().ActiveTab
 	return w
@@ -1545,7 +1573,9 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 
 	if win != nil {
 		w.attachAppLifecycleHooks()
-		w.ReconcileExternalChanges("startup")
+		if !w.startup.deferred {
+			w.ReconcileExternalChanges("startup")
+		}
 		win.OnMove(func() { w.scheduleSaveMainBounds() })
 		win.OnResize(func() { w.scheduleSaveMainBounds() })
 		win.OnMaximize(func() { w.scheduleSaveMainBounds() })
@@ -4208,6 +4238,9 @@ func (w *Workspace) ToggleSettings() {
 }
 
 func (w *Workspace) OpenSettings(tab string) {
+	if sup := w.Plugins(); sup != nil {
+		sup.Hydrate()
+	}
 	if w.collab != nil {
 		w.collab.show("")
 	}
@@ -4896,6 +4929,9 @@ func (w *Workspace) rescanNotebook() bool {
 		w.entries = list
 	}
 	w.mu.Unlock()
+	if err == nil && folder != "" && (changed || len(entries) == 0) {
+		files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, list)
+	}
 	if err != nil && changed {
 		files.LogWarnf("workspace scan failed: folder=%s err=%v", folder, err)
 		w.notify(scanErr, "error")
@@ -7187,7 +7223,12 @@ func (w *Workspace) onAIEnabledChanged(enabled bool) {
 		_ = w.RejectBatchPlan("") // Close editor previews while preserving the plan in chat.
 	}
 	if w.OnAppMenuOrHotkeysChanged != nil {
-		w.OnAppMenuOrHotkeysChanged(w.State())
+		cb := w.OnAppMenuOrHotkeysChanged
+		if mygo.App.IsReady() {
+			mygo.RunOnMain(func() { cb(w.State()) })
+		} else {
+			cb(w.State())
+		}
 	}
 	w.RequestRedraw()
 }
@@ -9246,6 +9287,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		shellGround = pal.GlassGround(chrome.Ground)
 		c.Root().Background(ui.Transparent)
 	}
+	if w.isStartupEmptyShell() && !inSettings && !aiImmersive {
+		w.renderStartupEmptyShell(c, pal, chrome, layout, glassShell, glassActive, shellGround)
+		return
+	}
+	reveal := w.stepStartupReveal(c)
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
 	if glassShell {
@@ -9300,10 +9346,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 			now := time.Now()
 			scID := blockui.ResolveBrandScene(stSnap.BrandDeco, pal.Dark, now)
-			pauseBrandAnim := !c.WindowActive() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
+			pauseBrandAnim := reveal.Active || !c.WindowActive() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
 			brandBand := ui.Box(c.Key(key)).
 				Absolute().Left(0).Top(0).Right(0).Height(blockui.BrandBandHeight).
 				IgnoreInput(true).ZIndex(-1).Clip()
+			if reveal.Active {
+				brandBand.Opacity(reveal.DecoP)
+			}
 			blockui.PaintBrandSceneBand(c, brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{
 				ShowOrb:    sidebarWide && !stSnap.BrandDeco.HideOrb,
 				ShowCat:    !stSnap.BrandDeco.HideCat,
@@ -9680,6 +9729,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnPluginMenuItem:           w.onPluginPageMenuItem,
 				PluginTabMenu:              w.pluginTabMenuItems(),
 				OnPluginTabMenu:            w.onPluginTabMenuItem,
+				StartupReveal:              reveal.Active,
+				RevealOpacity:              reveal.ChromeP,
+				RevealOffsetY:              -4 * (1 - reveal.ChromeP),
 			}
 			if glassShell && !inSettings && noteEditorLive {
 				tbProps.FindActive = activeSess.FindCapsuleOpen
@@ -9717,8 +9769,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 				}
 			} else {
-				ui.Row(c.Key("workspace-body-shell")).Fill().
-					Transition(blockui.StageCrossfadeTransition()).Children(func() {
+				shellRow := ui.Row(c.Key("workspace-body-shell")).Fill()
+				if !reveal.Active {
+					shellRow.Transition(blockui.StageCrossfadeTransition())
+				}
+				shellRow.Children(func() {
 					// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
 					// One persistent slot keeps its width across workspace ↔ settings and only
 					// cross-fades its content, so the main column never collapses and regrows.
@@ -9753,9 +9808,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								})
 							})
 						} else {
-							ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
-								Transition(blockui.PanelContentSwapTransition()).Children(func() {
-								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
+							sbRow := ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight()
+							if !reveal.Active {
+								sbRow.Transition(blockui.PanelContentSwapTransition())
+							}
+							sbRow.Children(func() {
+								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn, reveal)
 							})
 						}
 					})
@@ -9875,7 +9933,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
 									c.SetTheme(&paperTheme)
 									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
-										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
+										Background(paperPal.Paper)
+									if !reveal.Active {
+										mainCol.Transition(blockui.SurfaceStageTransition())
+									}
 									showPlanReviewBar := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && w.shouldShowPlanReviewBar()
 									editorHandlesTopClear := activeStage == nil && activeSurf == nil && displaySess != nil && !w.noteSourceActive(activeTab) && !showPlanReviewBar
 									var previewTop float32
@@ -9929,6 +9990,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										}
 
 										noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
+										if reveal.Active {
+											noteArea.Opacity(reveal.ContentP).Translate(0, 8*(1-reveal.ContentP))
+										}
 										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || displaySess != nil) {
 											// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
 											// keep their native glyph and punctuation shapes.
@@ -10653,7 +10717,12 @@ func (w *Workspace) renderSidebarColumn(
 	isDrawer bool,
 	renderGlassTop func(),
 	renderGlassBrand func(),
+	revealOpt ...startupRevealFrame,
 ) {
+	var reveal startupRevealFrame
+	if len(revealOpt) > 0 {
+		reveal = revealOpt[0]
+	}
 	hideNonMD := true
 	if stSnap.HideNonMarkdownFiles != nil {
 		hideNonMD = *stSnap.HideNonMarkdownFiles
@@ -10685,7 +10754,10 @@ func (w *Workspace) renderSidebarColumn(
 		RenderGlassTop:   renderGlassTop,
 		RenderGlassBrand: renderGlassBrand,
 		BrandDeco:        stSnap.BrandDeco,
-		PauseDecoration:  pauseScene,
+		PauseDecoration:  pauseScene || reveal.Active,
+		StartupReveal:    reveal.Active,
+		RevealSidebarP:   reveal.SidebarP,
+		RevealChromeP:    reveal.ChromeP,
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},

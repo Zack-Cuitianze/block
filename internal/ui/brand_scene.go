@@ -524,8 +524,8 @@ type compiledScene struct {
 }
 
 var (
-	compiledOnce sync.Once
-	compiledByID map[BrandSceneID]*compiledScene
+	compiledMu   sync.RWMutex
+	compiledByID = make(map[BrandSceneID]*compiledScene, 8)
 
 	// Titlebar controls pinned to the window's left edge: traffic lights, sidebar toggle, wordmark.
 	// The back/forward arrows hug the sidebar's right edge instead, so paintStarField avoids them.
@@ -813,34 +813,59 @@ func makeLakeGlints(rng *rand.Rand, cy, gx float32) []sceneLakeGlint {
 	return out
 }
 
-func ensureCompiledScenes() {
-	compiledOnce.Do(func() {
-		lightGround := sceneColor("#f1f1f1")
-		darkGround := sceneColor("#222222")
-		nightSky := []ui.GradientStop{
-			{Color: sceneColor("#1b2131"), At: 0},
-			{Color: darkGround.Alpha(0), At: 1},
-		}
-		starCols := []ui.Color{
-			sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
-			sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
-			sceneColor("#f5ead8"), sceneColor("#cfdcff"), sceneColor("#ffe9c9"),
-		}
-		duskStarCols := []ui.Color{
-			sceneColor("#ffffff"), sceneColor("#fff4e6"), sceneColor("#f3eaff"),
-		}
-
-		compiledByID = map[BrandSceneID]*compiledScene{
-			SceneDawn:     compileDawn(lightGround),
-			SceneMeadow:   compileMeadow(lightGround),
-			SceneBreeze:   compileBreeze(lightGround),
-			SceneDusk:     compileDusk(lightGround, duskStarCols),
-			SceneDaybreak: compileDaybreak(darkGround, nightSky, starCols),
-			SceneFirefly:  compileFirefly(darkGround, nightSky, starCols),
-			SceneNight:    compileNight(darkGround, nightSky, starCols),
-			SceneMoon:     compileMoon(darkGround, nightSky, starCols),
-		}
-	})
+// compiledSceneByID lazily compiles and caches only the requested scene so
+// startup never pays to generate all 8 day/night illustrations up front.
+func compiledSceneByID(id BrandSceneID) *compiledScene {
+	if id == "" {
+		return nil
+	}
+	compiledMu.RLock()
+	sc := compiledByID[id]
+	compiledMu.RUnlock()
+	if sc != nil {
+		return sc
+	}
+	compiledMu.Lock()
+	defer compiledMu.Unlock()
+	if sc = compiledByID[id]; sc != nil {
+		return sc
+	}
+	lightGround := sceneColor("#f1f1f1")
+	darkGround := sceneColor("#222222")
+	nightSky := []ui.GradientStop{
+		{Color: sceneColor("#1b2131"), At: 0},
+		{Color: darkGround.Alpha(0), At: 1},
+	}
+	starCols := []ui.Color{
+		sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
+		sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
+		sceneColor("#f5ead8"), sceneColor("#cfdcff"), sceneColor("#ffe9c9"),
+	}
+	duskStarCols := []ui.Color{
+		sceneColor("#ffffff"), sceneColor("#fff4e6"), sceneColor("#f3eaff"),
+	}
+	switch id {
+	case SceneDawn:
+		sc = compileDawn(lightGround)
+	case SceneMeadow:
+		sc = compileMeadow(lightGround)
+	case SceneBreeze:
+		sc = compileBreeze(lightGround)
+	case SceneDusk:
+		sc = compileDusk(lightGround, duskStarCols)
+	case SceneDaybreak:
+		sc = compileDaybreak(darkGround, nightSky, starCols)
+	case SceneFirefly:
+		sc = compileFirefly(darkGround, nightSky, starCols)
+	case SceneNight:
+		sc = compileNight(darkGround, nightSky, starCols)
+	case SceneMoon:
+		sc = compileMoon(darkGround, nightSky, starCols)
+	default:
+		return nil
+	}
+	compiledByID[id] = sc
+	return sc
 }
 
 func compileDawn(ground ui.Color) *compiledScene {

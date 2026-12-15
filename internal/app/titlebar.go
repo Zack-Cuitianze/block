@@ -377,6 +377,10 @@ type TitlebarProps struct {
 	OnInstallUpdate   func()
 	OnOpenPluginStore func()
 	OnOpenAbout       func()
+	// StartupReveal drives the post-empty-shell entrance glide without remounting nodes.
+	StartupReveal bool
+	RevealOpacity float32
+	RevealOffsetY float32
 }
 
 func noteDisplayTitle(p string, isDir bool) string {
@@ -467,6 +471,9 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 
 	c.Key("titlebar")
 	bar := ui.Row(c).FillWidth().Height(TitlebarHeight).Shrink(0).AlignItems(ui.Center)
+	if p.StartupReveal {
+		bar.Opacity(p.RevealOpacity).Translate(0, p.RevealOffsetY)
+	}
 	if p.OnDocumentScroll != nil {
 		bar.HandleInput(p.OnDocumentScroll)
 	}
@@ -695,6 +702,9 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	c.Key("titlebar-left")
 	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
 		Padding(0, padR, 0, leftLead).AlignItems(ui.Center).DragWindow()
+	if p.StartupReveal {
+		hdr.Opacity(p.RevealOpacity).Translate(0, p.RevealOffsetY)
+	}
 	blockui.Probe(hdr, "titlebar-left")
 	hdr.Children(func() {
 		if !hideMark {
@@ -779,6 +789,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	c.Key("titlebar")
 	bar := ui.Row(c).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
 		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).ZIndex(5).DragWindow()
+	if p.StartupReveal {
+		bar.Opacity(p.RevealOpacity).Translate(0, p.RevealOffsetY)
+	}
 	if p.OnDocumentScroll != nil {
 		bar.HandleInput(p.OnDocumentScroll)
 	}

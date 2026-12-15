@@ -157,6 +157,10 @@ type SupervisorConfig struct {
 	OnStageEmit           func(ev StageEvent)
 	OnPermissionPrompt    func(staged *StagedPlugin, sourceChanged bool, onInstalled func(pluginID string))
 	OnPluginAutoInstalled func(pluginID string, openSettings bool)
+	// DeferredInit constructs a lightweight supervisor shell without scanning
+	// installed plugins, parsing manifests/languages, or initializing WASM.
+	// Call Hydrate() once the main window is painted to finish initialization.
+	DeferredInit bool
 }
 
 // Supervisor coordinates StoreManager, lazy plugin Runtime subprocesses, async form actions,
@@ -173,6 +177,9 @@ type Supervisor struct {
 	bgCtx                    context.Context
 	bgCancel                 context.CancelFunc
 	catalogAutoOnce          sync.Once
+	hydrateOnce              sync.Once
+	warmupDoneOnce           sync.Once
+	hydrated                 atomic.Bool
 	warmupDone               chan struct{}
 	menubarChangedCh         chan struct{}
 	systemEventSubscribersCh chan struct{}
@@ -293,30 +300,14 @@ func hasJSPlugin(apps []InstalledApp) bool {
 func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	sm := NewStoreManager(cfg.AppDataDir)
 	sm.OnStoreError = cfg.ReportStoreError
-	_ = sm.EnsureDirs()
-	installed, listErr := sm.ListInstalled()
-	registry := newContribRegistry(cfg.AppDataDir)
-	prefs := readDisplayPreferences(cfg.AppDataDir)
-	if listErr == nil {
-		installed = sm.preinstallThemes(installed, cfg.LegacyPalette, registry, prefs)
-		installed = sm.preinstallShell(installed)
-	}
 	wasmCtx, wasmCancel := context.WithCancel(context.Background())
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	wasmEng, err := wasmrt.NewEngine(filepath.Join(sm.CacheRoot, "wasm-cache"))
-	if err != nil {
-		files.LogErrorf("init shared wasm runtime failed: %v", err)
-	}
-	catalog, refreshedAt := sm.loadCatalog()
 	warmupDone := make(chan struct{})
+	registry := newContribRegistry("")
 	s := &Supervisor{
 		store:                    sm,
 		cfg:                      cfg,
 		contrib:                  registry,
-		catalog:                  catalog,
-		catalogRefreshedAt:       refreshedAt,
-		installed:                installed,
-		wasmEngine:               wasmEng,
 		wasmCtx:                  wasmCtx,
 		wasmCancel:               wasmCancel,
 		bgCtx:                    bgCtx,
@@ -347,33 +338,110 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	}
 	s.contrib.onMenubarChanged = s.notifyMenubarChanged
 	sm.beforeReplace = s.preparePluginReplacement
-	s.publishDisplayPreferences(prefs)
-	s.refreshIgnoredDirsLocked()
-	SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
-	if prefs.Themes == nil {
-		s.restoreActiveThemeSkin()
-		owner := theme.ActiveSkinOwner()
-		key := ""
-		if owner != "" {
-			key = owner + "/" + registry.themeSkins[owner].ID
-		}
-		prefs.Themes = &themePair{Light: key, Dark: key}
+	s.publishDisplayPreferences(&displayPreferences{
+		Preferred: map[string]string{},
+		Hidden:    map[string]bool{},
+		Themes:    &themePair{},
+	})
+	if cfg.DeferredInit {
+		ApplyCachedStartupSkin(cfg.AppDataDir)
+		return s
 	}
-	if listErr == nil {
-		_ = s.loadThemesLocked(prefs, false)
-		s.SyncTheme()
-	}
-	if s.wasmEngine != nil && hasJSPlugin(installed) {
-		go func() {
-			defer close(s.warmupDone)
-			if err := s.wasmEngine.Warmup(s.wasmCtx); err != nil && s.wasmCtx.Err() == nil {
-				files.LogErrorf("warmup wasm runtime failed: %v", err)
-			}
-		}()
-	} else {
-		close(s.warmupDone)
-	}
+	s.Hydrate()
 	return s
+}
+
+// Hydrate performs full plugin discovery, preinstalls, language sync, theme
+// loading, catalog loading, and WASM warmup. Safe to call from a background
+// goroutine; subsequent calls are no-ops.
+func (s *Supervisor) Hydrate() {
+	if s == nil {
+		return
+	}
+	s.hydrateOnce.Do(func() {
+		if s.isStopping() {
+			s.closeWarmupDone()
+			return
+		}
+		sm := s.store
+		_ = sm.EnsureDirs()
+		installed, listErr := sm.ListInstalled()
+		s.contrib.loadFromDisk(s.cfg.AppDataDir)
+		prefs := readDisplayPreferences(s.cfg.AppDataDir)
+		if listErr == nil {
+			installed = sm.preinstallThemes(installed, s.cfg.LegacyPalette, s.contrib, prefs)
+			installed = sm.preinstallShell(installed)
+		}
+		wasmEng, err := wasmrt.NewEngine(filepath.Join(sm.CacheRoot, "wasm-cache"))
+		if err != nil {
+			files.LogErrorf("init shared wasm runtime failed: %v", err)
+		}
+		catalog, refreshedAt := sm.loadCatalog()
+
+		s.mu.Lock()
+		if s.stopping {
+			s.mu.Unlock()
+			if wasmEng != nil {
+				_ = wasmEng.Close(context.Background())
+			}
+			s.closeWarmupDone()
+			return
+		}
+		s.installed = installed
+		s.wasmEngine = wasmEng
+		s.catalog = catalog
+		s.catalogRefreshedAt = refreshedAt
+		s.publishDisplayPreferences(prefs)
+		s.refreshIgnoredDirsLocked()
+		needRestoreSkin := prefs.Themes == nil
+		s.mu.Unlock()
+
+		if needRestoreSkin {
+			s.restoreActiveThemeSkin()
+			owner := theme.ActiveSkinOwner()
+			key := ""
+			if owner != "" {
+				s.contrib.mu.RLock()
+				skinID := s.contrib.themeSkins[owner].ID
+				s.contrib.mu.RUnlock()
+				key = owner + "/" + skinID
+			}
+			prefs.Themes = &themePair{Light: key, Dark: key}
+		}
+		s.mu.Lock()
+		if listErr == nil {
+			_ = s.loadThemesLocked(prefs, false)
+		}
+		s.hydrated.Store(true)
+		s.mu.Unlock()
+
+		SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
+		if listErr == nil {
+			s.SyncTheme()
+		}
+		if wasmEng != nil && hasJSPlugin(installed) {
+			go func() {
+				defer s.closeWarmupDone()
+				if err := wasmEng.Warmup(s.wasmCtx); err != nil && s.wasmCtx.Err() == nil {
+					files.LogErrorf("warmup wasm runtime failed: %v", err)
+				}
+			}()
+		} else {
+			s.closeWarmupDone()
+		}
+		if s.cfg.DeferredInit {
+			s.notifyChanged()
+			s.notifyMenubarChanged()
+			s.notifySystemEventSubscribersChanged()
+		}
+	})
+}
+
+func (s *Supervisor) closeWarmupDone() {
+	if s == nil || s.warmupDone == nil {
+		return
+	}
+	s.warmupDoneOnce.Do(func() { close(s.warmupDone) })
 }
 
 var errPluginActiveTask = errors.New("plugin has an active task running; wait or cancel it before updating")
@@ -4189,7 +4257,7 @@ func (s *Supervisor) ShutdownAll() {
 		evictFinished = false
 	}
 	warmupFinished := true
-	if s.warmupDone != nil {
+	if s.warmupDone != nil && s.hydrated.Load() {
 		warmupTimer := time.NewTimer(50 * time.Millisecond)
 		select {
 		case <-s.warmupDone:

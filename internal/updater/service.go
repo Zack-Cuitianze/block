@@ -177,6 +177,9 @@ type Config struct {
 	FlushBeforeUpdate       func(fromVersion string) error
 	QuitApp                 func(startInstaller func() error) error
 	OnChange                func()
+	// DeferredInit skips synchronous feed parsing and last-error disk checks in
+	// NewService, hydrating them on demand or in StartAutomatic's background goroutine.
+	DeferredInit bool
 }
 
 // Service coordinates silent background checks, multi-source downloads, staging, and installation.
@@ -184,6 +187,7 @@ type Service struct {
 	cfg Config
 
 	mu                    sync.Mutex
+	feedsLoaded           bool
 	status                Status
 	sourceMode            SourceMode
 	releaseChannel        ReleaseChannel
@@ -262,14 +266,26 @@ func NewService(cfg Config) *Service {
 		ToVersion:   cur,
 	}
 
+	if !cfg.DeferredInit {
+		s.ensureFeedsLoadedLocked()
+	}
+	return s
+}
+
+func (s *Service) ensureFeedsLoadedLocked() {
+	if s.feedsLoaded {
+		return
+	}
+	s.feedsLoaded = true
+	cur := CurrentVersion()
 	if len(updates.BundledFeed) > 0 {
 		if entries, pErr := ParseFeedBytesForChannel(updates.BundledFeed, ReleaseStable); pErr == nil && len(entries) > 0 {
 			s.stableReleases = entries
 			s.highestStableVersion = entries[0].Version
 		}
 	}
-	if cfg.DataDir != "" {
-		if raw, err := os.ReadFile(feedCachePathForChannel(cfg.DataDir, ReleaseStable)); err == nil {
+	if s.cfg.DataDir != "" {
+		if raw, err := os.ReadFile(feedCachePathForChannel(s.cfg.DataDir, ReleaseStable)); err == nil {
 			if entries, pErr := ParseFeedBytesForChannel(raw, ReleaseStable); pErr == nil && len(entries) > 0 {
 				if s.highestStableVersion == "" || CompareVersion(entries[0].Version, s.highestStableVersion) >= 0 {
 					s.stableReleases = entries
@@ -277,7 +293,7 @@ func NewService(cfg Config) *Service {
 				}
 			}
 		}
-		if raw, err := os.ReadFile(feedCachePathForChannel(cfg.DataDir, ReleaseNightly)); err == nil {
+		if raw, err := os.ReadFile(feedCachePathForChannel(s.cfg.DataDir, ReleaseNightly)); err == nil {
 			if entries, pErr := ParseFeedBytesForChannel(raw, ReleaseNightly); pErr == nil && len(entries) > 0 {
 				s.nightlyReleases = entries
 				s.highestNightlyVersion = entries[0].Version
@@ -296,10 +312,9 @@ func NewService(cfg Config) *Service {
 		s.status = StatusError
 		s.errorMsg = lastErr
 		s.lastPhase = "previous_install"
-		s.lastErrorSanitized = sanitizeDiagString(lastErr, cfg.DataDir)
+		s.lastErrorSanitized = sanitizeDiagString(lastErr, s.cfg.DataDir)
 		logError("update.previous_install_failed", "reason", lastErr)
 	}
-	return s
 }
 
 func (s *Service) notify() {
@@ -573,6 +588,7 @@ func (s *Service) indicatorLocked() Indicator {
 func (s *Service) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ensureFeedsLoadedLocked()
 
 	badge := s.indicatorLocked()
 	cur := badge.CurrentVersion
@@ -668,6 +684,7 @@ func (s *Service) SetSourceMode(mode SourceMode) {
 func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 	norm := NormalizeReleaseChannel(string(ch))
 	s.mu.Lock()
+	s.ensureFeedsLoadedLocked()
 	if s.releaseChannel == norm {
 		s.mu.Unlock()
 		return
@@ -1010,6 +1027,9 @@ func (s *Service) StartAutomatic() {
 	s.mu.Unlock()
 
 	go func() {
+		s.mu.Lock()
+		s.ensureFeedsLoadedLocked()
+		s.mu.Unlock()
 		cur := CurrentVersion()
 		if dataDir != "" {
 			s.mu.Lock()
@@ -1105,6 +1125,7 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 	}
 
 	s.mu.Lock()
+	s.ensureFeedsLoadedLocked()
 	if s.downloadRunning || s.installRunning {
 		if retestGen > 0 && retestGen == s.retestGen {
 			s.retestingTarget = false

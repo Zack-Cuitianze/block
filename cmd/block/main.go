@@ -12,6 +12,7 @@ import (
 	"block/assets"
 	"block/internal/app"
 	"block/internal/editor"
+	"block/internal/feedback"
 	"block/internal/files"
 	"block/internal/installer"
 	"block/internal/modals"
@@ -160,20 +161,19 @@ func main() {
 	// Marks the start of a run in the log before the workspace logs the notes
 	// it opens; "app started" below follows once the window is set up.
 	files.LogInfof("app launch: version=%s os=%s arch=%s", updater.CurrentVersion(), runtime.GOOS, runtime.GOARCH)
-	ws := app.NewWorkspace(dataDirFlag)
+	useDeferredStartup := !smokeFlag && !smokeOnceFlag && !hiddenFlag && os.Getenv("MYGO_AUTOMATION") == ""
+	ws := app.NewWorkspaceWithOptions(dataDirFlag, app.WorkspaceOptions{
+		DeferredStartup: useDeferredStartup,
+	})
 	installCrashOutput()
 	if !isIsolatedRun {
 		theme.SetHarmonyFontEnsurer(func() {
-			if mygo.App.IsReady() {
-				go files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
-				return
-			}
-			files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
+			go files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
 		})
 		theme.SetExportFontEnsurer(func(families []string) {
 			files.EnsureExportFontsAsync(files.AppDataDir(), families, ws.InvalidateAllWindows)
 		})
-		if runtime.GOOS != "darwin" || theme.NeedsHarmonyFont() {
+		if !useDeferredStartup && (runtime.GOOS != "darwin" || theme.NeedsHarmonyFont()) {
 			files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
 		}
 	}
@@ -181,14 +181,18 @@ func main() {
 	if mockAIFlag {
 		ws.AI().EnableMockResponder(true)
 	}
-	if notebookFlag != "" {
-		_ = ws.SetNotebook(notebookFlag)
-	}
 	var launchStoreLink string
 	var pendingPluginURIs []string
 	const maxPendingPluginURIs = 16
-	if launchArgs := flag.Args(); len(launchArgs) > 0 {
-		launchWD, _ := os.Getwd()
+	launchArgs := append([]string(nil), flag.Args()...)
+	launchWD, _ := os.Getwd()
+	applyLaunchTargets := func() {
+		if notebookFlag != "" {
+			_ = ws.SetNotebook(notebookFlag)
+		}
+		if len(launchArgs) == 0 {
+			return
+		}
 		for _, raw := range launchArgs {
 			if raw == "" || strings.HasPrefix(raw, "-psn_") {
 				continue
@@ -217,9 +221,12 @@ func main() {
 			_ = ws.OpenExternalTarget(raw, launchWD)
 		}
 	}
+	if !useDeferredStartup {
+		applyLaunchTargets()
+	}
 
 	st := ws.State()
-	if !isIsolatedRun && strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
+	if !useDeferredStartup && !isIsolatedRun && strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
 		go func() {
 			_ = plugins.SyncCurrentExecFileAssociations(files.AppDataDir())
 		}()
@@ -825,21 +832,10 @@ func main() {
 		files.ResumeFileDialogs()
 	})
 
-	mygo.App.WhenReady(func() {
-		theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
-		mygo.Theme.OnUpdated(func() {
-			dark := theme.IsDark()
-			theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
-			if sup := ws.Plugins(); sup != nil && dark != theme.IsDark() {
-				sup.SyncTheme()
-			}
-			ws.NotifyPluginStageThemeChanged()
-			ws.SearchWindow().Invalidate()
-			ws.QuickNote().RefreshStyle()
-			ws.RequestRedraw()
-		})
-
-		openMainWindow()
+	startDeferredServices := func() {
+		if isQuitting {
+			return
+		}
 		if !hiddenFlag && !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.StartMindMapIntro()
 		}
@@ -847,9 +843,11 @@ func main() {
 			ws.AttachPluginSystem(func() { revealMainWindow() })
 			ws.StartPluginDevWatch()
 			if sup := ws.Plugins(); sup != nil {
-				if err := sup.StartMCPServer(); err != nil {
-					files.LogErrorf("start plugin mcp server failed: %v", err)
-				}
+				go func() {
+					if err := sup.StartMCPServer(); err != nil {
+						files.LogErrorf("start plugin mcp server failed: %v", err)
+					}
+				}()
 			}
 			pluginSystemAttached = true
 			if launchNotification != "" {
@@ -865,18 +863,104 @@ func main() {
 				}
 			}
 		}
-		if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {
-			ws.AI().PrewarmModelsAsync()
-			if !hiddenFlag {
-				files.PrewarmFileDialogs()
-			}
-		}
 		if launchStoreLink != "" {
 			handleDeepLink(launchStoreLink)
 			launchStoreLink = ""
 		}
-		ws.QuickNote().AttachDesktop()
-		ws.SearchWindow().AttachDesktop()
+		if !isIsolatedRun {
+			if runtime.GOOS != "darwin" || theme.NeedsHarmonyFont() {
+				go files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
+			}
+			if strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
+				go func() {
+					_ = plugins.SyncCurrentExecFileAssociations(files.AppDataDir())
+				}()
+			}
+			go feedback.CleanTemp()
+		}
+		if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {
+			time.AfterFunc(450*time.Millisecond, func() {
+				if isQuitting {
+					return
+				}
+				ws.AI().PrewarmModelsAsync()
+				if !hiddenFlag {
+					files.PrewarmFileDialogs()
+				}
+			})
+		}
+		if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {
+			time.AfterFunc(600*time.Millisecond, func() {
+				if !isQuitting {
+					ws.Updater().StartAutomatic()
+				}
+			})
+		}
+		app.ScheduleMemoryRelease(5 * time.Second)
+	}
+
+	if useDeferredStartup {
+		ws.SetStartupHooks(applyLaunchTargets, startDeferredServices)
+	}
+
+	mygo.App.WhenReady(func() {
+		prevDark := theme.IsDark()
+		theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
+		if sup := ws.Plugins(); sup != nil && prevDark != theme.IsDark() {
+			sup.SyncTheme()
+		}
+		mygo.Theme.OnUpdated(func() {
+			dark := theme.IsDark()
+			theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
+			if sup := ws.Plugins(); sup != nil && dark != theme.IsDark() {
+				sup.SyncTheme()
+			}
+			ws.NotifyPluginStageThemeChanged()
+			ws.SearchWindow().Invalidate()
+			ws.QuickNote().RefreshStyle()
+			ws.RequestRedraw()
+		})
+
+		openMainWindow()
+		if !useDeferredStartup {
+			if !hiddenFlag && !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
+				ws.StartMindMapIntro()
+			}
+			if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
+				ws.AttachPluginSystem(func() { revealMainWindow() })
+				ws.StartPluginDevWatch()
+				if sup := ws.Plugins(); sup != nil {
+					if err := sup.StartMCPServer(); err != nil {
+						files.LogErrorf("start plugin mcp server failed: %v", err)
+					}
+				}
+				pluginSystemAttached = true
+				if launchNotification != "" {
+					ws.HandlePluginNotificationClick(launchNotification)
+					launchNotification = ""
+				}
+				if len(pendingPluginURIs) > 0 {
+					queued := pendingPluginURIs
+					pendingPluginURIs = nil
+					revealMainWindow()
+					for _, uri := range queued {
+						ws.HandlePluginURI(uri)
+					}
+				}
+			}
+			if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {
+				ws.AI().PrewarmModelsAsync()
+				if !hiddenFlag {
+					files.PrewarmFileDialogs()
+				}
+			}
+			if launchStoreLink != "" {
+				handleDeepLink(launchStoreLink)
+				launchStoreLink = ""
+			}
+			ws.QuickNote().AttachDesktop()
+			ws.SearchWindow().AttachDesktop()
+		}
 		if runtime.GOOS == "darwin" && !hiddenFlag {
 			// Order the workspace out before macOS hides the app. Otherwise
 			// ordering either floating window front restores the workspace too.
@@ -902,10 +986,12 @@ func main() {
 		}
 		syncMenuAndHotkeys(ws.State())
 		syncTray(ws.State())
-		if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {
-			ws.Updater().StartAutomatic()
+		if !useDeferredStartup {
+			if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {
+				ws.Updater().StartAutomatic()
+			}
+			app.ScheduleMemoryRelease(5 * time.Second)
 		}
-		app.ScheduleMemoryRelease(5 * time.Second)
 	})
 
 	if err := mygo.App.Run(); err != nil {

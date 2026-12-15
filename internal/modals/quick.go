@@ -267,6 +267,7 @@ type QuickNoteController struct {
 	writeSeq         [quickSlotCount]atomic.Uint64
 	metaWriteSeq     atomic.Uint64
 	win              *mygo.Window
+	initialized      bool
 	visible          bool
 	activeSlot       int
 	slots            [quickSlotCount]string
@@ -300,6 +301,8 @@ type QuickNoteController struct {
 }
 
 // NewQuickNoteController creates a QuickNoteController backed by `dataDir/quick`.
+// Disk loading and editor session construction happen lazily on first access so
+// app startup never parses 5 Quick Note files before the main window opens.
 func NewQuickNoteController(dataDir string, host model.WorkspaceHost, codec model.MarkdownCodec) *QuickNoteController {
 	if codec == nil {
 		codec = markdown.NewCodec()
@@ -318,10 +321,19 @@ func NewQuickNoteController(dataDir string, host model.WorkspaceHost, codec mode
 		},
 	}
 	q.sessHost = &quickSessionHost{q: q}
+	return q
+}
+
+func (q *QuickNoteController) ensureInitializedLocked() {
+	if q.initialized {
+		return
+	}
+	q.initialized = true
 	q.loadFromDisk()
 	q.initSessionsLocked()
-	q.sessions[q.activeSlot].EnsureEditorFocus()
-	return q
+	if sess := q.sessions[q.activeSlot]; sess != nil {
+		sess.EnsureEditorFocus()
+	}
 }
 
 func (q *QuickNoteController) initSessionsLocked() {
@@ -976,6 +988,7 @@ func (q *QuickNoteController) AttachDesktop() {
 			q.mu.Unlock()
 			return
 		}
+		q.ensureInitializedLocked()
 		q.mu.Unlock()
 
 		rect, hasExplicit := q.resolveBounds()
@@ -1094,6 +1107,7 @@ func (q *QuickNoteController) IsFocused() bool {
 // Show displays and focuses the Quick Note panel, restoring/clamping its cross-screen bounds.
 func (q *QuickNoteController) Show() {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	q.visible = true
 	q.ensureSlotFileAsyncLocked(q.activeSlot)
 	sess := q.sessions[q.activeSlot]
@@ -1102,6 +1116,10 @@ func (q *QuickNoteController) Show() {
 
 	if sess != nil {
 		sess.EnsureEditorFocus()
+	}
+	if win == nil && mygo.App.IsReady() {
+		q.AttachDesktop()
+		return
 	}
 	if win != nil {
 		rect, hasExplicit := q.resolveBounds()
@@ -1125,6 +1143,11 @@ func absInt(v int) int {
 // Hide flushes the active slot and hides the Quick Note panel without closing the app.
 func (q *QuickNoteController) Hide() {
 	q.mu.Lock()
+	if !q.initialized {
+		q.visible = false
+		q.mu.Unlock()
+		return
+	}
 	wasVisible := q.visible
 	q.visible = false
 	if q.boundsTimer != nil {
@@ -1164,6 +1187,10 @@ func (q *QuickNoteController) Hide() {
 func (q *QuickNoteController) Flush() error {
 	q.diskWG.Wait()
 	q.mu.Lock()
+	if !q.initialized {
+		q.mu.Unlock()
+		return nil
+	}
 	if q.boundsTimer != nil {
 		q.boundsTimer.Stop()
 		q.boundsTimer = nil
@@ -1230,12 +1257,14 @@ func (q *QuickNoteController) TriggerHotkey() bool {
 func (q *QuickNoteController) Session() *editor.Session {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.ensureInitializedLocked()
 	return q.sessions[q.activeSlot]
 }
 
 // OpenFind triggers find or find-and-replace in the active Quick Note slot.
 func (q *QuickNoteController) OpenFind(replace bool) {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	sess := q.sessions[q.activeSlot]
 	win := q.win
 	q.mu.Unlock()
@@ -1281,6 +1310,7 @@ func (q *QuickNoteController) HandleZoomShortcut(mode int) {
 func (q *QuickNoteController) Text() string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.ensureInitializedLocked()
 	if sess := q.sessions[q.activeSlot]; sess != nil && sess.Dirty() {
 		q.slots[q.activeSlot] = q.serializeSessionLocked(q.activeSlot)
 		sess.MarkSaved()
@@ -1292,6 +1322,7 @@ func (q *QuickNoteController) Text() string {
 // SetText updates the active Quick Note slot text, refreshes its block editor, and persists it to disk.
 func (q *QuickNoteController) SetText(s string) {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	slot := q.activeSlot
 	q.slots[slot] = s
 	if sess := q.sessions[slot]; sess != nil {
@@ -1311,12 +1342,14 @@ func (q *QuickNoteController) SetText(s string) {
 func (q *QuickNoteController) ActiveSlot() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.ensureInitializedLocked()
 	return q.activeSlot
 }
 
 // ImportDroppedFiles imports local images, videos, and arbitrary attachment files into the active Quick Note slot.
 func (q *QuickNoteController) ImportDroppedFiles(paths []string) int {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	slot := q.activeSlot
 	q.ensureSlotFileLocked(slot)
 	sess := q.sessions[slot]
@@ -1341,6 +1374,7 @@ func (q *QuickNoteController) ImportDroppedFiles(paths []string) int {
 // ImportDroppedImages imports local image files into the active Quick Note slot.
 func (q *QuickNoteController) ImportDroppedImages(paths []string) int {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	slot := q.activeSlot
 	q.ensureSlotFileLocked(slot)
 	sess := q.sessions[slot]
@@ -1555,6 +1589,7 @@ func hasNonEmptyQuickDoc(doc *model.Doc) bool {
 // SaveToNotebook exports the active slot's Markdown as a new note inside the active notebook.
 func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	slot := q.activeSlot
 	if err := q.syncSessionToDiskLocked(slot); err != nil {
 		q.mu.Unlock()
@@ -1926,6 +1961,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	c.SetMenuPresentation(ui.PopoverMenus)
 
 	q.mu.Lock()
+	q.ensureInitializedLocked()
 	activeSlot := q.activeSlot
 	sess := q.sessions[activeSlot]
 	q.mu.Unlock()

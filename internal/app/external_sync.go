@@ -174,6 +174,7 @@ func externalSyncStopped(stop <-chan struct{}) bool {
 }
 
 func (w *Workspace) StopExternalSync() {
+	w.stopStartupPipeline()
 	s := &w.externalSync
 	s.mu.Lock()
 	if s.stopped {

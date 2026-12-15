@@ -889,7 +889,10 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	motion.Width = animateWidth
 	c.Key("tab:" + path)
 	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, 0, 0, pillPadL).Gap(theme.Space6).
-		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(motion)
+		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip()
+	if !p.StartupReveal {
+		pill.Transition(motion)
+	}
 	showPathTip := (external && !active) || (!external && dirSuffix != "")
 	if (showPathTip || truncated) && (p.MenuState == nil || !p.MenuState.anyOpen()) {
 		tip := label

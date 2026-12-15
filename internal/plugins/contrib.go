@@ -1764,150 +1764,161 @@ func newContribRegistry(appDataDir string) *contribRegistry {
 		commandNote: map[string]string{},
 	}
 	if appDataDir != "" {
-		r.path = filepath.Join(appDataDir, "plugins", "contrib-state.json")
-		if b, err := os.ReadFile(r.path); err == nil {
-			var f contribFile
-			if json.Unmarshal(b, &f) == nil {
-				for pluginID, bd := range f.EditorBackdrops {
-					if strings.TrimSpace(pluginID) != "" {
-						r.backdropBy[pluginID] = bd
+		r.loadFromDisk(appDataDir)
+	}
+	return r
+}
+
+func (r *contribRegistry) loadFromDisk(appDataDir string) {
+	if r == nil || strings.TrimSpace(appDataDir) == "" {
+		return
+	}
+	path := filepath.Join(appDataDir, "plugins", "contrib-state.json")
+	raw, err := os.ReadFile(path)
+	var f contribFile
+	parsed := err == nil && json.Unmarshal(raw, &f) == nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.path = path
+	if !parsed {
+		return
+	}
+	for pluginID, bd := range f.EditorBackdrops {
+		if strings.TrimSpace(pluginID) != "" {
+			r.backdropBy[pluginID] = bd
+		}
+	}
+	for pluginID, ts := range f.ThemeSkins {
+		if strings.TrimSpace(pluginID) != "" {
+			r.themeSkins[pluginID] = ts
+		}
+	}
+	for pluginID, byRoot := range f.FileBadges {
+		if strings.TrimSpace(pluginID) == "" || len(byRoot) == 0 {
+			continue
+		}
+		nbMap := make(map[string]map[string]map[string]FileBadgeEntry, len(byRoot))
+		for nbRoot, byBadge := range byRoot {
+			ck := cleanNotebookKey(nbRoot)
+			if ck == "" || len(byBadge) == 0 {
+				continue
+			}
+			badgeMap := make(map[string]map[string]FileBadgeEntry, len(byBadge))
+			for badgeID, entries := range byBadge {
+				if strings.TrimSpace(badgeID) == "" || len(entries) == 0 {
+					continue
+				}
+				em := make(map[string]FileBadgeEntry, min(len(entries), maxFileBadgesPerScope))
+				for rel, ent := range entries {
+					if len(em) >= maxFileBadgesPerScope {
+						break
+					}
+					if norm, ok := normalizeBadgeRelPath(rel); ok {
+						em[norm] = FileBadgeEntry{
+							Text:    truncateRunes(strings.TrimSpace(ent.Text), 4),
+							Tooltip: truncateRunes(strings.TrimSpace(ent.Tooltip), 120),
+							Tone:    normalizeBadgeTone(ent.Tone),
+						}
 					}
 				}
-				for pluginID, ts := range f.ThemeSkins {
-					if strings.TrimSpace(pluginID) != "" {
-						r.themeSkins[pluginID] = ts
-					}
+				if len(em) > 0 {
+					badgeMap[badgeID] = em
 				}
-				for pluginID, byRoot := range f.FileBadges {
-					if strings.TrimSpace(pluginID) == "" || len(byRoot) == 0 {
-						continue
-					}
-					nbMap := make(map[string]map[string]map[string]FileBadgeEntry, len(byRoot))
-					for nbRoot, byBadge := range byRoot {
-						ck := cleanNotebookKey(nbRoot)
-						if ck == "" || len(byBadge) == 0 {
-							continue
-						}
-						badgeMap := make(map[string]map[string]FileBadgeEntry, len(byBadge))
-						for badgeID, entries := range byBadge {
-							if strings.TrimSpace(badgeID) == "" || len(entries) == 0 {
-								continue
-							}
-							em := make(map[string]FileBadgeEntry, min(len(entries), maxFileBadgesPerScope))
-							for rel, ent := range entries {
-								if len(em) >= maxFileBadgesPerScope {
-									break
-								}
-								if norm, ok := normalizeBadgeRelPath(rel); ok {
-									em[norm] = FileBadgeEntry{
-										Text:    truncateRunes(strings.TrimSpace(ent.Text), 4),
-										Tooltip: truncateRunes(strings.TrimSpace(ent.Tooltip), 120),
-										Tone:    normalizeBadgeTone(ent.Tone),
-									}
-								}
-							}
-							if len(em) > 0 {
-								badgeMap[badgeID] = em
-							}
-						}
-						if len(badgeMap) > 0 {
-							nbMap[ck] = badgeMap
-						}
-					}
-					if len(nbMap) > 0 {
-						r.fileBadges[pluginID] = nbMap
-					}
+			}
+			if len(badgeMap) > 0 {
+				nbMap[ck] = badgeMap
+			}
+		}
+		if len(nbMap) > 0 {
+			r.fileBadges[pluginID] = nbMap
+		}
+	}
+	for pluginID, byRoot := range f.FileIcons {
+		if strings.TrimSpace(pluginID) == "" || len(byRoot) == 0 {
+			continue
+		}
+		nbMap := make(map[string]map[string]FileIconEntry, len(byRoot))
+		for nbRoot, entries := range byRoot {
+			ck := cleanNotebookKey(nbRoot)
+			if ck == "" || len(entries) == 0 {
+				continue
+			}
+			em := make(map[string]FileIconEntry, min(len(entries), maxFileIconsPerScope))
+			for rel, ent := range entries {
+				if len(em) >= maxFileIconsPerScope {
+					break
 				}
-				for pluginID, byRoot := range f.FileIcons {
-					if strings.TrimSpace(pluginID) == "" || len(byRoot) == 0 {
-						continue
-					}
-					nbMap := make(map[string]map[string]FileIconEntry, len(byRoot))
-					for nbRoot, entries := range byRoot {
-						ck := cleanNotebookKey(nbRoot)
-						if ck == "" || len(entries) == 0 {
-							continue
-						}
-						em := make(map[string]FileIconEntry, min(len(entries), maxFileIconsPerScope))
-						for rel, ent := range entries {
-							if len(em) >= maxFileIconsPerScope {
-								break
-							}
-							iconID := strings.TrimSpace(ent.Icon)
-							if iconID == "" || !fileIconIDRe.MatchString(iconID) {
-								continue
-							}
-							if norm, ok := normalizeFileIconRelPath(rel); ok {
-								em[norm] = FileIconEntry{
-									Icon: iconID,
-									Tint: normalizeFileIconTint(ent.Tint),
-								}
-							}
-						}
-						if len(em) > 0 {
-							nbMap[ck] = em
-						}
-					}
-					if len(nbMap) > 0 {
-						r.fileIcons[pluginID] = nbMap
-					}
+				iconID := strings.TrimSpace(ent.Icon)
+				if iconID == "" || !fileIconIDRe.MatchString(iconID) {
+					continue
 				}
-				for pluginID, pref := range f.FileIconPrefs {
-					if strings.TrimSpace(pluginID) == "" {
-						continue
-					}
-					var cp FileIconPrefs
-					if pref.Picker != nil {
-						v := *pref.Picker
-						cp.Picker = &v
-					}
-					if pref.SyncTabs != nil {
-						v := *pref.SyncTabs
-						cp.SyncTabs = &v
-					}
-					if pref.ContextMenu != nil {
-						v := *pref.ContextMenu
-						cp.ContextMenu = &v
-					}
-					if cp.Picker != nil || cp.SyncTabs != nil || cp.ContextMenu != nil {
-						r.fileIconPrefs[pluginID] = cp
-					}
-				}
-				for pluginID, rec := range f.FileIconRecents {
-					if strings.TrimSpace(pluginID) == "" || len(rec) == 0 {
-						continue
-					}
-					var list []string
-					seen := map[string]bool{}
-					for _, raw := range rec {
-						id := strings.TrimSpace(raw)
-						if id == "" || !fileIconIDRe.MatchString(id) || seen[id] {
-							continue
-						}
-						seen[id] = true
-						list = append(list, id)
-						if len(list) >= maxFileIconRecents {
-							break
-						}
-					}
-					if len(list) > 0 {
-						r.fileIconRecents[pluginID] = list
-					}
-				}
-				for pluginID, ver := range f.WarmedUp {
-					if strings.TrimSpace(pluginID) != "" && strings.TrimSpace(ver) != "" {
-						r.warmedUp[pluginID] = strings.TrimSpace(ver)
-					}
-				}
-				for _, pluginID := range f.MenubarHidden {
-					if id := strings.TrimSpace(pluginID); id != "" {
-						r.menubarHidden[id] = true
+				if norm, ok := normalizeFileIconRelPath(rel); ok {
+					em[norm] = FileIconEntry{
+						Icon: iconID,
+						Tint: normalizeFileIconTint(ent.Tint),
 					}
 				}
 			}
+			if len(em) > 0 {
+				nbMap[ck] = em
+			}
+		}
+		if len(nbMap) > 0 {
+			r.fileIcons[pluginID] = nbMap
 		}
 	}
-	return r
+	for pluginID, pref := range f.FileIconPrefs {
+		if strings.TrimSpace(pluginID) == "" {
+			continue
+		}
+		var cp FileIconPrefs
+		if pref.Picker != nil {
+			v := *pref.Picker
+			cp.Picker = &v
+		}
+		if pref.SyncTabs != nil {
+			v := *pref.SyncTabs
+			cp.SyncTabs = &v
+		}
+		if pref.ContextMenu != nil {
+			v := *pref.ContextMenu
+			cp.ContextMenu = &v
+		}
+		if cp.Picker != nil || cp.SyncTabs != nil || cp.ContextMenu != nil {
+			r.fileIconPrefs[pluginID] = cp
+		}
+	}
+	for pluginID, rec := range f.FileIconRecents {
+		if strings.TrimSpace(pluginID) == "" || len(rec) == 0 {
+			continue
+		}
+		var list []string
+		seen := map[string]bool{}
+		for _, raw := range rec {
+			id := strings.TrimSpace(raw)
+			if id == "" || !fileIconIDRe.MatchString(id) || seen[id] {
+				continue
+			}
+			seen[id] = true
+			list = append(list, id)
+			if len(list) >= maxFileIconRecents {
+				break
+			}
+		}
+		if len(list) > 0 {
+			r.fileIconRecents[pluginID] = list
+		}
+	}
+	for pluginID, ver := range f.WarmedUp {
+		if strings.TrimSpace(pluginID) != "" && strings.TrimSpace(ver) != "" {
+			r.warmedUp[pluginID] = strings.TrimSpace(ver)
+		}
+	}
+	for _, pluginID := range f.MenubarHidden {
+		if id := strings.TrimSpace(pluginID); id != "" {
+			r.menubarHidden[id] = true
+		}
+	}
 }
 
 func (r *contribRegistry) saveLocked() {

@@ -148,6 +148,13 @@ func (s *Supervisor) loadThemesLocked(next *displayPreferences, strict bool) err
 }
 
 func (s *Supervisor) SyncTheme() {
+	if s == nil {
+		return
+	}
+	if !s.hydrated.Load() {
+		ApplyCachedStartupSkin(s.cfg.AppDataDir)
+		return
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pair := s.displayPrefs().Themes
@@ -158,6 +165,7 @@ func (s *Supervisor) SyncTheme() {
 	} else {
 		theme.ClearActiveSkin("")
 	}
+	s.saveStartupSkinCacheLocked()
 }
 
 func (s *Supervisor) refreshThemes(id string) {
