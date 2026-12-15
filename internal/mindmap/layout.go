@@ -291,7 +291,25 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 		}
 		return st.layoutCacheBounds
 	}
+	anchor := st.foldAnchor
+	st.foldAnchor = nil
+	if anchor == nil && overrideID != 0 && st.layoutCacheOverrideID == overrideID && st.layoutCacheRoot == st.Root {
+		anchor = st.Root.FindByID(overrideID)
+	}
+	var oldY float32
+	if anchor != nil {
+		oldY = anchor.Y
+	}
 	bounds := ComputeLayout(st.Root, st.Layout, tm, &st.Measure)
+	if anchor != nil && st.CameraInit && !st.AutoFitPending && !st.fsAnimActive && st.Root.FindByID(anchor.ID) == anchor {
+		// Preserve the anchor's screen position and interpolate all other rows
+		// from their previous screen coordinates in the translated camera.
+		dy := anchor.Y - oldY
+		st.Camera.Y += dy
+		for i := range st.reflow.rows {
+			st.reflow.rows[i].from += dy
+		}
+	}
 	st.reflow.retarget(st.EditingID)
 	st.scene = nil
 	st.ensureSceneIndex(nodeCount)
@@ -344,6 +362,7 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 		mixString(n.Link)
 		mixUint64(uint64(n.Decor.Tone))
 		mixUint64(uint64(n.Decor.Style))
+		mixUint64(uint64(n.Decor.Split))
 		for _, m := range n.Decor.Marks {
 			mixString(m.ID)
 			mixString(m.Text)
@@ -559,6 +578,31 @@ func estimateNodeSizeText(text, oldText string, depth int, hasTask, hasLink, dif
 	return w, h
 }
 
+// Keep annotations intact even when an imported map has no explicit side split.
+func topicSplit(root *Node) int {
+	k := (len(root.Children) + 1) / 2
+	if root.Decor.Split != 0 {
+		k = max(0, min(len(root.Children), root.Decor.Split))
+	}
+	var first map[string]int
+	for i, ch := range root.Children {
+		for _, m := range ch.Decor.Marks {
+			if m.Kind != "frame" && m.Kind != "summary" {
+				continue
+			}
+			if first == nil {
+				first = map[string]int{}
+			}
+			if j, ok := first[m.ID]; !ok {
+				first[m.ID] = i
+			} else if j < k && i >= k {
+				k = i + 1
+			}
+		}
+	}
+	return k
+}
+
 // ComputeLayout performs an O(N) MindNode-style tree layout and returns the world bounding box.
 func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCache) Bounds {
 	if root == nil {
@@ -589,6 +633,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		}
 	}
 	prep(root, nil, 0, 0)
+	split := topicSplit(root)
 
 	// Reserve space only at the two ends of a sibling group. Padding every
 	// member would split up the very rows that the frame unites.
@@ -660,7 +705,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 			calcSub(ch)
 		}
 		if n == root && mode == LayoutBoth {
-			k := (len(n.Children) + 1) / 2
+			k := split
 			reserve(n.Children[:k])
 			reserve(n.Children[k:])
 		} else {
@@ -712,7 +757,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	}
 
 	if mode == LayoutBoth && root.IsOpen() {
-		k := (len(root.Children) + 1) / 2
+		k := split
 		rightKids := root.Children[:k]
 		leftKids := root.Children[k:]
 		root.X = -root.W / 2

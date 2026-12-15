@@ -82,6 +82,8 @@ type mark struct {
 	Style int    `json:"s,omitempty"`
 }
 type decoration struct {
+	// Zero follows the balanced split. A negative value means all branches are on the left.
+	Split int    `json:"split,omitempty"`
 	Style int    `json:"s,omitempty"`
 	Tone  int    `json:"c,omitempty"`
 	Marks []mark `json:"m,omitempty"`
@@ -743,7 +745,7 @@ func (st *BlockState) addMarker(now time.Time, kind string, cb Callbacks) {
 	if kind == "summary" {
 		m.Text = theme.Tr("概要", "Summary")
 	}
-	st.pushUndo()
+	st.pushTreeUndo()
 	for i, n := range nodes {
 		m.End = kind == "relation" && i == 1
 		n.Decor.Marks = append(n.Decor.Marks, m)
@@ -777,6 +779,9 @@ func (st *BlockState) editAppearance(style, tone int, op string, cb Callbacks) {
 	pushed := false
 	ensurePush := func() {
 		if !pushed {
+			if st.markID != "" {
+				st.captureRows()
+			}
 			st.pushUndo()
 			pushed = true
 		}

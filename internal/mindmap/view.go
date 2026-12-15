@@ -119,6 +119,7 @@ type BlockState struct {
 
 	DragNodeID    int
 	dragFrame     []*Node
+	foldAnchor    *Node
 	hoveredMarkID string
 	DragActive    bool
 	DragStartX    float32
@@ -1382,6 +1383,27 @@ func (st *BlockState) pushUndo() {
 	st.Redo = st.Redo[:0]
 }
 
+// Only persist a deviation from equal halves. Existing rows keep their
+// side when a neighbour is added or removed, including after reopening.
+func (st *BlockState) preserveSides(topic *Node) {
+	if st.Layout != LayoutBoth || st.View != ViewMap || topic == nil || topic.W == 0 || topic.Folded || st.layoutCacheMode != LayoutBoth {
+		return
+	}
+	count := len(topic.Children)
+	right := 0
+	for _, ch := range topic.Children {
+		if ch.Dir > 0 {
+			right++
+		}
+	}
+	if right == (count+1)/2 || count == 0 {
+		right = 0
+	} else if right == 0 {
+		right = -1
+	}
+	topic.Decor.Split = right
+}
+
 func (st *BlockState) commitChange(cb Callbacks) {
 	if cb.ReadOnly || st.Root == nil {
 		return
@@ -1389,6 +1411,7 @@ func (st *BlockState) commitChange(cb Callbacks) {
 	st.scene = nil
 	st.Root = NormalizeForest(st.Root)
 	for _, t := range Topics(st.Root) {
+		st.preserveSides(t)
 		if t != nil && t.ID == 0 {
 			t.ID = st.allocID()
 		}
@@ -1747,6 +1770,15 @@ func (st *BlockState) mapMotionEnabled() bool {
 	return !st.reduceMotion && !testing.Testing() && !bui.IsProbeEnabled()
 }
 
+func (st *BlockState) foldInPlace(n *Node, folded bool) {
+	if n.Folded != folded && n.W > 0 {
+		st.foldAnchor = n
+		st.camGlide = camGlide{}
+		st.zoomGlide = zoomGlide{}
+	}
+	st.setFolded(n, folded)
+}
+
 func (st *BlockState) setFolded(n *Node, folded bool) {
 	if n.Folded != folded {
 		st.captureRows()
@@ -1806,11 +1838,31 @@ func (st *BlockState) opAddChild(cb Callbacks) {
 		Text:   theme.Tr("新节点", "New Topic"),
 		Parent: n,
 	}
-	n.Children = append(n.Children, child)
+	if n.IsTopic() && st.Layout == LayoutBoth {
+		k := topicSplit(n)
+		if k <= len(n.Children)-k {
+			child.Dir = 1
+			n.Children = slices.Insert(n.Children, k, child)
+		} else {
+			child.Dir = -1
+			n.Children = append(n.Children, child)
+		}
+	} else {
+		n.Children = append(n.Children, child)
+	}
 	st.setSingleSelection(child.ID)
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 	st.beginEdit(child, true)
+}
+
+func inheritSiblingGroup(sib, n *Node) {
+	sib.Dir = n.Dir
+	for _, m := range n.Decor.Marks {
+		if m.Kind == "frame" || m.Kind == "summary" {
+			sib.Decor.Marks = append(sib.Decor.Marks, m)
+		}
+	}
 }
 
 func (st *BlockState) opAddSibling(cb Callbacks) {
@@ -1833,6 +1885,7 @@ func (st *BlockState) opAddSibling(cb Callbacks) {
 		Text:   theme.Tr("新节点", "New Topic"),
 		Parent: n.Parent,
 	}
+	inheritSiblingGroup(sib, n)
 	kids := n.Parent.Children
 	kids = append(kids, nil)
 	copy(kids[idx+2:], kids[idx+1:])
@@ -1863,6 +1916,7 @@ func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
 		Text:   theme.Tr("新节点", "New Topic"),
 		Parent: n.Parent,
 	}
+	inheritSiblingGroup(sib, n)
 	kids := n.Parent.Children
 	kids = append(kids, nil)
 	copy(kids[idx+1:], kids[idx:])
@@ -1968,6 +2022,7 @@ func (st *BlockState) opInsertParent(cb Callbacks) {
 		Parent:   oldParent,
 		Children: []*Node{n},
 	}
+	wrapper.Dir = n.Dir
 	oldParent.Children[idx] = wrapper
 	n.Parent = wrapper
 	st.setSingleSelection(wrapper.ID)
@@ -2255,6 +2310,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 			cp := n.Clone()
 			rekeyMarkers(cp)
 			st.NextID = cp.AssignIDs(st.NextID)
+			cp.Dir = n.Dir
 			cp.Parent = n.Parent
 			idx := n.IndexInParent()
 			kids := n.Parent.Children
@@ -2287,6 +2343,7 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 	rekeyMarkers(cp)
 	cp.HasPos = false // a copied central topic finds its own free spot
 	st.NextID = cp.AssignIDs(st.NextID)
+	cp.Dir = n.Dir
 	cp.Parent = n.Parent
 	idx := n.IndexInParent()
 	kids := n.Parent.Children
@@ -2340,6 +2397,15 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 	now := time.Now()
 	for _, n := range nodes {
 		n.Parent = parent
+		if parent.IsTopic() && st.Layout == LayoutBoth {
+			n.Dir = target.Dir
+			if target == parent {
+				n.Dir = -1
+				if len(parent.Children) == len(nodes) {
+					n.Dir = 1
+				}
+			}
+		}
 		st.motionFor(n).born = now
 	}
 	if len(st.dragFrame) == 0 {
@@ -2455,6 +2521,12 @@ func (st *BlockState) opPaste(c *ui.Context, cb Callbacks) bool {
 		st.motionFor(ch).born = time.Now()
 		st.NextID = ch.AssignIDs(st.NextID)
 		ch.Parent = n
+		if n.IsTopic() && st.Layout == LayoutBoth {
+			ch.Dir = -1
+			if len(n.Children) == 0 || len(n.Children) < (len(nodes)+1)/2 && n.Children[0]==nodes[0] {
+				ch.Dir = 1
+			}
+		}
 		n.Children = append(n.Children, ch)
 	}
 	st.setSingleSelection(nodes[0].ID)
@@ -2571,7 +2643,7 @@ func (st *BlockState) opToggleFold() {
 	if n == nil || len(n.Children) == 0 {
 		return
 	}
-	st.setFolded(n, !n.Folded)
+	st.foldInPlace(n, !n.Folded)
 	if n.Folded {
 		st.pruneHiddenMultiSelect()
 	}
@@ -5706,7 +5778,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			case HitHoverFold:
 				if !cb.ReadOnly {
 					st.setSingleSelection(hit.Node.ID)
-					st.setFolded(hit.Node, true)
+					st.foldInPlace(hit.Node, true)
 					st.HoveredHit = HitNone
 				}
 				return true
@@ -5714,7 +5786,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				st.opFlipTaskDone(hit.Node, cb)
 				return true
 			case HitFoldBadge:
-				st.setFolded(hit.Node, false)
+				st.foldInPlace(hit.Node, false)
 				st.setSingleSelection(hit.Node.ID)
 				st.HoveredHit = HitNone
 				return true

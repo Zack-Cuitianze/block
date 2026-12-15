@@ -427,7 +427,7 @@ func cloneNodeShallow(n *Node) *Node {
 		return nil
 	}
 	cp := &Node{
-		Decor:   decoration{Style: n.Decor.Style, Tone: n.Decor.Tone, Marks: append([]mark(nil), n.Decor.Marks...)},
+		Decor:   n.Decor.clone(),
 		Text:    n.Text,
 		Link:    n.Link,
 		Folded:  n.Folded,
@@ -455,7 +455,7 @@ func nodeFieldsEqual(a, b *Node) bool {
 	if a.Task != nil && *a.Task != *b.Task {
 		return false
 	}
-	if a.Decor.Style != b.Decor.Style || a.Decor.Tone != b.Decor.Tone {
+	if a.Decor.Split != b.Decor.Split || a.Decor.Style != b.Decor.Style || a.Decor.Tone != b.Decor.Tone {
 		return false
 	}
 	if !slices.Equal(a.Decor.Marks, b.Decor.Marks) {

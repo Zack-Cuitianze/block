@@ -191,7 +191,7 @@ func (n *Node) Clone() *Node {
 		return nil
 	}
 	cp := &Node{
-		Decor:   decoration{Style: n.Decor.Style, Tone: n.Decor.Tone, Marks: append([]mark(nil), n.Decor.Marks...)},
+		Decor:   n.Decor.clone(),
 		ID:      n.ID,
 		Text:    n.Text,
 		Link:    n.Link,
@@ -988,8 +988,13 @@ func writeNodeMarkdown(b *strings.Builder, marker string, n *Node) {
 	b.WriteByte('\n')
 }
 
+func (d decoration) clone() decoration {
+	d.Marks = append([]mark(nil), d.Marks...)
+	return d
+}
+
 func (d decoration) suffix() string {
-	if d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
+	if d.Split == 0 && d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
 		return ""
 	}
 	return " " + annotation(nodePrefix, d)
