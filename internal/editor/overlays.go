@@ -302,8 +302,12 @@ func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
 	}
 	holdW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("查找…", "Find…"), Size: theme.FontBody})
 	w := float32(math.Ceil(float64(max(textW, holdW)))) + theme.Space8
-	return clampFloat32(w, min(theme.Space24*2, maxW), max(maxW, theme.Space24*2))
+	// An empty or short query still gets a field wide enough to read as one.
+	return clampFloat32(w, min(findCapsuleMinInput, maxW), max(maxW, theme.Space24*2))
 }
+
+// findCapsuleMinInput is the capsule query field's resting width.
+const findCapsuleMinInput float32 = 120
 
 // FindCapsuleWidth is the width RenderFindCapsule will take, so the titlebar
 // can grow its capsule toward it before the content is laid out.
