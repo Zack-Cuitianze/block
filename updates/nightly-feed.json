@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T08:32:20.364Z",
-  "latest_version": "1.0.1139",
-  "latest_tag": "v1.0.1139",
+  "updated_at": "2026-12-15T08:41:56.954Z",
+  "latest_version": "1.0.1142",
+  "latest_tag": "v1.0.1142",
   "releases": [
+    {
+      "version": "1.0.1142",
+      "tag": "v1.0.1142",
+      "published_at": "2026-12-15T08:41:55Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1142",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "全局搜索：改为双栏通顶布局，搜索框收进左栏，底部栏已移除，未输入时列出最近笔记，左栏设有最小宽度。",
+          "笔记内查找：查找栏收进右上角胶囊，展开和收起时胶囊宽度与内容同步过渡，替换栏改为胶囊下方的小条。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: The global search window now uses a two-column layout that spans the full height. The search field moves into the left column, the bottom bar is removed, and recent notes appear when the query is empty. The left column also keeps a minimum width.",
+          "Find in Note: The find bar is now a capsule in the top-right corner, and its width animates together with its contents when it opens or closes. The replace row appears as a small bar below the capsule."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-macos-arm64.dmg",
+          "size": 39071095,
+          "sha256": "9a11094b0a768f2b6442f7e3b2f75d9238483b193e2d7495b4cc529602bbc844"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-macos-x64.dmg",
+          "size": 42090882,
+          "sha256": "937bc5e1e5d91a2906edf26e575c10e97e61125e386d3023fcd8dd83a1817f6f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-windows-x64-setup.exe",
+          "size": 37241706,
+          "sha256": "ab5636f1a6b26b31513725fcb93666789fdba3913f95796c58132e8562724939"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-linux-x64.deb",
+          "size": 38023526,
+          "sha256": "1c3c086f59a4bae304fa54f75e182c63903378ad1fea9ea9c5abab5b31f03bf9"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1142/block-linux-x64.AppImage",
+          "size": 46893560,
+          "sha256": "0b6d6601920ce1bae10f1b649a7b6c3d8d0f136982e6672b424d764416e81808"
+        }
+      ]
+    },
     {
       "version": "1.0.1139",
       "tag": "v1.0.1139",
@@ -40,38 +100,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1139/block-macos-arm64.dmg",
-          "size": 39064235,
-          "sha256": "a42af1b12357cd125c6648fb599e4318d45eeb73f2a738ff838d4f88e92c7822"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1139/block-macos-x64.dmg",
-          "size": 42085726,
-          "sha256": "82a96775f4d9bed24b7e3a7ae5bf2d251ab22e5ec46547b464580894f2f37500"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1139/block-windows-x64-setup.exe",
-          "size": 37230563,
-          "sha256": "f064ebe1b53bd9b384c11adc518c2ad0d654574d73fb5fd41e10a6a6813c94f6"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1139/block-linux-x64.deb",
-          "size": 38016186,
-          "sha256": "8741e547c74848967f7b5f11157f8fda777d4d81199513f65fd3de711f3e93f1"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1139/block-linux-x64.AppImage",
-          "size": 46893560,
-          "sha256": "cd204dd4374bc42e806c030d0d39f845ab2860ffd7a83694f6d47b295519388b"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1135",
@@ -2448,33 +2477,6 @@
           "Interface: Buttons no longer receive accidental focus or show tooltips over full screen videos and modal overlays."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1083",
-      "tag": "v1.0.1083",
-      "published_at": "2026-12-10T06:22:37Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1083",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [],
-        "other": [
-          "构建流程：修正冒烟、图标和技能测试后，CI 检查可以通过。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [],
-        "other": [
-          "Build Pipeline: CI checks now pass with corrected smoke, icon, and skill tests."
-        ]
       },
       "assets": []
     }
