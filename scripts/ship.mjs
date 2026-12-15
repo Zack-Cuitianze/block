@@ -389,7 +389,7 @@ export async function ship(standaloneBuild) {
       runCheckAndBuildInArchive(noBuild, buildScript);
     } else {
       run("bun", ["run", "check"]);
-      if (!noBuild) run("bun", ["run", buildScript]);
+      if (!noBuild) run("bun", ["run", buildScript], { env: { ...process.env, BLOCK_SHIP_VERSION: version } });
     }
     if (gitText("rev-parse", "HEAD") !== headSha) fail("HEAD changed while building.");
     console.log(`[ship] Pushing ${branch} (${headSha.slice(0, 7)}) to origin/main (attempt ${attempt})...`);
