@@ -24,7 +24,7 @@ import (
 
 const (
 	searchListDefaultWidth    float32 = 280
-	searchListMinWidth        float32 = 220
+	searchListMinWidth        float32 = 160
 	searchListMaxWidth        float32 = 520
 	searchPreviewMinWidth     float32 = 240
 	searchPreviewMinCardW     float32 = 560 // 比这窄就只留列表，不放预览
