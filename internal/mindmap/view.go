@@ -261,6 +261,7 @@ type BlockState struct {
 	reflow                     mapReflow
 	focus                      focusFx
 	camGlide                   camGlide
+	zoomGlide                  zoomGlide
 
 	fsSavedInlineCam      Camera
 	fsSavedInlineCamValid bool
@@ -1589,9 +1590,19 @@ type camGlide struct {
 	start          time.Time
 }
 
+// zoomGlide eases discrete wheel / button / shortcut zoom around a screen anchor.
+type zoomGlide struct {
+	fromScale, toScale float32
+	sx, sy             float32
+	wx, wy             float32
+	last               Camera
+	start              time.Time
+}
+
 const (
-	focusDuration    = 150 * time.Millisecond
-	camGlideDuration = 200 * time.Millisecond
+	focusDuration     = 150 * time.Millisecond
+	camGlideDuration  = 200 * time.Millisecond
+	zoomGlideDuration = 140 * time.Millisecond
 )
 
 // trackFocus notices selection and edit changes wherever they came from
@@ -1668,6 +1679,33 @@ func (st *BlockState) advanceCamGlide(c *ui.Context) {
 	e := 1 - (1-t)*(1-t)*(1-t)
 	st.Camera.X = lerpFloat32(g.from.X, g.to.X, e)
 	st.Camera.Y = lerpFloat32(g.from.Y, g.to.Y, e)
+	g.last = st.Camera
+	c.Invalidate()
+}
+
+// advanceZoomGlide eases discrete zoom changes while keeping the anchor point fixed.
+func (st *BlockState) advanceZoomGlide(c *ui.Context) {
+	g := &st.zoomGlide
+	if g.start.IsZero() {
+		return
+	}
+	if st.Camera != g.last || !st.mapMotionEnabled() || g.fromScale <= 0 || g.toScale <= 0 {
+		*g = zoomGlide{}
+		return
+	}
+	t := clampFloat32(float32(time.Since(g.start))/float32(zoomGlideDuration), 0, 1)
+	if t >= 1 {
+		st.Camera.Scale = g.toScale
+		st.Camera.X = g.wx - g.sx/g.toScale
+		st.Camera.Y = g.wy - g.sy/g.toScale
+		*g = zoomGlide{}
+		return
+	}
+	e := 1 - (1-t)*(1-t)*(1-t)
+	scale := g.fromScale * float32(math.Pow(float64(g.toScale/g.fromScale), float64(e)))
+	st.Camera.Scale = scale
+	st.Camera.X = g.wx - g.sx/scale
+	st.Camera.Y = g.wy - g.sy/scale
 	g.last = st.Camera
 	c.Invalidate()
 }
@@ -6097,6 +6135,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	// Paint native vector mindmap.
 	st.advanceMotions(c)
 	st.advanceCamGlide(c)
+	st.advanceZoomGlide(c)
 	focus := st.trackFocus(c, cb.ReadOnly)
 	canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 		if st.Root == nil || r.W <= 0 || r.H <= 0 {
@@ -6545,7 +6584,7 @@ func (st *BlockState) ZoomBy(factor float32) {
 	if st == nil || factor <= 0 {
 		return
 	}
-	st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, st.Camera.Scale*factor)
+	st.zoomBySmooth(st.LastCanvasW*0.5, st.LastCanvasH*0.5, factor)
 }
 
 // ResetZoom resets the canvas zoom to 100% around the viewport center.
@@ -6553,7 +6592,7 @@ func (st *BlockState) ResetZoom() {
 	if st == nil {
 		return
 	}
-	st.zoomAt(st.LastCanvasW*0.5, st.LastCanvasH*0.5, 1.0)
+	st.zoomToSmooth(st.LastCanvasW*0.5, st.LastCanvasH*0.5, 1.0)
 }
 
 // FitCanvas schedules an automatic zoom-to-fit on the next paint pass.
@@ -6616,6 +6655,7 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 			ev.DY = 0
 		}
 		st.fsCamAnimActive = false
+		st.zoomGlide = zoomGlide{}
 		st.Camera.X += ev.DX / st.Camera.Scale
 		st.Camera.Y += ev.DY / st.Camera.Scale
 	}
@@ -6691,16 +6731,56 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		return false
 	}
 	st.wheelZoomAt, st.wheelZoomIn = now, in
-	target := st.Camera.Scale * step
+	factor := float32(step)
 	if !in {
-		target = st.Camera.Scale / step
+		factor = 1 / float32(step)
 	}
-	st.zoomAt(ev.X, ev.Y, target)
+	st.zoomBySmooth(ev.X, ev.Y, factor)
 	return true
+}
+
+func (st *BlockState) zoomBySmooth(sx, sy, factor float32) {
+	base := st.Camera.Scale
+	if !st.zoomGlide.start.IsZero() && st.Camera == st.zoomGlide.last && st.zoomGlide.toScale > 0 {
+		base = st.zoomGlide.toScale
+	}
+	if base <= 0 {
+		base = 1
+	}
+	st.zoomToSmooth(sx, sy, base*factor)
+}
+
+func (st *BlockState) zoomToSmooth(sx, sy, targetScale float32) {
+	if !st.mapMotionEnabled() {
+		st.zoomAt(sx, sy, targetScale)
+		return
+	}
+	st.fsCamAnimActive = false
+	st.camGlide = camGlide{}
+	targetScale = clampFloat32(targetScale, minCameraScale, maxCameraScale)
+	if st.Camera.Scale <= 0 {
+		st.Camera.Scale = 1
+	}
+	if targetScale == st.Camera.Scale {
+		st.zoomGlide = zoomGlide{}
+		return
+	}
+	wx, wy := st.Camera.ScreenToWorld(sx, sy)
+	st.zoomGlide = zoomGlide{
+		fromScale: st.Camera.Scale,
+		toScale:   targetScale,
+		sx:        sx,
+		sy:        sy,
+		wx:        wx,
+		wy:        wy,
+		last:      st.Camera,
+		start:     time.Now(),
+	}
 }
 
 func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
 	st.fsCamAnimActive = false
+	st.zoomGlide = zoomGlide{}
 	targetScale = clampFloat32(targetScale, minCameraScale, maxCameraScale)
 	if targetScale == st.Camera.Scale {
 		return
