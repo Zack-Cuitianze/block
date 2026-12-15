@@ -6754,7 +6754,7 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 // Allow two quick notches, then limit the sustained rate in log space.
 // A time budget keeps accelerated wheel events independent of event frequency.
 func (st *BlockState) wheelZoom(x, y float32, delta float64) {
-	const burst, rate = 0.32, 1.5
+	const burst, rate = 0.32, 3.3
 	now := time.Now()
 	used := math.Max(0, math.Abs(st.wheelZoomUsed)-rate*now.Sub(st.wheelZoomAt).Seconds())
 	if delta*st.wheelZoomUsed < 0 {
