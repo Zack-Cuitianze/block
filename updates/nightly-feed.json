@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T11:19:59.015Z",
-  "latest_version": "1.0.1168",
-  "latest_tag": "v1.0.1168",
+  "updated_at": "2026-12-15T12:08:04.628Z",
+  "latest_version": "1.0.1171",
+  "latest_tag": "v1.0.1171",
   "releases": [
+    {
+      "version": "1.0.1171",
+      "tag": "v1.0.1171",
+      "published_at": "2026-12-15T12:08:03Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1171",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "启动与侧边栏：消除冷启动后的短暂主线程卡顿，加快展开文件夹与打开笔记的响应速度。"
+        ],
+        "fixes": [
+          "侧边栏：修复点开或收起文件夹及打开笔记时，文件夹名称、子文件名与图标闪烁的问题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Startup & Sidebar: Eliminated brief post-launch UI stalls and sped up folder expansion and note opening."
+        ],
+        "fixes": [
+          "Sidebar: Fixed folder names, file labels, and icons flashing when expanding, collapsing, or opening notes."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1171/block-macos-arm64.dmg",
+          "size": 42335030,
+          "sha256": "f3e020291b764ea03d2a8984541a30731700bc1cde2ef8c0ea909dafea55ffab"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1171/block-macos-x64.dmg",
+          "size": 45361712,
+          "sha256": "70be09c2d6420d7caa036a57888aa0765e8e37e28d59dfdc1511a71fae504da1"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1171/block-windows-x64-setup.exe",
+          "size": 40416743,
+          "sha256": "a8114482b536cf61a00ab1c9517ae3e89ec51b12d6448a4081886bcbf9a761b8"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1171/block-linux-x64.deb",
+          "size": 41211336,
+          "sha256": "53e964e16e932493e7f1209f6567e9fffcde3001d61ed0458719113108d7ee0d"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1171/block-linux-x64.AppImage",
+          "size": 50080248,
+          "sha256": "2b869bea6d6213e5952443885a3c89046bdf0f0506b8d28072cea05f9bddef5d"
+        }
+      ]
+    },
     {
       "version": "1.0.1168",
       "tag": "v1.0.1168",
@@ -32,106 +94,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-macos-arm64.dmg",
-          "size": 42313903,
-          "sha256": "f4bfbf7505e2d6542411bf39a89f935da5ca84e9762379e9e4b63eab7f17fca6"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-macos-x64.dmg",
-          "size": 45359254,
-          "sha256": "a640064d294ac25be0dffb850083c4a476bb79233e34e18e6976ba824aace174"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-windows-x64-setup.exe",
-          "size": 40398503,
-          "sha256": "6ed1d732abcfa05462065c304d7d799c814261fc92b6a9f75d2fe1a5895f11df"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-linux-x64.deb",
-          "size": 41199310,
-          "sha256": "3da1edba786c158698d327f565d9fb97a0f03ed344e943d4beede2b22c0e6e6f"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-linux-x64.AppImage",
-          "size": 50072056,
-          "sha256": "fda3147a6f0c72d6925b1470412bfe80094678606cb89b9c7a69521a3f0451f3"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1164",
-          "from_sha256": "b0a5c23c89410c29f6ce99e3c8c29adcdec57c038a77677b857b1b47e053e68a",
-          "to_sha256": "fda3147a6f0c72d6925b1470412bfe80094678606cb89b9c7a69521a3f0451f3",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1164-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-linux-x64-delta-1.0.1164-to-1.0.1168.bpatch",
-          "size": 32227497,
-          "sha256": "08f27dec3d74c98acf3b40ee134b97a4cec606fa601873ff3e0c58f0cefca31b"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1156",
-          "from_sha256": "71e8d7b2bd0afa3f4678cbb065028c3bea2a9f3ff0b45f06b99bd32531b7d65d",
-          "to_sha256": "fda3147a6f0c72d6925b1470412bfe80094678606cb89b9c7a69521a3f0451f3",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1156-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-linux-x64-delta-1.0.1156-to-1.0.1168.bpatch",
-          "size": 32215521,
-          "sha256": "a3a4736e2906e8883d79812af86aeee05cd0b72aef1e9cf7b42cb33c42f443bc"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1153",
-          "from_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "to_sha256": "fda3147a6f0c72d6925b1470412bfe80094678606cb89b9c7a69521a3f0451f3",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-linux-x64-delta-1.0.1153-to-1.0.1168.bpatch",
-          "size": 32287869,
-          "sha256": "532aa240e3a9031c4f6d3caab09293383cbcbb50879433cdc82f5aa10f88f107"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1164",
-          "from_sha256": "d92926de6e655668f229f139515038e45822d152d0365bed7c21e791779fa5fb",
-          "to_sha256": "a219727a38a9a6f8561ce284eb803113c83eb8d3e3516c665a337450dbefe8f2",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1164-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-windows-x64-delta-1.0.1164-to-1.0.1168.bpatch",
-          "size": 14563513,
-          "sha256": "acb2217bfa4ee66545ba8003c905408a704a75aa4140c0dbd3d56a474d74be86"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1156",
-          "from_sha256": "5eec4b3c5b553e53697a84458180333bace59682983b822e5b5ab2b13deff1d2",
-          "to_sha256": "a219727a38a9a6f8561ce284eb803113c83eb8d3e3516c665a337450dbefe8f2",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1156-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-windows-x64-delta-1.0.1156-to-1.0.1168.bpatch",
-          "size": 14857893,
-          "sha256": "ff26a07f494c969aaf3bc847a3a498db6811b10be3bc099ba3b5abc358e01893"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1153",
-          "from_sha256": "2704f0a6d63089c3d8b7032a07ec9028e009ff877d27bc4f293cf3cdadee31e4",
-          "to_sha256": "a219727a38a9a6f8561ce284eb803113c83eb8d3e3516c665a337450dbefe8f2",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1153-to-1.0.1168.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1168/block-windows-x64-delta-1.0.1153-to-1.0.1168.bpatch",
-          "size": 15062457,
-          "sha256": "89644d70c5ed0e7d68c6272b488fcff045f629ad95bac041290623d2f97a7e9d"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1164",
@@ -2619,47 +2582,6 @@
           "Updates: Users in China can update through a direct Guangzhou mirror, and both full packages and incremental patches are signature-verified with fallback when an edge source fails."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1089",
-      "tag": "v1.0.1089",
-      "published_at": "2026-12-11T21:10:49Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1089",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "实时协作：现已支持自建、端到端加密的实时协作。"
-        ],
-        "improvements": [
-          "搜索与预览：全局搜索索引、长笔记预览和大代码块预览经过虚拟化与预取，响应保持在 10 毫秒内。",
-          "编辑器：切换大文档时不再因加载帧顶栏双倍留白而跳动，也不会误关上一篇笔记的缓存；悬停的笔记和相邻笔记会提前准备，打开耗时保持在 10 毫秒内。",
-          "主界面搜索：关闭后再次打开会复用已有缓存而无需重新加载，预览不再逐帧读取磁盘。",
-          "常用面板：历史视图、商店预览、速记、表格和选择器的响应现在都在 5 毫秒内。"
-        ],
-        "fixes": [
-          "插件：插件运行时现在使用本机时区，启动也不再有明显等待。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Collaboration: Self-hosted, end-to-end encrypted real-time collaboration is now available."
-        ],
-        "improvements": [
-          "Search & Preview: Global search indexing, long-note previews, and large code-block previews are virtualized and prefetched so they stay within 10 ms.",
-          "Editor: Switching large documents no longer jumps from a doubled top-bar gap or drops the previous note’s cache, and notes you hover or notes next to the current one are prepared ahead of time so opening stays within 10 ms.",
-          "Search: Closing and reopening search reuses the existing cache instead of reloading, and previews no longer read from disk on every frame.",
-          "Panels: History views, store previews, quick notes, tables, and pickers now respond within 5 ms."
-        ],
-        "fixes": [
-          "Plugins: The plugin runtime now uses the computer’s local time zone, and plugins start without a noticeable wait."
-        ],
         "other": []
       },
       "assets": []
