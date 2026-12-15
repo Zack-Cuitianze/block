@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T09:41:20.011Z",
-  "latest_version": "1.0.1153",
-  "latest_tag": "v1.0.1153",
+  "updated_at": "2026-12-15T10:04:05.220Z",
+  "latest_version": "1.0.1155",
+  "latest_tag": "v1.0.1155",
   "releases": [
+    {
+      "version": "1.0.1155",
+      "tag": "v1.0.1155",
+      "published_at": "2026-12-15T10:04:04Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1155",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "启动性能：优先极速打开空白主界面，再以柔和动画载入目录树与当前笔记，并将字体、插件、搜索索引与副窗口延后或按需加载。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Startup: Open an instant empty main shell first, glide in the sidebar and active note smoothly after first paint, and defer fonts, plugins, search indexing, and auxiliary windows."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-macos-arm64.dmg",
+          "size": 39162044,
+          "sha256": "08788f74c0175ad0245fb7cef8042ab6b65e3b9f0894cc7c072bf99e4d88357d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-macos-x64.dmg",
+          "size": 42191938,
+          "sha256": "35f87024f120ec41241a8ae77a1784284746a7c82e53d8aac9ae8f2268cca518"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-windows-x64-setup.exe",
+          "size": 37318799,
+          "sha256": "f878c08e937c4a7fc7292216afa4f4bdf8e5f7a69705908bb060240b5e2b0da9"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-linux-x64.deb",
+          "size": 38109894,
+          "sha256": "1e49c69b306282401c7c5f4b8e9d0b819454a2d06995bdde61521fe8c89a00f0"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1155/block-linux-x64.AppImage",
+          "size": 46987768,
+          "sha256": "d01b7d93147c3f61c9332a716e1deceb487fb2ec20a44de0e8296e9341f3dae1"
+        }
+      ]
+    },
     {
       "version": "1.0.1153",
       "tag": "v1.0.1153",
@@ -636,172 +694,7 @@
           "Store: The Ocean theme plugin is now listed in the store."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-arm64.dmg",
-          "size": 39089723,
-          "sha256": "aa7754c4f8c5adfc200a9f2aad828d1bbb6b849592ca17ca3f956e0b6d13a982"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-x64.dmg",
-          "size": 42108769,
-          "sha256": "6d6da85eba58e40df10de04fcfc9d275129eadd3d0351fd9c5ce0175668e8306"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-windows-x64-setup.exe",
-          "size": 37244853,
-          "sha256": "a5342b61bf4c0ba03d4af5746c60d00783bb97eeecfc0089bd58470e446029b6"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64.deb",
-          "size": 38042606,
-          "sha256": "7020260b7020347be28e464ca681d32e05116ff1751123283ddd8aa20e6e5d3e"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64.AppImage",
-          "size": 46909944,
-          "sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1142",
-          "from_sha256": "0b6d6601920ce1bae10f1b649a7b6c3d8d0f136982e6672b424d764416e81808",
-          "to_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "size": 29279729,
-          "sha256": "68617aa89d7973f98d14a5a985380f11c8fd97764021f92581816579ab555171"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1139",
-          "from_sha256": "cd204dd4374bc42e806c030d0d39f845ab2860ffd7a83694f6d47b295519388b",
-          "to_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "size": 29313565,
-          "sha256": "afb5db6b9102bf53a610fee253c00c4f4ce9d9827e890b9fdd476b345b0345c1"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1088",
-          "from_sha256": "d240fa4758d096c8feeef5deaa43f64373f0041dd289828712e9c3b6b8b97ed3",
-          "to_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-linux-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "size": 32071369,
-          "sha256": "8cfb8ad684026f90ca8139be37d95cd42ad5319273c91392000a080589041b9d"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1142",
-          "from_sha256": "35e790f92242c8dbb2947bc67631765fba83b2223c0896880c89f259e03f01c3",
-          "to_sha256": "4053841f538df5e66d1a8b986c740d43c005ed776a7bdb2c05a00de3e3bbf0af",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-arm64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "size": 11681353,
-          "sha256": "ff0114ff25a9dd683c05bdfd988182b039ca505652fd291d800eb89a224a095f"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1139",
-          "from_sha256": "516c3ceba31e4acf8ee7dc921968cd7fb61ab8ba6325c42df7b9656f75ba1215",
-          "to_sha256": "4053841f538df5e66d1a8b986c740d43c005ed776a7bdb2c05a00de3e3bbf0af",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-arm64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "size": 11852781,
-          "sha256": "9a361baff1d16f7a6a04c172350a0c313210257d764a072b0381908999c9fbe9"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1088",
-          "from_sha256": "16467b56a7b16e0a6b808dc23b8fe48f0c13880ceff145721789ddd2c5bb4327",
-          "to_sha256": "4053841f538df5e66d1a8b986c740d43c005ed776a7bdb2c05a00de3e3bbf0af",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-arm64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "size": 18374917,
-          "sha256": "eea2f1247f9e145fe7e634113b206ce79674db35cbc70d8c1d886ec348c631c2"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1142",
-          "from_sha256": "4592a5e06ec7dc9e642bbe534dba1b3c07aeaf6ac463f46029538a203fae1123",
-          "to_sha256": "40c9c35af0f9f03be3b7d26688737cf6a4aad4da11ee325d89b26b3541103ca5",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "size": 12202977,
-          "sha256": "08f4cd885a69ebf8afe1e890e89078cb8e20d407de0842ca8d9e2faac677ebd5"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1139",
-          "from_sha256": "62641f29145d945c188e49c81e2250689c228bd7be6391af46d6bbfb667dc3f5",
-          "to_sha256": "40c9c35af0f9f03be3b7d26688737cf6a4aad4da11ee325d89b26b3541103ca5",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "size": 12441153,
-          "sha256": "518d99d2a87fbfd8dcf3ef3f2b0aac5c92eefb237721b87d7dd8317a4dd4e834"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1088",
-          "from_sha256": "b5cf3a694d264e1710afe759e49792e337b09c703394df4befe3749e37619a99",
-          "to_sha256": "40c9c35af0f9f03be3b7d26688737cf6a4aad4da11ee325d89b26b3541103ca5",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-macos-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "size": 19569933,
-          "sha256": "67e23f9cc1f58397e396cbfe66b5dcf8cfdcae70a9e447010a0d82ca2c92ab6e"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1142",
-          "from_sha256": "e690d19fea76665ddd2ce4101f09143fc8ff06c57e8362f929c25bbe52a3aaf5",
-          "to_sha256": "2704f0a6d63089c3d8b7032a07ec9028e009ff877d27bc4f293cf3cdadee31e4",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-windows-x64-delta-1.0.1142-to-1.0.1153.bpatch",
-          "size": 11641793,
-          "sha256": "6585e90a061b80d36dfba2da27ad122e9a80e52d80201316ad758b1f231d1d74"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1139",
-          "from_sha256": "cbcd5d03bc768a82b3567e4761ba819c9229cec51ca712271861aa7b9fbc2bbc",
-          "to_sha256": "2704f0a6d63089c3d8b7032a07ec9028e009ff877d27bc4f293cf3cdadee31e4",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-windows-x64-delta-1.0.1139-to-1.0.1153.bpatch",
-          "size": 11819061,
-          "sha256": "54cbd0de5b7f1ddbae34b295ead3c605e08fb655acf73d1f625ceec59d68d08f"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1088",
-          "from_sha256": "35c84975c42c79f7b6123a0a52254a897a915ee95970ff0022f66449519ae987",
-          "to_sha256": "2704f0a6d63089c3d8b7032a07ec9028e009ff877d27bc4f293cf3cdadee31e4",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1153/block-windows-x64-delta-1.0.1088-to-1.0.1153.bpatch",
-          "size": 18965829,
-          "sha256": "1e1d9505298c0e8211ca7a309c885a5e87fcfc1a20594b3cffd622f42fb5ce23"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1142",
@@ -2991,203 +2884,6 @@
           "Installer: The macOS disk image window uses a new meadow background.",
           "Installer: The disk image window used for installation now shows a meadow background on macOS.",
           "Installer: The macOS installer window uses a new grass background, and the file size is smaller."
-        ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1085",
-      "tag": "v1.0.1085",
-      "published_at": "2026-12-10T10:08:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1085",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "网页预览：链接现在会在预览中原地打开，前进、后退和双指轻扫会优先使用网页历史记录。",
-          "视频：标签页中的视频现在支持真正的全屏播放，打开时默认显示封面。",
-          "视频：现在可以播放同一文件夹中的上一个或下一个视频，Block 也会记住播放进度。",
-          "插件工坊：创建插件时现在会直接打开无沙箱的 AI 面板，并移除了视频指南和粘贴安装流程。",
-          "插件接口：查询词典可以用逗号一次查多个名称；没有结果时会提示相近名称；权限名称和插件接口名称会直接定位到对应小节。",
-          "标签栏：标签过多时仍保持可读宽度，滚动时边缘渐隐，并可通过下拉菜单查看全部标签。",
-          "AI 对话：AI 功能现在支持通用本机直连协议，并提供开箱即用的引导。",
-          "侧边栏：文件树现支持多选、键盘导航和批量文件操作，并与编辑器快捷键隔离。",
-          "功能位置：反馈面板提供聊天式反馈交流，支持发送截图和查看作者回复。",
-          "功能位置：侧边栏支持右键文件夹新建文件夹，也可通过顶部加号直接新建页面。",
-          "功能位置：插件商店在创建插件流程中复制 AI 提示词后，会打开循环播放的教学视频。",
-          "功能位置：编辑器支持在笔记顶部添加行内标题，并可直接重命名笔记。",
-          "功能位置：插件开发新增一键连接内置本机 MCP 服务的入口，并提供 28 秒教学视频。",
-          "PDF 查看器：现在可以在原生查看器中打开 PDF 文件。"
-        ],
-        "improvements": [
-          "编辑器：在正文或顶栏上移动鼠标时，不再重建整个窗口。",
-          "图标：悬停变色现在在绘制时推进，不再每帧重建整个窗口。",
-          "界面：顶栏胶囊的悬停效果和插件商店轮播倒计时现在在绘制时推进，不再每帧重建整个窗口。",
-          "插件商店：轮播进度条现在限制为每秒 30 帧。",
-          "标题栏：侧栏收起且空间不足时，品牌标识现在会为标签页让位。",
-          "视频：应用现在关联更多系统可播放的视频格式，并在非苹果系统上声明视频类型。",
-          "AI 对话：思考与工具调用过程现在以无边框边注显示，图标和垂直居中也已调整。",
-          "AI 设置：本机工具始终获准使用，路径和思考强度选项已移除，思考强度默认设为中等。",
-          "AI 对话：斜杠指令和技能菜单采用了新样式，隐藏内置技能，并以特殊样式突出显示创建插件入口及其选中状态。",
-          "性能与占用：弹窗已简化，多余的边框和徽标已去掉。",
-          "插件接口：接口参考现在使用统一规格，并与实际实现进行核对。",
-          "插件接口：现在可以按接口名称查询接口参考，方法总表也由规格生成。",
-          "插件接口：接口参考现在补全了各项用户界面接口的规格。",
-          "插件接口：接口参考现在补全了宿主界面与系统类方法的规格。",
-          "AI 对话：生成插件时会根据用户意图选择相关文档，并检查菜谱要求。",
-          "插件工具：粘贴插件代码时会自动剥离末尾说明；检查器在没有界面时显示占位内容，并统一跨端文案。",
-          "插件商店：引导条会根据设备的直连状态说明自动安装方式。",
-          "插件商店：已移除创建插件的引导条。",
-          "菜单：右键菜单现在采用自绘样式，经典外观也会随窗口缩放。",
-          "菜单：菜单区域现在支持独立缩放。",
-          "编辑器：浮层现在按菜单缩放调整尺寸，并会在窗口较窄时收窄。",
-          "菜单：公共菜单组件现在会根据所在区域的缩放调整尺寸。",
-          "菜单：右键菜单现在采用应用的自绘外观。",
-          "编辑器：编辑器内的菜单和浮层现在会跟随正文缩放。",
-          "侧边栏：「移动到面板」现在提供可搜索、可折叠的文件夹树。",
-          "插件接口：插件文档现在涵盖同源插件，插件也可自动安装，无需手动设置。",
-          "侧边栏：右键菜单更加精简并会保持在窗口可视范围内，移动项目时其相对资源也会一并迁移。",
-          "反馈面板：面板关闭时也会每分钟同步未读消息，作者回复后标题栏提示会及时更新。",
-          "反馈面板：发送纯文本反馈和小型日志附件的速度更快。",
-          "反馈面板：不再显示作者头像；发送反馈时显示转圈动画，不再显示百分比。",
-          "反馈面板：诊断日志默认只随首条消息附带，后续回复默认不附带。",
-          "反馈面板：不再显示诊断日志大小。",
-          "提示框：宽度会根据可用栏宽调整，并限制在合理范围内。",
-          "提示框：恢复历史后的撤销提示现显示在右上角停靠区。",
-          "提示框：宽度会贴合内容，按钮与文字显示在同一行。",
-          "功能位置：插件开发为 WebAssembly 运行时使用堆外内存，本地开发支持更宽松的版本轨道，并优化 AI 辅助的商店体验和插件文档。",
-          "功能位置：反馈面板的输入框改为紧凑的单行布局，并使用紧凑标签；图片缩略图保持原有比例。",
-          "功能位置：反馈面板支持粘贴图片和文件；诊断日志新增环境信息、用户操作记录、界面卡顿和崩溃摘要，并折叠重复的插件活动记录。",
-          "功能位置：插件商店的来源标签改为“官方”。",
-          "功能位置：插件商店优先使用 Block 边缘缓存，并匿名上报失败统计。",
-          "功能位置：应用界面将中点分隔符替换为语义标签。",
-          "功能位置：插件商店新增广州镜像，并发请求以更快返回商店内容。",
-          "功能位置：插件商店改为从多个来源并发加载插件详情、README 内容和图片。",
-          "功能位置：插件教学视频现在与实际的设置界面和已安装插件界面一致，鼠标交互节奏也更快。",
-          "功能位置：插件商店将创建插件视频弹窗底部的按钮合并为一个智能主按钮。",
-          "功能位置：反馈面板将日志预览的返回操作移至顶栏，并重新设计日志脱敏开关栏。",
-          "文件打开：内置预览器现在会自动关联其支持的文件类型，文件类型注册也已统一管理。",
-          "插件接口：插件现在可以提供文件查看器，每个查看器标签页都运行在独立沙箱中，并对文件关联检查增加了保护。"
-        ],
-        "fixes": [
-          "网页预览：网页预览现在可以加载 CDN 样式、脚本和字体等外链资源，效果与浏览器一致。",
-          "同步：外部文件改动现在会与当前笔记合并。双方不冲突的修改都会保留；发生冲突时保留本地内容，并在提示块中加入磁盘版本。",
-          "视频：控制栏现在显示上一个、播放和下一个按钮；3 倍速提示不再遮挡画面，短视频的播放进度也会保存。",
-          "界面：全屏视频和模态浮层中的按钮不再意外获得焦点或显示提示气泡。",
-          "AI 对话：过程折叠按钮的左右内边距现已统一，并与细轨轴线对齐。",
-          "标签栏：切换标签时不再自动滚动到居中位置，选中标签也不再改变宽度。",
-          "PDF 工具栏：浮动工具栏停靠后，其中的控件现在可以正常点击。",
-          "标题栏：窗口较窄时会自动隐藏品牌字标，避免侧栏收起图标被裁切。",
-          "标题栏：现在会根据实际可用宽度显示品牌字标，有空间时即可显示。",
-          "功能位置：插件商店标题栏保持单行显示，本地压缩包和文件夹导入支持更宽松的开发轨道。",
-          "功能位置：插件商店修复了创建插件视频弹窗退出时可能残留旧界面元素的问题。",
-          "功能位置：编辑器优化行内标题的占位提示、校验、换行和键盘操作。",
-          "功能位置：插件教学将步骤角标移至左上角，避免与弹窗关闭按钮重叠。",
-          "功能位置：右侧面板切换时可原地交接，不再先收起当前面板。",
-          "编辑器：删除块时，更新图片工具栏或块行不再导致应用崩溃。",
-          "批注：编辑器现在会在块渲染结束后更新下方块的批注，避免在渲染期间改写批注。"
-        ],
-        "other": [
-          "安装包：精简并压缩了内置字体、插件文档、图标与导图教程视频，减小应用体积。",
-          "构建流程：修正冒烟、图标和技能测试后，CI 检查可以通过。",
-          "插件接口：接口参考生成器现在能在条件分支分派方法时正确提取参数。",
-          "功能位置：构建在 worktree 和隔离归档构建中保留本地反馈服务配置。",
-          "安装包：磁盘映像背景现在标明了三个安装步骤。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "HTML Preview: Links now open in place, and back, forward, and two finger swipe navigation use the web page’s history first.",
-          "Video: Videos in tabs now support true full screen playback and show their cover when opened.",
-          "Video: You can play the previous or next video in the same folder, and Block remembers playback progress.",
-          "Plugin Workshop: The plugin creation flow now opens the unsandboxed AI panel directly, replacing the video guide and paste-based installation.",
-          "Plugin API: The dictionary accepts comma-separated batch lookups, suggests similar names when a query misses, and opens permission names and plugin API names directly on the matching section.",
-          "Tabs: When many tabs are open, they keep a readable width, fade at the edges while scrolling, and can be accessed from a menu listing all tabs.",
-          "AI Chat: AI features now support a general-purpose local connection protocol and include a ready-to-use setup guide.",
-          "Sidebar: The file tree now supports multi selection, keyboard navigation, and batch file operations, while keeping editor shortcuts separate.",
-          "Area: Feedback panel now provides a chat style way to send feedback, share screenshots, and read author replies.",
-          "Area: Sidebar lets users create a folder by right clicking a folder, and create a page with the top plus button.",
-          "Area: Plugin Store opens a looping video guide after users copy the AI prompt in the Create Plugin flow.",
-          "Area: Editor lets users add an inline title at the top of a note and rename the note directly.",
-          "Area: Plugin Development adds a one click connection to the built in local MCP service and a 28 second tutorial video.",
-          "PDF Viewer: Block can now open PDF files in a native viewer."
-        ],
-        "improvements": [
-          "Editor: Moving the pointer over the document or title bar no longer rebuilds the entire window.",
-          "Icons: Hover color changes now advance during drawing instead of rebuilding the entire window on every frame.",
-          "Interface: Hover effects on title bar capsules and the plugin store carousel countdown now advance during drawing instead of rebuilding the entire window on every frame.",
-          "Plugin Store: The carousel progress bar is now limited to 30 frames per second.",
-          "Title Bar: When the sidebar is collapsed and space is limited, the brand mark now gives way to tabs.",
-          "Video: The app now associates with additional system playable video formats and declares video types on non Apple systems.",
-          "AI Chat: Thought and tool activity now appears as borderless notes in the margin, with corrected icons and vertical alignment.",
-          "AI Settings: Local tools are always allowed, path and reasoning intensity controls have been removed, and reasoning defaults to medium.",
-          "AI Chat: The slash-command and skill menus have a refreshed design, hide built-in skills, and highlight the Create Plugin entry with a selected-state cue.",
-          "Performance: The performance and usage dialog is simpler, and extra borders and badges have been removed.",
-          "Plugin API: The API reference now uses a shared specification and checks it against the implementation.",
-          "Plugin API: The reference can now be queried by interface name, and its method list is generated from the specifications.",
-          "Plugin API: The reference now includes specifications for each user interface entry.",
-          "Plugin API: The reference now includes specifications for host interface and system methods.",
-          "AI Chat: Plugin generation now selects documentation based on user intent and checks recipe requirements.",
-          "Plugin Tools: Pasting plugin code now removes trailing explanatory text, the checker shows a placeholder when no interface is available, and cross platform wording is corrected.",
-          "Plugin Store: The setup banner now explains automatic installation based on the device’s direct connection status.",
-          "Plugin Store: The plugin creation guide banner has been removed.",
-          "Menus: Context menus now use Block’s custom drawing, and the classic appearance scales with the window.",
-          "Menus: Menu areas now support independent scaling.",
-          "Editor: Floating panels now scale with menus and narrow to fit smaller windows.",
-          "Menus: Shared menu components now adjust their size according to the scale of their area.",
-          "Menus: Context menus now use Block’s custom appearance.",
-          "Editor: Menus and floating panels in the editor now follow text zoom.",
-          "Sidebar: The move-to-panel picker now provides a searchable, collapsible folder tree.",
-          "Plugin API: Plugin documentation now covers same-origin plugins, and plugin installation can run automatically without manual setup.",
-          "Sidebar: Context menus are streamlined and stay within the viewport, and moving items also relocates their relative assets.",
-          "Feedback: Unread feedback now syncs every minute while the panel is closed, and the title bar indicator updates promptly when an author replies.",
-          "Feedback: Sending plain text feedback and small log attachments is faster.",
-          "Feedback: The panel no longer shows author avatars, and sending feedback displays a spinner without a percentage.",
-          "Feedback: Diagnostic logs are attached by default only to the first message; they are off by default for later replies.",
-          "Feedback: The diagnostic log size is no longer displayed.",
-          "Notices: Width now has limits based on the available column width.",
-          "Notices: The undo notice after restoring history now appears in the upper right dock.",
-          "Notices: The panel now fits its content, with buttons displayed alongside the text.",
-          "Area: Plugin Development uses off heap memory for the WebAssembly runtime, accepts a more lenient local development track, and improves the AI assisted store experience and plugin documentation.",
-          "Area: Feedback composer uses a compact, single line input with compact chips, and image thumbnails preserve their aspect ratio.",
-          "Area: Feedback panel accepts pasted images and files; diagnostic logs now include environment details, user actions, UI stalls, and crash summaries, and fold repetitive plugin activity.",
-          "Area: Plugin Store now labels the source “Official.”.",
-          "Area: Plugin Store prefers Block’s edge cache and reports anonymous failure statistics.",
-          "Area: App Interface replaces middle dot separators with semantic tags.",
-          "Area: Plugin Store adds a Guangzhou mirror and races concurrent requests to return store content sooner.",
-          "Area: Plugin Store loads plugin details, README content, and images from multiple sources concurrently.",
-          "Area: Plugin Guide now matches the actual Settings and installed plugin screens, and its mouse interactions move faster.",
-          "Area: Plugin Store combines the Create Plugin video modal’s bottom buttons into a single smart primary button.",
-          "Area: Feedback panel moves the log preview’s back control to the top bar and redesigns the log redaction controls.",
-          "File Opening: Built-in previews now automatically associate with their supported file types, and file type registration is unified.",
-          "Plugin API: Plugins can provide file viewers, each viewer tab runs in its own sandbox, and file association checks are guarded."
-        ],
-        "fixes": [
-          "HTML Preview: External resources such as CDN stylesheets, scripts, and fonts now load in web previews as they do in the browser.",
-          "Sync: External file changes are now merged with the current note. Non conflicting edits from both versions are retained; conflicts keep the local text and add the disk version in a caution block.",
-          "Video: The controls now show previous, play, and next buttons; the 3× speed indicator no longer obscures the video, and short videos now have their playback progress saved.",
-          "Interface: Buttons no longer receive accidental focus or show tooltips over full screen videos and modal overlays.",
-          "AI Chat: Collapsed process buttons now have consistent horizontal padding, aligned with the thin timeline axis.",
-          "Tabs: Switching tabs no longer scrolls them to the center, and selecting a tab no longer changes its width.",
-          "PDF Toolbar: The floating toolbar dock now allows its controls to be clicked.",
-          "Title Bar: The brand wordmark now hides in narrow windows to prevent clipping of the sidebar collapse icon.",
-          "Title Bar: The brand wordmark now appears whenever the available width allows it.",
-          "Area: Plugin Store keeps the store header on one row and accepts local archives and folders on a more lenient development track.",
-          "Area: Plugin Store fixes an exit transition that could retain outdated interface elements in the Create Plugin video modal.",
-          "Area: Editor improves the inline title’s placeholder, validation, wrapping, and keyboard flow.",
-          "Area: Plugin Guide moves the step indicator to the upper left so it clears the modal’s close button.",
-          "Area: Right Dock switches between panels in place without first closing the current panel.",
-          "Editor: Deleting blocks no longer causes a crash when image toolbars or block rows need updating.",
-          "Comments: The editor now updates annotations below a block after rendering, avoiding annotation changes during the block render loop."
-        ],
-        "other": [
-          "Installer: The bundled fonts, plugin documentation, icons, and mind map tutorial video were streamlined and compressed to reduce the application size.",
-          "Build Pipeline: CI checks now pass with corrected smoke, icon, and skill tests.",
-          "Plugin API: The reference generator now extracts method parameters correctly during conditional dispatch.",
-          "Area: Build preserves local feedback service configuration in worktree and isolated archive builds.",
-          "Installer: The disk image background now labels the three installation steps."
         ]
       },
       "assets": []
