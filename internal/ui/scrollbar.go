@@ -35,6 +35,13 @@ func (w *windowScrollInput) observe(ev ui.InputEvent) {
 	}
 }
 
+// PrimaryPointerDown remains true during a drag even when the pointer is
+// motionless or has left the control it pressed.
+func PrimaryPointerDown(c *ui.Context) bool {
+	win := ensureWindowScrollInput(c)
+	return win != nil && win.primaryDown
+}
+
 func ensureWindowScrollInput(c *ui.Context) *windowScrollInput {
 	root := c.Root()
 	if !root.Valid() {
@@ -163,8 +170,7 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 	})
 
 	now := c.Now()
-	win := ensureWindowScrollInput(c)
-	primaryDown := win != nil && win.primaryDown
+	primaryDown := PrimaryPointerDown(c)
 
 	canV := axes&axisVertical != 0 && st.MaxY > 0.5
 	canH := axes&axisHorizontal != 0 && st.MaxX > 0.5

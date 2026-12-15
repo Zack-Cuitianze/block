@@ -101,7 +101,7 @@ func DockTitle(c *ui.Context, title string, fullscreen bool) {
 	if fullscreen {
 		size, line = theme.FontTitle, theme.LineTitle
 	}
-	FadeText(c, title).FontSize(size).FixedLineHeight(line).FontWeight(theme.WeightTitle).
+	LiveFadeText(c, title).FontSize(size).FixedLineHeight(line).FontWeight(theme.WeightTitle).
 		TextColor(theme.Ocean().Text).Shrink(1).MinWidth(0)
 }
 

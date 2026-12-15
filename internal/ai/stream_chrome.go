@@ -35,9 +35,10 @@ type streamChromeState struct {
 }
 
 type composerRimCache struct {
-	rect ui.Rect
-	rad  float32
-	path *ui.Path
+	panelWidth float32
+	rect       ui.Rect
+	rad        float32
+	path       *ui.Path
 }
 
 func ensureStreamChrome(panel ui.Element) *streamChromeState {
@@ -305,7 +306,7 @@ func roundRectStrokePath(x, y, w, h, rad float32) *ui.Path {
 	return p
 }
 
-func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bool) {
+func applyComposerStreamingRim(cUI *ui.Context, shell ui.Element, pal theme.Palette, streaming bool, panelWidth float32, glass bool) {
 	target := float32(0)
 	if streaming {
 		target = 1
@@ -324,10 +325,47 @@ func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bo
 	baseBorder := ais.ComposerBorder
 	secondaryHue := pal.SyntaxType
 	composerRadius := theme.RadiusXL
-	if theme.GlassShellEnabled() {
+	if glass {
 		composerRadius = theme.RadiusSlab
 	}
 
+	gradient := func(now time.Time) ui.ConicGradient {
+		const periodMs int64 = 2800
+		phase := float32(now.UnixMilli()%periodMs) / float32(periodMs)
+		angle := phase * 360
+		return ui.ConicGradient{
+			Angle: angle,
+			Oklab: true,
+			Stops: []ui.GradientStop{
+				{Color: baseBorder.Alpha(0), At: 0.00},
+				{Color: pal.Accent.Alpha(0.32 * alpha), At: 0.14},
+				{Color: pal.Accent.Alpha(0.88 * alpha), At: 0.28},
+				{Color: secondaryHue.Alpha(0.72 * alpha), At: 0.40},
+				{Color: baseBorder.Alpha(0), At: 0.56},
+				{Color: baseBorder.Alpha(0), At: 1.00},
+			},
+		}
+	}
+	// Rebuilding the full path mask at each width crowds the glyph atlas.
+	// During layout changes draw the same ring as a native rounded border.
+	// Return to paint-only animation as soon as the width is stable.
+	changing := cache.panelWidth > 0 && cache.panelWidth != panelWidth
+	cache.panelWidth = panelWidth
+	if changing {
+		inset := float32(0)
+		if glass {
+			inset = -theme.GlassBorderWidth
+		}
+		rim := ui.Box(cUI.Key("ai-composer-live-rim")).Absolute().IgnoreInput(true).
+			Left(inset).Top(inset).Right(inset).Bottom(inset).Radius(composerRadius)
+		if cUI.Preferences().ReduceMotion {
+			rim.Border(1, pal.Accent.Alpha(0.65*alpha))
+		} else {
+			rim.Border(1.25, ui.Transparent).BorderConicGradient(gradient(cUI.Now()))
+		}
+		cUI.AnimationFrame()
+		return
+	}
 	shell.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 2 || r.H <= 2 {
 			return
@@ -343,21 +381,7 @@ func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bo
 			p.StrokePath(cache.path, 1, pal.Accent.Alpha(0.65*alpha))
 			return
 		}
-		const periodMs int64 = 2800
-		phase := float32(p.Now().UnixMilli()%periodMs) / float32(periodMs)
-		angle := phase * 360
-		p.StrokePathConicGradient(cache.path, 1.25, ui.ConicGradient{
-			Angle: angle,
-			Oklab: true,
-			Stops: []ui.GradientStop{
-				{Color: baseBorder.Alpha(0), At: 0.00},
-				{Color: pal.Accent.Alpha(0.32 * alpha), At: 0.14},
-				{Color: pal.Accent.Alpha(0.88 * alpha), At: 0.28},
-				{Color: secondaryHue.Alpha(0.72 * alpha), At: 0.40},
-				{Color: baseBorder.Alpha(0), At: 0.56},
-				{Color: baseBorder.Alpha(0), At: 1.00},
-			},
-		})
+		p.StrokePathConicGradient(cache.path, 1.25, gradient(p.Now()))
 		p.AnimationFrame()
 	})
 }
@@ -543,7 +567,7 @@ func renderThinkingLiveInner(cUI *ui.Context, pal theme.Palette, turnKey string,
 			}
 			prevBox.Children(func() {
 				for i, ln := range lines {
-					bui.FadeText(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
+					bui.LiveFadeText(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary.Alpha(0.78)).
 						FillWidth()

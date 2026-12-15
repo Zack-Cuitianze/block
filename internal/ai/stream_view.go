@@ -135,6 +135,7 @@ type scrollBottomSignature struct {
 type chatStreamCache struct {
 	convID             uint64
 	lastWidth          float32
+	resizing           bool
 	lastFullscreen     bool
 	msgs               []cachedMsgEntry
 	turns              []cachedTurn
@@ -420,13 +421,14 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	if c.streamCache == nil {
 		c.streamCache = newChatStreamCache()
 	}
-	prevConvID := c.streamCache.convID
+	sc := c.streamCache
+	prevConvID := sc.convID
 	found := c.findConvLocked(c.currentID)
 	hasConv := found != nil
 	pluginMode := c.isCurrentPluginModeLocked()
-	c.streamCache.syncLocked(found)
-	turns := c.streamCache.turns
-	turnHeights := c.streamCache.turnHeights
+	sc.syncLocked(found)
+	turns := sc.turns
+	turnHeights := sc.turnHeights
 	panelW := c.panelWidth
 	if !fullscreen && c.renderWidth > 0 {
 		panelW = c.renderWidth
@@ -437,16 +439,26 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		}
 		panelW = max(winW, 1)
 	}
-	resized := c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen
+	now := cUI.Now()
+	resized := sc.lastWidth != panelW || sc.lastFullscreen != fullscreen
+	wasResizing := sc.resizing
+	// A pause while holding the splitter still belongs to the same drag.
+	sc.resizing = !fullscreen && !sc.lastFullscreen && sc.lastWidth > 0 &&
+		(resized || sc.resizing) && bui.PrimaryPointerDown(cUI)
+	resizing := sc.resizing
+	resized = resized || wasResizing && !resizing
 	if resized {
-		c.streamCache.lastScrollSigValid = false
-		c.streamCache.lastWidth = panelW
-		c.streamCache.lastFullscreen = fullscreen
-		clear(turnHeights)
+		sc.lastScrollSigValid = false
+		sc.lastWidth = panelW
+		sc.lastFullscreen = fullscreen
+		// Keep the last measured height of earlier, offscreen replies
+		// until the final width is known.
+		if !resizing {
+			clear(turnHeights)
+		}
 	}
 	st := c.runStateLocked(c.currentID)
 	streaming := st != nil && st.streaming
-	now := cUI.Now()
 	if c.indicatorWasStreaming && !streaming {
 		c.indicatorGlintAt = now
 	}
@@ -484,12 +496,12 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		c.lastScrollMaxY = 0
 		c.scrollToBottom = convID != 0
 		c.scrollToBottomForce = convID != 0
-		c.streamCache.lastScrollSigValid = false
-		c.streamCache.lastScrollContentH = 0
+		sc.lastScrollSigValid = false
+		sc.lastScrollContentH = 0
 	}
-	lastScrollSig := c.streamCache.lastScrollSig
-	lastScrollSigValid := c.streamCache.lastScrollSigValid
-	lastScrollContentH := c.streamCache.lastScrollContentH
+	lastScrollSig := sc.lastScrollSig
+	lastScrollSigValid := sc.lastScrollSigValid
+	lastScrollContentH := sc.lastScrollContentH
 	scrollSig := scrollBottomSignature{
 		convID:          convID,
 		turnCount:       len(turns),
@@ -556,47 +568,20 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	c.mu.Unlock()
 
 	scrollWrap := ui.Column(cUI.Key("ai-chat-scroll-wrap")).FillWidth().Grow(1).MinHeight(0)
+	// Keep the edge fades narrow. A mask covering the entire glass
+	// viewport makes MyGo rasterize it and every nested clip at every width.
+	var topInset, bottomInset float32
 	if !glassShell {
 		drawScrollEdgeMasks(scrollWrap, &c.messagesScroll, pal)
-	} else if h := scrollWrap.LayoutBounds().H; glassEdges && h > 0 {
-		topFade := c.messagesScroll.Y > theme.Space2
-		botFade := !emptyCentered && composerDockH > 0
-		if topFade || botFade {
-			stops := make([]ui.GradientStop, 0, 6)
-			topEnd := float32(0)
-			if topFade {
-				// Fade the text itself so it remains readable only below the floating header.
-				fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
-				fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
-				topEnd = fadeEnd
-				stops = append(stops,
-					ui.GradientStop{Color: ui.Transparent, At: 0},
-					ui.GradientStop{Color: ui.Transparent, At: fadeStart},
-					ui.GradientStop{Color: pal.Text, At: fadeEnd},
-				)
-			} else {
-				stops = append(stops, ui.GradientStop{Color: pal.Text, At: 0})
-			}
-			if botFade {
-				// Fade scrolling messages softly above the floating glass composer so text dissolves before the top rim.
-				composerTop := h - composerDockH + theme.GlassGroupGap
-				botStart := max(composerTop-(theme.Space24+theme.Space8), 0) / h
-				botEnd := min(composerTop+theme.Space6, h) / h
-				if botStart < topEnd {
-					botStart = topEnd
-				}
-				if botEnd < botStart {
-					botEnd = botStart
-				}
-				stops = append(stops,
-					ui.GradientStop{Color: pal.Text, At: botStart},
-					ui.GradientStop{Color: ui.Transparent, At: botEnd},
-					ui.GradientStop{Color: ui.Transparent, At: 1},
-				)
-			} else {
-				stops = append(stops, ui.GradientStop{Color: pal.Text, At: 1})
-			}
-			scrollWrap.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: stops})
+	} else if glassEdges {
+		if c.messagesScroll.Y > theme.Space2 {
+			topInset = theme.GlassTitlebarHeight - theme.Space8
+		}
+		if !emptyCentered && composerDockH > 0 {
+			bottomInset = max(0, composerDockH-theme.GlassGroupGap)
+		}
+		if topInset > 0 || bottomInset > 0 {
+			scrollWrap.ClipInset(topInset, 0, bottomInset, 0, 0)
 		}
 	}
 	scrollWrap.Children(func() {
@@ -615,7 +600,17 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			}
 			c.mu.Unlock()
 		})
-		scrollH := scroll.Bounds().H
+		scrollBounds := scroll.LayoutBounds()
+		scrollH := scrollBounds.H
+		process := processLayout{
+			resizing:      resizing,
+			reflow:        resized,
+			width:         panelW,
+			measureLeft:   3,
+			keepPosition:  !needScrollBottom && scrollH > 0,
+			viewportTop:   scrollBounds.Y,
+			expandedSteps: expandedStepSnap,
+		}
 		if needScrollBottom && scrollH <= 0 {
 			c.requestRedraw()
 		}
@@ -672,7 +667,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				}
 				// ScrollIntoView runs after layout. Build the destination viewport
 				// immediately instead of mounting every turn while Y is still zero.
-				if len(turns) > virtualizeThreshold && needScrollBottom && (forceScrollBottom || resized || scrollH <= 0) {
+				if (resizing || len(turns) > virtualizeThreshold) && needScrollBottom && (forceScrollBottom || resized || scrollH <= 0) {
 					bottom := m.padTop
 					for i := range turns {
 						h := turnHeights[turns[i].key]
@@ -700,9 +695,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 					turnStreaming := streaming && isLastTurn
 
 					h := turnHeights[t.key]
-					canVirtualize := len(turns) > virtualizeThreshold &&
-						viewportH > 0 &&
-						ti < len(turns)-2 &&
+					history := len(turns) > virtualizeThreshold && ti < len(turns)-2
+					measured := resizing && h > 0 && !isLastTurn
+					canVirtualize := (history || measured) && viewportH > 0 &&
 						!turnStreaming &&
 						!t.hasInteractive &&
 						!expandedSnap[t.key]
@@ -745,7 +740,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 							thinkText = partialThink
 						}
 						if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
-							if c.renderProcessCard(cUI, pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, expandedSnap[t.key], expandedStepSnap, chrome) {
+							if c.renderProcessCard(cUI, pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, expandedSnap[t.key], chrome, &process) {
 								skipScrollBottom = true
 							}
 						}
@@ -808,6 +803,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				flushSpacer()
 				contentH = curY
 			})
+			if process.pending {
+				cUI.Invalidate()
+			}
 			anchor := ui.Box(cUI.Key("ai-chat-bottom")).Height(0)
 			if needScrollBottom && !skipScrollBottom {
 				revealing := chrome != nil && chrome.lastReplyRevealing
@@ -815,9 +813,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
 				contentHChanged := contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5
 				followTailGrowth := (streaming || revealing || wasRevealing) && (contentHChanged || scrollMaxYIncreased)
-				if forceScrollBottom || sigChanged || followTailGrowth || justFinishedReveal || scrollH <= 0 {
+				if forceScrollBottom || process.reflow || sigChanged || followTailGrowth || justFinishedReveal || scrollH <= 0 {
 					var scrollAnim *ui.Animation
-					if (streaming || revealing || justFinishedReveal) && !forceScrollBottom && !resized {
+					if (streaming || revealing || justFinishedReveal) && !forceScrollBottom && !resized && !process.reflow {
 						scrollAnim = streamingScrollAnimation()
 					}
 					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -834,6 +832,14 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				}
 			}
 		})
+		if topInset > 0 {
+			bui.GlassTopScrollEdge(cUI, "ai-chat-fade-top", pal.Glass(false).SlabBG).
+				Top(topInset).Height(theme.Space8 + theme.Space12)
+		}
+		if bottomInset > 0 {
+			bui.GlassBottomScrollEdge(cUI, "ai-chat-fade-bottom", pal.Glass(false).SlabBG, theme.Space24+theme.Space8).
+				Bottom(bottomInset)
+		}
 	})
 }
 
@@ -1372,7 +1378,15 @@ func collectTurnSources(turn []model.ChatMessage) []model.SourceNote {
 	return out
 }
 
-func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, expanded bool, expandedStepSnap map[string]bool, chrome *streamChromeState) bool {
+type processLayout struct {
+	expandedSteps          map[string]bool
+	width, viewportTop     float32
+	resizing, keepPosition bool
+	measureLeft            int
+	reflow, pending        bool
+}
+
+func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, expanded bool, chrome *streamChromeState, layout *processLayout) bool {
 	localScroll := false
 
 	processLive := streaming && strings.TrimSpace(partial) == ""
@@ -1484,7 +1498,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				if active {
 					textCol = pal.Text
 				}
-				bui.FadeText(cUI.Key("ai-process-headline-"+turnKey), headline).
+				bui.LiveFadeText(cUI.Key("ai-process-headline-"+turnKey), headline).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(textCol).
 					Shrink(1).MinWidth(0)
 
@@ -1538,19 +1552,56 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 						hasIncompleteTool = true
 					}
 				}
+				// Stable keys keep the groups in place as new steps arrive.
+				const groupSize = 12 // fits the open-detail bitset in processGroupMeasure
+				virtual := listLen > 2*groupSize
 				toolIdx := 0
-				for i := 0; i < listLen; i++ {
-					st := steps[i]
-					if st.Kind == model.ToolKindThink {
-						renderProcessThinkBlock(cUI, pal, turnKey, i, st)
-						continue
+				for start := 0; start < listLen; start += groupSize {
+					end := min(start+groupSize, listLen)
+					group := ui.Column(cUI.Key("step-group-" + strconv.Itoa(start))).
+						FillWidth().Gap(theme.Space4).Shrink(0)
+					offscreen := virtual && !group.InViewMargin(processRowOverscan, 0) && !group.FocusWithin()
+					if virtual {
+						// The first frame has no previous visibility information.
+						if (start == 0 || end == listLen) && group.LayoutBounds().H == 0 {
+							offscreen = false
+						}
+						if h, count := layout.spacer(group, turnKey, steps[start:end], start, offscreen); h > 0 {
+							group.Height(h)
+							toolIdx += count
+							continue
+						}
 					}
-					curToolIdx := toolIdx
-					toolIdx++
-					inferredFail := outcome == "failed" && !hasIncompleteTool && i == lastToolStepIdx
-					if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, curToolIdx, st, expandedStepSnap) {
-						localScroll = true
-					}
+					group.Children(func() {
+						// As earlier paragraphs rewrap, keep the same point in
+						// the group at the top of the viewport in this layout pass.
+						if virtual && layout.keepPosition && (layout.resizing || layout.reflow) {
+							r := group.LayoutBounds()
+							if offset := layout.viewportTop - r.Y; r.H > 0 && offset >= 0 && offset < r.H+theme.Space4 {
+								ui.Box(cUI.Key("resize-anchor")).Absolute().Top(offset).Size(0, 0).
+									ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+							}
+						}
+						for i := start; i < end; i++ {
+							st := steps[i]
+							if st.Kind == model.ToolKindThink {
+								renderProcessThinkBlock(cUI, pal, group, turnKey, i, st)
+								continue
+							}
+							// Only wrapping content needs measuring. Do not reparse
+							// every closed command in a mixed group on release.
+							if offscreen && !layout.detailOpen(turnKey, i, st) {
+								ui.Box(cUI).Height(theme.HeightCompact)
+								toolIdx++
+								continue
+							}
+							inferredFail := outcome == "failed" && !hasIncompleteTool && i == lastToolStepIdx
+							if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, toolIdx, st, virtual, layout.expandedSteps) {
+								localScroll = true
+							}
+							toolIdx++
+						}
+					})
 				}
 
 				if liveExpanded {
@@ -1571,7 +1622,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	return localScroll
 }
 
-type thinkFullExpandKey struct{}
+type thinkFullExpandKey int
 
 func thinkParagraphs(raw string) []string {
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
@@ -1614,7 +1665,7 @@ func truncateThinkPreview(paras []string, maxLines, maxRunes int) string {
 	return joined
 }
 
-func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string, idx int, st model.ProcessStep) {
+func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, group ui.Element, turnKey string, idx int, st model.ProcessStep) {
 	paras := thinkParagraphs(st.Detail)
 	title := strings.TrimSpace(st.Title)
 	showTitle := title != "" && (!isGenericThinkTitle(title) || len(paras) == 0)
@@ -1624,7 +1675,8 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string,
 
 	thinkBox := ui.Column(cUI.Key(fmt.Sprintf("ai-process-think-%s-%d", turnKey, idx))).
 		FillWidth().Padding(theme.Space2, theme.Space6).Gap(theme.Space4)
-	fullPtr := ui.Local(thinkBox, thinkFullExpandKey{}, func() bool { return false })
+	// The group stays mounted even when its offscreen rows are skipped.
+	fullPtr := ui.Local(group, thinkFullExpandKey(idx), func() bool { return false })
 
 	thinkBox.Children(func() {
 		if showTitle {
@@ -1687,13 +1739,73 @@ func processRowDetail(row ui.Element, step model.ProcessStep) string {
 	return cache.plain
 }
 
-func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep, expandedStepSnap map[string]bool) bool {
-	localScroll := false
-	// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
-	stepKey := turnKey + "#id:" + st.ID
-	if st.ID == "" {
-		stepKey = fmt.Sprintf("%s#%d", turnKey, stepIdx)
+const processRowOverscan = 6 * (theme.HeightCompact + theme.Space4)
+
+func processStepKey(turnKey string, idx int, st model.ProcessStep) string {
+	if st.ID != "" {
+		return turnKey + "#id:" + st.ID
 	}
+	return fmt.Sprintf("%s#%d", turnKey, idx)
+}
+
+func (layout processLayout) detailOpen(turnKey string, idx int, st model.ProcessStep) bool {
+	return len(layout.expandedSteps) > 0 && layout.expandedSteps[processStepKey(turnKey, idx, st)]
+}
+
+type processGroupKey struct{}
+
+type processGroupMeasure struct {
+	width float32
+	rows  []model.ProcessStep
+	open  uint16 // one bit per row in the group
+}
+
+// Closed tools never wrap. For variable-height groups keep the measured
+// height during a drag, then rewrap only changed groups a few at a time.
+// A visible group always lays out at the current width.
+func (layout *processLayout) spacer(group ui.Element, turnKey string, rows []model.ProcessStep, start int, offscreen bool) (float32, int) {
+	prev := ui.Local(group, processGroupKey{}, func() processGroupMeasure { return processGroupMeasure{} })
+	tools := 0
+	var open uint16
+	for i := range rows {
+		if rows[i].Kind == model.ToolKindThink {
+			continue
+		}
+		tools++
+		if layout.detailOpen(turnKey, start+i, rows[i]) {
+			open |= 1 << i
+		}
+	}
+	if tools == len(rows) && open == 0 {
+		prev.rows = nil
+		if offscreen {
+			return float32(tools)*(theme.HeightCompact+theme.Space4) - theme.Space4, tools
+		}
+		return 0, 0
+	}
+
+	same := slices.Equal(prev.rows, rows)
+	if h := group.LayoutBounds().H; offscreen && h > 0 && same && prev.open == open {
+		if layout.resizing || prev.width == layout.width {
+			return h, tools
+		}
+		if layout.measureLeft == 0 {
+			layout.pending = true
+			return h, tools
+		}
+		layout.measureLeft--
+		layout.reflow = true
+	}
+	prev.width, prev.open = layout.width, open
+	if !same {
+		prev.rows = append(prev.rows[:0], rows...)
+	}
+	return 0, 0
+}
+
+func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep, virtual bool, expandedStepSnap map[string]bool) bool {
+	localScroll := false
+	stepKey := processStepKey(turnKey, stepIdx, st)
 	detailOpen := expandedStepSnap[stepKey]
 
 	stepFailed := (outcome == "failed" && !st.Done) || inferredFail
@@ -1702,8 +1814,11 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 	chipID := fmt.Sprintf("ai-process-tool-chip-%d", curToolIdx)
 	row := ui.ButtonBase(cUI.Key(chipID + "-" + turnKey)).
 		FillWidth().MinHeight(theme.HeightCompact).PaddingX(theme.Space6).Gap(theme.Space8).
-		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title).
-		Transition(probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)))
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title)
+	// Scrolling a group into view must not replay the entry animation.
+	if !virtual {
+		row.Transition(probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)))
+	}
 	hovered := row.Hovered()
 	pressed := row.Pressed()
 	active := hovered || pressed || detailOpen
@@ -1719,7 +1834,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 	// The single-line button keeps its height, identity and accessibility
 	// label. Preload a few rows beyond the viewport; MyGo invalidates on entry.
 	clicked := row.Clicked()
-	if !active && !clicked && row.Bounds().H > 0 && !row.InViewMargin(6*(theme.HeightCompact+theme.Space4), 0) {
+	if !active && !clicked && row.Bounds().H > 0 && !row.InViewMargin(processRowOverscan, 0) {
 		return false
 	}
 
@@ -1743,17 +1858,17 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			titleCol = pal.Danger
 		}
 		if live := st.ID == "streaming" && !st.Done; live && detail != "" {
-			bui.FadeText(cUI.Key("step-detail"), detail).
+			bui.LiveFadeText(cUI.Key("step-detail"), detail).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.Text).Grow(1).MinWidth(0)
 		} else {
-			stepTitle := bui.FadeText(cUI.Key("step-title"), st.Title).
+			stepTitle := bui.LiveFadeText(cUI.Key("step-title"), st.Title).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(titleCol).Shrink(0)
 			if detail == "" {
 				stepTitle.Grow(1).Shrink(1).MinWidth(0)
 			} else {
-				bui.FadeText(cUI.Key("step-detail"), detail).
+				bui.LiveFadeText(cUI.Key("step-detail"), detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			}
@@ -1772,10 +1887,12 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 	if clicked {
 		c.mu.Lock()
 		next := !c.expandedStepDetails[stepKey]
-		c.expandedStepDetails[stepKey] = next
 		if next {
+			c.expandedStepDetails[stepKey] = true
 			c.scrollToBottom = false
 			c.scrollToBottomForce = false
+		} else {
+			delete(c.expandedStepDetails, stepKey)
 		}
 		c.mu.Unlock()
 		if next {
@@ -1921,7 +2038,7 @@ func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, li
 				Shrink(1).MinWidth(0).Clip()
 			detail := processRowDetail(row, live)
 			if detail != "" {
-				bui.FadeText(cUI, detail).
+				bui.LiveFadeText(cUI, detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			}

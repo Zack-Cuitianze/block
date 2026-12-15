@@ -709,7 +709,6 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			shell.Radius(theme.RadiusXL).Background(ais.ComposerBG)
 		}
 		dragOver := shell.FileDragOver()
-		applyComposerStreamingRim(shell, pal, streaming)
 		var chipOrActionPressed bool
 		shell.Children(func() {
 			if pluginMode {
@@ -1045,6 +1044,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			if actionsRow.PressedInside() {
 				chipOrActionPressed = true
 			}
+			applyComposerStreamingRim(cUI, shell, pal, streaming, panelW, glassShell)
 		})
 		if shell.Clicked() && !chipOrActionPressed {
 			c.composerHandle.Focus()

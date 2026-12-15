@@ -122,8 +122,12 @@ func Probe(el ui.Element, id string) ui.Element {
 	if !IsProbeEnabled() || !el.Valid() || id == "" {
 		return el
 	}
-	el.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		RecordBounds(id, r)
+	// The painter's rectangle is local to a cached layer. Input targets
+	// always use the element's position in the window.
+	el.DrawOver(func(*ui.Painter, ui.Rect) {
+		if el.Valid() {
+			RecordBounds(id, el.Bounds())
+		}
 	})
 	return el
 }

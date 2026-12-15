@@ -243,6 +243,7 @@ type BlockState struct {
 
 	editorBounds        ui.Rect
 	editorBoundsValid   bool
+	inlineAccelerated   bool
 	inlineCardRect      ui.Rect
 	inlineCardRectValid bool
 	lastInlineFocused   bool
@@ -4388,6 +4389,13 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	bui.DisableContextMenu(card)
 	if st.View == ViewMap && !st.IsFullscreenOverlayActive() {
 		card.HandleInput(canvasSwipe)
+		// A centered map usually only translates when a sidebar moves.
+		// Keep its GPU layer warm before the first drag event. Cache tracks
+		// changes to the drawing, theme, scale and available width.
+		if st.inlineAccelerated && !card.Hovered() && !st.cameraMoving() &&
+			st.camGlide.start.IsZero() && len(st.motions) == 0 && !st.HasEscapeOwner(c) {
+			card.Cache()
+		}
 	}
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card).Background(pal.CodeBG)
@@ -4399,15 +4407,18 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		st.inlineCardRectValid = true
 	}
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if r.W > 0 && r.H > 0 {
-			st.inlineCardRect = r
+		st.inlineAccelerated = p.Accelerated()
+		// Cached drawing coordinates are layer-local. Keep window coordinates
+		// for the fullscreen transition and the canvas popovers.
+		if card.Valid() && r.W > 0 && r.H > 0 {
+			st.inlineCardRect = card.LayoutBounds()
 			st.inlineCardRectValid = true
 		}
 		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
 			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.55), theme.RadiusMenuG, 1)
 		}
 		if bui.IsProbeEnabled() {
-			bui.RecordBounds("mm-card-"+id, r)
+			bui.RecordBounds("mm-card-"+id, st.inlineCardRect)
 		}
 	})
 	card.Children(func() {
@@ -5046,18 +5057,15 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
 					}
 					scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
-					scBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-						st.shortcutsAnchor = r
-					})
+					if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
+						st.shortcutsAnchor = b
+					}
 					if scBtn.Clicked() {
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
 							st.shortcutsPendingSeen = false
 							st.markShortcutsSeen(cb)
 						} else {
-							if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
-								st.shortcutsAnchor = b
-							}
 							st.shortcutsFromBottom = false
 							st.openShortcutsPopover()
 							st.shortcutsPendingSeen = true
@@ -5097,17 +5105,14 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						opts.Tooltip = label
 					}
 					moreBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.More, opts))
-					moreBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-						st.exportAnchor = r
-					})
+					if b := moreBtn.Bounds(); b.W > 0 && b.H > 0 {
+						st.exportAnchor = b
+					}
 					if moreBtn.Clicked() {
 						if st.ExportMenuOpen {
 							st.ExportMenuOpen = false
 							st.restoreFocusAfterPopover(c, cb)
 						} else {
-							if b := moreBtn.Bounds(); b.W > 0 && b.H > 0 {
-								st.exportAnchor = b
-							}
 							st.OpenExportMenu()
 							st.moreMenu = st.View == ViewMap
 						}
@@ -6211,7 +6216,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			st.fsInlineJustLanded = false
 		}
 		st.LastCanvasW, st.LastCanvasH = r.W, r.H
-		st.canvasRect = r
+		if canvas.Valid() {
+			st.canvasRect = canvas.LayoutBounds()
+		}
 		if !fullscreen && !st.fsAnimActive {
 			st.inlineCanvasW, st.inlineCanvasH = r.W, r.H
 		}
@@ -6464,7 +6471,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.EditHandle.Focus(c)
 				}
 			}
-			if !input.Composing() {
+			// Text keys can arrive between frames, after input has expired.
+			composing := input.Composing()
+			if !composing {
 				st.EditCompose = ""
 			}
 			if input.Focused() {
@@ -6473,13 +6482,15 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			input.ObserveInput(func(ev ui.InputEvent) {
 				switch ev.Kind {
 				case ui.InputCompose:
+					composing = ev.Text != ""
 					st.EditCompose = ev.Text
 				case ui.InputText, ui.InputCommand:
+					composing = false
 					st.EditCompose = ""
 				}
 			})
 			input.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyUnknown || st.EditCompose != "" || input.Composing() {
+				if k.Key == ui.KeyUnknown || composing || st.EditCompose != "" {
 					return false
 				}
 				if st.captureBlockTextKey(k) {
@@ -9064,11 +9075,9 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			ui.Text(c, theme.Tr("快捷键", "Keys")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
 				TextColor(scFG).SingleLine()
 		})
-		scBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			if st.shortcutsFromBottom || st.isShortcutsSeen() {
-				st.shortcutsAnchor = r
-			}
-		})
+		if b := scBtn.Bounds(); b.W > 0 && b.H > 0 && (st.shortcutsFromBottom || st.isShortcutsSeen()) {
+			st.shortcutsAnchor = b
+		}
 		if scBtn.Clicked() {
 			if st.ShortcutsOpen {
 				st.ShortcutsOpen = false
