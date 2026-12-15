@@ -9045,7 +9045,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				HTMLShowSource:  htmlShowSource,
 				HTMLHasSource:   htmlHasSource,
 				NoteSourceView:  w.noteSourceActive(activeTab),
-				SourceWrap:      SourceSoftWrap(),
+				SourceWrap:      activeSurf.sourceWrap(),
 				HasCopyableText: activeSurf != nil && activeSurf.HasCopyableText(),
 				CanFormatJSON:   activeSurf != nil && activeSurf.CanFormatJSON(),
 				CanBack:         w.nav.CanBack() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoBack(webPreviewPath)),
@@ -9215,8 +9215,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 				},
 				OnToggleSourceWrap: func() {
-					ToggleSourceSoftWrap()
-					next := SourceSoftWrap()
+					if activeSurf != nil && activeSurf.longLineWrap != nil {
+						*activeSurf.longLineWrap = !*activeSurf.longLineWrap
+						w.RequestRedraw()
+						return
+					}
+					sourceSoftWrap = !sourceSoftWrap
+					next := sourceSoftWrap
 					if w.modals.OnStateChanged != nil {
 						w.modals.OnStateChanged(func(s *model.AppState) { s.SourceSoftWrap = next })
 					}

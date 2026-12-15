@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"block/internal/editor"
 	"block/internal/files"
@@ -19,11 +20,60 @@ import (
 // (titlebar "Wrap" button). Off by default: long lines scroll sideways.
 var sourceSoftWrap bool
 
-// SourceSoftWrap reports whether the source editor wraps long lines.
-func SourceSoftWrap() bool { return sourceSoftWrap }
+func (s *TabSurface) sourceWrap() bool {
+	if s != nil && s.longLineWrap != nil {
+		return *s.longLineWrap
+	}
+	return sourceSoftWrap
+}
 
-// ToggleSourceSoftWrap flips the source editor's soft wrap.
-func ToggleSourceSoftWrap() { sourceSoftWrap = !sourceSoftWrap }
+// A line longer than the budget necessarily covers a probe. Use the rope's
+// line index so a multiline paste is checked even when its last line is short.
+// No bytes are flattened and short lines between probes can be skipped.
+func sourceHasLongLine(snap codeed.Snapshot) bool {
+	for pos := files.RichLineBytes; pos < snap.Len(); {
+		line := snap.LineOf(pos)
+		end := snap.LineEnd(line)
+		if end-snap.LineStart(line) > files.RichLineBytes {
+			return true
+		}
+		pos = end + 1 + files.RichLineBytes
+	}
+	return false
+}
+
+// A nil language still scans whole lines for matching brackets on every
+// caret move. Supply an explicit plain-text matcher to keep this work off
+// the input path, including for a single line hundreds of MiB long.
+type sourcePlainText struct{}
+
+func (sourcePlainText) Edit(codeed.Snapshot, codeed.Snapshot, []codeed.Change) {}
+func (sourcePlainText) Highlight(int, time.Duration) bool                      { return true }
+func (sourcePlainText) Tokens(_ int, _ string, dst []codeed.Token) ([]codeed.Token, bool) {
+	return dst, true
+}
+func (sourcePlainText) EnclosingBrackets(int, int) (codeed.Range, codeed.Range, bool) {
+	return codeed.Range{}, codeed.Range{}, false
+}
+
+var sourcePlainLanguage = &codeed.Language{
+	Name:        "plaintext",
+	Highlighter: func(codeed.Snapshot, func()) codeed.Highlighter { return sourcePlainText{} },
+}
+
+func (s *TabSurface) configureLargeSource(longLine bool) {
+	if s.code.Buffer.Language() != sourcePlainLanguage {
+		s.code.Buffer.SetLanguage(sourcePlainLanguage)
+	}
+	s.code.NoFolding, s.code.NoIndentGuides = true, true
+	// Soft wrapping measures every character of a logical line on each
+	// keystroke. Start horizontally, but honor an explicit choice in this tab.
+	if !longLine {
+		s.longLineWrap = nil
+	} else if s.longLineWrap == nil {
+		s.longLineWrap = new(bool)
+	}
+}
 
 var (
 	sourceThemeCache    *codeed.Theme
@@ -388,14 +438,16 @@ func (s *TabSurface) ensureCodeState() *codeed.State {
 	}
 	buf := codeed.NewBuffer(s.Source.Text)
 	if s.Source.ReadOnly || s.Source.Lightweight {
-		buf.SetLanguage(nil)
+		s.code = &codeed.State{Buffer: buf, Label: filepath.Base(s.Path), ReadOnly: s.Source.ReadOnly}
+		if s.Source.Lightweight {
+			s.configureLargeSource(sourceHasLongLine(buf.Snapshot()))
+		}
 		if s.Source.Lightweight && !s.Source.ReadOnly {
 			// The rope and its saved root now own all text, including offscreen
 			// chunks. CurrentText and saves must read the buffer from here on.
 			s.Source.Text, s.SavedText = "", ""
 		}
 		s.Source.Language = "plaintext"
-		s.code = &codeed.State{Buffer: buf, Label: filepath.Base(s.Path), ReadOnly: s.Source.ReadOnly}
 		s.codeVersion = buf.Version()
 		s.codeLangGen = langGen
 		return s.code
@@ -633,7 +685,7 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 	}
 	st.Font = ui.Font{Family: sourceCodeFont(), Size: 13 * z}
 	st.LineHeight = 1.54
-	st.SoftWrap = sourceSoftWrap
+	st.SoftWrap = s.sourceWrap()
 	st.Theme = sourceEditorTheme(pal)
 	find := sourceFindFrame{inCapsule: findHost != nil}
 	st.Bindings = sourceFindBindings(st.Bindings)
@@ -682,15 +734,16 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 		if s.Source.ReadOnly {
 			return
 		}
-		if !s.Source.Lightweight && !s.Source.BinaryPlist {
+		if !s.Source.BinaryPlist {
 			snap := st.Buffer.Snapshot()
-			line := snap.LineOf(st.Cursor())
-			if files.PreferSourceLayout(snap.Len(), snap.LineEnd(line)-snap.LineStart(line)) {
+			longLine := sourceHasLongLine(snap)
+			if s.Source.Lightweight || snap.Len() > files.RichTextBytes || longLine {
 				s.Source.Lightweight = true
 				s.Kind = model.OpenKindSource
 				s.Source.Highlight, s.IsHTML, s.IsSVG = false, false, false
 				s.Source.Text, s.SavedText = "", ""
-				st.Buffer.SetLanguage(nil)
+				s.Source.Language = "plaintext"
+				s.configureLargeSource(longLine)
 			}
 		}
 		if s.Source.Lightweight || st.Buffer.Len() > sourceAsyncSaveThreshold || len(s.Source.Text) > sourceAsyncSaveThreshold {

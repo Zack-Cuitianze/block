@@ -116,6 +116,7 @@ type TabSurface struct {
 	code             *codeed.State
 	codeVersion      uint64
 	codeLangGen      uint64
+	longLineWrap     *bool // tab-local choice while the source contains very long lines
 	statVersion      uint64
 	statCharacters   int
 	statLines        int

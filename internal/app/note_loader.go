@@ -1029,7 +1029,7 @@ func (w *Workspace) prefetchOnePath(ctx context.Context, clean string, binding m
 	}
 	// Only block documents populate the prefetch cache. A hovered source
 	// file should not compete with the note the user actually opened.
-	if info, err := os.Stat(clean); err != nil || info.Size() > noteCacheMaxItemBytes || files.PreferSourceLayout(int(info.Size()), 0) {
+	if info, err := os.Stat(clean); err != nil || info.Size() > noteCacheMaxItemBytes || info.Size() > files.RichTextBytes {
 		return
 	}
 	res := w.loadNotePayloadBackground(ctx, clean, binding, hasBind, folder)

@@ -21,8 +21,8 @@ import (
 const (
 	// Above either layout budget use the editable source view. Neither is a
 	// limit on opening, saving, copying or validating the complete file.
-	richTextBytes = 5 << 20
-	richLineBytes = 200 << 10
+	RichTextBytes = 5 << 20
+	RichLineBytes = 200 << 10
 	// PreviewLimit is the maximum file size (16 MiB) read for image/SVG previews.
 	PreviewLimit int64 = 16 * 1024 * 1024
 	// HighlightLimit is the maximum UTF-8 text length (128 KiB) eligible for syntax highlighting.
@@ -452,7 +452,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 	}
 
 	// Reject an obvious binary before allocating space for a large file.
-	if rawSize > richTextBytes {
+	if rawSize > RichTextBytes {
 		var head [sniffBytes]byte
 		if _, err := f.ReadAt(head[:], 0); err != nil {
 			return model.ClassifiedFile{}, err
@@ -583,7 +583,7 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 	svg, html := IsSVGPath(path), IsHTMLPath(path)
 	src, errMsg := decodeSource(path, data, svg)
 	if errMsg != "" {
-		if (svg || html) && rawSize <= richTextBytes {
+		if (svg || html) && rawSize <= RichTextBytes {
 			cf := model.ClassifiedFile{Kind: model.OpenKindPreview, RawSize: rawSize}
 			if svg {
 				cf.PreviewBytes = data
@@ -595,7 +595,7 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 		}
 		return model.ClassifiedFile{Kind: model.OpenKindBlocked, Reason: errMsg, RawSize: rawSize}
 	}
-	src.Lightweight = rawSize > richTextBytes || PreferSourceEditor(src.Text)
+	src.Lightweight = rawSize > RichTextBytes || PreferSourceEditor(src.Text)
 	kind := model.OpenKindSource
 	if src.Lightweight {
 		src.Highlight, src.HTML, src.SVG = false, false, false
@@ -797,20 +797,15 @@ func DetectFileTextEncoding(path string) (bool, model.TextEncoding) {
 	return false, model.TextEncodingUTF8
 }
 
-// PreferSourceLayout avoids exporting the full buffer to recheck an edited line.
-func PreferSourceLayout(fileBytes, lineBytes int) bool {
-	return fileBytes > richTextBytes || lineBytes > richLineBytes
-}
-
 // PreferSourceEditor keeps expensive block parsing and previews off the
 // critical path. A long logical line is rendered in pieces without inserting LF.
 func PreferSourceEditor(text string) bool {
-	if len(text) > richTextBytes {
+	if len(text) > RichTextBytes {
 		return true
 	}
-	for len(text) > richLineBytes {
-		end := strings.IndexByte(text, '\n')
-		if end < 0 || end > richLineBytes {
+	for len(text) > RichLineBytes {
+		end := strings.IndexAny(text[:RichLineBytes+1], "\r\n")
+		if end < 0 {
 			return true
 		}
 		text = text[end+1:]

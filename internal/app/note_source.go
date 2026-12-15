@@ -116,6 +116,7 @@ func (w *Workspace) adoptLargeSource(tab string, sess *editor.Session, surface *
 	surface.DiskFingerprint = sess.DiskFingerprint()
 	surface.Source.DiskFingerprint = surface.DiskFingerprint
 	surface.setSaveDiverged(sess.Dirty())
+	surface.configureLargeSource(sourceHasLongLine(surface.code.Buffer.Snapshot()))
 	surface.codeVersion = surface.code.Buffer.Version()
 	surface.RequestFocus()
 	binding, _ := w.tabBinding(tab)
@@ -386,12 +387,10 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	w.mu.RUnlock()
 	if stillActive && st.Buffer.Version() != prevVer {
 		snap := st.Buffer.Snapshot()
-		line := snap.LineOf(st.Cursor())
-		if files.PreferSourceLayout(snap.Len(), snap.LineEnd(line)-snap.LineStart(line)) && w.canSwitchToLargeSource(tab, sess) {
+		if (snap.Len() > files.RichTextBytes || sourceHasLongLine(snap)) && w.canSwitchToLargeSource(tab, sess) {
 			// Keep the source buffer, its undo history and all original line endings.
 			surface := writtenNoteSurface(tab, "", sess.DiskFingerprint())
 			surface.code = st
-			st.Buffer.SetLanguage(nil)
 			if w.adoptLargeSource(tab, sess, surface) {
 				return
 			}
