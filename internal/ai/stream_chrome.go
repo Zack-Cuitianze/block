@@ -402,7 +402,7 @@ type processToolTag struct {
 	Detail string
 }
 
-func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int) (headline string, toolTags []processToolTag) {
+func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int, wantTags bool) (headline string, toolTags []processToolTag) {
 	thinkCount := 0
 	toolCount := 0
 	for _, st := range steps {
@@ -411,9 +411,15 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 			continue
 		}
 		toolCount++
+		if !wantTags || len(toolTags) >= 4 {
+			continue
+		}
 		title := strings.TrimSpace(st.Title)
-		detail := plainInline(st.Detail, nil, false)
-		if (title != "" || detail != "") && len(toolTags) < 4 {
+		detail := ""
+		if title == "" {
+			detail = plainInline(st.Detail, nil, false)
+		}
+		if title != "" || detail != "" {
 			toolTags = append(toolTags, processToolTag{
 				Title:  title,
 				Detail: detail,

@@ -31,6 +31,20 @@ func (c *Controller) panelGlassStyle() bool {
 	return theme.GlassShellEnabled() || c.glassOverlayMode
 }
 
+// RenderPanelResizeHandle keeps short chats live. Overflowing conversations
+// would invalidate all measured turn heights at each pointer position.
+func (c *Controller) RenderPanelResizeHandle(ctx *ui.Context, id string, width, limit float32, floating bool) {
+	if limit < theme.AIPanelMinWidth {
+		return
+	}
+	if bui.RightPanelResizeHandle(ctx, id, &width, limit, floating || theme.GlassShellEnabled(), func() bool {
+		return c.messagesScroll.MaxY > 0
+	}) {
+		c.SyncPanelWidth(width)
+		ctx.Invalidate()
+	}
+}
+
 // RenderPanel renders the complete AI assistant side/fullscreen panel.
 func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.RenderPanelWithOptions(cUI, PanelRenderOptions{})

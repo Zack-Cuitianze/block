@@ -1384,7 +1384,6 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	activelyThinking := processLive && (strings.TrimSpace(partialThink) != "" ||
 		(len(steps) > 0 && steps[len(steps)-1].Kind == model.ToolKindThink && steps[len(steps)-1].ID != "streaming" && !steps[len(steps)-1].Done))
 	thinkSecs := updateThinkTiming(chrome, turnKey, cUI.Now(), activelyThinking)
-	headline, toolTags := formatProcessHeadline(steps, outcome, thinkSecs)
 
 	liveThinkPreview := partialThink
 	if activelyThinking && strings.TrimSpace(liveThinkPreview) == "" && len(steps) > 0 {
@@ -1442,7 +1441,8 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				localScroll = true
 			}
 		} else {
-			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-"+turnKey)).
+			headline, toolTags := formatProcessHeadline(steps, outcome, thinkSecs, !expanded)
+			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-" + turnKey)).
 				AlignSelf(ui.Start).MaxWidthPercent(100).MinHeight(theme.HeightCompact).
 				PaddingX(theme.Space6).Gap(theme.Space6).
 				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(headline)
@@ -1674,12 +1674,30 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string,
 	})
 }
 
+// Keep only the latest parsed detail with its row, including when a tool
+// updates in place. The streaming preview is already plain text.
+func processRowDetail(row ui.Element, step model.ProcessStep) string {
+	raw := strings.TrimSpace(step.Detail)
+	if step.ID == "streaming" || raw == "" {
+		return raw
+	}
+	type detailCache struct{ raw, plain string }
+	cache := ui.Local(row, "process-detail", func() detailCache { return detailCache{} })
+	if cache.raw != raw {
+		cache.raw, cache.plain = raw, plainInline(raw, nil, false)
+		if cache.plain == "" {
+			cache.plain = raw
+		}
+	}
+	return cache.plain
+}
+
 func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep) bool {
 	localScroll := false
 	// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
-	stepKey := fmt.Sprintf("%s#%d", turnKey, stepIdx)
-	if st.ID != "" {
-		stepKey = turnKey + "#id:" + st.ID
+	stepKey := turnKey + "#id:" + st.ID
+	if st.ID == "" {
+		stepKey = fmt.Sprintf("%s#%d", turnKey, stepIdx)
 	}
 	c.mu.RLock()
 	detailOpen := c.expandedStepDetails[stepKey]
@@ -1705,6 +1723,13 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 	bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
 	bui.Probe(row, chipID)
 
+	// The single-line button keeps its height, identity and accessibility
+	// label. Preload a few rows beyond the viewport; MyGo invalidates on entry.
+	clicked := row.Clicked()
+	if !active && !clicked && row.Bounds().H > 0 && !row.InViewMargin(6*(theme.HeightCompact+theme.Space4), 0) {
+		return false
+	}
+
 	row.Children(func() {
 		iconCol := pal.TextSecondary
 		if stepFailed {
@@ -1718,12 +1743,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			icons.DrawStroke(cUI, processStepIcon(st), theme.IconInline, iconCol)
 		}
 
-		// The streaming row's detail is already plain (latestStreamLine);
-		// stripping it again would eat stars that sat in code.
-		detail := strings.TrimSpace(st.Detail)
-		if p := plainInline(st.Detail, nil, false); st.ID != "streaming" && p != "" {
-			detail = p
-		}
+		detail := processRowDetail(row, st)
 
 		titleCol := pal.Text
 		if stepFailed {
@@ -1756,7 +1776,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 		}
 		icons.DrawStroke(cUI.Key("step-chev"), chev, theme.IconMicro, chevCol)
 	})
-	if row.Clicked() {
+	if clicked {
 		c.mu.Lock()
 		next := !c.expandedStepDetails[stepKey]
 		c.expandedStepDetails[stepKey] = next
@@ -1906,10 +1926,7 @@ func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, li
 			}
 			bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
 				Shrink(1).MinWidth(0).Clip()
-			detail := strings.TrimSpace(live.Detail)
-			if p := plainInline(live.Detail, nil, false); live.ID != "streaming" && p != "" {
-				detail = p
-			}
+			detail := processRowDetail(row, live)
 			if detail != "" {
 				bui.FadeText(cUI, detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
