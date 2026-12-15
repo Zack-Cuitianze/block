@@ -271,8 +271,17 @@ function acquireOsLockViaHelper(lockPath, timeoutMs) {
 // always synchronize on the exact same inode and corrupt/truncated lock file
 // contents can never wedge future installs.
 export function withInstallLock(dir, fn, timeoutMs = 30000) {
-  mkdirSync(dir, { recursive: true });
-  const lockPath = join(dir, ".block-install.lock");
+  const release = acquireFileLock(join(dir, ".block-install.lock"), timeoutMs);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+// The caller may need to hold the lock across an async build.
+export function acquireFileLock(lockPath, timeoutMs) {
+  mkdirSync(dirname(lockPath), { recursive: true });
   assertNotSymlinkLock(lockPath);
 
   const backend = loadOsLockBackend();
@@ -284,24 +293,22 @@ export function withInstallLock(dir, fn, timeoutMs = 30000) {
     const LOCK_UN = 8;
     const flags = fsConstants.O_CREAT | fsConstants.O_RDWR | (fsConstants.O_NOFOLLOW || 0);
     const fd = openSync(lockPath, flags, 0o644);
-    let acquired = false;
     try {
       while (true) {
         if (backend.flock(fd, LOCK_EX | LOCK_NB) === 0) {
-          acquired = true;
-          break;
+          return () => {
+            try { backend.flock(fd, LOCK_UN); } catch {}
+            try { closeSync(fd); } catch {}
+          };
         }
         if (Date.now() >= deadline) {
           throw new Error(`Timed out waiting for install lock at ${lockPath}`);
         }
         sleepSync(25);
       }
-      return fn();
-    } finally {
-      if (acquired) {
-        try { backend.flock(fd, LOCK_UN); } catch {}
-      }
+    } catch (error) {
       try { closeSync(fd); } catch {}
+      throw error;
     }
   }
 
@@ -311,40 +318,23 @@ export function withInstallLock(dir, fn, timeoutMs = 30000) {
     const FILE_ATTRIBUTE_NORMAL = 0x80;
     const INVALID_HANDLE_VALUE = -1n;
     const pathBuf = Buffer.from(`${lockPath}\0`, "utf16le");
-    let handle = INVALID_HANDLE_VALUE;
-    try {
-      while (true) {
-        handle = BigInt(backend.CreateFileW(
-          backend.ptr(pathBuf),
-          GENERIC_READ_WRITE,
-          0,
-          0,
-          OPEN_ALWAYS,
-          FILE_ATTRIBUTE_NORMAL,
-          0,
-        ));
-        if (handle !== INVALID_HANDLE_VALUE && handle !== 0n) {
-          break;
-        }
-        if (Date.now() >= deadline) {
-          throw new Error(`Timed out waiting for install lock at ${lockPath}`);
-        }
-        sleepSync(25);
-      }
-      return fn();
-    } finally {
+    while (true) {
+      const handle = BigInt(backend.CreateFileW(
+        backend.ptr(pathBuf), GENERIC_READ_WRITE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0,
+      ));
       if (handle !== INVALID_HANDLE_VALUE && handle !== 0n) {
-        try { backend.CloseHandle(handle); } catch {}
+        return () => {
+          try { backend.CloseHandle(handle); } catch {}
+        };
       }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for install lock at ${lockPath}`);
+      }
+      sleepSync(25);
     }
   }
 
-  const release = acquireOsLockViaHelper(lockPath, timeoutMs);
-  try {
-    return fn();
-  } finally {
-    release();
-  }
+  return acquireOsLockViaHelper(lockPath, timeoutMs);
 }
 
 function psSingleQuote(value) {

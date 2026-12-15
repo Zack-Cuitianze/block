@@ -19,35 +19,19 @@ import {
   workspaceTemp,
 } from "./app-bundle.mjs";
 import { commitInstall, installLinux, installWindows, prepareInstall } from "./install-app.mjs";
+import { buildOptions } from "./build-cache.mjs";
 import { createBuildTimer, elapsedMs } from "./build-timing.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const lockPath = join(root, "dist/.build.lock");
 
-function argValue(flag, argv = process.argv) {
-  const eq = argv.find((a) => a.startsWith(`${flag}=`));
-  if (eq) return eq.slice(flag.length + 1);
-  const idx = argv.indexOf(flag);
-  if (idx >= 0 && idx + 1 < argv.length) return argv[idx + 1];
-  return null;
-}
-
 if (import.meta.main) {
   try {
-    const rawPlatform = argValue("--platform") || process.env.BLOCK_PLATFORM || process.platform;
-    const rawArch = argValue("--arch") || process.env.BLOCK_ARCH || process.arch;
-    const platform = normalizePlatform(rawPlatform);
-    const arch = normalizeArch(rawArch);
-    const hostPlatform = normalizePlatform(process.platform);
-    const hostArch = normalizeArch(process.arch);
-    const noInstall = process.argv.includes("--no-install") || process.env.BLOCK_NO_INSTALL === "1";
-    const install = !noInstall && platform === hostPlatform && arch === hostArch;
-    const profile = argValue("--profile") || process.env.BLOCK_PROFILE || (install ? "fast" : "release");
-    const useMygo = process.argv.includes("--mygo") || process.env.BLOCK_USE_MYGO === "1";
-
-    const build = () => buildApp({ install, profile, platform, arch, useMygo });
+    const options = buildOptions(process.argv);
+    const { install } = options;
+    const build = () => buildApp(options);
     const standalone = install && !process.env.BLOCK_SHIP_VERSION && !process.env.CI && !process.env.GITHUB_ACTIONS;
-    const result = standalone ? await (await import("./ship.mjs")).ship(build) : await build();
+    const result = standalone ? await (await import("./ship.mjs")).ship(build, options) : await build();
     console.log(result.artifact);
     if (result.installedPath && result.installedPath !== result.artifact) console.log(result.installedPath);
   } catch (error) {

@@ -12,8 +12,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
 import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
+import { buildFingerprint, buildOptions, rememberInstall, reuseInstall } from "./build-cache.mjs";
+import { acquireFileLock } from "./install-app.mjs";
 import { isExcludedCommit, listCommits } from "./release/release-notes.mjs";
-
 import { committedVersion } from "./local-version.mjs";
 import { assertValidWindowsPEVersion, bumpPatch, compareVersions, listGitTagVersions, readPackageVersion } from "./release/select-release.mjs";
 
@@ -173,7 +174,7 @@ function getExternalInterference(targetFiles) {
   return interfering;
 }
 
-function runCheckAndBuildInArchive(noBuild, buildScript) {
+async function runCheckAndBuildInArchive(noBuild, buildScript, build) {
   const tmpDir = `/tmp/block-ship-${process.pid}`;
   mkdirSync(tmpDir, { recursive: true });
   try {
@@ -201,7 +202,7 @@ function runCheckAndBuildInArchive(noBuild, buildScript) {
         buildEnv.BLOCK_FEEDBACK_CLIENT_TOKEN = feedbackCfg.clientToken;
       }
       console.log(`[ship] Running bun run ${buildScript} in clean archive (${tmpDir})...`);
-      run("bun", ["run", buildScript], { cwd: tmpDir, env: buildEnv });
+      return await build(() => run("bun", ["run", buildScript], { cwd: tmpDir, env: buildEnv }), tmpDir);
     } else {
       console.log("[ship] Skipped build (--no-build).");
     }
@@ -266,9 +267,7 @@ function versionFloor(ref) {
 }
 
 // mkdir is atomic across worktrees. Keep failed builds reserved too.
-function reserveVersion(floor) {
-  const dir = resolve(ROOT, gitText("rev-parse", "--git-common-dir"), "block-versions");
-  mkdirSync(dir, { recursive: true });
+function reserveVersion(floor, dir) {
   const previous = readdirSync(dir).filter(v => /^\d+\.\d+\.\d+$/.test(v));
   let version = [floor, readPackageVersion(ROOT), ...previous].sort(compareVersions).at(-1);
   for (;;) {
@@ -325,7 +324,19 @@ function commitAndRebase(files, message, version) {
   }
 }
 
-export async function ship(standaloneBuild) {
+export async function ship(standaloneBuild, options = buildOptions()) {
+  const dir = resolve(ROOT, gitText("rev-parse", "--git-common-dir"), "block-versions");
+  // Recheck after the preceding worktree finishes. Lock before reserving a
+  // number, not just during the compiler invocation.
+  const release = acquireFileLock(resolve(dir, "ship.lock"), 300_000);
+  try {
+    return await shipLocked(standaloneBuild, options, dir);
+  } finally {
+    release();
+  }
+}
+
+async function shipLocked(standaloneBuild, options, dir) {
   const { message, files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
     ? { message: "chore(build): 本地构建" }
     : parseArgs(process.argv.slice(2));
@@ -337,12 +348,32 @@ export async function ship(standaloneBuild) {
     fail(`Current branch is "${branch}". Ship from "main" or a worktree branch "wt/<task>".`);
   }
 
-  const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
+  const cacheFile = resolve(dir, "installed.json");
+  if (standaloneBuild) {
+    // Another local worktree may have just shipped to main. Use the already
+    // fetched ref so a repeat does not need the network.
+    const [head, upstream] = gitText("rev-parse", "HEAD", "origin/main").split("\n");
+    if (head !== upstream && run("git", ["merge-base", "--is-ancestor", head, upstream], { allowFail: true }).status === 0) {
+      run("git", ["merge", "--ff-only", upstream]);
+    }
+    if (head === upstream || gitText("rev-parse", "HEAD") === upstream) {
+      const hit = reuseInstall(cacheFile, options);
+      if (hit) return hit;
+    }
+  } else if (!dryRun && !gitText("status", "--porcelain", "-z", "--", ...files)) {
+    if (gitText("rev-list", "--count", "origin/main..HEAD") !== "0") {
+      fail("No changed files, but HEAD has unpushed commits.");
+    }
+    console.log("[ship] 指定文件没有改动，跳过编号、构建和推送。");
+    return;
+  }
+
   const buildScript = ciBuild ? "build:ci" : "build";
-  const interference = getExternalInterference(files);
+  const interference = standaloneBuild ? [] : getExternalInterference(files);
   const useArchive = interference.length > 0;
 
   if (dryRun) {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
     console.log(`[dry-run] Branch: ${branch} (v${pkg.version})`);
     console.log(`[dry-run] Commit message: ${message}`);
     console.log(`[dry-run] Isolated files (${files.length}): ${files.join(", ")}`);
@@ -366,10 +397,25 @@ export async function ship(standaloneBuild) {
   if (standaloneBuild && gitText("diff", "--name-only", "origin/main...HEAD")) {
     fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
-  let version = reserveVersion(versionFloor("origin/main"));
+  let version = reserveVersion(versionFloor("origin/main"), dir);
   commitAndRebase(files, message, version);
 
-  let headSha, result;
+  let headSha, result, saveInstall;
+  const build = async (compile, sourceDir) => {
+    if (ciBuild || !options.install) return compile();
+    const before = buildFingerprint(options, sourceDir);
+    const output = await compile();
+    // A user may keep editing during compilation. Only memoize a stable snapshot.
+    saveInstall = null;
+    if (before && before === buildFingerprint(options, sourceDir)) {
+      try {
+        saveInstall = rememberInstall(cacheFile, before, version);
+      } catch (error) {
+        console.warn(`[ship] 无法确认已安装的应用。 ${error.message}`);
+      }
+    }
+    return output;
+  };
   for (let attempt = 1; ; attempt++) {
     if (gitText("log", "-1", "--format=%(trailers:key=Block-Version,valueonly)") !== version) {
       fail("HEAD changed during ship. Refusing to amend or push a different commit.");
@@ -377,19 +423,19 @@ export async function ship(standaloneBuild) {
     const floor = versionFloor("HEAD^");
     const renumber = compareVersions(version, floor) <= 0;
     if (renumber) {
-      version = reserveVersion(floor);
+      version = reserveVersion(floor, dir);
       run("git", ["commit", "--amend", "--only", "--allow-empty", "-m", `${message}\n\nBlock-Version: ${version}`]);
     }
     headSha = gitText("rev-parse", "HEAD");
     process.env.BLOCK_SHIP_VERSION = version;
     console.log(`[ship] v${version} (${headSha.slice(0, 7)})`);
     if (standaloneBuild) {
-      result = await standaloneBuild();
+      result = await build(standaloneBuild);
     } else if (useArchive) {
-      runCheckAndBuildInArchive(noBuild, buildScript);
+      await runCheckAndBuildInArchive(noBuild, buildScript, build);
     } else {
       run("bun", ["run", "check"]);
-      if (!noBuild) run("bun", ["run", buildScript], { env: { ...process.env, BLOCK_SHIP_VERSION: version } });
+      if (!noBuild) await build(() => run("bun", ["run", buildScript], { env: { ...process.env, BLOCK_SHIP_VERSION: version } }));
     }
     if (gitText("rev-parse", "HEAD") !== headSha) fail("HEAD changed while building.");
     console.log(`[ship] Pushing ${branch} (${headSha.slice(0, 7)}) to origin/main (attempt ${attempt})...`);
@@ -404,6 +450,13 @@ export async function ship(standaloneBuild) {
     checkAutostashConflicts();
   }
 
+  if (saveInstall && !autostashConflicts.size) {
+    try {
+      saveInstall();
+    } catch (error) {
+      console.warn(`[ship] 无法记录本次安装，下一次将重新构建。 ${error.message}`);
+    }
+  }
   console.log(`[ship] Pushed ${headSha}. Checking GitHub Release queue...`);
   const [shippedCommit] = listCommits(ROOT, `${headSha}^..${headSha}`);
   const skipFallback = shippedCommit && isExcludedCommit(shippedCommit);
