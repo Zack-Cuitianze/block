@@ -368,6 +368,8 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 			mixString(m.ID)
 			mixString(m.Text)
 			mixString(m.Kind)
+			mixString(m.Side)
+			mixUint64(uint64(math.Float32bits(m.Offset)))
 			mixUint64(uint64(m.Style))
 			mixUint64(uint64(m.Tone))
 			if m.End {
@@ -618,12 +620,25 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	// Static exports combine multiple sheets. Carry each topic's look
 	// through its own subtree so they can share a single paint pass.
 	topicLook := sheetLook(root)
+	root.markWidths = nil
 	// Pass 1: annotate Depth, Branch, W, H.
 	var prep func(n, parent *Node, depth, branch int)
 	prep = func(n, parent *Node, depth, branch int) {
 		n.Parent = parent
 		n.Depth = depth
 		n.layoutLook = topicLook
+		if tm != nil {
+			for _, m := range n.Decor.Marks {
+				if m.Text == "" || root.markWidths[m.Text] > 0 {
+					continue
+				}
+				if root.markWidths == nil {
+					root.markWidths = make(map[string]float32)
+				}
+				w, _ := tm.MeasureText(0, ui.Span{Text: truncateRunes(m.Text, 28), Size: theme.FontBody, Weight: theme.WeightControl})
+				root.markWidths[m.Text] = w
+			}
+		}
 		n.customTone = n.Decor.Tone > 0 && n.Decor.Tone <= 6 || depth > 1 && parent.customTone
 		if n.Decor.Tone > 0 && n.Decor.Tone <= 6 {
 			branch = n.Decor.Tone - 1
@@ -2133,7 +2148,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if d := opt.relationDrag; d != nil && d.id == a.ID && d.anchor.side != "" {
 					preview := *a
 					preview.anchors[d.end] = d.anchor
-					preview.route(root)
+					preview.route(root, marks)
 					marks = append([]*markerShape(nil), marks...)
 					marks[i] = &preview
 					selectedRelation = &preview

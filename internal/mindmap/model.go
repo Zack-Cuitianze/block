@@ -130,6 +130,7 @@ type Node struct {
 	group      bool
 	customTone bool
 	layoutLook mapLook
+	markWidths map[string]float32 // measured label widths on the central topic
 	progress float32
 	ID       int     `json:"id"`
 	Text     string  `json:"t"`

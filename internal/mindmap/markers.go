@@ -183,7 +183,11 @@ func markerShapes(root *Node) []*markerShape {
 				}
 			}
 		}
-		w := max(64, fallbackLineWidth(truncateRunes(a.Text, 28), theme.FontBody)+24)
+		w := n.TopicOf().markWidths[a.Text]
+		if w == 0 {
+			w = fallbackLineWidth(truncateRunes(a.Text, 28), theme.FontBody)
+		}
+		w = max(64, w+24)
 		switch a.Kind {
 		case "relation":
 			if len(a.nodes) != 2 {
@@ -192,8 +196,7 @@ func markerShapes(root *Node) []*markerShape {
 			if a.Text != "" {
 				a.label.W = w
 			}
-			a.route(root)
-			b = a.bounds
+			// Resolve the path below, once every frame and summary is positioned.
 		case "frame", "summary":
 			for _, q := range a.nodes {
 				expand(q)
@@ -236,6 +239,11 @@ func markerShapes(root *Node) []*markerShape {
 			}
 		}
 		out = append(out, a)
+	}
+	for _, a := range out {
+		if a.Kind == "relation" {
+			a.route(root, out)
+		}
 	}
 	// Paint outer frames first and keep other annotations legible.
 	slices.Reverse(out)
@@ -295,14 +303,20 @@ func (st *BlockState) hitMarker(x, y float32) (mark, bool) {
 		marks = markerShapes(st.Root)
 	}
 	var frame *markerShape
+	insideFrame := false
 	for _, a := range marks {
 		b, l := a.bounds, a.label
 		if l.W > 0 && x >= l.X && x <= l.X+l.W && y >= l.Y && y <= l.Y+l.H {
 			return a.mark, true
 		}
 		if a.Kind == "frame" {
-			if x >= b.MinX-pad && x <= b.MaxX+pad && y >= b.MinY-pad && y <= b.MaxY+pad && (frame == nil || b.Width()*b.Height() < frame.bounds.Width()*frame.bounds.Height()) {
-				frame = a
+			inside := x >= b.MinX && x <= b.MaxX && y >= b.MinY && y <= b.MaxY
+			if !inside && (insideFrame || x < b.MinX-pad || x > b.MaxX+pad || y < b.MinY-pad || y > b.MaxY+pad) {
+				continue
+			}
+			// At low zoom, a neighbouring frame's hit padding can cover the real fill.
+			if frame == nil || inside && !insideFrame || b.Width()*b.Height() < frame.bounds.Width()*frame.bounds.Height() {
+				frame, insideFrame = a, inside
 			}
 		}
 		if a.Kind == "summary" && y >= b.MinY-pad && y <= b.MaxY+pad {
@@ -505,7 +519,7 @@ type relationDrag struct {
 	anchor         relationAnchor
 }
 
-func (a *markerShape) route(root *Node) {
+func (a *markerShape) route(root *Node, marks []*markerShape) {
 	n, q := a.nodes[0], a.nodes[1]
 	dx, dy := q.X+q.W/2-n.X-n.W/2, q.Y-n.Y
 	gapX, gapY := abs32(dx)-(n.W+q.W)/2, abs32(dy)-(n.H+q.H)/2
@@ -530,7 +544,7 @@ func (a *markerShape) route(root *Node) {
 	}
 	span := max(abs32(dx), abs32(dy))
 	a.setCurve(sides, max(6, min(180, gap*.42)), max(24, min(120, (abs32(dx)+abs32(dy))*.35)))
-	best := a.obstructions(root)
+	best := a.obstructions(root, marks)
 	if best == 0 {
 		return
 	}
@@ -545,7 +559,7 @@ func (a *markerShape) route(root *Node) {
 		for _, side := range detours {
 			candidate := *a
 			candidate.setCurve([2]string{side, side}, rise, 0)
-			if score := candidate.obstructions(root); score < best {
+			if score := candidate.obstructions(root, marks); score < best {
 				*a, best = candidate, score
 				if best == 0 {
 					return
@@ -588,7 +602,7 @@ func (a *markerShape) setCurve(sides [2]string, reach, manualReach float32) {
 
 // Use the same subdivision as hitMarker. Check segment extents rather
 // than isolated points so long connections cannot skip narrow topics.
-func (a *markerShape) obstructions(root *Node) int {
+func (a *markerShape) obstructions(root *Node, marks []*markerShape) int {
 	var segments [32]Bounds
 	x, y := a.at(0)
 	for i := range segments {
@@ -599,23 +613,53 @@ func (a *markerShape) obstructions(root *Node) int {
 	l := a.label
 	label := Bounds{l.X, l.Y, l.X+l.W, l.Y+l.H}
 	score := 0
+	check := func(box Bounds, pad float32) {
+		if l.W > 0 && label.overlapsWithin(box, 4) {
+			score += len(segments)
+		}
+		if !a.bounds.overlapsWithin(box, pad) {
+			return
+		}
+		for _, seg := range segments {
+			if seg.overlapsWithin(box, pad) {
+				score++
+			}
+		}
+	}
+	for _, m := range marks {
+		if m.Kind == "relation" {
+			continue
+		}
+		if r := m.label; r.W > 0 {
+			check(Bounds{r.X, r.Y, r.X + r.W, r.Y + r.H}, 5)
+		}
+		b := m.bounds
+		// Lines must be able to leave their own group, but avoid crossing
+		// an unrelated frame or the brace of a summary.
+		if m.Kind == "frame" {
+			if !b.overlapsWithin(nodeBounds(a.nodes[0]), 0) && !b.overlapsWithin(nodeBounds(a.nodes[1]), 0) {
+				check(b, 4)
+			}
+		} else if m.Kind == "summary" {
+			if m.dir < 0 {
+				b.MinX, b.MaxX = b.MinX-30, b.MinX-9
+			} else {
+				b.MinX, b.MaxX = b.MaxX+9, b.MaxX+30
+			}
+			check(b, 4)
+		}
+	}
 	var visit func(*Node)
 	visit = func(n *Node) {
 		if !n.Virtual {
-			box := nodeBounds(n)
-			if l.W > 0 && label.overlapsWithin(box, 4) {
-				score += len(segments)
+			pad := float32(8)
+			if n == a.nodes[0] || n == a.nodes[1] {
+				pad = 2
 			}
-			if a.bounds.overlapsWithin(box, 0) {
-				pad := float32(8)
-				if n == a.nodes[0] || n == a.nodes[1] {
-					pad = 2
-				}
-				for _, seg := range segments {
-					if seg.overlapsWithin(box, pad) {
-						score++
-					}
-				}
+			check(nodeBounds(n), pad)
+			if n.Folded && len(n.Children) > 0 {
+				fb := nodeFoldBadgeAtScale(n, 1, true)
+				check(Bounds{fb.x, fb.y, fb.x + fb.w, fb.y + fb.h}, 4)
 			}
 		}
 		if !n.Folded {
