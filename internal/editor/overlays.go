@@ -348,7 +348,11 @@ func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32)
 			s.renderFindInput(c, inputW, !s.readOnly)
 		} else {
 			ui.Row(c).Width(inputW).Height(theme.HeightCompact).Shrink(0).AlignItems(ui.Center).ClipX().Children(func() {
-				ui.Text(c, s.findQuery).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).SingleLine()
+				text, color := s.findQuery, pal.Text
+				if text == "" {
+					text, color = theme.Tr("查找…", "Find…"), pal.Placeholder
+				}
+				ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(color).SingleLine()
 			})
 		}
 		if count := s.findCountText(); count != "" {

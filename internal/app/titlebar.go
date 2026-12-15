@@ -52,6 +52,10 @@ type TabMenuState struct {
 	tabListReveal     bool
 	// tabsOverflow: the pills no longer fit the tab cell, so the strip scrolls.
 	tabsOverflow bool
+	// tabListT is how far the "all tabs" button has made its way in, 0 to 1.
+	tabListT float32
+	// tabsFitW is the capsule width that shows every pill without that button.
+	tabsFitW float32
 
 	ToolDrawerOpen   bool
 	ToolDrawerAnchor ui.Rect
@@ -916,6 +920,11 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 				multi := len(p.Tabs) > 1
 				renderTabStrip(c, p, centerW, availW, viewportResized)
+				// Once the pills fit again the leaving list button hands its room
+				// back to them, instead of pushing the capsule out and in.
+				if m := p.MenuState; multi && m != nil && m.tabListT > 0 && !m.tabsOverflow && m.tabsFitW > 0 {
+					centerCap.MaxWidth(m.tabsFitW)
+				}
 
 				if multi {
 					newTabBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{

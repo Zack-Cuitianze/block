@@ -488,6 +488,9 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		}
 		ghostReserveW = gw + tabStripGap
 	}
+	c.Key("titlebar-tab-strip")
+	strip := ui.ScrollHorizontal(c).FillHeight().Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(tabStripGap).Scrollbars(false)
+	listMoving := false
 	metrics := measureTabStrip(c, p)
 	limit := metrics.widthLimit(centerW, ghostReserveW)
 	if m := p.MenuState; m != nil {
@@ -496,16 +499,18 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			used += min(metrics.tabs[i].width, limit)
 		}
 		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
-		if m.tabsOverflow || m.TabListOpen {
+		m.tabsFitW = used
+		// The list button eases in and out, and the pills yield to it in step.
+		m.tabListT = blockui.CapsuleMorphTo(strip, len(p.Tabs) > 1 && (m.tabsOverflow || m.TabListOpen))
+		listMoving = m.tabListT > 0 && m.tabListT < 1
+		if m.tabListT > 0 {
 			listW := float32(theme.ChromeBoxSize) + tabStripGap
 			if theme.GlassShellEnabled() {
 				listW = theme.GlassCapsuleBtnSize + theme.Space2
 			}
-			limit = metrics.widthLimit(centerW, ghostReserveW+listW)
+			limit = metrics.widthLimit(centerW, ghostReserveW+listW*m.tabListT)
 		}
 	}
-	c.Key("titlebar-tab-strip")
-	strip := ui.ScrollHorizontal(c).FillHeight().Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(tabStripGap).Scrollbars(false)
 	var middleClosePath string
 	shouldReveal := false
 	if p.MenuState != nil {
@@ -525,7 +530,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			svc.Invalidate()
 			return true
 		})
-		if mask, ok := theme.ScrollEdgeMaskX(scroll.X > 0.5, scroll.MaxX > 0.5 && scroll.X < scroll.MaxX-0.5, strip.Bounds().W, tabEdgeFadeW); ok {
+		if mask, ok := theme.ScrollEdgeMaskX(scroll.X > 0.5, scroll.MaxX > 0.5 && scroll.X < scroll.MaxX-0.5, strip.Bounds().W, min(tabEdgeFadeW, scroll.MaxX)); ok {
 			strip.MaskLinearGradient(mask)
 		}
 		if p.MenuState.MiddleClosePath != "" {
@@ -538,7 +543,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		}
 		// Changing only the selection cannot move a strip that already fits.
 		canScroll := p.MenuState.tabsOverflow || scroll.MaxX > 0.5
-		shouldReveal = cellChanged || postResizeReveal || p.MenuState.LastTabCount != len(p.Tabs) ||
+		shouldReveal = cellChanged || listMoving || postResizeReveal || p.MenuState.LastTabCount != len(p.Tabs) ||
 			(canScroll && p.MenuState.LastActiveTab != p.ActiveTab)
 		// Pill bounds lag a frame and a new pill still grows in: keep nudging
 		// for a short while instead of scrolling once from stale geometry.
@@ -568,7 +573,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			if showGhost && p.MenuState.GhostIndex == ix {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
-			renderMultiTab(c, p, ix, &metrics.tabs[ix], limit, shouldReveal, !cellChanged && !viewportResized, middleClosePath)
+			renderMultiTab(c, p, ix, &metrics.tabs[ix], limit, shouldReveal, !cellChanged && !listMoving && !viewportResized, middleClosePath)
 		}
 		if showGhost && p.MenuState.GhostIndex >= len(p.Tabs) {
 			renderTabGhostPill(c, p, p.MenuState)
@@ -1100,10 +1105,10 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 }
 
 // renderTabListButton is the "all tabs" trigger beside the new-tab button; it
-// only shows while the pills overflow the strip.
+// only shows while the pills overflow the strip, easing in and out by tabListT.
 func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	m := p.MenuState
-	if m == nil || len(p.Tabs) < 2 || (!m.tabsOverflow && !m.TabListOpen) {
+	if m == nil || len(p.Tabs) < 2 || m.tabListT <= 0 {
 		return
 	}
 	opts := blockui.IconButtonOptions{
@@ -1119,7 +1124,18 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	if !m.TabListOpen {
 		opts.Tooltip = fmt.Sprintf(theme.Tr("全部标签页（%d）", "All Tabs (%d)"), len(p.Tabs))
 	}
-	btn := blockui.IconButton(c, icons.ChevronDown, opts)
+	slot := ui.Row(c.Key("tab-list-slot")).Shrink(0).AlignItems(ui.Center)
+	if t := m.tabListT; t < 1 {
+		// The row's gap before the slot grows with it as well.
+		gap := float32(tabStripGap)
+		if theme.GlassShellEnabled() {
+			gap = theme.Space2
+		}
+		slot.Width(opts.Size*t).Margin(0, 0, 0, -gap*(1-t)).ClipX().Opacity(smoothStep(t)).
+			IgnoreInput(!m.tabsOverflow && !m.TabListOpen)
+	}
+	var btn ui.Element
+	slot.Children(func() { btn = blockui.IconButton(c, icons.ChevronDown, opts) })
 	btn.Bind(&m.TabListTrigger)
 	b := btn.Bounds()
 	if m.TabListOpen && b.W > 0 {
