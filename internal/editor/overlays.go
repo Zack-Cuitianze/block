@@ -172,14 +172,8 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 	hosted := appUi.HasCornerDockHost(c)
 	if !hosted {
-		topOffset := theme.FindBarTopOffset
-		if !s.embedded && !s.minimal && glassShell {
-			topOffset += theme.GlassTopOverlayClear
-		}
-		barH := theme.FindBarHeight
-		if glassShell && s.findReplaceOpen && !s.readOnly {
-			barH += theme.HeightControl + theme.Space4
-		}
+		topOffset := appUi.CornerDockTopOffset(!s.embedded && !s.minimal)
+		barH := appUi.FindBarHeight(canReplace && s.findReplaceOpen)
 		topY := clampFloat32(vp.Y+topOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-barH-theme.Space6, vp.Y+theme.Space8))
 		rightX := max(winW-(vp.X+vp.W), 0) + insetRight
 		appUi.SetCornerDockAnchor(c, appUi.CornerDockEditor, appUi.CornerDockAnchor{
@@ -190,8 +184,9 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	}
 
 	appUi.RegisterCornerDockItem(c, appUi.CornerDockEditor, appUi.CornerDockItem{
-		Key:   "find-bar",
-		Order: appUi.CornerDockOrderFindBar,
+		Key:            "find-bar",
+		Order:          appUi.CornerDockOrderFindBar,
+		UnderlayHeight: func(float32) float32 { return appUi.FindBarHeight(canReplace && s.findReplaceOpen) },
 		Render: func(c *ui.Context) {
 			bar := ui.Column(c.Key("find-bar")).MaxWidth(maxBarW).
 				Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).

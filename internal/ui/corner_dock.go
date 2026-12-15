@@ -21,6 +21,30 @@ const (
 	CornerDockOrderToast = 200
 )
 
+// CornerDockTopOffset is relative to the paper, whose glass toolbar already
+// includes one shell gap on each side. Classic chrome sits outside the paper.
+func CornerDockTopOffset(hasToolbar bool) float32 {
+	if !theme.GlassShellEnabled() {
+		return theme.FindBarTopOffset
+	}
+	if hasToolbar {
+		return theme.GlassTopOverlayClear
+	}
+	return theme.GlassShellPad
+}
+
+// FindBarHeight includes both borders and the optional second row in note and source views.
+func FindBarHeight(replacing bool) float32 {
+	h := theme.FindBarHeight
+	if theme.GlassShellEnabled() {
+		h += 2 * (theme.GlassBorderWidth - theme.FindBarBorderWidth)
+	}
+	if replacing {
+		h += theme.HeightControl + theme.Space4
+	}
+	return h
+}
+
 // CornerDockAnchor defines the top-right anchor and layout constraints for a corner dock.
 type CornerDockAnchor struct {
 	Top      float32
@@ -49,6 +73,9 @@ type CornerDockItem struct {
 	Key    string
 	Order  int
 	Render func(c *ui.Context)
+	// UnderlayHeight reports the space used below the anchor after rendering,
+	// before the previous frame's bounds catch up with a changed row count.
+	UnderlayHeight func(top float32) float32
 }
 
 type cornerDockRegistryKey struct{}
@@ -181,6 +208,9 @@ func RenderCornerDockUnderlay(c *ui.Context, dockID string) {
 	}
 	slot.items = append(slot.items[:0], rest...)
 	slot.underH = renderCornerDockColumn(c, dockID+"-under", slot.anchor, under)
+	if len(under) == 1 && under[0].UnderlayHeight != nil {
+		slot.underH = under[0].UnderlayHeight(slot.anchor.Top)
+	}
 }
 
 // RenderCornerDocks renders every corner dock that has registered items this frame,

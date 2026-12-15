@@ -9352,15 +9352,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				scrollNote = activeSess.ForwardDocumentScroll
 			}
 			tbProps = TitlebarProps{
-				OnDocumentScroll:         scrollNote,
-				DeferMenus:               w.deferChromePopup,
-				SidebarWide:              sidebarWide,
-				SidebarAutoHidden:        sidebarAutoHidden,
-				SidebarFloating:          w.edgeFloat.LeftOpen() || layout.SidebarDrawer,
-				SidebarExpandCueAt:       sidebarExpandCueAt,
-				SidebarWidth:             dockedSidebarWidth,
-				InSettings:               inSettings,
-				SettingsTabLabel:         w.modals.ActiveSettingsTabTitle(),
+				OnDocumentScroll:   scrollNote,
+				DeferMenus:         w.deferChromePopup,
+				SidebarWide:        sidebarWide,
+				SidebarAutoHidden:  sidebarAutoHidden,
+				SidebarFloating:    w.edgeFloat.LeftOpen() || layout.SidebarDrawer,
+				SidebarExpandCueAt: sidebarExpandCueAt,
+				SidebarWidth:       dockedSidebarWidth,
+				InSettings:         inSettings,
+				SettingsTabLabel:   w.modals.ActiveSettingsTabTitle(),
 				RenderSettingsLeading: func(c *ui.Context) bool {
 					return w.modals.RenderSettingsTitlebarLeading(c, func() { w.ToggleSidebar(vpW) })
 				},
@@ -10175,7 +10175,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		// Find bars belong to the note, so chrome menus and modals (global search) cover them.
 		if !aiImmersive && !inSettings {
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect, tbProps))
 			blockui.RenderCornerDockUnderlay(c, blockui.CornerDockEditor)
 		}
 		w.flushChromePopups()
@@ -10523,20 +10523,17 @@ const (
 func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		top := 2 * theme.GlassShellPad
+		hasToolbar := hasWindowTopRightControls(c)
 		switch stage {
-		case windowStagePageHistory:
-			top = blockui.WindowTitleBarHeight() + theme.Space8
-		case windowStageExport, windowStagePluginFullWindow:
-			if hasWindowTopRightControls(c) {
-				top = theme.GlassTopOverlayClear + theme.Space16
-			}
 		case windowStageAIImmersive:
-			top = theme.GlassTopOverlayClear + theme.Space16
+			hasToolbar = true
 		case windowStageSettings:
-			if glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c) {
-				top = theme.GlassTopOverlayClear + theme.Space16
-			}
+			hasToolbar = hasToolbar || glassTitlebarHasRightCapsule(tbProps)
+		}
+		top := theme.GlassShellPad + blockui.CornerDockTopOffset(hasToolbar)
+		if stage == windowStagePageHistory {
+			// History uses a full-width row outside the padded paper.
+			top = blockui.WindowTitleBarHeight() + theme.Space8
 		}
 		return blockui.CornerDockAnchor{
 			Top:   top,
@@ -10558,7 +10555,7 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 	}
 }
 
-func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect) blockui.CornerDockAnchor {
+func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect, tbProps TitlebarProps) blockui.CornerDockAnchor {
 	winW, winH := c.Size()
 	if winW <= 0 {
 		winW = 1100
@@ -10575,12 +10572,9 @@ func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect) blockui.Corn
 		}
 		vp = ui.Rect{X: 0, Y: topY, W: winW, H: max(winH-topY, 0)}
 	}
-	topOffset := theme.FindBarTopOffset
-	if glassShell {
-		topOffset += theme.GlassTopOverlayClear
-	}
+	topOffset := blockui.CornerDockTopOffset(glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c))
 	minTop := vp.Y + theme.Space8
-	maxTop := max(vp.Y+vp.H-theme.FindBarHeight-theme.Space6, minTop)
+	maxTop := max(vp.Y+vp.H-blockui.FindBarHeight(false)-theme.Space6, minTop)
 	top := min(max(vp.Y+topOffset, minTop), maxTop)
 	insetRight := float32(20)
 	if glassShell || (vp.W > 0 && vp.W < 420) {

@@ -34,7 +34,8 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	glassShell := theme.GlassShellEnabled()
 	itemRadius := float32(0)
 	if glassShell {
-		bar.Top(theme.GlassShellPad).Margin(0, theme.GlassShellPad, 0, theme.GlassShellPad)
+		// The source editor starts below the glass toolbar, including its gap.
+		bar.Top(0).Margin(0, theme.GlassShellPad, 0, theme.GlassShellPad)
 		itemRadius = theme.RadiusListG
 	}
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
@@ -53,16 +54,6 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 			f.Next()
 		}
 	}
-	if h := bar.Bounds().H; h > 0 {
-		blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
-			Key:   "source-findbar-spacer",
-			Order: blockui.CornerDockOrderFindBar,
-			Render: func(c *ui.Context) {
-				ui.Box(c.Key("source-findbar-spacer")).Width(1).Height(h).PassThrough()
-			},
-		})
-	}
-
 	bar.Children(func() {
 		ui.Column(c).Gap(theme.Space4).Children(func() {
 			ui.Row(c.Key("source-find-row")).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
@@ -137,6 +128,24 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				renderSourceReplaceRow(c, f)
 			}
 		})
+	})
+
+	// This bar is drawn inside the source editor. Reserve its current rows
+	// immediately, even on the first frame before its position is measured.
+	h := blockui.FindBarHeight(canReplace && f.Replacing())
+	bounds := bar.LayoutBounds()
+	blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
+		Key:   "source-findbar-spacer",
+		Order: blockui.CornerDockOrderFindBar,
+		UnderlayHeight: func(top float32) float32 {
+			if bounds.H > 0 {
+				return max(bounds.Y+h-top, 0)
+			}
+			return h
+		},
+		Render: func(c *ui.Context) {
+			ui.Box(c.Key("source-findbar-spacer")).Width(1).Height(h).PassThrough()
+		},
 	})
 }
 
