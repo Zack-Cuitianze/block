@@ -2250,27 +2250,28 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 
 func (q *QuickNoteController) renderRenameInput(c *ui.Context) {
 	pal := theme.Ocean()
-	box := ui.Row(c.Key("quick-rename-box")).Size(theme.QuickRenameWidth, theme.QuickRenameHeight).
-		PaddingX(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).
-		Background(pal.QuickNote().RenameInputBG).Border(1, pal.InputFocusBorder())
-	box.Children(func() {
-		in := ui.TextInputBase(c.Key("quick-rename-input"), &q.renameBuf).
-			Grow(1).MinWidth(0).FillHeight().Padding(0).Background(ui.Transparent).BorderWidth(0).Radius(0).
-			FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+	// Match the name button's text inset, including the input border.
+	const border = 1
+	const pad = theme.Space6 - border
+	box, in := internalui.InputWell(c, "quick-rename-box", pad, pad, func() ui.Element {
+		return ui.TextInputBase(c.Key("quick-rename-input"), &q.renameBuf).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
 			TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
 			Placeholder(theme.Tr("便签名称", "Note name")).Label(theme.Tr("便签名称", "Note name")).
-			MaxLength(16).FocusRing(false).AutoFocus().OnTextKey(internalui.TakeHostChord)
-		if q.renameSelectAll {
-			q.renameSelectAll = false
-			in.SetTextSelection(0, utf8.RuneCountInString(q.renameBuf))
-		}
-		internalui.InputEditMenu(in)
-		internalui.Probe(in, "quick-rename-input")
-		submitted := !in.Composing() && in.Submitted()
-		if submitted || in.FocusLeft() {
-			q.commitRename(true)
-		}
+			MaxLength(16).AutoFocus().OnTextKey(internalui.TakeHostChord)
 	})
+	box.Size(theme.QuickRenameWidth, theme.QuickRenameHeight).MinWidth(0).KeepFocus().
+		Radius(theme.RadiusSM).Background(pal.QuickNote().RenameInputBG).Border(border, pal.InputFocusBorder())
+	if q.renameSelectAll {
+		q.renameSelectAll = false
+		in.SetTextSelection(0, utf8.RuneCountInString(q.renameBuf))
+	}
+	internalui.InputEditMenu(in)
+	internalui.Probe(in, "quick-rename-input")
+	submitted := !in.Composing() && in.Submitted()
+	if submitted || in.FocusLeft() {
+		q.commitRename(true)
+	}
 }
 
 func (q *QuickNoteController) renderRenameButton(c *ui.Context, name string) {
@@ -2290,7 +2291,7 @@ func (q *QuickNoteController) renderRenameButton(c *ui.Context, name string) {
 		color = pal.Text
 	}
 	btn.Children(func() {
-		internalui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(color).
+		internalui.FadeText(c, name).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(color).
 			MinWidth(0).Shrink(1)
 	})
 	internalui.Probe(btn, "quick-rename-btn")
