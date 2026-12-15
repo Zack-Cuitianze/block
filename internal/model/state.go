@@ -1,6 +1,9 @@
 package model
 
-import "os"
+import (
+	"os"
+	"runtime"
+)
 
 type ThemeMode string
 
@@ -302,7 +305,7 @@ type AppState struct {
 	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
 	MindMapShortcutsSeen  bool                           `json:"mindmap_shortcuts_seen,omitempty"`
 	LaunchAtLogin         bool                           `json:"launch_at_login,omitempty"`
-	CloseToTray           bool                           `json:"close_to_tray,omitempty"`
+	CloseToTray           bool                           `json:"close_to_tray"` // Persist false: Windows defaults to true.
 }
 
 const (
@@ -399,6 +402,7 @@ func DefaultAppState(defaultLang LanguageMode) AppState {
 		HideAssetsFolder:     &hideAssets,
 		HideNonMarkdownFiles: &hideNonMD,
 		ShowNoteTitle:        &showNoteTitle,
+		CloseToTray:          runtime.GOOS == "windows",
 		BrandDeco:            BrandDeco{Mode: BrandDecoByTime, Density: BrandDecoDensityMinimal},
 	}
 }
