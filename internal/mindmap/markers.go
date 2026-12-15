@@ -43,7 +43,19 @@ func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Pa
 		bg = bg.Mix(col, .16)
 	}
 	p.Fill(r, bg, rad)
-	if style == 3 {
+	if style == sketchPreset {
+		// A fixed, asymmetric outline. Its offsets scale with the node and
+		// stay constant between frames, including while the camera moves.
+		x, y, u, v := r.X, r.Y, r.X+r.W, r.Y+r.H
+		d := min(rad, r.W*.25, r.H*.25)
+		j := min(z*1.5, d*.38)
+		var path ui.Path
+		path.MoveTo(x+d, y).QuadTo((x+u)/2, y-j, u-d, y+j*.5).QuadTo(u, y, u, y+d).
+			QuadTo(u+j, (y+v)/2, u-j*.4, v-d).QuadTo(u, v, u-d, v).
+			QuadTo((x+u)/2, v+j, x+d, v-j*.5).QuadTo(x, v, x, v-d).
+			QuadTo(x-j, (y+v)/2, x, y+d).QuadTo(x, y, x+d, y).Close()
+		p.StrokePath(&path, max(1, 1.4*z), col)
+	} else if style == 3 {
 		dashedBox(p, r, rad, max(1, z), col)
 	} else {
 		p.Stroke(r, col, rad, max(1, z))
@@ -360,7 +372,7 @@ func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.P
 	p.StrokePath(&path, 1.7, pal.Accent)
 }
 
-func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, look mapLook) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -378,7 +390,7 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 		if !extent.overlapsWithin(view, 32/z+16) {
 			continue
 		}
-		col := look.color(a.nodes[0], pal)
+		col := a.nodes[0].paintLook(preview).color(a.nodes[0], pal)
 		if a.Tone > 0 {
 			col = pal.MindMapBranchColors()[a.branch%6]
 		}

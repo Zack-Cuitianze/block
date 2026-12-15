@@ -615,12 +615,16 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	}
 	updateProgress(root)
 
+	// Static exports combine multiple sheets. Carry each topic's look
+	// through its own subtree so they can share a single paint pass.
+	topicLook := sheetLook(root)
 	// Pass 1: annotate Depth, Branch, W, H.
 	var prep func(n, parent *Node, depth, branch int)
 	prep = func(n, parent *Node, depth, branch int) {
 		n.Parent = parent
 		n.Depth = depth
-		n.customTone = n.Decor.Tone > 0 || depth > 1 && parent.customTone
+		n.layoutLook = topicLook
+		n.customTone = n.Decor.Tone > 0 && n.Decor.Tone <= 6 || depth > 1 && parent.customTone
 		if n.Decor.Tone > 0 && n.Decor.Tone <= 6 {
 			branch = n.Decor.Tone - 1
 		}
@@ -1513,7 +1517,7 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 				minCY, maxCY := min(py, ny)-lineTol, max(py, ny)+lineTol
 				if wx >= minCX && wx <= maxCX && wy >= minCY && wy <= maxCY {
 					var buf [33][2]float32
-					look := sheetLook(root)
+					look := n.layoutLook
 					pts := look.points(&buf, px, py, nx, ny, 1, n.Depth == 1)
 					for i := 1; i < len(pts); i++ {
 						// A common vertical stem has no single selectable child.
@@ -1958,7 +1962,7 @@ func (a selShape) lerp(b selShape, t float32) selShape {
 func nodeSelShape(n *Node) selShape {
 	const pad = 3
 	ring := selShape{x: n.X - pad, y: n.Y - n.H/2 - pad, w: n.W + pad*2, h: n.H + pad*2, stroke: 1, width: 1.6}
-	style := sheetLook(n.TopicOf()).preset(n)
+	style := n.layoutLook.preset(n)
 	switch {
 	case style > 0:
 		if pr := presetRadius(ui.Rect{W: n.W, H: n.H}, style, 1); pr > 0 {
@@ -2056,9 +2060,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	if opt.FillBackground {
 		p.Fill(r, bg, 0)
 	}
-	look := sheetLook(root)
-	if opt.previewLook != nil && !opt.ExportMode {
-		look = *opt.previewLook
+	if opt.ExportMode {
+		opt.previewLook = nil
 	}
 	scale := cam.Scale
 	if scale <= 0 {
@@ -2138,12 +2141,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				break
 			}
 		}
-		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, look)
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
+			look := n.paintLook(opt.previewLook)
 			col := look.color(n, pal)
 
 			var diffDashedEdge bool
@@ -2300,6 +2304,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		var paintNodes func(n *Node)
 		paintNodes = func(n *Node) {
 			m := opt.motions[n]
+			look := n.paintLook(opt.previewLook)
 			col := look.color(n, pal)
 			dimmed := isDragged(n)
 			isFindMatch := opt.FindActive && opt.FindMatchIDs[n.ID]
@@ -2947,7 +2952,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if !show {
 					continue
 				}
-				col := look.color(n, pal)
+				col := n.paintLook(opt.previewLook).color(n, pal)
 				if n.Depth == 0 {
 					col = pal.Accent
 				}
@@ -3017,7 +3022,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					if targetNode.Dir > 0 {
 						x += parent.W
 					}
-					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H, look)
+					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H, parent.layoutLook)
 				}
 			}
 			// Floating ghost card following pointer with live drop-position semantics.

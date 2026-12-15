@@ -21,7 +21,17 @@ const (
 	pillLook
 	chartLook
 )
-const plainPreset = 8
+const (
+	plainPreset  = 8
+	sketchPreset = 9
+)
+
+func (n *Node) paintLook(preview *mapLook) mapLook {
+	if preview != nil {
+		return *preview
+	}
+	return n.layoutLook
+}
 
 func sheetLook(root *Node) mapLook {
 	if topic := FirstTopic(root); topic != nil && topic.Decor.Look <= chartLook {
@@ -48,11 +58,8 @@ func (look mapLook) preset(n *Node) int {
 	case minimalLook:
 		return plainPreset
 	case sketchLook:
-		if n.Depth == 0 {
-			return 3
-		}
-		if n.Depth == 1 {
-			return plainPreset
+		if n.Depth <= 1 {
+			return sketchPreset
 		}
 	case pillLook:
 		if n.Depth < 2 {
@@ -72,7 +79,7 @@ func (look mapLook) color(n *Node, pal theme.Palette) ui.Color {
 	if !n.customTone {
 		switch look {
 		case businessLook:
-			return pal.Accent
+			return palette[0]
 		case minimalLook:
 			return pal.TextSecondary
 		case chartLook:
@@ -125,7 +132,7 @@ func (look mapLook) points(buf *[33][2]float32, x0, y0, x1, y1, z float32, prima
 		}
 		return pts
 	}
-	return branchPoints(buf, x0, y0, x1, y1, z, primary)
+	return branchPoints(buf, x0, y0, x1, y1, z, primary, look != minimalLook)
 }
 
 func (st *BlockState) openLooks(anchor ui.Rect, cb Callbacks) {

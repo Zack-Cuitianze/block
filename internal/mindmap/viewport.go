@@ -169,7 +169,7 @@ func (f *branchFan) overlaps(n *Node, dx, py, ny, scale float32, view Bounds) bo
 
 // Use the same samples for drawing and hit testing, including mirrored branches.
 // The first curve turns only once. Lower levels share a stem and two 8px bends.
-func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool) [][2]float32 {
+func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary, tuckRoot bool) [][2]float32 {
 	pts := buf[:0]
 	dx, dy := x1-x0, y1-y0
 	sx, sy := float32(1), float32(1)
@@ -184,7 +184,9 @@ func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool) 
 	}
 	if primary {
 		// Start under the root fill to meet its rounded edge without a gap.
-		x0 -= sx * min(10*z, abs32(dx)*.15)
+		if tuckRoot {
+			x0 -= sx * min(10*z, abs32(dx)*.15)
+		}
 		landing := x1 - sx*min(16*z, abs32(dx)*.25)
 		for i := 0; i <= 31; i++ {
 			t := float32(i) / 31

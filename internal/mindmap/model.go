@@ -129,6 +129,7 @@ type Node struct {
 	Decor    decoration `json:"decor,omitempty"`
 	group      bool
 	customTone bool
+	layoutLook mapLook
 	progress float32
 	ID       int     `json:"id"`
 	Text     string  `json:"t"`
