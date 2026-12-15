@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -6601,13 +6602,8 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 		return canvasSwipe(ev)
 	}
 	switch {
-	case ev.Kind == ui.InputZoom:
-		if ev.Scale <= 0 {
-			return false
-		}
-		st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
-	case ev.Mods&(ui.Cmd|ui.Ctrl) != 0:
-		if !st.zoomWheel(ev) {
+	case ev.Kind == ui.InputZoom || ev.Mods&(ui.Cmd|ui.Ctrl) != 0:
+		if !st.zoomGesture(ev) {
 			return true
 		}
 	default:
@@ -6655,14 +6651,28 @@ func (st *BlockState) finishGesture(c *ui.Context) bool {
 	return !st.Panning
 }
 
-// Keep precision scrolling continuous and limit mouse wheels to fixed steps.
-func (st *BlockState) zoomWheel(ev ui.InputEvent) bool {
+// On Windows, MyGo delivers fractional Ctrl+wheel ticks as InputZoom.
+// Use only the direction and share one step limit across both event kinds.
+func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 	const step = 1.04
 	const interval = 80 * time.Millisecond
-	if ev.Momentum || ev.DY == 0 || st.Panning {
+	if ev.Momentum || st.Panning {
 		return false
 	}
-	if ev.Precise {
+	in := ev.DY < 0
+	switch {
+	case ev.Kind == ui.InputZoom:
+		if !(ev.Scale > 0) || ev.Scale == 1 {
+			return false
+		}
+		if runtime.GOOS != "windows" {
+			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*clampFloat32(ev.Scale, 1/step, step))
+			return true
+		}
+		in = ev.Scale > 1
+	case ev.DY == 0:
+		return false
+	case ev.Precise && runtime.GOOS != "windows":
 		// Preserve small deltas without giving accelerated or high-rate
 		// drivers an unlimited zoom jump. Discard excess, never queue it.
 		elapsed := max(0, ev.Time.Sub(st.preciseZoomAt).Seconds())
@@ -6677,7 +6687,6 @@ func (st *BlockState) zoomWheel(ev ui.InputEvent) bool {
 		return true
 	}
 	now := ev.Time
-	in := ev.DY < 0
 	if in == st.wheelZoomIn && !now.Before(st.wheelZoomAt) && now.Sub(st.wheelZoomAt) < interval {
 		return false
 	}
@@ -6693,6 +6702,9 @@ func (st *BlockState) zoomWheel(ev ui.InputEvent) bool {
 func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
 	st.fsCamAnimActive = false
 	targetScale = clampFloat32(targetScale, minCameraScale, maxCameraScale)
+	if targetScale == st.Camera.Scale {
+		return
+	}
 	if st.Camera.Scale <= 0 {
 		st.Camera.Scale = 1
 	}

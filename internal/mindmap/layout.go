@@ -706,10 +706,10 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	return includeMarkers(root, bounds)
 }
 
-// Camera zoom range: 5% to 800%.
+// Camera zoom range: 5% to 500%.
 const (
 	minCameraScale float32 = 0.05
-	maxCameraScale float32 = 8.0
+	maxCameraScale float32 = 5.0
 )
 
 // layoutTopicGap is the vertical gap between stacked central topics on one canvas.
