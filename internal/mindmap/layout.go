@@ -3011,6 +3011,20 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				p.Fill(ui.Rect{X: dotX - dotR, Y: sy - dotR, W: dotR * 2, H: dotR * 2}, pal.Accent, dotR)
 			}
 
+			// Preview the connection to the future parent without changing the tree.
+			if targetNode != nil && opt.DragPos != DropNone {
+				parent := targetNode
+				if opt.DragPos != DropInside {
+					parent = targetNode.Parent
+				}
+				if parent != nil && !parent.Virtual {
+					x := parent.X
+					if targetNode.Dir > 0 {
+						x += parent.W
+					}
+					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H)
+				}
+			}
 			// Floating ghost card following pointer with live drop-position semantics.
 			label := truncateRunes(strings.ReplaceAll(strings.TrimSpace(draggedNode.Text), "\n", " "), 18)
 			if label == "" {

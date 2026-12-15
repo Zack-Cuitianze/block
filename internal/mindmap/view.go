@@ -118,7 +118,11 @@ type BlockState struct {
 	BoxCurrY     float32
 
 	DragNodeID    int
-	dragFrame     []*Node
+	dragFrame                []*Node
+	dragOpened               []*Node
+	dragHoverID              int
+	dragHoverSince, dragTick time.Time
+	editAt                   *ui.Point
 	foldAnchor    *Node
 	hoveredMarkID string
 	DragActive    bool
@@ -1575,7 +1579,73 @@ func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
 	st.topicDrag = topicDragState{}
 }
 
+// Continue scrolling and hover expansion while the pointer is stationary.
+func (st *BlockState) advanceBranchDrag(c *ui.Context, w, h float32) {
+	if !st.DragActive || st.Root == nil || st.Camera.Scale <= 0 || w<=0 || h<=0 {
+		return
+	}
+	x, y := st.DragCurrX, st.DragCurrY
+	if x < 0 || y < 0 || x > w || y > h {
+		st.dragHoverID = 0
+		st.dragTick = time.Time{}
+		return
+	}
+	now := c.Now()
+	speed := func(at, size float32) float32 {
+		edge := min(36, size/5)
+		if edge <= 0 {
+			return 0
+		}
+		return (max(0, at-size+edge) - max(0, edge-at)) / edge
+	}
+	vx, vy := speed(x, w), speed(y, h)
+	if vx != 0 || vy != 0 {
+		dt := float32(0)
+		if !st.dragTick.IsZero() {
+			dt = clampFloat32(float32(now.Sub(st.dragTick).Seconds()), 0, .04)
+		}
+		st.dragTick = now
+		st.Camera.X += vx * dt * 520 / st.Camera.Scale
+		st.Camera.Y += vy * dt * 520 / st.Camera.Scale
+		st.camGlide = camGlide{}
+		st.zoomGlide = zoomGlide{}
+		c.Invalidate()
+	} else {
+		st.dragTick = time.Time{}
+	}
+	if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil {
+		wx, wy := st.Camera.ScreenToWorld(x, y)
+		t, pos := hitTestDropTarget(st.Root, st.dragBranches(dragged), wx, wy)
+		st.DragTargetID, st.DragPos = 0, DropNone
+		if t != nil {
+			st.DragTargetID, st.DragPos = t.ID, pos
+		}
+		if t != nil && t.Folded && pos == DropInside && len(t.Children) > 0 {
+			if st.dragHoverID != t.ID {
+				st.dragHoverID = t.ID
+				st.dragHoverSince = now
+			}
+			if wait := 550*time.Millisecond - now.Sub(st.dragHoverSince); wait > 0 {
+				c.After(wait)
+				return
+			}
+			st.dragOpened = append(st.dragOpened, t)
+			st.foldInPlace(t, false)
+			c.Invalidate()
+		}
+	}
+	st.dragHoverID = 0
+}
+
 func (st *BlockState) resetDrag() {
+	for _, n := range st.dragOpened {
+		n.Folded = true
+		st.scene = nil
+		st.layoutCacheValid = false
+	}
+	st.dragOpened = nil
+	st.dragHoverID = 0
+	st.dragTick = time.Time{}
 	st.relationDrag = nil
 	st.dragFrame = nil
 	st.DragNodeID = 0
@@ -2382,6 +2452,14 @@ func (st *BlockState) opReparent(dragged, target *Node, pos DragDropPos, cb Call
 			return
 		}
 	}
+	// Leave only the destination path expanded after a successful drop.
+	for _, q := range st.dragOpened {
+		if !q.IsAncestorOf(parent) {
+			q.Folded = true
+			st.scene = nil
+		}
+	}
+	st.dragOpened = nil
 	st.pushTreeUndo()
 	for _, n := range nodes {
 		old, i := n.Parent, n.IndexInParent()
@@ -2973,6 +3051,7 @@ func (st *BlockState) beginEdit(n *Node, fresh bool) {
 	if fresh {
 		st.motionFor(n).born = time.Now()
 	}
+	st.editAt = nil
 	st.EditSeq++
 	st.EditDraft = n.Text
 	st.EditCompose = ""
@@ -3001,6 +3080,7 @@ func (st *BlockState) beginEditWithText(n *Node, initial string) {
 	st.lastKeyMod = 0
 	st.resetBoxSelect()
 	st.EditingID = n.ID
+	st.editAt = nil
 	st.EditSeq++
 	st.EditDraft = initial
 	st.EditCompose = ""
@@ -5621,24 +5701,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.DragActive = true
 					}
 				}
-				if st.DragActive {
-					outOfCanvas := st.LastCanvasW > 0 && st.LastCanvasH > 0 &&
-						(ev.X < 0 || ev.X > st.LastCanvasW || ev.Y < 0 || ev.Y > st.LastCanvasH)
-					if outOfCanvas {
-						st.DragTargetID = 0
-						st.DragPos = DropNone
-					} else if dragged := st.Root.FindByID(st.DragNodeID); dragged != nil {
-						wx, wy := st.Camera.ScreenToWorld(ev.X, ev.Y)
-						target, pos := hitTestDropTarget(st.Root, st.dragBranches(dragged), wx, wy)
-						if target != nil {
-							st.DragTargetID = target.ID
-							st.DragPos = pos
-						} else {
-							st.DragTargetID = 0
-							st.DragPos = DropNone
-						}
-					}
-				}
+				if st.DragActive { c.Invalidate() }
 				return true
 			}
 			if handReady {
@@ -5800,6 +5863,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 				if ev.Clicks >= 2 && !cb.ReadOnly {
 					st.beginEdit(hit.Node, false)
+					if st.EditingID == hit.Node.ID {
+						st.EditSelectAll = false
+						st.editAt = &ui.Point{X: ev.X, Y: ev.Y}
+					}
 					return true
 				}
 				if hit.Node.IsTopic() && ev.Clicks <= 1 && !st.fsAnimActive {
@@ -6012,7 +6079,15 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			if st.EditingID != 0 {
 				if st.EditFocusPending && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) == 0 && isDirectEditText(ev.Text) {
-					if st.EditSelectAll {
+					if st.editAt != nil {
+						n:=st.Root.FindByID(st.EditingID)
+						if n==nil{return false}
+						m := st.inlineEditMetrics(n, pal, st.EditDraft)
+						pos := m.caretAt(st.EditDraft, *st.editAt)
+						draft := []rune(st.EditDraft)
+						st.EditDraft = string(draft[:pos]) + ev.Text + string(draft[pos:])
+						st.editAt = nil
+					} else if st.EditSelectAll {
 						st.EditDraft = ev.Text
 						st.EditSelectAll = false
 					} else {
@@ -6185,6 +6260,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	})
 
 	canvasHovered := canvas.Hovered()
+	if !cb.ReadOnly {
+		st.advanceBranchDrag(c, cw, ch)
+	}
 	if st.finishGesture(c) && canvasHovered && !handReady {
 		st.refreshHoverAt(st.pointerX, st.pointerY, cb.ReadOnly)
 	}
@@ -6450,8 +6528,26 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	if !st.selectionBarInHeader && st.selectionBarVisible(cb) {
-		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(st.floatingHeaderHeight(fullscreen) + theme.Space4).Left(0).Right(0).Justify(ui.Center).PassThrough().
+	if !st.selectionBarInHeader && !st.DragActive && st.selectionBarVisible(cb) {
+		barTop := st.floatingHeaderHeight(fullscreen) + theme.Space4
+		if st.Camera.Scale > 0 {
+			var top, bottom float32
+			if a := findMarkerShape(st.Root, st.selectedMarkID); a != nil {
+				wr := a.anchorWorldRect()
+				if a.Kind == "frame" && a.label.W > 0 {
+					wr = a.label
+				}
+				_, top = st.Camera.WorldToScreen(wr.X, wr.Y)
+				bottom = top + wr.H*st.Camera.Scale
+			} else if n := st.selectedNode(); n != nil {
+				_, top = st.Camera.WorldToScreen(n.X, n.Y-n.H/2)
+				bottom = top + n.H*st.Camera.Scale
+			}
+			if top < barTop+44 && bottom > barTop-6 && ch > barTop+128 {
+				barTop = ch - 92
+			}
+		}
+		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(barTop).Left(0).Right(0).Justify(ui.Center).PassThrough().
 			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}
 	if st.Root != nil && !st.ShortcutsOpen {
@@ -6523,6 +6619,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				input.Focus(ui.FocusOptions{PreventScroll: true})
 				if st.EditSelectAll {
 					st.EditHandle.SelectAll(c)
+				} else if pt := st.editAt; pt != nil {
+					caret := m.caretAt(st.EditDraft, *pt)
+					input.SetTextSelection(caret, caret)
+					st.editAt = nil
 				} else {
 					st.EditHandle.Focus(c)
 				}
@@ -6542,7 +6642,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 			})
 			input.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyUnknown || st.EditCompose != "" {
+				if k.Key == ui.KeyUnknown || st.EditCompose != "" || input.Composing() {
 					return false
 				}
 				if st.captureBlockTextKey(k) {
@@ -6635,6 +6735,39 @@ type inlineEditMetrics struct {
 	selColor   ui.Color
 	caretWidth float32
 	align      ui.Align
+}
+
+// Shape one hard line at a time. TextLayout reports UTF-16 positions,
+// while the native editor takes rune offsets.
+func (m inlineEditMetrics) caretAt(text string, pt ui.Point) int {
+	lines := strings.Split(text, "\n")
+	row := min(len(lines)-1, max(0, int((pt.Y-m.y-m.padTop)/m.lineHeight)))
+	offset := 0
+	for _, line := range lines[:row] {
+		offset += utf8.RuneCountInString(line) + 1
+	}
+	line := lines[row]
+	if line == "" {
+		return offset
+	}
+	layout := ui.ShapeText(line, ui.Font{Family: theme.DefaultUIFontStack(), Size: m.fontSize, Weight: m.fontWeight}, 0)
+	w, h := layout.Size()
+	x := pt.X - m.x
+	if m.align == ui.Center {
+		x -= (m.w - w) / 2
+	}
+	units := layout.IndexAt(ui.Point{X: x, Y: h / 2})
+	for _, r := range line {
+		if units <= 0 {
+			break
+		}
+		units--
+		if r > 0xffff {
+			units--
+		}
+		offset++
+	}
+	return offset
 }
 
 func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText string) inlineEditMetrics {
@@ -7241,7 +7374,7 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 		return true
 	case ui.KeyLeft:
 		if n.Depth == 0 && st.Layout == LayoutBoth && n.IsOpen() {
-			k := (len(n.Children) + 1) / 2
+			k := topicSplit(n)
 			if k < len(n.Children) {
 				st.SelectedID = n.Children[k].ID
 				st.EnsureVisiblePending = true
