@@ -33,6 +33,7 @@ const (
 	OpWriteLiteral uint8 = 2
 	OpBsdiffFile   uint8 = 3
 	OpSymlink      uint8 = 4
+	OpBsdiffEditor uint8 = 5
 
 	// Safety limits against malformed patches or decompression bombs.
 	MaxSingleFileSize uint64 = 512 << 20 // 512 MiB

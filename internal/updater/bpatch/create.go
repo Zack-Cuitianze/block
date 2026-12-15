@@ -129,7 +129,7 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 			return Header{}, err
 		}
 		op = plannedOp{
-			opType:      OpBsdiffFile,
+			opType:      streams.operation(),
 			relPath:     "file",
 			perm:        perm,
 			baseRelPath: "file",
@@ -306,7 +306,7 @@ func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateO
 							return Header{}, fmt.Errorf("bpatch: bsdiff %q: %w", item.relPath, err)
 						}
 						ops = append(ops, plannedOp{
-							opType:      OpBsdiffFile,
+							opType:      streams.operation(),
 							relPath:     item.relPath,
 							perm:        item.perm,
 							baseRelPath: item.relPath,
@@ -497,7 +497,7 @@ func packPatchFile(hdr *Header, ops []plannedOp, scratchDir, outPath string, ins
 			}
 			_ = os.Remove(compPath)
 
-		case OpBsdiffFile:
+		case OpBsdiffFile, OpBsdiffEditor:
 			ctrlComp := filepath.Join(scratchDir, fmt.Sprintf("bs-%d-ctrl.comp", i))
 			diffComp := filepath.Join(scratchDir, fmt.Sprintf("bs-%d-diff.comp", i))
 			extraComp := filepath.Join(scratchDir, fmt.Sprintf("bs-%d-extra.comp", i))

@@ -139,7 +139,7 @@ func ApplyFile(patchPath, basePath, outPath string, expected *Header) (string, e
 			return "", err
 		}
 		outHash = expSHA
-	case OpBsdiffFile:
+	case OpBsdiffFile, OpBsdiffEditor:
 		baseRel, err := cur.readString16(MaxRelPathLen)
 		if err != nil {
 			return "", err
@@ -186,7 +186,7 @@ func ApplyFile(patchPath, basePath, outPath string, expected *Header) (string, e
 		if err != nil {
 			return "", err
 		}
-		if err := applyBsdiffToFile(patchF, hdr.Codec, basePath, baseSHA, targetSHA, newSize,
+		if err := applyBsdiffToFile(patchF, hdr.Codec, opType, basePath, baseSHA, targetSHA, newSize,
 			ctrlOff, ctrlLen, diffOff, diffLen, extraOff, extraLen, tmpF); err != nil {
 			return "", err
 		}
@@ -357,7 +357,7 @@ func ApplyMacBundle(patchPath, baseAppDir, outAppDir string, expected *Header) (
 				return "", fmt.Errorf("bpatch: op %d literal %q: %w", i, relPath, err)
 			}
 
-		case OpBsdiffFile:
+		case OpBsdiffFile, OpBsdiffEditor:
 			baseRel, err := cur.readString16(MaxRelPathLen)
 			if err != nil {
 				return "", err
@@ -406,7 +406,7 @@ func ApplyMacBundle(patchPath, baseAppDir, outAppDir string, expected *Header) (
 				return "", err
 			}
 			if err := writeDestFile(dstFullPath, perm, func(f *os.File) error {
-				return applyBsdiffToFile(patchF, hdr.Codec, baseFull, baseSHA, targetSHA, newSize,
+				return applyBsdiffToFile(patchF, hdr.Codec, opType, baseFull, baseSHA, targetSHA, newSize,
 					ctrlOff, ctrlLen, diffOff, diffLen, extraOff, extraLen, f)
 			}); err != nil {
 				return "", fmt.Errorf("bpatch: op %d bsdiff %q: %w", i, relPath, err)
@@ -611,7 +611,7 @@ func applyWriteLiteralToFile(patchF *os.File, codec uint8, secOff, secLen int64,
 // reads baseFile via ReadAt in 64 KiB chunks so memory stays strictly bounded (< 30 MiB).
 func applyBsdiffToFile(
 	patchF *os.File,
-	codec uint8,
+	codec, opType uint8,
 	basePath string,
 	baseSHA [32]byte,
 	targetSHA [32]byte,
@@ -678,6 +678,26 @@ func applyBsdiffToFile(
 	outHasher := sha256.New()
 	bw := bufio.NewWriterSize(dst, chunkSize)
 	outW := io.MultiWriter(bw, outHasher)
+	var source io.ReaderAt = baseF
+	packedSize := newSize
+	if opType == OpBsdiffEditor {
+		var d editorDelta
+		if err := d.read(ctrlDec, uint64(oldSize), newSize); err != nil {
+			return err
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(dst.Name()), ".bpatch-editor-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		source, oldSize, err = d.expandBase(baseF, oldSize, tmp)
+		if err != nil {
+			return err
+		}
+		newSize = newSize - d.GzipSize + d.RawSize
+		outW = d.writer(outW)
+	}
 
 	var oldPos int64
 	var newPos int64
@@ -721,7 +741,7 @@ func applyBsdiffToFile(
 			if _, err := io.ReadFull(diffDec, diffBuf[:n]); err != nil {
 				return fmt.Errorf("bpatch: read bsdiff diff: %w", err)
 			}
-			if err := addBaseOverlap(baseF, oldSize, oldPos, n, diffBuf[:n], oldBuf[:n]); err != nil {
+			if err := addBaseOverlap(source, oldSize, oldPos, n, diffBuf[:n], oldBuf[:n]); err != nil {
 				return err
 			}
 			if _, err := outW.Write(diffBuf[:n]); err != nil {
@@ -770,6 +790,11 @@ func applyBsdiffToFile(
 	if err := bw.Flush(); err != nil {
 		return err
 	}
+	if opType == OpBsdiffEditor {
+		if info, err := dst.Stat(); err != nil || info.Size() != int64(packedSize) {
+			return errors.New("bpatch: repacked editor size mismatch")
+		}
+	}
 	var actualTargetSHA [32]byte
 	copy(actualTargetSHA[:], outHasher.Sum(nil))
 	if actualTargetSHA != targetSHA {
@@ -780,7 +805,7 @@ func applyBsdiffToFile(
 }
 
 // addBaseOverlap adds baseF[oldPos : oldPos+n] (for bytes falling within [0, oldSize)) into diffChunk.
-func addBaseOverlap(baseF *os.File, oldSize, oldPos, n int64, diffChunk, oldBuf []byte) error {
+func addBaseOverlap(baseF io.ReaderAt, oldSize, oldPos, n int64, diffChunk, oldBuf []byte) error {
 	start := oldPos
 	if start < 0 {
 		start = 0
@@ -803,7 +828,7 @@ func addBaseOverlap(baseF *os.File, oldSize, oldPos, n int64, diffChunk, oldBuf 
 	return nil
 }
 
-func readFullAt(f *os.File, dst []byte, off int64) error {
+func readFullAt(f io.ReaderAt, dst []byte, off int64) error {
 	for len(dst) > 0 {
 		n, err := f.ReadAt(dst, off)
 		dst = dst[n:]

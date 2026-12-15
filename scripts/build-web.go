@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	"block/internal/collab/webasset"
 )
 
 func must(err error) {
@@ -26,7 +28,11 @@ func pack(path, name string) {
 	must(err)
 	defer input.Close()
 	var buf bytes.Buffer
-	w := gzip.NewWriter(&buf)
+	writer := gzip.NewWriter
+	if name == "editor.wasm" {
+		writer = webasset.EditorWriter
+	}
+	w := writer(&buf)
 	_, err = io.Copy(w, input)
 	must(err)
 	must(w.Close())

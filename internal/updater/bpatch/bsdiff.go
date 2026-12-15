@@ -15,6 +15,7 @@ import (
 )
 
 type bsdiffStreams struct {
+	editor    bool
 	dir       string
 	ctrlPath  string
 	diffPath  string
@@ -22,6 +23,13 @@ type bsdiffStreams struct {
 	ctrlSize  int64
 	diffSize  int64
 	extraSize int64
+}
+
+func (s *bsdiffStreams) operation() uint8 {
+	if s.editor {
+		return OpBsdiffEditor
+	}
+	return OpBsdiffFile
 }
 
 func (s *bsdiffStreams) Close() {
@@ -219,6 +227,15 @@ func generateBsdiffGo(basePath, targetPath string, out *bsdiffStreams, fast bool
 	extraW := bufio.NewWriterSize(extraF, 64*1024)
 
 	var ctrlN, diffN, extraN int64
+
+	oldData, newData, editor := editorDiffInputs(oldData, newData)
+	if editor != nil {
+		if err := binary.Write(ctrlW, binary.BigEndian, editor); err != nil {
+			return err
+		}
+		ctrlN = int64(binary.Size(editor))
+		out.editor = true
+	}
 
 	oldSize := len(oldData)
 	newSize := len(newData)
