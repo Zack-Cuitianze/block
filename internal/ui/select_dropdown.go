@@ -141,14 +141,12 @@ func DropdownSelect(
 		if activeSwatch.A > 0 {
 			ui.Box(c).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(activeSwatch).Shrink(0)
 		}
-		ui.Text(c, activeLabel).
+		FadeText(c, activeLabel).
 			FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).
 			TextColor(pal.Text).
 			Grow(1).
-			MinWidth(0).
-			SingleLine().
-			Ellipsis("…")
+			MinWidth(0)
 		glyph := icons.ChevronDown
 		if open {
 			glyph = icons.ChevronUp

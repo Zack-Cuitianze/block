@@ -331,10 +331,10 @@ func (w *Workspace) renderPlanReviewBar(c *ui.Context, pal theme.Palette, active
 							}
 							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 						}
-						ui.Text(c, curLabel).
+						blockui.FadeText(c, curLabel).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightControl).TextColor(pal.Text).
-							Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+							Shrink(1).MinWidth(0)
 						icons.Draw(c, icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
 					})
 					b := picker.Bounds()

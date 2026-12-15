@@ -303,9 +303,9 @@ func (s *Session) renderCollapsedDragBlock(c *ui.Context, idx int, b *model.Bloc
 		if !b.Kind.IsList() {
 			icons.Draw(c, collapsedDragBlockIcon(b), s.scale(theme.IconInline), pal.DuoIconColors(pal.TextSecondary))
 		}
-		ui.Text(c, collapsedDragBlockSummary(b)).
+		appUi.FadeText(c, collapsedDragBlockSummary(b)).
 			FontSize(s.scale(theme.FontBody)).FixedLineHeight(s.scale(theme.LineBody)).
-			TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			TextColor(pal.Text).Grow(1).MinWidth(0)
 		if subtreeExtra > 0 {
 			ui.Text(c, fmt.Sprintf("+%d", subtreeExtra)).
 				FontSize(s.scale(theme.FontMeta)).FixedLineHeight(s.scale(theme.LineMeta)).

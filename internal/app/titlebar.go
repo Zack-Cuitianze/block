@@ -571,7 +571,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				crumb.Children(func() {
 					ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-					ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					blockui.FadeText(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Shrink(1).MinWidth(0)
 				})
 				return
 			}
@@ -590,7 +590,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 					if p.NotebookPath != "" {
 						nbTitle := noteDisplayTitle(p.NotebookPath, true)
 						renderTitlebarNotebookIcon(c, p, nbTitle, drag)
-						ui.Text(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 					} else {
 						ui.Text(c, "Block").FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					}
@@ -892,7 +892,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space16).DragWindow().Children(func() {
 						ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 						ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-						ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						blockui.FadeText(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					})
 					return
 				}
@@ -906,7 +906,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 						if p.NotebookPath != "" {
 							nbTitle := noteDisplayTitle(p.NotebookPath, true)
 							renderTitlebarNotebookIcon(c, p, nbTitle, drag)
-							ui.Text(c, nbTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+							blockui.FadeText(c, nbTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Shrink(1).MinWidth(0)
 						} else {
 							ui.Text(c, "Block").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).SingleLine()
 						}
@@ -1634,8 +1634,8 @@ func renderPageStat(c *ui.Context, st PageMenuStat) {
 	row := ui.Row(c.Key(st.ID)).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center)
 	blockui.Probe(row, st.ID)
 	row.Children(func() {
-		ui.Text(c, st.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.TextSecondary).Grow(1).MinWidth(36).SingleLine().Ellipsis("…")
+		blockui.FadeText(c, st.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			TextColor(pal.TextSecondary).Grow(1).MinWidth(36)
 		var badges []string
 		for _, b := range st.Badges {
 			if b != "" {

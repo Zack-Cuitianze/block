@@ -1352,8 +1352,8 @@ func (h *PageHistoryView) Render(
 				pill := ui.Row(c).Height(theme.HeightCompact).PaddingX(theme.Space10).MaxWidth(360).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).
 					Radius(theme.RadiusMD).Background(pal.Selected).Border(1, pal.Hairline)
 				pill.Children(func() {
-					ui.Text(c, noteName).
-						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					blockui.FadeText(c, noteName).
+						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
 						blockui.MetaBadge(c, theme.Tr("历史", "History"))
 					})
@@ -1622,7 +1622,7 @@ func (h *PageHistoryView) Render(
 								col.Children(func() {
 									ts := formatSnapshotTime(entry.Timestamp, "01-02 15:04:05")
 									ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-									ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+									blockui.FadeText(c, lbl).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 								})
 							})
 							blockui.Probe(btn, rowID)

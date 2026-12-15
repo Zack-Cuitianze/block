@@ -539,10 +539,10 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			})
 			ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(ctx, modalTitle).
+					bui.FadeText(ctx, modalTitle).
 						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						Grow(1).MinWidth(0)
 					if queueTag != "" {
 						ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
 							bui.MetaBadge(ctx, queueTag)
@@ -551,10 +551,10 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 				})
 				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 					ui.Row(ctx).Grow(1).Basis(0).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-						ui.Text(ctx, pluginName).
+						bui.FadeText(ctx, pluginName).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).
-							MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+							MinWidth(0).Shrink(1)
 						if prompt.author != "" {
 							bui.SemanticTag(ctx, bui.TagOptions{
 								Label:    prompt.author,
@@ -658,10 +658,10 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 								}
 								ui.Column(ctx.Key("perm-item-" + string(p))).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 									ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-										ui.Text(ctx, label).
+										bui.FadeText(ctx, label).
 											FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 											FontWeight(theme.WeightControl).TextColor(pal.Text).
-											MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+											MinWidth(0).Shrink(1)
 										if prompt.isUpdate && !slices.Contains(prompt.existing, p) {
 											ui.Row(ctx).Height(theme.KeycapHeight).PaddingX(theme.Space6).
 												Radius(theme.RadiusXS).Background(pal.WarningSurface).

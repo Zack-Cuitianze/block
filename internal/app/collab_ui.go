@@ -585,7 +585,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 				ic = pal.LitDuoIconColors(pal.Accent)
 			}
 			icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, ready)
-			ui.Text(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			bui.FadeText(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 			if ready && f.noteCount > 0 {
 				ui.Text(c, fmt.Sprintf(theme.Tr("%d 篇", "%d"), f.noteCount)).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			}
@@ -852,7 +852,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 					ic = pal.LitDuoIconColors(pal.Accent)
 				}
 				icons.DrawAnimated(c, icons.Collab, theme.IconRow, ic, ready)
-				ui.Text(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				bui.FadeText(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 				if hostActiveCard {
 					if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
 						openNoteSettings()
@@ -1206,15 +1206,15 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					}
 					infoBtn.Children(func() {
 						ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
-							ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+							bui.FadeText(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								FontWeight(theme.WeightControl).TextColor(pal.Text)
 							if subtitle != "" {
 								subCol := pal.TextSecondary
 								if isEditing {
 									subCol = dotColor
 								}
-								ui.Text(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(subCol).SingleLine().Ellipsis("…")
+								bui.FadeText(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(subCol)
 							}
 						})
 					})
@@ -1307,8 +1307,8 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 	}
 	ui.Column(c).FillWidth().Padding(padY, theme.Space8).Gap(theme.Space6).Children(func() {
 		ui.Row(c).FillWidth().PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			bui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			if totalAll > 1 {
 				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:          "collab-stop-all",
@@ -1356,8 +1356,8 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					bui.AnimateSurfaceColors(jumpBtn, bg, ui.Transparent, false)
 					jumpBtn.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
-						ui.Text(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							TextColor(pal.Text).Grow(1).MinWidth(0)
 						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
@@ -1427,8 +1427,8 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					bui.AnimateSurfaceColors(jumpBtn, bg, ui.Transparent, false)
 					jumpBtn.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
-						ui.Text(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							TextColor(pal.Text).Grow(1).MinWidth(0)
 						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
@@ -1682,11 +1682,11 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					}
 				} else {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-						ui.Text(c, displayName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+						bui.FadeText(c, displayName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).TextColor(pal.Text)
 						if metaText != "" {
-							ui.Text(c, metaText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+							bui.FadeText(c, metaText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary)
 						}
 					})
 					if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{

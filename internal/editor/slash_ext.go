@@ -517,11 +517,11 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 								titleText = strings.TrimSpace(item.Subtitle)
 							}
 							row.Children(func() {
-								ui.Text(c, titleText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
-									TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+								appUi.FadeText(c, titleText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
+									TextColor(pal.Text).MinWidth(0).Shrink(1)
 								if sub := strings.TrimSpace(item.Subtitle); sub != "" && sub != titleText {
-									ui.Text(c, sub).FontSize(appUi.MenuPx(theme.FontSmall)).
-										TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+									appUi.FadeText(c, sub).FontSize(appUi.MenuPx(theme.FontSmall)).
+										TextColor(pal.TextSecondary).MinWidth(0).Shrink(1)
 								}
 							})
 						}

@@ -284,8 +284,8 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 						row.Children(func() {
 							icons.Draw(c, icons.Note, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 							ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-								bui.HighlightedText(c, file.name, fuzzy.HighlightRanges(file.name, q.query), theme.FontBody, theme.WeightRegular, pal.Text, pal.SearchHighlight).SingleLine().Ellipsis("…")
-								ui.Text(c, file.folder).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+								bui.HighlightedFadeText(c, file.name, fuzzy.HighlightRanges(file.name, q.query), theme.FontBody, theme.WeightRegular, pal.Text, pal.SearchHighlight)
+								bui.FadeText(c, file.folder).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 							})
 						})
 						bui.Probe(row, "quick-open-file:"+file.path)

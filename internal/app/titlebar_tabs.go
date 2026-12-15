@@ -425,8 +425,8 @@ func (m *tabStripMetrics) widthLimit(centerW, reserve float32) float32 {
 }
 
 func tabLabel(c *ui.Context, label string, fg ui.Color) {
-	ui.Text(c, label).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
-		FontWeight(theme.WeightRegular).TextColor(fg).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+	blockui.FadeText(c, label).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
+		FontWeight(theme.WeightRegular).TextColor(fg).Shrink(1).MinWidth(0)
 }
 
 func tabDirtyDot(c *ui.Context) ui.Element {
@@ -750,8 +750,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			} else {
 				icons.DrawAnimated(c, icons.FileIconOrDefault(filepath.Base(path)), theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
 			}
-			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			blockui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0)
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
 			}
@@ -784,8 +784,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			AlignItems(ui.Center).DragWindow()
 		crumb.Children(func() {
 			renderTitlebarNotebookIcon(c, p, nbTitle, crumb)
-			ui.Text(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).
-				TextColor(pal.TextSecondary).MaxWidth(120).SingleLine().Ellipsis("…").Shrink(0)
+			blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).
+				TextColor(pal.TextSecondary).MaxWidth(120).Shrink(0)
 		})
 		blockui.Probe(crumb, "titlebar-nb-crumb")
 		ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
@@ -814,8 +814,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
 				pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
 		}
-		ui.Text(c, title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
-			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+		blockui.FadeText(c, title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
+			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0)
 		if p.CollabBadge != nil {
 			renderTabCollabBadge(c, p.CollabBadge(path))
 		}

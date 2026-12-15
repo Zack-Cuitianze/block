@@ -788,7 +788,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				item.CustomIcon(c, MenuPx(theme.IconRow), ic)
 			}
 		}
-		label := HighlightedText(c, item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
+		label := HighlightedFadeText(c, item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
 			FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
 		if item.Hint == "" || !item.HintFlex {
 			label.Grow(1).MinWidth(0)

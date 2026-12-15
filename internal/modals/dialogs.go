@@ -536,8 +536,8 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				showBadge = false
 			}
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
-					TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				internalui.FadeText(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
+					TextColor(pal.Text).Shrink(1).MinWidth(0)
 				if showBadge {
 					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
 						internalui.MetaBadge(c, theme.Tr("历史", "History"))

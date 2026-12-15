@@ -559,9 +559,9 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 			)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
 				ui.Row(c).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, entry.Name.Resolve(locale)).
+					bui.FadeText(c, entry.Name.Resolve(locale)).
 						FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).
-						TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+						TextColor(pal.Text).MinWidth(0).Shrink(1)
 					switch source {
 					case storeSourceOfficial:
 						bui.OfficialBadge(c, true)

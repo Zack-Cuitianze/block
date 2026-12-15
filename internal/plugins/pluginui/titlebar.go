@@ -77,8 +77,8 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 			}
 
 			ui.Text(ctx, "/").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-			ui.Text(ctx, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).
-				TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			bui.FadeText(ctx, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).
+				TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if isBeta {
 				bui.BetaBadge(ctx, true)
 			}
@@ -101,8 +101,8 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 	row.Children(func() {
 		ui.Text(ctx, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 		ui.Text(ctx, "/").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-		ui.Text(ctx, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).
-			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+		bui.FadeText(ctx, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).
+			Shrink(1).MinWidth(0)
 		if isBeta {
 			bui.BetaBadge(ctx, true)
 		}

@@ -2162,8 +2162,8 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 					badge := ui.Row(c.Key("quick-skin-badge")).Height(20).PaddingX(theme.Space8).AlignItems(ui.Center).
 						Radius(theme.RadiusPill).Background(badgeBG).Shrink(1).MinWidth(0)
 					badge.Children(func() {
-						ui.Text(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).
-							SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+						internalui.FadeText(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).
+							Shrink(1).MinWidth(0)
 					})
 				}
 			})
@@ -2254,8 +2254,8 @@ func (q *QuickNoteController) renderRenameButton(c *ui.Context, name string) {
 		color = pal.Text
 	}
 	btn.Children(func() {
-		ui.Text(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(color).
-			SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+		internalui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(color).
+			MinWidth(0).Shrink(1)
 	})
 	internalui.Probe(btn, "quick-rename-btn")
 	internalui.TrackClick(btn, "quick-rename-btn", false)

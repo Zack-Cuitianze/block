@@ -300,9 +300,9 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 							icons.Brand(cUI, kind, theme.IconRow, pal.Text)
 						}
 					})
-					ui.Text(cUI, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					bui.FadeText(cUI, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						Grow(1).MinWidth(0)
 				})
 
 				ui.Row(cUI).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {

@@ -1061,7 +1061,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						ic := pal.DuoIconColors(pal.Text)
 						icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
 					}
-					ui.Text(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						status := ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
 						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
@@ -1325,8 +1325,8 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 		})
 		searchBtn.Children(func() {
 			icons.DrawAnimated(c, icons.FindSearch, theme.IconChrome, sIcon, sHov || sPress || p.SearchOpen)
-			ui.Text(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				TextColor(sFG).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			blockui.FadeText(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(sFG).Grow(1).MinWidth(0)
 		})
 		blockui.Probe(searchBtn, "search-button")
 		if searchBtn.Clicked() && p.OnOpenSearch != nil {
@@ -2061,7 +2061,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			drawLeadingIcon(litRow || hovered || menuTarget, false)
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
-		ui.Text(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		blockui.FadeText(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 		if btn.Dragging() && dragCount > 1 {
 			ui.Box(c).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
 				Radius(theme.RadiusPill).Background(pal.Accent).Children(func() {
@@ -2612,7 +2612,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 										} else {
 											drawNBRowIcon(checked || rowHover || kbActive, false)
 										}
-										ui.Text(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+										blockui.FadeText(c, noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
 										if missing && !confirming && !rowHover {
 											ui.Text(c, theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
 										}

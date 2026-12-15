@@ -105,10 +105,10 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 				renderStorePluginIcon(c, ctrl, entry, theme.HeightCompact, theme.IconRow, theme.RadiusMD,
 					sc.IconBG, sc.IconBorder, pal.DuoIconColors(pal.Text), hovered || pressed)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-					ui.Text(c, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0)
-					ui.Text(c, entry.Summary.Resolve(locale)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
+					bui.FadeText(c, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0)
+					bui.FadeText(c, entry.Summary.Resolve(locale)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).MinWidth(0)
 				})
 			})
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {

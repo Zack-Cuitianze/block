@@ -162,8 +162,8 @@ func emptyActionRow(c *ui.Context, id, label string, lead func(active bool), sho
 		if lead != nil {
 			lead(hovered || pressed)
 		}
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
-			TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
+			TextColor(pal.Text).Grow(1).MinWidth(0)
 		if shortcut != "" {
 			ShortcutKeycap(c, shortcut)
 		}
@@ -213,8 +213,8 @@ func GhostRow(c *ui.Context, id, label string, glyph icons.Icon) ui.Element {
 	}
 	row.Children(func() {
 		icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(fg), hovered)
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).
-			Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).
+			Grow(1).MinWidth(0)
 	})
 	if id != "" {
 		Probe(row, id)

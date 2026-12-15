@@ -96,8 +96,8 @@ func DockTitle(c *ui.Context, title string, fullscreen bool) {
 	if fullscreen {
 		size, line = theme.FontTitle, theme.LineTitle
 	}
-	ui.Text(c, title).FontSize(size).FixedLineHeight(line).FontWeight(theme.WeightTitle).
-		TextColor(theme.Ocean().Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+	FadeText(c, title).FontSize(size).FixedLineHeight(line).FontWeight(theme.WeightTitle).
+		TextColor(theme.Ocean().Text).Shrink(1).MinWidth(0)
 }
 
 // DockPanel renders a docked side panel whose layout width eases open and

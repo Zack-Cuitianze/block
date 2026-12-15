@@ -357,10 +357,10 @@ func renderStoreHero(
 								sc.IconBG, sc.IconBorder, pal.DuoIconColors(pal.Text), false,
 							)
 							ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, name).
+								bui.FadeText(c, name).
 									FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
 									FontWeight(theme.WeightTitle).TextColor(pal.Text).
-									MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+									MinWidth(0).Shrink(1)
 								if storeAppIsBeta(entry, slide.card.installed, slide.card.isInstalled) {
 									bui.BetaBadge(c, true)
 								}

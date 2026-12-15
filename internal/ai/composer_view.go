@@ -564,7 +564,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 						labelColor = accentFG
 						labelWeight = theme.WeightControl
 					}
-					labelEl := bui.HighlightedText(cUI, it.label, labelMarks, theme.FontBody, labelWeight, labelColor, pal.SearchHighlight)
+					labelEl := bui.HighlightedFadeText(cUI, it.label, labelMarks, theme.FontBody, labelWeight, labelColor, pal.SearchHighlight)
 					if it.hint == "" {
 						labelEl.Grow(1).Shrink(1).MinWidth(0)
 					} else {
@@ -1078,10 +1078,7 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	}
 	chip.Children(func() {
 		icons.Draw(cUI, icons.Quote, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-		preview := ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
-		if glassShell {
-			preview.Shrink(1).MinWidth(0).Ellipsis("…")
-		}
+		bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       "ai-selection-chip-x",
 			Label:    theme.Tr("移除选中内容", "Remove selection"),

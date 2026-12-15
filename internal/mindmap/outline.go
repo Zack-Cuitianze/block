@@ -1403,9 +1403,9 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 	btn.Children(func() {
 		icons.DrawAnimated(c, glyph, theme.IconMicro, pal.DuoIconColors(fg), hov || prs)
 		if showLabel {
-			ui.Text(c, outlineLinkBadgeLabel(target, status)).
+			bui.FadeText(c, outlineLinkBadgeLabel(target, status)).
 				FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-				TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				TextColor(fg).Shrink(1).MinWidth(0)
 		}
 	})
 	bui.Probe(btn, key)

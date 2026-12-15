@@ -386,8 +386,8 @@ func renderPageMoreExtensionsSection(
 						sel.Children(func() {
 							ic := pal.DuoIconColors(pal.MenuIcon)
 							pluginui.DrawTitlebarIcon(c, b, theme.IconRow, ic, b.Active || rowHover || kbActive)
-							ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-								TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							blockui.FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+								TextColor(pal.Text).Grow(1).MinWidth(0)
 							badge := strings.TrimSpace(b.Badge)
 							if badge != "" {
 								if isDotBadge(badge) {

@@ -324,10 +324,10 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 										subMarks = fuzzy.HighlightRanges(item.Subtitle, p.query)
 									}
 								}
-								blockui.HighlightedText(c, item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
+								blockui.HighlightedFadeText(c, item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
 									LineHeight(theme.LineBody / theme.FontBody)
 								if item.Subtitle != "" {
-									blockui.HighlightedText(c, item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
+									blockui.HighlightedFadeText(c, item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
 										LineHeight(theme.LineSmall / theme.FontSmall)
 								}
 							})

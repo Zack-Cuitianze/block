@@ -1457,9 +1457,9 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				if active {
 					textCol = pal.Text
 				}
-				ui.Text(cUI.Key("ai-process-headline-"+turnKey), headline).
+				bui.FadeText(cUI.Key("ai-process-headline-"+turnKey), headline).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(textCol).
-					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					Shrink(1).MinWidth(0)
 
 				chev := icons.ChevronRight
 				if expanded {
@@ -1698,19 +1698,19 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			titleCol = pal.Danger
 		}
 		if live := st.ID == "streaming" && !st.Done; live && detail != "" {
-			ui.Text(cUI, detail).
+			bui.FadeText(cUI, detail).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				TextColor(pal.Text).Grow(1).MinWidth(0)
 		} else {
-			stepTitle := ui.Text(cUI, st.Title).
+			stepTitle := bui.FadeText(cUI, st.Title).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(titleCol).SingleLine().Shrink(0)
+				FontWeight(theme.WeightControl).TextColor(titleCol).Shrink(0)
 			if detail == "" {
-				stepTitle.Grow(1).MinWidth(0).Ellipsis("…")
+				stepTitle.Grow(1).Shrink(1)
 			} else {
-				ui.Text(cUI, detail).
+				bui.FadeText(cUI, detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			}
 		}
 
@@ -1879,9 +1879,9 @@ func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, li
 				detail = p
 			}
 			if detail != "" {
-				ui.Text(cUI, detail).
+				bui.FadeText(cUI, detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 			}
 		})
 	})

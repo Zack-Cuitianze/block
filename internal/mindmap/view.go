@@ -7069,8 +7069,8 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 	}
 	tip.Children(func() {
 		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(icCol))
-		titleEl := ui.Text(c, title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-			TextColor(fg).SingleLine().Ellipsis("…")
+		titleEl := bui.FadeText(c, title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+			TextColor(fg)
 		if glassShell {
 			titleEl.Shrink(1).MinWidth(0)
 		} else {
@@ -8112,8 +8112,8 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							if isActive && !glassShell {
 								titleCol = pal.SelectionFG
 							}
-							ui.Text(c, cand.Title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-								TextColor(titleCol).SingleLine().Ellipsis("…")
+							bui.FadeText(c, cand.Title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+								TextColor(titleCol)
 							dispPath := cand.DisplayPath
 							if dispPath == "" {
 								dispPath = cand.RelPath
@@ -8468,9 +8468,9 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 		if name == "" || name == "." {
 			name = "mindmap"
 		}
-		ui.Text(c, theme.Tr("已导入 ", "Imported ")+name).
+		bui.FadeText(c, theme.Tr("已导入 ", "Imported ")+name).
 			FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).
-			SingleLine().Ellipsis("…").Margin(0, 0, theme.Space4, 0)
+			Margin(0, 0, theme.Space4, 0)
 
 		renderStatRow := func(label, val string, dropped bool) {
 			row := ui.Row(c).FillWidth().Height(theme.HeightCompact).AlignItems(ui.Center).Justify(ui.SpaceBetween)

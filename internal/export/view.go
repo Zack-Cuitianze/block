@@ -773,7 +773,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		// Center: icon + Title + 导出预览
 		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(8).Center().Gap(8).Clip().DragWindow().Children(func() {
 			icons.Draw(ctx, icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			internalui.FadeText(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if !compact {
 				internalui.SemanticTag(ctx, internalui.TagOptions{
 					Label:   theme.Tr("导出预览", "Export Preview"),
@@ -929,7 +929,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 				)
 				titleCap.Children(func() {
 					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					ui.Text(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					internalui.FadeText(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					if showCaption {
 						internalui.SemanticTag(ctx, internalui.TagOptions{
 							Label:   caption,

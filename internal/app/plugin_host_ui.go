@@ -1194,15 +1194,13 @@ func (h *pluginHostUI) renderDialog(c *ui.Context) {
 					if len(dlg.Icon.StrokePaths) > 0 {
 						pluginui.DrawDuoSpec(c, dlg.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
-					ui.Text(c, dlg.Title).
+					blockui.FadeText(c, dlg.Title).
 						FontSize(theme.FontTitle).
 						FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).
 						TextColor(pal.Text).
 						MinWidth(0).
-						Shrink(1).
-						SingleLine().
-						Ellipsis("…")
+						Shrink(1)
 				})
 				cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 					ID:      id + "-close",

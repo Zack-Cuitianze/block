@@ -350,7 +350,7 @@ func renderDeepKPI(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 			tile := ui.Column(cUI.Key(fmt.Sprintf("%s-k%d", key, i))).Basis(116).Grow(1).MinWidth(0).
 				Gap(theme.Space2).Padding(theme.Space8, theme.Space10).Background(pal.CodeBlockBG).Radius(theme.RadiusMD)
 			tile.Children(func() {
-				ui.Text(cUI, deepStr(it, "l", "label", "name", "title")).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth().SingleLine().Ellipsis("…")
+				bui.FadeText(cUI, deepStr(it, "l", "label", "name", "title")).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
 				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Baseline).Children(func() {
 					ui.Text(cUI, deepStr(it, "v", "value")).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
 					if tag := deepStr(it, "tag", "delta"); tag != "" {
@@ -400,7 +400,7 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 			row := ui.Column(cUI.Key(fmt.Sprintf("%s-bar%d", key, i))).FillWidth().Gap(theme.Space4)
 			row.Children(func() {
 				ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0)
 					ui.Text(cUI, valText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
 				track := ui.Box(cUI).FillWidth().Height(6).Radius(theme.RadiusPill).Background(pal.Hover)
@@ -585,7 +585,7 @@ func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				pct := vals[i] / total * 100
 				ui.Row(cUI.Key(fmt.Sprintf("%s-sl%d", key, i))).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 					ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
-					ui.Text(cUI, deepStr(it, "l", "label", "name")).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(cUI, deepStr(it, "l", "label", "name")).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0)
 					ui.Text(cUI, fmt.Sprintf("%.0f%%", pct)).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
 			}
@@ -976,7 +976,7 @@ func renderDeepFold(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 				chev = icons.ChevronDown
 			}
 			icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered)
-			ui.Text(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			bui.FadeText(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 			if s := deepStr(m, "sub"); s != "" {
 				ui.Text(cUI, s).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			}
@@ -1032,7 +1032,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 					fg = pal.Text
 				}
 				btn.Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0)
 				})
 				if btn.Clicked() {
 					*sel = i

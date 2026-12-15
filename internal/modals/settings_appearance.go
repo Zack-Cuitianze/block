@@ -95,7 +95,7 @@ func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 		if m.appearancePage != "" {
 			crumb("settings-appearance-back", appearancePageTitle(""), theme.Space8, func() { m.setAppearancePage("") })
 		}
-		ui.Text(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
+		bui.FadeText(c, appearancePageTitle(m.appearancePage)).MinWidth(0).Shrink(1).FontSize(theme.FontBody).FontWeight(titleWeight).TextColor(pal.Text)
 	})
 }
 
@@ -142,7 +142,7 @@ func (m *Manager) appearanceLinks(c *ui.Context, st model.AppState) {
 							case model.LineHeightLoose:
 								height = theme.Tr("宽松", "Relaxed")
 							}
-							ui.Text(c, font+" · "+height).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").FontSize(theme.FontBody).TextColor(fg)
+							bui.FadeText(c, font+" · "+height).MinWidth(0).Shrink(1).FontSize(theme.FontBody).TextColor(fg)
 						}
 						icons.Draw(c, icons.ChevronRight, theme.IconInline, pal.MonoIconColors(fg))
 					})
@@ -278,7 +278,7 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 									}
 								}
 							})
-							ui.Text(c, choice.Label).MinWidth(0).MaxWidth(max(1, (width+theme.Space12)/float32(cols)-theme.Space12-theme.Space20)).SingleLine().Ellipsis("…").FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
+							bui.FadeText(c, choice.Label).MinWidth(0).MaxWidth(max(1, (width+theme.Space12)/float32(cols)-theme.Space12-theme.Space20)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 						})
 					}
 				})

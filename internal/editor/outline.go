@@ -1181,11 +1181,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						}
 						ui.Box(c).Width(activeBarW).Height(activeBarH).
 							Radius(theme.RadiusPill).Background(barCol).Shrink(0)
-						title := ui.Text(c, item.Title).FontSize(fontSmall).FontWeight(fontW).
-							TextColor(textCol).Grow(1).SingleLine()
-						if glassShell {
-							title.MinWidth(0).Shrink(1).Ellipsis("…")
-						}
+						appUi.FadeText(c, item.Title).FontSize(fontSmall).FontWeight(fontW).
+							TextColor(textCol).Grow(1)
 						if rowPeers := outlinePeers[origIdx]; len(rowPeers) > 0 {
 							renderOutlinePeerDots(c, rowPeers, pal, outlineNow)
 						}

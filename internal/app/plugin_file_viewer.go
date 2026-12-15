@@ -1028,8 +1028,8 @@ func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal th
 		}
 		card.Children(func() {
 			if title != "" {
-				ui.Text(uiCtx, title).
-					FillWidth().MinWidth(0).SingleLine().Ellipsis("…").
+				blockui.FadeText(uiCtx, title).
+					FillWidth().MinWidth(0).
 					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			}

@@ -507,8 +507,8 @@ func renderBentoTile(
 
 	renderTileTitle := func(fontSize, lineHeight float32) {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, item.Label).FontSize(fontSize).FixedLineHeight(lineHeight).
-				FontWeight(theme.WeightControl).TextColor(tc.TitleText).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			FadeText(c, item.Label).FontSize(fontSize).FixedLineHeight(lineHeight).
+				FontWeight(theme.WeightControl).TextColor(tc.TitleText).Grow(1).MinWidth(0)
 			if isSelected {
 				ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(tc.Dot)
 			}

@@ -1259,8 +1259,8 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			header := ui.Row(uiCtx.Key("plugin-stage-placeholder-header")).
 				FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8)
 			header.Children(func() {
-				ui.Text(uiCtx, title).
-					Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
+				blockui.FadeText(uiCtx, title).
+					Grow(1).MinWidth(0).
 					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
 				closeIconOpts := blockui.IconButtonOptions{

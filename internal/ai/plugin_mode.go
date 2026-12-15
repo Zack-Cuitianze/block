@@ -615,14 +615,12 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 							iconTint = pal.Accent
 						}
 						icons.DrawAnimated(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(iconTint), hovered || pressed).Shrink(0)
-						ui.Text(cUI, ideaText).
+						bui.FadeText(cUI, ideaText).
 							FontSize(theme.FontBody).
 							FixedLineHeight(theme.LineBody).
 							TextColor(pal.Text).
 							Grow(1).
-							MinWidth(0).
-							SingleLine().
-							Ellipsis("…")
+							MinWidth(0)
 						icons.DrawAnimated(cUI, icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(hovered || pressed), hovered || pressed).Shrink(0)
 					})
 					if btn.Clicked() {

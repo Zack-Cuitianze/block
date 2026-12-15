@@ -347,7 +347,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 								}
 							})
 						}
-						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
+						bui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
 					if !cb.ReadOnly && btn.DoubleClicked() {
 						st.sheetAction("go", i, cb)
@@ -1321,7 +1321,7 @@ func (st *BlockState) renderDiffTabs(c *ui.Context, id string, w, reserveRight, 
 						if hasDot {
 							ui.Box(c).Size(5, 5).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 						}
-						ui.Text(c, name).SingleLine().Ellipsis("…").FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
+						bui.FadeText(c, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0)
 					})
 					if btn.Clicked() {
 						st.switchDiffSheet(diff, idx, onSheet)

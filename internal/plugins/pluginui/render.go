@@ -108,13 +108,11 @@ func RenderPage(
 	root.Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Row(c).Gap(theme.Space10).AlignItems(ui.Center).MinWidth(0).Grow(1).Children(func() {
-				ui.Text(c, page.Title).
+				bui.FadeText(c, page.Title).
 					FontSize(theme.FontSettingsTitle).
 					FixedLineHeight(theme.LineSettingsTitle).
 					FontWeight(theme.WeightTitle).
-					TextColor(pal.Text).
-					SingleLine().
-					Ellipsis("…")
+					TextColor(pal.Text)
 				if page.Status != "" {
 					ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
 						renderStatusText(c, page.Status)
@@ -693,8 +691,8 @@ func renderItem(
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					renderRowIcon(c, item.Icon)
-					ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 				})
 				renderSwitch()
 			})
@@ -942,8 +940,8 @@ func renderItem(
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).
 							Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
 							Radius(theme.RadiusLG).Background(bg).Border(1, border).Children(func() {
-							ui.Text(c, m.Label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(labelCol).SingleLine().Ellipsis("…")
+							bui.FadeText(c, m.Label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(labelCol)
 							ui.Text(c, m.Value).Font("monospace").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 								FontWeight(theme.WeightControl).TextColor(valCol).SingleLine().Ellipsis("…")
 						})
@@ -1239,8 +1237,8 @@ func renderIconStrip(c *ui.Context, item plugins.UIItem) {
 		Radius(theme.RadiusMD).Background(pal.Sidebar).Border(1, pal.Hairline).
 		AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
 		if strings.TrimSpace(item.Label) != "" {
-			ui.Text(c, item.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+			bui.FadeText(c, item.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).MinWidth(0).Shrink(1)
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
 			if len(item.Icons) == 0 {
@@ -1476,8 +1474,8 @@ func renderLogTimeline(
 											FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 									})
 								}
-								ui.Text(c, e.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+								bui.FadeText(c, e.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+									TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 								if strings.TrimSpace(e.Span) != "" {
 									ui.Text(c, e.Span).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 										TextColor(pal.TextSecondary).Shrink(0).SingleLine()
@@ -1536,8 +1534,8 @@ func renderLogTimeline(
 				content.Children(func() {
 					ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 						ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, e.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-								TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							bui.FadeText(c, e.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+								TextColor(pal.Text).Grow(1).MinWidth(0)
 							if strings.TrimSpace(e.Status) != "" {
 								statusColor := pal.TextSecondary
 								if toneLower == "danger" || toneLower == "error" {
@@ -1548,16 +1546,16 @@ func renderLogTimeline(
 							}
 						})
 						if strings.TrimSpace(e.SubText) != "" {
-							ui.Text(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+							bui.FadeText(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary).MinWidth(0)
 						}
 						if len(e.Tags) > 0 {
 							ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space6).Padding(theme.Space2, 0, 0, 0).Children(func() {
 								for _, tag := range e.Tags {
 									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
 										Background(pal.Shell).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-										ui.Text(c, tag).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+										bui.FadeText(c, tag).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											TextColor(pal.Text).Shrink(1).MinWidth(0)
 									})
 								}
 							})
@@ -1956,11 +1954,11 @@ func renderLogEntries(
 						if !spec.HasBox && showDot {
 							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 						}
-						ui.Text(c, e.Title).FontSize(titleSize).FixedLineHeight(titleLine).
-							TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						bui.FadeText(c, e.Title).FontSize(titleSize).FixedLineHeight(titleLine).
+							TextColor(pal.Text).MinWidth(0).Shrink(1)
 						if strings.TrimSpace(e.SubText) != "" {
-							ui.Text(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).MinWidth(0).Shrink(2).SingleLine().Ellipsis("…")
+							bui.FadeText(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								TextColor(pal.TextSecondary).MinWidth(0).Shrink(2)
 						}
 					})
 					if hasStatus || hasTime {
@@ -2080,8 +2078,8 @@ func renderPreviewItem(c *ui.Context, pluginID string, pv *plugins.UIPreview) {
 		// Meta header bar: Title + Badge + resolved Subtitle (e.g. target path in ~/Downloads)
 		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, pv.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				bui.FadeText(c, pv.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 				if strings.TrimSpace(pv.Badge) != "" {
 					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
 						Background(pal.Selected).Border(1, ui.Transparent).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -2181,8 +2179,8 @@ func renderPreviewCards(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginP
 							ui.Text(c, card.Badge).Font("monospace").FontSize(theme.FontMeta).
 								FixedLineHeight(theme.LineMeta).TextColor(pcol.MutedFG).SingleLine()
 						}
-						ui.Text(c, card.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).TextColor(pcol.AccentFG).SingleLine().Ellipsis("…")
+						bui.FadeText(c, card.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).TextColor(pcol.AccentFG)
 						for _, ln := range splitPreviewLines(card.Body, 5) {
 							if strings.TrimSpace(ln) == "" {
 								continue

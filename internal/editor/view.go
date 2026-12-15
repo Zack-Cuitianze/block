@@ -1871,7 +1871,7 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 							txtCol = pal.Text
 						}
 						if lbl != "" {
-							ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+							appUi.FadeText(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
 						}
 					})
 				}

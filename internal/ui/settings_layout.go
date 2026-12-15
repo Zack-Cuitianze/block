@@ -99,8 +99,8 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 			if leading != nil {
 				leading()
 			}
-			ui.Text(c, title).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(titleWeight).
-				TextColor(titleColor).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+			FadeText(c, title).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(titleWeight).
+				TextColor(titleColor).MinWidth(0).Shrink(1)
 		})
 		if trailing != nil {
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space4).Children(trailing)
@@ -134,8 +134,8 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 func SettingsRow(c *ui.Context, label string, control func()) ui.Element {
 	pal := theme.Ocean()
 	return SettingsRowFrame(ui.Row(c)).Justify(ui.SpaceBetween).Children(func() {
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
-			TextColor(pal.Text).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+		FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
+			TextColor(pal.Text).MinWidth(0).Shrink(1)
 		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
 	})
 }

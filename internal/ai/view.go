@@ -421,7 +421,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 								if conv.Mode == model.ConvModePlugin {
 									icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Shrink(0)
 								}
-								ui.Text(cUI, convTitle).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
+								bui.FadeText(cUI, convTitle).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0)
 							})
 							if selBtn.Clicked() {
 								c.SelectConversation(convID)
@@ -679,8 +679,8 @@ func renderModelGroupHeaderWithTrailing(cUI *ui.Context, pal theme.Palette, key,
 		ui.Row(cUI).FillWidth().MinWidth(0).Padding(top, padX, theme.Space4, padX).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 			ui.Box(cUI).Width(5).Height(5).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 			ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				ui.Text(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
-					TextColor(pal.Accent).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				bui.FadeText(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
+					TextColor(pal.Accent).Shrink(1).MinWidth(0)
 			})
 			if trailing != nil {
 				trailing()
@@ -1146,7 +1146,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							if len(visible) == 0 {
 								hdrTitle = theme.Tr("模型", "Models")
 							}
-							ui.Text(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							bui.FadeText(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						}
 
 						ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
@@ -1613,9 +1613,9 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
 									icons.DrawAnimated(cUI, p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded || rowHov)
 								})
-								ui.Text(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+								bui.FadeText(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 									FontWeight(theme.WeightRegular).TextColor(pal.Text).
-									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+									Shrink(1).MinWidth(0)
 								showHost := !p.KeyOnly && p.Host != "" && (glassShell || secW >= 380)
 								if showHost {
 									host := ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -1752,9 +1752,9 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
 									icons.Brand(cUI, k, theme.IconRow, pal.Text)
 								})
-								ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+								bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 									FontWeight(theme.WeightRegular).TextColor(pal.Text).
-									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+									Shrink(1).MinWidth(0)
 								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
 
@@ -2707,8 +2707,8 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 										Background(ais.CapsuleBG).Children(func() {
 										icons.Brand(cUI, k, 16, pal.Text)
 									})
-									ui.Text(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
-										Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+									bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
+										Grow(1).MinWidth(0)
 								})
 
 								ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
@@ -2799,7 +2799,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						c.mu.Unlock()
 					}
 					icons.Brand(cUI, selKind, 18, pal.Text)
-					ui.Text(cUI, backendLabel(selKind)).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(cUI, backendLabel(selKind)).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 				})
 				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:      "ai-add-agent-close",

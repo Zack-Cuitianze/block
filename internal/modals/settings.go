@@ -781,7 +781,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 							} else if hovered || pressed {
 								col = pal.Text
 							}
-							ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							internalui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
 						})
 						internalui.Probe(btn, navID)
 						if btn.Clicked() {
@@ -869,7 +869,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 										col = pal.Text
 									}
 									ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-										ui.Text(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+										internalui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1)
 										if ent.Beta {
 											betaCol := pal.TextSecondary
 											if disabled {
@@ -961,7 +961,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					} else if hovered || pressed {
 						col = pal.Text
 					}
-					ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					internalui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
 				})
 				internalui.Probe(btn, navID)
 				if btn.Clicked() {
@@ -1225,7 +1225,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 									if listing || glassShell {
 										titleSize, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 									}
-									ui.Text(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+									internalui.FadeText(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1)
 									if IsPluginSystemTab(tab) && m.PluginHost != nil && m.PluginHost.TabIsBeta(tab) {
 										internalui.BetaBadge(c, false)
 									}
@@ -2062,11 +2062,11 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		if isDefault {
 			suffix, gap := defaultFontSuffix()
 			ui.Row(c).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				internalui.FadeText(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
 				ui.Text(c, suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
 			})
 		} else {
-			ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			internalui.FadeText(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
 		}
 		glyph := icons.ChevronDown
 		if open {

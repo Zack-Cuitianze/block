@@ -196,8 +196,8 @@ func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockVie
 		}
 		head.Children(func() {
 			icons.Draw(cUI, icons.TbCode, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(cUI, lang).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-				TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			bui.FadeText(cUI, lang).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 
 			copyLabel := theme.Tr("复制", "Copy")
 			copyIcon := icons.Copy
@@ -528,10 +528,10 @@ func renderThinkingLiveInner(cUI *ui.Context, pal theme.Palette, turnKey string,
 			}
 			prevBox.Children(func() {
 				for i, ln := range lines {
-					ui.Text(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
+					bui.FadeText(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary.Alpha(0.78)).
-						FillWidth().SingleLine().Ellipsis("…")
+						FillWidth()
 				}
 			})
 		}

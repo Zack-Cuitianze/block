@@ -67,14 +67,12 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 	card.Children(func() {
 		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			icons.Draw(cUI, icons.Package, theme.IconRow, pal.DuoIconColors(pal.Accent)).Shrink(0)
-			ui.Text(cUI, displayName).
+			bui.FadeText(cUI, displayName).
 				FontSize(m.font).
 				FontWeight(theme.WeightTitle).
 				TextColor(pal.Text).
 				Grow(1).
-				MinWidth(0).
-				SingleLine().
-				Ellipsis("…")
+				MinWidth(0)
 			ui.Text(cUI, statusLabel).
 				FontSize(theme.FontSmall).
 				FixedLineHeight(theme.LineSmall).
@@ -85,14 +83,12 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 		})
 
 		if summary != "" {
-			ui.Text(cUI, summary).
+			bui.FadeText(cUI, summary).
 				FontSize(theme.FontSmall).
 				FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).
 				FillWidth().
-				MinWidth(0).
-				SingleLine().
-				Ellipsis("…")
+				MinWidth(0)
 		}
 
 		ui.Row(cUI).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(func() {
@@ -205,7 +201,7 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 			topBtn.Children(func() {
 				ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 					ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-						ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						bui.FadeText(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(titleCol).Shrink(1).MinWidth(0)
 						if canOpen {
 							ui.Text(cUI, "↗").FontSize(m.font).TextColor(arrowCol).Shrink(0)
 						}
@@ -241,7 +237,7 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 		} else {
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					bui.FadeText(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					ui.Text(cUI, fmt.Sprintf(theme.Tr("%d 个页面", "%d pages"), len(opsSnap))).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine().Shrink(0)
@@ -297,9 +293,9 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMe
 					}
 					row.Children(func() {
 						icons.Draw(cUI, icons.FileIconOrDefault(filepath.Base(op.label)), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary)).Shrink(0)
-						ui.Text(cUI, op.label).
+						bui.FadeText(cUI, op.label).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(nameCol).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							TextColor(nameCol).Grow(1).MinWidth(0)
 						ui.Text(cUI, opStatus).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightControl).TextColor(opCol).SingleLine().Shrink(0)

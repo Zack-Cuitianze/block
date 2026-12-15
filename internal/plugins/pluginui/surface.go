@@ -227,10 +227,10 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 				renderCard := func() {
 					headerRow := func(hdrActive bool) {
 						DrawDuoSpecAnimated(ctx, s.Icon, theme.IconRow, pal.DuoIconColors(pal.Text), hdrActive)
-						ui.Text(ctx, s.Title).
+						bui.FadeText(ctx, s.Title).
 							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							FontWeight(theme.WeightTitle).TextColor(pal.Text).
-							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							Grow(1).MinWidth(0)
 						if s.Collapsible {
 							chev := icons.TbChevronRight
 							if expanded {

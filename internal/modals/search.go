@@ -36,19 +36,22 @@ const (
 	searchWindowMinH     float32 = 380
 	searchModalRadius    float32 = 12
 	searchHeaderHeight   float32 = 40
-	searchScopeLabelMaxW float32 = 88
-	searchIdleMaxRecent          = 12
-	searchSnippetLead            = 8 // 命中前最多留几个字，保证命中处在窄列里看得见
-	searchScopeMenuW     float32 = 236
-	searchScopeMenuH     float32 = 304
-	searchPanelPad       float32 = theme.Space8
-	searchResizeEdgeHit  float32 = 6
-	searchResizeCorner   float32 = 12
-	searchMaxHits                = 50
-	searchHotkeyWindow           = 250 * time.Millisecond
-	searchInputDebounce          = 30 * time.Millisecond
-	searchBoundsDebounce         = 250 * time.Millisecond
-	searchQueryRetention         = 5 * time.Minute
+	// 范围按钮里的名字最多占左栏可用宽度的这么多，并夹在下面两个值之间：左栏拖宽了名字就多露一点。
+	searchScopeLabelShare float32 = 0.36
+	searchScopeLabelMinW  float32 = 48
+	searchScopeLabelMaxW  float32 = 168
+	searchIdleMaxRecent           = 12
+	searchSnippetLead             = 8 // 命中前最多留几个字，保证命中处在窄列里看得见
+	searchScopeMenuW      float32 = 236
+	searchScopeMenuH      float32 = 304
+	searchPanelPad        float32 = theme.Space8
+	searchResizeEdgeHit   float32 = 6
+	searchResizeCorner    float32 = 12
+	searchMaxHits                 = 50
+	searchHotkeyWindow            = 250 * time.Millisecond
+	searchInputDebounce           = 30 * time.Millisecond
+	searchBoundsDebounce          = 250 * time.Millisecond
+	searchQueryRetention          = 5 * time.Minute
 )
 
 var (
@@ -102,6 +105,7 @@ type searchPaletteState struct {
 	revealSelected    bool
 	hitMeta           []searchHitMeta
 	listWidth         float32
+	sideWidth         float32 // 左栏这一帧的宽度，搜索行按它分配范围按钮的宽度
 	listResizing      bool
 	listWidthDirty    bool
 	closedAt          time.Time
@@ -1381,6 +1385,13 @@ type searchHeaderCallbacks struct {
 	onClose         func()
 }
 
+// searchScopeLabelMaxWidth 按左栏宽度给范围按钮里的名字分配上限。
+func searchScopeLabelMaxWidth(sideW float32) float32 {
+	// 搜索行里固定要占的：左边距、放大镜、两处间隙，加上按钮自己的边距和箭头。
+	const fixed = theme.Space10 + theme.IconRow + theme.Space8*2 + theme.Space8 + theme.Space6 + theme.Space2 + theme.IconInline
+	return min(max((sideW-fixed)*searchScopeLabelShare, searchScopeLabelMinW), searchScopeLabelMaxW)
+}
+
 // renderSearchHeaderView 是左栏顶上的搜索行：放大镜、输入框和范围按钮，不加外框。
 func renderSearchHeaderView(
 	c *ui.Context,
@@ -1416,9 +1427,8 @@ func renderSearchHeaderView(
 					Absolute().Top(0).Bottom(0).Left(theme.Space4).Right(0).
 					AlignItems(ui.Center).IgnoreInput(true)
 				phRow.Children(func() {
-					ui.Text(c, theme.Tr("搜索标题与正文", "Search titles and content")).
-						FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-						TextColor(pal.Placeholder).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+					internalui.FadeText(c, theme.Tr("搜索标题与正文", "Search titles and content")).
+						FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Placeholder)
 				})
 				internalui.Probe(phRow, "search-placeholder")
 			}
@@ -1535,10 +1545,9 @@ func renderSearchHeaderView(
 		}
 		internalui.TactileCard(scopeTrigger, hovered, pressed, st.scopeMenuOpen, false)
 		scopeTrigger.Children(func() {
-			ui.Box(c).MaxWidth(searchScopeLabelMaxW).Children(func() {
-				ui.Text(c, scopeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(line).SingleLine().Ellipsis("…")
-			})
+			// 名字再长也只占左栏的一部分，多出来的渐隐，输入框始终有地方打字。
+			internalui.FadeText(c, scopeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(line).MaxWidth(searchScopeLabelMaxWidth(st.sideWidth))
 			icons.DrawAnimated(c, icons.ChevronDown, theme.IconInline, pal.DuoIconColors(line), active || hovered)
 		})
 		// Tab 能换范围，提示收进悬停气泡，不占界面。
@@ -1745,8 +1754,10 @@ func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteSta
 		)
 		side := ui.Column(c.Key("search-side")).FillHeight().Gap(theme.Space4)
 		if showPreview {
-			side.Width(listW - searchPanelPad).Shrink(0)
+			st.sideWidth = listW - searchPanelPad
+			side.Width(st.sideWidth).Shrink(0)
 		} else {
+			st.sideWidth = cardW - searchPanelPad*2
 			side.Grow(1).MinWidth(0)
 		}
 		side.Children(func() {
@@ -1900,10 +1911,10 @@ func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, onSear
 	internalui.Probe(row, "search-widen")
 	row.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
-				TextColor(pal.Text).SingleLine().Ellipsis("…")
-			ui.Text(c, none).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+			internalui.FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
+				TextColor(pal.Text)
+			internalui.FadeText(c, none).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary)
 		})
 		icons.Draw(c, icons.KeyReturn, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 	})
@@ -1974,9 +1985,9 @@ func renderSearchHitRowView(
 	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			internalui.HighlightedText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).FixedLineHeight(theme.LineBody)
+			internalui.HighlightedFadeText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).FixedLineHeight(theme.LineBody)
 			if sub != "" {
-				internalui.HighlightedText(c, sub, subMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight).FixedLineHeight(theme.LineSmall)
+				internalui.HighlightedFadeText(c, sub, subMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight).FixedLineHeight(theme.LineSmall)
 			}
 		})
 		if selected {

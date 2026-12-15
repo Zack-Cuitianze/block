@@ -100,8 +100,8 @@ func renderStoreRow(
 				if query != "" {
 					marks = fuzzy.HighlightRanges(name, query)
 				}
-				bui.HighlightedText(c, name, marks, theme.FontBody, theme.WeightTitle, pal.Text, pal.SearchHighlight).
-					FixedLineHeight(theme.LineBody).MinWidth(0).MaxWidth(theme.StoreSearchFieldWidth).Shrink(1).SingleLine().Ellipsis("…")
+				bui.HighlightedFadeText(c, name, marks, theme.FontBody, theme.WeightTitle, pal.Text, pal.SearchHighlight).
+					FixedLineHeight(theme.LineBody).MinWidth(0).MaxWidth(theme.StoreSearchFieldWidth).Shrink(1)
 				if storeAppIsBeta(entry, card.installed, card.isInstalled) {
 					bui.BetaBadge(c, true)
 				}
@@ -109,8 +109,8 @@ func renderStoreRow(
 					renderPluginUpdateRequired(c)
 				}
 				if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {
-					ui.Text(c, summary).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Basis(0).Grow(1).MinWidth(0)
+					bui.FadeText(c, summary).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).Basis(0).Grow(1).MinWidth(0)
 				}
 			})
 			renderStoreRowMeta(c, card, locale, rowBG)

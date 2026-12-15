@@ -2693,7 +2693,7 @@ func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, i
 				head = theme.Tr("AI 回答", "AI answer")
 			}
 		}
-		ui.Text(c, head).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
+		appUi.FadeText(c, head).Grow(1).Shrink(1).MinWidth(0).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		if !showActions {
 			return
@@ -2924,7 +2924,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 		case !narrow && !isAnswer:
 			ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
-			ui.Text(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
+			appUi.FadeText(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		case inlinePromptInHeader:
 			ui.Text(c, theme.Tr("AI 回答", "AI answer")).Shrink(0).SingleLine().
@@ -2932,7 +2932,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
 				ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
-				ui.Text(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
+				appUi.FadeText(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)
 			})
 		default:
@@ -2940,7 +2940,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			if isAnswer {
 				head = theme.Tr("AI 回答", "AI answer")
 			}
-			ui.Text(c, head).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
+			appUi.FadeText(c, head).Grow(1).Shrink(1).MinWidth(0).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 		if !actionsBelow && !s.readOnly {
