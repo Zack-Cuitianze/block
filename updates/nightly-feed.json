@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-15T13:07:31.633Z",
-  "latest_version": "1.0.1174",
-  "latest_tag": "v1.0.1174",
+  "updated_at": "2026-12-15T13:20:01.358Z",
+  "latest_version": "1.0.1176",
+  "latest_tag": "v1.0.1176",
   "releases": [
+    {
+      "version": "1.0.1176",
+      "tag": "v1.0.1176",
+      "published_at": "2026-12-15T13:20:00Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1176",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "菜单与插件入口：移除页面、标签页和侧栏菜单中插件项右侧重复显示的插件名称，并修复带辅助说明菜单项过度挤占主标题宽度的问题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Menus & plugins: Stop showing redundant plugin names on the right of page, tab, and sidebar menu items, and fix flexible menu hints reserving excessive minimum width that truncated item labels."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-arm64.dmg",
+          "size": 42360999,
+          "sha256": "d2acbf28a0628d136e42e5a4b9a87ce2f22176dc76b651b71e3a53a8b71259db"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-macos-x64.dmg",
+          "size": 45385388,
+          "sha256": "987aab4f3ae714219fe9432f1c875f4c12ab15daa0d4e747d28e9ce271e4aec8"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-windows-x64-setup.exe",
+          "size": 40443634,
+          "sha256": "e550b4a3ee661bee115aa68aa1a64511bd67698897657fd3a7a6085cb86b9cfd"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64.deb",
+          "size": 41248240,
+          "sha256": "f10c57f5d5481dcdc62f0e371cfd84b1b5267fc25546cbdd2acf7bec853305ac"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1176/block-linux-x64.AppImage",
+          "size": 50108920,
+          "sha256": "a0656e2c93b3ef9eaedd06e399054ceec144970e57fbe2045a140d5ef474e63b"
+        }
+      ]
+    },
     {
       "version": "1.0.1174",
       "tag": "v1.0.1174",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1174/block-macos-arm64.dmg",
-          "size": 42346869,
-          "sha256": "0415d46b9e2361d955ae2638725b40b61f6e2f2fb7b3695b12435e1e1f011ba2"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1174/block-macos-x64.dmg",
-          "size": 45370423,
-          "sha256": "377500e24bf91b93d175d1cad4aab2893804f87870a8c185c60968a18414083e"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1174/block-windows-x64-setup.exe",
-          "size": 40431286,
-          "sha256": "dd6569ea9c1cb20f77def1bc25262586450f85bdda2c1aad75da6b69933f3176"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1174/block-linux-x64.deb",
-          "size": 41229660,
-          "sha256": "f59d00d746839a34dcbcb7694c86fec89546b3863ce40f08039dc3dd0fb12d8a"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1174/block-linux-x64.AppImage",
-          "size": 50092536,
-          "sha256": "cb4ab66e69220ca5277c851b5f348f35dd6df7f565c7fb32277e5d5f024792ab"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1171",
@@ -2556,33 +2583,6 @@
           "README: The platform buttons for all three systems are updated, and hand-drawn illustrations and day and night seascapes tie the seaside travelogue together.",
           "Store: The Ocean theme plugin is now listed in the store."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1091",
-      "tag": "v1.0.1091",
-      "published_at": "2026-12-12T05:58:55Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1091",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "自动更新：后台更新会先核验轻量版本标记，安装包和补丁统一通过受控下载渠道获取。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Updates: Background updates now verify the lightweight version marker before downloading, and installers and patches are fetched through a single controlled download path."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
