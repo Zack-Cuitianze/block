@@ -591,10 +591,7 @@ function buildDeb(binary, version, names) {
     ].join("\n"));
     chmodSync(postrm, 0o755);
     const outfile = join(RELEASE_DIR, installerFor({ platform: "linux", arch: names.label, kind: "deb" }));
-    // gzip is supported by older dpkg clients too. Avoid spending tens of seconds
-    // recompressing the already compressed embedded resources with xz on CI.
-    const compression = process.env.GITHUB_ACTIONS === "true" ? ["-Zgzip", "-z3"] : [];
-    run("dpkg-deb", ["--root-owner-group", ...compression, ...debThreadArgs(), "--build", root, outfile]);
+    run("dpkg-deb", ["--root-owner-group", "-Zxz", "-z5", ...debThreadArgs(), "--build", root, outfile]);
     const listing = spawnSync("dpkg-deb", ["-c", outfile], { encoding: "utf8" });
     assert.equal(listing.status, 0, `dpkg-deb -c failed for ${outfile}`);
     for (const size of LINUX_ICON_SIZES) {

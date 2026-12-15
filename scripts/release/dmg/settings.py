@@ -7,7 +7,8 @@ app = defines["app"]  # noqa: F821 - injected by dmgbuild
 app_name = os.path.basename(app)
 
 volume_name = "Block"
-format = "UDZO"
+# macOS 10.15+ can mount LZMA images. Block itself requires macOS 13.
+format = "ULMO"
 filesystem = "HFS+"
 files = [app]
 # Use a single-space symlink name (the Chromium/Brave DMG convention) so Finder

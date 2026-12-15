@@ -41,12 +41,17 @@ export async function packageWindows() {
     process.platform === "win32" ? "C:\\Program Files\\NSIS\\makensis.exe" : null,
   ].find((path) => path && existsSync(path)) || "makensis";
   const defineFlag = process.platform === "win32" ? "/D" : "-D";
+  const commandFlag = process.platform === "win32" ? "/X" : "-X";
   try {
     copyFileSync(srcScript, workScript);
     writeFileSync(assocNshPath, renderWindowsNsisFileAssociations(ROOT), "utf8");
     copyFileSync(binary, staged);
     copyFileSync(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), join(workDir, "THIRD_PARTY_NOTICES.md"));
     run(makensis, [
+      // Compress the installer container only. The installation steps and
+      // the executable used as the incremental update base stay unchanged.
+      `${commandFlag}SetCompressor /FINAL /SOLID lzma`,
+      `${commandFlag}SetCompressorDictSize 16`,
       `${defineFlag}VERSION=${version}`,
       `${defineFlag}OUTFILE=${stagedOutfile.replaceAll("\\", "/")}`,
       `${defineFlag}BINARY=block.exe`,
