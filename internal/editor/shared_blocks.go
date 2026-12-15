@@ -49,8 +49,8 @@ func (s *Session) ShareBlocks(renderers func() map[string]blockview.Renderer, de
 	return b
 }
 
-// Layout is editor state, not part of the shared Markdown. Publish a snapshot
-// so the rendering worker never accesses the live editor or its map states.
+// Publish the fallback layout for maps without an explicit sheet layout.
+// The rendering worker must never access live editor state.
 func (s *Session) publishSharedLayouts() {
 	if s.sharedBlocks == nil {
 		return
@@ -64,7 +64,7 @@ func (s *Session) publishSharedLayouts() {
 		if st := s.mindMapStates[blk.ID]; st != nil && st.Layout != "" {
 			layout = st.Layout
 		}
-		if layout == mindmap.LayoutBoth {
+		if layout.Valid() && layout != mindmap.LayoutRight {
 			layouts[blockview.CodeKey("mindmap", blk.Code)] = string(layout)
 		}
 	}

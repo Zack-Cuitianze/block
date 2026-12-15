@@ -48,8 +48,10 @@ func (s *Session) SetRemoteBlocks(cat blockview.Catalog, fetch func(context.Cont
 }
 
 func (s *Session) sharedLayout(code string) mindmap.LayoutMode {
-	if len(s.blockViews.layouts) != 0 && s.blockViews.layouts[blockview.CodeKey("mindmap", code)] == string(mindmap.LayoutBoth) {
-		return mindmap.LayoutBoth
+	if len(s.blockViews.layouts) != 0 {
+		if layout := mindmap.LayoutMode(s.blockViews.layouts[blockview.CodeKey("mindmap", code)]); layout.Valid() {
+			return layout
+		}
 	}
 	return mindmap.LayoutRight
 }

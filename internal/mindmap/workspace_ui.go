@@ -64,7 +64,7 @@ func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, lab
 }
 
 // Below this width the header has no room for the selection bar; it drops to the top of the canvas.
-const selectionBarHeaderMinW float32 = 540
+const selectionBarHeaderMinW float32 = 600
 
 func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
@@ -642,7 +642,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				},
 			},
 		}
-		items = append(items, bui.MenuItemSpec{ID: id + "-ctx-looks", Label: theme.Tr("导图风格", "Map style"), Icon: &palette, OnClick: func() { st.openLooks(st.anchor, cb); c.Invalidate() }})
+		items = append(items, bui.MenuItemSpec{ID: id + "-ctx-looks", Label: appearanceLabel(), Icon: &palette, OnClick: func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb); c.Invalidate() }})
 		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-blank", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
 		return
 	}

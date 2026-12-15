@@ -39,23 +39,18 @@ func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Pa
 		return
 	}
 	bg := pal.Paper
-	if style == 1 {
+	switch style {
+	case softPreset:
+		p.Fill(r, bg.Mix(col, .37), rad)
+		return
+	case softLeafPreset:
+		p.Fill(r, bg.Mix(col, .14), rad)
+		return
+	case 1:
 		bg = bg.Mix(col, .16)
 	}
 	p.Fill(r, bg, rad)
-	if style == sketchPreset {
-		// A fixed, asymmetric outline. Its offsets scale with the node and
-		// stay constant between frames, including while the camera moves.
-		x, y, u, v := r.X, r.Y, r.X+r.W, r.Y+r.H
-		d := min(rad, r.W*.25, r.H*.25)
-		j := min(z*1.5, d*.38)
-		var path ui.Path
-		path.MoveTo(x+d, y).QuadTo((x+u)/2, y-j, u-d, y+j*.5).QuadTo(u, y, u, y+d).
-			QuadTo(u+j, (y+v)/2, u-j*.4, v-d).QuadTo(u, v, u-d, v).
-			QuadTo((x+u)/2, v+j, x+d, v-j*.5).QuadTo(x, v, x, v-d).
-			QuadTo(x-j, (y+v)/2, x, y+d).QuadTo(x, y, x+d, y).Close()
-		p.StrokePath(&path, max(1, 1.4*z), col)
-	} else if style == 3 {
+	if style == 3 {
 		dashedBox(p, r, rad, max(1, z), col)
 	} else {
 		p.Stroke(r, col, rad, max(1, z))

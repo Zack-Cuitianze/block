@@ -70,7 +70,7 @@ type BlockState struct {
 	foldButtonID int // Selected node that shows its collapse (−) button without hover.
 	View        ViewMode
 	Layout      LayoutMode
-	LayoutSet   bool
+	defaultLayout LayoutMode
 	Fullscreen  bool
 
 	Camera               Camera
@@ -302,20 +302,22 @@ type BlockState struct {
 // NewBlockState initializes a new BlockState with defaults from cfg.
 func NewBlockState(cfg Config) *BlockState {
 	lay := cfg.DefaultLayout
-	if lay != LayoutBoth {
+	if !lay.Valid() {
 		lay = LayoutRight
 	}
 	return &BlockState{
 		View:           ViewMap,
 		Layout:         lay,
+		defaultLayout:  lay,
 		AutoFitPending: true,
 	}
 }
 
 // SyncSource reconciles the in-memory tree with the underlying block Markdown source.
 func (st *BlockState) SyncSource(src string, cfg Config) {
-	if !st.LayoutSet && cfg.DefaultLayout != "" {
-		st.Layout = cfg.DefaultLayout
+	if cfg.DefaultLayout.Valid() && cfg.DefaultLayout != st.defaultLayout {
+		st.defaultLayout = cfg.DefaultLayout
+		st.restoreLayout()
 	}
 	if st.Root != nil && st.LastSource == src {
 		return
@@ -341,6 +343,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 		st.CameraInit = st.Camera.Scale > 0
 	}
 	st.Root = root
+	st.restoreLayout()
 	st.NextID = maxNodeID(root)
 	st.LastSource = src
 	// External source updates (Source tab, Editor Undo/Redo, external reload) supersede local snapshots.
@@ -362,7 +365,7 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 	if st.FindOpen {
 		st.recomputeFind(false)
 	}
-	st.AutoFitPending = !st.CameraInit
+	st.AutoFitPending = st.AutoFitPending || !st.CameraInit
 }
 
 func (st *BlockState) clearTransientNodeState() {
@@ -2070,6 +2073,7 @@ func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
 	}
 	topic := &Node{ID: st.allocID(), Text: defaultCentralTopicText(), Parent: forest}
 	topic.Decor.Look = sheetLook(forest)
+	topic.Decor.Layout = sheetLayout(forest, "")
 	kids := append(forest.Children, nil)
 	copy(kids[idx+1:], kids[idx:])
 	kids[idx] = topic
@@ -2110,6 +2114,7 @@ func (st *BlockState) opAddTopicAt(wx, wy float32, cb Callbacks) {
 		HasPos: true,
 	}
 	topic.Decor.Look = sheetLook(forest)
+	topic.Decor.Layout = sheetLayout(forest, "")
 	forest.Children = append(forest.Children, topic)
 	st.selectedMarkID = ""
 	st.setSingleSelection(topic.ID)
@@ -3510,7 +3515,6 @@ func (st *BlockState) stepFind(delta int) {
 	}
 }
 
-// ToggleLayout switches between right-side and balanced layouts.
 // viewOrder is the ⌘1 / ⌘2 / ⌘3 order of the header view tabs.
 var viewOrder = [...]ViewMode{ViewMap, ViewOutline, ViewSource}
 
@@ -3671,20 +3675,6 @@ func viewDigitKey(mode ViewMode) ui.Key {
 	return 0
 }
 
-func (st *BlockState) ToggleLayout() {
-	if st == nil {
-		return
-	}
-	if st.Layout == LayoutRight {
-		st.Layout = LayoutBoth
-	} else {
-		st.Layout = LayoutRight
-	}
-	st.LayoutSet = true
-	st.fsCamAnimActive = false
-	st.AutoFitPending = true
-}
-
 // OpenExportMenu opens the MindMap export menu popover.
 func (st *BlockState) OpenExportMenu() {
 	if st == nil {
@@ -3716,6 +3706,7 @@ func (st *BlockState) applyImportedTree(root *Node, report ImportReport, cb Call
 	}
 	st.clearTransientNodeState()
 	st.Root = root
+	st.restoreLayout()
 	st.NextID = maxNodeID(root)
 	st.SelectedID = root.ID
 	st.AutoFitPending = true
@@ -3761,6 +3752,7 @@ func (st *BlockState) opUndoImport(cb Callbacks) {
 	st.loadSheets(before)
 	restored := ParseMarkdown(st.sheetSource())
 	st.Root = restored
+	st.restoreLayout()
 	st.NextID = max(st.NextID, maxNodeID(restored))
 	st.SelectedID = restored.ID
 	st.AutoFitPending = true
@@ -4601,7 +4593,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		// source to the usable area, not the hidden area behind the panel.
 		usable := max(1, winW-cb.RightOverlayInset)
 		if st.Fullscreen && !st.fsAnimActive && st.fsWinW > 0 && (usable != st.fsWinW || winH != st.fsWinH) {
-			if st.CameraInit && st.Camera == fitWorkspace(st.layoutCacheBounds, st.fsWinW, st.fsWinH) {
+			if st.CameraInit && st.Camera == st.fitCanvas(st.layoutCacheBounds, st.fsWinW, st.fsWinH) {
 				st.AutoFitPending = true
 			} else if st.SelectedID != 0 {
 				st.EnsureVisiblePending = true
@@ -4861,7 +4853,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 					for _, tab := range tabs {
 						active := st.View == tab.mode
-						showLabel := active && !compact
+						showLabel := active && !compact || mapView && availW >= 980
 						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
 							Height(btnSize).Radius(btnRadius).
 							AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
@@ -5006,9 +4998,27 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 
-				if mapView && !cb.ReadOnly && availW >= 920 {
-					label := theme.Tr("导图风格", "Map style")
-					btn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbPalette, bui.IconButtonOptions{ID: "mm-looks-" + id, Label: label, Tooltip: label, Size: btnSize, IconSize: theme.IconAction, Radius: btnRadius, Active: st.popup == "looks"}))
+				if mapView && !cb.ReadOnly && availW >= 320 {
+					label := appearanceLabel()
+					active := st.popup == "looks"
+					var btn ui.Element
+					if availW >= 980 || availW >= 565 && !st.selectionBarVisible(cb) {
+						glyph := icons.TbPalette
+						style := bui.ButtonGhost
+						if active {
+							style = bui.ButtonAccentSoft
+						}
+						btn = bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID: "mm-looks-" + id, Label: label, Leading: &glyph, Style: style,
+							Height: btnSize, Radius: btnRadius, PaddingX: theme.Space8, CompactText: true, InCapsule: true,
+						})
+					} else {
+						btn = bui.IconButton(c, icons.TbPalette, bui.IconButtonOptions{
+							ID: "mm-looks-" + id, Label: label, Tooltip: label,
+							Size: btnSize, IconSize: theme.IconAction, Radius: btnRadius, Active: active,
+						})
+					}
+					st.keepCanvasButtonFocus(c, btn)
 					if btn.Clicked() {
 						if st.popup == "looks" {
 							st.resetTools()
@@ -5442,7 +5452,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		st.Measure.SetTextOverride(activeEditID, activeEditText)
 		wb := st.ensureLayout(c)
 		if !st.CameraInit || st.AutoFitPending {
-			st.Camera = fitWorkspace(wb, cw, ch)
+			st.Camera = st.fitCanvas(wb, cw, ch)
 			st.CameraInit = true
 			st.AutoFitPending = false
 			st.EnsureVisiblePending = false
@@ -5576,6 +5586,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if st.Panning {
 				return true
 			}
+			st.endAppearancePreview()
 			st.popup = ""
 			st.markID = ""
 			st.ctxDirect = false
@@ -6208,7 +6219,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if st.fsAnimEntering {
 				fullW, fullH := st.expectedCanvasSize(true)
 				if (!st.fsCamToValid || st.fsCamToW != fullW || st.fsCamToH != fullH) && fullW > 0 && fullH > 0 {
-					st.fsCamTo = fitWorkspace(worldBounds, fullW, fullH)
+					st.fsCamTo = st.fitCanvas(worldBounds, fullW, fullH)
 					st.fsCamToW, st.fsCamToH = fullW, fullH
 					st.fsCamToValid = true
 				}
@@ -6243,7 +6254,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				if st.fsCamToValid {
 					if math.Abs(float64(r.W-st.fsCamToW)) > 2 || math.Abs(float64(r.H-st.fsCamToH)) > 2 {
 						// Target was fitted for an estimated viewport; refit to the real one so it stays centered.
-						st.Camera = fitWorkspace(worldBounds, r.W, r.H)
+						st.Camera = st.fitCanvas(worldBounds, r.W, r.H)
 					} else {
 						// Land exactly on the target so subsequent panel resizes can recognize auto-fit.
 						st.Camera = st.fsCamTo
@@ -6253,7 +6264,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				}
 			}
 		} else if !st.CameraInit || st.AutoFitPending {
-			st.Camera = fitWorkspace(worldBounds, r.W, r.H)
+			st.Camera = st.fitCanvas(worldBounds, r.W, r.H)
 			st.CameraInit = true
 			st.AutoFitPending = false
 			st.EnsureVisiblePending = false
@@ -6315,8 +6326,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			relationDrag: st.relationDrag,
 			FoldButtonID: st.foldButtonID,
 		}
-		if st.popup == "looks" && !cb.ReadOnly {
-			opt.previewLook = st.previewLook
+		if st.popup == "looks" && !cb.ReadOnly && st.preview.layout != "" {
+			opt.previewLook = &st.preview.look
 		}
 		if st.mapMotionEnabled() {
 			opt.motions = st.motions
@@ -7066,7 +7077,7 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 			st.ZoomBy(1.0 / 1.15)
 			return true
 		case ui.KeyL:
-			st.ToggleLayout()
+			st.ToggleLayout(cb)
 			return true
 		case ui.KeyPeriod:
 			st.opToggleExpandCollapseAll()
@@ -7158,6 +7169,9 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 		return false
 	}
 
+	if n.layoutMode.columns() && st.navigateColumn(n, key) {
+		return true
+	}
 	switch key {
 	case ui.KeyTab, ui.KeyInsert:
 		st.opAddChild(cb)
@@ -7846,11 +7860,11 @@ func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb C
 	}
 	items = append(items,
 		item("find", icons.FindSearch, theme.Tr("查找节点", "Find in map"), mmShortcutLabel("⌘F", "Ctrl+F"), st.OpenFind),
-		item("layout", layoutIcon, layoutLabel, mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"), st.ToggleLayout),
+		item("layout", layoutIcon, layoutLabel, mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"), func() { st.ToggleLayout(cb) }),
 		bui.MenuItemSpec{Separator: true},
 	)
 	if !cb.ReadOnly && st.View == ViewMap {
-		items = append(items, item("looks", icons.TbPalette, theme.Tr("导图风格", "Map style"), "", func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb) }))
+		items = append(items, item("looks", icons.TbPalette, appearanceLabel(), "", func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb) }))
 	}
 	if !cb.ReadOnly {
 		items = append(items, item("import", icons.Upload, theme.Tr("导入文件", "Import file"), "", func() { st.triggerImport(cb) }))

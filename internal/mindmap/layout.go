@@ -242,6 +242,7 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	if st == nil || st.Root == nil {
 		return Bounds{}
 	}
+	mode := st.displayLayout()
 	hasTM := validMeasurer(tm) != nil
 	fontEpoch := theme.FontEpoch()
 	overrideID, overrideTxt := st.Measure.TextOverride()
@@ -253,7 +254,7 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	}
 	if st.layoutCacheValid &&
 		st.layoutCacheRoot == st.Root &&
-		st.layoutCacheMode == st.Layout &&
+		st.layoutCacheMode == mode &&
 		st.layoutCacheFontEpoch == fontEpoch &&
 		st.layoutCacheHasMeasurer == hasTM &&
 		st.layoutCacheOverrideID == overrideID &&
@@ -275,7 +276,7 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	if anchor != nil {
 		oldY = anchor.Y
 	}
-	bounds := ComputeLayout(st.Root, st.Layout, tm, &st.Measure)
+	bounds := ComputeLayout(st.Root, mode, tm, &st.Measure)
 	if anchor != nil && st.CameraInit && !st.AutoFitPending && !st.fsAnimActive && st.Root.FindByID(anchor.ID) == anchor {
 		// Preserve the anchor's screen position and interpolate all other rows
 		// from their previous screen coordinates in the translated camera.
@@ -290,7 +291,7 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	st.ensureSceneIndex(nodeCount)
 	st.layoutCacheValid = true
 	st.layoutCacheRoot = st.Root
-	st.layoutCacheMode = st.Layout
+	st.layoutCacheMode = mode
 	st.layoutCacheFontEpoch = fontEpoch
 	st.layoutCacheHasMeasurer = hasTM
 	st.layoutCacheOverrideID = overrideID
@@ -572,6 +573,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		n.Parent = parent
 		n.Depth = depth
 		n.layoutLook = topicLook
+		n.layoutMode = mode
 		if tm != nil {
 			for _, m := range n.Decor.Marks {
 				if m.Text == "" || root.markWidths[m.Text] > 0 {
@@ -728,7 +730,20 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 		}
 	}
 
-	if mode == LayoutBoth && root.IsOpen() {
+	if mode.columns() && root.IsOpen() {
+		placeColumns(root, mode, func(primary *Node, above bool) {
+			total := sumHeight(1, primary.Children)
+			y := primary.H/2 + layoutVGapPrimary
+			if above {
+				y = -y - total
+			}
+			for _, child := range primary.Children {
+				y += margins[child].top
+				place(child, 16+child.branchInset, y+child.SubH/2, 1)
+				y += child.SubH + margins[child].bottom + layoutVGapLeaf
+			}
+		})
+	} else if mode == LayoutBoth && root.IsOpen() {
 		k := split
 		rightKids := root.Children[:k]
 		leftKids := root.Children[k:]
@@ -751,11 +766,17 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	} else if mode == LayoutBoth {
 		// Keep a collapsed root centered so folding doesn't shift it sideways.
 		place(root, -root.W/2, 0, 1)
+	} else if mode == LayoutLeft {
+		place(root, 0, 0, -1)
 	} else {
 		place(root, 0, 0, 1)
 	}
 
 	// Pass 4: compute world bounds (including fold badges).
+	return includeMarkers(root, subtreeBounds(root))
+}
+
+func subtreeBounds(root *Node) Bounds {
 	bounds := Bounds{
 		MinX: float32(1e9),
 		MinY: float32(1e9),
@@ -766,6 +787,13 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	walkBounds = func(n *Node) {
 		bounds.MinX = min(bounds.MinX, n.X)
 		bounds.MaxX = max(bounds.MaxX, n.X+n.W)
+		if n.layoutMode.columns() && n.IsOpen() {
+			if n.Depth == 1 {
+				bounds.MinX = min(bounds.MinX, n.X-columnStem)
+			} else if n.Depth == 0 && n.layoutMode == LayoutTimeline {
+				bounds.MaxX = max(bounds.MaxX, timelineEnd(n))
+			}
+		}
 		bounds.MinY = min(bounds.MinY, n.Y-n.H/2)
 		bounds.MaxY = max(bounds.MaxY, n.Y+n.H/2)
 		if n.Folded && len(n.Children) > 0 {
@@ -785,7 +813,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	if bounds.MinX > bounds.MaxX {
 		return Bounds{}
 	}
-	return includeMarkers(root, bounds)
+	return bounds
 }
 
 // Camera zoom range: 5% to 500%.
@@ -825,7 +853,11 @@ func computeForestLayout(forest *Node, mode LayoutMode, tm TextMeasurer, mc *Mea
 	have := false
 	placed := make([]Bounds, 0, len(forest.Children))
 	for _, topic := range forest.Children {
-		b := ComputeLayout(topic, mode, tm, mc)
+		topicMode := mode
+		if forest.combinedSheets {
+			topicMode = sheetLayout(topic, DefaultConfig().DefaultLayout)
+		}
+		b := ComputeLayout(topic, topicMode, tm, mc)
 		topic.Parent = forest
 		var dx, dy float32
 		switch {
@@ -1346,7 +1378,12 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 			}
 		}
 
-		if n.Parent != nil && !n.Parent.Virtual {
+		if columnLink(n) {
+			ax, ay, bx, by := columnTip(n)
+			if d2 := pointSegDist2(wx, wy, ax, ay, bx, by); d2 <= lineTol2 && d2 < bestDist2 {
+				bestDist2, bestNode = d2, n
+			}
+		} else if n.Parent != nil && !n.Parent.Virtual {
 			par := n.Parent
 			px := par.X
 			if dir > 0 {
@@ -1368,7 +1405,7 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 					pts := look.points(&buf, px, py, nx, ny, 1, n.Depth == 1, n.branchInset)
 					for i := 1; i < len(pts); i++ {
 						// A common vertical stem has no single selectable child.
-						if (n.Depth > 1 && i < len(pts)-6 && look != sketchLook && look != pillLook) || (look == chartLook && i < len(pts)-1) {
+						if (n.Depth > 1 && i < len(pts)-6 && look != pillLook) || (look == chartLook && i < len(pts)-1) {
 							continue
 						}
 						prevX, prevY := pts[i-1][0], pts[i-1][1]
@@ -1524,8 +1561,14 @@ func hitTestDropTarget(root *Node, nodes []*Node, wx, wy float32) (*Node, DragDr
 			if dir == 0 {
 				dir = 1
 			}
-			// Leave narrow strips along the top and bottom for sibling sorting.
-			if wx >= n.X-5 && wx <= n.X+n.W+5 && wy >= n.Y-n.H*.35 && wy <= n.Y+n.H*.35 {
+			// Columns reorder horizontally. Leave both ends for sibling drops.
+			inColumn := n.Depth == 1 && n.layoutMode.columns()
+			if inColumn {
+				if abs32(wx-centerX(n)) <= n.W*.35 && abs32(wy-n.Y) <= n.H/2 {
+					insideTarget = n
+					return true
+				}
+			} else if wx >= n.X-5 && wx <= n.X+n.W+5 && wy >= n.Y-n.H*.35 && wy <= n.Y+n.H*.35 {
 				insideTarget = n
 				return true
 			}
@@ -1539,7 +1582,7 @@ func hitTestDropTarget(root *Node, nodes []*Node, wx, wy float32) (*Node, DragDr
 				maxOutward = max(layoutHGap*0.55, minOutward+8)
 			}
 			dy := float32(math.Abs(float64(wy - n.Y)))
-			if outward >= minOutward && outward <= maxOutward && dy <= n.H*0.5 {
+			if !inColumn && outward >= minOutward && outward <= maxOutward && dy <= n.H*0.5 {
 				insideTarget = n
 				return true
 			}
@@ -1606,7 +1649,7 @@ func hitTestDropTarget(root *Node, nodes []*Node, wx, wy float32) (*Node, DragDr
 	// counts when the moved node would really land on that side after the move.
 	landsOnSide := func(g siblingGroup, target *Node, pos DragDropPos) bool {
 		topic := g.parent
-		bothMode := topic.IsTopic() && topic.W > 0 && float32(math.Abs(float64(topic.X+topic.W/2))) < 0.5
+		bothMode := topic.IsTopic() && topic.layoutMode == LayoutBoth
 		if !bothMode {
 			return true
 		}
@@ -1641,6 +1684,22 @@ func hitTestDropTarget(root *Node, nodes []*Node, wx, wy float32) (*Node, DragDr
 
 	for _, g := range groups {
 		sibs := g.siblings
+		if g.parent.IsTopic() && g.parent.layoutMode.columns() {
+			// First-level columns sort along the rail, not by the alternating Y positions.
+			for _, n := range sibs {
+				if moving[n] || abs32(wy-n.Y) > n.H/2+18 || abs32(wx-centerX(n)) > n.W/2+22 {
+					continue
+				}
+				pos := DropBefore
+				if wx > centerX(n) {
+					pos = DropAfter
+				}
+				if parent, _ := dropSlot(nodes, n, pos); parent != nil {
+					return n, pos
+				}
+			}
+			continue
+		}
 		first := sibs[0]
 		last := sibs[len(sibs)-1]
 		gMinY := min(first.Y-first.H*0.5, first.Y-first.SubH*0.5) - 24
@@ -1985,6 +2044,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 		}
 		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook)
+		paintRails(p, root, cam, r, pal, opt.previewLook)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)
@@ -1998,7 +2058,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
 				col = col.Alpha(0.28)
 			}
-			if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
+			if columnLink(n) {
+				start := opened
+				if m != nil && m.born.After(start) {
+					start = m.born
+				}
+				paintColumnLink(p, n, cam, r, look, col, motionPhase(now, start, branchDuration))
+			} else if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
 				par := n.Parent
 				d := n.Dir
 				px := par.X
@@ -2013,7 +2079,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				edgeMinY := min(py, ny)
 				edgeMaxY := max(py, ny)
 				if edgeMaxX >= visMinX && edgeMinX <= visMaxX && edgeMaxY >= visMinY && edgeMinY <= visMaxY {
-					if opt.scene != nil && !opt.FindActive && draggedNode == nil && !n.Folded && look != pillLook && look != sketchLook && look != chartLook && fan.overlaps(n, nx-px, py, ny, scale, view) {
+					if opt.scene != nil && !opt.FindActive && draggedNode == nil && !n.Folded && look != pillLook && look != chartLook && fan.overlaps(n, nx-px, py, ny, scale, view) {
 						return
 					}
 					start := opened
@@ -2034,7 +2100,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 
 			if n.Folded && len(n.Children) > 0 {
-				if m != nil && len(m.closing) > 0 {
+				if m != nil && len(m.closing) > 0 && !(n.layoutMode.columns() && n.Depth < 2) {
 					remaining := 1 - motionPhase(now, m.fold, 150*time.Millisecond)
 					for _, tip := range m.closing {
 						if remaining <= 0 {
@@ -2670,7 +2736,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			if opt.DragTargetID != 0 {
 				targetNode = root.FindByID(opt.DragTargetID)
 			}
-			if targetNode != nil && (opt.DragPos == DropBefore || opt.DragPos == DropAfter) {
+			sorting := targetNode != nil && (opt.DragPos == DropBefore || opt.DragPos == DropAfter)
+			if sorting && targetNode.Depth == 1 && targetNode.layoutMode.columns() {
+				x := targetNode.X - 5
+				if opt.DragPos == DropAfter {
+					x += targetNode.W + 10
+				}
+				p.Line(wxToScreen(x), wyToScreen(targetNode.Y-targetNode.H/2), wxToScreen(x), wyToScreen(targetNode.Y+targetNode.H/2), max(2.2*scale, 2), pal.Accent)
+			} else if sorting {
 				lineY := targetNode.Y - targetNode.H/2 - 4
 				if opt.DragPos == DropAfter {
 					lineY = targetNode.Y + targetNode.H/2 + 4
@@ -2693,7 +2766,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if opt.DragPos != DropInside {
 					parent = targetNode.Parent
 				}
-				if parent != nil && !parent.Virtual {
+				if parent != nil && !parent.Virtual && !(parent.layoutMode.columns() && parent.Depth < 2) {
 					x := parent.X
 					if targetNode.Dir > 0 {
 						x += parent.W

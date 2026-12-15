@@ -585,6 +585,7 @@ func importXMindJSON(data []byte, report *ImportReport) (*Node, error) {
 	}
 
 	root := convert(sheet.RootTopic)
+	root.Decor.Layout = xmindLayout(sheet.RootTopic.StructureClass)
 	if len(sheets) > 1 {
 		report.ExtraSheets += len(sheets) - 1
 		var countExtra func(t xmindTopic)
@@ -632,14 +633,15 @@ type xmind8Sheet struct {
 type xmind8Rel struct{}
 
 type xmind8Topic struct {
-	Branch     string          `xml:"branch,attr"`
-	Href       string          `xml:"href,attr"`
-	Title      string          `xml:"title"`
-	Markers    []xmind8Marker  `xml:"marker-refs>marker-ref"`
-	Notes      string          `xml:"notes"`
-	Boundaries []xmind8Elem    `xml:"boundaries>boundary"`
-	Summaries  []xmind8Elem    `xml:"summaries>summary"`
-	Topics     []xmind8Topics  `xml:"children>topics"`
+	StructureClass string         `xml:"structure-class,attr"`
+	Branch         string         `xml:"branch,attr"`
+	Href           string         `xml:"href,attr"`
+	Title          string         `xml:"title"`
+	Markers        []xmind8Marker `xml:"marker-refs>marker-ref"`
+	Notes          string         `xml:"notes"`
+	Boundaries     []xmind8Elem   `xml:"boundaries>boundary"`
+	Summaries      []xmind8Elem   `xml:"summaries>summary"`
+	Topics         []xmind8Topics `xml:"children>topics"`
 }
 
 type xmind8Marker struct {
@@ -708,6 +710,7 @@ func importXMindXML(data []byte, report *ImportReport) (*Node, error) {
 	}
 
 	root := convert(sheet.Topic)
+	root.Decor.Layout = xmindLayout(sheet.Topic.StructureClass)
 	if len(doc.Sheets) > 1 {
 		report.ExtraSheets += len(doc.Sheets) - 1
 		var countExtra func(t xmind8Topic)
@@ -738,15 +741,31 @@ func importXMindXML(data []byte, report *ImportReport) (*Node, error) {
 	return root, nil
 }
 
+var xmindStructures = map[LayoutMode]string{
+	LayoutBoth:     "org.xmind.ui.map.unbalanced",
+	LayoutRight:    "org.xmind.ui.logic.right",
+	LayoutLeft:     "org.xmind.ui.logic.left",
+	LayoutTimeline: "org.xmind.ui.timeline.horizontal",
+	LayoutOrg:      "org.xmind.ui.org-chart.down",
+}
+
+func xmindLayout(structure string) LayoutMode {
+	for layout, name := range xmindStructures {
+		if name == structure {
+			return layout
+		}
+	}
+	return ""
+}
+
 func exportXMind(root *Node, layout LayoutMode) ([]byte, error) {
 	seq := 0
 	nextID := func(prefix string) string {
 		seq++
 		return fmt.Sprintf("%s-%d", prefix, seq)
 	}
-	structure := "org.xmind.ui.map.unbalanced"
-	if layout == LayoutRight {
-		structure = "org.xmind.ui.logic.right"
+	if !layout.Valid() {
+		layout = sheetLayout(root, LayoutBoth)
 	}
 
 	var toTopic func(n *Node, isRoot bool) xmindTopic
@@ -758,7 +777,11 @@ func exportXMind(root *Node, layout LayoutMode) ([]byte, error) {
 		}
 		if isRoot {
 			t.Class = "topic"
-			t.StructureClass = structure
+			mode := layout
+			if root.combinedSheets {
+				mode = sheetLayout(n, DefaultConfig().DefaultLayout)
+			}
+			t.StructureClass = xmindStructures[mode]
 		}
 		if n.Folded && len(n.Children) > 0 {
 			t.Branch = "folded"

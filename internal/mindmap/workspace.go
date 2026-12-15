@@ -41,8 +41,7 @@ type workspace struct {
 	draft          string
 	markID         string
 	selectedMarkID string
-	previewLook     *mapLook
-	lookScroll      ui.ScrollState
+	appearancePanel
 	relationDrag    *relationDrag
 	anchor         ui.Rect
 	field          ui.Handle
@@ -89,6 +88,7 @@ type mark struct {
 	Style int    `json:"s,omitempty"`
 }
 type decoration struct {
+	Layout LayoutMode `json:"layout,omitempty"`
 	Look mapLook `json:"look,omitempty"`
 	// Zero follows the balanced split. A negative value means all branches are on the left.
 	Split int    `json:"split,omitempty"`
@@ -315,6 +315,7 @@ func (st *BlockState) activate(i int) {
 	st.active = i
 	st.scrollActiveTab = true
 	st.Root = ParseMarkdown(st.sheetSource())
+	st.restoreLayout()
 	st.NextID = maxNodeID(st.Root)
 	st.SelectedID = 0
 	st.SelectedIDs = nil
@@ -535,8 +536,9 @@ func (st *BlockState) restoreSnapshot(data []byte) bool {
 	st.clearTransientNodeState()
 	st.sheets, st.active, st.Root = snap.Sheets, snap.Selection.Sheet, snap.Root
 	st.Root.RepairParents(nil)
+	st.restoreLayout()
 	st.NextID = max(st.NextID, maxNodeID(st.Root))
-	st.AutoFitPending = !st.CameraInit
+	st.AutoFitPending = st.AutoFitPending || !st.CameraInit
 	st.RestoreHistorySelection(snap.Selection)
 	return true
 }
@@ -676,7 +678,7 @@ func (st *BlockState) clearPanGesture(restoreCam bool) {
 }
 
 func (st *BlockState) resetTools() {
-	st.previewLook = nil
+	st.endAppearancePreview()
 	st.popup = ""
 	st.tool = ""
 	st.markID = ""

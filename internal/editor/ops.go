@@ -6101,7 +6101,9 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 		return
 	case cmdMindMapToggleLayout:
 		if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap" {
-			s.mindMapState(b.ID).ToggleLayout()
+			st := s.mindMapState(b.ID)
+			st.SyncSource(b.Code, s.effectiveMindMapConfig())
+			st.ToggleLayout(s.mindMapCallbacks(nil, b.ID, s.readOnly))
 		}
 		return
 	case cmdMindMapFullscreen:

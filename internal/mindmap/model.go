@@ -15,9 +15,27 @@ import (
 type LayoutMode string
 
 const (
-	LayoutRight LayoutMode = "right"
-	LayoutBoth  LayoutMode = "both"
+	LayoutRight    LayoutMode = "right"
+	LayoutBoth     LayoutMode = "both"
+	LayoutLeft     LayoutMode = "left"
+	LayoutTimeline LayoutMode = "timeline"
+	LayoutOrg      LayoutMode = "org"
 )
+
+func (m LayoutMode) Valid() bool {
+	return m == LayoutBoth || m == LayoutRight || m == LayoutLeft || m.columns()
+}
+
+func (m LayoutMode) columns() bool {
+	return m == LayoutTimeline || m == LayoutOrg
+}
+
+func sheetLayout(root *Node, fallback LayoutMode) LayoutMode {
+	if topic := FirstTopic(root); topic != nil && topic.Decor.Layout.Valid() {
+		return topic.Decor.Layout
+	}
+	return fallback
+}
 
 // ViewMode selects the active mindmap block view tab.
 type ViewMode string
@@ -129,16 +147,18 @@ type Node struct {
 	Decor    decoration `json:"decor,omitempty"`
 	group      bool
 	customTone bool
-	layoutLook mapLook
-	branchInset float32            // inward extent of frames in this sibling column
-	markWidths map[string]float32 // measured label widths on the central topic
-	progress float32
-	ID       int     `json:"id"`
-	Text     string  `json:"t"`
-	Link     string  `json:"l,omitempty"`
-	Task     *bool   `json:"k,omitempty"`
-	Folded   bool    `json:"fold,omitempty"`
-	Children []*Node `json:"c,omitempty"`
+	combinedSheets bool // static Markdown rendering stacks independently styled sheets
+	layoutLook     mapLook
+	layoutMode     LayoutMode         // actual geometry, including temporary panel previews
+	branchInset    float32            // inward extent of frames in this sibling column
+	markWidths     map[string]float32 // measured label widths on the central topic
+	progress       float32
+	ID             int     `json:"id"`
+	Text           string  `json:"t"`
+	Link           string  `json:"l,omitempty"`
+	Task           *bool   `json:"k,omitempty"`
+	Folded         bool    `json:"fold,omitempty"`
+	Children       []*Node `json:"c,omitempty"`
 	// Virtual marks the invisible forest container that holds several central topics
 	// (one per top-level "# " heading). It is never drawn, selected, or edited.
 	Virtual bool `json:"v,omitempty"`
@@ -201,6 +221,7 @@ func (n *Node) Clone() *Node {
 		Link:    n.Link,
 		Folded:  n.Folded,
 		Virtual: n.Virtual,
+		combinedSheets: n.combinedSheets,
 		PosX:    n.PosX,
 		PosY:    n.PosY,
 		HasPos:  n.HasPos,
@@ -626,7 +647,7 @@ func ParseMarkdown(src string) *Node {
 	// selector. Stack all topics in order and isolate IDs of duplicated marks.
 	sheets := splitSheets(src)
 	if len(sheets) > 1 {
-		forest := &Node{Virtual: true}
+		forest := &Node{Virtual: true, combinedSheets: true}
 		for i, s := range sheets {
 			root := ParseMarkdown(s.Source)
 			walkMap(root, func(n *Node) {
@@ -998,7 +1019,7 @@ func (d decoration) clone() decoration {
 }
 
 func (d decoration) suffix() string {
-	if d.Look == 0 && d.Split == 0 && d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
+	if d.Layout == "" && d.Look == 0 && d.Split == 0 && d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
 		return ""
 	}
 	return " " + annotation(nodePrefix, d)
