@@ -27,23 +27,35 @@ type mindMapIntro struct {
 }
 
 func (w *Workspace) StartMindMapIntro() {
-	if w.mindMapIntro != nil {
+	if w.mindMapIntro != nil || !w.mindMapIntroStarted.CompareAndSwap(false, true) {
 		return
 	}
-	marker := filepath.Join(w.dataDir, "mindmap-intro-v1")
-	state, err := os.ReadFile(marker)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		if files.WriteFileAtomic(marker, []byte("pending"), 0o600) != nil {
+	dataDir := w.dataDir
+	go func() {
+		if w.startup.closed.Load() {
 			return
 		}
-	case err != nil || string(state) != "pending":
-		return
-	}
-	w.mindMapIntro = &mindMapIntro{marker: marker, offer: err == nil}
-	if w.mindMapIntro.offer {
-		w.RequestRedraw()
-	}
+		marker := filepath.Join(dataDir, "mindmap-intro-v1")
+		state, err := os.ReadFile(marker)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			if files.WriteFileAtomic(marker, []byte("pending"), 0o600) != nil {
+				return
+			}
+		case err != nil || string(state) != "pending":
+			return
+		}
+		intro := &mindMapIntro{marker: marker, offer: err == nil}
+		w.RunOnMain(func() {
+			if w.startup.closed.Load() || w.mindMapIntro != nil {
+				return
+			}
+			w.mindMapIntro = intro
+			if intro.offer {
+				w.RequestRedraw()
+			}
+		})
+	}()
 }
 
 func (m *mindMapIntro) cancelDownload() {

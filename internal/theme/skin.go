@@ -267,7 +267,62 @@ var (
 	activeSkinFlag   atomic.Bool
 	activeSkinOwner  string
 	skinPaletteCache map[skinPaletteCacheKey]Palette
+	skinChangeSeq    atomic.Uint64
 )
+
+// SkinGeneration returns a monotonic counter incremented only when the active
+// theme skin actually changes.
+func SkinGeneration() uint64 {
+	return skinChangeSeq.Load()
+}
+
+func skinUIEmpty(v SkinUI) bool {
+	return v.Icon == nil &&
+		v.Illustration == nil &&
+		v.Sidebar.Scene == "" &&
+		v.Sidebar.Light == nil &&
+		v.Sidebar.Dark == nil &&
+		len(v.Sidebar.Layers) == 0 &&
+		!v.Sidebar.Drift &&
+		v.StartActions == [3]string{}
+}
+
+func themeSkinBaseEqual(a, b *ThemeSkinSpec) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.ID != b.ID || a.ShellStyle != b.ShellStyle || a.Fonts != b.Fonts || a.ChromeDark != b.ChromeDark {
+		return false
+	}
+	if !maps.Equal(a.Light, b.Light) || !maps.Equal(a.Dark, b.Dark) {
+		return false
+	}
+	if len(a.Surfaces) != len(b.Surfaces) {
+		return false
+	}
+	for k, av := range a.Surfaces {
+		bv, ok := b.Surfaces[k]
+		if !ok || !maps.Equal(av, bv) {
+			return false
+		}
+	}
+	if (a.QuickNote == nil) != (b.QuickNote == nil) {
+		return false
+	}
+	if a.QuickNote != nil && *a.QuickNote != *b.QuickNote {
+		return false
+	}
+	if (a.AIIndicator == nil) != (b.AIIndicator == nil) {
+		return false
+	}
+	if a.AIIndicator != nil && *a.AIIndicator != *b.AIIndicator {
+		return false
+	}
+	return true
+}
 
 // SetActiveSkin activates spec on behalf of pluginID across the workspace.
 func SetActiveSkin(pluginID string, spec *ThemeSkinSpec) {
@@ -275,15 +330,31 @@ func SetActiveSkin(pluginID string, spec *ThemeSkinSpec) {
 		ClearActiveSkin(pluginID)
 		return
 	}
+	owner := strings.TrimSpace(pluginID)
 	cp := cloneThemeSkinSpec(spec)
 	skinMu.Lock()
+	if activeSkin != nil && activeSkinOwner == owner &&
+		themeSkinBaseEqual(activeSkin, cp) &&
+		skinUIEmpty(activeSkin.UI) && skinUIEmpty(cp.UI) &&
+		skinUIEmpty(activeSkin.OfferedUI) && skinUIEmpty(cp.OfferedUI) {
+		skinMu.Unlock()
+		return
+	}
+	prevFonts := ThemeSkinFonts{}
+	if activeSkin != nil {
+		prevFonts = activeSkin.Fonts
+	}
+	fontsChanged := prevFonts != cp.Fonts
 	activeSkin = cp
 	activeSkinFlag.Store(true)
-	activeSkinOwner = strings.TrimSpace(pluginID)
+	activeSkinOwner = owner
 	skinPaletteCache = nil
+	skinChangeSeq.Add(1)
 	skinMu.Unlock()
-	maybeEnsureHarmonyFont(cp.Fonts.Serif, cp.Fonts.Display)
-	BumpFontEpoch()
+	if fontsChanged {
+		maybeEnsureHarmonyFont(cp.Fonts.Serif, cp.Fonts.Display)
+		BumpFontEpoch()
+	}
 }
 
 // ClearActiveSkin clears the active theme skin when pluginID is empty or owns it.
@@ -291,15 +362,18 @@ func ClearActiveSkin(pluginID string) {
 	owner := strings.TrimSpace(pluginID)
 	skinMu.Lock()
 	changed := false
+	fontsChanged := false
 	if activeSkin != nil && (owner == "" || activeSkinOwner == owner) {
+		fontsChanged = activeSkin.Fonts != (ThemeSkinFonts{})
 		activeSkin = nil
 		activeSkinFlag.Store(false)
 		activeSkinOwner = ""
 		skinPaletteCache = nil
+		skinChangeSeq.Add(1)
 		changed = true
 	}
 	skinMu.Unlock()
-	if changed {
+	if changed && fontsChanged {
 		BumpFontEpoch()
 	}
 }

@@ -118,19 +118,21 @@ func cloneAnnotationStore(src AnnotationStore) AnnotationStore {
 	return dst
 }
 
-func loadAnnotationStoreLocked(path string) (AnnotationStore, error) {
+// getAnnotationStoreLocked returns the cached store for read-only inspection
+// while annotMu is held. Callers must not mutate the returned map.
+func getAnnotationStoreLocked(path string) (AnnotationStore, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if annotCache.valid && annotCache.path == path {
 				annotCache = annotStoreCacheEntry{}
 			}
-			return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, nil
+			return AnnotationStore{}, nil
 		}
-		return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, err
+		return AnnotationStore{}, err
 	}
 	if annotCache.valid && annotCache.path == path && annotCache.size == info.Size() && annotCache.modTime.Equal(info.ModTime()) {
-		return cloneAnnotationStore(annotCache.store), nil
+		return annotCache.store, nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -138,16 +140,16 @@ func loadAnnotationStoreLocked(path string) (AnnotationStore, error) {
 			if annotCache.valid && annotCache.path == path {
 				annotCache = annotStoreCacheEntry{}
 			}
-			return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, nil
+			return AnnotationStore{}, nil
 		}
-		return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, err
+		return AnnotationStore{}, err
 	}
 	var store AnnotationStore
 	if err := json.Unmarshal(data, &store); err != nil {
 		if annotCache.valid && annotCache.path == path {
 			annotCache = annotStoreCacheEntry{}
 		}
-		return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, err
+		return AnnotationStore{}, err
 	}
 	if store.Notes == nil {
 		store.Notes = make(map[string][]StoredAnnotation)
@@ -156,10 +158,21 @@ func loadAnnotationStoreLocked(path string) (AnnotationStore, error) {
 		path:    path,
 		modTime: info.ModTime(),
 		size:    info.Size(),
-		store:   cloneAnnotationStore(store),
+		store:   store,
 		valid:   true,
 	}
-	return store, nil
+	return annotCache.store, nil
+}
+
+func loadAnnotationStoreLocked(path string) (AnnotationStore, error) {
+	store, err := getAnnotationStoreLocked(path)
+	if err != nil {
+		return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, err
+	}
+	if store.Notes == nil {
+		return AnnotationStore{Notes: make(map[string][]StoredAnnotation)}, nil
+	}
+	return cloneAnnotationStore(store), nil
 }
 
 func findAnnotationKey(notes map[string][]StoredAnnotation, notePath string) (string, []StoredAnnotation, bool) {
@@ -181,6 +194,14 @@ func findAnnotationKey(notes map[string][]StoredAnnotation, notePath string) (st
 	return "", nil, false
 }
 
+// WarmNoteAnnotations populates the in-memory annotations.json cache off the UI
+// thread so opening the first note does not parse annotations.json synchronously.
+func WarmNoteAnnotations(dataDir string) {
+	annotMu.Lock()
+	defer annotMu.Unlock()
+	_, _ = getAnnotationStoreLocked(annotationsFilePath(dataDir))
+}
+
 // LoadNoteAnnotations reads annotations for notePath from annotations.json in dataDir (or AppDataDir).
 func LoadNoteAnnotations(dataDir, notePath string) ([]StoredAnnotation, error) {
 	if strings.TrimSpace(notePath) == "" {
@@ -189,7 +210,7 @@ func LoadNoteAnnotations(dataDir, notePath string) ([]StoredAnnotation, error) {
 	annotMu.Lock()
 	defer annotMu.Unlock()
 
-	store, err := loadAnnotationStoreLocked(annotationsFilePath(dataDir))
+	store, err := getAnnotationStoreLocked(annotationsFilePath(dataDir))
 	if err != nil {
 		return nil, err
 	}

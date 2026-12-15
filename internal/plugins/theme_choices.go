@@ -93,6 +93,12 @@ func (s *Supervisor) SelectTheme(dark bool, key string) error {
 
 // Resolve once when preferences or plugin files change, never in the render loop.
 func (s *Supervisor) loadThemesLocked(next *displayPreferences, strict bool) error {
+	return resolveThemes(s.installed, next, strict)
+}
+
+// resolveThemes loads theme skin files (including companion SVGs and images)
+// from an immutable installed-plugin snapshot without holding Supervisor.mu.
+func resolveThemes(installed []InstalledApp, next *displayPreferences, strict bool) error {
 	pair := themePair{}
 	if next.Themes != nil {
 		pair = *next.Themes
@@ -107,7 +113,7 @@ func (s *Supervisor) loadThemesLocked(next *displayPreferences, strict bool) err
 			continue
 		}
 		id, preset, _ := strings.Cut(*key, "/")
-		for _, a := range s.installed {
+		for _, a := range installed {
 			if a.Manifest.ID != id || !a.Enabled || !offersThemes(a) || next.Hidden[displayKey(id, "themes", "*")] {
 				continue
 			}
@@ -148,12 +154,17 @@ func (s *Supervisor) loadThemesLocked(next *displayPreferences, strict bool) err
 }
 
 func (s *Supervisor) SyncTheme() {
+	_ = s.syncTheme()
+}
+
+func (s *Supervisor) syncTheme() bool {
 	if s == nil {
-		return
+		return false
 	}
+	before := theme.SkinGeneration()
 	if !s.hydrated.Load() {
 		ApplyCachedStartupSkin(s.cfg.AppDataDir)
-		return
+		return theme.SkinGeneration() != before
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -165,7 +176,12 @@ func (s *Supervisor) SyncTheme() {
 	} else {
 		theme.ClearActiveSkin("")
 	}
-	s.saveStartupSkinCacheLocked()
+	changed := theme.SkinGeneration() != before
+	if changed || !s.startupSkinSaved.Load() {
+		s.startupSkinSaved.Store(true)
+		s.saveStartupSkinCacheLocked()
+	}
+	return changed
 }
 
 func (s *Supervisor) refreshThemes(id string) {

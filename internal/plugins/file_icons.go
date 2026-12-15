@@ -105,16 +105,25 @@ type ResolvedFileIconPack struct {
 }
 
 type cachedFileIconPack struct {
-	modTime time.Time
-	size    int64
-	pack    *FileIconPack
-	byID    map[string]FileIconDef
+	modTime   time.Time
+	size      int64
+	checkedAt time.Time
+	pack      *FileIconPack
+	byID      map[string]FileIconDef
 }
+
+const fileIconPackStatTTL = 2 * time.Second
 
 var (
 	fileIconPackMu    sync.RWMutex
 	fileIconPackCache = map[string]cachedFileIconPack{}
 )
+
+func invalidateFileIconPackCache() {
+	fileIconPackMu.Lock()
+	clear(fileIconPackCache)
+	fileIconPackMu.Unlock()
+}
 
 func normalizeFileIconTint(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -282,6 +291,15 @@ func loadCachedFileIconPack(pluginDir, relPath string) (*FileIconPack, map[strin
 	if err != nil {
 		return nil, nil, err
 	}
+	cacheKey := filepath.Clean(pluginDir) + "|" + clean
+	now := time.Now()
+	fileIconPackMu.RLock()
+	if c, ok := fileIconPackCache[cacheKey]; ok && c.pack != nil && now.Sub(c.checkedAt) < fileIconPackStatTTL {
+		fileIconPackMu.RUnlock()
+		return c.pack, c.byID, nil
+	}
+	fileIconPackMu.RUnlock()
+
 	full := filepath.Join(pluginDir, filepath.FromSlash(clean))
 	info, err := os.Lstat(full)
 	if err != nil {
@@ -290,13 +308,14 @@ func loadCachedFileIconPack(pluginDir, relPath string) (*FileIconPack, map[strin
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil, nil, fmt.Errorf("%s must be a regular file", clean)
 	}
-	cacheKey := filepath.Clean(pluginDir) + "|" + clean
-	fileIconPackMu.RLock()
+	fileIconPackMu.Lock()
 	if c, ok := fileIconPackCache[cacheKey]; ok && c.size == info.Size() && c.modTime.Equal(info.ModTime()) && c.pack != nil {
-		fileIconPackMu.RUnlock()
+		c.checkedAt = now
+		fileIconPackCache[cacheKey] = c
+		fileIconPackMu.Unlock()
 		return c.pack, c.byID, nil
 	}
-	fileIconPackMu.RUnlock()
+	fileIconPackMu.Unlock()
 
 	root, err := os.OpenRoot(pluginDir)
 	if err != nil {
@@ -316,10 +335,11 @@ func loadCachedFileIconPack(pluginDir, relPath string) (*FileIconPack, map[strin
 		clear(fileIconPackCache)
 	}
 	fileIconPackCache[cacheKey] = cachedFileIconPack{
-		modTime: info.ModTime(),
-		size:    info.Size(),
-		pack:    pack,
-		byID:    byID,
+		modTime:   info.ModTime(),
+		size:      info.Size(),
+		checkedAt: now,
+		pack:      pack,
+		byID:      byID,
 	}
 	fileIconPackMu.Unlock()
 	return pack, byID, nil

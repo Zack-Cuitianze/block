@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -183,6 +184,7 @@ type Supervisor struct {
 	startupIcons             []InstalledApp // read-only providers until installed is published, guarded by mu
 	warmupDoneOnce           sync.Once
 	hydrated                 atomic.Bool
+	startupSkinSaved         atomic.Bool
 	warmupDone               chan struct{}
 	menubarChangedCh         chan struct{}
 	systemEventSubscribersCh chan struct{}
@@ -437,6 +439,7 @@ func (s *Supervisor) Hydrate() {
 			s.closeWarmupDone()
 			return
 		}
+		hadStartupIcons := len(s.startupIcons) > 0
 		s.installed = installed
 		s.startupIcons = nil
 		s.wasmEngine = wasmEng
@@ -447,6 +450,15 @@ func (s *Supervisor) Hydrate() {
 		needRestoreSkin := prefs.Themes == nil
 		s.mu.Unlock()
 
+		// Prepare display theme specs (disk reads, SVG compilation, PNG/WebP
+		// decoding) outside s.mu so UI render frames never stall on s.mu.RLock().
+		nextPrefs := *prefs
+		nextPrefs.Hidden = maps.Clone(prefs.Hidden)
+		nextPrefs.Preferred = maps.Clone(prefs.Preferred)
+		if prefs.Themes != nil {
+			tp := *prefs.Themes
+			nextPrefs.Themes = &tp
+		}
 		if needRestoreSkin {
 			s.restoreActiveThemeSkin()
 			owner := theme.ActiveSkinOwner()
@@ -457,18 +469,22 @@ func (s *Supervisor) Hydrate() {
 				s.contrib.mu.RUnlock()
 				key = owner + "/" + skinID
 			}
-			prefs.Themes = &themePair{Light: key, Dark: key}
+			nextPrefs.Themes = &themePair{Light: key, Dark: key}
+		}
+		if listErr == nil {
+			_ = resolveThemes(installed, &nextPrefs, false)
 		}
 		s.mu.Lock()
-		if listErr == nil {
-			_ = s.loadThemesLocked(prefs, false)
+		if s.display.Load() == prefs {
+			s.publishDisplayPreferences(&nextPrefs)
 		}
 		s.hydrated.Store(true)
 		s.mu.Unlock()
 
 		SyncActiveLanguagesSeq(s.managedFormats(installed), NextLanguageSyncSeq())
+		skinChanged := false
 		if listErr == nil {
-			s.SyncTheme()
+			skinChanged = s.syncTheme()
 		}
 		if wasmEng != nil && hasJSPlugin(installed) {
 			go func() {
@@ -481,11 +497,31 @@ func (s *Supervisor) Hydrate() {
 			s.closeWarmupDone()
 		}
 		if s.cfg.DeferredInit {
-			s.notifyChanged()
+			if skinChanged || hasHydrateVisibleChrome(installed, hadStartupIcons) {
+				s.notifyChanged()
+			} else {
+				s.viewEpoch.Add(1)
+			}
 			s.notifyMenubarChanged()
 			s.notifySystemEventSubscribersChanged()
 		}
 	})
+}
+
+func hasHydrateVisibleChrome(installed []InstalledApp, hadStartupIcons bool) bool {
+	for _, a := range installed {
+		if !a.Enabled || a.NeedsUpdate || a.Manifest.Contributes == nil {
+			continue
+		}
+		c := a.Manifest.Contributes
+		if len(c.TitlebarButtons) > 0 || len(c.StatusItems) > 0 ||
+			len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 ||
+			len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 ||
+			len(c.Languages) > 0 || (!hadStartupIcons && len(c.FileIcons) > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Supervisor) closeWarmupDone() {
@@ -1241,8 +1277,10 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 		}()
 	}
 	if enabled {
+		invalidateFileIconPackCache()
 		s.warmupPluginAsync(pluginID)
 	} else {
+		invalidateFileIconPackCache()
 		s.refreshThemes(pluginID)
 		s.closeStageForPlugin(pluginID)
 		if changed {
@@ -1806,6 +1844,7 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			if onInstalled != nil {
 				onInstalled(inst.Manifest.ID)
 			}
+			invalidateFileIconPackCache()
 			s.refreshThemes(inst.Manifest.ID)
 			s.warmupPluginAsync(inst.Manifest.ID)
 			updated++
@@ -2095,6 +2134,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
 	}
 	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
+	invalidateFileIconPackCache()
 	s.refreshThemes(inst.Manifest.ID)
 	if onInstalled != nil {
 		onInstalled(inst.Manifest.ID)
@@ -2223,6 +2263,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.notifyIgnoredDirsChanged(ignoredDirsChanged)
 		s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 		s.contrib.forgetPlugin(pluginID)
+		invalidateFileIconPackCache()
 		s.refreshThemes(pluginID)
 		s.closeStageForPlugin(pluginID)
 		s.clearPluginScheduler(pluginID)

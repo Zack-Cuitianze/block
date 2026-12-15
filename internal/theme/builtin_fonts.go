@@ -32,10 +32,25 @@ func EnsureBuiltinCodeFonts() {
 }
 
 func registerBuiltinFamily(paths []string, family string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	loaded := make([][]byte, len(paths))
+	var wg sync.WaitGroup
+	for i, rel := range paths {
+		wg.Add(1)
+		go func(idx int, p string) {
+			defer wg.Done()
+			if data, err := assets.ReadFont(p); err == nil && len(data) > 0 {
+				loaded[idx] = data
+			}
+		}(i, rel)
+	}
+	wg.Wait()
+
 	registered := false
-	for _, rel := range paths {
-		data, err := assets.ReadFont(rel)
-		if err != nil || len(data) == 0 {
+	for _, data := range loaded {
+		if len(data) == 0 {
 			continue
 		}
 		if err := ui.RegisterFont(data, family); err == nil {

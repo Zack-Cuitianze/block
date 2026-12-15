@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,6 +55,8 @@ type startupState struct {
 	revealFrame    time.Time // UI thread only
 	revealElapsed  time.Duration
 	bgOnce         sync.Once
+	fontsOnce      sync.Once
+	fontsDone      chan struct{}
 	closed         atomic.Bool
 	mu             sync.Mutex
 	onContentReady func()
@@ -149,6 +152,7 @@ func (w *Workspace) markStartupShellPainted() {
 		}
 		w.startupNanos.Store(d.Nanoseconds())
 		files.LogInfof("startup phase: shell_painted=%dms", d.Milliseconds())
+		w.startStartupFontWarmup()
 		time.AfterFunc(startupShellSettleDelay, func() {
 			if w.startup.closed.Load() {
 				return
@@ -157,6 +161,25 @@ func (w *Workspace) markStartupShellPainted() {
 			go w.runStartupContentHydration()
 		})
 	})
+}
+
+func (w *Workspace) startStartupFontWarmup() <-chan struct{} {
+	w.startup.fontsOnce.Do(func() {
+		done := make(chan struct{})
+		w.startup.fontsDone = done
+		dataDir := w.dataDir
+		go func() {
+			defer close(done)
+			if w.startup.closed.Load() {
+				return
+			}
+			theme.EnsureBuiltinCodeFonts()
+			if runtime.GOOS != "darwin" || theme.NeedsHarmonyFont() {
+				files.LoadCachedHarmonyFonts(dataDir)
+			}
+		}()
+	})
+	return w.startup.fontsDone
 }
 
 func (w *Workspace) runStartupContentHydration() {
@@ -203,8 +226,10 @@ func (w *Workspace) runStartupContentHydration() {
 		active = cleanTabs[0]
 	}
 
-	// Only declarative icon data competes for this short budget. The catalog,
-	// runtimes and language grammars still wait until after the entrance.
+	// Only declarative icon data and built-in font registration compete for this
+	// short budget; registering code fonts before the first content frame avoids
+	// wiping MyGo's global text layout cache right after startup reveal.
+	fontsDone := w.startStartupFontWarmup()
 	iconsDone := make(chan struct{})
 	iconTimer := time.NewTimer(startupIconBudget)
 	defer iconTimer.Stop()
@@ -307,9 +332,18 @@ wait:
 		}
 	}
 	capTimer.Stop()
-	select {
-	case <-iconsDone:
-	case <-iconTimer.C:
+	var iconsWait <-chan struct{} = iconsDone
+	fontsWait := fontsDone
+waitAssets:
+	for iconsWait != nil || fontsWait != nil {
+		select {
+		case <-iconsWait:
+			iconsWait = nil
+		case <-fontsWait:
+			fontsWait = nil
+		case <-iconTimer.C:
+			break waitAssets
+		}
 	}
 	finished := func(ch <-chan struct{}) bool {
 		select {
@@ -322,6 +356,15 @@ wait:
 	treeFinished, noteFinished := finished(treeDone), finished(noteDone)
 	snapshot := treeFinished && usedSnapshot
 	iconsReady := finished(iconsDone)
+	fontsReady := finished(fontsDone)
+	if !fontsReady {
+		go func() {
+			<-fontsDone
+			if !w.startup.closed.Load() {
+				w.InvalidateAllWindows()
+			}
+		}()
+	}
 
 	if w.startup.closed.Load() {
 		<-noteDone
@@ -472,17 +515,15 @@ func (w *Workspace) triggerPostRevealWarmup() {
 		onPostReveal := w.startup.onPostReveal
 		w.startup.mu.Unlock()
 
-		// Tier 1 (T+40ms): built-in code fonts, recovery draft check, inactive tab pruning,
-		// notebook registry snapshot, and full plugin supervisor hydration.
+		// Tier 1 (T+40ms): recovery draft check, annotations cache warmup, inactive tab
+		// pruning, notebook registry snapshot, and full plugin supervisor hydration.
+		// Built-in code fonts already warmed in parallel during empty-shell hydration.
 		time.AfterFunc(40*time.Millisecond, func() {
 			if w.startup.closed.Load() {
 				return
 			}
 			go func() {
-				theme.EnsureBuiltinCodeFonts()
-				w.InvalidateAllWindows()
-			}()
-			go func() {
+				files.WarmNoteAnnotations(w.dataDir)
 				if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
 					w.mu.Lock()
 					if w.recoveryPath == "" {
@@ -556,6 +597,7 @@ func (w *Workspace) validateInactiveStartupTabs() {
 
 	valid := make([]string, 0, len(tabs))
 	restoredBindings := make(map[string]model.VerifiedFileTarget)
+	validatedInfos := make(map[string]os.FileInfo)
 	pruned := false
 	for _, p := range tabs {
 		clean := filepath.Clean(p)
@@ -611,20 +653,26 @@ func (w *Workspace) validateInactiveStartupTabs() {
 		}
 		if info, err := os.Stat(clean); err == nil && info.Mode().IsRegular() {
 			valid = append(valid, clean)
+			validatedInfos[clean] = info
 		} else {
 			pruned = true
 		}
 	}
 
-	if len(restoredBindings) > 0 {
+	if len(restoredBindings) > 0 || len(validatedInfos) > 0 {
 		w.mu.Lock()
-		if w.tabBindings == nil {
-			w.tabBindings = make(map[string]model.VerifiedFileTarget, len(restoredBindings))
-		}
-		for k, v := range restoredBindings {
-			if b, exists := w.tabBindings[k]; !exists || b.FileInfo == nil && b.FileIdentity == v.FileIdentity {
-				w.tabBindings[k] = v
+		if len(restoredBindings) > 0 {
+			if w.tabBindings == nil {
+				w.tabBindings = make(map[string]model.VerifiedFileTarget, len(restoredBindings))
 			}
+			for k, v := range restoredBindings {
+				if b, exists := w.tabBindings[k]; !exists || b.FileInfo == nil && b.FileIdentity == v.FileIdentity {
+					w.tabBindings[k] = v
+				}
+			}
+		}
+		for k, info := range validatedInfos {
+			w.setTabFileInfoLocked(k, info)
 		}
 		w.mu.Unlock()
 	}

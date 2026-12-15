@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -118,13 +119,15 @@ func darwinSecondsSinceLastKeyOrClick() (float64, bool) {
 		return 0, false
 	}
 	// kCGEventSourceStateCombinedSessionState = 0
-	// kCGEventLeftMouseDown = 1, kCGEventKeyDown = 10
-	keyIdle := darwinCGSecondsIdle(0, 10)
-	clickIdle := darwinCGSecondsIdle(0, 1)
-	if clickIdle < keyIdle {
-		return clickIdle, true
+	// kCGEventLeftMouseDown = 1, kCGEventRightMouseDown = 3,
+	// kCGEventMouseMoved = 5, kCGEventKeyDown = 10, kCGEventScrollWheel = 22
+	idle := darwinCGSecondsIdle(0, 10)
+	for _, ev := range []uint32{1, 3, 5, 22} {
+		if sec := darwinCGSecondsIdle(0, ev); sec < idle {
+			idle = sec
+		}
 	}
-	return keyIdle, true
+	return idle, true
 }
 
 type cachedDarwinPanel struct {
@@ -136,10 +139,11 @@ type cachedDarwinPanel struct {
 	shownOnce             bool
 }
 
-// Main-thread-only cached AppKit panels & UTType cache.
+// Main-thread-only cached AppKit panels & thread-safe UTType cache.
 var (
 	darwinCachedOpenPanel cachedDarwinPanel
 	darwinCachedSavePanel cachedDarwinPanel
+	darwinUTTypeMu        sync.Mutex
 	darwinUTTypeCache     = map[string]objc.ID{}
 	darwinPanelActive     bool
 	darwinPrewarmOnce     sync.Once
@@ -325,14 +329,24 @@ func resolveDarwinDefaultLocation(raw string, isSave bool) (dir, name string) {
 }
 
 func darwinCachedUTType(key string, lookup func() objc.ID) objc.ID {
+	darwinUTTypeMu.Lock()
 	if cached, ok := darwinUTTypeCache[key]; ok {
+		darwinUTTypeMu.Unlock()
 		return cached
 	}
+	darwinUTTypeMu.Unlock()
+
 	t := lookup()
+	darwinUTTypeMu.Lock()
+	if cached, ok := darwinUTTypeCache[key]; ok {
+		darwinUTTypeMu.Unlock()
+		return cached
+	}
 	if t != 0 {
 		pickerSend(t, "retain")
 	}
 	darwinUTTypeCache[key] = t
+	darwinUTTypeMu.Unlock()
 	return t
 }
 
@@ -691,7 +705,27 @@ func PrewarmFileDialogs() {
 			})
 		})
 		go func() {
-			waitForIdle := func(initialDelay, maxWait time.Duration) bool {
+			// Prewarm UTType descriptors off the main thread; UTType is immutable
+			// and safe on a thread-locked goroutine with its own autorelease pool.
+			time.Sleep(2 * time.Second)
+			if !mygo.App.IsReady() || !darwinBundleIntact() {
+				return
+			}
+			runtime.LockOSThread()
+			darwinWithAutoreleasePool(func() {
+				darwinPrewarmCommonUTTypes()
+			})
+			runtime.UnlockOSThread()
+		}()
+		go func() {
+			const (
+				panelPrewarmInitialDelay = 15 * time.Second
+				panelPrewarmStaggerDelay = 5 * time.Second
+				panelPrewarmIdleSec      = 5.0
+				panelPrewarmMainMinIdle  = 4.5
+				panelPrewarmMaxWait      = 60 * time.Second
+			)
+			waitForDeepIdle := func(initialDelay, maxWait time.Duration) bool {
 				time.Sleep(initialDelay)
 				deadline := time.Now().Add(maxWait)
 				for time.Now().Before(deadline) {
@@ -703,34 +737,39 @@ func PrewarmFileDialogs() {
 						return false
 					}
 					idleSec, ok := darwinSecondsSinceLastKeyOrClick()
-					if !ok || idleSec >= 0.25 {
+					if ok && idleSec >= panelPrewarmIdleSec {
 						return true
 					}
-					time.Sleep(250 * time.Millisecond)
+					time.Sleep(500 * time.Millisecond)
 				}
-				return mygo.App.IsReady() && !fileDialogBusy.Load() && darwinBundleIntact()
+				// Never force a ~400ms AppKit panel creation onto the main thread
+				// while the user is actively interacting or idle timing is unavailable.
+				return false
 			}
 
-			if !waitForIdle(1800*time.Millisecond, 12*time.Second) {
+			if !waitForDeepIdle(panelPrewarmInitialDelay, panelPrewarmMaxWait) {
 				return
 			}
 			mygo.RunOnMain(func() {
+				if idleSec, ok := darwinSecondsSinceLastKeyOrClick(); !ok || idleSec < panelPrewarmMainMinIdle {
+					return
+				}
 				darwinWithAutoreleasePool(func() {
 					if darwinPanelActive || darwinCachedOpenPanel.panel != 0 || !darwinBundleIntact() {
 						return
 					}
-					if _, err := darwinEnsureCachedPanel(false); err == nil {
-						darwinPrewarmCommonUTTypes()
-					}
+					_, _ = darwinEnsureCachedPanel(false)
 				})
 			})
 
-			// Stagger NSSavePanel pre-creation so export/save pickers also open
-			// instantaneously on the first click without adding startup stutter.
-			if !waitForIdle(400*time.Millisecond, 12*time.Second) {
+			// Stagger NSSavePanel pre-creation only after another quiet interval.
+			if !waitForDeepIdle(panelPrewarmStaggerDelay, panelPrewarmMaxWait) {
 				return
 			}
 			mygo.RunOnMain(func() {
+				if idleSec, ok := darwinSecondsSinceLastKeyOrClick(); !ok || idleSec < panelPrewarmMainMinIdle {
+					return
+				}
 				darwinWithAutoreleasePool(func() {
 					if darwinPanelActive || darwinCachedSavePanel.panel != 0 || !darwinBundleIntact() {
 						return

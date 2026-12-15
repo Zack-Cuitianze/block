@@ -88,10 +88,11 @@ type Workspace struct {
 
 	codec       *markdown.Codec
 	loader      *noteLoader
-	sessions    map[string]*editor.Session
-	surfaces    map[string]*TabSurface
-	tabBindings map[string]model.VerifiedFileTarget
-	nav         *NavHistory
+	sessions     map[string]*editor.Session
+	surfaces     map[string]*TabSurface
+	tabBindings  map[string]model.VerifiedFileTarget
+	tabFileInfos map[string]os.FileInfo
+	nav          *NavHistory
 	recentNotes *RecentNoteHistory
 	closed      *ClosedTabs
 	tabOps      TabStripOps
@@ -130,8 +131,9 @@ type Workspace struct {
 	pluginViewerCtrl *pluginFileViewerController
 	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
 	videoHandoff     *videoHandoff
-	mindMapIntro     *mindMapIntro
-	introPlayer      *introPlayback
+	mindMapIntro        *mindMapIntro
+	mindMapIntroStarted atomic.Bool
+	introPlayer         *introPlayback
 	palette          CommandPalette
 	quick            *modals.QuickNoteController
 	searchWin        *modals.SearchWindowController
@@ -2055,6 +2057,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 			v := *verified
 			v.AbsPath = clean
 			w.tabBindings[clean] = v
+			w.setTabFileInfoLocked(clean, v.FileInfo)
 		} else {
 			delete(w.tabBindings, clean)
 		}
@@ -2098,6 +2101,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 		v := *verified
 		v.AbsPath = clean
 		w.tabBindings[clean] = v
+		w.setTabFileInfoLocked(clean, v.FileInfo)
 	} else {
 		delete(w.tabBindings, clean)
 	}
@@ -2929,35 +2933,108 @@ func (w *Workspace) openNoteInternal(absPath string, forceNewTab bool, recordNav
 	return w.openNoteInternalPos(absPath, forceNewTab, recordNav, lineHint, 0)
 }
 
+func (w *Workspace) setTabFileInfoLocked(clean string, info os.FileInfo) {
+	if clean == "" || info == nil {
+		return
+	}
+	if w.tabFileInfos == nil {
+		w.tabFileInfos = make(map[string]os.FileInfo)
+	}
+	w.tabFileInfos[clean] = info
+	if len(w.tabFileInfos) > len(w.state.OpenTabs)+16 {
+		keep := make(map[string]struct{}, len(w.state.OpenTabs)+1)
+		for _, t := range w.state.OpenTabs {
+			keep[filepath.Clean(t)] = struct{}{}
+		}
+		if w.state.ActiveTab != "" {
+			keep[filepath.Clean(w.state.ActiveTab)] = struct{}{}
+		}
+		keep[clean] = struct{}{}
+		for k := range w.tabFileInfos {
+			if _, ok := keep[k]; !ok {
+				delete(w.tabFileInfos, k)
+			}
+		}
+	}
+}
+
 func (w *Workspace) canonicalOpenTabPath(clean string) string {
+	tabPath, _ := w.canonicalOpenTabPathWithInfo(clean)
+	return tabPath
+}
+
+func (w *Workspace) canonicalOpenTabPathWithInfo(clean string) (string, os.FileInfo) {
 	w.mu.RLock()
 	tabsSnap := append([]string(nil), w.state.OpenTabs...)
 	activeSnap := w.state.ActiveTab
 	folder := w.state.Folder
-	w.mu.RUnlock()
-
 	if activeSnap != "" && !slices.Contains(tabsSnap, activeSnap) {
 		tabsSnap = append(tabsSnap, activeSnap)
 	}
-	if existing := findExistingTabForFile(tabsSnap, clean); existing != "" {
-		return existing
+	// Fast O(N) path check avoids any filesystem stat when activating an open tab.
+	for _, t := range tabsSnap {
+		if t == clean || filepath.Clean(t) == clean {
+			w.mu.RUnlock()
+			return t, nil
+		}
 	}
-	if lstat, err := os.Lstat(clean); err == nil && lstat.Mode()&os.ModeSymlink != 0 {
+	var cachedInfos map[string]os.FileInfo
+	var bindings map[string]model.VerifiedFileTarget
+	if len(tabsSnap) > 0 {
+		cachedInfos = make(map[string]os.FileInfo, len(tabsSnap))
+		bindings = make(map[string]model.VerifiedFileTarget, len(tabsSnap))
+		for _, t := range tabsSnap {
+			ct := filepath.Clean(t)
+			if info := w.tabFileInfos[ct]; info != nil {
+				cachedInfos[t] = info
+			}
+			if b, ok := w.tabBindings[ct]; ok {
+				bindings[t] = b
+			}
+		}
+	}
+	w.mu.RUnlock()
+
+	// Single Lstat serves symlink resolution, open-tab identity match, and
+	// sync-open size threshold for regular files.
+	lstat, lstatErr := os.Lstat(clean)
+	var cleanInfo os.FileInfo
+	if lstatErr == nil && lstat.Mode()&os.ModeSymlink == 0 {
+		cleanInfo = lstat
+	}
+	if existing, discovered := findExistingTabForFileWithInfo(tabsSnap, clean, cleanInfo, cachedInfos, bindings); existing != "" {
+		if len(discovered) > 0 {
+			w.mu.Lock()
+			for k, info := range discovered {
+				w.setTabFileInfoLocked(filepath.Clean(k), info)
+			}
+			w.mu.Unlock()
+		}
+		return existing, cleanInfo
+	} else if len(discovered) > 0 {
+		w.mu.Lock()
+		for k, info := range discovered {
+			w.setTabFileInfoLocked(filepath.Clean(k), info)
+		}
+		w.mu.Unlock()
+	}
+
+	if lstatErr == nil && lstat.Mode()&os.ModeSymlink != 0 {
 		if realTarget, evalErr := filepath.EvalSymlinks(clean); evalErr == nil && realTarget != "" {
 			if folder != "" {
 				if realRoot, rootErr := filepath.EvalSymlinks(folder); rootErr == nil {
 					if rel, relErr := filepath.Rel(realRoot, realTarget); relErr == nil && rel != "." && filepath.IsLocal(rel) {
 						nbPath := filepath.Clean(filepath.Join(folder, rel))
 						if sameFileOnDisk(nbPath, realTarget) {
-							return nbPath
+							return nbPath, nil
 						}
 					}
 				}
 			}
-			return filepath.Clean(realTarget)
+			return filepath.Clean(realTarget), nil
 		}
 	}
-	return clean
+	return clean, cleanInfo
 }
 
 func mergeTabBindingOnReuse(tabPath string, existing, incoming model.VerifiedFileTarget) model.VerifiedFileTarget {
@@ -3176,14 +3253,24 @@ func (w *Workspace) cancelLoaderUnder(target string) {
 }
 
 func (w *Workspace) canOpenSyncFast(clean string) bool {
+	return w.canOpenSyncFastWithInfo(clean, nil)
+}
+
+func (w *Workspace) canOpenSyncFastWithInfo(clean string, info os.FileInfo) bool {
 	w.mu.RLock()
 	binding, hasBind := w.tabBindings[clean]
 	w.mu.RUnlock()
 	if hasBind && (binding.ConfineRoot != "" || binding.EnforceIdentity) {
 		return false
 	}
-	info, err := os.Lstat(clean)
-	if err != nil || !info.Mode().IsRegular() {
+	if info == nil {
+		var err error
+		info, err = os.Lstat(clean)
+		if err != nil {
+			return false
+		}
+	}
+	if !info.Mode().IsRegular() {
 		return false
 	}
 	limit := syncOpenThresholdBytes
@@ -3227,7 +3314,7 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		return errors.New("empty note path")
 	}
 	// Resolve aliases first so one file can never own two tabs or sessions.
-	clean := w.canonicalOpenTabPath(filepath.Clean(absPath))
+	clean, lstatInfo := w.canonicalOpenTabPathWithInfo(filepath.Clean(absPath))
 	w.mu.RLock()
 	_, hot := w.sessions[clean]
 	if !hot {
@@ -3243,7 +3330,7 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		hot = true
 	}
 
-	if hot || !mygo.App.IsReady() || w.canOpenSyncFast(clean) {
+	if hot || !mygo.App.IsReady() || w.canOpenSyncFastWithInfo(clean, lstatInfo) {
 		w.loader.cancelActive()
 		if err := w.ensureTabLoaded(clean); err != nil {
 			return err
@@ -3254,14 +3341,23 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		return nil
 	}
 	// Report missing or unreadable targets before leaving the current note.
-	if info, err := os.Stat(clean); err != nil {
-		return err
-	} else if !info.Mode().IsRegular() {
+	statInfo := lstatInfo
+	if statInfo == nil {
+		var err error
+		statInfo, err = os.Stat(clean)
+		if err != nil {
+			return err
+		}
+	}
+	if !statInfo.Mode().IsRegular() {
 		if err := w.ensureTabLoaded(clean); err != nil {
 			return err
 		}
 		return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
 	}
+	w.mu.Lock()
+	w.setTabFileInfoLocked(clean, statInfo)
+	w.mu.Unlock()
 
 	seq, ctx := w.loader.beginAsyncOpen(clean)
 	if err := w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false); err != nil {
@@ -4893,6 +4989,22 @@ func fileTreeEqual(a, b []model.FileEntry) bool {
 	return true
 }
 
+func fileTreeMetaEqual(a, b []model.FileEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := &a[i], &b[i]
+		if x.Path != y.Path || x.Name != y.Name || x.RawName != y.RawName ||
+			x.IsDir != y.IsDir || x.IsMarkdown != y.IsMarkdown ||
+			x.Identity != y.Identity ||
+			!fileTreeMetaEqual(x.Children, y.Children) {
+			return false
+		}
+	}
+	return true
+}
+
 // RescanNotebook rescans the active notebook directory using current ScanOptions.
 func (w *Workspace) RescanNotebook() {
 	_ = w.rescanNotebook()
@@ -4917,7 +5029,6 @@ func (w *Workspace) rescanNotebook() bool {
 		w.mu.Unlock()
 		return false
 	}
-	w.entriesRevision++
 	var changed bool
 	var scanErr string
 	if err != nil {
@@ -4926,11 +5037,15 @@ func (w *Workspace) rescanNotebook() bool {
 		w.lastScanErr = errStr
 		if changed {
 			scanErr = errStr
+			w.entriesRevision++
 		}
 	} else {
 		changed = !fileTreeEqual(w.entries, list)
 		w.lastScanErr = ""
-		w.entries = list
+		if changed || w.entries == nil || !fileTreeMetaEqual(w.entries, list) {
+			w.entries = list
+			w.entriesRevision++
+		}
 	}
 	w.mu.Unlock()
 	if err == nil && folder != "" && (changed || len(entries) == 0) {

@@ -902,8 +902,11 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 		w.ScheduleExternalReconcile("tree-changed", 40*time.Millisecond)
 		return false
 	}
-	w.entries, w.lastScanErr = list, ""
-	w.entriesRevision++
+	w.lastScanErr = ""
+	if changed || w.entries == nil || !fileTreeMetaEqual(w.entries, list) {
+		w.entries = list
+		w.entriesRevision++
+	}
 	return changed
 }
 

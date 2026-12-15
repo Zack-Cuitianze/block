@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"block/internal/files"
+	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
 )
@@ -101,17 +102,69 @@ func sameFileOnDisk(a, b string) bool {
 }
 
 func findExistingTabForFile(tabs []string, clean string) string {
+	matched, _ := findExistingTabForFileWithInfo(tabs, clean, nil, nil, nil)
+	return matched
+}
+
+func findExistingTabForFileWithInfo(
+	tabs []string,
+	clean string,
+	cleanInfo os.FileInfo,
+	cachedInfos map[string]os.FileInfo,
+	bindings map[string]model.VerifiedFileTarget,
+) (string, map[string]os.FileInfo) {
 	for _, t := range tabs {
-		if t == clean {
-			return t
+		if t == clean || filepath.Clean(t) == clean {
+			return t, nil
 		}
 	}
+	if len(tabs) == 0 || clean == "" {
+		return "", nil
+	}
+	if cleanInfo == nil {
+		info, err := os.Stat(clean)
+		if err != nil {
+			return "", nil
+		}
+		cleanInfo = info
+	}
+	cleanID := files.FileIdentityToken(cleanInfo, nil)
+	var discovered map[string]os.FileInfo
 	for _, t := range tabs {
-		if sameFileOnDisk(t, clean) {
-			return t
+		if t == "" {
+			continue
+		}
+		if cached := cachedInfos[t]; cached != nil {
+			if os.SameFile(cached, cleanInfo) {
+				return t, discovered
+			}
+			continue
+		}
+		if b, ok := bindings[t]; ok {
+			if b.FileInfo != nil {
+				if os.SameFile(b.FileInfo, cleanInfo) {
+					return t, discovered
+				}
+				continue
+			}
+			if cleanID != "" && b.FileIdentity != "" {
+				if cleanID == b.FileIdentity {
+					return t, discovered
+				}
+				continue
+			}
+		}
+		if ia, err := os.Stat(t); err == nil {
+			if discovered == nil {
+				discovered = make(map[string]os.FileInfo)
+			}
+			discovered[t] = ia
+			if os.SameFile(ia, cleanInfo) {
+				return t, discovered
+			}
 		}
 	}
-	return ""
+	return "", discovered
 }
 
 // OpenExternalTarget handles an external path passed from OS file associations,

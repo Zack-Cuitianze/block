@@ -29,9 +29,10 @@ const (
 	warmSessionMaxBytes int64 = 32 << 20
 	// syncOpenThresholdBytes allows small non-markdown files to open synchronously.
 	syncOpenThresholdBytes int64 = 64 << 10
-	// syncOpenMarkdownThresholdBytes allows local Markdown notes up to 512 KiB to
-	// parse and install synchronously (~1–5ms) without a loading frame or vsync hop.
-	syncOpenMarkdownThresholdBytes int64 = 512 << 10
+	// syncOpenMarkdownThresholdBytes allows small local Markdown notes up to 64 KiB
+	// to parse and install synchronously (~1ms) without a loading frame or vsync hop,
+	// while larger notes load asynchronously off the UI thread so clicking never stalls.
+	syncOpenMarkdownThresholdBytes int64 = 64 << 10
 	// maxConcurrentNoteLoads bounds background disk/parse workers under rapid clicking.
 	maxConcurrentNoteLoads = 2
 )
@@ -793,6 +794,7 @@ func (w *Workspace) installPreparedNoteOnMain(res preparedNoteLoad) {
 		v := res.verified
 		v.AbsPath = clean
 		w.tabBindings[clean] = v
+		w.setTabFileInfoLocked(clean, v.FileInfo)
 		w.mu.Unlock()
 		return
 	}
