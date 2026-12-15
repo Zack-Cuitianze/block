@@ -37,6 +37,9 @@ var (
 		NonMotion: true,
 	}
 
+	// FadeTail swaps the end of a line for a button, as a tab's title for its close button.
+	FadeTail = ui.Animation{Duration: 140 * time.Millisecond, Ease: motionEase, NonMotion: true}
+
 	// HeroSurfaceFade smoothly blends showcase card gradients and ambient glows
 	// across featured carousel slides in Oklab space.
 	HeroSurfaceFade = ui.Animation{

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"block/internal/icons"
@@ -18,13 +19,18 @@ import (
 
 // Tab metrics (thinkly-fast app_tabs_menu.rs / app_tabs.rs).
 const (
-	tabAnimMs           = 100
-	tabBasisW           = 220
-	tabMinW             = 120
-	tabEdgeFadeW        = 18
-	tabListMenuW        = 300
-	tabMaxW             = 220
-	tabCloseSlot        = 18
+	tabAnimMs    = 100
+	tabBasisW    = 220
+	tabMinW      = 120
+	tabEdgeFadeW = 18
+	tabListMenuW = 300
+	tabMaxW      = 220
+	tabCloseSlot = 18
+	// 只有选中的标签为常驻的关闭按钮多占一块宽度；其余标签左右留白对称，
+	// 悬停时文字尾部淡出，关闭按钮浮在上面，宽度不变。
+	tabActiveExtraW     = theme.Space6 + tabCloseSlot + theme.Space6 - theme.Space10
+	tabNaturalMinW      = 56 // 两三个字的短标签，悬停时也要留得下字
+	tabTailFadeW        = 20
 	singleTabMaxW       = 240
 	tabPillH            = 28
 	tabStripGap         = 6
@@ -64,11 +70,19 @@ func (d tabDragItem) tabBarDragInfo() ([]string, bool) {
 	return []string{d.Path}, true
 }
 
+// tabTextWidth measures with the chrome's font features, which widen some
+// glyphs (a capital I): without them a title that fits would be cut.
+func tabTextWidth(c *ui.Context, s string) float32 {
+	w, _ := c.MeasureText(0, ui.Span{Text: s, Size: theme.FontSmall, Weight: theme.WeightRegular,
+		Features: strings.Join(theme.UIFontFeatures(), ",")})
+	return w
+}
+
 func ghostPillWidth(c *ui.Context, label string, external bool) float32 {
 	if external && label == "" {
 		return tabGhostDefaultExtW
 	}
-	w, _ := c.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightRegular})
+	w := tabTextWidth(c, label)
 	w += 2*theme.Space10 + theme.IconInline + theme.Space6 + 4
 	return min(max(w, tabGhostMinW), tabGhostMaxW)
 }
@@ -279,10 +293,22 @@ func tabTransition() ui.ElementTransition {
 	}
 }
 
+// tabTailMask fades a pill's text out where its close button (or dirty dot)
+// shows; k is how far the button has come in.
+func tabTailMask(w, k float32) ui.LinearGradient {
+	end := max(w-theme.Space6-tabCloseSlot-theme.Space2, 1)
+	start := max(end-min(tabTailFadeW, (end-theme.Space10)*0.6), 0)
+	solid := ui.RGB(0, 0, 0)
+	tail := solid.Alpha(1 - k)
+	return ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+		{Color: solid, At: 0}, {Color: solid, At: start / w}, {Color: tail, At: end / w}, {Color: tail, At: 1},
+	}}
+}
+
 // multiTabStripChrome is the tab cell width that is not pills: padding, gaps,
-// the new-tab button and the drag spacer.
+// the active pill's close button, the new-tab button and the drag spacer.
 func multiTabStripChrome(n int) float32 {
-	gaps := float32(n-1) * tabStripGap
+	gaps := float32(n-1)*tabStripGap + tabActiveExtraW
 	if theme.GlassShellEnabled() {
 		return gaps + 2*theme.Space4 + theme.GlassCapsuleBtnSize + theme.Space2
 	}
@@ -362,10 +388,10 @@ func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
 			t.iconKey = sidebarRelPath(p.NotebookPath, path)
 		}
 		t.hasIcon, t.hasBadge, t.hasPlan = t.decorations(&p)
-		w, _ := c.MeasureText(0, ui.Span{Text: t.title, Size: theme.FontSmall, Weight: theme.WeightRegular})
-		w += theme.Space10 + theme.Space6 + tabCloseSlot + theme.Space6 + 4
+		w := tabTextWidth(c, t.title)
+		w += 2*theme.Space10 + 1
 		if t.suffix != "" {
-			sw, _ := c.MeasureText(0, ui.Span{Text: t.suffix, Size: theme.FontSmall, Weight: theme.WeightRegular})
+			sw := tabTextWidth(c, t.suffix)
 			w += theme.Space6 + sw
 		}
 		if t.external {
@@ -383,6 +409,7 @@ func measureTabStrip(c *ui.Context, p TitlebarProps) *tabStripMetrics {
 		if !m.glass {
 			w = min(w, tabMaxW)
 		}
+		w = max(w, tabNaturalMinW)
 		t.width, m.sorted[i] = w, w
 	}
 	slices.Sort(m.sorted)
@@ -520,7 +547,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		// Pill bounds lag a frame and a new pill still grows in: keep nudging
 		// for a short while instead of scrolling once from stale geometry.
 		if shouldReveal {
-			p.MenuState.tabRevealUntil = c.Now().Add(120 * time.Millisecond)
+			p.MenuState.tabRevealUntil = c.Now().Add(180 * time.Millisecond)
 			p.MenuState.tabRevealTarget = -1
 		}
 		shouldReveal = c.Now().Before(p.MenuState.tabRevealUntil)
@@ -545,7 +572,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			if showGhost && p.MenuState.GhostIndex == ix {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
-			renderMultiTab(c, p, ix, &metrics.tabs[ix], limit, shouldReveal, middleClosePath)
+			renderMultiTab(c, p, ix, &metrics.tabs[ix], limit, shouldReveal, !cellChanged && !viewportResized, middleClosePath)
 		}
 		if showGhost && p.MenuState.GhostIndex >= len(p.Tabs) {
 			renderTabGhostPill(c, p, p.MenuState)
@@ -837,12 +864,15 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	}
 }
 
-func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limit float32, shouldReveal bool, middleClosePath string) {
+func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limit float32, shouldReveal, animateWidth bool, middleClosePath string) {
 	pal := theme.Ocean()
 	path, label, dirSuffix, external := tab.path, tab.title, tab.suffix, tab.external
 	tabW := min(tab.width, limit)
 	truncated := tabW < tab.width-0.5
 	active := path == p.ActiveTab
+	if active {
+		tabW += tabActiveExtraW
+	}
 	dirty := p.IsDirty != nil && p.IsDirty(path)
 	a11yLabel := label
 	if dirSuffix != "" {
@@ -852,9 +882,13 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	if active && external {
 		pillPadL = theme.Space4
 	}
+	// The pill taking or losing its close button grows in step with its
+	// neighbours moving; a resized strip follows at once.
+	motion := tabTransition()
+	motion.Width = animateWidth
 	c.Key("tab:" + path)
-	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, pillPadL).Gap(theme.Space6).
-		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(tabTransition())
+	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, 0, 0, pillPadL).Gap(theme.Space6).
+		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(motion)
 	showPathTip := (external && !active) || (!external && dirSuffix != "")
 	if (showPathTip || truncated) && (p.MenuState == nil || !p.MenuState.anyOpen()) {
 		tip := label
@@ -915,9 +949,12 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	}
 
 	closeHover, closeClicked := false, false
-	closeBtn := func() {
+	tailSlot := func(el ui.Element) ui.Element {
+		return el.Absolute().Right(theme.Space6).Top((tabPillH-tabCloseSlot)/2).Size(tabCloseSlot, tabCloseSlot).Center()
+	}
+	closeBtn := func(opacity float32) {
 		c.Key("tab-close:" + path)
-		cb := ui.ButtonBase(c).Size(18, 18).Shrink(0).Center().Radius(theme.RadiusXS).
+		cb := tailSlot(ui.ButtonBase(c)).Opacity(opacity).Radius(theme.RadiusXS).
 			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close Tab %s"), label))
 		if theme.GlassShellEnabled() {
 			cb.Radius(theme.RadiusPill)
@@ -946,16 +983,37 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 		closeClicked = cb.Clicked()
 	}
 
+	// A pill cut off by the strip's edge keeps its whole title.
+	clipped := false
+	if m := p.MenuState; m != nil && m.tabStripRect.W > 0 {
+		if b := pill.Bounds(); b.W > 0 {
+			clipped = b.X < m.tabStripRect.X-0.5 || b.X+b.W > m.tabStripRect.X+m.tabStripRect.W+0.5
+		}
+	}
+	// FocusWithin keeps the close button reachable via keyboard Tab on any tab.
+	pointed := hovered || pill.FocusWithin()
+	tailTarget := float32(0)
+	if active || (!clipped && (pointed || dirty)) {
+		tailTarget = 1
+	}
+	tail := min(max(pill.AnimateTo("tab-tail", tailTarget, blockui.FadeTail), 0), 1)
+
 	var sel ui.Element
 	pill.Children(func() {
-		selPadL := theme.Space10
+		selPadL, selPadR := theme.Space10, theme.Space10
+		if active {
+			selPadR += tabActiveExtraW
+		}
 		if active && external {
 			renderExtPathButton(c, p, path)
 			selPadL = 0
 		}
-		sel = ui.ButtonBase(c.Key("tab-select:"+path)).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, selPadL).Gap(theme.Space6).
+		sel = ui.ButtonBase(c.Key("tab-select:"+path)).Grow(1).MinWidth(0).FillHeight().Padding(0, selPadR, 0, selPadL).Gap(theme.Space6).
 			AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
 			FocusRing(false).Role(ui.RoleTab).AccessSelected(active).Label(a11yLabel)
+		if !active && tail > 0.01 {
+			sel.MaskLinearGradient(tabTailMask(tabW, tail))
+		}
 		if p.OnReorderTab != nil {
 			var gate *blockui.DragGate
 			if p.MenuState != nil {
@@ -978,9 +1036,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			}
 			tabLabel(c, label, fg)
 			if dirSuffix != "" {
-				ui.Text(c, dirSuffix).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
-					FontWeight(theme.WeightRegular).TextColor(pal.MenuMuted).
-					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+				tabLabel(c, dirSuffix, pal.MenuMuted)
 			}
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
@@ -989,22 +1045,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 				renderTabPlanDot(c)
 			}
 		})
-		// The close slot is always reserved so a pill never changes width on hover.
-		// FocusWithin keeps the close button reachable via keyboard Tab on any tab.
-		bounds := pill.Bounds()
-		clipped := false
-		if m := p.MenuState; m != nil && m.tabStripRect.W > 0 && bounds.W > 0 {
-			clipped = bounds.X < m.tabStripRect.X-0.5 || bounds.X+bounds.W > m.tabStripRect.X+m.tabStripRect.W+0.5
-		}
 		switch {
-		case !active && clipped:
-			ui.Box(c).Size(tabCloseSlot, tabCloseSlot).Shrink(0)
-		case hovered || pill.FocusWithin() || (active && !dirty):
-			closeBtn()
-		case dirty:
-			ui.Box(c).Size(tabCloseSlot, tabCloseSlot).Shrink(0).Center().Children(func() { tabDirtyDot(c) })
-		default:
-			ui.Box(c).Size(tabCloseSlot, tabCloseSlot).Shrink(0)
+		case dirty && !pointed && tailTarget > 0:
+			tailSlot(ui.Box(c)).Opacity(tail).Children(func() { tabDirtyDot(c) })
+		case active || tail > 0.01:
+			closeBtn(tail)
 		}
 	})
 	if shouldReveal && active {
