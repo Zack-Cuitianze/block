@@ -388,6 +388,31 @@ func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.P
 	p.StrokePath(&path, 1.7, pal.Accent)
 }
 
+// Split off a solid stem in map coordinates. The first reverse dash adds
+// another 6 units, so the shaft extends past the arrow's 9-unit wings.
+// De Casteljau keeps both strokes on the original curve, even on tight bends.
+func (a *markerShape) relationStem() (x, y [5]float32) {
+	const stem = 8
+	lo, hi := float32(0), float32(1)
+	for range 16 {
+		t := (lo + hi) / 2
+		px, py := a.at(t)
+		dx, dy := px-a.x[3], py-a.y[3]
+		if dx*dx+dy*dy > stem*stem {
+			lo = t
+		} else {
+			hi = t
+		}
+	}
+	split := func(v [4]float32) [5]float32 {
+		mix := func(a, b float32) float32 { return lerpFloat32(a, b, lo) }
+		p, q, r := mix(v[0], v[1]), mix(v[1], v[2]), mix(v[2], v[3])
+		s, t := mix(p, q), mix(q, r)
+		return [5]float32{p, s, mix(s, t), t, r}
+	}
+	return split(a.x), split(a.y)
+}
+
 func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook) {
 	z := cam.Scale
 	if z <= 0 {
@@ -470,7 +495,8 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 				relW = max(2.2, 2.2*z)
 			}
 			u, v := a.x, a.y
-			path.MoveTo(x(u[0]), y(v[0])).CubeTo(x(u[1]), y(v[1]), x(u[2]), y(v[2]), x(u[3]), y(v[3])).Dash(0, 6*z, 5*z)
+			cx, cy := a.relationStem()
+			path.MoveTo(x(cx[2]), y(cy[2])).CubeTo(x(cx[1]), y(cy[1]), x(cx[0]), y(cy[0]), x(u[0]), y(v[0])).Dash(0, 6*z, 5*z)
 			p.StrokePath(&path, relW, relCol)
 			// Sample just before the tip so a flattened control arm still
 			// gives the arrow a direction. Painter.Line is axis-aligned.
@@ -481,6 +507,7 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 			dy /= length
 			var arrow ui.Path
 			arrow.Cap(ui.RoundCap).Join(ui.RoundJoin)
+			arrow.MoveTo(x(cx[2]), y(cy[2])).CubeTo(x(cx[3]), y(cy[3]), x(cx[4]), y(cy[4]), x(u[3]), y(v[3]))
 			arrow.MoveTo(x(u[3]+dx*9+dy*5), y(v[3]+dy*9-dx*5)).
 				LineTo(x(u[3]), y(v[3])).
 				LineTo(x(u[3]+dx*9-dy*5), y(v[3]+dy*9+dx*5))
