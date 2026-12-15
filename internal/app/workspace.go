@@ -9780,6 +9780,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					// Skipped while the narrow drawer shows the same sidebar, so the two never
 					// render it in one frame.
 					var glassTopFn, glassBrandFn func()
+					var sidebarHeader ui.Element
 					if glassShell {
 						headerWidth := tbProps.SidebarWidth
 						if headerWidth <= 0 {
@@ -9788,12 +9789,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						glassTopFn = func() {
 							header := tbProps
 							header.SidebarWidth = headerWidth
-							RenderGlassSidebarHeader(c, header)
+							sidebarHeader = RenderGlassSidebarHeader(c, header)
 						}
 						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", headerWidth) }
 					}
 					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
-					blockui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
+					tbProps.sidebarReveal = blockui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
 						if layout.SidebarDrawer {
 							ui.Box(c.Key("docked-sidebar-drawer-placeholder")).Width(layout.SidebarWidth).FillHeight()
 							return
@@ -9817,6 +9818,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							})
 						}
 					})
+
+					if glassShell && tbProps.sidebarMoving() {
+						// The dock builds its children before returning this frame's progress.
+						// Fade the actions before they slide under the window controls.
+						sidebarHeader.Opacity(smoothStep(tbProps.sidebarReveal)).IgnoreInput(true)
+					}
 
 					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
 					cardLeft := theme.SolidShellInset

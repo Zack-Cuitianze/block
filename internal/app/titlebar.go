@@ -226,6 +226,7 @@ type TitlebarProps struct {
 	// the editor and stack above its floating toolbars.
 	DeferMenus             func(fn func())
 	SidebarWide            bool
+	sidebarReveal          float32 // actual glass dock progress, including reversals
 	SidebarAutoHidden      bool
 	SidebarWidth           float32
 	InSettings             bool
@@ -675,7 +676,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 
 // RenderGlassSidebarHeader draws the top 52px row inside the floating glass
 // sidebar slab (center-aligned at Y=34 with traffic lights and floating capsules).
-func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
+func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) ui.Element {
 	tb := blockui.TitleBar(c)
 	leftLead := theme.Space8
 	if blockui.MacTrafficLightClear() {
@@ -742,8 +743,53 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 					p.OnNewNote()
 				}
 			}
+			// Keep the outgoing arrow pointing inward until the header leaves.
+			p.SidebarWide = true
 			renderSidebarToggleButton(c, p)
 		})
+	})
+	return hdr
+}
+
+func (p TitlebarProps) sidebarMoving() bool {
+	if p.SidebarWide {
+		return p.sidebarReveal < 1
+	}
+	return p.sidebarReveal > 0
+}
+
+// Keep the controls at their natural size and reveal their slot in step with
+// the dock. The arrows and tabs then move continuously, including on reversal.
+func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact, brand bool) {
+	update := !brand && p.HasUpdate && !compact
+	width := theme.GlassCapsuleBtnSize
+	if brand {
+		markW := blockui.AppMarkButtonWidth
+		if p.MenuState != nil && p.MenuState.BrandMenuAnchor.W > 0 {
+			markW = p.MenuState.BrandMenuAnchor.W
+		}
+		width += theme.Space2 + brandMarkGap + markW
+	} else if update {
+		width += theme.Space2 + brandMarkGap + theme.GlassCapsuleBtnSize
+	}
+	slot := ui.Row(c.Key("glass-expand-slot")).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center)
+	if p.sidebarMoving() {
+		t := 1 - p.sidebarReveal
+		slot.Width(width*t).Margin(0, -theme.Space2*p.sidebarReveal, 0, 0).
+			ClipX().Opacity(smoothStep(t)).IgnoreInput(true)
+	}
+	slot.Children(func() {
+		owner := !p.SidebarWide
+		p.SidebarWide = false
+		if compact {
+			p.SidebarExpandCueAt = time.Time{}
+		}
+		renderSidebarToggleButton(c, p)
+		if brand {
+			renderBrandMark(c, p, brandMarkGap, owner)
+		} else if update {
+			renderHiddenMarkUpdateButton(c, p, brandMarkGap)
+		}
 	})
 }
 
@@ -756,11 +802,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	vpW, _ := c.Size()
 
 	leftLead := theme.GlassShellPad
-	if !p.SidebarWide && blockui.MacTrafficLightClear() {
+	if blockui.MacTrafficLightClear() {
 		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
-	} else if !p.SidebarWide && tb.Left > 0 {
+	} else if tb.Left > 0 {
 		leftLead = max(leftLead, tb.Left-theme.GlassShellPad+theme.Space12)
 	}
+	collapsedLead := leftLead
+	leftLead += (theme.GlassShellPad - leftLead) * p.sidebarReveal
 	rightLead := theme.GlassShellPad
 	if blockui.WindowControlsDrawn() {
 		// tb.Right is in window coordinates and this row sits inside the card,
@@ -797,16 +845,31 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	}
 	blockui.Probe(bar, "titlebar")
 	// The paper column fixes this row's width independently of the capsules.
-	availW := bar.LayoutBounds().W
+	bounds := bar.LayoutBounds()
+	availW := bounds.W
 	if availW <= 0 && vpW > 0 {
 		availW = max(vpW-leftW-rightLead-2*theme.GlassShellPad, 1)
 	}
-	planTitlebar(c, p, availW, true)
-	compact := isTightTitlebar(availW)
-
+	// Decide what fits in the expanding slot at its final width. Using the
+	// moving bar's width would swap the wordmark halfway through the slide.
+	moving := p.sidebarMoving()
+	expandW := availW
+	if moving && bounds.W > 0 {
+		expandW = bounds.X + bounds.W - theme.GlassShellPad - collapsedLead
+	}
+	compact := isTightTitlebar(expandW)
+	expandProps := p
+	if moving {
+		expandProps.SidebarWide = false
+	}
+	planTitlebar(c, expandProps, expandW, true)
+	brand := !p.InSettings && !compact && titlebarBrandFits(c, p)
+	if moving {
+		planTitlebar(c, p, availW, true)
+	}
 	bar.Children(func() {
 		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav + optional left-rail plugins.
-		showExpand := !p.SidebarWide && !p.AIImmersive
+		showExpand := p.sidebarReveal < 1 && !p.AIImmersive
 		showNav := !p.InSettings && !p.AIImmersive
 		leftPluginsEnabled := !p.InSettings && !p.AIImmersive && p.PluginToolbarPosition == model.PluginToolbarLeftRail
 		hasLeftPlugins := false
@@ -818,6 +881,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			leftCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
+			if !showNav && !hasLeftPlugins && p.sidebarMoving() {
+				leftCap.Opacity(smoothStep(1 - p.sidebarReveal))
+			}
 			if !p.InSettings && !p.AIImmersive && p.OnSetPluginToolbarPosition != nil {
 				leftCapDropOver := false
 				if dragged, over := ui.DragOver[pluginButtonDragItem](leftCap); over && dragged.SlotID != "" {
@@ -838,16 +904,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			}
 			leftCap.Children(func() {
 				if showExpand {
-					navProps := p
-					if compact {
-						navProps.SidebarExpandCueAt = time.Time{}
-					}
-					renderSidebarToggleButton(c, navProps)
-					if !p.InSettings && !compact && titlebarBrandFits(c, p) {
-						renderBrandMark(c, p, brandMarkGap, true)
-					} else if p.HasUpdate && !compact {
-						renderHiddenMarkUpdateButton(c, p, brandMarkGap)
-					}
+					renderGlassExpandSlot(c, p, compact, brand)
 				}
 				if showNav {
 					backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
@@ -998,7 +1055,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			}
 		} else if glassTitlebarHasRightCapsule(p) {
 			rightCap := ui.Row(c.Key("glass-cap-tail")).Shrink(0).Height(theme.GlassCapsuleHeight)
-			findT := blockui.CapsuleMorphTo(rightCap, p.RenderFind != nil && p.FindActive != nil && p.FindActive())
+			finding := p.RenderFind != nil && p.FindActive != nil && p.FindActive()
+			findT := blockui.CapsuleMorphTo(rightCap, finding)
+			moving = moving || (finding && findT < 1) || (!finding && findT > 0)
 			// Keep the tab strip in place while the live controls move into the drawer header.
 			if m := p.MenuState; m != nil {
 				if b := rightCap.Bounds(); b.W > 0 {
@@ -1027,6 +1086,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			renderGlassTailCapsule(c, p, rightCap, findT, availW)
 		}
 	})
+
+	// A stationary pointer must not warm-trigger tooltips as buttons pass
+	// underneath. Shield pointer hits only, keeping the find field focused.
+	if moving {
+		ui.Box(c.Key("titlebar-motion-guard")).Absolute().Left(leftLead).Right(rightLead).
+			Top(theme.GlassShellPad).Height(theme.GlassCapsuleHeight).ZIndex(6).Hovered()
+	}
 
 	if p.DeferMenus != nil {
 		p.DeferMenus(func() { renderTitlebarMenus(c, p, availW) })
