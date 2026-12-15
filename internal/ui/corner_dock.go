@@ -57,6 +57,7 @@ type cornerDockSlot struct {
 	anchor    CornerDockAnchor
 	hasAnchor bool
 	items     []CornerDockItem
+	underH    float32 // height already drawn by RenderCornerDockUnderlay this frame
 }
 
 type cornerDockRegistry struct {
@@ -100,6 +101,7 @@ func BeginCornerDocks(c *ui.Context) {
 	for _, slot := range reg.docks {
 		slot.items = slot.items[:0]
 		slot.hasAnchor = false
+		slot.underH = 0
 	}
 }
 
@@ -153,6 +155,34 @@ func RegisterCornerDockItem(c *ui.Context, dockID string, item CornerDockItem) {
 	slot.items = append(slot.items, item)
 }
 
+// RenderCornerDockUnderlay renders dockID's items ordered before toasts (find bars)
+// right away, so chrome menus and modals drawn later in the frame cover them.
+// Toasts stay queued for RenderCornerDocks, which keeps them stacked below.
+// The dock's anchor must already be set.
+func RenderCornerDockUnderlay(c *ui.Context, dockID string) {
+	reg := cornerDockReg(c)
+	if reg == nil {
+		return
+	}
+	slot := reg.docks[dockID]
+	if slot == nil {
+		return
+	}
+	var under, rest []CornerDockItem
+	for _, it := range slot.items {
+		if it.Order < CornerDockOrderToast {
+			under = append(under, it)
+		} else {
+			rest = append(rest, it)
+		}
+	}
+	if len(under) == 0 {
+		return
+	}
+	slot.items = append(slot.items[:0], rest...)
+	slot.underH = renderCornerDockColumn(c, dockID+"-under", slot.anchor, under)
+}
+
 // RenderCornerDocks renders every corner dock that has registered items this frame,
 // stacking items vertically from top to bottom by Order, then clears the frame queue.
 func RenderCornerDocks(c *ui.Context) {
@@ -165,6 +195,7 @@ func RenderCornerDocks(c *ui.Context) {
 		for _, slot := range reg.docks {
 			slot.items = slot.items[:0]
 			slot.hasAnchor = false
+			slot.underH = 0
 		}
 	}()
 
@@ -173,33 +204,48 @@ func RenderCornerDocks(c *ui.Context) {
 		if slot == nil || len(slot.items) == 0 {
 			continue
 		}
-		slices.SortStableFunc(slot.items, func(a, b CornerDockItem) int {
-			return a.Order - b.Order
-		})
-		anchor := slot.anchor
-		gap := anchor.Gap
-		if gap <= 0 {
-			gap = theme.Space10
-		}
 		items := append([]CornerDockItem(nil), slot.items...)
-
-		ui.Overlay(c, func() {
-			col := ui.Column(c.Key("corner-dock-" + dockID)).Absolute()
-			top := anchor.Top
-			right := anchor.Right
-			if !anchor.Snap {
-				top = SpringPanelTo(col, "corner-dock-top-"+dockID, top)
-				right = SpringPanelTo(col, "corner-dock-right-"+dockID, right)
-			}
-			col.Top(top).Right(right).Gap(gap).AlignItems(ui.End).PassThrough()
-			if anchor.MaxWidth > 0 {
-				col.MaxWidth(anchor.MaxWidth)
-			}
-			col.Children(func() {
-				for _, it := range items {
-					it.Render(c)
-				}
+		if h := slot.underH; h > 0 {
+			items = append(items, CornerDockItem{
+				Order: CornerDockOrderFindBar,
+				Render: func(c *ui.Context) {
+					ui.Box(c.Key("corner-dock-under-spacer")).Width(1).Height(h).Shrink(0).PassThrough()
+				},
 			})
-		})
+		}
+		renderCornerDockColumn(c, dockID, slot.anchor, items)
 	}
+}
+
+// renderCornerDockColumn draws items top to bottom by Order at anchor and returns
+// the column's laid-out height.
+func renderCornerDockColumn(c *ui.Context, id string, anchor CornerDockAnchor, items []CornerDockItem) float32 {
+	slices.SortStableFunc(items, func(a, b CornerDockItem) int {
+		return a.Order - b.Order
+	})
+	gap := anchor.Gap
+	if gap <= 0 {
+		gap = theme.Space10
+	}
+	var height float32
+	ui.Overlay(c, func() {
+		col := ui.Column(c.Key("corner-dock-" + id)).Absolute()
+		top := anchor.Top
+		right := anchor.Right
+		if !anchor.Snap {
+			top = SpringPanelTo(col, "corner-dock-top-"+id, top)
+			right = SpringPanelTo(col, "corner-dock-right-"+id, right)
+		}
+		col.Top(top).Right(right).Gap(gap).AlignItems(ui.End).PassThrough()
+		if anchor.MaxWidth > 0 {
+			col.MaxWidth(anchor.MaxWidth)
+		}
+		height = col.Bounds().H
+		col.Children(func() {
+			for _, it := range items {
+				it.Render(c)
+			}
+		})
+	})
+	return height
 }

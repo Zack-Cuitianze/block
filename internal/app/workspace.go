@@ -10173,6 +10173,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				})
 			})
 		}
+		// Find bars belong to the note, so chrome menus and modals (global search) cover them.
+		if !aiImmersive && !inSettings {
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
+			blockui.RenderCornerDockUnderlay(c, blockui.CornerDockEditor)
+		}
 		w.flushChromePopups()
 
 		// 3. Modal Overlays (Search, About, Performance, Updater, Collab).
@@ -10186,8 +10191,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		case inSettings:
 			dockID = blockui.CornerDockWindow
 			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageSettings, tbProps))
-		default:
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
 		}
 		w.renderPluginOverlays(c, dockID)
 		if w.mindMapIntro != nil && !inSettings && !aiImmersive && activeStage == nil &&
