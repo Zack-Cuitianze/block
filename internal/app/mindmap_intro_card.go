@@ -11,7 +11,7 @@ import (
 
 func (w *Workspace) registerMindMapIntro(c *ui.Context) {
 	m := w.mindMapIntro
-	if !m.offer || m.path == "" && !m.failed {
+	if !m.offer {
 		return
 	}
 	bui.RegisterCornerDockItem(c, bui.CornerDockEditor, bui.CornerDockItem{
@@ -37,42 +37,24 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 	if m.appeared.IsZero() {
 		m.appeared = now
 	}
-	// A failed offline attempt doesn't spend the one invitation.
-	if m.path != "" && !m.shown {
-		m.markShown()
-	}
-	card := ui.Box(c.Key("mindmap-intro-card")).Shrink(0)
-	bui.FloatingSurface(card, bui.FloatingPopover)
-	_, _, inside := card.PointerPosition()
-	expand := card.FocusWithin()
-	if inside {
-		if m.hovered.IsZero() {
-			m.hovered = now
-		}
-		if remaining := 220*time.Millisecond - now.Sub(m.hovered); remaining > 0 {
-			c.After(remaining)
-		} else {
-			expand = true
-		}
-	} else {
-		m.hovered = time.Time{}
-	}
-	var reveal float32
-	if expand {
-		reveal = 1
+	m.markShown()
+	loading := m.cancel != nil
+	card, reveal := bui.CornerDockPreview(c, "mindmap-intro-card", width, theme.HeightControl+132, loading)
+	if loading && card.FocusWithin() && c.Shortcut(0, ui.KeyEscape) {
+		m.cancelDownload()
+		c.Invalidate()
 	}
 	growth := float32(1)
 	if !c.Preferences().ReduceMotion {
-		reveal = min(max(bui.RevealTo(card, "expand", reveal), 0), 1)
 		growth = min(1, max(0, float32(now.Sub(m.appeared))/float32(650*time.Millisecond)))
 		if growth < 1 {
 			c.Invalidate()
 		}
 	}
-	card.Size(theme.HeightControl+(width-theme.HeightControl)*reveal, theme.HeightControl+132*reveal).
-		Radius(theme.RadiusLG).Clip()
 	label := theme.Tr("在笔记里画思维导图", "Mind maps in notes")
-	if m.failed {
+	if loading {
+		label = theme.Tr("正在下载短片…", "Downloading…")
+	} else if m.failed {
 		label = theme.Tr("重试加载短片", "Retry download")
 	}
 	card.Children(func() {
@@ -85,19 +67,27 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 		// The pointer starts at the top right. Keep the close target out of its
 		// path while the card grows to the left and down.
 		if reveal > 0.94 {
+			closeLabel := theme.Tr("不再提醒", "Dismiss")
+			if loading {
+				closeLabel = theme.Tr("取消下载", "Cancel download")
+			}
 			closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
-				ID: "mindmap-intro-dismiss", Variant: bui.IconPlain, Label: theme.Tr("不再提醒", "Dismiss"),
+				ID: "mindmap-intro-dismiss", Variant: bui.IconPlain, Label: closeLabel,
 			}).Absolute().Right(theme.Space6).Bottom(theme.Space6)
 			bui.Probe(closeBtn, "mindmap-intro-dismiss")
 			if closeBtn.Clicked() {
-				m.markShown()
-				w.StopMindMapIntro()
+				if loading {
+					m.cancelDownload()
+				} else {
+					w.StopMindMapIntro()
+				}
 				c.Invalidate()
 				return
 			}
 		}
-		if play.Clicked() {
-			w.playIntroFilm(c)
+		if play.Clicked() && !loading {
+			w.playIntroFilm()
+			c.Invalidate()
 		}
 	})
 }
@@ -143,6 +133,12 @@ func drawIntroMap(p *ui.Painter, r ui.Rect, t, growth float32, label string) {
 		return
 	}
 	text(cx, cy, theme.Tr("极光之旅", "Aurora Trip"), theme.FontBody, pal.Text)
+	drawIntroFooter(p, r, label, "0:40", fade)
+}
+
+// Both offers use the same compact play cue, duration and dismiss target.
+func drawIntroFooter(p *ui.Painter, r ui.Rect, label, duration string, fade float32) {
+	pal := theme.Ocean()
 	y := r.Y + r.H - (theme.HeightControl/2 + theme.Space2)
 	p.Line(r.X+theme.Space12, y-(theme.HeightControl/2+theme.Space2), r.X+r.W-theme.Space12, y-(theme.HeightControl/2+theme.Space2), 1, pal.Hairline.Over(pal.Menu).Alpha(fade))
 	var play ui.Path
@@ -155,5 +151,9 @@ func drawIntroMap(p *ui.Painter, r ui.Rect, t, growth float32, label string) {
 	span := ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text.Alpha(fade)}
 	_, h := p.MeasureText(0, span)
 	p.RichText(x+theme.Space16, y-h/2, 0, span)
-	text(r.X+r.W-56, y, "0:40", theme.FontMeta, pal.TextSecondary)
+	if r.W >= 232 {
+		span = ui.Span{Text: duration, Size: theme.FontMeta, Weight: theme.WeightControl, Color: pal.TextSecondary.Alpha(fade)}
+		width, height := p.MeasureText(0, span)
+		p.RichText(r.X+r.W-56-width/2, y-height/2, 0, span)
+	}
 }

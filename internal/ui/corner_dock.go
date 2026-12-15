@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -80,6 +81,37 @@ func FindBarHeight(replacing bool) float32 {
 		h += theme.HeightControl + theme.Space4
 	}
 	return h
+}
+
+// CornerDockPreview expands a compact top-right affordance on deliberate
+// hover or keyboard focus. Its content stays inert until a button is pressed.
+func CornerDockPreview(c *ui.Context, key string, width, height float32, pinned bool) (ui.Element, float32) {
+	card := ui.Box(c.Key(key)).Shrink(0)
+	FloatingSurface(card, FloatingPopover)
+	hovered := ui.Local(card, "preview-hover", func() time.Time { return time.Time{} })
+	expand := pinned || card.FocusWithin()
+	if _, _, inside := card.PointerPosition(); inside {
+		if hovered.IsZero() {
+			*hovered = c.Now()
+		}
+		if remaining := 220*time.Millisecond - c.Now().Sub(*hovered); remaining > 0 {
+			c.After(remaining)
+		} else {
+			expand = true
+		}
+	} else {
+		*hovered = time.Time{}
+	}
+	var reveal float32
+	if expand {
+		reveal = 1
+	}
+	if !c.Preferences().ReduceMotion {
+		reveal = min(max(RevealTo(card, "expand", reveal), 0), 1)
+	}
+	card.Size(theme.HeightControl+(width-theme.HeightControl)*reveal,
+		theme.HeightControl+(height-theme.HeightControl)*reveal).Radius(theme.RadiusLG).Clip()
+	return card, reveal
 }
 
 // CornerDockAnchor defines the top-right anchor and layout constraints for a corner dock.

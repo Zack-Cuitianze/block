@@ -25,6 +25,9 @@ type AICreatorHooks struct {
 
 // Controller bridges Block's Settings UI with the App Store catalog and installed plugin Supervisor.
 type Controller struct {
+	// OnPlayCollaborationIntro is bound once by the desktop host at startup.
+	OnPlayCollaborationIntro func()
+
 	sup         *plugins.Supervisor
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore

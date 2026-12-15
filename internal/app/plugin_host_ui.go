@@ -47,6 +47,7 @@ const (
 var errHostClosing = errors.New("host is shutting down")
 
 type pluginToast struct {
+	noticeID      string
 	ID            uint64
 	PluginID      string
 	Message       string
@@ -426,6 +427,7 @@ func (h *pluginHostUI) enqueueToast(req plugins.ToastRequest, noticeID string) p
 		}
 		h.nextToastID++
 		toast := pluginToast{
+			noticeID:      noticeID,
 			ID:            h.nextToastID,
 			PluginID:      "",
 			Message:       msg,
@@ -881,6 +883,10 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 			stack.Children(func() {
 				for i, toast := range visible {
 					t := toast
+					if t.noticeID == collabNoticeID && t.Action != nil {
+						h.renderCollabIntro(c, t, maxW)
+						continue
+					}
 					toneCol := pal.Accent
 					borderCol := pal.MenuBorder
 					switch t.Tone {

@@ -582,7 +582,7 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 			renderStoreDetailDownloads(c, entry)
 		})
 
-		renderStoreDetailMeta(c, entry, locale)
+		renderStoreDetailMeta(c, ctrl, entry, locale)
 
 		renderStoreDetailTabs(c, ctrl, preview, entry, installedApp)
 		errMsg := storeErr
@@ -823,7 +823,7 @@ func renderStoreDetailDownloads(c *ui.Context, entry plugins.StoreAppEntry) {
 
 // renderStoreDetailMeta lays version, author and repository on one quiet line
 // under the title, then the permissions as small tags.
-func renderStoreDetailMeta(c *ui.Context, entry plugins.StoreAppEntry, locale string) {
+func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreAppEntry, locale string) {
 	pal := theme.Ocean()
 	indent := theme.StoreDetailIconBox + theme.Space16
 	ver := strings.TrimSpace(entry.Version)
@@ -864,6 +864,19 @@ func renderStoreDetailMeta(c *ui.Context, entry plugins.StoreAppEntry, locale st
 				if repo != "" {
 					sep()
 					renderStoreDetailRepoLink(c, repo)
+				}
+				if entry.ID == plugins.CollaborationEntry().ID && entry.IsBundled() && ctrl.OnPlayCollaborationIntro != nil {
+					sep()
+					icon := icons.Video
+					btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID: "store-collab-intro", Label: theme.Tr("播放演示", "Watch demo"),
+						Leading: &icon, Style: bui.ButtonLink, CompactText: true, PaddingX: theme.Space4,
+					})
+					bui.Probe(btn, "store-collab-intro")
+					if btn.Clicked() {
+						ctrl.OnPlayCollaborationIntro()
+						c.Invalidate()
+					}
 				}
 			})
 		}

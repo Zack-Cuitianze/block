@@ -131,6 +131,7 @@ type Workspace struct {
 	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
 	videoHandoff     *videoHandoff
 	mindMapIntro     *mindMapIntro
+	introPlayer      *introPlayback
 	palette          CommandPalette
 	quick            *modals.QuickNoteController
 	searchWin        *modals.SearchWindowController
@@ -551,6 +552,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	w.pluginsUI.SetOnSuggestPlugin(func(_ plugins.Category) {
 		w.modals.OpenFeedbackWithCategory("idea")
 	})
+	w.pluginsUI.OnPlayCollaborationIntro = w.playCollabIntro
 	w.pluginsUI.SetOnOpenStore(func() {
 		w.OpenSettings(modals.TabAppStore)
 	})
@@ -8902,7 +8904,7 @@ func (w *Workspace) isVideoTheaterOpen() bool {
 	if w == nil {
 		return false
 	}
-	if w.videoHandoff != nil || w.mindMapIntro != nil && w.mindMapIntro.theater.Active {
+	if w.videoHandoff != nil || w.introPlayer != nil && w.introPlayer.theater.Active {
 		return true
 	}
 	if surf := w.ActiveSurface(); surf != nil && surf.IsVideoTheaterActive() {

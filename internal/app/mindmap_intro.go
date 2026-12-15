@@ -11,28 +11,19 @@ import (
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
-	bui "block/internal/ui"
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
 
 // One offer per local profile, independent of notebooks, tabs and app updates.
 // Only the primary process arms it, never window activation or a tray restore.
 type mindMapIntro struct {
-	marker       string
-	offer, shown bool
-	lang         model.LanguageMode
-	cancel       context.CancelFunc
-	download     sync.Mutex
-	path         string
-	failed       bool
-
-	compatibility, resumePlayback bool
-
-	appeared, hovered time.Time
-	player            *ui.VideoPlayer
-	controls          bui.VideoControlState
-	theater           bui.VideoTheaterState
+	marker                string
+	offer, shown          bool
+	lang                  model.LanguageMode
+	cancel                context.CancelFunc
+	download              sync.Mutex
+	failed, compatibility bool
+	appeared              time.Time
 }
 
 func (w *Workspace) StartMindMapIntro() {
@@ -50,32 +41,33 @@ func (w *Workspace) StartMindMapIntro() {
 		return
 	}
 	w.mindMapIntro = &mindMapIntro{marker: marker, offer: err == nil}
-	w.loadIntroFilm()
+	if w.mindMapIntro.offer {
+		w.RequestRedraw()
+	}
 }
 
-func (w *Workspace) loadIntroFilm() {
-	m := w.mindMapIntro
-	if m.cancel != nil {
+func (m *mindMapIntro) cancelDownload() {
+	if m != nil && m.cancel != nil {
 		m.cancel()
+		m.cancel = nil
+	}
+}
+
+// Only reached from the play button, or its codec fallback. Do not inspect
+// cached video, open a connection, or prepare a player just to show the card.
+func (w *Workspace) playIntroFilm() {
+	m := w.mindMapIntro
+	if m == nil || m.cancel != nil || w.introPlayer != nil {
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
-	m.lang, m.path, m.failed = theme.Language(), "", false
-	compatibility := m.compatibility
-	lang := m.lang
+	lang := theme.Language()
+	compatibility := m.compatibility && m.lang == lang
+	m.lang, m.failed = lang, false
 	film := localizedIntroFilm(lang, compatibility)
 	cache := filepath.Join(w.dataDir, "cache", "mindmap-intro")
-	// Let first launch settle, and debounce rapid changes in Settings.
-	delay := 1200 * time.Millisecond
-	if m.offer {
-		delay = 150 * time.Millisecond
-	}
 	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
 		m.download.Lock()
 		if ctx.Err() != nil {
 			m.download.Unlock()
@@ -89,22 +81,30 @@ func (w *Workspace) loadIntroFilm() {
 			path = localizedIntroFilm(lang, true).prepare(ctx, cache, true)
 		}
 		m.download.Unlock()
-		if ctx.Err() == nil {
-			w.RunOnMain(func() {
-				if ctx.Err() != nil || w.mindMapIntro != m {
-					return
-				}
-				m.path, m.failed = path, path == ""
-				if path != "" {
-					m.compatibility = compatibility
-				}
-				if m.resumePlayback && path != "" {
-					m.resumePlayback = false
-					w.openIntroFilm()
-				}
-				w.RequestRedraw()
-			})
+		if ctx.Err() != nil {
+			return
 		}
+		w.RunOnMain(func() {
+			if ctx.Err() != nil || w.mindMapIntro != m {
+				return
+			}
+			m.cancelDownload()
+			w.RequestRedraw()
+			if lang != theme.Language() || w.introPlayer != nil {
+				return
+			}
+			if path == "" {
+				m.failed = true
+				return
+			}
+			m.compatibility = compatibility
+			player, err := video.Open(path)
+			if err != nil {
+				w.introPlaybackFailed()
+				return
+			}
+			w.showIntroPlayer(player, mindMapFilm)
+		})
 	}()
 }
 
@@ -120,28 +120,13 @@ func (m *mindMapIntro) markShown() {
 	m.shown = true
 }
 
-func (w *Workspace) closeIntroPlayer() {
-	m := w.mindMapIntro
-	if m == nil || m.player == nil {
-		return
-	}
-	m.theater.Exit()
-	m.player.Pause()
-	m.player.Close()
-	m.player = nil
-	m.controls = bui.VideoControlState{}
-	m.hovered = time.Time{}
-}
-
-// StopMindMapIntro frees this session's resources. An interrupted first preload
-// stays on disk for the next launch. All files are outside the notebook.
+// StopMindMapIntro releases this session's film on dismissal or quit.
 func (w *Workspace) StopMindMapIntro() {
+	w.closeIntroPlayer()
 	m := w.mindMapIntro
 	if m == nil {
 		return
 	}
-	m.cancel()
-	w.closeIntroPlayer()
 	w.mindMapIntro = nil
 	if m.shown {
 		dir := filepath.Join(w.dataDir, "cache", "mindmap-intro")
@@ -168,70 +153,17 @@ func cleanIntroCache(dir, keep string) {
 	}
 }
 
-func (w *Workspace) playIntroFilm(c *ui.Context) {
-	m := w.mindMapIntro
-	if m.path == "" {
-		if m.failed {
-			w.loadIntroFilm()
-		}
-		return
-	}
-	w.openIntroFilm()
-	c.Invalidate()
-}
-
-func (w *Workspace) openIntroFilm() {
-	m := w.mindMapIntro
-	player, err := video.Open(m.path)
-	if err != nil {
-		w.introPlaybackFailed()
-		return
-	}
-	// Cover only Block's current content area. Leave the OS window (including
-	// an already fullscreen window) untouched on both entry and exit.
-	m.theater = bui.VideoTheaterState{Active: true}
-	m.player = player
-	player.SetMuted(false).SetLoop(false).Play()
-}
-
 // Some native players report missing HEVC support only after playback starts.
 func (w *Workspace) introPlaybackFailed() {
 	m := w.mindMapIntro
-	if !m.compatibility {
-		m.compatibility, m.resumePlayback = true, true
-		w.loadIntroFilm()
+	if m == nil || m.lang != theme.Language() {
 		return
 	}
+	if !m.compatibility {
+		m.compatibility = true
+		w.playIntroFilm()
+		return
+	}
+	m.failed = true
 	w.notify(theme.Tr("无法播放思维导图短片", "Unable to play the mind map film"), "error")
-}
-
-func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
-	m := w.mindMapIntro
-	if m == nil {
-		return false
-	}
-	if m.player == nil {
-		if m.lang != theme.Language() {
-			w.loadIntroFilm()
-		}
-		return false
-	}
-	switch {
-	case !m.theater.Active:
-		w.closeIntroPlayer()
-	case m.player.Err() != nil:
-		w.closeIntroPlayer()
-		w.introPlaybackFailed()
-	case m.player.Ended() && !m.player.Loop():
-		w.StopMindMapIntro()
-	default:
-		bui.ClearWebViewHoles()
-		ui.Box(c.Key("workspace-root")).Fill().Background(theme.Ocean().LightboxStageBG())
-		bui.RenderVideoTheater(c, m.player, &m.controls, &m.theater, bui.VideoPlayerOptions{
-			ID: "mindmap-intro", Label: theme.Tr("思维导图", "Mind Maps"),
-		})
-		return true
-	}
-	c.Invalidate()
-	return false
 }
