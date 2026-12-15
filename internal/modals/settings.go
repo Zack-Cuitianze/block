@@ -731,6 +731,9 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					sbPadTop, sbPadLeft = 0, theme.Space8
 				}
 				nav := ui.Column(c.Key("settings-sidebar-content")).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2)
+				if scrollH := sbScroll.Bounds().H; scrollH > 0 {
+					nav.MinHeight(scrollH)
+				}
 				navHeight = nav.Bounds().H
 				nav.Children(func() {
 					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
@@ -902,7 +905,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								}
 							}
 
-							ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Height(theme.Space10)
+							ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Grow(1).MinHeight(theme.Space12)
 							ui.Column(c.Key("settings-extensions-card")).FillWidth().Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space4).
 								Gap(theme.Space2).Radius(theme.RadiusLG).Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
 								for j, ent := range storeEntries {
