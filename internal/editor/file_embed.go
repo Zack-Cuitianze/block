@@ -26,7 +26,7 @@ type fileEmbedHost interface {
 	PickEmbedFile(func(string))
 }
 
-const defaultEmbedHeight = 420
+const defaultEmbedHeight = 480
 
 type fileEmbed struct {
 	link                           string
