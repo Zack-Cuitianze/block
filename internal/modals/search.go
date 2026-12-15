@@ -1743,11 +1743,11 @@ func renderSearchBodyView(c *ui.Context, pal theme.Palette, st *searchPaletteSta
 			hits     []model.SearchHit
 			selected int
 		)
-		side := ui.Column(c.Key("search-side")).FillHeight().MinWidth(0).Gap(theme.Space4)
+		side := ui.Column(c.Key("search-side")).FillHeight().Gap(theme.Space4)
 		if showPreview {
 			side.Width(listW - searchPanelPad).Shrink(0)
 		} else {
-			side.Grow(1)
+			side.Grow(1).MinWidth(0)
 		}
 		side.Children(func() {
 			opts.header()
