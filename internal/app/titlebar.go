@@ -83,7 +83,12 @@ type TabMenuState struct {
 	drawerHeaderW, drawerProgress          float32
 	fixedTailW, tailExtraW, nextTailExtraW float32
 	// findTailW is the page actions' width, where the find capsule grows from and shrinks back to.
-	findTailW float32
+	findTailW     float32
+	findOwner     string
+	findSource    bool
+	railRemaining float32
+	railMeasuring bool
+	listMotion    tabListMotion
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW float32
 	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
@@ -226,6 +231,7 @@ type TitlebarProps struct {
 	// the editor and stack above its floating toolbars.
 	DeferMenus             func(fn func())
 	SidebarWide            bool
+	dockLeft, dockRight    float32
 	sidebarReveal          float32 // actual glass dock progress, including reversals
 	SidebarAutoHidden      bool
 	SidebarWidth           float32
@@ -288,9 +294,13 @@ type TitlebarProps struct {
 	// Find in the right glass capsule: while FindActive, RenderFind replaces the
 	// page actions there (live is false while it animates shut) and FindWidth
 	// is the width it will take.
-	FindActive func() bool
-	FindWidth  func(c *ui.Context, maxInputW float32) float32
-	RenderFind func(c *ui.Context, live bool, maxInputW float32)
+	FindActive   func() bool
+	FindWidth    func(c *ui.Context, maxInputW float32) float32
+	RenderFind   func(c *ui.Context, live bool, maxInputW float32)
+	fileClipLeft float32
+	sourceFind   *sourceFindCapsule
+	pins         *titlebarPins
+	updateSlot   titlebarUpdateSlot
 
 	MenuState *TabMenuState
 
@@ -789,6 +799,15 @@ func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact, brand bool) 
 // hovering at the top of the solid paper card (navigation capsule, tab/breadcrumb
 // capsule, and right action capsule) while leaving empty space draggable.
 func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
+	// AfterExits waits for the old header alone, independently of the paper
+	// and sidebar transitions. The outgoing copy has no input handlers.
+	ui.Box(c.Key("glass-titlebar-host")).Absolute().Left(0).Right(0).Top(0).
+		Height(theme.GlassTopOverlayClear).ZIndex(5).PassThrough().Children(func() {
+		renderGlassTitlebarRow(c, p)
+	})
+}
+
+func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	pal := theme.Ocean()
 	tb := blockui.TitleBar(c)
 	vpW, _ := c.Size()
@@ -810,10 +829,8 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		rightLead = tb.Right + theme.Space8
 	}
 
-	leftW := leftLead
-	if p.SidebarWide {
-		leftW = p.SidebarWidth + theme.GlassShellPad
-	}
+	leftLead += p.dockLeft
+	rightLead += p.dockRight
 	viewportResized := false
 	if m := p.MenuState; m != nil && vpW > 0 {
 		if m.lastViewportW > 0 && vpW != m.lastViewportW {
@@ -826,9 +843,20 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		m.lastViewportW = vpW
 	}
 
-	c.Key("titlebar")
+	key := "titlebar"
+	if p.InSettings {
+		key = "settings-titlebar"
+	}
+	c.Key(key)
 	bar := ui.Row(c).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
-		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).ZIndex(5).DragWindow()
+		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).DragWindow()
+	if !testing.Testing() && !c.Preferences().ReduceMotion {
+		bar.Transition(ui.ElementTransition{
+			Duration: 75 * time.Millisecond, Ease: ui.CubicBezier(0.42, 0, 0.58, 1),
+			Colors: true, AfterExits: true,
+			Enter: &ui.Motion{Opacity: 0}, Exit: &ui.Motion{Opacity: 0},
+		})
+	}
 	if p.StartupReveal {
 		bar.Opacity(p.RevealOpacity)
 	}
@@ -840,8 +868,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	bounds := bar.LayoutBounds()
 	availW := bounds.W
 	if availW <= 0 && vpW > 0 {
-		availW = max(vpW-leftW-rightLead-2*theme.GlassShellPad, 1)
+		availW = max(vpW-leftLead-rightLead-2*theme.GlassShellPad, 1)
 	}
+	p.updateSlot = planGlassUpdate(c, bar, p)
 	// Decide what fits in the expanding slot at its final width. Using the
 	// moving bar's width would swap the wordmark halfway through the slide.
 	moving := p.sidebarMoving()
@@ -859,6 +888,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	if moving {
 		planTitlebar(c, p, availW, true)
 	}
+	if !p.InSettings && !p.AIImmersive && p.MenuState != nil {
+		p.pins = planGlassPins(bar, p, vpW, availW)
+	}
 	bar.Children(func() {
 		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav + optional left-rail plugins.
 		showExpand := p.sidebarReveal < 1 && !p.AIImmersive
@@ -869,10 +901,12 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			leftInline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
 			hasLeftPlugins = len(leftInline) > 0
 		}
+		var navW float32
 		if showExpand || showNav || hasLeftPlugins {
 			leftCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
+			navW = leftCap.LayoutBounds().W
 			if !showNav && !hasLeftPlugins && p.sidebarMoving() {
 				leftCap.Opacity(smoothStep(1 - p.sidebarReveal))
 			}
@@ -1010,6 +1044,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			})
 		})
 
+		if p.MenuState != nil {
+			p.MenuState.railRemaining = 0
+			p.MenuState.railMeasuring = false
+			if p.pins != nil {
+				p.MenuState.railRemaining = -p.pins.delta
+			}
+		}
 		// 3. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {
 			if glassTitlebarHasRightCapsule(p) {
@@ -1018,6 +1059,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					capSurface = blockui.GlassToolbarFieldCapsuleSurface
 				}
 				pad := theme.Space12
+				if p.RenderSettingsTrailing == nil && p.SidebarWide {
+					pad *= min(1, p.updateSlot.shown/theme.GlassCapsuleBtnSize)
+				}
 				if p.SettingsStoreDetail {
 					// The detail action owns its padding so the capsule edges are clickable.
 					pad = 0
@@ -1047,8 +1091,17 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			}
 		} else if glassTitlebarHasRightCapsule(p) {
 			rightCap := ui.Row(c.Key("glass-cap-tail")).Shrink(0).Height(theme.GlassCapsuleHeight)
+			blockui.Probe(rightCap, "glass-cap-tail")
 			finding := p.RenderFind != nil && p.FindActive != nil && p.FindActive()
 			findT := blockui.CapsuleMorphTo(rightCap, finding)
+			if !finding && findT > 0 && (p.RenderFind == nil || p.MenuState == nil || p.MenuState.findOwner != p.ActiveTab || p.MenuState.findSource != (p.sourceFind != nil)) {
+				// A different document must never inherit the previous input.
+				findT = rightCap.Jump("capsule-morph", 0)
+			}
+			if finding && p.MenuState != nil {
+				p.MenuState.findOwner = p.ActiveTab
+				p.MenuState.findSource = p.sourceFind != nil
+			}
 			moving = moving || (finding && findT < 1) || (!finding && findT > 0)
 			// Keep the tab strip in place while the live controls move into the drawer header.
 			if m := p.MenuState; m != nil {
@@ -1075,7 +1128,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				}
 				m.drawerHeaderW = 0
 			}
-			renderGlassTailCapsule(c, p, rightCap, findT, availW)
+			renderGlassTailCapsule(c, p, rightCap, findT, availW, navW)
 		}
 	})
 
@@ -1095,12 +1148,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 func glassTitlebarHasRightCapsule(p TitlebarProps) bool {
 	if p.InSettings {
-		return p.RenderSettingsTrailing != nil || !p.SidebarWide || showTitlebarUpdate(p.Update.Status)
+		return p.RenderSettingsTrailing != nil || !p.SidebarWide || p.updateSlot.shown > 0 || showTitlebarUpdate(p.Update.Status)
 	}
 	return !p.AIImmersive && hasTitlebarTail(p)
 }
 
-func renderSourceStatusText(c *ui.Context, status string, isError bool) {
+func renderSourceStatusText(c *ui.Context, p TitlebarProps, isError bool) {
+	status := p.SourceStatus
 	pal := theme.Ocean()
 	col := pal.TextSecondary
 	if isError {
@@ -1109,6 +1163,7 @@ func renderSourceStatusText(c *ui.Context, status string, isError bool) {
 	txt := ui.Text(c, status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(col).MaxWidth(140).SingleLine().Ellipsis("…")
 	if theme.GlassShellEnabled() {
 		txt.PaddingX(theme.Space6)
+		p.revealFileTool(txt)
 	}
 	if isError {
 		blockui.RichTooltip(c, txt, blockui.TooltipSpec{
@@ -1128,46 +1183,34 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 	isSaveError := p.SourceStatus != "" && !isReadOnlyHint
 	showStatus := isSaveError || (p.SourceStatus != "" && (vpW <= 0 || (vpW >= 860 && (availW <= 0 || availW >= 620))))
 	rendered := false
-	segOpts := blockui.SegmentedControlOptions{InCapsule: true}
 	switch surface {
-	case SurfaceSVG:
+	case SurfaceSVG, SurfaceHTML:
 		if showStatus {
-			renderSourceStatusText(c, p.SourceStatus, isSaveError)
+			renderSourceStatusText(c, p, isSaveError)
 			rendered = true
 		}
 		if renderOpenInBrowserButton(c, p, availW) {
 			rendered = true
 		}
-		svgIdx := 0
-		if p.SVGShowSource {
-			svgIdx = 1
-		}
-		if blockui.SegmentedControlWithOptions(c, "svg-mode", &svgIdx, []blockui.SegmentOption{
-			{ID: "svg-mode-preview", Label: theme.Tr("预览", "Preview")},
-			{ID: "svg-mode-source", Label: theme.Tr("源码", "Source")},
-		}, segOpts) && p.OnSelectSVGSource != nil {
-			p.OnSelectSVGSource(svgIdx == 1)
-		}
-		rendered = true
-	case SurfaceHTML:
-		if showStatus {
-			renderSourceStatusText(c, p.SourceStatus, isSaveError)
-			rendered = true
-		}
-		if renderOpenInBrowserButton(c, p, availW) {
-			rendered = true
-		}
-		if p.HTMLHasSource {
-			htmlIdx := 0
-			if p.HTMLShowSource {
-				htmlIdx = 1
+		if surface == SurfaceSVG || p.HTMLHasSource {
+			mode, source, selectSource := "svg-mode", p.SVGShowSource, p.OnSelectSVGSource
+			if surface == SurfaceHTML {
+				mode, source, selectSource = "html-mode", p.HTMLShowSource, p.OnSelectHTMLSource
 			}
-			if blockui.SegmentedControlWithOptions(c, "html-mode", &htmlIdx, []blockui.SegmentOption{
-				{ID: "html-mode-preview", Label: theme.Tr("预览", "Preview")},
-				{ID: "html-mode-source", Label: theme.Tr("源码", "Source")},
-			}, segOpts) && p.OnSelectHTMLSource != nil {
-				p.OnSelectHTMLSource(htmlIdx == 1)
+			idx := 0
+			if source {
+				idx = 1
 			}
+			segment := ui.Row(c.Key("file-mode")).Shrink(0)
+			p.revealFileTool(segment)
+			segment.Children(func() {
+				if blockui.SegmentedControlWithOptions(c, mode, &idx, []blockui.SegmentOption{
+					{ID: mode + "-preview", Label: theme.Tr("预览", "Preview")},
+					{ID: mode + "-source", Label: theme.Tr("源码", "Source")},
+				}, blockui.SegmentedControlOptions{InCapsule: true}) && selectSource != nil {
+					selectSource(idx == 1)
+				}
+			})
 			rendered = true
 		}
 	case SurfaceMediaPreview:
@@ -1176,7 +1219,7 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 		}
 	case SurfaceCode:
 		if showStatus {
-			renderSourceStatusText(c, p.SourceStatus, isSaveError)
+			renderSourceStatusText(c, p, isSaveError)
 			rendered = true
 		}
 	}
@@ -1198,6 +1241,7 @@ func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bo
 		opts.Radius = theme.RadiusPill
 	}
 	openBtn := blockui.IconButton(c, icons.LinkOpen, opts)
+	p.revealFileTool(openBtn)
 	if openBtn.Clicked() && p.OnOpenExternal != nil {
 		p.OnOpenExternal()
 	}
@@ -1219,6 +1263,7 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) b
 		opts.Radius = theme.RadiusPill
 	}
 	openBtn := blockui.IconButton(c, icons.LinkOpen, opts)
+	p.revealFileTool(openBtn)
 	if openBtn.Clicked() && p.OnOpenInBrowser != nil {
 		p.OnOpenInBrowser()
 	}
@@ -1242,6 +1287,7 @@ func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) bool
 		opts.Radius = theme.RadiusPill
 	}
 	btn := blockui.IconButton(c, def.Icon, opts)
+	p.revealFileTool(btn)
 	if btn.Clicked() && p.OnToggleSourceWrap != nil {
 		p.OnToggleSourceWrap()
 	}
@@ -1281,6 +1327,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					outOpts.ChromeHover = true
 				}
 				outBtn := blockui.IconButton(c, part.Icon, outOpts)
+				p.revealFileTool(outBtn)
 				if outBtn.Clicked() && p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.0 / 1.2)
 				}
@@ -1309,6 +1356,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					}
 				})
 				blockui.Probe(pctBtn, id+"-pct")
+				p.revealFileTool(pctBtn)
 				if pctBtn.Clicked() && p.OnPreviewActual != nil {
 					p.OnPreviewActual()
 				}
@@ -1326,6 +1374,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					inOpts.ChromeHover = true
 				}
 				inBtn := blockui.IconButton(c, part.Icon, inOpts)
+				p.revealFileTool(inBtn)
 				if inBtn.Clicked() && p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.2)
 				}
@@ -1356,6 +1405,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					}
 				})
 				blockui.Probe(fitBtn, id+"-fit")
+				p.revealFileTool(fitBtn)
 				if fitBtn.Clicked() && p.OnPreviewFit != nil {
 					p.OnPreviewFit()
 				}

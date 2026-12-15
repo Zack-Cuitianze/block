@@ -9905,7 +9905,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								})
 								if glassShell {
 									blockui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
-									RenderGlassTitlebarOverlay(c, tbProps)
 								}
 							})
 						})
@@ -10041,6 +10040,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											// keep their native glyph and punctuation shapes.
 											noteArea.FontFeatures()
 										}
+										var findHost *TitlebarProps
+										if glassShell && glassTitlebarHasRightCapsule(tbProps) {
+											findHost = &tbProps
+										}
 										noteArea.Children(func() {
 											switch {
 											case activeStage != nil && !activeStage.FullWindow:
@@ -10059,7 +10062,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													w.RenderHTMLPreview(c, paperPal, activeSurf)
 												} else {
 													activeSurf.Render(
-														c, previewTop,
+														c, previewTop, findHost,
 														func(p string) {
 															if mygo.App.IsReady() {
 																mygo.Shell.ShowItemInFolder(p)
@@ -10076,7 +10079,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												w.renderNoteSource(c, activeSess)
+												w.renderNoteSource(c, activeSess, findHost)
 												w.syncCollabFrame(activeSess, activeTab)
 											case activeSess != nil:
 												headlessLock := !mygo.App.IsReady()
@@ -10165,7 +10168,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 								if glassShell {
 									blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
-									RenderGlassTitlebarOverlay(c, tbProps)
 								} else {
 									w.chatDockP = blockui.DockPanelHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
 										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
@@ -10207,6 +10209,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 							w.chatDockP = max(w.chatDockP, feedbackP)
 						}
+					}
+					if glassShell {
+						// The outgoing header stays in shell coordinates even if the
+						// settings sidebar and the notebook sidebar differ in width.
+						tbProps.dockLeft = tbProps.sidebarReveal * (layout.SidebarWidth + dockGap)
+						if !inSettings {
+							tbProps.dockRight = w.chatDockP * (layout.ChatWidth + dockGap)
+						}
+						RenderGlassTitlebarOverlay(c, tbProps)
 					}
 				})
 			}

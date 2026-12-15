@@ -45,7 +45,7 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32, glass bool) {
 	if resolveTitlebarSurface(p) != SurfaceEmpty {
 		fixed += size + gap
 	}
-	budget := width - max(fixed, m.fixedTailW) - pluginCenterNeed(p)
+	budget := width - max(fixed, m.fixedTailW) - p.updateSlot.target - pluginCenterNeed(p)
 	initial := budget
 	divider := 1 + 2*theme.Space2 + gap
 	m.showFeedback, m.showCollab, m.showAI = false, false, false

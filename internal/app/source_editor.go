@@ -619,7 +619,7 @@ func sourceCodeFont() string {
 
 // renderSourceEditor shows non-Markdown text as a full-bleed code editor (Zed/VS Code
 // style): gutter flush left, current-line band, syntax colors, no paper margins.
-func (s *TabSurface) renderSourceEditor(c *ui.Context) {
+func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) {
 	s.applyPendingSaveResult()
 	pal := theme.Ocean()
 	st := s.ensureCodeState()
@@ -632,17 +632,11 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 	st.LineHeight = 1.54
 	st.SoftWrap = sourceSoftWrap
 	st.Theme = sourceEditorTheme(pal)
-	findRendered := false
-	var findBarBounds ui.Rect
+	find := sourceFindFrame{inCapsule: findHost != nil}
 	st.Bindings = sourceFindBindings(st.Bindings)
-	st.RenderFindBar = func(ctx *ui.Context, bar ui.Element, f *codeed.FindBar) {
-		findRendered = true
-		findBarBounds = bar.Bounds()
-		// The bar keeps its size at every text zoom, and so do its tips.
-		blockui.WithMenuScale(1, func() { renderSourceFindBar(ctx, bar, f) })
-	}
+	st.RenderFindBar = find.render
 
-	right, bottom := s.scrollbars.Prepare(c, st, s.findOpen)
+	right, bottom := s.scrollbars.Prepare(c, st, s.findOpen && !find.inCapsule)
 	s.tabArrows.Prepare(c, st)
 	c.Key("source-surface:" + s.Path)
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
@@ -667,13 +661,14 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 			}
 		}
 	})
-	if findRendered != s.findOpen {
-		s.findOpen = findRendered
+	find.attach(outer, findHost)
+	if find.open != s.findOpen {
+		s.findOpen = find.open
 		c.Invalidate()
 	}
 	handleCodeEditorFallbackShortcuts(c, ed, st, s.findOpen, s.shortcutsAllowed)
 	s.scrollbars.Observe(c, outer, ed, st)
-	s.tabArrows.Observe(c, ed, st, findBarBounds)
+	s.tabArrows.Observe(c, ed, st, find.bounds)
 
 	if v := st.Buffer.Version(); v != s.codeVersion {
 		s.codeVersion = v

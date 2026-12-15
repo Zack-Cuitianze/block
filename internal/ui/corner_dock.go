@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"math"
 	"slices"
+	"strings"
 
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -31,6 +33,41 @@ func CornerDockTopOffset(hasToolbar bool) float32 {
 		return theme.GlassTopOverlayClear
 	}
 	return theme.GlassShellPad
+}
+
+// FindCapsuleMinInput is the resting query width when the rail has room.
+const FindCapsuleMinInput float32 = 120
+
+// FindCapsuleInputWidth shares the same resting width and input-method
+// allowance between note and source queries.
+func FindCapsuleInputWidth(c *ui.Context, query, compose string, composing bool, maxW float32) float32 {
+	// Text still being composed by an input method is not in the query yet.
+	textW, _ := c.MeasureText(0, ui.Span{Text: query + compose, Size: theme.FontBody})
+	if composing && compose == "" {
+		textW += theme.Space24 * 2
+	}
+	holdW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("查找…", "Find…"), Size: theme.FontBody})
+	w := float32(math.Ceil(float64(max(textW, holdW)))) + theme.Space8
+	// An empty or short query still gets a field wide enough to read as one.
+	return min(max(w, min(FindCapsuleMinInput, maxW)), max(maxW, theme.Space24*2))
+}
+
+// FindCapsuleCountWidth uses the same tabular figures as the visible
+// counter, so moving from one match to the next leaves the field in place.
+func FindCapsuleCountWidth(c *ui.Context, text string) float32 {
+	if text == "" {
+		return 0
+	}
+	features := strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")
+	w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontSmall, Features: features})
+	return theme.Space8 + float32(math.Ceil(float64(w))) + theme.Space4
+}
+
+// FindCapsuleCount draws the count or the no-match / invalid-query message.
+func FindCapsuleCount(c *ui.Context, text string, color ui.Color) {
+	ui.Row(c.Key("find-count")).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
+		ApplyUIFontFeatures(ui.Text(c, text).FontSize(theme.FontSmall).TextColor(color).SingleLine(), "tnum")
+	})
 }
 
 // FindBarHeight includes both borders and the optional second row in note and source views.

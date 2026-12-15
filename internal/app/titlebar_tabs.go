@@ -522,7 +522,52 @@ func renderTabPlanDot(c *ui.Context) {
 	blockui.Tooltip(c, dot, theme.Tr("AI 待审阅修改", "Pending AI edit"))
 }
 
-// renderTabStrip renders the titlebar tab pills (thinkly-fast render_tab_pill).
+// Track the list button against the space lost by the strip, rather than
+// starting a second timed animation after the toolbar has moved.
+type tabListMotion struct {
+	start, end, from float32
+}
+
+func (m *TabMenuState) tabListProgress(strip ui.Element, glass bool, centerW float32, count int) float32 {
+	if glass && count > 1 && !m.TabListOpen && centerW > 0 {
+		if m.railMeasuring {
+			return m.tabListT
+		}
+		if m.railRemaining != 0 {
+			if !m.tabsOverflow {
+				m.listMotion = tabListMotion{}
+				return strip.Jump("capsule-morph", 0)
+			}
+			// Once the pills are at their minima, tabsFitW is their width
+			// without the list button. Stop as soon as they fit again.
+			lost := m.tabsFitW - centerW
+			end := max(0, lost+m.railRemaining)
+			if end <= 0.5 {
+				end = 0
+			}
+			a := &m.listMotion
+			if a.start == a.end || end-a.end > 0.5 || end-a.end < -0.5 {
+				// A reversal keeps the visible fraction, even when a third
+				// document with a different tool width interrupts the move.
+				*a = tabListMotion{start: lost, end: end, from: m.tabListT}
+				if m.tabListT == 0 && end > 0 {
+					a.start = 0
+				}
+			}
+			if a.end != a.start {
+				t := smoothStep((lost - a.start) / (a.end - a.start))
+				target := float32(0)
+				if a.end > 0 {
+					target = 1
+				}
+				return strip.Jump("capsule-morph", a.from+(target-a.from)*t)
+			}
+		}
+	}
+	m.listMotion = tabListMotion{}
+	return blockui.CapsuleMorphTo(strip, count > 1 && (m.tabsOverflow || m.TabListOpen))
+}
+
 // renderTabStrip lays out the pills; past their tabMinW minimum the strip scrolls.
 func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, viewportResized bool) {
 	// Pills are sized from the last frame's cell width: ask for one more
@@ -562,7 +607,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
 		m.tabsFitW = used
 		// The list button eases in and out, and the pills yield to it in step.
-		m.tabListT = blockui.CapsuleMorphTo(strip, len(p.Tabs) > 1 && (m.tabsOverflow || m.TabListOpen))
+		m.tabListT = m.tabListProgress(strip, metrics.glass, centerW, len(p.Tabs))
 		listMoving = m.tabListT > 0 && m.tabListT < 1
 		if m.tabListT > 0 {
 			listW := float32(theme.ChromeBoxSize) + tabStripGap
@@ -1210,7 +1255,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 			gap = theme.Space2
 		}
 		slot.Width(opts.Size*t).Margin(0, 0, 0, -gap*(1-t)).ClipX().Opacity(smoothStep(t)).
-			IgnoreInput(!m.tabsOverflow && !m.TabListOpen)
+			IgnoreInput((theme.GlassShellEnabled() || !m.tabsOverflow) && !m.TabListOpen)
 	}
 	var btn ui.Element
 	slot.Children(func() { btn = blockui.IconButton(c, icons.ChevronDown, opts) })

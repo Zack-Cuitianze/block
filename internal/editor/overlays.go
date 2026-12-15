@@ -295,28 +295,14 @@ func (s *Session) renderFindBar(c *ui.Context) {
 
 // findCapsuleInputWidth sizes the capsule's query field to its text, within maxW.
 func (s *Session) findCapsuleInputWidth(c *ui.Context, maxW float32) float32 {
-	// Text still being composed by an input method is not in the query yet.
-	textW, _ := c.MeasureText(0, ui.Span{Text: s.findQuery + s.findCompose, Size: theme.FontBody})
-	if s.findComposing && s.findCompose == "" {
-		textW += theme.Space24 * 2
-	}
-	holdW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("查找…", "Find…"), Size: theme.FontBody})
-	w := float32(math.Ceil(float64(max(textW, holdW)))) + theme.Space8
-	// An empty or short query still gets a field wide enough to read as one.
-	return clampFloat32(w, min(findCapsuleMinInput, maxW), max(maxW, theme.Space24*2))
+	return appUi.FindCapsuleInputWidth(c, s.findQuery, s.findCompose, s.findComposing, maxW)
 }
-
-// findCapsuleMinInput is the capsule query field's resting width.
-const findCapsuleMinInput float32 = 120
 
 // FindCapsuleWidth is the width RenderFindCapsule will take, so the titlebar
 // can grow its capsule toward it before the content is laid out.
 func (s *Session) FindCapsuleWidth(c *ui.Context, maxInputW float32) float32 {
 	w := theme.Space10 + s.findCapsuleInputWidth(c, maxInputW) + theme.GlassCapsuleBtnSize
-	if count := s.findCountText(); count != "" {
-		countW, _ := c.MeasureText(0, ui.Span{Text: count, Size: theme.FontSmall})
-		w += theme.Space8 + float32(math.Ceil(float64(countW))) + theme.Space4
-	}
+	w += appUi.FindCapsuleCountWidth(c, s.findCountText())
 	if len(s.findMatches) > 0 {
 		w += 2 * theme.GlassCapsuleBtnSize
 	}
@@ -356,9 +342,7 @@ func (s *Session) RenderFindCapsule(c *ui.Context, live bool, maxInputW float32)
 			})
 		}
 		if count := s.findCountText(); count != "" {
-			ui.Row(c.Key("find-count")).Shrink(0).Padding(0, theme.Space4, 0, theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, count).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			})
+			appUi.FindCapsuleCount(c, count, pal.TextSecondary)
 		}
 		button := func(id string, icon icons.Icon, label, shortcut string) bool {
 			return appUi.IconButton(c, icon, appUi.IconButtonOptions{
@@ -417,14 +401,13 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 	appUi.InputEditMenu(in)
 	appUi.Probe(in, "find-input")
 	// Remember what the input method is composing so the capsule can make room for it.
-	in.HandleInput(func(ev ui.InputEvent) bool {
+	in.ObserveInput(func(ev ui.InputEvent) {
 		switch ev.Kind {
 		case ui.InputCompose:
 			s.findCompose = ev.Text
 		case ui.InputText:
 			s.findCompose = ""
 		}
-		return false
 	})
 	if s.findComposing = in.Composing(); !s.findComposing {
 		s.findCompose = ""

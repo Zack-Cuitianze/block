@@ -49,7 +49,6 @@ func hasTitlebarTail(p TitlebarProps) bool {
 // renderTitlebarTail keeps pinned tools next to their drawer, before page actions.
 func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
 	glassMode := theme.GlassShellEnabled()
-	vpW, _ := c.Size()
 	pad := float32(titlebarActionTrailing)
 	if glassMode {
 		pad = 0
@@ -84,50 +83,27 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 			}
 		}
 		m.tailExtraW = m.nextTailExtraW
+		if p.pins != nil && pos != model.PluginToolbarLeftRail {
+			m.tailExtraW += p.pins.delta
+		}
 	}
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	renderCapsuleDivider := func() {
 		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
 	}
 	tail.Children(func() {
-		hasContextTools := false
-		contextDividerDrawn := false
-		if surface != SurfaceNote {
-			hasContextTools = renderNonNoteTitlebarChrome(c, p, surface, availW)
-		}
-		ensureContextDivider := func() {
-			if glassMode && hasContextTools && !contextDividerDrawn {
-				renderCapsuleDivider()
-				contextDividerDrawn = true
-			}
+		if glassMode {
+			renderGlassFileTools(c, p, surface, group, availW, renderCapsuleDivider)
+		} else {
+			renderFileTools(c, p, surface, group, availW, nil)
 		}
 		plugins.ForEachTitlebarTailSlot(group, func(slotID string) {
 			switch slotID {
-			case plugins.TitlebarSlotWrap:
-				if renderSourceWrapButton(c, p, availW) {
-					hasContextTools = true
-				}
-			case plugins.TitlebarSlotZoom:
-				if !isTightTitlebar(availW) && glassMode && hasContextTools {
-					renderCapsuleDivider()
-				}
-				zoomID := "tb-img-zoom"
-				if surface == SurfaceSVG {
-					zoomID = "tb-svg-zoom"
-				}
-				if renderZoomCluster(c, zoomID, p, availW) {
-					hasContextTools = true
-				}
 			case plugins.TitlebarSlotPlugins:
 				if pos != model.PluginToolbarLeftRail && pos != model.PluginToolbarAfterAI {
-					inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
-					if len(inline) > 0 {
-						ensureContextDivider()
-					}
 					renderPluginTitlebarButtons(c, p, false, true, availW)
 				}
 			case plugins.TitlebarSlotFeedback:
-				ensureContextDivider()
 				renderTitlebarTools(c, p, availW, renderCapsuleDivider)
 			case plugins.TitlebarSlotAI:
 				if pos == model.PluginToolbarAfterAI {
@@ -140,7 +116,6 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 					pluginsRenderedAfterAI = true
 				}
 				if showMore {
-					ensureContextDivider()
 					renderPageMorePill(c, p, group, availW)
 				}
 			}
@@ -153,6 +128,10 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 // titlebar space, plus optional hairline dividers. When no inline buttons exist it
 // returns immediately without drawing an empty divider.
 func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, dividerAfter bool, availW float32) {
+	if p.pins != nil {
+		p.pins.render(c, p, dividerBefore, dividerAfter)
+		return
+	}
 	vpW, _ := c.Size()
 	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
 	if len(inline) == 0 {
@@ -440,7 +419,10 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 	reveal := blockui.RevealTo(pill, "pillReveal", target)
 	inset := pillInset * reveal
 	pill.Height(pillHeight + inset).Padding(inset)
-	blockui.AnimateSurfaceColors(pill, bg, border, true)
+	blockui.AnimateSurfaceColors(pill, bg, border, !theme.GlassShellEnabled())
+	if theme.GlassShellEnabled() && reveal > 0 {
+		pill.Border(reveal, border)
+	}
 	pill.Children(func() {
 		moreDef, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotMore)
 		// Leaving a send-capable group (e.g. Markdown -> source): keep the send

@@ -224,7 +224,7 @@ func (w *Workspace) toggleNoteSource(tab string, sess *editor.Session) {
 	w.RequestRedraw()
 }
 
-func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
+func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHost *TitlebarProps) {
 	pal := theme.Ocean()
 	w.mu.RLock()
 	tab := w.noteSource.tab
@@ -276,17 +276,11 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 	st.LineHeight = 1.54
 	st.SoftWrap = true
 	st.Theme = sourceEditorTheme(pal)
-	findRendered := false
-	var findBarBounds ui.Rect
+	find := sourceFindFrame{inCapsule: findHost != nil}
 	st.Bindings = sourceFindBindings(st.Bindings)
-	st.RenderFindBar = func(ctx *ui.Context, bar ui.Element, f *codeed.FindBar) {
-		findRendered = true
-		findBarBounds = bar.Bounds()
-		// The bar keeps its size at every text zoom, and so do its tips.
-		blockui.WithMenuScale(1, func() { renderSourceFindBar(ctx, bar, f) })
-	}
+	st.RenderFindBar = find.render
 
-	right, bottom := w.noteSource.scrollbars.Prepare(c, st, findOpen)
+	right, bottom := w.noteSource.scrollbars.Prepare(c, st, findOpen && !find.inCapsule)
 	w.noteSource.tabArrows.Prepare(c, st)
 	c.Key("note-source:" + tab)
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
@@ -315,17 +309,18 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session) {
 			ed.Focus()
 		}
 	})
-	if findRendered != findOpen {
+	find.attach(outer, findHost)
+	if find.open != findOpen {
 		w.mu.Lock()
 		if w.noteSourceActiveLocked(tab) && w.noteSource.st == st {
-			w.noteSource.findOpen = findRendered
+			w.noteSource.findOpen = find.open
 		}
 		w.mu.Unlock()
 		c.Invalidate()
 	}
-	handleCodeEditorFallbackShortcuts(c, ed, st, findRendered, allowFallback)
+	handleCodeEditorFallbackShortcuts(c, ed, st, find.open, allowFallback)
 	w.noteSource.scrollbars.Observe(c, outer, ed, st)
-	w.noteSource.tabArrows.Observe(c, ed, st, findBarBounds)
+	w.noteSource.tabArrows.Observe(c, ed, st, find.bounds)
 
 	w.mu.RLock()
 	prevVer := w.noteSource.codeVersion

@@ -19,6 +19,52 @@ func shortcutLabel(mac, other string) string {
 	return other
 }
 
+func sourceFindShortcuts(bar ui.Element, f *codeed.FindBar) {
+	if theme.IsMacOS() {
+		if bar.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+			f.Previous()
+		} else if bar.Shortcut(ui.Cmd, ui.KeyG) {
+			f.Next()
+		}
+	} else {
+		if bar.Shortcut(ui.Shift, ui.KeyF3) {
+			f.Previous()
+		} else if bar.Shortcut(0, ui.KeyF3) {
+			f.Next()
+		}
+	}
+}
+
+func sourceQueryInput(c *ui.Context, f *codeed.FindBar, width float32) ui.Element {
+	pal := theme.Ocean()
+	in := ui.TextInputBase(c.Key("source-find-input"), f.Query()).Width(width).Height(theme.HeightCompact).
+		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
+		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("source-find-input").FocusRing(false)
+	f.QueryInput(in)
+	blockui.InputEditMenu(in)
+	blockui.Probe(in, "source-find-input")
+	return in
+}
+
+func sourceFindOptions(c *ui.Context, sensitive, regex *bool) {
+	sourceFindOption(c, sensitive, "Aa", theme.Tr("区分大小写", "Match case"))
+	sourceFindOption(c, regex, ".*", theme.Tr("正则表达式", "Regular expression"))
+}
+
+func sourceFindStatus(f *codeed.FindBar) (string, int, bool) {
+	count, cur := f.Matches()
+	switch {
+	case f.Err() != nil:
+		return theme.Tr("无效", "Invalid"), 0, true
+	case *f.Query() == "":
+		return "", 0, false
+	case count == 0:
+		return theme.Tr("无结果", "No results"), 0, false
+	default:
+		return fmt.Sprintf("%d / %d", cur+1, count), count, false
+	}
+}
+
 // renderSourceFindBar replaces the code editor's stock find bar with a slim
 // one matching the note find bar: one row, replace folded behind a chevron,
 // only the case and regex options kept.
@@ -41,19 +87,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
 	bar.TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
 	blockui.Probe(bar, "source-find-bar")
-	if theme.IsMacOS() {
-		if bar.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
-			f.Previous()
-		} else if bar.Shortcut(ui.Cmd, ui.KeyG) {
-			f.Next()
-		}
-	} else {
-		if bar.Shortcut(ui.Shift, ui.KeyF3) {
-			f.Previous()
-		} else if bar.Shortcut(0, ui.KeyF3) {
-			f.Next()
-		}
-	}
+	sourceFindShortcuts(bar, f)
 	bar.Children(func() {
 		ui.Column(c).Gap(theme.Space4).Children(func() {
 			ui.Row(c.Key("source-find-row")).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
@@ -72,29 +106,17 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				}
 				icons.DrawAnimated(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), *f.Query() != "")
 
-				in := ui.TextInputBase(c.Key("source-find-input"), f.Query()).Width(sourceFindInputW).Height(theme.HeightCompact).
-					Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-					Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("source-find-input").FocusRing(false)
+				in := sourceQueryInput(c, f, sourceFindInputW)
 				if glassShell {
 					in.Shrink(1).MinWidth(2 * theme.Space24)
 				}
-				f.QueryInput(in).OnTextKey(blockui.TakeHostChord)
-				blockui.InputEditMenu(in)
-				blockui.Probe(in, "source-find-input")
+				in.OnTextKey(blockui.TakeHostChord)
 
-				sourceFindOption(c, f.CaseSensitive(), "Aa", theme.Tr("区分大小写", "Match case"))
-				sourceFindOption(c, f.Regexp(), ".*", theme.Tr("正则表达式", "Regular expression"))
-
-				count, cur := f.Matches()
-				countText, countColor := "", pal.TextSecondary
-				switch {
-				case f.Err() != nil:
-					countText, countColor = theme.Tr("无效", "Invalid"), pal.Danger
-				case *f.Query() == "":
-				case count == 0:
-					countText = theme.Tr("无结果", "No results")
-				default:
-					countText = fmt.Sprintf("%d / %d", cur+1, count)
+				sourceFindOptions(c, f.CaseSensitive(), f.Regexp())
+				countText, count, invalid := sourceFindStatus(f)
+				countColor := pal.TextSecondary
+				if invalid {
+					countColor = pal.Danger
 				}
 				ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
 					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontMeta).TextColor(countColor).SingleLine(), "tnum")
@@ -125,7 +147,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				}
 			})
 			if canReplace && f.Replacing() {
-				renderSourceReplaceRow(c, f)
+				renderSourceReplaceRow(c, f, nil)
 			}
 		})
 	})
@@ -149,36 +171,69 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	})
 }
 
-func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar) {
+func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindView) {
 	pal := theme.Ocean()
 	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).
 		Transition(blockui.CascadeItemTransition(0, true)).Children(func() {
-		ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
-
-		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(sourceFindInputW).Height(theme.HeightCompact).
+		inputW := sourceFindInputW
+		if view == nil {
+			ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
+		} else {
+			inputW = 132
+		}
+		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(inputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label("source-find-replace-input").FocusRing(false)
 		if theme.GlassShellEnabled() {
 			in.Shrink(1).MinWidth(2 * theme.Space24)
 		}
-		f.ReplacementInput(in).OnTextKey(blockui.TakeHostChord)
+		f.ReplacementInput(in)
+		if view == nil {
+			in.OnTextKey(blockui.TakeHostChord)
+		} else {
+			sourceFindShortcuts(in, f)
+			if !in.Submitted() && in.Shortcut(ui.Cmd, ui.KeyEnter) {
+				f.ReplaceAll()
+				c.Invalidate()
+			}
+			in.OnTextKey(blockui.WithHostChords(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyTab && k.Mods == ui.Shift {
+					view.focusQuery = true
+					return true
+				}
+				return false
+			}))
+			if view.focusReplace {
+				in.Focus()
+				view.focusReplace = false
+			}
+			if in.Submitted() {
+				c.Invalidate()
+			}
+		}
 		blockui.InputEditMenu(in)
 		blockui.Probe(in, "source-find-replace-input")
 
 		ui.Box(c).Grow(1)
 		count, _ := f.Matches()
 		none := count == 0
-		if blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
-			ID: "source-find-replace-one", Label: theme.Tr("替换", "Replace"), Style: blockui.ButtonGhost,
-			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
-		}).Clicked() {
-			f.Replace()
+		replaceButton := func(id, label string) bool {
+			btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+				ID: id, Label: label, Style: blockui.ButtonGhost,
+				Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
+			})
+			if view != nil {
+				btn.KeepFocus()
+			}
+			return btn.Clicked()
 		}
-		if blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
-			ID: "source-find-replace-all", Label: theme.Tr("全部替换", "Replace all"), Style: blockui.ButtonGhost,
-			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
-		}).Clicked() {
+		if replaceButton("source-find-replace-one", theme.Tr("替换", "Replace")) {
+			f.Replace()
+			c.Invalidate()
+		}
+		if replaceButton("source-find-replace-all", theme.Tr("全部替换", "Replace all")) {
 			f.ReplaceAll()
+			c.Invalidate()
 		}
 	})
 }

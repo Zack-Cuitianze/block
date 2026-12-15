@@ -224,6 +224,7 @@ const (
 
 // ActionButtonOptions configures optional sizing and layout overrides for ActionButtonWithOptions.
 type ActionButtonOptions struct {
+	TabularLabelWidth  float32 // fixed, right-aligned numeric label beside a stationary leading icon
 	ID                 string
 	Label              string
 	AccessibilityLabel string
@@ -483,6 +484,9 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 			}
 		}
 		txt := ui.Text(c, opts.Label).FontSize(fontSize).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(fg).SingleLine()
+		if opts.TabularLabelWidth > 0 {
+			ApplyUIFontFeatures(txt.Width(opts.TabularLabelWidth).TextAlign(ui.End).Shrink(0), "tnum")
+		}
 		if opts.Truncate {
 			txt.MinWidth(0).Shrink(1).Ellipsis("…")
 		}

@@ -611,6 +611,7 @@ func (s *TabSurface) SourceStatusLabel() string {
 func (s *TabSurface) Render(
 	c *ui.Context,
 	previewTop float32,
+	findHost *TitlebarProps,
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
@@ -707,7 +708,7 @@ func (s *TabSurface) Render(
 			})
 			return
 		}
-		s.renderSourceEditor(c)
+		s.renderSourceEditor(c, findHost)
 
 	case s.IsVideo:
 		s.renderVideoPreview(c, onOpenExternal)
@@ -780,7 +781,7 @@ func (s *TabSurface) Render(
 		})
 
 	default: // OpenKindSource (HTML, JSON, code, plain text)
-		s.renderSourceEditor(c)
+		s.renderSourceEditor(c, findHost)
 	}
 }
 
