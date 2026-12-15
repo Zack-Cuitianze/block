@@ -5976,6 +5976,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.focusField = true
 					} else {
 						st.selectMark(m.ID)
+						if m.Kind == "relation" && ev.Mods == 0 {
+							st.beginRelationBend(wx, wy)
+						}
 						if m.Kind == "frame" && ev.Clicks == 1 && ev.Mods == 0 {
 							if a := findMarkerShape(st.Root, m.ID); a != nil && !a.nodes[0].IsTopic() {
 								st.dragFrame = a.nodes

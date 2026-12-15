@@ -77,6 +77,8 @@ type workspace struct {
 	noticeUntil time.Time
 }
 type mark struct {
+	BendX  float32 `json:"bx,omitempty"`
+	BendY  float32 `json:"by,omitempty"`
 	Side   string  `json:"side,omitempty"`
 	Offset float32 `json:"offset,omitempty"`
 	ID    string `json:"id"`

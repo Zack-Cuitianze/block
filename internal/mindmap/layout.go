@@ -2153,10 +2153,14 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					continue
 				}
 				selectedRelation = a
-				if d := opt.relationDrag; d != nil && d.id == a.ID && d.anchor.side != "" {
+				if d := opt.relationDrag; d != nil && d.id == a.ID && d.moved {
 					preview := *a
-					preview.anchors[d.end] = d.anchor
-					preview.route(root, marks)
+					if d.bending {
+						preview.applyBend(d.deltaX, d.deltaY)
+					} else {
+						preview.anchors[d.end] = d.anchor
+						preview.route(root, marks)
+					}
 					marks = append([]*markerShape(nil), marks...)
 					marks[i] = &preview
 					selectedRelation = &preview

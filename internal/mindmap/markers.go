@@ -124,6 +124,8 @@ func markerShapes(root *Node) []*markerShape {
 				idx := 0
 				if m.End {
 					idx = 1
+				} else {
+					a.BendX, a.BendY = m.BendX, m.BendY
 				}
 				a.anchors[idx] = relationAnchor{m.Side, m.Offset}
 			}
@@ -470,13 +472,19 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 			u, v := a.x, a.y
 			path.MoveTo(x(u[0]), y(v[0])).CubeTo(x(u[1]), y(v[1]), x(u[2]), y(v[2]), x(u[3]), y(v[3])).Dash(0, 6*z, 5*z)
 			p.StrokePath(&path, relW, relCol)
-			dx, dy := u[2]-u[3], v[2]-v[3]
-			length := max(1, float32(math.Hypot(float64(dx), float64(dy))))
+			// Sample just before the tip so a flattened control arm still
+			// gives the arrow a direction. Painter.Line is axis-aligned.
+			tx, ty := a.at(.98)
+			dx, dy := tx-u[3], ty-v[3]
+			length := max(.0001, float32(math.Hypot(float64(dx), float64(dy))))
 			dx /= length
 			dy /= length
-			for _, sign := range []float32{-1, 1} {
-				p.Line(x(u[3]), y(v[3]), x(u[3]+dx*9+sign*dy*5), y(v[3]+dy*9-sign*dx*5), relW, relCol)
-			}
+			var arrow ui.Path
+			arrow.Cap(ui.RoundCap).Join(ui.RoundJoin)
+			arrow.MoveTo(x(u[3]+dx*9+dy*5), y(v[3]+dy*9-dx*5)).
+				LineTo(x(u[3]), y(v[3])).
+				LineTo(x(u[3]+dx*9-dy*5), y(v[3]+dy*9+dx*5))
+			p.StrokePath(&arrow, relW, relCol)
 		}
 		if l := a.label; l.W > 0 {
 			rect := ui.Rect{X: x(l.X), Y: y(l.Y), W: l.W * z, H: l.H * z}
@@ -512,7 +520,10 @@ type relationAnchor struct {
 }
 
 type relationDrag struct {
-	node *Node
+	node           *Node
+	bending, moved bool
+	weight         float32
+	deltaX, deltaY float32
 	id             string
 	end            int
 	startX, startY float32
@@ -520,6 +531,24 @@ type relationDrag struct {
 }
 
 func (a *markerShape) route(root *Node, marks []*markerShape) {
+	a.autoRoute(root, marks)
+	a.applyBend(a.BendX, a.BendY)
+}
+
+// Only move the inner control points. Keep the original attachment points
+// and run automatic obstacle avoidance independently of the manual offset.
+func (a *markerShape) applyBend(dx, dy float32) {
+	if dx == 0 && dy == 0 {
+		return
+	}
+	for i := 1; i <= 2; i++ {
+		a.x[i] += dx
+		a.y[i] += dy
+	}
+	a.updateCurveBounds()
+}
+
+func (a *markerShape) autoRoute(root *Node, marks []*markerShape) {
 	n, q := a.nodes[0], a.nodes[1]
 	dx, dy := q.X+q.W/2-n.X-n.W/2, q.Y-n.Y
 	gapX, gapY := abs32(dx)-(n.W+q.W)/2, abs32(dy)-(n.H+q.H)/2
@@ -593,6 +622,10 @@ func (a *markerShape) setCurve(sides [2]string, reach, manualReach float32) {
 		}
 		a.x[1+i], a.y[1+i] = x+cx, y+cy
 	}
+	a.updateCurveBounds()
+}
+
+func (a *markerShape) updateCurveBounds() {
 	a.bounds = Bounds{slices.Min(a.x[:]) - 8, slices.Min(a.y[:]) - 8, slices.Max(a.x[:]) + 8, slices.Max(a.y[:]) + 8}
 	if a.label.W > 0 {
 		x, y := a.at(.5)
@@ -724,6 +757,28 @@ func (st *BlockState) beginRelationDrag(x, y float32) bool {
 	return true
 }
 
+func (st *BlockState) beginRelationBend(x, y float32) {
+	a := findMarkerShape(st.Root, st.selectedMarkID)
+	if a == nil || a.Kind != "relation" {
+		return
+	}
+	// Both interior cubic controls move together, giving the grabbed
+	// point a combined weight of 3t(1-t). Limit leverage near the ends.
+	t, best := float32(.5), float32(math.MaxFloat32)
+	for i := 0; i <= 64; i++ {
+		u := float32(i) / 64
+		px, py := a.at(u)
+		if dist := (px-x)*(px-x) + (py-y)*(py-y); dist < best {
+			t, best = u, dist
+		}
+	}
+	t = clampFloat32(t, .15, .85)
+	st.relationDrag = &relationDrag{
+		node: a.nodes[0], id: a.ID, startX: x, startY: y,
+		bending: true, weight: 3*t*(1-t),
+	}
+}
+
 func (st *BlockState) moveRelationDrag(sx, sy float32, commit bool, cb Callbacks) {
 	d := st.relationDrag
 	if commit {
@@ -733,15 +788,32 @@ func (st *BlockState) moveRelationDrag(sx, sy float32, commit bool, cb Callbacks
 		return
 	}
 	x, y := st.Camera.ScreenToWorld(sx, sy)
-	if d.anchor.side == "" && max(abs32(x-d.startX), abs32(y-d.startY))*st.Camera.Scale < 3 {
+	if !d.moved && max(abs32(x-d.startX), abs32(y-d.startY))*st.Camera.Scale < 3 {
 		return
 	}
+	d.moved = true
 	n := d.node
 	if commit {
 		a := findMarkerShape(st.Root, d.id)
 		if a == nil || a.Kind != "relation" || a.nodes[d.end] != n {
 			return
 		}
+	}
+	if d.bending {
+		d.deltaX, d.deltaY = (x-d.startX)/d.weight, (y-d.startY)/d.weight
+		if commit && (d.deltaX != 0 || d.deltaY != 0) {
+			for i := range n.Decor.Marks {
+				m := &n.Decor.Marks[i]
+				if m.ID == d.id && !m.End {
+					st.pushUndo()
+					m.BendX += d.deltaX
+					m.BendY += d.deltaY
+					st.commitChange(cb)
+					break
+				}
+			}
+		}
+		return
 	}
 	best := float32(math.MaxFloat32)
 	for _, side := range []string{"top", "bottom", "left", "right"} {
