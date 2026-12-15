@@ -6654,7 +6654,7 @@ func (st *BlockState) finishGesture(c *ui.Context) bool {
 // On Windows, MyGo delivers fractional Ctrl+wheel ticks as InputZoom.
 // Use only the direction and share one step limit across both event kinds.
 func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
-	const step = 1.12
+	const step = 1.36
 	const interval = 80 * time.Millisecond
 	if ev.Momentum || st.Panning {
 		return false
@@ -6677,8 +6677,8 @@ func (st *BlockState) zoomGesture(ev ui.InputEvent) bool {
 		// drivers an unlimited zoom jump. Discard excess, never queue it.
 		elapsed := max(0, ev.Time.Sub(st.preciseZoomAt).Seconds())
 		st.preciseZoomAt = ev.Time
-		budget := min(0.06, st.preciseZoomBudget+elapsed*2.4)
-		delta := min(budget, max(-budget, -float64(ev.DY)*0.006))
+		budget := min(0.18, st.preciseZoomBudget+elapsed*7.2)
+		delta := min(budget, max(-budget, -float64(ev.DY)*0.018))
 		st.preciseZoomBudget = budget - math.Abs(delta)
 		if delta == 0 {
 			return false
