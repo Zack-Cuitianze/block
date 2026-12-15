@@ -1011,19 +1011,19 @@ func VerticalResizeHandle(c *ui.Context, id string, width *float32, minW, maxW f
 // Matches thinkly-fast ui/resize_handle.rs: 8px hit centred on the edge, 2px line,
 // menu-border on hover, accent while dragging.
 func ResizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32) bool {
-	return resizeHandle(c, id, width, minW, maxW, invert, reset, true, nil)
+	return resizeHandle(c, id, width, minW, maxW, invert, reset, true)
 }
 
 // SeamlessResizeHandle is ResizeHandle without an idle 1px divider line, used beside
 // floating cards that already carry their own 1px rounded contour.
 func SeamlessResizeHandle(c *ui.Context, id string, width *float32, minW, maxW, reset float32) bool {
-	return resizeHandle(c, id, width, minW, maxW, false, reset, false, nil)
+	return resizeHandle(c, id, width, minW, maxW, false, reset, false)
 }
 
 // SeamlessInvertResizeHandle is SeamlessResizeHandle for a right-docked floating
 // slab (such as the Liquid Glass AI panel), dragging inward without an idle divider.
 func SeamlessInvertResizeHandle(c *ui.Context, id string, width *float32, minW, maxW, reset float32) bool {
-	return resizeHandle(c, id, width, minW, maxW, true, reset, false, nil)
+	return resizeHandle(c, id, width, minW, maxW, true, reset, false)
 }
 
 // drawGlassResizeGrip paints the Liquid Glass splitter: a vertically centred
@@ -1047,13 +1047,7 @@ func drawGlassResizeGrip(p *ui.Painter, r ui.Rect, show, hold float32, pal theme
 	p.Fill(grip, fill, gripW/2)
 }
 
-// RightPanelResizeHandle samples previewOnly once per drag. A preview moves
-// the existing grip while the two expensive layout trees keep their widths.
-func RightPanelResizeHandle(c *ui.Context, id string, width *float32, limit float32, seamless bool, previewOnly func() bool) bool {
-	return resizeHandle(c, id, width, theme.AIPanelMinWidth, limit, true, theme.AIPanelDefaultWidth, !seamless, previewOnly)
-}
-
-func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32, idleLine bool, previewOnly func() bool) bool {
+func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32, idleLine bool) bool {
 	pal := theme.Ocean()
 	if id != "" {
 		c.Key(id + "-slot")
@@ -1081,33 +1075,6 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 		}
 		h := ui.Box(c).Absolute().Left(hitX).Top(0).Bottom(0).Width(hitW).Cursor(ui.CursorResizeColumn)
 		dx, _, held := h.Dragged()
-		resetClicked := reset > 0 && h.DoubleClicked()
-		if previewOnly != nil {
-			type dragState struct {
-				active, preview bool
-				target          float32
-			}
-			drag := ui.Local(h, "panel-drag", func() dragState { return dragState{} })
-			if held && !drag.active {
-				*drag = dragState{active: true, preview: previewOnly(), target: *width}
-			}
-			if drag.preview {
-				// Keep the unclamped distance so reversing past a limit stays
-				// aligned with the pointer. Dragged includes the last move.
-				drag.target -= dx
-				next := min(max(drag.target, minW), maxW)
-				h.Translate(*width-next, 0)
-				if held {
-					dx = 0
-				} else if next != *width {
-					*width = next
-					changed = true
-				}
-			}
-			if !held || resetClicked {
-				*drag = dragState{}
-			}
-		}
 		if held && dx != 0 {
 			delta := dx
 			if invert {
@@ -1119,7 +1086,7 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 				changed = true
 			}
 		}
-		if resetClicked && *width != reset {
+		if reset > 0 && h.DoubleClicked() && *width != reset {
 			*width = max(min(reset, maxW), minW)
 			changed = true
 		}

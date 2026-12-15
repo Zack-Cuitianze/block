@@ -9660,7 +9660,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										}
 										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
 											Transition(blockui.AIDockMorphTransition()).Children(func() {
-											w.ai.RenderPanelResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, false)
+											blockui.DockResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, w.ai.SyncPanelWidth)
 											w.ai.SetRenderWidth(layout.ChatWidth)
 											w.ai.RenderPanel(c)
 										})
@@ -9681,7 +9681,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									ui.Box(c.Key("ai-mindmap-fs-placeholder")).Width(layout.ChatWidth).FillHeight().Shrink(0)
 									return
 								}
-								w.ai.RenderPanelResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, false)
+								blockui.DockResizeHandle(c, "ai-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, w.ai.SyncPanelWidth)
 								aiSlab := blockui.GlassSlabSurface(
 									ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
 										Transition(blockui.AIDockMorphTransition()),
@@ -10890,7 +10890,13 @@ func (w *Workspace) renderMindMapFullscreenAIPanel(c *ui.Context, stSnap model.A
 			AlignItems(ui.Stretch).
 			Transition(blockui.EdgeFloatCardTransition(true))
 		host.Children(func() {
-			w.ai.RenderPanelResizeHandle(c, "mindmap-ai-panel-resize", panelW, maxW, true)
+			if maxW >= theme.AIPanelMinWidth {
+				curW := panelW
+				if blockui.SeamlessInvertResizeHandle(c, "mindmap-ai-panel-resize", &curW, theme.AIPanelMinWidth, maxW, theme.AIPanelDefaultWidth) {
+					w.ai.SyncPanelWidth(curW)
+					c.Invalidate()
+				}
+			}
 			aiCard := blockui.GlassFloatingPanelSurface(
 				ui.Column(c.Key("mindmap-ai-glass-panel")).
 					Width(panelW).FillHeight().Shrink(0).

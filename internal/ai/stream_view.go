@@ -62,6 +62,8 @@ type cachedTurn struct {
 	userAttachmentsSeparate bool
 	steps                   []model.ProcessStep
 	notes                   []string
+	liveSteps               []model.ProcessStep
+	liveNotes               []string
 	sources                 []model.SourceNote
 	hasInteractive          bool
 	outcome                 string
@@ -457,14 +459,22 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	}
 	partial := ""
 	partialThink := ""
-	var partialSteps []model.ProcessStep
+	var liveSteps []model.ProcessStep
+	var liveNotes []string
+	partialCount := 0
 	if st != nil {
 		partial = st.partialText.String()
 		if streaming {
 			partialThink = st.partialThink.String()
 		}
-		if streaming && len(st.partialSteps) > 0 {
-			partialSteps = append([]model.ProcessStep(nil), st.partialSteps...)
+	}
+	if len(turns) > 0 {
+		last := &turns[len(turns)-1]
+		if streaming {
+			partialCount = len(st.partialSteps)
+			liveSteps, liveNotes = last.streamingProcess(partial, st.partialSteps)
+		} else {
+			last.liveSteps, last.liveNotes = nil, nil
 		}
 	}
 	convID := c.currentID
@@ -485,7 +495,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		turnCount:       len(turns),
 		partialLen:      len(partial),
 		partialThinkLen: len(partialThink),
-		partialStepsLen: len(partialSteps),
+		partialStepsLen: partialCount,
 	}
 	if len(turns) > 0 {
 		lastTurn := &turns[len(turns)-1]
@@ -715,11 +725,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 
 						steps := t.steps
 						notes := t.notes
-						if turnStreaming {
-							steps, notes = appendStreamingProcess(steps, notes, partial, partialSteps)
-						}
 						thinkText := ""
 						if turnStreaming {
+							steps, notes = liveSteps, liveNotes
 							thinkText = partialThink
 						}
 						if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
@@ -793,7 +801,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
 				if forceScrollBottom || sigChanged || revealHeightChanged || scrollH <= 0 {
 					var scrollAnim *ui.Animation
-					if (streaming || revealing) && !forceScrollBottom {
+					if (streaming || revealing) && !forceScrollBottom && !resized {
 						scrollAnim = streamingScrollAnimation()
 					}
 					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -813,26 +821,42 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	})
 }
 
-func appendStreamingProcess(baseSteps []model.ProcessStep, baseNotes []string, partial string, partialSteps []model.ProcessStep) ([]model.ProcessStep, []string) {
-	steps := make([]model.ProcessStep, len(baseSteps), len(baseSteps)+len(partialSteps)+1)
-	copy(steps, baseSteps)
-	notes := make([]string, len(baseNotes), len(baseNotes)+len(partialSteps))
-	copy(notes, baseNotes)
-	seen := make(map[string]bool, len(notes))
-	for _, n := range notes {
-		seen[n] = true
+// The run can update a step in place. Compare its full value under the
+// controller lock and reuse the immutable snapshot across resize frames.
+// Rebuilding the turn also discards the snapshot of its previous base.
+func (t *cachedTurn) streamingProcess(partial string, pending []model.ProcessStep) ([]model.ProcessStep, []string) {
+	if len(pending) == 0 {
+		t.liveSteps, t.liveNotes = nil, nil
+		if live, ok := streamingLiveStep(partial, len(t.steps) > 0); ok {
+			return []model.ProcessStep{live}, t.notes
+		}
+		return t.steps, t.notes
 	}
-	for _, st := range partialSteps {
-		steps = append(steps, st)
-		if ref := strings.TrimSpace(st.FileRef); ref != "" && !seen[ref] {
+	n := len(t.steps)
+	if len(t.liveSteps) == n+len(pending) && slices.Equal(t.liveSteps[n:], pending) {
+		return t.liveSteps, t.liveNotes
+	}
+	t.liveSteps = slices.Concat(t.steps, pending)
+	t.liveNotes = t.notes
+	var seen map[string]bool
+	for i := range pending {
+		ref := strings.TrimSpace(pending[i].FileRef)
+		if ref == "" {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]bool, len(t.notes))
+			for _, note := range t.notes {
+				seen[note] = true
+			}
+			t.liveNotes = slices.Clip(t.notes)
+		}
+		if !seen[ref] {
 			seen[ref] = true
-			notes = append(notes, ref)
+			t.liveNotes = append(t.liveNotes, ref)
 		}
 	}
-	if live, ok := streamingLiveStep(partial, len(steps) > 0); ok {
-		steps = append(steps, live)
-	}
-	return steps, notes
+	return t.liveSteps, t.liveNotes
 }
 
 // streamingLiveStep is the trailing step of a running turn: a waiting placeholder
