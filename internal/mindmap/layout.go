@@ -363,6 +363,7 @@ func computeLayoutSignature(root *Node) (uint64, int) {
 		mixUint64(uint64(n.Decor.Tone))
 		mixUint64(uint64(n.Decor.Style))
 		mixUint64(uint64(n.Decor.Split))
+		mixUint64(uint64(n.Decor.Look))
 		for _, m := range n.Decor.Marks {
 			mixString(m.ID)
 			mixString(m.Text)
@@ -619,6 +620,7 @@ func ComputeLayout(root *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCach
 	prep = func(n, parent *Node, depth, branch int) {
 		n.Parent = parent
 		n.Depth = depth
+		n.customTone = n.Decor.Tone > 0 || depth > 1 && parent.customTone
 		if n.Decor.Tone > 0 && n.Decor.Tone <= 6 {
 			branch = n.Decor.Tone - 1
 		}
@@ -1511,10 +1513,11 @@ func hitTestExtendedAtScale(root *Node, wx, wy, scale float32) HitResult {
 				minCY, maxCY := min(py, ny)-lineTol, max(py, ny)+lineTol
 				if wx >= minCX && wx <= maxCX && wy >= minCY && wy <= maxCY {
 					var buf [33][2]float32
-					pts := branchPoints(&buf, px, py, nx, ny, 1, n.Depth == 1)
+					look := sheetLook(root)
+					pts := look.points(&buf, px, py, nx, ny, 1, n.Depth == 1)
 					for i := 1; i < len(pts); i++ {
 						// A common vertical stem has no single selectable child.
-						if n.Depth > 1 && i < len(pts)-6 {
+						if (n.Depth > 1 && i < len(pts)-6 && look != sketchLook && look != pillLook) || (look == chartLook && i < len(pts)-1) {
 							continue
 						}
 						prevX, prevY := pts[i-1][0], pts[i-1][1]
@@ -1955,12 +1958,9 @@ func (a selShape) lerp(b selShape, t float32) selShape {
 func nodeSelShape(n *Node) selShape {
 	const pad = 3
 	ring := selShape{x: n.X - pad, y: n.Y - n.H/2 - pad, w: n.W + pad*2, h: n.H + pad*2, stroke: 1, width: 1.6}
+	style := sheetLook(n.TopicOf()).preset(n)
 	switch {
-	case n.Decor.Style > 0 || (n.Depth == 0 && n.Decor.Tone > 0):
-		style := n.Decor.Style
-		if style == 0 {
-			style = 4
-		}
+	case style > 0:
 		if pr := presetRadius(ui.Rect{W: n.W, H: n.H}, style, 1); pr > 0 {
 			ring.rad = pr + pad
 		}
@@ -1977,6 +1977,7 @@ func nodeSelShape(n *Node) selShape {
 
 // PaintOptions configures how PaintScene renders a mind map onto a ui.Painter.
 type PaintOptions struct {
+	previewLook   *mapLook
 	scene         *sceneIndex
 	motions       map[*Node]*nodeMotion
 	focus         *focusFx
@@ -2055,7 +2056,10 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	if opt.FillBackground {
 		p.Fill(r, bg, 0)
 	}
-	branches := pal.MindMapBranchColors()
+	look := sheetLook(root)
+	if opt.previewLook != nil && !opt.ExportMode {
+		look = *opt.previewLook
+	}
 	scale := cam.Scale
 	if scale <= 0 {
 		scale = 1
@@ -2134,13 +2138,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				break
 			}
 		}
-		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID)
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, look)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
 		var paintEdges func(*Node, time.Time, int)
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
-			col := branches[n.Branch%len(branches)]
+			col := look.color(n, pal)
 
 			var diffDashedEdge bool
 			if opt.Diff != nil {
@@ -2192,7 +2196,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				edgeMinY := min(py, ny)
 				edgeMaxY := max(py, ny)
 				if edgeMaxX >= visMinX && edgeMinX <= visMaxX && edgeMaxY >= visMinY && edgeMinY <= visMaxY {
-					if opt.scene != nil && opt.Diff == nil && !opt.FindActive && draggedNode == nil && !n.Folded && fan.overlaps(n, nx-px, py, ny, scale, view) {
+					if opt.scene != nil && opt.Diff == nil && !opt.FindActive && draggedNode == nil && !n.Folded && look != pillLook && look != sketchLook && look != chartLook && fan.overlaps(n, nx-px, py, ny, scale, view) {
 						return
 					}
 					start := opened
@@ -2208,7 +2212,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						sw = 2.2
 					}
 					width := max(sw*scale, 1)
-					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, diffDashedEdge, wyToScreen(visMinY), wyToScreen(visMaxY))
+					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, diffDashedEdge, wyToScreen(visMinY), wyToScreen(visMaxY), look)
 				}
 			}
 
@@ -2226,7 +2230,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if max(y, tip.y) < visMinY || min(y, tip.y) > visMaxY || max(x, tip.x) < visMinX || min(x, tip.x) > visMaxX {
 							continue
 						}
-						drawBranch(p, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), scale, n.Depth == 0, remaining, max(1.6*scale, 1), branches[tip.branch%len(branches)].Alpha(remaining), false, wyToScreen(visMinY), wyToScreen(visMaxY))
+						drawBranch(p, wxToScreen(x), wyToScreen(y), wxToScreen(tip.x), wyToScreen(tip.y), scale, n.Depth == 0, remaining, max(1.6*scale, 1), look.color(&Node{Branch: tip.branch, Depth: n.Depth + 1, customTone: n.customTone}, pal).Alpha(remaining), false, wyToScreen(visMinY), wyToScreen(visMaxY), look)
 					}
 				}
 				edgeX, by, sign, _, nearX, worldH, _ := nodeFoldBadgeBase(n, scale, opt.ExportMode)
@@ -2234,10 +2238,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				// Tuck stem inside the opaque fold capsule so there is never an antialiasing seam.
 				tuckEndX := nearX + sign*(worldH*0.25)
 				if max(startX, tuckEndX) >= visMinX && min(startX, tuckEndX) <= visMaxX && by >= visMinY && by <= visMaxY {
-					bc := branches[0]
-					if n.Depth > 0 {
-						bc = branches[n.Branch%len(branches)]
-					}
+					bc := look.color(n, pal)
 					if isDragged(n) {
 						bc = bc.Alpha(0.35)
 					} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
@@ -2299,7 +2300,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		var paintNodes func(n *Node)
 		paintNodes = func(n *Node) {
 			m := opt.motions[n]
-			col := branches[n.Branch%len(branches)]
+			col := look.color(n, pal)
 			dimmed := isDragged(n)
 			isFindMatch := opt.FindActive && opt.FindMatchIDs[n.ID]
 			isFindCurrent := opt.FindActive && n.ID == opt.FindCurrentID
@@ -2344,11 +2345,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				pad := float32(3) * scale
 				ringR := ui.Rect{X: sx - pad, Y: sy - pad, W: sw + pad*2, H: sh + pad*2}
 				rootRad := min(sh*0.5, layoutRootH*0.5*scale)
-				hasPreset := n.Decor.Style > 0 || (n.Depth == 0 && n.Decor.Tone > 0)
-				presetStyle := n.Decor.Style
-				if hasPreset && presetStyle == 0 {
-					presetStyle = 4
-				}
+				presetStyle := look.preset(n)
+				hasPreset := presetStyle > 0
 				ringRad := theme.RadiusLG * scale
 				if hasPreset {
 					if pr := presetRadius(rect, presetStyle, scale); pr > 0 {
@@ -2360,7 +2358,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					ringRad = rootRad + pad
 				}
 
-				leafR := ui.Rect{X: sx, Y: sy, W: sw, H: max((n.H)*scale, 1)}
+				leafR := ui.Rect{X: sx, Y: sy, W: sw, H: max(n.H*scale, 1)}
 				leafRad := theme.RadiusSM * scale
 				dimFactor := float32(1)
 				if dimmed {
@@ -2662,7 +2660,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					cbRad := float32(3.5) * scale
 					if n.group {
 						ink := pal.Text
-						if darkNode(n) {
+						if look.dark(n) {
 							ink = pal.Paper
 						}
 						paintPie(p, cbR, m.progress(now, n.progress), ink.Alpha(dimFactor))
@@ -2701,7 +2699,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						} else {
 							txtColor = pal.Text
 						}
-					} else if darkNode(n) {
+					} else if look.dark(n) {
 						txtColor = pal.Paper
 					} else if hasLink {
 						if linkStatus == LinkStatusBroken {
@@ -2846,10 +2844,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					} else {
 						fb = nodeFoldBadgeAtScale(n, scale, opt.ExportMode)
 					}
-					bc := branches[0]
-					if n.Depth > 0 {
-						bc = branches[n.Branch%len(branches)]
-					}
+					bc := look.color(n, pal)
 					dimFactor := float32(1)
 					if dimmed {
 						dimFactor = 0.35
@@ -2952,7 +2947,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if !show {
 					continue
 				}
-				col := branches[n.Branch%len(branches)]
+				col := look.color(n, pal)
 				if n.Depth == 0 {
 					col = pal.Accent
 				}
@@ -3022,7 +3017,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					if targetNode.Dir > 0 {
 						x += parent.W
 					}
-					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H)
+					drawBranch(p, wxToScreen(x), wyToScreen(parent.Y), r.X+opt.DragGhostX, r.Y+opt.DragGhostY, scale, parent.Depth == 0, 1, max(1.5, 1.5*scale), pal.Accent.Alpha(.75), true, r.Y, r.Y+r.H, look)
 				}
 			}
 			// Floating ghost card following pointer with live drop-position semantics.

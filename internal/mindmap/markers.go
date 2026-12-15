@@ -7,7 +7,6 @@ import (
 	"slices"
 )
 
-func darkNode(n *Node) bool  { return n.Depth == 0 && n.Decor.Style == 0 || solidPreset(n.Decor.Style) }
 func solidPreset(s int) bool { return s == 2 || s == 4 || s == 5 }
 func dashedBox(p *ui.Painter, r ui.Rect, radius, width float32, col ui.Color) {
 	x, y, u, v := r.X, r.Y, r.X+r.W, r.Y+r.H
@@ -27,6 +26,9 @@ func presetRadius(r ui.Rect, style int, z float32) float32 {
 	}
 }
 func paintPreset(p *ui.Painter, r ui.Rect, style int, col ui.Color, pal theme.Palette, z float32) {
+	if style == plainPreset {
+		return
+	}
 	rad := presetRadius(r, style, z)
 	if solidPreset(style) {
 		mix := float32(.27)
@@ -358,7 +360,7 @@ func paintRelationPreview(p *ui.Painter, from *Node, sx, sy float32, pal theme.P
 	p.StrokePath(&path, 1.7, pal.Accent)
 }
 
-func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, look mapLook) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -376,7 +378,10 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 		if !extent.overlapsWithin(view, 32/z+16) {
 			continue
 		}
-		col := pal.MindMapBranchColors()[a.branch%6]
+		col := look.color(a.nodes[0], pal)
+		if a.Tone > 0 {
+			col = pal.MindMapBranchColors()[a.branch%6]
+		}
 		selected := selectedMarkID != "" && a.ID == selectedMarkID
 		d := a.dir
 		var path ui.Path

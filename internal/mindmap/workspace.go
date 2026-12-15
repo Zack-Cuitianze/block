@@ -38,6 +38,8 @@ type workspace struct {
 	draft          string
 	markID         string
 	selectedMarkID string
+	previewLook     *mapLook
+	lookScroll      ui.ScrollState
 	relationDrag    *relationDrag
 	anchor         ui.Rect
 	field          ui.Handle
@@ -82,6 +84,7 @@ type mark struct {
 	Style int    `json:"s,omitempty"`
 }
 type decoration struct {
+	Look mapLook `json:"look,omitempty"`
 	// Zero follows the balanced split. A negative value means all branches are on the left.
 	Split int    `json:"split,omitempty"`
 	Style int    `json:"s,omitempty"`
@@ -634,6 +637,7 @@ func (st *BlockState) clearPanGesture(restoreCam bool) {
 }
 
 func (st *BlockState) resetTools() {
+	st.previewLook = nil
 	st.popup = ""
 	st.tool = ""
 	st.markID = ""

@@ -455,7 +455,7 @@ func nodeFieldsEqual(a, b *Node) bool {
 	if a.Task != nil && *a.Task != *b.Task {
 		return false
 	}
-	if a.Decor.Split != b.Decor.Split || a.Decor.Style != b.Decor.Style || a.Decor.Tone != b.Decor.Tone {
+	if a.Decor.Look != b.Decor.Look || a.Decor.Split != b.Decor.Split || a.Decor.Style != b.Decor.Style || a.Decor.Tone != b.Decor.Tone {
 		return false
 	}
 	if !slices.Equal(a.Decor.Marks, b.Decor.Marks) {

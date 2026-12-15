@@ -603,6 +603,10 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	}
 	closePanel := func() { st.resetTools(); st.focusCanvas(c, cb); c.Invalidate() }
 
+	if mode == "looks" {
+		st.renderLooks(c, id, cb, closePanel)
+		return
+	}
 	spec := bui.PlaceBelow(st.anchor)
 	switch mode {
 	case "ctx-blank", "ctx-node", "ctx-mark":
@@ -624,6 +628,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 			return
 		}
 		plus := icons.TbPlus
+		palette := icons.TbPalette
 		items := []bui.MenuItemSpec{
 			{
 				ID:    id + "-ctx-new-topic",
@@ -637,6 +642,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				},
 			},
 		}
+		items = append(items, bui.MenuItemSpec{ID: id + "-ctx-looks", Label: theme.Tr("导图风格", "Map style"), Icon: &palette, OnClick: func() { st.openLooks(st.anchor, cb); c.Invalidate() }})
 		bui.FloatingMenuList(c, bui.FloatingMenuOptions{ID: id + "-ctx-blank", Spec: spec, Width: bui.MenuPx(196), Items: items, OnDismiss: closePanel})
 		return
 	}
@@ -858,7 +864,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					for _, n := range st.selection() {
 						if !selected {
 							style, tone = n.Decor.Style, n.Decor.Tone
-							baseColor = branches[n.Branch%len(branches)]
+							baseColor = sheetLook(st.Root).color(n, pal)
 							selected = true
 						} else {
 							if n.Decor.Style != style {
@@ -872,7 +878,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				} else {
 					if shape := findMarkerShape(st.Root, st.markID); shape != nil {
 						style, tone = shape.Style, shape.Tone
-						baseColor = branches[shape.branch%len(branches)]
+						baseColor = sheetLook(st.Root).color(shape.nodes[0], pal)
 					}
 				}
 				previewColor := baseColor

@@ -206,12 +206,13 @@ func branchPoints(buf *[33][2]float32, x0, y0, x1, y1, z float32, primary bool) 
 	return append(pts, [2]float32{x1, y1})
 }
 
-func drawBranch(p *ui.Painter, x0, y0, x1, y1, z float32, primary bool, progress, width float32, col ui.Color, dashed bool, top, bottom float32) {
+func drawBranch(p *ui.Painter, x0, y0, x1, y1, z float32, primary bool, progress, width float32, col ui.Color, dashed bool, top, bottom float32, look mapLook) {
+	width = max(.75, look.weight(width))
 	if progress <= 0 || max(y0,y1)<top || min(y0,y1)>bottom {
 		return
 	}
 	var buf [33][2]float32
-	pts := branchPoints(&buf, x0, y0, x1, y1, z, primary)
+	pts := look.points(&buf, x0, y0, x1, y1, z, primary)
 	if progress < 1 {
 		// Both coordinates are monotone, so Manhattan length needs no extra pass.
 		remain := progress * (abs32(x1-pts[0][0]) + abs32(y1-y0))

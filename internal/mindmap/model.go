@@ -127,7 +127,8 @@ func (cfg Config) InlineHeightDIP() float32 {
 // Node represents a single topic in a mind map tree.
 type Node struct {
 	Decor    decoration `json:"decor,omitempty"`
-	group    bool
+	group      bool
+	customTone bool
 	progress float32
 	ID       int     `json:"id"`
 	Text     string  `json:"t"`
@@ -994,7 +995,7 @@ func (d decoration) clone() decoration {
 }
 
 func (d decoration) suffix() string {
-	if d.Split == 0 && d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
+	if d.Look == 0 && d.Split == 0 && d.Style == 0 && d.Tone == 0 && len(d.Marks) == 0 {
 		return ""
 	}
 	return " " + annotation(nodePrefix, d)

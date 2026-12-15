@@ -2024,6 +2024,7 @@ func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
 		}
 	}
 	topic := &Node{ID: st.allocID(), Text: defaultCentralTopicText(), Parent: forest}
+	topic.Decor.Look = sheetLook(forest)
 	kids := append(forest.Children, nil)
 	copy(kids[idx+1:], kids[idx:])
 	kids[idx] = topic
@@ -2063,6 +2064,7 @@ func (st *BlockState) opAddTopicAt(wx, wy float32, cb Callbacks) {
 		PosY:   wy,
 		HasPos: true,
 	}
+	topic.Decor.Look = sheetLook(forest)
 	forest.Children = append(forest.Children, topic)
 	st.selectedMarkID = ""
 	st.setSingleSelection(topic.ID)
@@ -5203,6 +5205,18 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					}
 				}
 
+				if mapView && !cb.ReadOnly && availW >= 920 {
+					label := theme.Tr("导图风格", "Map style")
+					btn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbPalette, bui.IconButtonOptions{ID: "mm-looks-" + id, Label: label, Tooltip: label, Size: btnSize, IconSize: theme.IconAction, Radius: btnRadius, Active: st.popup == "looks"}))
+					if btn.Clicked() {
+						if st.popup == "looks" {
+							st.resetTools()
+						} else {
+							st.openLooks(btn.Bounds(), cb)
+						}
+						c.Invalidate()
+					}
+				}
 				if st.shortcutsPendingSeen && !st.ShortcutsOpen {
 					st.shortcutsPendingSeen = false
 					st.markShortcutsSeen(cb)
@@ -5701,7 +5715,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 						st.DragActive = true
 					}
 				}
-				if st.DragActive { c.Invalidate() }
+				if st.DragActive {
+					c.Invalidate()
+				}
 				return true
 			}
 			if handReady {
@@ -6081,7 +6097,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				if st.EditFocusPending && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) == 0 && isDirectEditText(ev.Text) {
 					if st.editAt != nil {
 						n:=st.Root.FindByID(st.EditingID)
-						if n==nil{return false}
+						if n == nil {
+							return false
+						}
 						m := st.inlineEditMetrics(n, pal, st.EditDraft)
 						pos := m.caretAt(st.EditDraft, *st.editAt)
 						draft := []rune(st.EditDraft)
@@ -6493,6 +6511,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			relationDrag: st.relationDrag,
 			FoldButtonID: st.foldButtonID,
 		}
+		if st.popup == "looks" && !cb.ReadOnly {
+			opt.previewLook = st.previewLook
+		}
 		if st.mapMotionEnabled() {
 			opt.motions = st.motions
 			opt.focus = focus
@@ -6805,15 +6826,15 @@ func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText s
 		align = ui.Start
 	}
 
-	branches := pal.MindMapBranchColors()
-	branchCol := branches[n.Branch%len(branches)]
+	look := sheetLook(st.Root)
+	branchCol := look.color(n, pal)
 	textCol := pal.Text
 	caretCol := branchCol
 	selCol := branchCol.Alpha(0.24)
 	if pal.Dark {
 		selCol = branchCol.Alpha(0.34)
 	}
-	if darkNode(n) {
+	if look.dark(n) {
 		textCol = pal.Paper
 		caretCol = pal.Paper
 		if pal.Dark {
@@ -8011,6 +8032,9 @@ func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb C
 		item("layout", layoutIcon, layoutLabel, mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"), st.ToggleLayout),
 		bui.MenuItemSpec{Separator: true},
 	)
+	if !cb.ReadOnly && st.View == ViewMap {
+		items = append(items, item("looks", icons.TbPalette, theme.Tr("导图风格", "Map style"), "", func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb) }))
+	}
 	if !cb.ReadOnly {
 		items = append(items, item("import", icons.Upload, theme.Tr("导入文件", "Import file"), "", func() { st.triggerImport(cb) }))
 	}
