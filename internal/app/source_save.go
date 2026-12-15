@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +13,9 @@ import (
 
 	"block/internal/files"
 	"block/internal/model"
+	"block/internal/plugins"
+	"block/internal/theme"
+	"github.com/egoist/mygo"
 	codeed "github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
@@ -33,6 +38,7 @@ type sourceWriteParams struct {
 	expectedFP  int64
 	binding     model.VerifiedFileTarget
 	hasBind     bool
+	recovery    *files.RecoveryDraft
 }
 
 type sourceSaveResult struct {
@@ -46,6 +52,7 @@ type sourceSaveResult struct {
 
 type sourceSaveState struct {
 	mu              sync.Mutex
+	recovery        files.RecoveryDraft // serialized by the worker and cancelAndWaitAsyncSave
 	timer           *time.Timer
 	hasPending      bool
 	pendingSnap     codeed.Snapshot
@@ -92,6 +99,7 @@ func (s *TabSurface) captureWriteParams() sourceWriteParams {
 		expectedFP:  expectedFP,
 		binding:     binding,
 		hasBind:     hasBind,
+		recovery:    &s.saveState.recovery,
 	}
 }
 
@@ -111,7 +119,20 @@ type countedOutput struct {
 func (w *countedOutput) Write(data []byte) (int, error) {
 	n, err := w.Writer.Write(data)
 	w.n += int64(n)
+	if n != len(data) && err == nil {
+		err = io.ErrShortWrite
+	}
 	return n, err
+}
+
+// strings.Reader.WriteTo calls WriteString. Keep recovery copies chunked
+// even when the original editor has closed and only the saved text remains.
+func (w *countedOutput) WriteString(text string) (int, error) {
+	if len(text) <= 64<<10 {
+		return w.Write([]byte(text))
+	}
+	n, err := io.Copy(w, io.LimitReader(strings.NewReader(text), int64(len(text))))
+	return int(n), err
 }
 
 func (o sourceOutput) WriteTo(w io.Writer) (int64, error) {
@@ -127,13 +148,22 @@ func (o sourceOutput) WriteTo(w io.Writer) (int64, error) {
 			order = unicode.BigEndian
 		}
 		utf16 := transform.NewWriter(dst, unicode.UTF16(order, unicode.IgnoreBOM).NewEncoder())
-		if _, err := o.body.WriteTo(utf16); err != nil {
+		input := &countedOutput{Writer: utf16}
+		n, err := o.body.WriteTo(input)
+		if err != nil {
 			return dst.n, err
 		}
-		err := utf16.Close()
+		if n != input.n {
+			return dst.n, io.ErrShortWrite
+		}
+		err = utf16.Close()
 		return dst.n, err
 	}
-	_, err := o.body.WriteTo(dst)
+	headerLen := dst.n
+	n, err := o.body.WriteTo(dst)
+	if err == nil && dst.n-headerLen != n {
+		err = io.ErrShortWrite
+	}
 	return dst.n, err
 }
 
@@ -151,6 +181,27 @@ func writeSourceTextToDisk(p sourceWriteParams, text string, snap *codeed.Snapsh
 			body = snap
 		}
 		output = sourceOutput{body: body, bom: p.bom, encoding: p.encoding}
+		if p.stream && p.recovery != nil {
+			// Capture the original encoding and complete text independently
+			// of the failed destination, including any leading BOM.
+			defer func() {
+				if err == nil {
+					p.recovery.Clear()
+					*p.recovery = files.RecoveryDraft{}
+					return
+				}
+				if snap == nil {
+					body = strings.NewReader(text)
+				}
+				draft := sourceOutput{body: body, bom: p.bom}
+				if draftErr := p.recovery.Save(p.path, draft, p.expectedFP, p.encoding); draftErr != nil {
+					err = errors.Join(err, fmt.Errorf("%s: %w", theme.Tr("恢复草稿写入失败", "Could not save recovery draft"), draftErr))
+				} else {
+					err = fmt.Errorf("%w · %s", err, theme.Tr("本地修改已保留为恢复草稿", "Local edits kept in a recovery draft"))
+				}
+				statusMsg = err.Error()
+			}()
+		}
 	}
 
 	if p.hasBind && p.binding.ConfineRoot != "" {
@@ -268,6 +319,18 @@ func (s *TabSurface) runAsyncSourceSave() {
 	}
 }
 
+func (s *TabSurface) reportSaveFailure(msg string) {
+	if msg == "" || s.StatusMsg == msg {
+		return
+	}
+	s.StatusMsg = msg
+	if s.Source.Lightweight && !s.Source.BinaryPlist && s.code != nil && s.onSaveFailure != nil {
+		s.onSaveFailure(msg)
+	} else if s.OnNotify != nil {
+		s.OnNotify(msg, "error")
+	}
+}
+
 func (s *TabSurface) applyPendingSaveResult() {
 	if s == nil {
 		return
@@ -276,12 +339,7 @@ func (s *TabSurface) applyPendingSaveResult() {
 	res, failure := s.saveState.result, s.saveState.failure
 	s.saveState.result, s.saveState.failure = nil, ""
 	s.saveState.mu.Unlock()
-	if failure != "" && s.StatusMsg != failure {
-		s.StatusMsg = failure
-		if s.OnNotify != nil {
-			s.OnNotify(failure, "error")
-		}
-	}
+	s.reportSaveFailure(failure)
 	if res == nil {
 		return
 	}
@@ -330,4 +388,70 @@ func (s *TabSurface) syncBufferToSource() {
 	var sb strings.Builder
 	_, _ = s.code.Buffer.WriteTo(&sb)
 	s.Source.Text = sb.String()
+}
+
+// Offer a copy, never an automatic overwrite. This also works when the
+// original has moved, become unreadable or changed since the failed save.
+func (w *Workspace) offerRecoveryCopy() {
+	w.mu.RLock()
+	draft := w.recovery
+	w.mu.RUnlock()
+	if draft == nil {
+		return
+	}
+	w.offerSourceCopy(draft.Path, "", func() sourceOutput {
+		text, bom := strings.CutPrefix(draft.Source, "\ufeff")
+		return sourceOutput{body: strings.NewReader(text), bom: bom, encoding: draft.Encoding}
+	}, func() { w.clearRecoveredDraft(draft) })
+}
+
+// Snapshot the live buffer on the button press. The user can continue
+// editing while the native save dialog or the copy operation is running.
+func (w *Workspace) offerSourceCopy(original, failure string, snapshot func() sourceOutput, saved func()) {
+	tone := "info"
+	if failure != "" {
+		tone = "error"
+	}
+	w.notifyBanner(plugins.ToastRequest{
+		Message: fmt.Sprintf(theme.Tr("“%s”有未保存的修改", "Unsaved changes in “%s”"), filepath.Base(original)),
+		Tone:    tone, Body: failure,
+		Action: &plugins.ToastAction{ID: "save_recovery_copy", Label: theme.Tr("另存副本", "Save a Copy")},
+		OnAction: func() {
+			source := snapshot()
+			go func() {
+				ext := filepath.Ext(original)
+				path, err := files.SaveDialog(w.Window(), mygo.SaveDialogOptions{
+					Title:             theme.Tr("另存恢复副本", "Save Recovered Copy"),
+					DefaultPath:       strings.TrimSuffix(original, ext) + theme.Tr("（恢复）", " (Recovered)") + ext,
+					CreateDirectories: true,
+				})
+				if err == nil && path != "" {
+					err = writeRecoveryCopy(original, path, source)
+					if err == nil {
+						if saved != nil {
+							saved()
+						}
+						w.notify(theme.Tr("已保存恢复副本", "Recovered copy saved"), "success")
+						return
+					}
+				}
+				if err != nil {
+					w.notify(err.Error(), "error")
+				}
+				w.offerSourceCopy(original, failure, snapshot, saved)
+			}()
+		},
+	})
+}
+
+func writeRecoveryCopy(original, path string, src sourceOutput) error {
+	newName := errors.New(theme.Tr("请选择新的文件名，原文件已保留", "Choose a new name. The original file was kept."))
+	if filepath.Clean(path) == filepath.Clean(original) {
+		return newName
+	}
+	err := files.WriteRecoveryCopy(path, src)
+	if errors.Is(err, os.ErrExist) {
+		return newName
+	}
+	return err
 }

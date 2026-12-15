@@ -115,9 +115,7 @@ type Workspace struct {
 	chromePopups        []func()
 	sidebarPopupsQueued bool
 
-	recoveryPath    string
-	recoveryContent string
-	recoveryVersion *int64
+	recovery *files.RecoveryDraft
 
 	ai                  *ai.Controller
 	modals              *modals.Manager
@@ -307,11 +305,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	var available bool
 	if !opts.DeferredStartup {
 		files.WarmUIState()
-		if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
-			w.recoveryPath = recPath
-			w.recoveryContent = recContent
-			w.recoveryVersion = version
-		}
+		w.recovery = files.LatestPendingRecovery()
 		startupRoot = w.ActiveNotebook()
 		startupMove, available = w.reconcileNotebookRoot(startupRoot)
 		if startupMove != "" && !w.rebaseNotebookRoot(startupRoot, startupMove) {
@@ -1621,6 +1615,7 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 		w.attachAppLifecycleHooks()
 		if !w.startup.deferred {
 			w.ReconcileExternalChanges("startup")
+			w.offerRecoveryCopy()
 		}
 		win.OnMove(func() { w.scheduleSaveMainBounds() })
 		win.OnResize(func() { w.scheduleSaveMainBounds() })
@@ -1820,10 +1815,10 @@ func (w *Workspace) Codec() *markdown.Codec { return w.codec }
 func (w *Workspace) PendingRecoveryDraft() (notePath string, content string, ok bool) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	if w.recoveryPath == "" {
+	if w.recovery == nil {
 		return "", "", false
 	}
-	return w.recoveryPath, w.recoveryContent, true
+	return w.recovery.Path, w.recovery.Source, true
 }
 
 // ApplyPendingRecoveryDraft restores the startup crash-recovery draft into its note and clears the draft file.
@@ -1839,37 +1834,67 @@ func (w *Workspace) applyRecoveryDraft() (string, error) {
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
 	w.mu.RLock()
-	p, content, version := w.recoveryPath, w.recoveryContent, w.recoveryVersion
+	draft := w.recovery
 	w.mu.RUnlock()
-	if p == "" {
+	if draft == nil {
 		return "", nil
 	}
+	p, content, version := draft.Path, draft.Source, draft.DiskVersion
 	if version == nil {
 		return p, errors.New(theme.Tr("此恢复草稿缺少原始版本，请保留草稿并手动合并", "The recovery draft needs to be merged manually"))
+	}
+	if w.isNoteEditorDirty(p) {
+		return p, plugins.ErrNoteConflict
 	}
 	if err := files.CheckTextVersion(p, *version); err != nil {
 		return p, err
 	}
-	if err := w.writeNoteLocked(p, content); err != nil {
+	// Recheck the original version at publication, not just before reading
+	// its encoding. A concurrent writer must leave the draft recoverable.
+	binding, bound := w.tabBinding(p)
+	enc := draft.Encoding
+	body, bom := strings.CutPrefix(content, "\ufeff")
+	params := sourceWriteParams{path: p, bom: bom, encoding: enc, expectedFP: *version,
+		binding: binding, hasBind: bound && (binding.ConfineRoot != "" || binding.EnforceIdentity)}
+	fp, info, id, size, _, err := writeSourceTextToDisk(params, body, nil)
+	if err != nil {
 		return p, err
 	}
-	w.mu.Lock()
-	w.recoveryPath, w.recoveryContent, w.recoveryVersion = "", "", nil
-	w.mu.Unlock()
+	w.updateTabBindingIdentity(p, info, id)
+	if files.IsMarkdown(p) && enc == model.TextEncodingUTF8 {
+		w.mu.RLock()
+		previous := w.surfaces[p]
+		w.mu.RUnlock()
+		w.finishMarkdownWrite(p, content, fp, previous)
+	} else {
+		surface := writtenNoteSurface(p, content, fp)
+		surface.Source.Encoding, surface.FileSize = enc, size
+		w.installWrittenSurface(p, surface)
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+	w.clearRecoveredDraft(draft)
 	return p, nil
 }
 
 // DismissPendingRecoveryDraft discards the startup crash-recovery draft.
 func (w *Workspace) DismissPendingRecoveryDraft() {
-	w.mu.Lock()
-	p := w.recoveryPath
-	w.recoveryPath = ""
-	w.recoveryContent = ""
-	w.recoveryVersion = nil
-	w.mu.Unlock()
-	if p != "" {
-		files.ClearRecovery(p)
+	w.mu.RLock()
+	draft := w.recovery
+	w.mu.RUnlock()
+	w.clearRecoveredDraft(draft)
+}
+
+func (w *Workspace) clearRecoveredDraft(draft *files.RecoveryDraft) {
+	if draft == nil {
+		return
 	}
+	w.mu.Lock()
+	if w.recovery == draft {
+		w.recovery = nil
+	}
+	w.mu.Unlock()
+	draft.Clear()
 	w.RequestRedraw()
 }
 
@@ -2116,6 +2141,11 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 
 func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
 	w.bindSurfaceCallbacks(surf)
+	surf.onSaveFailure = func(msg string) {
+		w.offerSourceCopy(surf.Path, msg, func() sourceOutput {
+			return sourceOutput{body: surf.code.Buffer.Snapshot(), bom: surf.Source.BOM, encoding: surf.Source.Encoding}
+		}, nil)
+	}
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
 		// Ordinary paths may follow an existing symlink, but the resolved
@@ -2458,6 +2488,11 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 		return err
 	}
 	files.ClearRecovery(clean)
+	w.finishMarkdownWrite(clean, content, fingerprint, previous)
+	return nil
+}
+
+func (w *Workspace) finishMarkdownWrite(clean, content string, fingerprint int64, previous *TabSurface) {
 	_, _ = files.RecordHistorySnapshot(clean, content, theme.Tr("保存", "Saved"))
 
 	if files.PreferSourceEditor(content) || previous != nil && previous.IsEditableSource() {
@@ -2485,7 +2520,6 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 	w.RescanNotebook()
 	w.notifyPluginNoteSaved(clean)
 	w.RequestRedraw()
-	return nil
 }
 
 // Plugins returns the decoupled plugin Supervisor, or nil if uninitialized.

@@ -795,9 +795,7 @@ func (s *TabSurface) saveSource() error {
 	}
 	newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, s.Source.Text, stream)
 	if err != nil {
-		if s.StatusMsg != statusMsg {
-			s.StatusMsg = statusMsg
-		}
+		s.reportSaveFailure(statusMsg)
 		return err
 	}
 	if newInfo != nil && s.OnSavedIdentity != nil {

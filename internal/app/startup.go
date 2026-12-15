@@ -537,14 +537,13 @@ func (w *Workspace) triggerPostRevealWarmup() {
 			go func() {
 				files.WarmUIState()
 				files.WarmNoteAnnotations(w.dataDir)
-				if recPath, recContent, version, ok := files.LatestVersionedRecoveryDraft(); ok {
+				if draft := files.LatestPendingRecovery(); draft != nil {
 					w.mu.Lock()
-					if w.recoveryPath == "" {
-						w.recoveryPath = recPath
-						w.recoveryContent = recContent
-						w.recoveryVersion = version
+					if w.recovery == nil {
+						w.recovery = draft
 					}
 					w.mu.Unlock()
+					w.offerRecoveryCopy()
 					w.RequestRedraw()
 				}
 				_ = files.WarmNotebookSnapshotIn(w.dataDir)

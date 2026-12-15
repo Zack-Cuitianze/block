@@ -1,6 +1,8 @@
 package files
 
 import (
+	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -932,6 +935,13 @@ func WriteNoteAt(root *os.Root, name, content string) error {
 }
 
 func writeBytesAtomicIn(dir *os.Root, name string, data []byte, preservePerms bool) error {
+	return writeAtomicIn(dir, name, preservePerms, false, func(f *os.File) error {
+		_, err := f.Write(data)
+		return err
+	})
+}
+
+func writeAtomicIn(dir *os.Root, name string, preservePerms, newOnly bool, fill func(*os.File) error) error {
 	perm := os.FileMode(0o600)
 	if preservePerms {
 		perm = 0o644
@@ -967,7 +977,7 @@ func writeBytesAtomicIn(dir *os.Root, name string, data []byte, preservePerms bo
 	}
 
 	commitErr := func() error {
-		if _, err := tmpFile.Write(data); err != nil {
+		if err := fill(tmpFile); err != nil {
 			_ = tmpFile.Close()
 			return err
 		}
@@ -978,7 +988,14 @@ func writeBytesAtomicIn(dir *os.Root, name string, data []byte, preservePerms bo
 		if err := tmpFile.Close(); err != nil {
 			return err
 		}
-		if err := dir.Rename(tmpPath, name); err != nil {
+		if newOnly {
+			// Publish without ever replacing an existing destination, including
+			// a file created after the user chose a name in the save dialog.
+			if err := dir.Link(tmpPath, name); err != nil {
+				return err
+			}
+			_ = dir.Remove(tmpPath)
+		} else if err := dir.Rename(tmpPath, name); err != nil {
 			return err
 		}
 		if file, err := dir.Open("."); err == nil {
@@ -996,10 +1013,15 @@ func writeBytesAtomicIn(dir *os.Root, name string, data []byte, preservePerms bo
 	return nil
 }
 
-type recoveryDraft struct {
-	Path        string `json:"path"`
-	Source      string `json:"source"`
-	DiskVersion *int64 `json:"disk_version,omitempty"`
+// RecoveryDraft holds the complete UTF-8 source, original disk version and encoding.
+type RecoveryDraft struct {
+	Path        string             `json:"path"`
+	Source      string             `json:"source"`
+	DiskVersion *int64             `json:"disk_version,omitempty"`
+	Encoding    model.TextEncoding `json:"encoding,omitempty"`
+	SHA256      string             `json:"source_sha256,omitempty"`
+	file        string
+	info        os.FileInfo
 }
 
 func recoveryDraftPath(notePath string) (string, string) {
@@ -1028,17 +1050,155 @@ func SaveRecoveryForVersion(notePath, content string, version int64) error {
 
 func saveRecovery(notePath, content string, version *int64) error {
 	target, abs := recoveryDraftPath(notePath)
-	draft := recoveryDraft{Path: abs, Source: content, DiskVersion: version}
+	draft := RecoveryDraft{Path: abs, Source: content, DiskVersion: version}
 	data, err := marshalJSON(draft, false)
 	if err != nil {
 		return err
 	}
+	defer lockConditionalWritePath(filepath.Dir(target), filepath.Base(target))()
 	return writeBytesAtomic(target, data, false)
+}
+
+// Save streams UTF-8 into the existing recovery format. It avoids a
+// second full-size copy of both the snapshot and its JSON after a failed save.
+func (r *RecoveryDraft) Save(notePath string, source io.WriterTo, version int64, encoding model.TextEncoding) error {
+	target, abs := recoveryDraftPath(notePath)
+	parent := filepath.Dir(target)
+	defer lockConditionalWritePath(parent, filepath.Base(target))()
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	dir, err := os.OpenRoot(parent)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := filepath.Base(target)
+	newOnly := true
+	if prev, err := dir.Lstat(name); err == nil {
+		newOnly = false
+		if !r.matches(prev) {
+			return errors.New(theme.Tr("已保留此前的恢复草稿", "An earlier recovery draft has been preserved"))
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var info os.FileInfo
+	err = writeAtomicIn(dir, name, false, newOnly, func(f *os.File) error {
+		out := bufio.NewWriterSize(f, 64<<10)
+		path, err := json.Marshal(abs)
+		if err != nil {
+			return err
+		}
+		if _, err = fmt.Fprintf(out, `{"path":%s,"disk_version":%d,"encoding":%d,"source":"`, path, version, encoding); err != nil {
+			return err
+		}
+		body := &recoveryText{out: out}
+		hash := sha256.New()
+		n, err := source.WriteTo(io.MultiWriter(body, hash))
+		if err != nil {
+			return err
+		}
+		if n != body.n {
+			return io.ErrShortWrite
+		}
+		if _, err := fmt.Fprintf(out, `","source_sha256":"%x"}`, hash.Sum(nil)); err != nil {
+			return err
+		}
+		if err := out.Flush(); err != nil {
+			return err
+		}
+		info, err = f.Stat()
+		return err
+	})
+	if err == nil {
+		r.file, r.info = target, info
+	}
+	return err
+}
+
+// WriteRecoveryCopy stages the encoded bytes and verifies them before
+// exposing the new file. A failure must leave the recovery draft intact.
+func WriteRecoveryCopy(path string, source io.WriterTo) error {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return writeAtomicIn(dir, filepath.Base(path), false, true, func(f *os.File) error {
+		hash := sha256.New()
+		n, err := source.WriteTo(io.MultiWriter(f, hash))
+		if err != nil {
+			return err
+		}
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if n != info.Size() {
+			return io.ErrShortWrite
+		}
+		_, got, err := digestInDir(dir, filepath.Base(f.Name()), info)
+		if err != nil {
+			return err
+		}
+		if got != fmt.Sprintf("%x", hash.Sum(nil)) {
+			return errors.New(theme.Tr("恢复副本校验失败", "Recovery copy verification failed"))
+		}
+		return nil
+	})
+}
+
+func (r *RecoveryDraft) matches(current os.FileInfo) bool {
+	return r.info != nil && os.SameFile(current, r.info) && r.info.Size() == current.Size() && r.info.ModTime().Equal(current.ModTime())
+}
+
+// Clear only removes this exact draft, leaving a newer replacement untouched.
+func (r *RecoveryDraft) Clear() {
+	if r == nil || r.info == nil {
+		return
+	}
+	defer lockConditionalWritePath(filepath.Dir(r.file), filepath.Base(r.file))()
+	if current, err := os.Lstat(r.file); err == nil && r.matches(current) {
+		if err := os.Remove(r.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			LogWarnf("clear source recovery %s failed: %v", r.file, err)
+			return
+		}
+	}
+}
+
+type recoveryText struct {
+	out *bufio.Writer
+	n   int64
+}
+
+// Only ASCII bytes require JSON escaping. A multi-byte rune split across
+// two writes is copied byte for byte without decoding either partial rune.
+func (w *recoveryText) Write(p []byte) (int, error) {
+	start := 0
+	for i, b := range p {
+		if b >= ' ' && b != '"' && b != '\\' {
+			continue
+		}
+		if _, err := w.out.Write(p[start:i]); err != nil {
+			return start, err
+		}
+		const hex = "0123456789abcdef"
+		esc := [6]byte{'\\', 'u', '0', '0', hex[b>>4], hex[b&15]}
+		if _, err := w.out.Write(esc[:]); err != nil {
+			return i, err
+		}
+		start = i + 1
+	}
+	n, err := w.out.Write(p[start:])
+	w.n += int64(start + n)
+	return start + n, err
 }
 
 // ClearRecovery removes any saved crash-recovery draft for notePath.
 func ClearRecovery(notePath string) {
 	target, _ := recoveryDraftPath(notePath)
+	defer lockConditionalWritePath(filepath.Dir(target), filepath.Base(target))()
 	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		LogWarnf("clear recovery %s failed: %v", target, err)
 	}
@@ -1052,10 +1212,18 @@ func LatestRecoveryDraft() (notePath string, content string, ok bool) {
 }
 
 func LatestVersionedRecoveryDraft() (notePath string, content string, version *int64, ok bool) {
+	if d := LatestPendingRecovery(); d != nil {
+		return d.Path, d.Source, d.DiskVersion, true
+	}
+	return "", "", nil, false
+}
+
+// LatestPendingRecovery retains the identity used to clear a recovered draft.
+func LatestPendingRecovery() *RecoveryDraft {
 	recoveryDir := filepath.Join(AppDataDir(), "Recovery")
 	entries, err := os.ReadDir(recoveryDir)
 	if err != nil {
-		return "", "", nil, false
+		return nil
 	}
 
 	type candidate struct {
@@ -1095,15 +1263,26 @@ func LatestVersionedRecoveryDraft() (notePath string, content string, version *i
 		if readErr != nil {
 			continue
 		}
-		var draft recoveryDraft
-		if json.Unmarshal(data, &draft) == nil && filepath.IsAbs(draft.Path) {
+		var draft RecoveryDraft
+		if utf8.Valid(data) && json.Unmarshal(data, &draft) == nil && filepath.IsAbs(draft.Path) {
+			if draft.Encoding > model.TextEncodingUTF16BE {
+				continue
+			}
+			if draft.SHA256 != "" {
+				hash := sha256.New()
+				_, _ = io.Copy(hash, io.LimitReader(strings.NewReader(draft.Source), int64(len(draft.Source))))
+				if fmt.Sprintf("%x", hash.Sum(nil)) != draft.SHA256 {
+					continue
+				}
+			}
 			expected, _ := recoveryDraftPath(draft.Path)
 			if c.path == expected {
-				return draft.Path, draft.Source, draft.DiskVersion, true
+				draft.file, draft.info = c.path, info
+				return &draft
 			}
 		}
 	}
-	return "", "", nil, false
+	return nil
 }
 
 func normalizeAbsPath(p string) (string, error) {
