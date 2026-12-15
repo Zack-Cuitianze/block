@@ -542,12 +542,13 @@ type inlineAISession struct {
 	CancelCtx     context.CancelFunc
 	StreamMu      sync.Mutex
 	StreamPartial string
+	StreamedAny   atomic.Bool
 	ResultCh      chan aiAsyncResult
 	AnchorRect    ui.Rect
 	PreviewRect   ui.Rect
-	CachedSource  string
-	CachedBlocks  []model.Block
-	HasCachedDoc  bool
+	Stream        inlineAIStreamPacer
+	BlockCache    inlineAIStreamBlockCache
+	Fade          inlineAIStreamFade
 }
 
 func (ai *inlineAISession) isEmptyCtx() bool {
@@ -680,63 +681,147 @@ func (s *Session) cancelInlineAI() {
 	}
 }
 
-func (s *Session) pollInlineAI() {
-	ai := s.inlineAI
-	if ai == nil || ai.Status != aiStatusThinking {
-		return
+func (s *Session) pollInlineAI(c *ui.Context) {
+	now := time.Now()
+	instantSettle := appUi.IsProbeEnabled()
+	if c != nil {
+		now = c.Now()
+		instantSettle = instantSettle || c.Preferences().ReduceMotion
 	}
-	ai.Tick++
-	ai.StreamMu.Lock()
-	if ai.StreamPartial != "" && ai.StreamPartial != ai.Partial {
-		ai.Partial = ai.StreamPartial
-	}
-	ai.StreamMu.Unlock()
-	if ai.ResultCh == nil {
-		return
-	}
-	select {
-	case res := <-ai.ResultCh:
-		s.applyInlineAIResult(res)
-	default:
+	needFrame, committed := s.stepInlineAI(now, instantSettle)
+	if c != nil {
+		if committed {
+			c.Invalidate()
+		} else if needFrame {
+			c.AnimationFrame()
+		}
 	}
 }
 
-func (s *Session) applyInlineAIResult(res aiAsyncResult) {
+func (s *Session) stepInlineAI(now time.Time, instantSettle bool) (needFrame bool, committed bool) {
 	ai := s.inlineAI
-	if ai == nil || res.Serial != ai.Serial || ai.Status != aiStatusThinking {
+	if ai == nil || ai.Status != aiStatusThinking {
+		return false, false
+	}
+	ai.Tick++
+
+	if !ai.Stream.Draining() {
+		ai.StreamMu.Lock()
+		rawPartial := ai.StreamPartial
+		ai.StreamMu.Unlock()
+		if rawPartial != "" {
+			ai.Stream.SetTarget(cleanInlineAIStreamTarget(rawPartial, false))
+		}
+		if ai.ResultCh != nil {
+			select {
+			case res := <-ai.ResultCh:
+				if s.handleInlineAIResult(res, now, false, instantSettle) {
+					return false, true
+				}
+			default:
+			}
+		}
+	}
+
+	if s.inlineAI == nil || s.inlineAI.Status != aiStatusThinking {
+		return false, false
+	}
+
+	if instantSettle {
+		if ai.Stream.Draining() {
+			ai.Stream.FlushToTarget(now)
+			ai.Partial = ai.Stream.DisplayText()
+			if s.commitInlineAIDraft(ai.Stream.FinalDraft()) {
+				return false, true
+			}
+			return false, false
+		}
+		advanced := ai.Stream.FlushToTarget(now)
+		ai.Partial = ai.Stream.DisplayText()
+		if advanced || !ai.BlockCache.hasCache {
+			ai.BlockCache.Update(ai.Partial, s.parseMarkdownDoc)
+		}
+		ai.Fade.Reset()
+		return false, false
+	}
+
+	advanced, needPacerFrame, readyToCommit := ai.Stream.Step(now)
+	ai.Partial = ai.Stream.DisplayText()
+	if advanced || !ai.BlockCache.hasCache {
+		ai.BlockCache.Update(ai.Partial, s.parseMarkdownDoc)
+		ai.Fade.Observe(ai.BlockCache.TotalRunes(), now)
+	}
+	if readyToCommit {
+		if s.commitInlineAIDraft(ai.Stream.FinalDraft()) {
+			return false, true
+		}
+		return false, false
+	}
+	return needPacerFrame || ai.Fade.HasActive(now), false
+}
+
+func (s *Session) restoreInlineAIInput(errMsg string) {
+	ai := s.inlineAI
+	if ai == nil {
 		return
 	}
-	restoreInput := func(errMsg string) {
-		ai.Error = errMsg
-		ai.Status = aiStatusInput
-		ai.InputText = ai.RestoreInput
-		ai.FocusPending = true
-		ai.SelectEndPending = true
-	}
-	if res.Err != "" {
-		restoreInput(res.Err)
-		return
-	}
-	clean := cleanInlineAIMarkdown(res.Draft)
-	if clean == "" {
-		restoreInput(theme.Tr("AI 未返回可写入的内容。", "AI returned empty content."))
-		return
+	ai.Error = errMsg
+	ai.Status = aiStatusInput
+	ai.InputText = ai.RestoreInput
+	ai.Partial = ""
+	ai.StreamedAny.Store(false)
+	ai.Stream.Reset()
+	ai.BlockCache.Reset()
+	ai.Fade.Reset()
+	ai.FocusPending = true
+	ai.SelectEndPending = true
+}
+
+func (s *Session) commitInlineAIDraft(clean string) bool {
+	ai := s.inlineAI
+	if ai == nil {
+		return false
 	}
 	if !s.checkInlineAITarget() {
-		restoreInput(ai.Error)
-		return
+		s.restoreInlineAIInput(ai.Error)
+		return false
 	}
 	firstIdx := s.blockIndexByID(ai.Parts[0].BlockID)
 	lastIdx := s.blockIndexByID(ai.Parts[len(ai.Parts)-1].BlockID)
 	s.selAnchor = Position{Block: firstIdx, Offset: ai.Parts[0].StartRune}
 	s.selHead = Position{Block: lastIdx, Offset: ai.Parts[len(ai.Parts)-1].EndRune}
 	if !s.ReplaceAIMarkdown(clean) {
-		restoreInput(theme.Tr("无法在当前选区应用此格式，请选择完整块后重试", "Select whole blocks to apply this format"))
-		return
+		s.restoreInlineAIInput(theme.Tr("无法在当前选区应用此格式，请选择完整块后重试", "Select whole blocks to apply this format"))
+		return false
 	}
 	s.inlineAI = nil
 	s.focusPending = true
 	s.selSyncPending = true
+	return true
+}
+
+func (s *Session) handleInlineAIResult(res aiAsyncResult, now time.Time, immediateIfUnstreamed bool, instantSettle bool) bool {
+	ai := s.inlineAI
+	if ai == nil || res.Serial != ai.Serial || ai.Status != aiStatusThinking {
+		return false
+	}
+	if res.Err != "" {
+		s.restoreInlineAIInput(res.Err)
+		return false
+	}
+	clean := cleanInlineAIMarkdown(res.Draft)
+	if clean == "" {
+		s.restoreInlineAIInput(theme.Tr("AI 未返回可写入的内容。", "AI returned empty content."))
+		return false
+	}
+	if instantSettle || (immediateIfUnstreamed && !ai.StreamedAny.Load()) {
+		return s.commitInlineAIDraft(clean)
+	}
+	ai.Stream.BeginDrain(clean, now)
+	if ai.Stream.PendingBytes() == 0 {
+		return s.commitInlineAIDraft(clean)
+	}
+	return false
 }
 
 func (s *Session) aiSubmitInput() {
@@ -793,11 +878,7 @@ func (s *Session) aiStop() {
 	}
 	s.cancelInlineAI()
 	ai.Serial++
-	ai.Error = ""
-	ai.Status = aiStatusInput
-	ai.InputText = ai.RestoreInput
-	ai.FocusPending = true
-	ai.SelectEndPending = true
+	s.restoreInlineAIInput("")
 }
 
 func (s *Session) aiEscape() {
@@ -849,6 +930,10 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 	ai.StreamMu.Lock()
 	ai.StreamPartial = ""
 	ai.StreamMu.Unlock()
+	ai.StreamedAny.Store(false)
+	ai.Stream.Reset()
+	ai.BlockCache.Reset()
+	ai.Fade.Reset()
 	ai.Tick = 0
 	ai.Status = aiStatusThinking
 	ai.InputText = ""
@@ -856,7 +941,7 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 	if s.inlineAIStreamResponder == nil && s.inlineAIResponder == nil {
 		cancelCtx()
 		ai.CancelCtx = nil
-		s.applyInlineAIResult(aiAsyncResult{Serial: serial, Err: theme.Tr("AI 未就绪，请先在设置里配置 AI。", "AI is not ready. Set up AI in Settings first.")})
+		s.handleInlineAIResult(aiAsyncResult{Serial: serial, Err: theme.Tr("AI 未就绪，请先在设置里配置 AI。", "AI is not ready. Set up AI in Settings first.")}, time.Now(), true, appUi.IsProbeEnabled())
 		return
 	}
 
@@ -918,6 +1003,7 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 				}
 				acc.WriteString(chunk)
 				cur := acc.String()
+				ai.StreamedAny.Store(true)
 				ai.StreamMu.Lock()
 				ai.StreamPartial = cur
 				ai.StreamMu.Unlock()
@@ -944,10 +1030,11 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 	}()
 
 	// Fast synchronous mocks/responders settle immediately without flashing Thinking state;
-	// slow providers fall into Thinking so the user can cancel with Esc / Stop and restore input.
+	// slow or streamed providers stay in Thinking so the user sees smooth streaming and can cancel with Esc / Stop.
+	// ReduceMotion / Probe instant-settle is enforced in pollInlineAI -> stepInlineAI on the frame clock.
 	select {
 	case res := <-resCh:
-		s.applyInlineAIResult(res)
+		s.handleInlineAIResult(res, time.Time{}, true, false)
 	case <-time.After(15 * time.Millisecond):
 	}
 }
@@ -1319,28 +1406,17 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 	tintBG := pal.Editor().InlineAIDiffTint
 	delFG := pal.DiffDelFG
 	delBG := pal.DiffDelBG
+	now := c.Now()
+	staticVisual := inlineStreamStaticVisual(c.Preferences().ReduceMotion)
 
-	source := ai.Draft
-	if ai.Status == aiStatusThinking {
-		source = cleanInlineAIMarkdown(ai.Partial)
+	source := ai.Partial
+	parsedBlocks := ai.BlockCache.Update(source, s.parseMarkdownDoc)
+	if !staticVisual {
+		ai.Fade.Observe(ai.BlockCache.TotalRunes(), now)
 	}
-	var parsedBlocks []model.Block
-	if strings.TrimSpace(source) != "" {
-		if ai.HasCachedDoc && ai.CachedSource == source {
-			parsedBlocks = ai.CachedBlocks
-		} else {
-			if doc := s.parseMarkdownDoc(source); doc != nil {
-				parsedBlocks = doc.Blocks
-			}
-			ai.CachedSource = source
-			ai.CachedBlocks = parsedBlocks
-			ai.HasCachedDoc = true
-		}
-	} else {
-		ai.CachedSource = ""
-		ai.CachedBlocks = nil
-		ai.HasCachedDoc = true
-	}
+	runeStarts := ai.BlockCache.BlockRuneStarts()
+	fader := ai.Fade.Fader(now, staticVisual)
+	activelyFlowing := ai.Stream.PendingBytes() > 0 || (!ai.Stream.LastAdvanceAt().IsZero() && now.Sub(ai.Stream.LastAdvanceAt()) < 180*time.Millisecond)
 
 	outerMaxW := s.outerFlowWidth()
 	bleed := s.bandBleed()
@@ -1351,7 +1427,7 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 		box := ui.Column(c.Key("inline-ai-preview-box")).FillWidth().MaxWidth(s.standardWidth()+2*bleed).
 			Padding(8, 10).Gap(0).Radius(theme.RadiusLG).Background(tintBG)
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.StrokeDashed(r, pal.Accent, 10, 1)
+			p.StrokeDashed(r, pal.Accent, theme.RadiusLG, 1)
 		})
 		box.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if ai.PreviewRect != r {
@@ -1388,8 +1464,17 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 			}
 
 			if len(parsedBlocks) == 0 && ai.Status == aiStatusThinking {
-				ui.Row(c).Height(24).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Width(2).Height(18).Radius(theme.RadiusXS).Background(pal.Accent)
+				caretW := max(s.scale(2), 2)
+				caretH := max(s.scale(18), 14)
+				ui.Row(c.Key("aip-wait-cursor")).Height(max(s.scale(24), 20)).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(caretW, caretH).DrawOver(func(p *ui.Painter, r ui.Rect) {
+						sv := inlineStreamStaticVisual(p.Preferences().ReduceMotion)
+						alpha := inlineStreamCursorAlpha(p.Now(), sv, false)
+						p.Fill(r, pal.Accent.Alpha(alpha), theme.RadiusXS)
+						if !sv {
+							p.AnimationFrame()
+						}
+					})
 				})
 			}
 
@@ -1420,8 +1505,13 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 				if bIdx == 0 {
 					topGap = 0
 				}
-				ui.Box(c.Key(fmt.Sprintf("aip-slot-%d", bIdx))).FillWidth().Padding(topGap, 0, 0, 0).Children(func() {
-					s.renderPreviewNativeBlock(c, bIdx, blk, numRun)
+				baseRune := 0
+				if bIdx < len(runeStarts) {
+					baseRune = runeStarts[bIdx]
+				}
+				isLast := bIdx == len(parsedBlocks)-1
+				ui.Column(c.Key(fmt.Sprintf("aip-slot-%d", bIdx))).FillWidth().Padding(topGap, 0, 0, 0).Children(func() {
+					s.renderPreviewNativeBlock(c, bIdx, blk, numRun, baseRune, fader, isLast, activelyFlowing)
 				})
 			}
 		})
@@ -1430,16 +1520,73 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 	return true, row.Hovered()
 }
 
-func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Block, listNum int) {
+func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Block, listNum int, baseRune int, fader func(int) float32, isLast bool, activelyFlowing bool) {
 	pal := theme.Ocean()
 	fontSize, weight, lh := s.textMetrics(b.Kind)
+	renderTrailingCursorRow := func() {
+		caretW := max(s.scale(2), 2)
+		caretH := max(s.scale(16), 12)
+		ui.Row(c.Key(fmt.Sprintf("aip-tail-cur-%d", idx))).Height(max(s.scale(20), 16)).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(caretW, caretH).DrawOver(func(p *ui.Painter, r ui.Rect) {
+				sv := inlineStreamStaticVisual(p.Preferences().ReduceMotion)
+				alpha := inlineStreamCursorAlpha(p.Now(), sv, activelyFlowing)
+				p.Fill(r, pal.Accent.Alpha(alpha), theme.RadiusXS)
+				if !sv {
+					p.AnimationFrame()
+				}
+			})
+		})
+	}
+	renderRich := func(spans []ui.Span, fillWidth bool) ui.Element {
+		spans = applyFadeToSpans(spans, pal.Text, baseRune, fader)
+		if isLast {
+			spans = appendInlineStreamCursor(spans, fontSize)
+		}
+		var el ui.Element
+		if len(spans) == 0 {
+			el = ui.Text(c, " ").FontSize(fontSize).LineHeight(lh)
+		} else {
+			el = ui.RichText(c, spans...).FontSize(fontSize).FontWeight(weight).LineHeight(lh).TextColor(pal.Text)
+			if isLast {
+				s.paintInlineStreamCursor(el, pal, activelyFlowing)
+			}
+		}
+		if fillWidth {
+			el.FillWidth()
+		} else {
+			el.Grow(1).MinWidth(0)
+		}
+		return el
+	}
 	switch b.Kind {
 	case model.BlockDivider:
-		ui.Box(c.Key(fmt.Sprintf("aip-hr-%d", idx))).FillWidth().Height(1).MarginY(theme.Space6).Background(pal.Hairline)
+		hr := ui.Box(c.Key(fmt.Sprintf("aip-hr-%d", idx))).FillWidth().Height(1).MarginY(theme.Space6).Background(pal.Hairline)
+		if fader != nil {
+			if a := fader(baseRune); a < 0.999 {
+				hr.Opacity(a)
+			}
+		}
+		if isLast {
+			renderTrailingCursorRow()
+		}
 	case model.BlockCode, model.BlockRawHTML:
+		codeSize := theme.FontBody
 		ui.Column(c.Key(fmt.Sprintf("aip-code-%d", idx))).FillWidth().Padding(theme.Space10, theme.Space12).Radius(theme.RadiusSM).
 			Background(pal.CodeBlockBG).Children(func() {
-			ui.Text(c, b.Code).Font(resolvedCodeFont()).FontSize(theme.FontBody).LineHeight(1.5).TextColor(pal.Text).FillWidth()
+			codeSpans := []ui.Span{{
+				Text:  b.Code,
+				Font:  resolvedCodeFont(),
+				Size:  codeSize,
+				Color: pal.Text,
+			}}
+			codeSpans = applyFadeToSpans(codeSpans, pal.Text, baseRune, fader)
+			if isLast {
+				codeSpans = appendInlineStreamCursor(codeSpans, codeSize)
+			}
+			rt := ui.RichText(c, codeSpans...).Font(resolvedCodeFont()).FontSize(codeSize).LineHeight(1.5).TextColor(pal.Text).FillWidth()
+			if isLast {
+				s.paintInlineStreamCursor(rt, pal, activelyFlowing)
+			}
 		})
 	case model.BlockCallout:
 		st := calloutTone(b.Callout, pal.Dark)
@@ -1452,14 +1599,22 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 				icons.Draw(c, calloutIcon(b.Callout), 16, calloutIC)
 				ui.Text(c, calloutLabel(b.Callout)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(st.Text).SingleLine()
 			})
-			ui.RichText(c, s.buildDisplaySpans(0, b, fontSize, weight)...).FontSize(fontSize).LineHeight(lh).TextColor(pal.Text).FillWidth()
+			renderRich(s.buildDisplaySpans(0, b, fontSize, weight), true)
 		})
 	case model.BlockTable:
 		if b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0 {
 			return
 		}
 		grid := appUi.TableGrid(c.Key(fmt.Sprintf("aip-tbl-%d", idx)), pal.Table().Border).FillWidth()
+		if fader != nil {
+			if a := fader(baseRune); a < 0.999 {
+				grid.Opacity(a)
+			}
+		}
 		renderPlainTableRows(c, grid, b.Table.Rows, theme.FontBody, 1, model.TableCell.PlainText)
+		if isLast {
+			renderTrailingCursorRow()
+		}
 	case model.BlockBullet, model.BlockNumbered, model.BlockTodo:
 		depth := min(max(b.Indent, 0)/2, 3)
 		indentPx := float32(min(max(b.Indent, 0), 12)) * editorIndentStep
@@ -1505,12 +1660,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 					}
 				})
 			}
-			spans := s.buildDisplaySpans(0, b, fontSize, weight)
-			if len(spans) == 0 {
-				ui.Text(c, " ").FontSize(fontSize).LineHeight(lh).Grow(1).MinWidth(0)
-			} else {
-				ui.RichText(c, spans...).FontSize(fontSize).FontWeight(weight).LineHeight(lh).TextColor(pal.Text).Grow(1).MinWidth(0)
-			}
+			renderRich(s.buildDisplaySpans(0, b, fontSize, weight), false)
 		})
 	default:
 		wrap := ui.Column(c.Key(fmt.Sprintf("aip-txt-%d", idx))).FillWidth()
@@ -1518,12 +1668,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 			wrap.Padding(2, 0, 2, 16).BorderWidth(0, 0, 0, 3).BorderColor(pal.QuoteBar)
 		}
 		wrap.Children(func() {
-			spans := s.buildDisplaySpans(0, b, fontSize, weight)
-			if len(spans) == 0 {
-				ui.Text(c, " ").FontSize(fontSize).LineHeight(lh).FillWidth()
-			} else {
-				ui.RichText(c, spans...).FontSize(fontSize).FontWeight(weight).LineHeight(lh).TextColor(pal.Text).FillWidth()
-			}
+			renderRich(s.buildDisplaySpans(0, b, fontSize, weight), true)
 		})
 	}
 }
@@ -1635,7 +1780,14 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 			capsule.Children(func() {
 				if busy {
 					dotSz := appUi.MenuPx(6)
-					ui.Box(c).Size(dotSz, dotSz).Radius(theme.RadiusPill).Background(pal.Accent)
+					ui.Box(c).Size(dotSz, dotSz).DrawOver(func(p *ui.Painter, r ui.Rect) {
+						sv := inlineStreamStaticVisual(p.Preferences().ReduceMotion)
+						alpha := inlineStreamCursorAlpha(p.Now(), sv, true)
+						p.Fill(r, pal.Accent.Alpha(alpha), theme.RadiusPill)
+						if !sv {
+							p.AnimationFrame()
+						}
+					})
 					lbl := theme.Tr("正在生成…", "Generating…")
 					ui.Text(c, lbl).FontSize(fontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
 					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(heightMicro).PaddingX(space8).Center().Radius(appUi.MenuPx(theme.RadiusSM)).

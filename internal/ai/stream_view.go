@@ -463,9 +463,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	var liveNotes []string
 	partialCount := 0
 	if st != nil {
-		partial = st.partialText.String()
+		partial = st.partialTextSnapshotLocked()
 		if streaming {
-			partialThink = st.partialThink.String()
+			partialThink = st.partialThinkSnapshotLocked()
 		}
 	}
 	if len(turns) > 0 {
@@ -508,11 +508,13 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	if chrome != nil {
 		chrome.lastReplyRevealing = false
 	}
+	scrollMaxYIncreased := false
 	// 贴底跟随：在底部时内容增长（发消息、流式输出、步骤追加）一直跟到底部；
 	// 不写 math.MaxFloat32（否则 ScrollIntoView 在 place 夹紧前会把 Y 算成 0 跳到最顶部），
 	// 改用底部零高度锚点的 ScrollIntoView(ScrollEnd) 贴底。
 	if convID != 0 && prevConvID == convID {
 		y, maxY := c.messagesScroll.Y, c.messagesScroll.MaxY
+		scrollMaxYIncreased = maxY > c.lastScrollMaxY+0.5
 		atBottom := y >= maxY-2
 		if c.scrollToBottomForce {
 			if atBottom {
@@ -533,10 +535,22 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	forceScrollBottom := c.scrollToBottomForce && convID != 0
 	emptyCentered := c.emptyCentered
 	composerDockH := c.composerDockH
-	expandedSnap := make(map[string]bool, len(c.expandedProcess))
-	for k, expanded := range c.expandedProcess {
-		if expanded {
-			expandedSnap[k] = true
+	var expandedSnap map[string]bool
+	if len(c.expandedProcess) > 0 {
+		expandedSnap = make(map[string]bool, len(c.expandedProcess))
+		for k, expanded := range c.expandedProcess {
+			if expanded {
+				expandedSnap[k] = true
+			}
+		}
+	}
+	var expandedStepSnap map[string]bool
+	if len(c.expandedStepDetails) > 0 {
+		expandedStepSnap = make(map[string]bool, len(c.expandedStepDetails))
+		for k, expanded := range c.expandedStepDetails {
+			if expanded {
+				expandedStepSnap[k] = true
+			}
 		}
 	}
 	c.mu.Unlock()
@@ -731,7 +745,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 							thinkText = partialThink
 						}
 						if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
-							if c.renderProcessCard(cUI, pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, chrome) {
+							if c.renderProcessCard(cUI, pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, expandedSnap[t.key], expandedStepSnap, chrome) {
 								skipScrollBottom = true
 							}
 						}
@@ -797,11 +811,13 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			anchor := ui.Box(cUI.Key("ai-chat-bottom")).Height(0)
 			if needScrollBottom && !skipScrollBottom {
 				revealing := chrome != nil && chrome.lastReplyRevealing
+				justFinishedReveal := wasRevealing && !revealing
 				sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
-				revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
-				if forceScrollBottom || sigChanged || revealHeightChanged || scrollH <= 0 {
+				contentHChanged := contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5
+				followTailGrowth := (streaming || revealing || wasRevealing) && (contentHChanged || scrollMaxYIncreased)
+				if forceScrollBottom || sigChanged || followTailGrowth || justFinishedReveal || scrollH <= 0 {
 					var scrollAnim *ui.Animation
-					if (streaming || revealing) && !forceScrollBottom && !resized {
+					if (streaming || revealing || justFinishedReveal) && !forceScrollBottom && !resized {
 						scrollAnim = streamingScrollAnimation()
 					}
 					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -992,8 +1008,8 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 		c.mdOpts.Reveal = aiMarkdownReveal()
 		c.mdOpts.Theme = aiMarkdownTheme(pal, m, chrome)
 	}
-	c.mdOpts.CodeBlock = func(cUI *ui.Context, b *markdown.CodeBlockView) {
-		c.renderAICodeBlock(cUI, b, chrome)
+	if c.mdOpts.CodeBlock == nil {
+		c.mdOpts.CodeBlock = c.renderAICodeBlock
 	}
 	if c.mdOpts.LoadImage == nil {
 		c.mdOpts.LoadImage = c.loadMarkdownImage
@@ -1362,10 +1378,7 @@ func collectTurnSources(turn []model.ChatMessage) []model.SourceNote {
 	return out
 }
 
-func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, chrome *streamChromeState) bool {
-	c.mu.RLock()
-	expanded := c.expandedProcess[turnKey]
-	c.mu.RUnlock()
+func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, expanded bool, expandedStepSnap map[string]bool, chrome *streamChromeState) bool {
 	localScroll := false
 
 	processLive := streaming && strings.TrimSpace(partial) == ""
@@ -1541,7 +1554,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 					curToolIdx := toolIdx
 					toolIdx++
 					inferredFail := outcome == "failed" && !hasIncompleteTool && i == lastToolStepIdx
-					if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, curToolIdx, st) {
+					if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, curToolIdx, st, expandedStepSnap) {
 						localScroll = true
 					}
 				}
@@ -1680,16 +1693,14 @@ func processRowDetail(row ui.Element, step model.ProcessStep) string {
 	return cache.plain
 }
 
-func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep) bool {
+func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep, expandedStepSnap map[string]bool) bool {
 	localScroll := false
 	// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
 	stepKey := turnKey + "#id:" + st.ID
 	if st.ID == "" {
 		stepKey = fmt.Sprintf("%s#%d", turnKey, stepIdx)
 	}
-	c.mu.RLock()
-	detailOpen := c.expandedStepDetails[stepKey]
-	c.mu.RUnlock()
+	detailOpen := expandedStepSnap[stepKey]
 
 	stepFailed := (outcome == "failed" && !st.Done) || inferredFail
 	stepStopped := outcome == "stopped" && !st.Done

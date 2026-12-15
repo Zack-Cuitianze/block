@@ -70,7 +70,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.lastPressCmdIntact = false
 	}
 	s.ensureAnnotationsLoaded()
-	s.pollInlineAI()
+	s.pollInlineAI(c)
 
 	winW, winH := c.Size()
 	if viewportWidth <= 0 {

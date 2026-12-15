@@ -1946,10 +1946,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 	}
 	selectedModel := c.effectiveBackendModelLocked(kind)
 	st := c.ensureRunStateLocked(turn.convID)
-	st.partialText.Reset()
-	st.needTextBreak = false
-	st.partialThink.Reset()
-	st.partialSteps = nil
+	st.resetPartialLocked()
 	c.mu.Unlock()
 
 	go func() {
@@ -1960,7 +1957,9 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			return
 		}
 		st := c.ensureRunStateLocked(turn.convID)
-		if err == nil && strings.TrimSpace(st.partialText.String()) == "" && len(st.partialSteps) == 0 {
+		partialText := st.partialTextSnapshotLocked()
+		partialThink := st.partialThinkSnapshotLocked()
+		if err == nil && strings.TrimSpace(partialText) == "" && len(st.partialSteps) == 0 {
 			err = errors.New(theme.Tr("本机 Agent 未返回回复，请重试。", "The local agent returned no reply. Try again."))
 		}
 		st.streaming = false
@@ -1971,23 +1970,20 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			c.restoreFailedDraftForConvLocked(turn.convID)
 		} else {
 			steps := append([]model.ProcessStep(nil), st.partialSteps...)
-			if think := strings.TrimSpace(st.partialThink.String()); think != "" {
+			if think := strings.TrimSpace(partialThink); think != "" {
 				steps = append([]model.ProcessStep{{
 					ID: fmt.Sprintf("think-%d", turn.convID), Kind: model.ToolKindThink,
 					Title: theme.Tr("思考过程", "Thinking"), Detail: think, Done: true,
 				}}, steps...)
 			}
-			if strings.TrimSpace(st.partialText.String()) != "" || len(steps) > 0 {
-				c.pushMessageToConvLocked(turn.convID, model.ChatMessage{Role: "assistant", Content: st.partialText.String(), Process: steps})
+			if strings.TrimSpace(partialText) != "" || len(steps) > 0 {
+				c.pushMessageToConvLocked(turn.convID, model.ChatMessage{Role: "assistant", Content: partialText, Process: steps})
 			}
 			c.recordTurnOutcomeForConvLocked(turn.convID, "completed")
 			st.sentDraft = nil
 			st.sentSelection = nil
 		}
-		st.partialText.Reset()
-		st.needTextBreak = false
-		st.partialThink.Reset()
-		st.partialSteps = nil
+		st.resetPartialLocked()
 		if turn.convID == c.currentID {
 			c.clearStreamRedrawLocked()
 		}
@@ -2126,7 +2122,7 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 		if err := os.WriteFile(configPath, mcpCfg, 0o600); err != nil {
 			return err
 		}
-		args = []string{"-p", "--verbose", "--output-format", "stream-json", "--mcp-config", configPath}
+		args = []string{"-p", "--verbose", "--output-format", "stream-json", "--include-partial-messages", "--mcp-config", configPath}
 		if turn.nativeTools {
 			args = append(args, "--dangerously-skip-permissions")
 		} else {
@@ -2759,21 +2755,62 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 				c.persistChatsLocked()
 			}
 		}
+	case typ == "stream_event":
+		isDelta = true
+		if ev, ok := frame["event"].(map[string]any); ok {
+			switch ev["type"] {
+			case "content_block_delta":
+				if delta, ok := ev["delta"].(map[string]any); ok {
+					switch delta["type"] {
+					case "text_delta":
+						if d, ok := delta["text"].(string); ok && d != "" {
+							appendText(d)
+							st.claudeStreamedText = true
+						}
+					case "thinking_delta":
+						if d, ok := delta["thinking"].(string); ok && d != "" {
+							if st.partialText.Len() > 0 {
+								st.needTextBreak = true
+							}
+							st.partialThink.WriteString(d)
+							st.claudeStreamedThink = true
+						}
+					}
+				}
+			case "content_block_start":
+				if cb, ok := ev["content_block"].(map[string]any); ok {
+					if cb["type"] == "tool_use" && st.partialText.Len() > 0 {
+						st.needTextBreak = true
+					}
+				}
+			}
+		}
 	case typ == "assistant":
+		streamedText := st.claudeStreamedText
+		streamedThink := st.claudeStreamedThink
 		if msg, ok := frame["message"].(map[string]any); ok {
 			if blocks, ok := msg["content"].([]any); ok {
 				wroteText := false
+				sawText := false
+				sawThink := false
 				for _, b := range blocks {
 					bm, _ := b.(map[string]any)
 					switch bm["type"] {
 					case "text":
 						if txt, ok := bm["text"].(string); ok && txt != "" {
-							appendText(txt)
+							sawText = true
+							if !streamedText {
+								appendText(txt)
+							}
 							wroteText = true
 						}
 					case "thinking":
+						sawThink = true
 						if st.partialText.Len() > 0 {
 							st.needTextBreak = true
+						}
+						if streamedThink {
+							st.resetPartialThinkLocked()
 						}
 						if th, ok := bm["thinking"].(string); ok && strings.TrimSpace(th) != "" {
 							st.partialSteps = append(st.partialSteps, model.ProcessStep{
@@ -2797,6 +2834,12 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 						upsertStep(step)
 					}
 				}
+				if sawText {
+					st.claudeStreamedText = false
+				}
+				if sawThink {
+					st.claudeStreamedThink = false
+				}
 				if wroteText && st.partialText.Len() > 0 {
 					st.needTextBreak = true
 				}
@@ -2809,9 +2852,8 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 				c.persistChatsLocked()
 			}
 		}
-		if res, ok := frame["result"].(string); ok && res != "" && strings.TrimSpace(st.partialText.String()) == "" {
-			st.partialText.Reset()
-			st.needTextBreak = false
+		if res, ok := frame["result"].(string); ok && res != "" && strings.TrimSpace(st.partialTextSnapshotLocked()) == "" {
+			st.resetPartialTextLocked()
 			st.partialText.WriteString(res)
 		}
 	case typ == "message_update":
@@ -2984,9 +3026,13 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 		}
 		return turnDone
 	}
-	c.mu.Unlock()
+	redrawNow := false
 	if isCur {
-		c.requestStreamRedraw()
+		redrawNow = c.scheduleStreamRedrawLocked()
+	}
+	c.mu.Unlock()
+	if redrawNow {
+		c.requestRedraw()
 	}
 	return turnDone
 }

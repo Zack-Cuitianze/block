@@ -27,7 +27,7 @@ const (
 	defaultPanelWidth     float32 = theme.AIPanelDefaultWidth
 	minPanelWidth         float32 = theme.AIPanelMinWidth
 	maxPanelWidth         float32 = theme.AIPanelMaxWidth
-	streamRedrawInterval          = 16 * time.Millisecond
+	streamRedrawInterval          = 8 * time.Millisecond
 	draftPersistDelay             = 300 * time.Millisecond
 	conversationAgeLimit          = time.Hour
 	conversationIdleLimit         = 30 * time.Minute
@@ -118,17 +118,77 @@ type approvalUIState struct {
 }
 
 type convRunState struct {
-	streaming         bool
-	serial            uint64
-	turn              *assistantTurn
-	partialText       strings.Builder
-	needTextBreak     bool
-	partialThink      strings.Builder
-	partialSteps      []model.ProcessStep
-	sentDraft         *model.SentDraft
-	sentSelection     *EditorSelection
-	turnError         string
-	turnErrorSettings bool
+	streaming           bool
+	serial              uint64
+	turn                *assistantTurn
+	partialText         strings.Builder
+	partialTextSnap     string
+	partialTextSnapLen  int
+	needTextBreak       bool
+	partialThink        strings.Builder
+	partialThinkSnap    string
+	partialThinkSnapLen int
+	claudeStreamedText  bool
+	claudeStreamedThink bool
+	partialSteps        []model.ProcessStep
+	sentDraft           *model.SentDraft
+	sentSelection       *EditorSelection
+	turnError           string
+	turnErrorSettings   bool
+}
+
+func (st *convRunState) resetPartialLocked() {
+	st.partialText.Reset()
+	st.partialTextSnap = ""
+	st.partialTextSnapLen = 0
+	st.needTextBreak = false
+	st.partialThink.Reset()
+	st.partialThinkSnap = ""
+	st.partialThinkSnapLen = 0
+	st.claudeStreamedText = false
+	st.claudeStreamedThink = false
+	st.partialSteps = nil
+}
+
+func (st *convRunState) resetPartialTextLocked() {
+	st.partialText.Reset()
+	st.partialTextSnap = ""
+	st.partialTextSnapLen = 0
+	st.needTextBreak = false
+}
+
+func (st *convRunState) resetPartialThinkLocked() {
+	st.partialThink.Reset()
+	st.partialThinkSnap = ""
+	st.partialThinkSnapLen = 0
+}
+
+func (st *convRunState) partialTextSnapshotLocked() string {
+	n := st.partialText.Len()
+	if n == 0 {
+		st.partialTextSnap = ""
+		st.partialTextSnapLen = 0
+		return ""
+	}
+	if st.partialTextSnapLen != n {
+		st.partialTextSnap = strings.Clone(st.partialText.String())
+		st.partialTextSnapLen = n
+	}
+	return st.partialTextSnap
+}
+
+func (st *convRunState) partialThinkSnapshotLocked() string {
+	n := st.partialThink.Len()
+	if n == 0 {
+		st.partialThinkSnap = ""
+		st.partialThinkSnapLen = 0
+		return ""
+	}
+	if st.partialThinkSnapLen != n {
+		st.partialThinkSnap = strings.Clone(st.partialThink.String())
+		st.partialThinkSnapLen = n
+	}
+	return st.partialThinkSnap
 }
 
 // Controller manages AI assistant state, persistence, protocols, plans, and UI rendering.
@@ -1045,8 +1105,19 @@ func (c *Controller) requestRedraw() {
 }
 
 func (c *Controller) requestStreamRedraw() {
-	now := time.Now()
 	c.mu.Lock()
+	immediate := c.scheduleStreamRedrawLocked()
+	c.mu.Unlock()
+	if immediate {
+		c.requestRedraw()
+	}
+}
+
+// scheduleStreamRedrawLocked throttles streaming redraws while the caller
+// already holds c.mu, avoiding a double lock/unlock per delta. Returns true
+// when the caller should invoke c.requestRedraw() immediately after unlocking.
+func (c *Controller) scheduleStreamRedrawLocked() bool {
+	now := time.Now()
 	elapsed := now.Sub(c.streamRedrawLast)
 	if elapsed >= streamRedrawInterval {
 		if c.streamRedrawTimer != nil {
@@ -1054,13 +1125,10 @@ func (c *Controller) requestStreamRedraw() {
 			c.streamRedrawTimer = nil
 		}
 		c.streamRedrawLast = now
-		c.mu.Unlock()
-		c.requestRedraw()
-		return
+		return true
 	}
 	if c.streamRedrawTimer != nil {
-		c.mu.Unlock()
-		return
+		return false
 	}
 	wait := streamRedrawInterval - elapsed
 	var timer *time.Timer
@@ -1076,7 +1144,7 @@ func (c *Controller) requestStreamRedraw() {
 		c.requestRedraw()
 	})
 	c.streamRedrawTimer = timer
-	c.mu.Unlock()
+	return false
 }
 
 func (c *Controller) clearStreamRedrawLocked() {
@@ -2696,10 +2764,7 @@ func (c *Controller) SendPrompt(text string) {
 		st.turn = turn
 		st.serial = turn.serial
 		st.streaming = true
-		st.partialText.Reset()
-		st.needTextBreak = false
-		st.partialThink.Reset()
-		st.partialSteps = nil
+		st.resetPartialLocked()
 	}
 	// 新一轮开始：回到底部并持续跟随，直到用户主动上滑或展开查看旧内容。
 	c.scrollToBottom = true
@@ -2760,11 +2825,8 @@ func (c *Controller) stopConvStreamingLocked(convID uint64) {
 	if convID == c.currentID {
 		c.clearStreamRedrawLocked()
 	}
-	partial := st.partialText.String()
-	st.partialText.Reset()
-	st.needTextBreak = false
-	st.partialThink.Reset()
-	st.partialSteps = nil
+	partial := st.partialTextSnapshotLocked()
+	st.resetPartialLocked()
 	if strings.TrimSpace(partial) != "" && convID != 0 {
 		c.pushMessageToConvLocked(convID, model.ChatMessage{
 			Role:    "assistant",

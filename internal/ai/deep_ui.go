@@ -6,6 +6,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"block/internal/icons"
 	"block/internal/theme"
@@ -33,6 +34,44 @@ type deepAIConfig struct {
 
 type deepFoldKey struct{}
 type deepTabsKey struct{}
+
+type deepSpecCacheEntry struct {
+	title  string
+	foot   string
+	blocks []deepNode
+	ok     bool
+}
+
+var deepSpecCache struct {
+	mu      sync.Mutex
+	entries map[string]deepSpecCacheEntry
+}
+
+func parseDeepUISpecCached(code string) (title, foot string, blocks []deepNode, ok bool) {
+	deepSpecCache.mu.Lock()
+	if ent, hit := deepSpecCache.entries[code]; hit {
+		deepSpecCache.mu.Unlock()
+		return ent.title, ent.foot, ent.blocks, ent.ok
+	}
+	deepSpecCache.mu.Unlock()
+
+	title, foot, blocks, ok = parseDeepUISpec(code)
+
+	deepSpecCache.mu.Lock()
+	if deepSpecCache.entries == nil {
+		deepSpecCache.entries = make(map[string]deepSpecCacheEntry, 16)
+	} else if len(deepSpecCache.entries) >= 32 {
+		clear(deepSpecCache.entries)
+	}
+	deepSpecCache.entries[code] = deepSpecCacheEntry{
+		title:  title,
+		foot:   foot,
+		blocks: blocks,
+		ok:     ok,
+	}
+	deepSpecCache.mu.Unlock()
+	return title, foot, blocks, ok
+}
 
 func (c *Controller) loadDeepAIConfigLocked() {
 	cfg := deepAIConfig{Enabled: true}
@@ -234,7 +273,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 		return false
 	}
 	pal := theme.Ocean()
-	key := fmt.Sprintf("ai-deep-%d-%d", b.SourceLine(), b.Index)
+	key := fmt.Sprintf("ai-deep-%d", b.Index)
 	if b.Open {
 		ui.Row(cUI.Key(key + "-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
 			AlignItems(ui.Center).Children(func() {
@@ -243,7 +282,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 		})
 		return true
 	}
-	title, foot, blocks, ok := parseDeepUISpec(b.Code())
+	title, foot, blocks, ok := parseDeepUISpecCached(b.Code())
 	if !ok {
 		return false
 	}

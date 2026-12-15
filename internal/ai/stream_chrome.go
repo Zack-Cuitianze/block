@@ -51,8 +51,8 @@ func ensureStreamChrome(panel ui.Element) *streamChromeState {
 func aiMarkdownReveal() *markdown.Reveal {
 	return &markdown.Reveal{
 		Unit:    markdown.ByWord,
-		CatchUp: 320 * time.Millisecond,
-		Fade:    420 * time.Millisecond,
+		CatchUp: 95 * time.Millisecond,
+		Fade:    135 * time.Millisecond,
 	}
 }
 
@@ -159,13 +159,13 @@ func aiMarkdownTheme(pal theme.Palette, m chatMetrics, chrome *streamChromeState
 	}
 }
 
-func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockView, chrome *streamChromeState) {
+func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockView) {
 	if c.renderDeepUICodeBlock(cUI, b) {
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	cardKey := fmt.Sprintf("ai-code-%d-%d", b.SourceLine(), b.Index)
+	cardKey := fmt.Sprintf("ai-code-%d", b.Index)
 	card := ui.Column(cUI.Key(cardKey)).FillWidth().
 		Background(pal.CodeBlockBG).
 		Clip()
@@ -477,25 +477,34 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 }
 
 func recentThinkPreviewLines(raw string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	end := len(raw)
+	for end > 0 && (raw[end-1] == ' ' || raw[end-1] == '\t' || raw[end-1] == '\n' || raw[end-1] == '\r') {
+		end--
+	}
+	if end == 0 {
 		return nil
 	}
-	parts := strings.Split(raw, "\n")
-	var nonEmpty []string
-	for _, line := range parts {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" {
-			nonEmpty = append(nonEmpty, trimmed)
+	var out [2]string
+	found := 0
+	for end > 0 && found < 2 {
+		nl := strings.LastIndexByte(raw[:end], '\n')
+		line := strings.TrimSpace(raw[nl+1 : end])
+		if line != "" {
+			out[found] = line
+			found++
 		}
+		if nl < 0 {
+			break
+		}
+		end = nl
 	}
-	if len(nonEmpty) == 0 {
+	if found == 0 {
 		return nil
 	}
-	if len(nonEmpty) > 2 {
-		nonEmpty = nonEmpty[len(nonEmpty)-2:]
+	if found == 1 {
+		return []string{out[0]}
 	}
-	return nonEmpty
+	return []string{out[1], out[0]}
 }
 
 func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, preview string, thinkSecs int) {
@@ -548,11 +557,16 @@ func streamInstantSettle() bool {
 	return bui.IsProbeEnabled()
 }
 
+var streamingFollowScroll = ui.Animation{
+	Duration: 110 * time.Millisecond,
+	Ease:     ui.EaseOut,
+}
+
 func streamingScrollAnimation() *ui.Animation {
 	if bui.IsProbeEnabled() {
 		return nil
 	}
-	return &ui.Smooth
+	return &streamingFollowScroll
 }
 
 // SeedScenePreview populates an in-memory conversation for offscreen scene
@@ -689,16 +703,13 @@ func (c *Controller) SeedScenePreview(streaming bool) {
 	st.turnErrorSettings = false
 	st.sentDraft = nil
 	st.sentSelection = nil
-	st.partialThink.Reset()
+	st.resetPartialLocked()
 	if streaming {
 		st.streaming = true
 		st.partialSteps = steps
-		st.partialText.Reset()
 		st.partialText.WriteString(turn2Answer)
 	} else {
 		st.streaming = false
-		st.partialSteps = nil
-		st.partialText.Reset()
 	}
 
 	c.scrollToBottom = true

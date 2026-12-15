@@ -866,7 +866,20 @@ var sharedHTTPClient = &http.Client{
 	},
 }
 
+var (
+	sseDataPrefix = []byte("data:")
+	sseDoneToken  = []byte("[DONE]")
+)
+
 func doJSONRequest(ctx context.Context, cfg model.AIProviderConfig, path string, body any) (*http.Response, error) {
+	return doJSONRequestWithMode(ctx, cfg, path, body, false)
+}
+
+func doStreamJSONRequest(ctx context.Context, cfg model.AIProviderConfig, path string, body any) (*http.Response, error) {
+	return doJSONRequestWithMode(ctx, cfg, path, body, true)
+}
+
+func doJSONRequestWithMode(ctx context.Context, cfg model.AIProviderConfig, path string, body any, sse bool) (*http.Response, error) {
 	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
 		return nil, err
@@ -886,6 +899,12 @@ func doJSONRequest(ctx context.Context, cfg model.AIProviderConfig, path string,
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if sse {
+		req.Header.Set("Accept", "text/event-stream, application/json")
+		req.Header.Set("Cache-Control", "no-cache")
+		// Avoid proxy gzip block buffering that batches SSE tokens into bursts.
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	if cfg.Protocol == model.ProtocolAnthropic {
 		req.Header.Set("anthropic-version", "2023-06-01")
 		if cfg.APIKey != "" {
@@ -1098,7 +1117,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 		}
 	}
 
-	resp, err := doJSONRequest(ctx, cfg, "/chat/completions", body)
+	resp, err := doStreamJSONRequest(ctx, cfg, "/chat/completions", body)
 	if err != nil {
 		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), err)
 		emitSSE(ctx, out, sseEvent{err: formatProviderError(err.Error()), settings: true})
@@ -1126,15 +1145,15 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 			files.LogWarnf("ai request canceled: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), ctx.Err())
 			return
 		}
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if !bytes.HasPrefix(line, sseDataPrefix) {
 			continue
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" {
+		data := bytes.TrimSpace(line[len(sseDataPrefix):])
+		if len(data) == 0 {
 			continue
 		}
-		if data == "[DONE]" {
+		if bytes.Equal(data, sseDoneToken) {
 			completed = true
 			continue
 		}
@@ -1159,7 +1178,7 @@ func streamOpenAISSE(ctx context.Context, cfg model.AIProviderConfig, msgs []map
 				} `json:"delta"`
 			} `json:"choices"`
 		}
-		if json.Unmarshal([]byte(data), &chunk) != nil {
+		if json.Unmarshal(data, &chunk) != nil {
 			continue
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
@@ -1271,7 +1290,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 		body["output_config"] = map[string]any{"effort": thinkingLevel}
 	}
 
-	resp, err := doJSONRequest(ctx, cfg, "/messages", body)
+	resp, err := doStreamJSONRequest(ctx, cfg, "/messages", body)
 	if err != nil {
 		files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), err)
 		emitSSE(ctx, out, sseEvent{err: formatProviderError(err.Error()), settings: true})
@@ -1282,7 +1301,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 		_ = resp.Body.Close()
 		if capTokens := parseAnthropicMaxTokensCap(rawErr, maxTokens); capTokens > 0 {
 			body["max_tokens"] = capTokens
-			resp, err = doJSONRequest(ctx, cfg, "/messages", body)
+			resp, err = doStreamJSONRequest(ctx, cfg, "/messages", body)
 			if err != nil {
 				files.LogErrorf("ai request failed: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), err)
 				emitSSE(ctx, out, sseEvent{err: formatProviderError(err.Error()), settings: true})
@@ -1321,12 +1340,12 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 			files.LogWarnf("ai request canceled: provider=%s model=%s elapsed=%s err=%v", cfg.Provider, cfg.Model, time.Since(start).Round(time.Millisecond), ctx.Err())
 			return
 		}
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if !bytes.HasPrefix(line, sseDataPrefix) {
 			continue
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "" || data == "[DONE]" {
+		data := bytes.TrimSpace(line[len(sseDataPrefix):])
+		if len(data) == 0 || bytes.Equal(data, sseDoneToken) {
 			continue
 		}
 		var ev struct {
@@ -1350,7 +1369,7 @@ func streamAnthropicSSE(ctx context.Context, cfg model.AIProviderConfig, msgs []
 				StopReason  string `json:"stop_reason"`
 			} `json:"delta"`
 		}
-		if json.Unmarshal([]byte(data), &ev) != nil {
+		if json.Unmarshal(data, &ev) != nil {
 			continue
 		}
 		switch ev.Type {
@@ -1774,9 +1793,7 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 			c.clearStreamRedrawLocked()
 		}
 		st.turnError = fmt.Sprintf(theme.Tr("本轮已达到 %d 步上限，已停止。可以发送“继续”接着做。", "This turn hit the %d-step limit and stopped. Send \"continue\" to keep going."), builtinMaxSteps)
-		st.partialText.Reset()
-		st.partialThink.Reset()
-		st.partialSteps = nil
+		st.resetPartialLocked()
 		c.recordTurnOutcomeForConvLocked(turn.convID, "failed")
 		c.mu.Unlock()
 		c.requestRedraw()
@@ -1790,27 +1807,74 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 		})
 	}
 	bridge := c.pluginBridge
-	st.partialText.Reset()
-	st.partialThink.Reset()
-	st.partialSteps = nil
+	st.resetPartialLocked()
 	c.mu.Unlock()
 
 	tools := builtinToolDefinitionsFor(turn.webSearch, turn.pluginMode, bridge)
-	events := make(chan sseEvent, 32)
+	events := make(chan sseEvent, 128)
 	go streamBuiltinCompletion(turn.ctx, turn.cfg, msgs, tools, turn.thinking, events)
 
 	go func() {
-		for ev := range events {
+		var pending *sseEvent
+		for {
+			var ev sseEvent
+			if pending != nil {
+				ev = *pending
+				pending = nil
+			} else {
+				var ok bool
+				ev, ok = <-events
+				if !ok {
+					break
+				}
+			}
+
+			// Coalesce immediately-ready delta chunks so bursts write under one lock.
+			var batchText, batchThink strings.Builder
+			if ev.err == "" && !ev.done {
+				if ev.thinking != "" {
+					batchThink.WriteString(ev.thinking)
+				}
+				if ev.delta != "" {
+					batchText.WriteString(ev.delta)
+				}
+			drain:
+				for {
+					select {
+					case next, ok := <-events:
+						if !ok {
+							break drain
+						}
+						if next.err != "" || next.done {
+							pending = &next
+							break drain
+						}
+						if next.thinking != "" {
+							batchThink.WriteString(next.thinking)
+						}
+						if next.delta != "" {
+							batchText.WriteString(next.delta)
+						}
+					default:
+						break drain
+					}
+				}
+			}
+
 			c.mu.Lock()
 			if !c.turnActiveLocked(turn) {
 				c.mu.Unlock()
 				return
 			}
 			st := c.ensureRunStateLocked(turn.convID)
-			if ev.thinking != "" {
+			if batchThink.Len() > 0 {
+				st.partialThink.WriteString(batchThink.String())
+			} else if ev.thinking != "" {
 				st.partialThink.WriteString(ev.thinking)
 			}
-			if ev.delta != "" {
+			if batchText.Len() > 0 {
+				st.partialText.WriteString(batchText.String())
+			} else if ev.delta != "" {
 				st.partialText.WriteString(ev.delta)
 			}
 			if ev.err != "" {
@@ -1821,9 +1885,7 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 				}
 				st.turnError = ev.err
 				st.turnErrorSettings = ev.settings
-				st.partialText.Reset()
-				st.partialThink.Reset()
-				st.partialSteps = nil
+				st.resetPartialLocked()
 				c.recordTurnOutcomeForConvLocked(turn.convID, "failed")
 				c.restoreFailedDraftForConvLocked(turn.convID)
 				c.mu.Unlock()
@@ -1834,11 +1896,9 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 				if turn.convID == c.currentID {
 					c.clearStreamRedrawLocked()
 				}
-				text := st.partialText.String()
-				think := st.partialThink.String()
-				st.partialText.Reset()
-				st.partialThink.Reset()
-				st.partialSteps = nil
+				text := st.partialTextSnapshotLocked()
+				think := st.partialThinkSnapshotLocked()
+				st.resetPartialLocked()
 				if len(ev.toolCalls) == 0 {
 					st.streaming = false
 					c.finishConvTurnLocked(turn.convID)
@@ -1877,10 +1937,13 @@ func (c *Controller) startBuiltinTurn(turn *assistantTurn, step int) {
 				}
 				return
 			}
-			isCur := turn.convID == c.currentID
+			redrawNow := false
+			if turn.convID == c.currentID {
+				redrawNow = c.scheduleStreamRedrawLocked()
+			}
 			c.mu.Unlock()
-			if isCur {
-				c.requestStreamRedraw()
+			if redrawNow {
+				c.requestRedraw()
 			}
 		}
 		c.mu.Lock()
@@ -2594,9 +2657,7 @@ func (c *Controller) startMockTurn(convID uint64, prompt string) {
 	serial := c.streamSerial
 	st.serial = serial
 	st.streaming = true
-	st.partialText.Reset()
-	st.partialThink.Reset()
-	st.partialSteps = nil
+	st.resetPartialLocked()
 	root := c.activeRootLocked()
 	if conv := c.findConvLocked(convID); conv != nil && conv.Notebook != "" {
 		root = conv.Notebook
@@ -2796,8 +2857,8 @@ func (c *Controller) startMockTurn(convID uint64, prompt string) {
 			c.mu.Unlock()
 			return
 		}
-		reply := st.partialText.String()
-		st.partialText.Reset()
+		reply := st.partialTextSnapshotLocked()
+		st.resetPartialLocked()
 		st.streaming = false
 		c.pushMessageToConvLocked(convID, model.ChatMessage{
 			Role:    "assistant",
