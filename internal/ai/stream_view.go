@@ -1706,7 +1706,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(titleCol).Shrink(0)
 			if detail == "" {
-				stepTitle.Grow(1).Shrink(1)
+				stepTitle.Grow(1).Shrink(1).MinWidth(0)
 			} else {
 				bui.FadeText(cUI, detail).
 					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).

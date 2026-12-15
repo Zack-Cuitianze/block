@@ -1182,7 +1182,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						ui.Box(c).Width(activeBarW).Height(activeBarH).
 							Radius(theme.RadiusPill).Background(barCol).Shrink(0)
 						appUi.FadeText(c, item.Title).FontSize(fontSmall).FontWeight(fontW).
-							TextColor(textCol).Grow(1)
+							TextColor(textCol).Grow(1).MinWidth(0)
 						if rowPeers := outlinePeers[origIdx]; len(rowPeers) > 0 {
 							renderOutlinePeerDots(c, rowPeers, pal, outlineNow)
 						}
