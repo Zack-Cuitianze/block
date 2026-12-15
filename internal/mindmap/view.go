@@ -884,8 +884,14 @@ func (st *BlockState) restoreCanvasFocusAfterEdit(cb Callbacks) {
 	}
 }
 
-// Only floating panels and fullscreen chrome should isolate the note from scrolling.
+// Floating panels and fullscreen chrome consume all scrolling.
 func swallowScroll(ev ui.InputEvent) bool { return ev.Kind == ui.InputScroll }
+
+// Floating controls are siblings of the canvas. Keep unhandled trackpad
+// input over them from falling through to the note, including momentum.
+func canvasSwipe(ev ui.InputEvent) bool {
+	return ev.Kind == ui.InputScroll && (ev.Precise || ev.Momentum)
+}
 
 // Keep the entire wheel gesture inside the popover, including at either edge.
 func containListScroll(el ui.Element, scroll *ui.ScrollState) {
@@ -4040,6 +4046,9 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	card := ui.Column(c.Key("mm-card-"+id)).FillWidth().Clip().
 		ClipInset(0, 0, 0, 0, theme.RadiusMenuG)
 	bui.DisableContextMenu(card)
+	if st.View == ViewMap && !st.IsFullscreenOverlayActive() {
+		card.HandleInput(canvasSwipe)
+	}
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card).Background(pal.CodeBG)
 	} else {
@@ -4186,6 +4195,7 @@ func (st *BlockState) RenderDiffInline(c *ui.Context, id string, diff *MapDiff, 
 
 	root := ui.Box(c.Key("mm-diff-" + id)).FillWidth().Height(h).Clip().Background(pal.CodeBG)
 	bui.DisableContextMenu(root)
+	root.HandleInput(canvasSwipe)
 	if st == nil || diff == nil || len(diff.Sheets) == 0 {
 		root.Children(func() {
 			ui.Column(c.Key("mm-diff-empty-" + id)).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -6581,14 +6591,14 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 	}
 }
 
-// Apply every native pinch and pixel scroll immediately. Only an inline
-// canvas without the hand tool leaves vertical swipes to the document.
+// A two-finger pan owns both axes for the whole gesture. Only discrete
+// wheel input on an inline canvas can scroll the surrounding note.
 func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
 	if st.Camera.Scale <= 0 {
-		return false
+		return canvasSwipe(ev)
 	}
 	switch {
 	case ev.Kind == ui.InputZoom:
@@ -6601,7 +6611,7 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 			return true
 		}
 	default:
-		if !freePan {
+		if !freePan && !canvasSwipe(ev) {
 			if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
 				ev.DX = ev.DY
 			} else if abs32(ev.DX) <= abs32(ev.DY) {
@@ -6614,7 +6624,7 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 		st.Camera.Y += ev.DY / st.Camera.Scale
 	}
 	st.camGlide = camGlide{}
-	if ev.Precise || ev.Kind == ui.InputZoom {
+	if canvasSwipe(ev) || ev.Kind == ui.InputZoom {
 		// Coalesce hover work to one hit test per frame. Large trees
 		// wait for a quiet interval, but the camera never waits.
 		st.gestureUntil = ev.Time
