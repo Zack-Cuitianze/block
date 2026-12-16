@@ -129,23 +129,7 @@ func (m *Manager) appearanceLinks(c *ui.Context, st model.AppState) {
 				bui.Probe(btn, id)
 				btn.Children(func() {
 					ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(pal.Text)
-					ui.Row(c).MinWidth(0).Shrink(1).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-						if page == "fonts" {
-							font, _, line := theme.Typography()
-							if font == "" {
-								font = theme.Tr("默认", "Default")
-							}
-							height := theme.Tr("标准", "Standard")
-							switch line {
-							case model.LineHeightTight:
-								height = theme.Tr("紧凑", "Compact")
-							case model.LineHeightLoose:
-								height = theme.Tr("宽松", "Relaxed")
-							}
-							bui.FadeText(c, font+" · "+height).MinWidth(0).Shrink(1).FontSize(theme.FontBody).TextColor(fg)
-						}
-						icons.Draw(c, icons.ChevronRight, theme.IconInline, pal.MonoIconColors(fg))
-					})
+					icons.Draw(c, icons.ChevronRight, theme.IconInline, pal.MonoIconColors(fg))
 				})
 				if btn.Clicked() {
 					m.setAppearancePage(page)
