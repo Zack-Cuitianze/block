@@ -11,6 +11,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
+	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -100,12 +101,12 @@ func CollabActivityLabel(peer CollabPeerOverlay, contextHint string, now time.Ti
 			return theme.Tr("拖拽节点", "Moving node")
 		case "src":
 			if editing {
-				return theme.Tr("导图源码·编辑中", "Source · editing")
+				return theme.Tr("正在编辑导图源码", "Editing source")
 			}
 			return theme.Tr("导图源码", "Source")
 		case "out":
 			if editing {
-				return theme.Tr("大纲·编辑中", "Outline · editing")
+				return theme.Tr("正在编辑大纲", "Editing outline")
 			}
 			return theme.Tr("导图大纲", "Outline")
 		default:
@@ -169,40 +170,40 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 	t := peer.Target
 	switch {
 	case strings.HasPrefix(t, "title:"):
-		return verb + " · " + theme.Tr("标题", "Title")
+		return collabAct(verb, theme.Tr("标题", "Title"))
 	case strings.HasPrefix(t, "annot:edit:"):
-		return theme.Tr("正在编写 · 批注", "Editing · Note")
+		return theme.Tr("正在编写批注", "Editing note")
 	case strings.HasPrefix(t, "annot:"):
-		return theme.Tr("查看 · 批注", "Viewing · Note")
+		return theme.Tr("查看批注", "Viewing note")
 	case strings.HasPrefix(t, "mm:"):
 		if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 			return summary
 		}
-		return verb + " · " + theme.Tr("思维导图", "Mind Map")
+		return collabAct(verb, theme.Tr("思维导图", "Mind Map"))
 	case strings.HasPrefix(t, "table:"):
 		if s != nil && s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) && s.doc.Blocks[blockIdx].Table != nil {
 			tbl := s.doc.Blocks[blockIdx].Table
 			if len(tbl.Rows) > 0 {
 				if area, ok := parseCollabTableTarget(t, len(tbl.Rows), len(tbl.Rows[0])); ok {
 					if area.r0 == area.r1 && area.c0 == area.c1 {
-						return fmt.Sprintf("%s · %s %d行%d列", verb, theme.Tr("表格", "Table"), area.r0+1, area.c0+1)
+						return collabAct(verb, fmt.Sprintf(theme.Tr("表格 %d行%d列", "Table R%dC%d"), area.r0+1, area.c0+1))
 					}
 				}
 			}
 		}
-		return verb + " · " + theme.Tr("表格", "Table")
+		return collabAct(verb, theme.Tr("表格", "Table"))
 	case t == "image:resize":
-		return theme.Tr("正在调整 · 图片尺寸", "Resizing · Image")
+		return theme.Tr("正在调整图片尺寸", "Resizing image")
 	case t == "image:crop":
-		return theme.Tr("正在裁剪 · 图片", "Cropping · Image")
+		return theme.Tr("正在裁剪图片", "Cropping image")
 	case t == "image:alt":
-		return theme.Tr("正在编写 · 图片说明", "Editing · Image Alt")
+		return theme.Tr("正在编写图片说明", "Editing image alt")
 	case t == "image:lightbox":
-		return theme.Tr("灯箱查看 · 图片", "Lightbox · Image")
+		return theme.Tr("在灯箱查看图片", "Viewing image")
 	case strings.HasPrefix(t, "image:") && t != "image:select" && t != "image:size" && t != "image:more":
-		return theme.Tr("灯箱查看 · 行内图", "Lightbox · Inline Image")
+		return theme.Tr("在灯箱查看行内图", "Viewing inline image")
 	case t == "video:view":
-		return theme.Tr("查看 · 视频", "Viewing · Video")
+		return theme.Tr("查看视频", "Viewing video")
 	}
 
 	if s == nil || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
@@ -211,32 +212,32 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 	b := &s.doc.Blocks[blockIdx]
 	switch b.Kind {
 	case model.BlockHeading1, model.BlockHeading2, model.BlockHeading3, model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
-		return fmt.Sprintf("%s · H%d", verb, b.Kind.HeadingLevel())
+		return collabAct(verb, fmt.Sprintf("H%d", b.Kind.HeadingLevel()))
 	case model.BlockTodo:
-		return verb + " · " + theme.Tr("待办", "Todo")
+		return collabAct(verb, theme.Tr("待办", "Todo"))
 	case model.BlockBullet, model.BlockNumbered:
-		return verb + " · " + theme.Tr("列表", "List")
+		return collabAct(verb, theme.Tr("列表", "List"))
 	case model.BlockQuote:
-		return verb + " · " + theme.Tr("引用", "Quote")
+		return collabAct(verb, theme.Tr("引用", "Quote"))
 	case model.BlockCallout:
-		return verb + " · " + theme.Tr("提示框", "Callout")
+		return collabAct(verb, theme.Tr("提示框", "Callout"))
 	case model.BlockDivider:
-		return verb + " · " + theme.Tr("分割线", "Divider")
+		return collabAct(verb, theme.Tr("分割线", "Divider"))
 	case model.BlockImage:
 		if IsSupportedVideoPath(b.ImageSrc) {
-			return verb + " · " + theme.Tr("视频", "Video")
+			return collabAct(verb, theme.Tr("视频", "Video"))
 		}
-		return verb + " · " + theme.Tr("图片", "Image")
+		return collabAct(verb, theme.Tr("图片", "Image"))
 	case model.BlockTable:
-		return verb + " · " + theme.Tr("表格", "Table")
+		return collabAct(verb, theme.Tr("表格", "Table"))
 	case model.BlockRawHTML:
-		return verb + " · HTML"
+		return collabAct(verb, "HTML")
 	case model.BlockCode:
 		if isFrontmatterBlock(blockIdx, b) {
 			if key := frontmatterKeyAtOffset(b.Code, s.peerRuneOffsetInBlock(peer, blockIdx)); key != "" {
-				return fmt.Sprintf("%s · %s %s", verb, theme.Tr("属性", "Prop"), truncateCollabRunes(key, 12))
+				return collabAct(verb, theme.Tr("属性 ", "Prop ")+truncateCollabRunes(key, 12))
 			}
-			return verb + " · " + theme.Tr("文档属性", "Frontmatter")
+			return collabAct(verb, theme.Tr("文档属性", "Frontmatter"))
 		}
 		canon := codepreview.CanonicalLanguage(b.Language)
 		switch canon {
@@ -244,32 +245,32 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 			if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 				return summary
 			}
-			return verb + " · " + theme.Tr("思维导图", "Mind Map")
+			return collabAct(verb, theme.Tr("思维导图", "Mind Map"))
 		case "mermaid":
-			return verb + " · Mermaid"
+			return collabAct(verb, "Mermaid")
 		case "latex":
-			return verb + " · " + theme.Tr("公式", "Math")
+			return collabAct(verb, theme.Tr("公式", "Math"))
 		case "csv":
 			if row, col, ok := csvCellAtOffset(b.Code, s.peerRuneOffsetInBlock(peer, blockIdx)); ok {
-				return fmt.Sprintf("%s · CSV %d行%d列", verb, row+1, col+1)
+				return collabAct(verb, fmt.Sprintf(theme.Tr("CSV %d行%d列", "CSV R%dC%d"), row+1, col+1))
 			}
-			return verb + " · CSV"
+			return collabAct(verb, "CSV")
 		default:
 			if s.pluginPreview(canon, b.Code) != nil {
-				return verb + " · " + languageDisplayLabel(b.Language)
+				return collabAct(verb, languageDisplayLabel(b.Language))
 			}
 			line := codeLineAtOffset(b.Code, s.peerRuneOffsetInBlock(peer, blockIdx))
 			lbl := languageDisplayLabel(b.Language)
 			if line > 0 {
-				return fmt.Sprintf("%s · %s L%d", verb, lbl, line)
+				return collabAct(verb, fmt.Sprintf("%s L%d", lbl, line))
 			}
-			return verb + " · " + lbl
+			return collabAct(verb, lbl)
 		}
 	default:
 		if _, _, ok := s.matchBlockDecorator(b); ok {
-			return verb + " · " + theme.Tr("卡片", "Card")
+			return collabAct(verb, theme.Tr("卡片", "Card"))
 		}
-		return verb + " · " + theme.Tr("正文", "Text")
+		return collabAct(verb, theme.Tr("正文", "Text"))
 	}
 }
 
@@ -309,12 +310,12 @@ func (s *Session) describeMindMapSummary(peer CollabPeerOverlay, blockIdx int, e
 	sheet := truncateCollabRunes(sum.SheetName, 10)
 	if sum.HasNode && sum.NodeText != "" {
 		node := truncateCollabRunes(sum.NodeText, 10)
-		return fmt.Sprintf("%s · %s · %s", action, sheet, node), true
+		return collabAct(action, sheet+collabQuote(node)), true
 	}
 	if sheet != "" {
-		return fmt.Sprintf("%s · %s · %s", action, theme.Tr("思维导图", "Mind Map"), sheet), true
+		return collabAct(action, theme.Tr("思维导图", "mind map")+collabQuote(sheet)), true
 	}
-	return action + " · " + theme.Tr("思维导图", "Mind Map"), true
+	return collabAct(action, theme.Tr("思维导图", "mind map")), true
 }
 
 func (s *Session) peerRuneOffsetInBlock(peer CollabPeerOverlay, idx int) int {
@@ -386,18 +387,8 @@ func paintCollabBadge(
 	ink := theme.CollabBadgeForeground(col)
 	editing := peer.IsActivelyEditing(now)
 
-	label := peer.DisplayName()
-	if sub := CollabActivityLabel(peer, contextHint, now); sub != "" {
-		label += " · " + sub
-	}
-
-	span := ui.Span{
-		Text:   label,
-		Size:   theme.FontMicro,
-		Weight: theme.WeightControl,
-		Color:  ink,
-	}
-	tw, th := p.MeasureText(0, span)
+	spans := appUi.CollabFlagSpans(peer.DisplayName(), CollabActivityLabel(peer, contextHint, now), ink)
+	tw, th := p.MeasureText(0, spans...)
 	const padX float32 = 6
 	const padY float32 = 2.5
 	dotBlockW := float32(0)
@@ -447,7 +438,7 @@ func paintCollabBadge(
 	} else {
 		p.Fill(ui.Rect{X: pillR.X + padX, Y: cy - 2, W: 4, H: 4}, ink.Alpha(0.85), theme.RadiusPill)
 	}
-	p.RichText(pillR.X+padX+dotBlockW, cy-th*0.5, 0, span)
+	p.RichText(pillR.X+padX+dotBlockW, cy-th*0.5, 0, spans...)
 	return pillR
 }
 
@@ -584,4 +575,23 @@ func paintCollabGutterRail(p *ui.Painter, blockRect ui.Rect, contentLeft float32
 			p.Fill(bar, col.Alpha(0.72), theme.RadiusPill)
 		}
 	}
+}
+
+// collabAct joins an action and its object into one phrase ("正在编写表格", "Editing Table")
+// instead of a dot-separated label.
+func collabAct(verb, obj string) string {
+	if obj == "" {
+		return verb
+	}
+	if theme.IsEn() || obj[0] < 0x80 {
+		return verb + " " + obj
+	}
+	return verb + obj
+}
+
+func collabQuote(s string) string {
+	if s == "" {
+		return ""
+	}
+	return theme.Tr("「"+s+"」", " “"+s+"”")
 }

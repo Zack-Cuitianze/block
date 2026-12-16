@@ -109,7 +109,7 @@ func (s *Session) paintCollabObject(p *ui.Painter, r ui.Rect, idx int, radius fl
 	paintCollabBadgeRow(p, r.X+r.W-6, badgeY, clamp, matched, func(peer CollabPeerOverlay) string {
 		if b.Kind == model.BlockCode && peer.Target == "" {
 			if peer.IsActivelyEditing(now) {
-				return theme.Tr("源码·编写中", "Source · editing")
+				return theme.Tr("正在编写源码", "Editing source")
 			}
 			return theme.Tr("源码", "Source")
 		}

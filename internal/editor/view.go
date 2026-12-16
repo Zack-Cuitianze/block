@@ -2895,9 +2895,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						col := theme.CollabColor(cp.ColorHex, pal)
 						editing := cp.IsActivelyEditing(now)
 						lbl := cp.DisplayName()
-						if hint := s.collabCodeHeaderHint(idx, b, cp, now); hint != "" {
-							lbl += " · " + hint
-						}
+						hint := s.collabCodeHeaderHint(idx, b, cp, now)
 						chip := ui.Row(c.Key("code-peer-"+cp.ClientID)).
 							Height(buttonH).
 							Padding(0, theme.Space6).
@@ -2913,6 +2911,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 								dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
 							}
 							ui.Text(c, lbl).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+							if hint != "" {
+								ui.Text(c, hint).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+							}
 						})
 					}
 					if len(codePeers) > maxChips {
@@ -3419,7 +3420,7 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 				Gap(theme.Space4).
 				Cursor(ui.CursorPointer).
 				KeepFocus().
-				Label(peer.DisplayName() + " " + status)
+				Label(peer.DisplayName() + theme.Tr("，", ", ") + status)
 			if btn.Hovered() {
 				btn.Background(col.Alpha(0.22)).Border(1, col)
 			}
@@ -3428,8 +3429,9 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 				if editing {
 					dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
 				}
-				ui.Text(c, peer.DisplayName()+" · "+status).
+				ui.Text(c, peer.DisplayName()).
 					FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				ui.Text(c, status).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
 			})
 			if btn.Clicked() {
 				s.JumpToCollabPeer(peer.ClientID)

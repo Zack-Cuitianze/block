@@ -143,7 +143,7 @@ func (s *Session) collabCodeHeaderHint(idx int, b *model.Block, peer CollabPeerO
 		if isFrontmatterBlock(idx, b) {
 			if key := frontmatterKeyAtOffset(b.Code, off); key != "" {
 				if editing {
-					return fmt.Sprintf("%s·%s", truncateCollabRunes(key, 10), theme.Tr("编写中", "editing"))
+					return theme.Tr("正在编写 ", "Editing ") + truncateCollabRunes(key, 10)
 				}
 				return truncateCollabRunes(key, 10)
 			}
@@ -152,7 +152,7 @@ func (s *Session) collabCodeHeaderHint(idx int, b *model.Block, peer CollabPeerO
 		if canon == "csv" {
 			if r, c, ok := csvCellAtOffset(b.Code, off); ok {
 				if editing {
-					return fmt.Sprintf(theme.Tr("%d行%d列·编写中", "R%dC%d · editing"), r+1, c+1)
+					return fmt.Sprintf(theme.Tr("正在编写 %d行%d列", "Editing R%dC%d"), r+1, c+1)
 				}
 				return fmt.Sprintf(theme.Tr("%d行%d列", "R%dC%d"), r+1, c+1)
 			}
@@ -160,7 +160,7 @@ func (s *Session) collabCodeHeaderHint(idx int, b *model.Block, peer CollabPeerO
 		line := codeLineAtOffset(b.Code, off)
 		if line > 0 {
 			if editing {
-				return fmt.Sprintf("L%d·%s", line, theme.Tr("编写中", "editing"))
+				return fmt.Sprintf(theme.Tr("正在编写 L%d", "Editing L%d"), line)
 			}
 			return fmt.Sprintf("L%d", line)
 		}
@@ -196,7 +196,7 @@ func paintCollabCSVCell(p *ui.Painter, r ui.Rect, peers []CollabPeerOverlay, row
 	paintCollabCardFrame(p, r, theme.RadiusXS, peers, pal, now, true)
 	paintCollabBadgeRow(p, r.X+r.W-2, r.Y-18, ui.Rect{}, peers, func(peer CollabPeerOverlay) string {
 		if peer.IsActivelyEditing(now) {
-			return fmt.Sprintf(theme.Tr("%d行%d列·编写中", "R%dC%d · editing"), row+1, col+1)
+			return fmt.Sprintf(theme.Tr("正在编写 %d行%d列", "Editing R%dC%d"), row+1, col+1)
 		}
 		return fmt.Sprintf(theme.Tr("%d行%d列", "R%dC%d"), row+1, col+1)
 	}, pal, now, true)
