@@ -324,7 +324,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 		pinCount++
 	}
 	addPin(p.State.RenamingPath)
-	addPin(p.State.DropTargetPath)
+	addPin(p.State.drop.Row)
 	addPin(p.State.RevealNotePath)
 	if p.State.RevealCursor {
 		addPin(p.State.CursorPath)

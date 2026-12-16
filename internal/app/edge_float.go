@@ -611,8 +611,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 		OnDuplicateItems: func(srcPaths []string) {
 			_, _ = w.DuplicateWorkspaceItems(srcPaths)
 		},
-		OnReorderSibling:   w.ReorderSibling,
-		OnReorderSiblings:  w.ReorderSiblings,
+		OnPlaceItems:       w.PlaceItems,
 		OnReorderNotebooks: w.ReorderNotebooks,
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)

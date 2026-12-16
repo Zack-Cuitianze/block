@@ -56,11 +56,9 @@ type SidebarUIState struct {
 	RenameFocus     bool
 	renameInput     ui.Handle
 
-	DropTargetPath string
-	DropAfter      bool
-	DropIntoDir    bool
-	TreeDragGate   blockui.DragGate
-	FileDragOver   bool
+	drop         treeDrop // where the current drag would land
+	TreeDragGate blockui.DragGate
+	FileDragOver bool
 
 	PendingMiddleOpenPath string
 	NBDragTarget          string
@@ -295,64 +293,9 @@ func (s *SidebarUIState) CancelRename() {
 
 // ClearDrag resets drag-and-drop tracking.
 func (s *SidebarUIState) ClearDrag() {
-	s.DropTargetPath = ""
-	s.DropAfter = false
-	s.DropIntoDir = false
+	s.drop = treeDrop{}
 	s.HoverExpandDir = ""
 	s.HoverExpandSince = time.Time{}
-}
-
-type treeDragItem struct {
-	Path      string
-	IsDir     bool
-	Paths     []string
-	FilePaths []string
-}
-
-func (d treeDragItem) allPaths() []string {
-	if len(d.Paths) > 0 {
-		return d.Paths
-	}
-	if d.Path == "" {
-		return nil
-	}
-	return []string{d.Path}
-}
-
-func (d treeDragItem) sameKindSiblingsParent(p *SidebarProps) (parentDir string, isDir bool, ok bool) {
-	paths := d.allPaths()
-	if len(paths) == 0 {
-		return "", false, false
-	}
-	if len(paths) == 1 {
-		return filepath.Dir(filepath.Clean(paths[0])), d.IsDir, true
-	}
-	firstParent := filepath.Dir(filepath.Clean(paths[0]))
-	var kindSet bool
-	var wantDir bool
-	for _, path := range paths {
-		cp := filepath.Clean(path)
-		if filepath.Dir(cp) != firstParent {
-			return "", false, false
-		}
-		var e *model.FileEntry
-		if i, ok := p.State.treeRowIndex[cp]; ok {
-			e = p.State.treeRows[i].Entry
-		} else {
-			// A folder may have collapsed during the drag.
-			e = findFileEntryByPath(p.Entries, cp)
-		}
-		if e == nil {
-			return "", false, false
-		}
-		if !kindSet {
-			wantDir = e.IsDir
-			kindSet = true
-		} else if e.IsDir != wantDir {
-			return "", false, false
-		}
-	}
-	return firstParent, wantDir, kindSet
 }
 
 type nbDragItem struct {
@@ -430,8 +373,7 @@ type SidebarProps struct {
 	OnMoveItems             func(srcPaths []string, dstDir string)
 	OnCopyItems             func(srcPaths []string, dstDir string)
 	OnDuplicateItems        func(srcPaths []string)
-	OnReorderSibling        func(parentDir, srcPath, targetPath string, after bool)
-	OnReorderSiblings       func(parentDir string, srcPaths []string, targetPath string, after bool)
+	OnPlaceItems            func(srcPaths []string, dstDir, siblingPath string, after bool)
 	OnReorderNotebooks      func(fromIdx, toIdx int)
 	OnTrashItem             func(path string)
 	OnTrashItems            func(paths []string)
@@ -523,19 +465,6 @@ func sidebarDuplicateItems(p SidebarProps, srcPaths []string) {
 		return
 	}
 	p.OnDuplicateItems(paths)
-}
-
-func sidebarReorderSiblings(p SidebarProps, parentDir string, srcPaths []string, targetPath string, after bool) {
-	if len(srcPaths) == 0 || parentDir == "" || targetPath == "" {
-		return
-	}
-	if p.OnReorderSiblings != nil {
-		p.OnReorderSiblings(parentDir, srcPaths, targetPath, after)
-		return
-	}
-	if p.OnReorderSibling != nil && len(srcPaths) == 1 {
-		p.OnReorderSibling(parentDir, srcPaths[0], targetPath, after)
-	}
 }
 
 func sidebarOpenNotesInNewTabs(p SidebarProps, paths []string) {
@@ -651,56 +580,6 @@ func assignRevealOrder(rows []flatTreeRow, root string) {
 	}
 }
 
-func findSameKindSiblings(entries []model.FileEntry, targetPath string) []model.FileEntry {
-	cleanTarget := filepath.Clean(targetPath)
-	parent := filepath.Dir(cleanTarget)
-	var search func(items []model.FileEntry, curDir string) []model.FileEntry
-	search = func(items []model.FileEntry, curDir string) []model.FileEntry {
-		if curDir == parent {
-			var targetIsDir bool
-			found := false
-			for i := range items {
-				if items[i].Path == cleanTarget || filepath.Clean(items[i].Path) == cleanTarget {
-					targetIsDir = items[i].IsDir
-					found = true
-					break
-				}
-			}
-			if !found {
-				return nil
-			}
-			var sibs []model.FileEntry
-			for i := range items {
-				if items[i].IsDir == targetIsDir {
-					sibs = append(sibs, items[i])
-				}
-			}
-			return sibs
-		}
-		for i := range items {
-			it := &items[i]
-			if !it.IsDir {
-				continue
-			}
-			if !isSameOrDescendant(parent, it.Path) {
-				continue
-			}
-			if got := search(it.Children, filepath.Clean(it.Path)); got != nil {
-				return got
-			}
-		}
-		return nil
-	}
-	return search(entries, filepath.Clean(parentRootOfEntries(entries, parent)))
-}
-
-func parentRootOfEntries(entries []model.FileEntry, fallback string) string {
-	if len(entries) == 0 {
-		return fallback
-	}
-	return filepath.Dir(filepath.Clean(entries[0].Path))
-}
-
 // splitSidebarFileLabel splits an unrecognized non-.md file name into its clean
 // stem and a short uppercase extension badge (up to 6 chars) for the sidebar row.
 // Canonical ".md" notes, folders, extensionless files, and very long suffixes
@@ -779,19 +658,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				if p.State.RenamingPath != "" || len(rows) == 0 || p.ActiveNotebook == "" {
 					return false
 				}
-				cleanNB := filepath.Clean(p.ActiveNotebook)
 				first := rows[0].Entry
-				parentDir, isDir, ok := item.sameKindSiblingsParent(&p)
-				if !ok || parentDir != cleanNB || isDir != first.IsDir {
-					return false
-				}
-				cleanFirst := filepath.Clean(first.Path)
-				for _, sp := range item.allPaths() {
-					if filepath.Clean(sp) == cleanFirst {
-						return false
-					}
-				}
-				return true
+				isDir, ok := item.kind(&p)
+				return ok && isDir == first.IsDir && item.canPlaceIn(p.ActiveNotebook) && !item.contains(filepath.Clean(first.Path))
 			}
 			canDropToRoot := func(item treeDragItem) bool {
 				if p.State.RenamingPath != "" || p.ActiveNotebook == "" {
@@ -805,7 +674,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			if dropped, ok := ui.Drop[treeDragItem](topDrop); ok {
 				p.State.ClearDrag()
 				if canDropFirst(dropped) {
-					sidebarReorderSiblings(p, p.ActiveNotebook, dropped.allPaths(), rows[0].Entry.Path, false)
+					commitTreeDrop(p, dropped, treeDrop{Dir: p.ActiveNotebook, Sibling: rows[0].Entry.Path, Mode: treeDropBefore})
 				} else if canDropToRoot(dropped) {
 					sidebarMoveItems(p, dropped.allPaths(), p.ActiveNotebook)
 				}
@@ -884,6 +753,16 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						if glassShell {
 							filesCol.Padding(theme.Space4, 0)
 						}
+						// The pointer crosses thin gaps between rows; keep the last spot there.
+						if _, over := ui.DragOver[treeDragItem](filesCol); over && p.State.drop.Mode != treeDropNone {
+							anyDragOver = true
+						}
+						if dropped, ok := ui.Drop[treeDragItem](filesCol); ok {
+							spot := p.State.drop
+							p.State.ClearDrag()
+							treeFocus.Focus()
+							commitTreeDrop(p, dropped, spot)
+						}
 						filesCol.Children(func() {
 							if canVirtTree {
 								renderVirtualizedTreeRows(c, p, rows, firstIdx, lastIdx, rowGap, treeFocus, suppressHover, &anyDragOver, &rowClicked)
@@ -892,29 +771,32 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							}
 						})
 
-						// Blank area below rows: drag nested item(s) here to move back to notebook root;
+						// Blank area below rows: a drag lands at the end of the notebook root;
 						// plain left-click clears multi-selection while keeping tree focus.
 						contentH := float32(len(rows))*theme.TreeRowPitch + theme.Space16
 						rootDropMinH := max(scrollBounds.H-contentH, theme.Space24)
 						c.Key("tree-root-drop")
 						rootDrop := ui.Box(c).FillWidth().MinHeight(rootDropMinH).
-							Radius(theme.RadiusSM).Center()
-						if dragged, over := ui.DragOver[treeDragItem](rootDrop); over && canDropToRoot(dragged) {
-							anyDragOver = true
-							p.State.DropTargetPath = p.ActiveNotebook
-							p.State.DropIntoDir = true
-							p.State.DropAfter = false
-							rootDrop.Background(pal.SelectionBG.Alpha(0.28)).Border(1, pal.Accent.Alpha(0.55)).Padding(theme.Space8)
-							rootDrop.Children(func() {
-								ui.Text(c, theme.Tr("移至根目录", "Move to Root")).
-									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									FontWeight(theme.WeightControl).TextColor(pal.SelectionFG).SingleLine()
-							})
+							Radius(theme.RadiusSM)
+						resolveRootDrop := func(dragged treeDragItem) (treeDrop, bool) {
+							if p.State.RenamingPath != "" {
+								return treeDrop{}, false
+							}
+							return resolveTreeEndDrop(&p, rows, dragged, p.ActiveNotebook, 0)
 						}
-						if dropped, ok := ui.Drop[treeDragItem](rootDrop); ok && canDropToRoot(dropped) {
+						if dragged, over := ui.DragOver[treeDragItem](rootDrop); over {
+							if spot, ok := resolveRootDrop(dragged); ok {
+								anyDragOver = true
+								p.State.setDrop(c, spot)
+							}
+						}
+						if dropped, ok := ui.Drop[treeDragItem](rootDrop); ok {
+							spot, valid := resolveRootDrop(dropped)
 							p.State.ClearDrag()
-							treeFocus.Focus()
-							sidebarMoveItems(p, dropped.allPaths(), p.ActiveNotebook)
+							if valid {
+								treeFocus.Focus()
+								commitTreeDrop(p, dropped, spot)
+							}
 						}
 						if rootDrop.Clicked() && !rowClicked && (rootDrop.ClickModifiers()&(ui.Shift|ui.Cmd)) == 0 {
 							treeFocus.Focus()
@@ -923,8 +805,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							p.State.ClosePopups()
 						}
 
-						if !anyDragOver && p.State.DropTargetPath != "" {
+						if !anyDragOver && p.State.drop.Mode != treeDropNone {
 							p.State.ClearDrag()
+							c.Invalidate()
 						}
 						if p.State.RevealNotePath != "" && p.State.findFlatRowIndex(rows, p.State.RevealNotePath) < 0 {
 							p.State.RevealNotePath = ""
@@ -1863,85 +1746,38 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		})
 	}
 
-	resolveDropMode := func(dragged treeDragItem) (ok, intoDir, after bool) {
-		paths := dragged.allPaths()
-		if len(paths) == 0 {
-			return false, false, false
-		}
-		for _, dp := range paths {
-			if filepath.Clean(dp) == cleanEntry {
-				return false, false, false
-			}
-		}
-		canMoveInto := entry.IsDir && canMovePathsToDir(paths, entry.Path)
-		sameParent, sameDirKind, sameOK := dragged.sameKindSiblingsParent(&p)
-		canReorder := sameOK && sameParent == filepath.Dir(cleanEntry) && sameDirKind == entry.IsDir
-		if !canMoveInto && !canReorder {
-			return false, false, false
-		}
-		b := btn.Bounds()
-		if b.H <= 0 {
-			b.H = theme.HeightControl
-		}
+	resolveDrop := func(dragged treeDragItem) (treeDrop, bool) {
 		_, py, hasPos := btn.PointerPosition()
-		if !hasPos && p.State.DropTargetPath == entry.Path {
-			return true, p.State.DropIntoDir, p.State.DropAfter
+		if !hasPos && p.State.drop.Mode != treeDropNone {
+			return p.State.drop, true
 		}
-		if canMoveInto && (!canReorder || (py > 8 && py < b.H-8)) {
-			return true, true, false
+		h := btn.Bounds().H
+		if h <= 0 {
+			h = theme.HeightControl
 		}
-		if canReorder {
-			return true, false, py >= b.H*0.5
-		}
-		return false, false, false
+		return resolveTreeRowDrop(&p, rows, r, dragged, py, h)
 	}
-
 	dragOverHere := false
-	isDropInto := false
-	isDropReorder := false
-	dropAfter := false
 	if dragged, over := ui.DragOver[treeDragItem](btn); over {
-		if ok, into, after := resolveDropMode(dragged); ok {
+		if spot, ok := resolveDrop(dragged); ok {
 			dragOverHere = true
-			isDropInto = into
-			isDropReorder = !into
-			dropAfter = after
-			p.State.DropTargetPath = entry.Path
-			p.State.DropIntoDir = into
-			p.State.DropAfter = after
-			// Spring-loaded folder: auto-expand a collapsed folder after hovering over it.
-			if into && entry.IsDir && !r.Expanded {
-				now := c.Now()
-				if p.State.HoverExpandDir != cleanEntry {
-					p.State.HoverExpandDir = cleanEntry
-					p.State.HoverExpandSince = now
-					c.After(treeHoverExpandDelay)
-				} else if now.Sub(p.State.HoverExpandSince) >= treeHoverExpandDelay {
-					p.State.ToggleDir(entry.Path)
-					p.State.HoverExpandDir = ""
-					p.State.HoverExpandSince = time.Time{}
-					c.Invalidate()
-				} else {
-					c.After(treeHoverExpandDelay - now.Sub(p.State.HoverExpandSince) + 16*time.Millisecond)
-				}
-			} else if p.State.HoverExpandDir == cleanEntry {
-				p.State.HoverExpandDir = ""
-				p.State.HoverExpandSince = time.Time{}
-			}
+			p.State.setDrop(c, spot)
+			p.State.springOpenFolder(c, r, spot)
 		}
 	}
 	if dropped, ok := ui.Drop[treeDragItem](btn); ok {
-		if valid, into, after := resolveDropMode(dropped); valid {
-			p.State.ClearDrag()
-			if into {
-				sidebarMoveItems(p, dropped.allPaths(), entry.Path)
-			} else {
-				sidebarReorderSiblings(p, filepath.Dir(cleanEntry), dropped.allPaths(), entry.Path, after)
-			}
-		} else {
-			p.State.ClearDrag()
+		spot, valid := resolveDrop(dropped)
+		p.State.ClearDrag()
+		if valid {
+			commitTreeDrop(p, dropped, spot)
 		}
 	}
+	dropSpot := treeDrop{}
+	if p.State.drop.Row == entry.Path {
+		dropSpot = p.State.drop
+	}
+	isDropInto := dropSpot.Mode == treeDropInto
+	isDropReorder := dropSpot.Mode == treeDropBefore || dropSpot.Mode == treeDropAfter
 
 	hovered := !suppressHover && btn.Hovered()
 	if hovered && !entry.IsDir && p.OnPrefetchNote != nil && cleanEntry != filepath.Clean(p.ActiveNote) && p.State.lastPrefetchPath != cleanEntry {
@@ -1966,7 +1802,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	case isDropInto:
 		rowBG = pal.Selected
 		rowBD = pal.Accent
-	case isDropReorder:
+	case isDropReorder && dragOverHere:
 		rowBG = hoverBG
 	case useSelectionTint:
 		if treeHasFocus {
@@ -2160,11 +1996,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				pt.Stroke(rect, accent, rowRadius, 1.5)
 			}
 			if isDropReorder {
-				y := rect.Y
-				if dropAfter {
-					y = rect.Y + rect.H - 2
-				}
-				pt.Fill(ui.Rect{X: rect.X + indent, Y: y, W: max(rect.W-indent-6, 16), H: 2}, accent, 1)
+				drawTreeDropLine(pt, rect, dropSpot, accent)
 			}
 		})
 	}

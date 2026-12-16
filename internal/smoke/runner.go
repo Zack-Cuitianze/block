@@ -1339,7 +1339,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 
 		// Manual sibling reorder persists across notebook switches!
-		ws.ReorderSibling(nbDir, histNote, firstNotePath, false)
+		ws.PlaceItems([]string{histNote}, nbDir, firstNotePath, false)
 		entriesBefore := ws.Entries()
 		_ = ws.SetNotebook(nbDir2)
 		_ = ws.SetNotebook(nbDir)

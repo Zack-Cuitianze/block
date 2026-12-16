@@ -4109,102 +4109,101 @@ func entriesInDir(root string, entries []model.FileEntry, targetDir string) ([]m
 	return walk(entries)
 }
 
-// ReorderSibling reorders srcPath relative to targetPath inside parentDir and persists `state.FileOrder[parentDir]`.
-func (w *Workspace) ReorderSibling(parentDir, srcPath, targetPath string, after bool) {
-	w.ReorderSiblings(parentDir, []string{srcPath}, targetPath, after)
-}
-
-// ReorderSiblings reorders one or more same-kind siblings as a contiguous block
-// relative to targetPath inside parentDir and persists `state.FileOrder[parentDir]`.
-func (w *Workspace) ReorderSiblings(parentDir string, srcPaths []string, targetPath string, after bool) {
-	cleanParent := filepath.Clean(parentDir)
-	dstBase := filepath.Base(targetPath)
-	if len(srcPaths) == 0 || dstBase == "" {
+// PlaceItems puts srcPaths right before or after siblingPath inside dstDir,
+// moving the ones that live elsewhere first. The tree rescans once, so the
+// items appear directly in their final position.
+func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, after bool) {
+	roots := pruneDescendantPaths(srcPaths)
+	if len(roots) == 0 || dstDir == "" || siblingPath == "" {
 		return
 	}
-	movingSet := make(map[string]bool, len(srcPaths))
-	for _, p := range srcPaths {
-		base := filepath.Base(filepath.Clean(p))
-		if base == "" || base == dstBase {
+	cleanDst := filepath.Clean(dstDir)
+	for _, p := range roots {
+		if filepath.Dir(p) != cleanDst {
+			_, _ = w.moveWorkspaceItems(roots, cleanDst, func(moved []string) {
+				w.mu.RLock()
+				manual := w.state.TreeSort == model.TreeSortManual
+				w.mu.RUnlock()
+				// A sorted tree decides the position itself; keep the manual order as is.
+				if !manual {
+					return
+				}
+				arrived := make(map[string]bool, len(moved))
+				for _, m := range moved {
+					arrived[filepath.Base(m)] = true
+				}
+				names := make([]string, 0, len(roots))
+				for _, root := range roots {
+					if base := filepath.Base(root); filepath.Dir(root) == cleanDst || arrived[base] {
+						names = append(names, base)
+					}
+				}
+				_ = w.saveSiblingOrder(cleanDst, names, filepath.Base(siblingPath), after)
+			})
 			return
 		}
-		movingSet[base] = true
+	}
+	names := make([]string, 0, len(roots))
+	for _, p := range roots {
+		names = append(names, filepath.Base(p))
+	}
+	if w.saveSiblingOrder(cleanDst, names, filepath.Base(siblingPath), after) {
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+}
+
+// saveSiblingOrder persists `state.FileOrder[dir]` with names as one block
+// beside sibling. names may not be in the scanned tree yet.
+func (w *Workspace) saveSiblingOrder(dir string, names []string, sibling string, after bool) bool {
+	if len(names) == 0 {
+		return false
+	}
+	placing := make(map[string]bool, len(names))
+	for _, n := range names {
+		placing[n] = true
+	}
+	if placing[sibling] {
+		return false
 	}
 
 	w.mu.RLock()
-	sibs := findSameKindSiblings(w.entries, srcPaths[0])
-	allInDir, _ := entriesInDir(w.state.Folder, w.entries, cleanParent)
-	allInDir = append([]model.FileEntry(nil), allInDir...)
+	inDir, _ := entriesInDir(w.state.Folder, w.entries, dir)
+	order := make([]string, 0, len(inDir)+len(names))
+	found := false
+	for i := range inDir {
+		base := filepath.Base(inDir[i].Path)
+		switch {
+		case placing[base]:
+		case base != sibling:
+			order = append(order, base)
+		case after:
+			order = append(append(order, base), names...)
+			found = true
+		default:
+			order = append(append(order, names...), base)
+			found = true
+		}
+	}
 	w.mu.RUnlock()
-
-	if len(sibs) < 2 {
-		return
+	if !found {
+		return false
 	}
-
-	// Preserve the current relative order of the moving block and of the remaining siblings.
-	movingBlock := make([]string, 0, len(movingSet))
-	orderedKind := make([]string, 0, len(sibs))
-	for _, s := range sibs {
-		base := filepath.Base(s.Path)
-		if movingSet[base] {
-			movingBlock = append(movingBlock, base)
-		} else {
-			orderedKind = append(orderedKind, base)
-		}
-	}
-	if len(movingBlock) == 0 {
-		return
-	}
-	inserted := false
-	nextKind := make([]string, 0, len(sibs))
-	for _, b := range orderedKind {
-		if b == dstBase {
-			if after {
-				nextKind = append(nextKind, b)
-				nextKind = append(nextKind, movingBlock...)
-			} else {
-				nextKind = append(nextKind, movingBlock...)
-				nextKind = append(nextKind, b)
-			}
-			inserted = true
-		} else {
-			nextKind = append(nextKind, b)
-		}
-	}
-	if !inserted {
-		nextKind = append(nextKind, movingBlock...)
-	}
-
-	srcIsDir := sibs[0].IsDir
-	var dirs, regularFiles []string
-	for _, it := range allInDir {
-		b := filepath.Base(it.Path)
-		if it.IsDir {
-			dirs = append(dirs, b)
-		} else {
-			regularFiles = append(regularFiles, b)
-		}
-	}
-	if srcIsDir {
-		dirs = nextKind
-	} else {
-		regularFiles = nextKind
-	}
-	combined := append(dirs, regularFiles...)
 
 	nextState, err := w.updateStateSync(func(st *model.AppState) {
 		if st.FileOrder == nil {
 			st.FileOrder = make(map[string][]string)
 		}
-		st.FileOrder[cleanParent] = combined
+		st.FileOrder[dir] = order
 	})
-	if err == nil {
-		w.mu.Lock()
-		w.applySyncedStateLocked(nextState, true)
-		w.mu.Unlock()
+	if err != nil {
+		files.LogErrorf("save sibling order failed: dir=%s err=%v", dir, err)
+		return false
 	}
-	w.RescanNotebook()
-	w.RequestRedraw()
+	w.mu.Lock()
+	w.state.FileOrder = nextState.FileOrder
+	w.mu.Unlock()
+	return true
 }
 
 // ForgetNotebook removes root from recent Notebooks (switching to the next remaining
@@ -5343,6 +5342,12 @@ func (w *Workspace) MoveWorkspaceItem(srcPath, dstDir string) (string, error) {
 // relative paths stay valid, rebasing open tabs/sessions/annotations/selection,
 // and rescanning the notebook once.
 func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]string, error) {
+	return w.moveWorkspaceItems(srcPaths, dstDir, nil)
+}
+
+// moveWorkspaceItems calls beforeRescan with the new paths once everything is
+// rebased, so callers can settle the order within the same tree update.
+func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []string)) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
 		return nil, nil
@@ -5425,6 +5430,9 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 		}
 
 		w.sidebarUI.ExpandedDirs[cleanDst] = true
+		if beforeRescan != nil {
+			beforeRescan(moved)
+		}
 		nextState := files.LoadState()
 		w.mu.Lock()
 		w.state.FileOrder = nextState.FileOrder
@@ -6189,7 +6197,7 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 		(w.sidebarUI.IconPickerOpen && matches(w.sidebarUI.IconPickerPath)) {
 		w.sidebarUI.ClosePopups()
 	}
-	if w.sidebarUI.DropTargetPath != "" && matches(w.sidebarUI.DropTargetPath) {
+	if w.sidebarUI.drop.Row != "" && (matches(w.sidebarUI.drop.Row) || matches(w.sidebarUI.drop.Sibling)) {
 		w.sidebarUI.ClearDrag()
 	}
 	w.sidebarUI.RemovePaths(matches)
@@ -10719,8 +10727,7 @@ func (w *Workspace) renderSidebarColumn(
 		OnDuplicateItems: func(srcPaths []string) {
 			_, _ = w.DuplicateWorkspaceItems(srcPaths)
 		},
-		OnReorderSibling:   w.ReorderSibling,
-		OnReorderSiblings:  w.ReorderSiblings,
+		OnPlaceItems:       w.PlaceItems,
 		OnReorderNotebooks: w.ReorderNotebooks,
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)
