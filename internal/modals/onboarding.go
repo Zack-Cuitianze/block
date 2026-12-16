@@ -345,11 +345,16 @@ func (m *Manager) onboardingPreview(c *ui.Context, st model.AppState, paneW floa
 		bui.Elevate(win, theme.ElevationPopover)
 		win.Children(func() {
 			if !glass {
-				ui.Row(c).FillWidth().Height(theme.HeightControl).Shrink(0).AlignItems(ui.Center).PaddingX(theme.Space12).Children(func() {
-					ui.Text(c, "Block").Width(sideW - theme.Space12).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
-					ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				// Classic shell: one titlebar, a full-height sidebar, and a paper
+				// card inset on the right and bottom. No divider down the middle.
+				ui.Row(c).FillWidth().Height(theme.TitleBarHeight).Shrink(0).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Width(sideW).Shrink(0)
+					tab := ui.Row(c).Height(theme.Space24).PaddingX(theme.Space10).AlignItems(ui.Center).
+						Radius(theme.RadiusSM).Background(chrome.Card).Border(theme.GlassBorderWidth, chrome.TabBorder)
+					tab.Children(func() {
+						ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+					})
 				})
-				ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Hairline)
 			}
 			ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(pad).Gap(pad).Children(func() {
 				ui.Column(c).Width(sideW).Shrink(0).FillHeight().Padding(theme.Space10, theme.Space6).Gap(theme.Space2).
@@ -372,39 +377,51 @@ func (m *Manager) onboardingPreview(c *ui.Context, st model.AppState, paneW floa
 					line(theme.Tr("读书摘录", "Reading notes"), false, false)
 					line(theme.Tr("买菜清单", "Groceries"), false, false)
 				})
+				paper := ui.Column(c).Grow(1).MinWidth(0).FillHeight()
 				if !glass {
-					ui.Box(c).Width(1).FillHeight().Shrink(0).Background(pal.Hairline)
+					paper.Padding(0, theme.SolidShellInset, theme.SolidShellInset, 0)
 				}
-				ui.Column(c).Grow(1).MinWidth(0).FillHeight().Radius(radius).Background(pal.Paper).Clip().AlignItems(ui.Center).Children(func() {
-					top := theme.Space20
-					if glass {
-						ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space8, 0, theme.Space8).Children(func() {
-							pill := ui.Row(c).Height(theme.Space24).PaddingX(theme.Space10).AlignItems(ui.Center).
-								Radius(theme.RadiusPill).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.Hairline)
-							pill.Children(func() {
-								ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				paper.Children(func() {
+					card := ui.Column(c).Fill().Radius(radius).Background(pal.Paper).Clip().AlignItems(ui.Center)
+					if !glass {
+						card.Radius(theme.RadiusLG)
+						bui.Elevate(card, theme.ElevationCard)
+					}
+					card.Children(func() {
+						top := theme.Space20
+						if glass {
+							ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space8, 0, theme.Space8).Children(func() {
+								pill := ui.Row(c).Height(theme.Space24).PaddingX(theme.Space10).AlignItems(ui.Center).
+									Radius(theme.RadiusPill).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.Hairline)
+								pill.Children(func() {
+									ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+								})
 							})
-						})
-						top = theme.Space12
-					}
-					measure := float32(0.62)
-					if st.FullWidth {
-						measure = 0.9
-					}
-					bodyW := (w - sideW - 2*pad) * measure
-					font, size := theme.ResolvedEditorFont(), theme.FontSmall
-					lead := size * st.LineHeight.Factor()
-					ui.Column(c).Width(bodyW).Padding(top, 0, 0, 0).Gap(theme.Space8).Children(func() {
-						if st.ShowNoteTitleOn() {
-							ui.Text(c, noteTitle).Font(font).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+							top = theme.Space12
 						}
-						ui.Text(c, theme.Tr(
-							"天还没亮，渔船就出港了。我们沿着防波堤走到灯塔，风里有一点盐的味道。回来的路上买了刚出炉的面包，坐在台阶上分着吃完。",
-							"The boats left before dawn. We walked the breakwater out to the lighthouse with salt on the wind, then shared warm bread on the steps on the way back.",
-						)).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text)
-						ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-							ui.Box(c).Size(theme.Space12, theme.Space12).Radius(theme.RadiusXS).Border(1, pal.BtnBorder)
-							ui.Text(c, theme.Tr("订周六早上的船票", "Book Saturday’s early boat")).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text).SingleLine()
+						measure := float32(0.62)
+						if st.FullWidth {
+							measure = 0.9
+						}
+						inset := float32(0)
+						if !glass {
+							inset = theme.SolidShellInset
+						}
+						bodyW := (w - sideW - 2*pad - inset) * measure
+						font, size := theme.ResolvedEditorFont(), theme.FontSmall
+						lead := size * st.LineHeight.Factor()
+						ui.Column(c).Width(bodyW).Padding(top, 0, 0, 0).Gap(theme.Space8).Children(func() {
+							if st.ShowNoteTitleOn() {
+								ui.Text(c, noteTitle).Font(font).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+							}
+							ui.Text(c, theme.Tr(
+								"天还没亮，渔船就出港了。我们沿着防波堤走到灯塔，风里有一点盐的味道。回来的路上买了刚出炉的面包，坐在台阶上分着吃完。",
+								"The boats left before dawn. We walked the breakwater out to the lighthouse with salt on the wind, then shared warm bread on the steps on the way back.",
+							)).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text)
+							ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+								ui.Box(c).Size(theme.Space12, theme.Space12).Radius(theme.RadiusXS).Border(1, pal.BtnBorder)
+								ui.Text(c, theme.Tr("订周六早上的船票", "Book Saturday’s early boat")).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text).SingleLine()
+							})
 						})
 					})
 				})
