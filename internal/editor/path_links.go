@@ -2232,6 +2232,7 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	if winW <= 0 || winH <= 0 {
 		return
 	}
+	vp, _, _ := s.overlayViewport(c)
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	tip := s.framePathHover
@@ -2248,10 +2249,10 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	padX := appUi.MenuPx(theme.Space10)
 	gap := appUi.MenuPx(theme.Space6)
 
-	maxW := min(appUi.MenuPx(520), max(winW-2*outerMargin, 0))
+	maxW := min(appUi.MenuPx(520), max(vp.W-2*outerMargin, 0))
 	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, appUi.MenuPx(320)), appUi.MenuPx(theme.TooltipHeight))
 	if glassShell {
-		maxW = max(winW-2*margin, 0)
+		maxW = max(vp.W-2*margin, 0)
 		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: fontSmall, Weight: theme.WeightControl})
 		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: fontSmall, Weight: theme.WeightRegular})
 		estW = min(maxW, triggerW+pathW+2*padX+gap+appUi.MenuPx(theme.Space2))
@@ -2260,13 +2261,13 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 		estW = min(estW, maxW)
 	}
 	x := tip.rect.X + (tip.rect.W-estW)*0.5
-	x = clampFloat32(x, margin, max(margin, winW-estW-margin))
+	x = clampFloat32(x, vp.X+margin, max(vp.X+margin, vp.X+vp.W-estW-margin))
 	y := tip.rect.Y - estH - offset
-	if y < margin {
+	if y < vp.Y+margin {
 		y = tip.rect.Y + tip.rect.H + offset
 	}
-	if y+estH > winH-margin {
-		y = max(margin, winH-estH-margin)
+	if y+estH > vp.Y+vp.H-margin {
+		y = max(vp.Y+margin, vp.Y+vp.H-estH-margin)
 	}
 
 	ui.Overlay(c, func() {

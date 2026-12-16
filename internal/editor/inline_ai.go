@@ -1751,7 +1751,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 
 	spec := appUi.PlaceBelow(trigger).WithViewport(vp).
 		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin)
-	maxH := max(winH-2*margin, 0)
+	maxH := max(vp.H-2*margin, 0)
 	estH = min(estH, maxH)
 	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 

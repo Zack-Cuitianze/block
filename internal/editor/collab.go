@@ -1533,13 +1533,16 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 			caretBox.Draw(func(p *ui.Painter, r ui.Rect) {
 				cx := r.X + 3
 				cy := r.Y + 2
-				if editing {
-					pulse := collabPulseFactor(now)
-					p.Fill(ui.Rect{X: cx - 2, Y: cy - 1, W: 6, H: caretH + 2}, col.Alpha(0.16+0.14*pulse), theme.RadiusXS)
-				}
-				p.Fill(ui.Rect{X: cx, Y: cy, W: 2, H: caretH}, col, theme.RadiusPill)
-				// Subtle top teardrop cap
-				p.Fill(ui.Rect{X: cx - 1.5, Y: cy - 1.5, W: 5, H: 5}, col, theme.RadiusPill)
+				// Keep the caret inside the paper pane so it never bleeds onto the sidebar or docked panels.
+				p.Clip(vp, 0, func() {
+					if editing {
+						pulse := collabPulseFactor(now)
+						p.Fill(ui.Rect{X: cx - 2, Y: cy - 1, W: 6, H: caretH + 2}, col.Alpha(0.16+0.14*pulse), theme.RadiusXS)
+					}
+					p.Fill(ui.Rect{X: cx, Y: cy, W: 2, H: caretH}, col, theme.RadiusPill)
+					// Subtle top teardrop cap
+					p.Fill(ui.Rect{X: cx - 1.5, Y: cy - 1.5, W: 5, H: 5}, col, theme.RadiusPill)
+				})
 			})
 
 			// Collaborator pill badge anchored snugly above or below caret, avoiding collisions.
@@ -1570,7 +1573,9 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 				IgnoreInput(true)
 			anchorX, anchorY := estRect.X, estRect.Y
 			tagBox.Draw(func(p *ui.Painter, _ ui.Rect) {
-				paintCollabBadge(p, anchorX, anchorY, vp, peerCopy, "", pal, now, false)
+				p.Clip(vp, 0, func() {
+					paintCollabBadge(p, anchorX, anchorY, vp, peerCopy, "", pal, now, false)
+				})
 			})
 		}
 
