@@ -8740,6 +8740,18 @@ func (w *Workspace) hasFullWindowCapsuleChrome() bool {
 	return false
 }
 
+// mindMapOwnsWindowTop reports whether the full-window header on screen is the
+// fullscreen mind map's, whose card keeps a draggable edge around it.
+func (w *Workspace) mindMapOwnsWindowTop() bool {
+	if !w.hasFullWindowCapsuleChrome() || w.ActiveSurface() != nil || w.isVideoTheaterOpen() ||
+		w.modals.IsFeedbackLightboxOpen() || w.ai != nil && w.ai.IsLightboxOpen() ||
+		w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
+		return false
+	}
+	sess := w.ActiveSession()
+	return sess != nil && sess.HasMindMapFullscreen() && !sess.IsLightboxOpen()
+}
+
 // Render renders the complete main window UI for one frame.
 func (w *Workspace) Render(c *ui.Context) {
 	start := time.Now()
@@ -8763,14 +8775,17 @@ func (w *Workspace) Render(c *ui.Context) {
 	}
 	capsuleChrome := !shell && w.hasFullWindowCapsuleChrome()
 	blockui.SetWindowControlsDark(false)
-	blockui.SetFullWindowCapsuleChrome(capsuleChrome)
+	framedChrome := capsuleChrome && w.mindMapOwnsWindowTop()
+	blockui.SetFullWindowCapsuleChrome(capsuleChrome, framedChrome)
 	syncTrafficLights(appZoom)
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
-		if nextCapsule := !shell && w.hasFullWindowCapsuleChrome(); nextCapsule != capsuleChrome {
-			blockui.SetFullWindowCapsuleChrome(nextCapsule)
+		nextCapsule := !shell && w.hasFullWindowCapsuleChrome()
+		nextFramed := nextCapsule && w.mindMapOwnsWindowTop()
+		if nextCapsule != capsuleChrome || nextFramed != framedChrome {
+			blockui.SetFullWindowCapsuleChrome(nextCapsule, nextFramed)
 			syncTrafficLights(appZoom)
 			c.Invalidate()
 		}
@@ -9137,10 +9152,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	var mindMapAIPanelW, mindMapAIMaxW, mindMapAITop, mindMapAIRightInset float32
 	if mindMapAIOpen {
 		pad := theme.GlassShellPad
-		mindMapAIMaxW = min(ChatMaxW, max(vpW-2*pad-120, ChatMinW))
+		mindMapAIMaxW = min(ChatMaxW, max(vpW-4*pad-120, ChatMinW))
 		mindMapAIPanelW = min(ClampChatWidth(w.ai.PanelWidth()), mindMapAIMaxW)
-		hdrM := blockui.FullWindowCapsuleHeaderMetrics(c, vpW, theme.GlassShellPad)
-		mindMapAITop = hdrM.Height
+		mindMapAITop = pad + blockui.FramedCapsuleHeaderMetrics(c, vpW).Height
 		mindMapAIRightInset = mindMapAIPanelW + pad
 	}
 	webPreviewPath := w.activeWebPreviewPath()
@@ -11237,7 +11251,8 @@ func (w *Workspace) syncAIEditorSelectionHidden(activeTab string) {
 }
 
 func (w *Workspace) renderMindMapFullscreenAIPanel(c *ui.Context, stSnap model.AppState, panelW, maxW, panelTop float32) {
-	pad := theme.GlassShellPad
+	// The panel floats inside the map's card, which has its own window margin.
+	pad := 2 * theme.GlassShellPad
 	ui.Overlay(c, func() {
 		host := ui.Row(c.Key("mindmap-ai-glass-host")).Absolute().
 			Right(pad).Top(panelTop).Bottom(pad).

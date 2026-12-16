@@ -27,15 +27,18 @@ var (
 	windowControlsMu        sync.RWMutex
 	windowControlsHooks     *WindowControlHooks
 	fullWindowCapsuleChrome atomic.Bool
+	fullWindowFramedChrome  atomic.Bool
 	windowControlsDark      atomic.Bool
 )
 
 // SetFullWindowCapsuleChrome records whether a full-window capsule header (such
 // as fullscreen mindmap or media lightbox) currently owns the window's top bar.
 // In solid shells this lifts the system/drawn controls onto the 52px capsule
-// midline (Y=26).
-func SetFullWindowCapsuleChrome(active bool) {
+// midline (Y=26). framed marks a header inside a card GlassShellPad from the
+// window edges, which puts the controls where the glass shell has them (Y=34).
+func SetFullWindowCapsuleChrome(active, framed bool) {
 	fullWindowCapsuleChrome.Store(active)
+	fullWindowFramedChrome.Store(active && framed)
 }
 
 // SetWindowControlsDark marks the current frame as displaying a dark full-window
@@ -96,6 +99,19 @@ func FullWindowCapsuleHeaderMetrics(c *ui.Context, width, basePad float32) FullW
 	}
 }
 
+// FramedCapsuleHeaderMetrics is FullWindowCapsuleHeaderMetrics for a header
+// inside a card that sits GlassShellPad from every window edge. The metrics are
+// relative to the card; winW is the window's width.
+func FramedCapsuleHeaderMetrics(c *ui.Context, winW float32) FullWindowHeaderMetrics {
+	pad := theme.GlassShellPad
+	m := FullWindowCapsuleHeaderMetrics(c, winW, pad)
+	m.Height = max(m.Height-2*pad, theme.GlassCapsuleHeight+2*pad)
+	m.LeftPad = max(m.LeftPad-pad, pad)
+	m.RightPad = max(m.RightPad-pad, pad)
+	m.AvailW = max(m.AvailW-2*pad, 0)
+	return m
+}
+
 // CustomWindowControls reports whether the main window draws its own
 // minimize / maximize / close buttons instead of the system's.
 func CustomWindowControls() bool { return runtime.GOOS == "windows" }
@@ -121,7 +137,7 @@ func windowControlsShown() bool {
 }
 
 func windowControlsGeometry() (btn, padX, gap, top, right, h float32, capsule bool) {
-	if theme.GlassShellEnabled() {
+	if theme.GlassShellEnabled() || fullWindowFramedChrome.Load() {
 		// The titlebar capsules float GlassShellPad inside the paper card, which
 		// itself sits GlassShellPad inside the window: match both insets so the
 		// controls line up with them instead of straddling the card's corner.
@@ -148,7 +164,7 @@ func windowControlsInset() float32 {
 // MainTitleBarGeometry returns the row height, left edge of the first native
 // button and the row's center line in unzoomed window coordinates.
 func MainTitleBarGeometry() (height, trafficX, centerY float32) {
-	if theme.GlassShellEnabled() {
+	if theme.GlassShellEnabled() || fullWindowFramedChrome.Load() {
 		const glassTrafficX = 22 // 14 points inside the sidebar slab
 		return theme.GlassTitlebarHeight, glassTrafficX, theme.GlassShellPad + theme.GlassTitlebarHeight/2
 	}
