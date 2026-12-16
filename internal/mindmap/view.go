@@ -8023,8 +8023,6 @@ func (st *BlockState) renderMoreActions(c *ui.Context, content ui.Element, items
 }
 
 func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb Callbacks) {
-	pal := theme.Ocean()
-	glassShell := theme.GlassShellEnabled()
 	menuID := "mm-exp-menu-" + id
 	closeMenu := func() {
 		st.ExportMenuOpen = false
@@ -8036,40 +8034,13 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	menuWidth := bui.MenuPx(228)
 
-	var moreItems []bui.MenuItemSpec
-	var estH float32
+	var items []bui.MenuItemSpec
 	if st.moreMenu {
-		moreItems = st.moreActionItems(c, id, menuID, cb)
-		estH = bui.EstimateMenuHeight(moreItems)
+		items = st.moreActionItems(c, id, menuID, cb)
 	} else {
-		rowH := bui.MenuRowHeight()
-		gap := bui.MenuPx(theme.MenuGap)
-		sepH := 1 + 2*bui.MenuPx(theme.MenuSeparatorMarginY)
-		rows := 8 // 2 clipboard + 6 export formats
-		seps := 3
-		if st.View == ViewMap {
-			rows++
-		}
-		if st.View == ViewOutline && st.shortcutsInMoreMenu() {
-			rows++
-			seps++
-		}
-		if !cb.ReadOnly && st.View == ViewOutline {
-			rows++
-			seps++
-		}
-		// MenuPadding*2 + rows + separators + 2 section labels + theme selector row + gaps + border.
-		sectionLabelsH := 2 * (bui.MenuPx(theme.LineMeta) + bui.MenuPx(theme.Space6))
-		themeRowH := bui.MenuPx(theme.HeightCompact)
-		childCount := rows + seps + 3
-		estH = bui.MenuPx(theme.MenuPadding)*2 + float32(rows)*rowH + float32(seps)*sepH +
-			sectionLabelsH + themeRowH + float32(max(childCount-1, 0))*gap
-		if glassShell {
-			estH += theme.GlassBorderWidth * 2
-		} else {
-			estH += 2
-		}
+		items = st.exportMenuItems(c, id, menuID, cb)
 	}
+	estH := bui.EstimateMenuHeight(items)
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:        menuID,
@@ -8086,171 +8057,116 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 			scr.Children(func() {
 				content := ui.Column(c.Key("mm-exp-content-" + id)).FillWidth().Gap(bui.MenuPx(theme.MenuGap))
 				content.Children(func() {
-					if st.moreMenu {
-						st.renderMoreActions(c, content, moreItems)
-						return
-					}
-					if st.View == ViewMap {
-						back := icons.ChevronLeft
-						goBack := func() {
-							st.moreMenu = true
-							st.ExportMenuScroll.Y = 0
-							c.Invalidate()
-						}
-						row := bui.MenuRow(c, bui.MenuItemSpec{
-							ID:         "mm-more-back-" + id,
-							Icon:       &back,
-							Label:      theme.Tr("更多操作", "More actions"),
-							HoverScope: menuID,
-							OnClick:    goBack,
-						}, false)
-						st.keepCanvasButtonFocus(c, row)
-						if content.OverlayShortcut(0, ui.KeyLeft) {
-							goBack()
-						}
-					}
-					if st.View == ViewOutline && st.shortcutsInMoreMenu() {
-						scIcon := icons.HelpCircle
-						scRow := bui.MenuRow(c, bui.MenuItemSpec{
-							ID:         "mm-exp-sc-" + id,
-							Icon:       &scIcon,
-							Label:      theme.Tr("快捷键速查", "Keyboard shortcuts"),
-							Shortcut:   mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
-							HoverScope: menuID,
-							OnClick: func() {
-								st.shortcutsFromBottom = false
-								st.openShortcutsPopover()
-								st.restoreFocusAfterPopover(c, cb)
-								c.Invalidate()
-							},
-						}, false)
-						st.keepCanvasButtonFocus(c, scRow)
-						bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
-					}
-					// Background theme selector for raster/PDF exports.
-					ui.Text(c, theme.Tr("导出背景", "Export background")).
-						FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
-						Padding(bui.MenuPx(theme.Space4), bui.MenuPx(theme.Space10), bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10)).SingleLine()
-
-					curTheme := st.ExportTheme
-					if curTheme == "" {
-						curTheme = ExportThemeAuto
-					}
-					themeRow := ui.Row(c.Key("mm-exp-theme-" + id)).FillWidth().PaddingX(bui.MenuPx(theme.Space4)).Gap(bui.MenuPx(theme.Space2))
-					themeRow.Children(func() {
-						opts := []struct {
-							mode  ExportTheme
-							label string
-						}{
-							{ExportThemeAuto, theme.Tr("跟随", "Auto")},
-							{ExportThemeLight, theme.Tr("浅色", "Light")},
-							{ExportThemeDark, theme.Tr("深色", "Dark")},
-						}
-						for _, o := range opts {
-							active := curTheme == o.mode
-							btn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-th-"+id+"-"+string(o.mode))).
-								Grow(1).Shrink(1).MinWidth(0).Height(bui.MenuPx(theme.HeightCompact)).
-								Radius(bui.MenuPx(theme.RadiusSM)).Center().Cursor(ui.CursorPointer).Label(o.label))
-							if glassShell {
-								bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
-							} else if active {
-								btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-							} else if btn.Hovered() || btn.Pressed() {
-								btn.Background(pal.MenuHover)
-							}
-							fg := pal.TextSecondary
-							if active {
-								fg = pal.Text
-							}
-							btn.Children(func() {
-								ui.Text(c, o.label).FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-							})
-							if btn.Clicked() {
-								st.ExportTheme = o.mode
-								if cb.OnExportThemeChange != nil {
-									cb.OnExportThemeChange(string(o.mode))
-								}
-								st.focusCanvas(c, cb)
-							}
-						}
-					})
-
-					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
-
-					// Quick clipboard copy actions.
-					renderClipRow := func(key string, icon icons.Icon, label string, onClick func()) {
-						ic := icon
-						row := bui.MenuRow(c, bui.MenuItemSpec{
-							ID:         key,
-							Icon:       &ic,
-							Label:      label,
-							HoverScope: menuID,
-							OnClick: func() {
-								if onClick != nil {
-									onClick()
-								}
-								st.focusCanvas(c, cb)
-							},
-						}, false)
-						st.keepCanvasButtonFocus(c, row)
-					}
-
-					renderClipRow("mm-exp-copy-png-"+id, icons.Image, theme.Tr("复制 PNG 图片", "Copy PNG Image"), func() {
-						st.copyPNGToClipboard(c, cb)
-					})
-					renderClipRow("mm-exp-copy-md-"+id, icons.Copy, theme.Tr("复制 Markdown", "Copy Markdown"), func() {
-						st.copyMarkdownToClipboard(c, cb)
-					})
-
-					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
-
-					ui.Text(c, theme.Tr("导出文件", "Export file")).
-						FontSize(bui.MenuPx(theme.FontMeta)).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
-						Padding(bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10), bui.MenuPx(theme.Space2), bui.MenuPx(theme.Space10)).SingleLine()
-
-					renderFmtRow := func(label, ext string, format Format) {
-						row := bui.MenuRow(c, bui.MenuItemSpec{
-							ID:         "mm-exp-item-" + id + "-" + ext,
-							Label:      label,
-							Hint:       "." + ext,
-							HoverScope: menuID,
-							OnClick: func() {
-								st.triggerExport(format, cb)
-								st.focusCanvas(c, cb)
-							},
-						}, false)
-						st.keepCanvasButtonFocus(c, row)
-					}
-
-					renderFmtRow("Markdown", "md", FormatMarkdown)
-					renderFmtRow("OPML", "opml", FormatOPML)
-					renderFmtRow("FreeMind", "mm", FormatFreeMind)
-					renderFmtRow("XMind", "xmind", FormatXMind)
-
-					bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
-
-					renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
-					renderFmtRow("PDF", "pdf", FormatPDF)
-
-					if !cb.ReadOnly && st.View == ViewOutline {
-						bui.MenuDivider(c, pal.MenuSeparator, bui.MenuPx(theme.MenuSeparatorMarginY))
-						upIcon := icons.Upload
-						impRow := bui.MenuRow(c, bui.MenuItemSpec{
-							ID:         "mm-exp-imp-" + id,
-							Icon:       &upIcon,
-							Label:      theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"),
-							HoverScope: menuID,
-							OnClick: func() {
-								st.triggerImport(cb)
-								st.focusCanvas(c, cb)
-							},
-						}, false)
-						st.keepCanvasButtonFocus(c, impRow)
+					st.renderMoreActions(c, content, items)
+					if !st.moreMenu && st.View == ViewMap && content.OverlayShortcut(0, ui.KeyLeft) {
+						st.moreMenu = true
+						st.ExportMenuScroll.Y = 0
+						c.Invalidate()
 					}
 				})
 			})
 		})
 	})
+}
+
+// exportMenuItems lists the export submenu: background switch, clipboard
+// copies, file formats and (outline view) import.
+func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callbacks) []bui.MenuItemSpec {
+	sep := bui.MenuItemSpec{Separator: true}
+	row := func(key string, icon *icons.Icon, label, hint string, run func()) bui.MenuItemSpec {
+		return bui.MenuItemSpec{
+			ID:         "mm-exp-" + key + "-" + id,
+			Icon:       icon,
+			Label:      label,
+			Hint:       hint,
+			HoverScope: menuID,
+			OnClick: func() {
+				run()
+				st.focusCanvas(c, cb)
+			},
+		}
+	}
+	ic := func(i icons.Icon) *icons.Icon { return &i }
+
+	var items []bui.MenuItemSpec
+	if st.View == ViewMap {
+		items = append(items, bui.MenuItemSpec{
+			ID:         "mm-more-back-" + id,
+			Icon:       ic(icons.ChevronLeft),
+			Label:      theme.Tr("更多操作", "More actions"),
+			HoverScope: menuID,
+			OnClick: func() {
+				st.moreMenu = true
+				st.ExportMenuScroll.Y = 0
+				c.Invalidate()
+			},
+		})
+	}
+	if st.View == ViewOutline && st.shortcutsInMoreMenu() {
+		items = append(items, bui.MenuItemSpec{
+			ID:         "mm-exp-sc-" + id,
+			Icon:       ic(icons.HelpCircle),
+			Label:      theme.Tr("快捷键速查", "Keyboard shortcuts"),
+			Shortcut:   mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
+			HoverScope: menuID,
+			OnClick: func() {
+				st.shortcutsFromBottom = false
+				st.openShortcutsPopover()
+				st.restoreFocusAfterPopover(c, cb)
+				c.Invalidate()
+			},
+		}, sep)
+	}
+
+	// PNG/PDF background: off = light, on = dark. Legacy "auto" shows the current app theme.
+	dark := st.ExportTheme == ExportThemeDark || (st.ExportTheme != ExportThemeLight && theme.IsDark())
+	setDark := func(on bool) {
+		mode := ExportThemeLight
+		if on {
+			mode = ExportThemeDark
+		}
+		st.ExportTheme = mode
+		if cb.OnExportThemeChange != nil {
+			cb.OnExportThemeChange(string(mode))
+		}
+		c.Invalidate()
+	}
+	bgLabel := theme.Tr("深色背景", "Dark background")
+	items = append(items, bui.MenuItemSpec{
+		ID:         "mm-exp-bg-" + id,
+		Label:      bgLabel,
+		HoverScope: menuID,
+		OnClick:    func() { setDark(!dark) },
+		Switch: &bui.MenuRowSwitchSpec{
+			ID:       "mm-exp-bg-switch-" + id,
+			Label:    bgLabel,
+			Checked:  dark,
+			OnToggle: setDark,
+		},
+	}, sep)
+
+	items = append(items,
+		row("copy-png", ic(icons.Image), theme.Tr("复制 PNG 图片", "Copy PNG Image"), "", func() { st.copyPNGToClipboard(c, cb) }),
+		row("copy-md", ic(icons.Copy), theme.Tr("复制 Markdown", "Copy Markdown"), "", func() { st.copyMarkdownToClipboard(c, cb) }),
+		sep,
+	)
+	format := func(label, ext string, f Format) bui.MenuItemSpec {
+		return row("item-"+ext, nil, label, "."+ext, func() { st.triggerExport(f, cb) })
+	}
+	items = append(items,
+		format("Markdown", "md", FormatMarkdown),
+		format("OPML", "opml", FormatOPML),
+		format("FreeMind", "mm", FormatFreeMind),
+		format("XMind", "xmind", FormatXMind),
+		sep,
+		format(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG),
+		format("PDF", "pdf", FormatPDF),
+	)
+	if !cb.ReadOnly && st.View == ViewOutline {
+		items = append(items, sep,
+			row("imp", ic(icons.Upload), theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"), "", func() { st.triggerImport(cb) }))
+	}
+	return items
 }
 
 // --- Link-to-Note Popover (Anchored to Selected Node with Keyboard Navigation) ---
