@@ -130,12 +130,14 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 
 	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root, ptrX, ptrY, ptrOver)
 	canvasWidth := max(viewportWidth-animEdgeL-animEdgeR, 0)
-	s.viewportWidth = max(canvasWidth, 240)
-	s.updateFullBodyWidth()
 	editorBounds := s.editorRect
 	if editorBounds.W > 0 {
 		canvasWidth = min(canvasWidth, max(editorBounds.W-animEdgeL-animEdgeR, 0))
 	}
+	// The host passes a docking panel's target width at once; the full-width
+	// body follows the pane it actually has so its right edge is never clipped.
+	s.viewportWidth = max(canvasWidth, 240)
+	s.updateFullBodyWidth()
 	s.frameAnnotations = s.placeAnnotations(c, editorBounds.X+animEdgeL, canvasWidth)
 
 	root.Draw(func(_ *ui.Painter, r ui.Rect) {
