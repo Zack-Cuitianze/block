@@ -262,8 +262,6 @@ const (
 	OutlinePanelMaxHeight     float32 = 460
 	OutlinePanelMinHeight     float32 = 160
 	OutlinePanelViewportRatio float32 = 0.60
-	OutlineActiveBarWidth     float32 = 3
-	OutlineActiveBarHeight    float32 = 14
 	OutlineJumpLockMs                 = 350
 	OutlineScrollWakeMs               = 450
 	OutlineIdleFadeDelayMs            = 700

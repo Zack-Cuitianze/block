@@ -1106,7 +1106,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				}
 			})
 
-		ui.Box(c).FillWidth().Height(1).Background(pal.MenuSeparator)
+		appUi.MenuDivider(c, pal.MenuSeparator, 0)
 
 		filtered := outlineFilteredIndices(items, s.outlineFilter)
 		s.syncOutlineFilterSelection(c, items, filtered)
@@ -1128,8 +1128,6 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				if glassShell {
 					rowH, rowRad, hoverBG = appUi.MenuPx(theme.GlassMenuItemHeight), appUi.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
 				}
-				activeBarW := appUi.MenuPx(theme.OutlineActiveBarWidth)
-				activeBarH := appUi.MenuPx(theme.OutlineActiveBarHeight)
 				outlinePeers := s.collabOutlinePeersByItem(items)
 				outlineNow := time.Now()
 				for _, origIdx := range filtered {
@@ -1138,7 +1136,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					indent := appUi.MenuPx(outlinePanelIndent(item.Level))
 					row := ui.ButtonBase(c.Key(origIdx)).
 						FillWidth().Height(rowH).
-						Padding(0, max(space8-1, 0), 0, max(indent-1, 0)).Gap(space6).
+						Padding(0, max(space8-1, 0), 0, max(indent+space8-1, 0)).Gap(space6).
 						AlignItems(ui.Center).Radius(rowRad).Cursor(ui.CursorPointer).
 						KeepFocus().FocusRing(false).Label(item.Title)
 					rowHovered := row.Hovered()
@@ -1172,12 +1170,6 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					}
 
 					row.Children(func() {
-						barCol := ui.Transparent
-						if isActive {
-							barCol = pal.Accent
-						}
-						ui.Box(c.Key("outline-bar")).Width(activeBarW).Height(activeBarH).
-							Radius(theme.RadiusPill).Background(barCol).Shrink(0)
 						appUi.FadeText(c.Key("outline-label"), item.Title).FontSize(fontSmall).FontWeight(fontW).
 							TextColor(textCol).Grow(1).MinWidth(0)
 						if rowPeers := outlinePeers[origIdx]; len(rowPeers) > 0 {
