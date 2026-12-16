@@ -70,10 +70,7 @@ func zoomHUDWidth(w float32) float32 {
 	if w >= 710 {
 		return 180
 	}
-	if w >= 430 {
-		return 120
-	}
-	return 66
+	return 120
 }
 
 type sheetTabDrag struct {

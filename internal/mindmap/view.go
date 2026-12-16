@@ -5132,23 +5132,10 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				if mapView && !cb.ReadOnly && availW >= 320 {
 					label := appearanceLabel()
 					active := st.popup == "looks"
-					var btn ui.Element
-					if availW >= 980 || availW >= 565 && !st.selectionBarVisible(cb) {
-						glyph := icons.TbPalette
-						style := bui.ButtonGhost
-						if active {
-							style = bui.ButtonAccentSoft
-						}
-						btn = bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID: "mm-looks-" + id, Label: label, Leading: &glyph, Style: style,
-							Height: btnSize, Radius: btnRadius, PaddingX: theme.Space8, CompactText: true, InCapsule: true,
-						})
-					} else {
-						btn = bui.IconButton(c, icons.TbPalette, bui.IconButtonOptions{
-							ID: "mm-looks-" + id, Label: label, Tooltip: label,
-							Size: btnSize, IconSize: theme.IconAction, Radius: btnRadius, Active: active,
-						})
-					}
+					btn := bui.IconButton(c, icons.TbPalette, bui.IconButtonOptions{
+						ID: "mm-looks-" + id, Label: label, Tooltip: label,
+						Size: btnSize, IconSize: theme.IconAction, Radius: btnRadius, Active: active,
+					})
 					st.keepCanvasButtonFocus(c, btn)
 					if btn.Clicked() {
 						if st.popup == "looks" {
@@ -7520,7 +7507,6 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	buttonH := theme.GlassCapsuleBtnSize
 	availW := st.LastCanvasW
 	wide := availW >= 710
-	medium := availW >= 430
 	hud.Children(func() {
 		if wide {
 			outBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
@@ -7589,22 +7575,20 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 				st.focusCanvas(c, cb)
 			}
 		}
-		if medium {
-			if wide {
-				mapDivider(c)
-			}
-			if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
-				ID:       "mm-hud-fit-" + id,
-				Label:    theme.Tr("适配画布", "Fit canvas"),
-				Tooltip:  theme.Tr("适配画布", "Fit canvas"),
-				Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
-				Size:     theme.GlassCapsuleBtnSize,
-				IconSize: theme.IconRow,
-				Radius:   theme.RadiusPill,
-			})).Clicked() {
-				st.FitCanvas()
-				st.focusCanvas(c, cb)
-			}
+		if wide {
+			mapDivider(c)
+		}
+		if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
+			ID:       "mm-hud-fit-" + id,
+			Label:    theme.Tr("适配画布", "Fit canvas"),
+			Tooltip:  theme.Tr("适配画布", "Fit canvas"),
+			Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
+			Size:     theme.GlassCapsuleBtnSize,
+			IconSize: theme.IconRow,
+			Radius:   theme.RadiusPill,
+		})).Clicked() {
+			st.FitCanvas()
+			st.focusCanvas(c, cb)
 		}
 	})
 }
