@@ -425,7 +425,8 @@ func (s *Session) outlineBackdropExcludeRect(r ui.Rect) ui.Rect {
 	tickCount := min(len(items), maxTicks)
 	railH := float32(tickCount) * theme.OutlineTickHitHeight
 	const pad float32 = 6
-	exX := max(r.X, 0) + theme.OutlineRailLeftOffset - pad
+	// Same anchor as renderOutlineRail: the right edge of the editor pane.
+	exX := r.X + r.W - theme.OutlineRailLeftOffset - theme.OutlineRailWidth - pad
 	exW := theme.OutlineRailWidth + pad*2
 	exH := min(r.H, railH+pad*2)
 	exY := r.Y + (r.H-exH)*0.5

@@ -747,17 +747,19 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 		switchTarget       model.OutlineViewMode
 	)
 
-	winW, _ := c.Size()
-	leftEdge := max(winW-theme.OutlineRailWidth-theme.OutlineRailLeftOffset, 0)
+	// Anchor to the editor pane, not the window: docked panels on the right
+	// (AI, plugins, feedback) must not get the rail drawn over them.
+	paneLeft, paneRight := max(vp.X, 0), vp.X+vp.W
+	leftEdge := max(paneRight-theme.OutlineRailWidth-theme.OutlineRailLeftOffset, paneLeft)
 	bottomEdge := max(winH-(vp.Y+vp.H), 0)
 	bridgeW := appUi.MenuPx(theme.OutlineBridgeWidth)
-	availPopupW := max(min(leftEdge-bridgeW-panelMargin, vp.W-2*panelMargin), 0)
+	availPopupW := max(min(leftEdge-bridgeW-panelMargin-paneLeft, vp.W-2*panelMargin), 0)
 	hoverCardW := min(appUi.MenuPx(theme.OutlineHoverCardWidth), availPopupW)
 	panelW := min(appUi.MenuPx(theme.OutlinePanelWidth), availPopupW)
 	popupStageW := max(hoverCardW, panelW)
-	popupLeft := max(leftEdge-bridgeW-popupStageW, panelMargin)
-	if winW > 0 && popupLeft+popupStageW > winW-panelMargin {
-		popupLeft = max(winW-panelMargin-popupStageW, 0)
+	popupLeft := max(leftEdge-bridgeW-popupStageW, paneLeft+panelMargin)
+	if popupLeft+popupStageW > paneRight-panelMargin {
+		popupLeft = max(paneRight-panelMargin-popupStageW, paneLeft)
 	}
 
 	ui.Overlay(c, func() {

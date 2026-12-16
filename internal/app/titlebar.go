@@ -842,8 +842,14 @@ func renderGlassExpandSlot(c *ui.Context, p TitlebarProps, compact, brand bool) 
 func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	// AfterExits waits for the old header alone, independently of the paper
 	// and sidebar transitions. The outgoing copy has no input handlers.
+	// The host spans the window so the capsules keep window coordinates, but it
+	// only takes the pointer over the paper column: the docked side panels
+	// (sidebar on the left; AI, plugin, feedback on the right) own their
+	// headers and drag the window themselves.
+	dockLeft, dockRight := p.dockLeft, p.dockRight
 	ui.Box(c.Key("glass-titlebar-host")).Absolute().Left(0).Right(0).Top(0).
-		Height(theme.GlassTopOverlayClear).ZIndex(5).DragWindow().Children(func() {
+		Height(theme.GlassTopOverlayClear).ZIndex(5).DragWindow().
+		HitTest(func(x, _ float32, r ui.Rect) bool { return x >= r.X+dockLeft && x < r.X+r.W-dockRight }).Children(func() {
 		renderGlassTitlebarRow(c, p)
 	})
 }
