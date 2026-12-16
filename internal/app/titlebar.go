@@ -847,9 +847,14 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	// (sidebar on the left; AI, plugin, feedback on the right) own their
 	// headers and drag the window themselves.
 	dockLeft, dockRight := p.dockLeft, p.dockRight
-	ui.Box(c.Key("glass-titlebar-host")).Absolute().Left(0).Right(0).Top(0).
+	host := ui.Box(c.Key("glass-titlebar-host")).Absolute().Left(0).Right(0).Top(0).
 		Height(theme.GlassTopOverlayClear).ZIndex(5).DragWindow().
-		HitTest(func(x, _ float32, r ui.Rect) bool { return x >= r.X+dockLeft && x < r.X+r.W-dockRight }).Children(func() {
+		HitTest(func(x, _ float32, r ui.Rect) bool { return x >= r.X+dockLeft && x < r.X+r.W-dockRight })
+	// The band lies over the page's top edge: a wheel there still scrolls it.
+	if p.OnDocumentScroll != nil {
+		host.HandleInput(p.OnDocumentScroll)
+	}
+	host.Children(func() {
 		renderGlassTitlebarRow(c, p)
 	})
 }
@@ -1557,7 +1562,7 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 			}
 			anchor := p.MenuState.PageMenuAnchor
 			if anchor.W <= 0 {
-				anchor = ui.Rect{X: vpW - 40, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
+				anchor = ui.Rect{X: vpW - 40 - p.dockRight, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 			}
 			spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{

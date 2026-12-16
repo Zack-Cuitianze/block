@@ -9194,6 +9194,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			var scrollNote func(ui.InputEvent) bool
 			if !inSettings && noteEditorLive {
 				scrollNote = activeSess.ForwardDocumentScroll
+			} else if inSettings && glassShell {
+				svc := c.Services()
+				scrollNote = func(ev ui.InputEvent) bool {
+					if !w.modals.ForwardSettingsScroll(ev) {
+						return false
+					}
+					svc.Invalidate()
+					return true
+				}
 			}
 			tbProps = TitlebarProps{
 				OnDocumentScroll:   scrollNote,
@@ -9698,7 +9707,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							Active: dockOwner != 0 && w.chatDockOwner != 0 && dockOwner != w.chatDockOwner,
 							From:   w.chatDockP,
 						}
-						w.chatDockOwner = dockOwner
+						// A closing panel keeps the dock until its exit finishes, so a
+						// panel opened mid-exit takes it over instead of opening beside it.
+						if dockOwner != 0 || w.chatDockP <= 0 {
+							w.chatDockOwner = dockOwner
+						}
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
@@ -10479,6 +10492,10 @@ func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect, tbProps Titl
 		insetRight = theme.Space8
 	}
 	right := max(winW-(vp.X+vp.W), 0) + insetRight
+	if glassShell {
+		// paneRect is last frame's: keep clear of a right panel docking in now.
+		right = max(right, tbProps.dockRight+insetRight)
+	}
 	return blockui.CornerDockAnchor{
 		Top:      top,
 		Right:    right,

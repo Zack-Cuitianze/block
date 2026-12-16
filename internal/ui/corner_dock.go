@@ -338,7 +338,13 @@ func renderCornerDockColumn(c *ui.Context, id string, anchor CornerDockAnchor, i
 		right := anchor.Right
 		if !anchor.Snap {
 			top = SpringPanelTo(col, "corner-dock-top-"+id, top)
-			right = SpringPanelTo(col, "corner-dock-right-"+id, right)
+			sprung := SpringPanelTo(col, "corner-dock-right-"+id, right)
+			if strings.HasPrefix(id, CornerDockEditor) {
+				// A right panel docking in narrows the editor pane: the column
+				// may ease back out but never lag over the incoming panel.
+				sprung = max(sprung, right)
+			}
+			right = sprung
 		}
 		col.Top(top).Right(right).Gap(gap).AlignItems(ui.End).PassThrough()
 		if anchor.MaxWidth > 0 {

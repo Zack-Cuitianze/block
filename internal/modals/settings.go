@@ -213,6 +213,7 @@ type Manager struct {
 	settingsSidebarScroll      ui.ScrollState
 	settingsInstalledCollapsed bool
 	storeScroll                ui.ScrollState
+	activeSettingsScroll       *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
 	storeDetailScroll      ui.ScrollState
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
@@ -1034,6 +1035,24 @@ func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context, toggleNav func())
 	return m.PluginHost.RenderTitlebarLeading(c, tab, m.selectSettingsTab)
 }
 
+// ForwardSettingsScroll scrolls the settings page for a vertical wheel over the
+// glass titlebar, whose transparent band lies above the page and drags the window.
+func (m *Manager) ForwardSettingsScroll(ev ui.InputEvent) bool {
+	s := m.activeSettingsScroll
+	if !m.settingsOpen || s == nil || ev.Kind != ui.InputScroll || ev.DY == 0 || s.MaxY <= 0 ||
+		ev.Mods&(ui.Ctrl|ui.Cmd|ui.Shift) != 0 || max(ev.DX, -ev.DX) > max(ev.DY, -ev.DY) {
+		return false
+	}
+	next := min(max(s.Y+ev.DY, 0), s.MaxY)
+	if next != s.Y {
+		s.Y = next
+		if s.Scrolling() {
+			s.ScrollTo(s.X, next, ui.Animation{})
+		}
+	}
+	return true
+}
+
 // HasSettingsTitlebarTrailing reports whether the active settings tab renders
 // trailing controls in the titlebar (plugin pages, store listing and detail views).
 func (m *Manager) HasSettingsTitlebarTrailing() bool {
@@ -1184,6 +1203,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			padX = theme.StorePagePadding
 		}
 	}
+	m.activeSettingsScroll = scroll
 
 	contentGap := settingsGroupGap()
 	// 顶栏面包屑已显示「设置 / 页名」，页内不再重复画大标题；商店列表的搜索等控件也进顶栏右侧。
