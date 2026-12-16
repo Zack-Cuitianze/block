@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { MAGPIE_BASE_URL, magpieHeaders } from "./magpie.mjs";
+import { magpieChat } from "./magpie.mjs";
 
 const reviews = new Map();
 const areas = [
@@ -24,16 +24,10 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const git = (...args) => execFileSync("git", args, {cwd:root, encoding:"utf8", maxBuffer:64*1024*1024});
 
 async function classify(summary) {
-  const model = process.env.BLOCK_REVIEW_MODEL || "r/group/low";
-  const response = await fetch(MAGPIE_BASE_URL + "/responses", {
-    method:"POST", redirect:"error", signal:AbortSignal.timeout(12000), headers:magpieHeaders(),
-    body:JSON.stringify({model, stream:false, input:
-      'Classify Block editor changes. Return only JSON {"skill":boolean,"docs":boolean}. Does the changed behavior require to-block skill or developer documentation coverage? Public syntax, tools, limits or data preservation rules need both. Implementation-only changes need neither. Evidence is limited to areas and changed signals. ' + JSON.stringify(summary)})
-  });
-  if (!response.ok) throw Error(String(response.status));
-  const data = await response.json();
-  const raw = data.output_text ?? data.output?.flatMap(i=>i.content ?? []).find(i=>i.type==="output_text")?.text;
-  const result = JSON.parse(raw);
+  const raw = await magpieChat(
+    'Classify Block editor changes. Return only JSON {"skill":boolean,"docs":boolean}. Does the changed behavior require to-block skill or developer documentation coverage? Public syntax, tools, limits or data preservation rules need both. Implementation-only changes need neither. Evidence is limited to areas and changed signals. ' + JSON.stringify(summary),
+    {timeoutMs:20000});
+  const result = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
   if (typeof result.skill !== "boolean" || typeof result.docs !== "boolean") throw Error("invalid decision");
   return result;
 }
