@@ -217,6 +217,12 @@ func (h *quickSessionHost) OpenInBrowser(absPath string) {
 	}
 }
 
+func (h *quickSessionHost) JumpToHeading(absPath, anchor string) {
+	if hh, ok := h.q.host.(interface{ JumpToHeading(absPath, anchor string) }); ok {
+		hh.JumpToHeading(absPath, anchor)
+	}
+}
+
 func (h *quickSessionHost) OpenStagedCopy(staged, original string) {
 	if dh, ok := h.q.host.(interface{ OpenStagedCopy(staged, original string) }); ok {
 		dh.OpenStagedCopy(staged, original)

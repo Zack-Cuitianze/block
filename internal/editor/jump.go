@@ -223,9 +223,9 @@ func textLineColRuneRange(text string, line0, col1 int) (startRune, endRune int,
 }
 
 // JumpToBlock is used by the outline. Jumping preserves the editing caret.
-// jumpToHeadingAnchor follows a "#heading" link within the note. Punctuation,
+// JumpToHeadingAnchor follows a "#heading" link within the note. Punctuation,
 // spaces, and case are ignored so GitHub-style slugs and plain titles both match.
-func (s *Session) jumpToHeadingAnchor(anchor string) {
+func (s *Session) JumpToHeadingAnchor(anchor string) {
 	if dec, err := url.PathUnescape(anchor); err == nil {
 		anchor = dec
 	}

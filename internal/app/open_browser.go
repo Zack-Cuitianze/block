@@ -443,3 +443,16 @@ func desktopPointsAt(desktop, exe string) bool {
 	}
 	return false
 }
+
+// JumpToHeading scrolls the note a link just opened to its "#heading" target.
+func (w *Workspace) JumpToHeading(absPath, anchor string) {
+	w.mu.RLock()
+	sess := w.sessions[filepath.Clean(absPath)]
+	if sess == nil {
+		sess = w.sessions[w.state.ActiveTab]
+	}
+	w.mu.RUnlock()
+	if sess != nil {
+		sess.JumpToHeadingAnchor(anchor)
+	}
+}

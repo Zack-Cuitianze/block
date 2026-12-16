@@ -62,6 +62,11 @@ type pathOpenBrowserHost interface {
 	OpenInBrowser(absPath string)
 }
 
+type pathHeadingHost interface {
+	// JumpToHeading scrolls the just-opened note at absPath to a "#heading" target.
+	JumpToHeading(absPath, anchor string)
+}
+
 type pathOpenDefaultAppHost interface {
 	// OpenStagedCopy opens a read-only copy, revealing original when no app can.
 	OpenStagedCopy(staged, original string)
@@ -116,6 +121,7 @@ type resolvedPathTarget struct {
 	isDir           bool
 	exists          bool
 	permErr         bool
+	fragment        string // "#heading" part of a Markdown link, without the "#"
 }
 
 type pathProbeEntry struct {
@@ -1208,6 +1214,7 @@ const (
 	pathActionOpenClassified
 	pathActionOpenExternalURL
 	pathActionOpenBrowser
+	pathActionOutsideScope
 )
 
 type preparedPathAction struct {
@@ -1223,6 +1230,7 @@ type preparedPathAction struct {
 	classified     model.ClassifiedFile
 	line           int
 	col            int
+	heading        string // heading to jump to once the note is open
 }
 
 func resolveRootRelTarget(root *os.Root, rel string) (string, error) {
@@ -1304,18 +1312,23 @@ func resolveMarkdownLocalTarget(rawLink, noteDir, projectRoot string, anchor pat
 	if res.exists || res.permErr {
 		return res
 	}
-	base := strings.TrimSpace(rawLink)
+	base, fragment := strings.TrimSpace(rawLink), ""
 	if i := strings.IndexAny(base, "#?"); i >= 0 {
+		if base[i] == '#' {
+			fragment = base[i+1:]
+		}
 		base = base[:i]
 		if base == "" {
 			return res
 		}
 		if hit := resolveMarkdownLocalLiteral(base, noteDir, projectRoot, anchor); hit.exists || hit.permErr {
+			hit.fragment = fragment
 			return hit
 		}
 	}
 	if base != "" && !strings.HasSuffix(base, "/") && path.Ext(base) == "" {
 		if hit := resolveMarkdownLocalLiteral(base+".md", noteDir, projectRoot, anchor); hit.exists {
+			hit.fragment = fragment
 			return hit
 		}
 	}
@@ -1601,6 +1614,10 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		if s.onNotify != nil {
 			s.onNotify(theme.Tr("目标笔记或文件不存在", "Target note or file does not exist"), "warning")
 		}
+	case pathActionOutsideScope:
+		if s.onNotify != nil {
+			s.onNotify(theme.Tr("链接指向笔记本以外的文件，为安全起见没有打开", "This link points outside the notebook, so it was not opened"), "warning")
+		}
 	case pathActionRevealPath:
 		s.revealPath(act.path)
 	case pathActionRevealDir:
@@ -1645,6 +1662,9 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		}
 		if openErr != nil && errors.Is(openErr, fs.ErrPermission) {
 			s.notifyPathPermissionError()
+		}
+		if hh, ok := s.host.(pathHeadingHost); ok && openErr == nil && act.heading != "" {
+			hh.JumpToHeading(act.target.AbsPath, act.heading)
 		}
 	}
 }
@@ -1752,10 +1772,67 @@ func (s *Session) openLocalLinkAs(svc ui.Services, rawLink string, mode confined
 		res := resolveMarkdownLocalTarget(rawLink, noteDir, projRoot, anchor)
 		act := prepareConfinedTargetAction(res, mode, hasHost)
 		if act.kind == pathActionNone && !res.exists && !res.permErr {
+			if linkTargetOutsideScope(rawLink, noteDir, projRoot) {
+				return preparedPathAction{kind: pathActionOutsideScope}
+			}
 			return preparedPathAction{kind: pathActionNotFound}
+		}
+		if act.kind == pathActionOpenClassified && act.classified.Kind == model.OpenKindMarkdown {
+			act.heading = res.fragment
 		}
 		return act
 	})
+}
+
+// linkTargetOutsideScope reports whether a Markdown link names something that
+// exists but lies outside the notebook, so the notice can say why it stays closed.
+func linkTargetOutsideScope(rawLink, noteDir, projRoot string) bool {
+	root := strings.TrimSpace(projRoot)
+	if root == "" {
+		root = strings.TrimSpace(noteDir)
+	}
+	if root == "" {
+		return false
+	}
+	root = filepath.Clean(root)
+	link := strings.TrimSpace(rawLink)
+	cands := []string{link}
+	if i := strings.IndexAny(link, "#?"); i > 0 {
+		cands = append(cands, link[:i])
+	}
+	for _, c := range cands {
+		p := c
+		if strings.HasPrefix(strings.ToLower(c), "file:") {
+			u, err := url.Parse(c)
+			if err != nil || u.Path == "" {
+				continue
+			}
+			p = u.Path
+			if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+				p = p[1:]
+			}
+		} else if unesc, err := url.PathUnescape(c); err == nil {
+			p = unesc
+		}
+		if strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(p, "://") {
+			continue
+		}
+		p = filepath.FromSlash(p)
+		if !filepath.IsAbs(p) {
+			if strings.TrimSpace(noteDir) == "" {
+				continue
+			}
+			p = filepath.Join(noteDir, p)
+		}
+		p = filepath.Clean(p)
+		if _, under := pathLexicallyUnder(root, p); under {
+			continue
+		}
+		if _, err := os.Lstat(p); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) notifyPathPermissionError() {

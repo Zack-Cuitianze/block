@@ -626,7 +626,7 @@ func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
 		return
 	}
 	if anchor := strings.TrimSpace(rawLink); strings.HasPrefix(anchor, "#") {
-		s.jumpToHeadingAnchor(anchor[1:])
+		s.JumpToHeadingAnchor(anchor[1:])
 		return
 	}
 	if href := media.WebLink(rawLink); href != "" {
