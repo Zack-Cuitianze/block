@@ -73,6 +73,7 @@ On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update 
 > Build an independent board in a stage. Controlling native mind map nodes, selection or layout needs host changes.
 
 - For a tree, generate a built-in `mindmap` fence. For free layout, open an offline stage via `host.stage.open`. Store stable node IDs, positions, locks, parent links and sources separately. On a card click, use `window.blockView.invoke` to have the plugin call `host.notes.open` with the source notebook and path.
+- Inline and fullscreen maps accept XMind files from More. The first sheet replaces the active sheet and the rest are appended in order. Preserve every `<!-- @sheet ... -->` separator and node metadata when editing a map. Keep the original file because relationships, images and notes may be omitted.
 - Have AI propose groups and edges over known IDs. Reject unknown IDs, duplicate edges and parent cycles. After approval, rearrange only unlocked nodes and check expanded subtrees for overlap at their actual sizes. Persist positions before and after each layout via `host.storage.set` so undo leaves notes alone.
 
 ## patterns/rag Cited AI answers, related notes and privacy (Smart Connections, Copilot)

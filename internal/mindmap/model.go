@@ -195,13 +195,13 @@ type ImportReport struct {
 	Notes         int // Dropped long rich-text topic notes
 	Callouts      int // Dropped floating callouts / detached topics
 	Images        int // Dropped embedded images
-	ExtraSheets   int // Dropped additional workbook sheets (e.g. multi-sheet XMind)
+	additionalSheets []sheet // Serialized off the UI thread, appended when the import is accepted.
 }
 
 // HasDropped reports whether any unsupported elements were omitted during import.
 func (r ImportReport) HasDropped() bool {
 	return r.Relationships > 0 || r.Summaries > 0 || r.Boundaries > 0 ||
-		r.Notes > 0 || r.Callouts > 0 || r.Images > 0 || r.ExtraSheets > 0
+		r.Notes > 0 || r.Callouts > 0 || r.Images > 0
 }
 
 // BoolPtr returns a newly allocated pointer to v.

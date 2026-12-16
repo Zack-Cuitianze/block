@@ -87,7 +87,10 @@ func ImportBytes(filename string, data []byte) (*Node, ImportReport, error) {
 	ensureTopicNames(root, 0)
 	root.RepairParents(nil)
 	root.AssignIDs(0)
-	report.Nodes, report.Tasks, report.Links = root.CountStats()
+	nodes, tasks, links := root.CountStats()
+	report.Nodes += nodes
+	report.Tasks += tasks
+	report.Links += links
 	if root.Virtual {
 		report.Nodes--
 	}
@@ -586,33 +589,31 @@ func importXMindJSON(data []byte, report *ImportReport) (*Node, error) {
 
 	root := convert(sheet.RootTopic)
 	root.Decor.Layout = xmindLayout(sheet.RootTopic.StructureClass)
-	if len(sheets) > 1 {
-		report.ExtraSheets += len(sheets) - 1
-		var countExtra func(t xmindTopic)
-		countExtra = func(t xmindTopic) {
-			if hasNonEmptyJSON(t.Notes) {
-				report.Notes++
+	for i, extra := range sheets[1:] {
+		if xmindTopicEmpty(extra.RootTopic) {
+			return nil, fmt.Errorf("xmind sheet %d contains no valid root topic", i+2)
 			}
-			if hasNonEmptyJSON(t.Image) {
-				report.Images++
-			}
-			report.Boundaries += len(t.Boundaries)
-			if t.Children != nil {
-				report.Summaries += max(len(t.Summaries), len(t.Children.Summary))
-				report.Callouts += len(t.Children.Detached) + len(t.Children.Callout)
-				for _, ch := range t.Children.Attached {
-					countExtra(ch)
-				}
-			} else {
-				report.Summaries += len(t.Summaries)
-			}
-		}
-		for _, extra := range sheets[1:] {
 			report.Relationships += len(extra.Relationships)
-			countExtra(extra.RootTopic)
-		}
+		next := convert(extra.RootTopic)
+		next.Decor.Layout = xmindLayout(extra.RootTopic.StructureClass)
+		report.addXMindSheet(extra.Title, next)
 	}
 	return root, nil
+}
+
+func (report *ImportReport) addXMindSheet(title string, root *Node) {
+	ensureTopicNames(root, 0)
+	root.RepairParents(nil)
+	root.AssignIDs(0)
+	nodes, tasks, links := root.CountStats()
+	report.Nodes += nodes
+	report.Tasks += tasks
+	report.Links += links
+	name := strings.TrimSpace(title)
+	if name == "" {
+		name = root.Text
+	}
+	report.additionalSheets = append(report.additionalSheets, sheet{Name: name, Source: SerializeMarkdown(root)})
 }
 
 func hasNonEmptyJSON(raw json.RawMessage) bool {
@@ -626,6 +627,7 @@ type xmind8Content struct {
 }
 
 type xmind8Sheet struct {
+	Title         string      `xml:"title"`
 	Topic         xmind8Topic    `xml:"topic"`
 	Relationships []xmind8Rel    `xml:"relationships>relationship"`
 }
@@ -711,32 +713,14 @@ func importXMindXML(data []byte, report *ImportReport) (*Node, error) {
 
 	root := convert(sheet.Topic)
 	root.Decor.Layout = xmindLayout(sheet.Topic.StructureClass)
-	if len(doc.Sheets) > 1 {
-		report.ExtraSheets += len(doc.Sheets) - 1
-		var countExtra func(t xmind8Topic)
-		countExtra = func(t xmind8Topic) {
-			if strings.TrimSpace(t.Notes) != "" {
-				report.Notes++
+	for i, extra := range doc.Sheets[1:] {
+		if xmind8TopicEmpty(extra.Topic) {
+			return nil, fmt.Errorf("xmind sheet %d contains no valid root topic", i+2)
 			}
-			report.Boundaries += len(t.Boundaries)
-			report.Summaries += len(t.Summaries)
-			for _, tg := range t.Topics {
-				switch strings.ToLower(strings.TrimSpace(tg.Type)) {
-				case "", "attached":
-					for _, ch := range tg.Topics {
-						countExtra(ch)
-					}
-				case "summary":
-					report.Summaries += len(tg.Topics)
-				default:
-					report.Callouts += len(tg.Topics)
-				}
-			}
-		}
-		for _, extra := range doc.Sheets[1:] {
 			report.Relationships += len(extra.Relationships)
-			countExtra(extra.Topic)
-		}
+		next := convert(extra.Topic)
+		next.Decor.Layout = xmindLayout(extra.Topic.StructureClass)
+		report.addXMindSheet(extra.Title, next)
 	}
 	return root, nil
 }

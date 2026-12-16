@@ -73,6 +73,7 @@ function completeTask(book, row) {
 > 独立白板可用舞台。操控内置思维导图的节点、选区或布局需扩展宿主。
 
 - 只画树可生成内置 `mindmap` 代码块。自由布局用 `host.stage.open` 打开离线 `stages`。节点用稳定 ID，单独存坐标、手动锁定状态、父子关系和来源。用户点卡片时经 `window.blockView.invoke` 让插件按笔记本和路径调 `host.notes.open`。
+- 内嵌和全屏导图均可在「更多操作」导入 XMind。首张替换当前画布，后续画布按序追加。插件修改导图时保留所有 `<!-- @sheet ... -->` 分隔符及节点元数据。关系线、图片和备注等可能无法转换，应保留原件。
 - AI 只提议已有节点之间的分组和连线。过滤未知 ID、重复边和父子环。用户确认后只重排未锁定的节点，展开时按子树实际尺寸检查重叠。一次布局前后各保留一份坐标，用 `host.storage.set` 持久化，撤销排版不改笔记。
 
 ## patterns/rag 带出处的 AI 问答、相关笔记与隐私范围（Smart Connections、Copilot）

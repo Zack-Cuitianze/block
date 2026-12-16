@@ -300,6 +300,7 @@ type BlockState struct {
 	fsBorderFocused        bool
 	fsWinW, fsWinH         float32
 	fsHeaderH              float32
+	headerLeft, headerRight ui.Point
 	fsEscHintStart         time.Time
 	fsEscHintShown         bool
 
@@ -3715,9 +3716,27 @@ func (st *BlockState) applyImportedTree(root *Node, report ImportReport, cb Call
 	}
 	prevSource := st.LastSource
 	nextSource := st.joined(SerializeMarkdown(root))
-	changed := nextSource != prevSource
+	changed := nextSource != prevSource || len(report.additionalSheets) > 0
 	if changed {
 		st.pushUndo()
+		if len(report.additionalSheets) > 0 {
+			if len(st.sheets) == 0 {
+				st.loadSheets(prevSource)
+			}
+			names := make(map[string]bool)
+			for i := range st.sheets {
+				names[st.sheetName(i)] = true
+			}
+			for _, extra := range report.additionalSheets {
+				base := extra.Name
+				for n := 2; names[extra.Name]; n++ {
+					extra.Name = fmt.Sprintf("%s (%d)", base, n)
+				}
+				names[extra.Name] = true
+				st.sheets = append(st.sheets, extra)
+			}
+			report.additionalSheets = nil
+		}
 	}
 	st.clearTransientNodeState()
 	st.Root = root
@@ -3732,9 +3751,9 @@ func (st *BlockState) applyImportedTree(root *Node, report ImportReport, cb Call
 		st.ImportResult = &rep
 	}
 	if changed {
-		st.ImportUndoBefore = prevSource
-		st.ImportUndoAfter = nextSource
 		st.commitChange(cb)
+		st.ImportUndoBefore = prevSource
+		st.ImportUndoAfter = st.LastSource
 	} else {
 		st.ImportUndoBefore = ""
 		st.ImportUndoAfter = ""
@@ -4004,7 +4023,7 @@ func (st *BlockState) expectedCanvasSize(fullscreen bool) (float32, float32) {
 	if w <= 0 {
 		w = 600
 	}
-	h := st.inlineCanvasHeight(cfg)
+	h := st.inlineBodyHeight(cfg)
 	if h <= 0 {
 		h = st.inlineCanvasH
 	}
@@ -4358,6 +4377,14 @@ func (st *BlockState) inlineCanvasHeight(cfg Config) float32 {
 	return height
 }
 
+func (st *BlockState) inlineBodyHeight(cfg Config) float32 {
+	h := st.inlineCanvasHeight(cfg)
+	if st.View == ViewMap {
+		h += mindMapHeaderHeight()
+	}
+	return h
+}
+
 func (st *BlockState) inlinePlaceholderInnerHeight(cfg Config) float32 {
 	h := mindMapHeaderHeight() + st.inlineCanvasHeight(cfg)
 	if cfg.ShowHints && st.View == ViewOutline {
@@ -4518,12 +4545,12 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			// Fullscreen was just toggled on during header click; defer body/hint rendering
 			// to RenderFullscreen in this frame so ui.Handle/ScrollState are never bound twice.
 			// Keep the transition origin and document scroll height stable.
-			ui.Box(c).Height(st.inlinePlaceholderInnerHeight(cfg) - mindMapHeaderHeight()).Shrink(0)
+			ui.Box(c).Height(st.inlineBodyHeight(cfg)).Shrink(0)
 			c.Invalidate()
 			return
 		}
 		st.inlineBodyMountedThisFrame = true
-		st.renderBody(c, id, st.inlineCanvasHeight(cfg), false, cb)
+		st.renderBody(c, id, st.inlineBodyHeight(cfg), false, cb)
 		if cfg.ShowHints && st.View == ViewOutline {
 			st.renderHintBar(c, id, cb)
 		}
@@ -4840,6 +4867,58 @@ func mindMapFullscreenHeaderMetrics(c *ui.Context, width, basePad float32) mindM
 	}
 }
 
+// Buttons own their presses in MyGo. Forward their movement to the whole
+// capsule and consume the release click only once a drag has started.
+type headerPress struct {
+	pending ui.Point
+	moving  bool
+}
+
+func (st *BlockState) headerClick(el ui.Element, offset *ui.Point) bool {
+	if !st.Fullscreen || st.View != ViewMap {
+		return el.Clicked()
+	}
+	press := ui.Local(el, headerPress{}, func() headerPress { return headerPress{} })
+	dx, dy, held := el.Dragged()
+	if held {
+		press.pending.X += dx
+		press.pending.Y += dy
+		p := press.pending
+		if press.moving || p.X*p.X+p.Y*p.Y >= 16 {
+			press.moving = true
+			offset.X += p.X
+			offset.Y += p.Y
+			press.pending = ui.Point{}
+		}
+	}
+	clicked := el.Clicked() && !press.moving
+	if !held {
+		*press = headerPress{}
+	}
+	return clicked
+}
+
+func (st *BlockState) moveHeaderGroup(c *ui.Context, bar ui.Element, offset *ui.Point) {
+	if !st.Fullscreen || st.View != ViewMap || st.fsAnimActive {
+		return
+	}
+	st.headerClick(bar, offset)
+	r := bar.LayoutBounds()
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	w, h := c.Size()
+	pad := theme.Space4
+	left, right := pad, pad
+	offset.Y = max(pad-r.Y, min(offset.Y, h-pad-r.Y-r.H))
+	if r.Y+offset.Y < st.fsHeaderH {
+		m := mindMapFullscreenHeaderMetrics(c, w, theme.GlassShellPad)
+		left, right = m.leftPad, m.rightPad
+	}
+	offset.X = max(left-r.X, min(offset.X, w-right-r.X-r.W))
+	bar.Translate(offset.X, offset.Y)
+}
+
 // --- Header Bar ---
 
 func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
@@ -4869,21 +4948,17 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	st.selectionBarInHeader = availW >= selectionBarHeaderMinW
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
-	if fullscreen {
 		hdr.Padding(0, rightPad, 0, leftPad)
 		if mapView {
-			// Only the floating controls intercept input over the full-window canvas.
+		// Only the floating controls intercept input over the canvas.
 			hdr.Absolute().Left(0).Top(0).ZIndex(1).PassThrough()
-		} else {
+	} else if fullscreen {
 			hdr.HandleInput(swallowScroll)
-		}
-	} else {
-		hdr.PaddingX(hdrPadX)
 	}
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	if !fullscreen || !mapView {
+	if !mapView {
 		hdr.Background(pal.CodeBG)
 	}
 	renderFullscreenBtn := func() {
@@ -4904,7 +4979,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			IconSize: theme.IconAction,
 			Radius:   btnRadius,
 		}))
-		if fsBtn.Clicked() {
+		if st.headerClick(fsBtn, &st.headerRight) {
 			if fullscreen {
 				st.ExitFullscreen(cb)
 			} else {
@@ -4921,6 +4996,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 				mapBar(seg)
+				defer st.moveHeaderGroup(c, seg, &st.headerLeft)
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -4968,7 +5044,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 							}
 						})
-						if btn.Clicked() && !active {
+						if st.headerClick(btn, &st.headerLeft) && !active {
 							// Apply before the next header so every tab and the body see one view.
 							st.pendingView = tab.mode
 							c.Invalidate()
@@ -5038,7 +5114,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						IconSize: theme.IconAction,
 						Radius:   btnRadius,
 					}))
-					if foldBtn.Clicked() {
+					if st.headerClick(foldBtn, &st.headerRight) {
 						st.outlineToggleFoldAll()
 						c.Invalidate()
 					}
@@ -5067,7 +5143,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						Active:      copied,
 						ActiveStyle: bui.ActiveAccentFlat,
 					}).KeepFocus()
-					if copyBtn.Clicked() {
+					if st.headerClick(copyBtn, &st.headerRight) {
 						src := st.sheetSource()
 						if src == "" && st.Root != nil {
 							src = SerializeMarkdown(st.Root)
@@ -5099,7 +5175,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						})
 					}
 					st.keepCanvasButtonFocus(c, btn)
-					if btn.Clicked() {
+					if st.headerClick(btn, &st.headerRight) {
 						if st.popup == "looks" {
 							st.resetTools()
 						} else {
@@ -5129,7 +5205,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
 						st.shortcutsAnchor = b
 					}
-					if scBtn.Clicked() {
+					if st.headerClick(scBtn, &st.headerRight) {
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
 							st.shortcutsPendingSeen = false
@@ -5160,7 +5236,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						ActiveStyle: bui.ActiveAccent,
 					}
 					aiBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.AIAssistant, aiOpts))
-					if aiBtn.Clicked() {
+					if st.headerClick(aiBtn, &st.headerRight) {
 						cb.OnToggleAI()
 						c.Invalidate()
 					}
@@ -5177,7 +5253,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if b := moreBtn.Bounds(); b.W > 0 && b.H > 0 {
 						st.exportAnchor = b
 					}
-					if moreBtn.Clicked() {
+					if st.headerClick(moreBtn, &st.headerRight) {
 						if st.ExportMenuOpen {
 							st.ExportMenuOpen = false
 							st.restoreFocusAfterPopover(c, cb)
@@ -5192,6 +5268,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				renderFullscreenBtn()
 			}
 			actions.Children(renderActions)
+			st.moveHeaderGroup(c, actions, &st.headerRight)
 		}
 
 		// Collaborator presence chips inside MindMap header (click to switch sheet & jump/center on peer's node).
@@ -5374,7 +5451,7 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 		path.LineTo(cx+dir*2.0, cy+0.4)
 		p.StrokePath(&path, 1.4, fg)
 	})
-	if btn.Clicked() && enabled && onClick != nil {
+	if st.headerClick(btn, &st.headerRight) && enabled && onClick != nil {
 		onClick()
 	}
 }
@@ -5382,7 +5459,10 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 // --- Body Area (Map / Outline / Source + Floating Overlays) ---
 
 func (st *BlockState) floatingHeaderHeight(fullscreen bool) float32 {
-	if fullscreen && st.View == ViewMap {
+	if st.View == ViewMap {
+		if !fullscreen {
+			return mindMapHeaderHeight()
+		}
 		return st.fsHeaderH
 	}
 	return 0
@@ -7966,7 +8046,7 @@ func (st *BlockState) moreActionItems(c *ui.Context, id, hoverScope string, cb C
 		items = append(items, item("looks", icons.TbPalette, appearanceLabel(), "", func() { st.openLooks(st.headerMenuFallbackAnchor(c), cb) }))
 	}
 	if !cb.ReadOnly {
-		items = append(items, item("import", icons.Upload, theme.Tr("导入文件", "Import file"), "", func() { st.triggerImport(cb) }))
+		items = append(items, item("import", icons.Upload, theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"), "", func() { st.triggerImport(cb) }))
 	}
 	export := item("export", icons.Download, theme.Tr("导出与复制", "Export and copy"), "", st.OpenExportMenu)
 	export.HasSubmenu = true
@@ -8208,7 +8288,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 						impRow := bui.MenuRow(c, bui.MenuItemSpec{
 							ID:         "mm-exp-imp-" + id,
 							Icon:       &upIcon,
-							Label:      theme.Tr("导入文件", "Import File"),
+							Label:      theme.Tr("导入 XMind 等文件…", "Import XMind or other file…"),
 							HoverScope: menuID,
 							OnClick: func() {
 								st.triggerImport(cb)
@@ -8876,9 +8956,6 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset 
 		}
 		if rep.Images > 0 {
 			renderStatRow(theme.Tr("图片", "Images"), droppedFmt(rep.Images), true)
-		}
-		if rep.ExtraSheets > 0 {
-			renderStatRow(theme.Tr("其余画布", "Extra Sheets"), droppedFmt(rep.ExtraSheets), true)
 		}
 
 		btnRow := ui.Row(c.Key("mm-imp-btns-"+id)).FillWidth().Margin(theme.Space6, 0, 0, 0).Gap(theme.Space6)
