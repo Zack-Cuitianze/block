@@ -16,10 +16,13 @@ const areas = [
 ];
 const signals = [
   ["tool schema", /"(?:inputSchema|expected_revision|expected_sha256|block_capabilities|patch_note|read_note|write_note|search_notes|list_notes|open_note)"|--to-block/],
-  ["syntax", /@(?:map|sheet|pos)\b|Block(?:Code|Table|Image|Heading|Callout)|ParseMarkdown|SerializeMarkdown|ValidateSourceSyntax|CanonicalLanguage/],
+  ["syntax", /@(?:map|sheet|pos)\b|ParseMarkdown|SerializeMarkdown|ValidateSourceSyntax|CanonicalLanguage/],
   ["limits", /max\w*(?:Note|FileBytes|PageBytes|RequestBytes)|LimitReader|\.Buffer\(|[Tt]runcat|next_offset/],
   ["integrity", /WriteNoteConditional|ValidateMarkdownPreflight|[Rr]evision|[Cc]onflict|[Ss]ha256/],
 ];
+// Editor rendering code names block kinds all the time without changing any
+// syntax, so a bare kind name counts only outside internal/editor/.
+const blockKinds = /Block(?:Code|Table|Image|Heading|Callout)/;
 const root = fileURLToPath(new URL("../", import.meta.url));
 const git = (...args) => execFileSync("git", args, {cwd:root, encoding:"utf8", maxBuffer:64*1024*1024});
 
@@ -46,6 +49,7 @@ export async function reviewNoteImpact(files, committed=false) {
     const lines = patch.split("\n").filter(l=>/^[+-](?![+-])/.test(l) && !/^[+-]\s*\/\//.test(l)).join("\n");
     const area = areas.find(([,re])=>re.test(file))?.[0];
     const flags = signals.filter(([,re])=>re.test(lines)).map(([name])=>name);
+    if (!flags.includes("syntax") && !/^internal\/editor\//.test(file) && blockKinds.test(lines)) flags.push("syntax");
     if (lines && (area || flags.includes("tool schema"))) evidence.push({area:area || "other",flags});
   }
   if (!evidence.length) return;
