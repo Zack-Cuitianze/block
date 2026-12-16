@@ -534,6 +534,7 @@ type Session struct {
 	lastPersistedScrollY    float32
 	lastScrollPersistAt     time.Time
 	viewportWidth           float32
+	fullBodyW               float32 // full-width body for this frame; 0 keeps the standard column
 	viewportHeight       float32
 	editorRect           ui.Rect
 	scrollRect           ui.Rect
@@ -1379,7 +1380,8 @@ func (s *Session) toggleRenderMarkdownCodeBlocks() {
 }
 
 func (s *Session) isMarkdownBlockPreview(canon string) bool {
-	return canon == "markdown" && s != nil && s.renderMarkdownCodeBlocks
+	// Markdown 代码块暂只支持源码查看，隐藏预览/源码切换。
+	return false
 }
 
 func (s *Session) isCodeBlockPreviewable(canon, code string) bool {
