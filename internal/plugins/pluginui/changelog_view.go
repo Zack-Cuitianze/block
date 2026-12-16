@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -260,18 +259,10 @@ func renderStoreChangelogCard(
 				ui.Text(c, "v"+ver).Font("monospace").FontSize(theme.FontSmall).
 					FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
 				if isLatest {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusXS).Background(uPal.VersionPillBG).Shrink(0).Children(func() {
-						ui.Text(c, theme.Tr("最新", "Latest")).FontSize(theme.FontMeta).
-							FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(uPal.VersionPillFG).SingleLine()
-					})
+					bui.SemanticTag(c, bui.TagOptions{Label: theme.Tr("最新", "Latest"), Tone: bui.TagAccent})
 				}
 				if isCurrent {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusXS).Background(pal.Shell).Border(1, pal.Hairline).Shrink(0).Children(func() {
-						ui.Text(c, theme.Tr("当前版本", "Installed")).FontSize(theme.FontMeta).
-							FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine()
-					})
+					bui.SemanticTag(c, bui.TagOptions{Label: theme.Tr("当前版本", "Installed"), Tone: bui.TagOutline})
 				}
 			})
 
@@ -375,12 +366,10 @@ func renderStoreChangelogBullets(c *ui.Context, keyPrefix string, items []string
 
 func renderStoreChangelogSkeleton(c *ui.Context) {
 	pal := theme.Ocean()
-	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-	c.Invalidate()
+	alpha := bui.SkeletonPulse(c)
 
 	bar := func(pct, h float32) {
-		ui.Box(c).WidthPercent(pct).Height(h).Radius(theme.RadiusXS).Background(pal.Selected)
+		bui.SkeletonBar(c).WidthPercent(pct).Height(h)
 	}
 	ui.Column(c.Key("app-store-changelog-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space12).
 		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {

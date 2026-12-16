@@ -1,10 +1,8 @@
 package pluginui
 
 import (
-	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"block/internal/fuzzy"
 	"block/internal/icons"
@@ -149,15 +147,10 @@ func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.
 
 func renderStoreSkeleton(c *ui.Context) {
 	pal := theme.Ocean()
-	alpha := float32(1)
-	if !c.Preferences().ReduceMotion {
-		phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-		alpha = float32(0.75 + 0.25*math.Cos(2*math.Pi*phase))
-		c.Invalidate()
-	}
+	alpha := bui.SkeletonPulse(c)
 	skelBG := pal.Selected
 	bar := func(width, height float32) ui.Element {
-		return ui.Box(c).Size(width, height).Radius(theme.RadiusXS).Background(skelBG).Opacity(alpha)
+		return bui.SkeletonBar(c).Size(width, height).Opacity(alpha)
 	}
 	ui.Column(c.Key("app-store-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).Role(ui.RoleStatus).
 		Label(theme.Tr("正在加载插件目录", "Loading plugin catalog")).Children(func() {

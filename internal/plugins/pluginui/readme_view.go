@@ -773,19 +773,14 @@ func renderStoreDetailReadme(
 	})
 }
 
-// storeReadmeSkeletonPeriod is one full breathe cycle of the README skeleton.
-const storeReadmeSkeletonPeriod = 1600 * time.Millisecond
-
 // renderStoreReadmeSkeleton mirrors a typical README (title, paragraph, media,
 // list) with soft bars that breathe in unison while the README downloads.
 func renderStoreReadmeSkeleton(c *ui.Context) {
 	pal := theme.Ocean()
-	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-	c.Invalidate()
+	alpha := bui.SkeletonPulse(c)
 
 	bar := func(pct, h float32) {
-		ui.Box(c).WidthPercent(pct).Height(h).Radius(theme.RadiusXS).Background(pal.Selected)
+		bui.SkeletonBar(c).WidthPercent(pct).Height(h)
 	}
 	ui.Column(c.Key("app-store-readme-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).
 		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {

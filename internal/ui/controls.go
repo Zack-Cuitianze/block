@@ -250,6 +250,9 @@ type ActionButtonOptions struct {
 	SecondaryShellBG   bool
 	RegularWeight      bool
 	CompactText        bool
+	// ChromeHover tints a ButtonGhost with the titlebar's own hover colour, for
+	// buttons that sit on the window chrome instead of a panel.
+	ChromeHover bool
 }
 
 // ActionButton renders a clean Ocean Paper text (+ optional leading icon) button.
@@ -390,6 +393,9 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		} else if hovered {
 			fg = pal.Text
 			bg = pal.Hover
+		}
+		if opts.ChromeHover && (hovered || pressed) {
+			bg = pal.ShellChrome().Hover
 		}
 	default:
 		fg, bg, bd = pal.SecondaryButtonColors(opts.SecondaryShellBG, hovered, pressed)

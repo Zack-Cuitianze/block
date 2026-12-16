@@ -60,23 +60,18 @@ func (m *Manager) appearanceBreadcrumb(c *ui.Context, toggleNav func()) {
 			if glassShell {
 				btnH = theme.GlassCapsuleBtnSize
 			}
-			btn := ui.ButtonBase(c.Key(id)).Height(btnH).PaddingX(padX).Shrink(0).Center().Cursor(ui.CursorPointer).Label(label).Radius(theme.RadiusPill)
-			hov, prs := btn.Hovered(), btn.Pressed()
-			fg := pal.TextSecondary
-			if hov || prs {
-				fg = pal.Text
-			}
-			if glassShell {
-				bui.GlassBareControlSurface(btn, hov, prs, false, true)
-			} else {
-				bg := ui.Transparent
-				if hov || prs {
-					bg = pal.ShellChrome().Hover
-				}
-				bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-			}
-			bui.Probe(btn, id)
-			btn.Children(func() { ui.Text(c, label).SingleLine().FontSize(theme.FontBody).TextColor(fg) })
+			zero := float32(0)
+			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID:            id,
+				Label:         label,
+				Style:         bui.ButtonGhost,
+				Height:        btnH,
+				PaddingX:      padX,
+				Radius:        theme.RadiusPill,
+				Shrink:        &zero,
+				RegularWeight: true,
+				ChromeHover:   true,
+			})
 			if btn.Clicked() {
 				click()
 			}

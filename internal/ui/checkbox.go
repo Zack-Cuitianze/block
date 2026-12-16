@@ -36,47 +36,7 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 		row.Opacity(theme.DisabledOpacity)
 	}
 	row.Children(func() {
-		bg, bd := pal.Card, pal.BtnBorder
-		switch {
-		case *value && pressed:
-			bg, bd = pal.AccentPressed, pal.AccentPressed
-		case *value && hovered:
-			bg, bd = pal.AccentHover, pal.AccentHover
-		case *value:
-			bg, bd = pal.Accent, pal.Accent
-		case hovered:
-			bd = pal.BtnBorder.Mix(pal.Text, 0.25)
-		}
-		box := ui.Box(c).Size(theme.CheckboxSize, theme.CheckboxSize).Shrink(0).Radius(theme.RadiusXS).Center()
-		tickColor := pal.AccentText
-		if glassMode {
-			g := pal.Glass(false)
-			if *value {
-				bg = bg.Alpha(0.92)
-				tickColor = pal.GlassTextColor(tickColor, bg)
-			} else {
-				bg = glassControlBackground(g, hovered, pressed, false)
-				bd = g.ControlBorder
-				if hovered || pressed {
-					bd = pal.BtnBorder.Mix(pal.Text, 0.20)
-				}
-			}
-			applyGlassControlColors(box, pal, c.Preferences(), bg, bd)
-		} else {
-			AnimateSurfaceColors(box, bg, bd, true)
-		}
-		TactileButton(box, hovered, pressed, disabled)
-		box.Children(func() {
-			target := float32(0)
-			if *value {
-				target = 1
-			}
-			p := SpringTo(box, "cbTick", target)
-			if p > 0.02 {
-				tick := icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(tickColor))
-				tick.Opacity(min(p, 1)).Scale(0.6+0.4*p, 0.6+0.4*p)
-			}
-		})
+		CheckboxMark(c, *value, hovered, pressed, false)
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.Text).SingleLine().MinWidth(0)
 	})
@@ -87,6 +47,65 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 		trackToggle(id, *value)
 	}
 	return *value != prev
+}
+
+// CheckboxMark draws just the 16px check box (or, with radio, a round dot
+// indicator) for rows that are themselves the click target, such as option
+// lists where the whole row toggles. Checkbox uses it for its own box.
+func CheckboxMark(c *ui.Context, checked, hovered, pressed, radio bool) ui.Element {
+	pal := theme.Ocean()
+	glassMode := theme.GlassShellEnabled()
+	bg, bd := pal.Card, pal.BtnBorder
+	switch {
+	case checked && pressed:
+		bg, bd = pal.AccentPressed, pal.AccentPressed
+	case checked && hovered:
+		bg, bd = pal.AccentHover, pal.AccentHover
+	case checked:
+		bg, bd = pal.Accent, pal.Accent
+	case hovered:
+		bd = pal.BtnBorder.Mix(pal.Text, 0.25)
+	}
+	box := ui.Box(c).Size(theme.CheckboxSize, theme.CheckboxSize).Shrink(0).Radius(theme.RadiusXS).Center()
+	if radio {
+		box.Radius(theme.RadiusPill)
+	}
+	tickColor := pal.AccentText
+	if glassMode {
+		g := pal.Glass(false)
+		if checked {
+			bg = bg.Alpha(0.92)
+			tickColor = pal.GlassTextColor(tickColor, bg)
+		} else {
+			bg = glassControlBackground(g, hovered, pressed, false)
+			bd = g.ControlBorder
+			if hovered || pressed {
+				bd = pal.BtnBorder.Mix(pal.Text, 0.20)
+			}
+		}
+		applyGlassControlColors(box, pal, c.Preferences(), bg, bd)
+	} else {
+		AnimateSurfaceColors(box, bg, bd, true)
+	}
+	TactileButton(box, hovered, pressed, false)
+	box.Children(func() {
+		target := float32(0)
+		if checked {
+			target = 1
+		}
+		p := SpringTo(box, "cbTick", target)
+		if p <= 0.02 {
+			return
+		}
+		var mark ui.Element
+		if radio {
+			mark = ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(tickColor)
+		} else {
+			mark = icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(tickColor))
+		}
+		mark.Opacity(min(p, 1)).Scale(0.6+0.4*p, 0.6+0.4*p)
+	})
+	return box
 }
 
 // ProgressBar renders a determinate progress track of the given height.

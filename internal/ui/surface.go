@@ -513,6 +513,29 @@ func ListRowSurface(el ui.Element, selected, hovered bool) ui.Element {
 	return el
 }
 
+// ChoiceRowSurface paints a pickable option row (question options, approval
+// choices, snapshot lists) with its press feedback: on the classic shell the
+// selected row keeps a hairline ring, on Liquid Glass it is the list capsule.
+func ChoiceRowSurface(el ui.Element, selected, hovered, pressed, disabled bool) ui.Element {
+	if theme.GlassShellEnabled() {
+		GlassListRowSurface(el, selected || pressed, hovered)
+	} else {
+		pal := theme.Ocean()
+		bg, bd := ui.Transparent, ui.Transparent
+		switch {
+		case selected:
+			bg, bd = pal.Selected, pal.SelectedBorder
+		case pressed:
+			bg = pal.Selected
+		case hovered:
+			bg = pal.Hover
+		}
+		AnimateSurfaceColors(el, bg, bd, true)
+	}
+	TactileCard(el, hovered, pressed, selected, disabled)
+	return el
+}
+
 // SlidesSelection reports whether a selected list row should draw
 // SlidingSelectionPill instead of GlassListSelectedSurface: not with the
 // opaque surfaces of Reduce Transparency or Increase Contrast.

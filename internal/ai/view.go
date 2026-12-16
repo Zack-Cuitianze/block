@@ -1346,13 +1346,7 @@ func renderThinkingLevelBar(cUI *ui.Context, idPrefix string, levels []ThinkingO
 }
 
 func renderDeckModelSkeleton(cUI *ui.Context, pal theme.Palette, rowH, rowPX, listGap float32, rows int) {
-	const skeletonPeriod = 1600 * time.Millisecond
-	alpha := float32(0.75)
-	if !cUI.Preferences().ReduceMotion {
-		phase := float64(time.Now().UnixNano()%int64(skeletonPeriod)) / float64(skeletonPeriod)
-		alpha = float32(0.45 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-		cUI.Invalidate()
-	}
+	alpha := bui.SkeletonPulse(cUI)
 	widths := []float32{56, 38, 48, 34, 52, 40, 30}
 	count := min(max(rows, 1), len(widths))
 	skel := ui.Column(cUI.Key("ai-deck-skeleton")).FillWidth().MinWidth(0).Gap(listGap).
@@ -1363,8 +1357,7 @@ func renderDeckModelSkeleton(cUI *ui.Context, pal theme.Palette, rowH, rowPX, li
 			ui.Row(cUI.Key("ai-deck-skeleton-" + strconv.Itoa(i))).FillWidth().MinWidth(0).
 				Height(rowH).PaddingX(rowPX).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Column(cUI).Grow(1).MinWidth(0).Children(func() {
-					ui.Box(cUI).WidthPercent(widths[i]).Height(theme.StoreSkeletonLineH).
-						Radius(theme.RadiusXS).Background(pal.Selected)
+					bui.SkeletonBar(cUI).WidthPercent(widths[i]).Height(theme.StoreSkeletonLineH)
 				})
 			})
 		}

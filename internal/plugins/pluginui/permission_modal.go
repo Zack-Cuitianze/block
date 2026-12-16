@@ -663,13 +663,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 											FontWeight(theme.WeightControl).TextColor(pal.Text).
 											MinWidth(0).Shrink(1)
 										if prompt.isUpdate && !slices.Contains(prompt.existing, p) {
-											ui.Row(ctx).Height(theme.KeycapHeight).PaddingX(theme.Space6).
-												Radius(theme.RadiusXS).Background(pal.WarningSurface).
-												AlignItems(ui.Center).Shrink(0).Children(func() {
-												ui.Text(ctx, theme.Tr("新增", "New")).
-													FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
-													FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine()
-											})
+											bui.SemanticTag(ctx, bui.TagOptions{Label: theme.Tr("新增", "New"), Tone: bui.TagWarning, Compact: true})
 										}
 									})
 									ui.Text(ctx, desc).

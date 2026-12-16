@@ -1347,13 +1347,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 						Label(itemName + " · " + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
-					bg := ui.Transparent
-					if prs {
-						bg = pal.Selected
-					} else if hov {
-						bg = pal.Hover
-					}
-					bui.AnimateSurfaceColors(jumpBtn, bg, ui.Transparent, false)
+					bui.ChoiceRowSurface(jumpBtn, false, hov, prs, false)
 					jumpBtn.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -1418,13 +1412,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 						Label(itemName + " · " + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
-					bg := ui.Transparent
-					if prs {
-						bg = pal.Selected
-					} else if hov {
-						bg = pal.Hover
-					}
-					bui.AnimateSurfaceColors(jumpBtn, bg, ui.Transparent, false)
+					bui.ChoiceRowSurface(jumpBtn, false, hov, prs, false)
 					jumpBtn.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).

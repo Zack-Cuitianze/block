@@ -595,13 +595,7 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 			btn.Cursor(ui.CursorPointer)
 		}
 		hovered, pressed := hasLog && btn.Hovered(), hasLog && btn.Pressed()
-		bg := ui.Transparent
-		if pressed {
-			bg = pal.Selected
-		} else if hovered {
-			bg = pal.Hover
-		}
-		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		internalui.ChoiceRowSurface(btn, false, hovered, pressed, !hasLog)
 		internalui.Probe(btn, "feedback-log-view")
 		internalui.TrackClick(btn, "feedback-log-view", !hasLog)
 		if hasLog {

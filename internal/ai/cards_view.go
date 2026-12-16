@@ -187,40 +187,10 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(opt.Label)
 				hovered := row.Hovered()
 				pressed := row.Pressed()
-				bg := ui.Transparent
-				bd := ui.Transparent
-				if on {
-					bg = pal.Selected
-					bd = pal.SelectedBorder
-				} else if pressed {
-					bg = pal.Selected
-				} else if hovered {
-					bg = pal.Hover
-				}
-				bui.AnimateSurfaceColors(row, bg, bd, true)
-				bui.TactileCard(row, hovered, pressed, on, false)
+				bui.ChoiceRowSurface(row, on, hovered, pressed, false)
 				bui.Probe(row, optID)
 				row.Children(func() {
-					ind := ui.Box(cUI).Size(16, 16).Shrink(0).Border(1, pal.BtnBorder).Center()
-					if q.MultiSelect {
-						ind.Radius(theme.RadiusXS)
-					} else {
-						ind.Radius(theme.RadiusPill)
-					}
-					if on {
-						ind.BorderColor(pal.Text).Background(pal.Text)
-						ind.Children(func() {
-							if q.MultiSelect {
-								icons.DrawAnimated(cUI, icons.Check, 12, pal.MinimalIconColors(pal.Paper), on)
-							} else {
-								dot := ui.Box(cUI.Key("qdot-"+optID)).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Paper)
-								sc := dot.AnimateTo("qdotSc", 1.0, bui.SpringTactile)
-								if sc != 1.0 {
-									dot.Scale(sc, sc)
-								}
-							}
-						})
-					}
+					bui.CheckboxMark(cUI.Key("qmark-"+optID), on, hovered, pressed, !q.MultiSelect)
 					fg := pal.TextSecondary
 					if on {
 						fg = pal.Text
@@ -374,31 +344,13 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, m ch
 				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
 			hovered := row.Hovered() && !submitted
 			pressed := row.Pressed() && !submitted
-			bg := ui.Transparent
-			bd := ui.Transparent
-			if selected {
-				bg = pal.Selected
-				bd = pal.SelectedBorder
-			} else if pressed {
-				bg = pal.Selected
-			} else if hovered {
-				bg = pal.Hover
-			}
-			bui.AnimateSurfaceColors(row, bg, bd, true)
-			bui.TactileCard(row, hovered, pressed, selected, submitted)
+			bui.ChoiceRowSurface(row, selected, hovered, pressed, submitted)
 			bui.Probe(row, id)
 			if selected {
 				bui.Probe(row, "ai-approval-selected-"+string(dec))
 			}
 			row.Children(func() {
-				dot := ui.Box(cUI).Size(16, 16).Shrink(0).Radius(theme.RadiusPill).
-					Border(1, pal.BtnBorder).Center()
-				if selected {
-					dot.BorderColor(pal.Text).Background(pal.Text)
-					dot.Children(func() {
-						ui.Box(cUI).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Paper)
-					})
-				}
+				bui.CheckboxMark(cUI, selected, hovered, pressed, true)
 				fg := pal.TextSecondary
 				if selected {
 					fg = pal.Text

@@ -1845,19 +1845,7 @@ func (h *PageHistoryView) Render(
 							}
 							rowHover := btn.Hovered()
 							rowPress := btn.Pressed()
-							rowBG := ui.Transparent
-							rowBD := ui.Transparent
-							switch {
-							case sel:
-								rowBG = pal.Selected
-								rowBD = pal.SelectedBorder
-							case rowPress:
-								rowBG = pal.Selected
-							case rowHover:
-								rowBG = pal.Hover
-							}
-							blockui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
-							blockui.TactileCard(btn, rowHover, rowPress, sel, false)
+							blockui.ChoiceRowSurface(btn, sel, rowHover, rowPress, false)
 							btn.Children(func() {
 								col := ui.Column(c).FillWidth().Gap(3)
 								col.Children(func() {

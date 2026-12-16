@@ -2081,11 +2081,7 @@ func renderPreviewItem(c *ui.Context, pluginID string, pv *plugins.UIPreview) {
 				bui.FadeText(c, pv.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 				if strings.TrimSpace(pv.Badge) != "" {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-						Background(pal.Selected).Border(1, ui.Transparent).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, pv.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-					})
+					bui.SemanticTag(c, bui.TagOptions{Label: pv.Badge, Pill: true})
 				}
 			})
 			if strings.TrimSpace(pv.Subtitle) != "" {
@@ -2750,11 +2746,7 @@ func renderChecklistFolderRows(
 				ui.Text(c, o.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
 				if strings.TrimSpace(o.Badge) != "" {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusXS).
-						Background(pal.Shell).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, o.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).SingleLine()
-					})
+					bui.SemanticTag(c, bui.TagOptions{Label: o.Badge})
 				}
 				ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 					if strings.TrimSpace(o.Detail) == "" {
@@ -2897,21 +2889,7 @@ func renderChecklistItem(
 				bui.Probe(row, rowID)
 
 				row.Children(func() {
-					boxBG := ui.Transparent
-					boxBD := pal.BtnBorder
-					if checked {
-						boxBG = pal.Accent
-						boxBD = pal.Accent
-					} else if hovered {
-						boxBD = pal.Accent
-					}
-					box := ui.Box(c).Size(theme.IconAction, theme.IconAction).Radius(theme.RadiusXS).Center().Shrink(0)
-					bui.AnimateSurfaceColors(box, boxBG, boxBD, true)
-					box.Children(func() {
-						if checked {
-							icons.DrawAnimated(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.AccentText), hovered || pressed)
-						}
-					})
+					bui.CheckboxMark(c, checked, hovered, pressed, false)
 
 					nameCol := pal.Text
 					nameWeight := theme.WeightControl
@@ -2923,11 +2901,7 @@ func renderChecklistItem(
 						FontWeight(nameWeight).TextColor(nameCol).SingleLine().Shrink(0)
 
 					if strings.TrimSpace(o.Badge) != "" {
-						ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusXS).
-							Background(pal.Shell).AlignItems(ui.Center).Shrink(0).Children(func() {
-							ui.Text(c, o.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).SingleLine()
-						})
+						bui.SemanticTag(c, bui.TagOptions{Label: o.Badge})
 					}
 
 					if strings.TrimSpace(o.Detail) != "" {
