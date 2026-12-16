@@ -122,7 +122,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontMeta).TextColor(countColor).SingleLine(), "tnum")
 				})
 
-				ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)
+				blockui.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)
 
 				if blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
 					ID: "source-find-prev", Label: theme.Tr("上一处", "Previous match"), Tooltip: theme.Tr("上一处", "Previous match"),

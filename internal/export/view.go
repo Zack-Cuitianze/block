@@ -771,7 +771,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Padding(0, 8, 0, leftLead).Gap(10).Children(func() {
 			if showTrafficLights {
-				ui.Box(ctx).Width(1).Height(theme.Space16).Background(pal.SidebarBorder)
+				internalui.VDivider(ctx, theme.Space16)
 			}
 			backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 				ID:      "export-back",

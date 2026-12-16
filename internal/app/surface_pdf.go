@@ -936,9 +936,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 }
 
 func renderPDFToolbarDivider(c *ui.Context, pal theme.Palette) {
-	ui.Box(c).Width(1).Height(theme.IconAction).Shrink(0).
-		Margin(0, theme.Space4, 0, theme.Space4).
-		Background(pal.Hairline)
+	blockui.VDivider(c, theme.IconAction).Margin(0, theme.Space4, 0, theme.Space4)
 }
 
 func (s *TabSurface) renderPDFErrorStage(

@@ -241,7 +241,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						ui.Text(c, s.findCountText()).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
 					})
 
-					ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)
+					appUi.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)
 
 					prevBtn := appUi.IconButton(c, icons.ChevronUp, appUi.IconButtonOptions{
 						ID:       "find-prev",

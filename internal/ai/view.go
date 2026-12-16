@@ -686,12 +686,8 @@ func renderModelGroupHeader(cUI *ui.Context, pal theme.Palette, key, label strin
 func renderModelGroupHeaderWithTrailing(cUI *ui.Context, pal theme.Palette, key, label string, first bool, padX float32, trailing func()) {
 	ui.Column(cUI.Key(key)).FillWidth().MinWidth(0).Children(func() {
 		if !first {
-			line := pal.Hairline
-			if theme.GlassShellEnabled() {
-				line = pal.Glass(false).SettingsRowDivider
-			}
 			ui.Box(cUI).FillWidth().Height(modelGroupGapAbove)
-			ui.Box(cUI).FillWidth().Height(1).Margin(0, padX).Background(line)
+			bui.MenuDivider(cUI, pal.MenuSeparator, 0)
 		}
 		top := theme.Space2
 		if !first {

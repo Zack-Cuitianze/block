@@ -300,7 +300,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 				ui.Row(c.Key("icon-picker-header")).FillWidth().Height(headerH).Shrink(0).
 					Padding(0, iconPickerPadX, 0, iconPickerPadX).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
-					BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
 					Children(func() {
 						for _, cat := range pack.Pack.Categories {
 							cat := cat
@@ -361,6 +360,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 							}
 						}
 					})
+				blockui.MenuDivider(c, pal.MenuSeparator, 0)
 			}
 
 			// 2. Scrollable icon grid
@@ -421,9 +421,9 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 			}
 
 			// 3. Footer: 7 solid tint swatches + icon-only Reset (matches the design).
+			blockui.MenuDivider(c, pal.MenuSeparator, 0)
 			ui.Row(c.Key("icon-picker-footer")).FillWidth().Height(iconPickerFooterH).Shrink(0).
 				Padding(0, iconPickerPadX, 0, iconPickerPadX).Gap(theme.Space4).AlignItems(ui.Center).
-				BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).
 				Children(func() {
 					for _, t := range theme.IconTints {
 						t := t

@@ -1967,7 +1967,7 @@ func renderLightboxFileCard(
 			})
 
 			if item.TextTruncated {
-				ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Hairline)
+				Divider(c)
 				footer := ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space16, theme.Space8, theme.Space16).
 					Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 				if theme.GlassShellEnabled() {
