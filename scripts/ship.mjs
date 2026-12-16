@@ -17,6 +17,7 @@ import { buildFingerprint, buildOptions, rememberInstall, reuseInstall } from ".
 import { acquireFileLock } from "./install-app.mjs";
 import { formatCommitNote, isExcludedCommit, listCommits } from "./release/release-notes.mjs";
 import { committedVersion } from "./local-version.mjs";
+import { magpieChat } from "./magpie.mjs";
 import { assertValidWindowsPEVersion, bumpPatch, compareVersions, listGitTagVersions, readPackageVersion } from "./release/select-release.mjs";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -335,6 +336,44 @@ async function commitAndRebase(files, message, version, note) {
   }
 }
 
+const BUILD_PREFIX = "chore(build): ";
+
+// Name a standalone build after what it actually installs: the commits on
+// origin/main since the version currently installed (or the previous build).
+export async function standaloneBuildMessage(cacheFile) {
+  let installed = "";
+  try {
+    installed = JSON.parse(readFileSync(cacheFile, "utf8")).version || "";
+  } catch {}
+  const entries = gitText("log", "-n", "300", "--format=%x1e%H%x00%s%x00%(trailers:key=Block-Version,valueonly,separator=)", "origin/main")
+    .split("\x1e").filter(Boolean).map((e) => e.split("\0").map((s) => s.trim()));
+  let end = entries.findIndex(([, , v]) => installed && v === installed);
+  if (end < 0) end = entries.findIndex(([, s]) => s.startsWith("chore(build):"));
+  if (end < 0) end = Math.min(entries.length, 10);
+  const subjects = entries.slice(0, end).map(([, s]) => s)
+    .filter((s) => !/^chore\((?:build|release)\):/.test(s)).slice(0, 40);
+  if (!subjects.length) return `${BUILD_PREFIX}rebuild local install`;
+  const fallback = `${BUILD_PREFIX}install ${subjects.length} new commit${subjects.length > 1 ? "s" : ""}`;
+  try {
+    const reply = await magpieChat(
+      "Write one git commit subject for a local build of the Block desktop note app that installs the commits below. " +
+      "Output only the subject, in English, formatted exactly as `chore(build): <summary>`. " +
+      "Summarize the main user-facing areas in at most 72 characters, lowercase start, no trailing period, no quotes.\n\n" +
+      subjects.map((s) => `- ${s}`).join("\n"),
+    );
+    let line = reply.split("\n").find((l) => l.trim())?.trim().replace(/^[`"']+|[`"'.]+$/g, "") || "";
+    if (line && !line.startsWith(BUILD_PREFIX)) line = BUILD_PREFIX + line.replace(/^[a-z]+(?:\([^)]*\))?:\s*/i, "");
+    if (/^[\x20-\x7E]+$/.test(line) && line.length > BUILD_PREFIX.length + 3 && line.length <= 100) {
+      console.log(`[ship] Build title: ${line}`);
+      return line;
+    }
+    console.warn("[ship] Magpie returned an unusable build title; using a generic one.");
+  } catch (error) {
+    console.warn(`[ship] Magpie unavailable for the build title (${error.message}); using a generic one.`);
+  }
+  return fallback;
+}
+
 export async function ship(standaloneBuild, options = buildOptions()) {
   const dir = resolve(ROOT, gitText("rev-parse", "--git-common-dir"), "block-versions");
   // Recheck after the preceding worktree finishes. Lock before reserving a
@@ -348,8 +387,8 @@ export async function ship(standaloneBuild, options = buildOptions()) {
 }
 
 async function shipLocked(standaloneBuild, options, dir) {
-  const { message, note = "", files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
-    ? { message: "chore(build): 本地构建" }
+  let { message, note = "", files: rawFiles, dryRun, noBuild, ciBuild } = standaloneBuild
+    ? { message: BUILD_PREFIX.trim() }
     : parseArgs(process.argv.slice(2));
   if (!message) fail("Commit message is required (-m \"<commit msg>\").");
 
@@ -408,6 +447,7 @@ async function shipLocked(standaloneBuild, options, dir) {
   if (standaloneBuild && gitText("diff", "--name-only", "origin/main...HEAD")) {
     fail("Unpushed commits must go through ship checks before a standalone build can push.");
   }
+  if (standaloneBuild) message = await standaloneBuildMessage(cacheFile);
   let version = reserveVersion(versionFloor("origin/main"), dir);
   await commitAndRebase(files, message, version, note);
 

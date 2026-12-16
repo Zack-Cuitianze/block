@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { MAGPIE_BASE_URL, magpieHeaders } from "./magpie.mjs";
 
 const reviews = new Map();
 const areas = [
@@ -24,10 +25,8 @@ const git = (...args) => execFileSync("git", args, {cwd:root, encoding:"utf8", m
 
 async function classify(summary) {
   const model = process.env.BLOCK_REVIEW_MODEL || "r/group/low";
-  const headers = {"Content-Type":"application/json"};
-  if (process.env.MAGPIE_API_KEY) headers.Authorization = "Bearer " + process.env.MAGPIE_API_KEY;
-  const response = await fetch("http://127.0.0.1:3425/v1/responses", {
-    method:"POST", redirect:"error", signal:AbortSignal.timeout(12000), headers,
+  const response = await fetch(MAGPIE_BASE_URL + "/responses", {
+    method:"POST", redirect:"error", signal:AbortSignal.timeout(12000), headers:magpieHeaders(),
     body:JSON.stringify({model, stream:false, input:
       'Classify Block editor changes. Return only JSON {"skill":boolean,"docs":boolean}. Does the changed behavior require to-block skill or developer documentation coverage? Public syntax, tools, limits or data preservation rules need both. Implementation-only changes need neither. Evidence is limited to areas and changed signals. ' + JSON.stringify(summary)})
   });
