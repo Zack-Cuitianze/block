@@ -3961,6 +3961,33 @@ func (st *BlockState) clippedInlineRelRect() ui.Rect {
 	return clipRect(st.inlineRelRect(), ui.Rect{W: st.editorBounds.W, H: st.editorBounds.H})
 }
 
+// inlinePopupViewport bounds popovers of an inline map in window DIPs: the
+// card's visible width, so they never spill onto docked side panels, and the
+// editor's height. Fullscreen maps keep the whole window.
+func (st *BlockState) inlinePopupViewport(c *ui.Context) (ui.Rect, bool) {
+	if st.Fullscreen || st.fsAnimActive || !st.inlineCardRectValid || st.inlineCardRect.W <= 0 || st.inlineCardRect.H <= 0 {
+		return ui.Rect{}, false
+	}
+	_, winH := bui.MenuViewport(c)
+	vp := ui.Rect{X: st.inlineCardRect.X, W: st.inlineCardRect.W, H: winH}
+	if st.editorBoundsValid && st.editorBounds.W > 0 && st.editorBounds.H > 0 {
+		vp = clipRect(ui.Rect{X: vp.X, Y: st.editorBounds.Y, W: vp.W, H: st.editorBounds.H}, st.editorBounds)
+	}
+	if vp.W <= 0 || vp.H <= 0 {
+		return ui.Rect{}, false
+	}
+	return vp, true
+}
+
+// inlinePopupSpec confines spec to the inline card and narrows width to fit.
+func (st *BlockState) inlinePopupSpec(c *ui.Context, spec bui.PlacementSpec, width float32) (bui.PlacementSpec, float32) {
+	if vp, ok := st.inlinePopupViewport(c); ok {
+		spec = spec.WithViewport(vp)
+		width = min(width, max(vp.W-2*spec.Margin, 1))
+	}
+	return spec, width
+}
+
 func (st *BlockState) isInlineRendered() bool {
 	if !st.inlineRenderedThisFrame && !st.inlineRenderedLastFrame {
 		return false
@@ -4895,10 +4922,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
 	hdr.Padding(0, rightPad, 0, leftPad)
 	if mapView {
-		hdr.Absolute().Left(0).Top(0).ZIndex(1)
-		if !fullscreen {
-			hdr.PassThrough()
-		}
+		// Only the floating capsules take the pointer over the canvas; their
+		// gaps still move the window through the DragWindow header below.
+		hdr.Absolute().Left(0).Top(0).ZIndex(1).PassThrough()
 	} else if fullscreen {
 		hdr.HandleInput(swallowScroll)
 	}
@@ -8049,8 +8075,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, _ float32, cb C
 	}
 
 	anchor := st.headerMenuFallbackAnchor(c)
-	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
-	menuWidth := bui.MenuPx(228)
+	spec, menuWidth := st.inlinePopupSpec(c, bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight}), bui.MenuPx(228))
 
 	var items []bui.MenuItemSpec
 	if st.moreMenu {
@@ -8285,6 +8310,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 	} else {
 		spec = bui.PlaceBelow(st.headerMenuFallbackAnchor(c)).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
+	spec, popW = st.inlinePopupSpec(c, spec, popW)
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:         "mm-link-pop-" + id,
@@ -8645,6 +8671,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		}
 		spec = bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
+	spec, panelWidth = st.inlinePopupSpec(c, spec, panelWidth)
 
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "mm-sc-pop-" + id,

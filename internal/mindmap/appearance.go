@@ -189,6 +189,7 @@ func (st *BlockState) renderLooks(c *ui.Context, id string, cb Callbacks, closeP
 	}
 	spec := bui.PlaceBelow(anchor).InCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	width := clampFloat32(st.canvasRect.W*.46, bui.MenuPx(278), bui.MenuPx(336))
+	spec, width = st.inlinePopupSpec(c, spec, width)
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID: id + "-looks", Spec: spec, Width: width, EstHeight: bui.MenuPx(400), Focusable: true, OnClose: closePanel,
 	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {

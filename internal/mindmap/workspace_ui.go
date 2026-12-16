@@ -620,6 +620,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	case "style", "frame", "summary", "relation":
 		spec = bui.PlaceBelow(st.anchor).InCapsule()
 	}
+	spec, _ = st.inlinePopupSpec(c, spec, 0)
 
 	// --- Right-click blank canvas menu ---
 	if mode == "ctx-blank" {
@@ -843,6 +844,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 	}
 	panelW := bui.MenuPx(284)
 	panelH := bui.MenuPx(h)
+	spec, panelW = st.inlinePopupSpec(c, spec, panelW)
 	if st.canvasRect.W > 0 && st.Camera.Scale > 0 && (mode == "style" || mode == "frame" || mode == "summary" || mode == "relation") {
 		spec = st.avoidSelectionSpec(c, mode, spec, panelW, panelH)
 	}
@@ -1103,6 +1105,11 @@ func (st *BlockState) avoidSelectionSpec(c *ui.Context, mode string, fallback bu
 	if vpW <= 0 || vpH <= 0 {
 		return fallback
 	}
+	area := ui.Rect{W: vpW, H: vpH}
+	inline, isInline := st.inlinePopupViewport(c)
+	if isInline {
+		area = inline
+	}
 	var target ui.Rect
 	hasTarget := false
 	if mode == "style" {
@@ -1145,10 +1152,14 @@ func (st *BlockState) avoidSelectionSpec(c *ui.Context, mode string, fallback bu
 		{target.X + (target.W-pw)/2, target.Y + target.H + 40},
 	}
 	for _, pt := range candidates {
-		px := clampFloat32(pt[0], margin, max(margin, vpW-pw-margin))
-		py := clampFloat32(pt[1], margin, max(margin, vpH-ph-margin))
+		px := clampFloat32(pt[0], area.X+margin, max(area.X+margin, area.X+area.W-pw-margin))
+		py := clampFloat32(pt[1], area.Y+margin, max(area.Y+margin, area.Y+area.H-ph-margin))
 		if !overlaps(px, py, target) {
-			return bui.PlaceAtPoint(px, py).WithGap(0)
+			spec := bui.PlaceAtPoint(px, py).WithGap(0)
+			if isInline {
+				spec = spec.WithViewport(inline)
+			}
+			return spec
 		}
 	}
 	return fallback
