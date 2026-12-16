@@ -2,6 +2,7 @@ package pluginui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	storedata "block/store"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -405,7 +407,6 @@ func renderStoreCategoryTabs(
 		})
 	}
 
-	glassShell := theme.GlassShellEnabled()
 	bar := ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12)
 	bar.Children(func() {
 		// 零高度绝对锚点：不占布局空间，跳转时滚到顶可让标题落在浮动顶栏下方。
@@ -417,42 +418,16 @@ func renderStoreCategoryTabs(
 		ui.Text(c, theme.Tr("全部插件", "All plugins")).FontSize(theme.FontHeading).
 			FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
-			for _, t := range tabs {
-				tab := t
-				active := selected == tab.cat
-				btnID := "app-store-cat-" + tab.key
-				btn := ui.ButtonBase(c.Key(btnID)).
-					Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
-					AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-					Label(tab.label).Shrink(0)
-				hovered := btn.Hovered()
-				pressed := btn.Pressed()
-				if glassShell {
-					bui.GlassControlSurface(btn, hovered, pressed, active)
-				} else if active || pressed {
-					btn.Background(pal.Selected)
-				} else if hovered {
-					btn.Background(pal.Hover)
+			active := slices.IndexFunc(tabs, func(t catTabSpec) bool { return t.cat == selected })
+			opts := make([]bui.SegmentOption, len(tabs))
+			for i, t := range tabs {
+				opts[i] = bui.SegmentOption{ID: "app-store-cat-" + t.key, Label: t.label}
+				if n := countOf(t.cat); n > 0 {
+					opts[i].Badge = strconv.Itoa(n)
 				}
-				bui.TactileCard(btn, hovered, pressed, active, false)
-				btn.Children(func() {
-					lblColor := pal.TextSecondary
-					if active || hovered || pressed {
-						lblColor = pal.Text
-					}
-					ui.Text(c, tab.label).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(lblColor).SingleLine()
-					if n := countOf(tab.cat); n > 0 {
-						ui.Text(c, strconv.Itoa(n)).Font("monospace").
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineBody).
-							TextColor(pal.Placeholder).SingleLine()
-					}
-				})
-				bui.Probe(btn, btnID)
-				if btn.Clicked() {
-					ctrl.setStoreCategory(tab.cat)
-				}
+			}
+			if bui.SegmentedControl(c, "app-store-cat-seg", &active, opts) && active >= 0 {
+				ctrl.setStoreCategory(tabs[active].cat)
 			}
 			ui.Box(c).Grow(1)
 			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {

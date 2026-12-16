@@ -1364,7 +1364,7 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 			{ID: "out", Kind: TitlebarControlIcon, Icon: icons.TbMinus, Zh: "缩小", En: "Zoom Out", Shortcut: "cmd--"},
 			{ID: "pct", Kind: TitlebarControlChip, Zh: "100%", En: "100%"},
 			{ID: "in", Kind: TitlebarControlIcon, Icon: icons.TbPlus, Zh: "放大", En: "Zoom In", Shortcut: "cmd-="},
-			{ID: "fit", Kind: TitlebarControlChip, Zh: "适应", En: "Fit"},
+			{ID: "fit", Kind: TitlebarControlIcon, Icon: icons.MapFit, Zh: "适应窗口", En: "Fit to Window"},
 		},
 	},
 	{

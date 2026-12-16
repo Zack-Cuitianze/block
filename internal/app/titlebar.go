@@ -1388,32 +1388,19 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					p.OnPreviewZoomStep(1.2)
 				}
 			case "fit":
-				c.Key(id + "-fit")
-				fitBtn := ui.ButtonBase(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(tip)
-				if glassMode {
-					fitBtn.Height(theme.GlassCapsuleBtnSize).PaddingX(theme.Space10).Radius(theme.RadiusPill)
-					blockui.GlassBareControlSurface(fitBtn, fitBtn.Hovered(), fitBtn.Pressed(), p.PreviewZoomFit, !p.PreviewZoomFit)
-					blockui.TactileButton(fitBtn, fitBtn.Hovered(), fitBtn.Pressed(), false)
-				} else {
-					fitBtn.Border(1, ui.Transparent)
-					if p.PreviewZoomFit {
-						fitBtn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-					} else if fitBtn.Hovered() {
-						fitBtn.Background(pal.Hover)
-					}
+				fitOpts := blockui.IconButtonOptions{
+					ID:       id + "-fit",
+					Size:     theme.HeightMicro,
+					IconSize: theme.IconInline,
+					Tooltip:  tip,
+					Active:   p.PreviewZoomFit,
 				}
-				fitBtn.Children(func() {
-					if glassMode {
-						fg := pal.TextSecondary
-						if p.PreviewZoomFit || fitBtn.Hovered() || fitBtn.Pressed() {
-							fg = pal.Text
-						}
-						ui.Text(c, tip).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-					} else {
-						ui.Text(c, tip).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-					}
-				})
-				blockui.Probe(fitBtn, id+"-fit")
+				if glassMode {
+					fitOpts.Size = theme.GlassCapsuleBtnSize
+					fitOpts.Radius = theme.RadiusPill
+					fitOpts.ChromeHover = true
+				}
+				fitBtn := blockui.IconButton(c, part.Icon, fitOpts)
 				p.revealFileTool(fitBtn)
 				if fitBtn.Clicked() && p.OnPreviewFit != nil {
 					p.OnPreviewFit()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"block/internal/updater"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -129,8 +131,6 @@ func renderStoreDetailTabs(
 	entry plugins.StoreAppEntry,
 	installed plugins.InstalledApp,
 ) {
-	pal := theme.Ocean()
-	glassShell := theme.GlassShellEnabled()
 	activeTab := preview.activeTab
 	if activeTab == "" {
 		activeTab = storeDetailTabReadme
@@ -145,57 +145,25 @@ func renderStoreDetailTabs(
 		{id: storeDetailTabChangelog, label: theme.Tr("更新日志", "Changelog")},
 	}
 
-	ui.Column(c.Key("app-store-detail-tabs-wrap")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		ui.Row(c.Key("app-store-detail-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-			for _, t := range tabs {
-				tab := t
-				active := activeTab == tab.id
-				btnID := "app-store-detail-tab-" + tab.id
-				btn := ui.ButtonBase(c.Key(btnID)).
-					Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
-					AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-					Label(tab.label).Shrink(0)
-				hovered := btn.Hovered()
-				pressed := btn.Pressed()
-				if glassShell {
-					bui.GlassControlSurface(btn, hovered, pressed, active)
-				} else if active {
-					btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-				} else if pressed {
-					btn.Background(pal.Selected).Border(1, ui.Transparent)
-				} else if hovered {
-					btn.Background(pal.Hover).Border(1, ui.Transparent)
-				} else {
-					btn.Border(1, ui.Transparent)
-				}
-				bui.TactileCard(btn, hovered, pressed, active, false)
-				btn.Children(func() {
-					lblColor := pal.TextSecondary
-					if active || hovered || pressed {
-						lblColor = pal.Text
-					}
-					ui.Text(c, tab.label).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(lblColor).SingleLine()
-				})
-				bui.Probe(btn, btnID)
-				if btn.Clicked() {
-					preview.activeTab = tab.id
-					if tab.id == storeDetailTabChangelog {
-						preview.changelogMu.Lock()
-						loaded := preview.changelogLoaded
-						preview.changelogMu.Unlock()
-						if !loaded {
-							ctrl.loadStoreChangelog(preview, entry, installed)
-						}
-					}
-					c.Invalidate()
-				}
-			}
-		})
-		if !glassShell {
-			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+	active := slices.IndexFunc(tabs, func(t tabSpec) bool { return t.id == activeTab })
+	opts := make([]bui.SegmentOption, len(tabs))
+	for i, t := range tabs {
+		opts[i] = bui.SegmentOption{ID: "app-store-detail-tab-" + t.id, Label: t.label}
+	}
+	ui.Row(c.Key("app-store-detail-tabs")).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(func() {
+		if !bui.SegmentedControl(c, "app-store-detail-tabs-seg", &active, opts) || active < 0 {
+			return
 		}
+		preview.activeTab = tabs[active].id
+		if preview.activeTab == storeDetailTabChangelog {
+			preview.changelogMu.Lock()
+			loaded := preview.changelogLoaded
+			preview.changelogMu.Unlock()
+			if !loaded {
+				ctrl.loadStoreChangelog(preview, entry, installed)
+			}
+		}
+		c.Invalidate()
 	})
 }
 

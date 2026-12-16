@@ -964,83 +964,65 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					if mode == "frame" {
 						step = 3
 					}
-					for j := 0; j < len(names); j += step {
-						row := ui.Row(c).FillWidth().Gap(theme.Space4)
-						if mode == "frame" {
-							row.Padding(3).Gap(3).Radius(theme.RadiusMD).Background(pal.SegmentedTrackBG())
-						}
-						row.Children(func() {
-							for i := j; i < min(j+step, len(names)); i++ {
-								idx := i
-								btnH := theme.HeightControl + 6
-								if mode == "frame" {
-									btnH = theme.HeightControl + 22
-								}
-								btn := ui.ButtonBase(c.Key(fmt.Sprintf("%s-preset-%d", id, idx))).
-									Height(btnH).Grow(1).MinWidth(0).Width(0).Radius(theme.RadiusSM).
-									Center().Cursor(ui.CursorPointer).Label(names[idx])
-								if idx == style {
-									if mode == "frame" {
+					// Both preset groups share one segmented look: a tinted track
+					// holding equal-height swatches, the picked one raised.
+					grid := ui.Column(c).FillWidth().Padding(3).Gap(3).Radius(theme.RadiusMD).Background(pal.SegmentedTrackBG())
+					grid.Children(func() {
+						for j := 0; j < len(names); j += step {
+							row := ui.Row(c).FillWidth().Gap(3)
+							row.Children(func() {
+								for i := j; i < min(j+step, len(names)); i++ {
+									idx := i
+									btn := ui.ButtonBase(c.Key(fmt.Sprintf("%s-preset-%d", id, idx))).
+										Height(theme.HeightControl + 6).Grow(1).MinWidth(0).Width(0).Radius(theme.RadiusSM).
+										Center().Cursor(ui.CursorPointer).Label(names[idx])
+									if idx == style {
 										btn.Background(pal.SegmentedActiveBG()).Border(0.5, pal.SelectedBorder)
 										bui.Elevate(btn, theme.ElevationRaised)
-									} else {
-										btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
+									} else if btn.Hovered() {
+										btn.Background(pal.Hover)
 									}
-								} else if btn.Hovered() {
-									btn.Background(pal.Hover)
-								}
-								bui.Tooltip(c, btn, names[idx])
-								btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
-									box := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
-									if mode == "frame" {
-										box = ui.Rect{X: r.X + 6, Y: r.Y + 6, W: r.W - 12, H: max(22, r.H-28)}
-										switch idx {
-										case 0:
-											p.Fill(box, previewColor.Alpha(0.06), theme.RadiusSM)
-											dashedBox(p, box, theme.RadiusSM, 1.3, previewColor)
-										case 1:
-											p.Fill(box, pal.Paper, theme.RadiusSM)
-											p.Stroke(box, previewColor, theme.RadiusSM, 1.3)
-										default:
-											p.Fill(box, previewColor.Alpha(0.18), theme.RadiusSM)
+									bui.Tooltip(c, btn, names[idx])
+									btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+										box := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
+										if mode == "frame" {
+											switch idx {
+											case 0:
+												p.Fill(box, previewColor.Alpha(0.06), theme.RadiusSM)
+												dashedBox(p, box, theme.RadiusSM, 1.3, previewColor)
+											case 1:
+												p.Fill(box, pal.Paper, theme.RadiusSM)
+												p.Stroke(box, previewColor, theme.RadiusSM, 1.3)
+											default:
+												p.Fill(box, previewColor.Alpha(0.18), theme.RadiusSM)
+											}
+											span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text}
+											tw, th := p.MeasureText(0, span)
+											p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
+											return
 										}
-										span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text}
+										k := idx
+										if k == 0 {
+											p.Fill(box, pal.Paper, theme.RadiusSM)
+											p.Stroke(box, previewColor, theme.RadiusSM, 1.2)
+										} else {
+											paintPreset(p, box, k, previewColor, pal, 1)
+										}
+										fg := pal.Text
+										if solidPreset(k) {
+											fg = pal.Paper
+										}
+										span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: fg}
 										tw, th := p.MeasureText(0, span)
 										p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
-										capCol := pal.TextSecondary
-										capWeight := theme.WeightControl
-										if idx == style {
-											capCol = pal.Text
-											capWeight = theme.WeightTitle
-										}
-										capSpan := ui.Span{Text: names[idx], Size: theme.FontSmall, Weight: capWeight, Color: capCol}
-										cw, ch := p.MeasureText(0, capSpan)
-										labelAreaTop := box.Y + box.H
-										labelAreaH := (r.Y + r.H) - labelAreaTop
-										p.RichText(r.X+(r.W-cw)/2, labelAreaTop+max(2, (labelAreaH-ch)/2), 0, capSpan)
-										return
+									})
+									if btn.Clicked() {
+										st.editAppearance(idx, -1, "", cb)
 									}
-									k := idx
-									if k == 0 {
-										p.Fill(box, pal.Paper, theme.RadiusSM)
-										p.Stroke(box, previewColor, theme.RadiusSM, 1.2)
-									} else {
-										paintPreset(p, box, k, previewColor, pal, 1)
-									}
-									fg := pal.Text
-									if solidPreset(k) {
-										fg = pal.Paper
-									}
-									span := ui.Span{Text: "Aa", Size: theme.FontSmall, Weight: theme.WeightControl, Color: fg}
-									tw, th := p.MeasureText(0, span)
-									p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
-								})
-								if btn.Clicked() {
-									st.editAppearance(idx, -1, "", cb)
 								}
-							}
-						})
-					}
+							})
+						}
+					})
 				}
 
 				colorLabel := theme.Tr("主题颜色", "Topic color")

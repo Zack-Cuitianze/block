@@ -4519,20 +4519,11 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 			box.Children(func() {
 				ui.Text(c, theme.Tr("正在全屏查看思维导图", "Mind map is open in fullscreen")).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-				exitBtn := ui.ButtonBase(c.Key("mm-inline-fs-exit-" + id)).
-					Height(theme.HeightChrome).PaddingX(theme.Space12).Center().Cursor(ui.CursorPointer).
-					Label(theme.Tr("退出全屏", "Exit Fullscreen"))
-				if theme.GlassShellEnabled() {
-					bui.GlassControlSurface(exitBtn, exitBtn.Hovered(), exitBtn.Pressed(), false)
-				} else {
-					exitBtn.Radius(theme.RadiusSM).Border(1, pal.BtnBorder).Background(pal.Paper)
-					if exitBtn.Hovered() || exitBtn.Pressed() {
-						exitBtn.Background(pal.Hover)
-					}
-				}
-				exitBtn.Children(func() {
-					ui.Text(c, theme.Tr("退出全屏", "Exit Fullscreen")).
-						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				exitBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:     "mm-inline-fs-exit-" + id,
+					Label:  theme.Tr("退出全屏", "Exit Fullscreen"),
+					Style:  bui.ButtonSecondary,
+					Height: theme.HeightChrome,
 				})
 				if exitBtn.Clicked() {
 					st.ExitFullscreen(cb)
@@ -7899,20 +7890,13 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 						c.Invalidate()
 					}
 					renderInsBtn := func(key, label, snippet string) {
-						btn := ui.ButtonBase(c.Key(key)).Height(theme.HeightMicro + theme.Space2).
-							PaddingX(theme.Space6).Radius(theme.RadiusSM).
-							Center().Cursor(ui.CursorPointer).Shrink(0).Label(label)
-						if glassShell {
-							bui.GlassBareControlSurface(btn, btn.Hovered(), btn.Pressed(), false, true)
-						} else {
-							btn.Border(1, pal.BtnBorder).Background(pal.Paper)
-							if btn.Hovered() || btn.Pressed() {
-								btn.Background(pal.Hover)
-							}
-						}
-						btn.Children(func() {
-							ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-								TextColor(pal.TextSecondary).SingleLine()
+						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID:          key,
+							Label:       label,
+							Style:       bui.ButtonSecondary,
+							Height:      theme.HeightMicro,
+							PaddingX:    theme.Space6,
+							CompactText: true,
 						})
 						if btn.Clicked() {
 							insertSnippet(snippet)
@@ -8478,16 +8462,11 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				}
 				draftTrim := strings.TrimSpace(st.LinkDraft)
 				if draftTrim != "" && st.resolveLinkStatusCached(c.Now(), draftTrim, cb) != LinkStatusBroken {
-					openBtn := ui.ButtonBase(c.Key("mm-link-open-"+id)).Height(theme.HeightCompact).PaddingX(theme.Space8).
-						Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
-						Label(theme.Tr("打开", "Open"))
-					if glassShell {
-						bui.GlassControlSurface(openBtn, openBtn.Hovered(), openBtn.Pressed(), false)
-					} else if openBtn.Hovered() || openBtn.Pressed() {
-						openBtn.Background(pal.Hover)
-					}
-					openBtn.Children(func() {
-						ui.Text(c, theme.Tr("打开", "Open")).FontSize(theme.FontSmall).TextColor(pal.Accent).SingleLine()
+					openBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:     "mm-link-open-" + id,
+						Label:  theme.Tr("打开", "Open"),
+						Style:  bui.ButtonSecondary,
+						Height: theme.HeightCompact,
 					})
 					if openBtn.Clicked() {
 						st.applyLink(draftTrim, cb)
@@ -8498,38 +8477,25 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 
 			rightBtns := ui.Row(c.Key("mm-link-rbtns-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			rightBtns.Children(func() {
-				cancel := ui.ButtonBase(c.Key("mm-link-cancel-"+id)).Height(theme.HeightCompact).PaddingX(theme.Space10).
-					Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
-					Label(theme.Tr("取消", "Cancel"))
-				if glassShell {
-					bui.GlassControlSurface(cancel, cancel.Hovered(), cancel.Pressed(), false)
-				} else if cancel.Hovered() || cancel.Pressed() {
-					cancel.Background(pal.Hover)
-				}
-				cancel.Children(func() {
-					ui.Text(c, theme.Tr("取消", "Cancel")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-				})
+				cancel := bui.BtnCancel(c, "mm-link-cancel-"+id, bui.PresetOptions{Height: theme.HeightCompact})
 				if cancel.Clicked() {
 					closeLink()
 				}
 
-				okBtn := ui.ButtonBase(c.Key("mm-link-ok-" + id)).Height(theme.HeightCompact).PaddingX(theme.Space12).
-					Radius(theme.RadiusMD).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
-					Label(theme.Tr("确定", "Apply"))
-				if okBtn.Hovered() {
-					okBtn.Background(pal.AccentHover)
-				}
-				okBtn.Children(func() {
-					ui.Text(c, theme.Tr("确定", "Apply")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Paper).SingleLine()
+				okBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:     "mm-link-ok-" + id,
+					Label:  theme.Tr("确定", "Apply"),
+					Style:  bui.ButtonPrimary,
+					Height: theme.HeightCompact,
 				})
-					if okBtn.Clicked() {
-						if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
-							st.applyLink(filtered[st.LinkActiveIdx].RelPath, cb)
-						} else {
-							st.applyLink(st.LinkDraft, cb)
-						}
-						st.focusCanvas(c, cb)
+				if okBtn.Clicked() {
+					if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
+						st.applyLink(filtered[st.LinkActiveIdx].RelPath, cb)
+					} else {
+						st.applyLink(st.LinkDraft, cb)
 					}
+					st.focusCanvas(c, cb)
+				}
 				})
 			})
 		})
@@ -8836,18 +8802,14 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset 
 		btnRow := ui.Row(c.Key("mm-imp-btns-"+id)).FillWidth().Margin(theme.Space6, 0, 0, 0).Gap(theme.Space6)
 		btnRow.Children(func() {
 			if st.canUndoImport(cb) {
-				undoBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-imp-undo-"+id)).Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
-					Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
-					Label(theme.Tr("撤销导入", "Undo Import")))
-				if glassShell {
-					bui.GlassControlSurface(undoBtn, undoBtn.Hovered(), undoBtn.Pressed(), false)
-				} else if undoBtn.Hovered() || undoBtn.Pressed() {
-					undoBtn.Background(pal.Hover)
-				}
-				undoBtn.Children(func() {
-					ui.Text(c, theme.Tr("撤销导入", "Undo Import")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-						TextColor(pal.TextSecondary).SingleLine()
-				})
+				undoBtn := st.keepCanvasButtonFocus(c, bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:       "mm-imp-undo-" + id,
+					Label:    theme.Tr("撤销导入", "Undo Import"),
+					Style:    bui.ButtonSecondary,
+					Height:   theme.HeightCompact,
+					Grow:     1,
+					Truncate: true,
+				}))
 				if undoBtn.Clicked() {
 					st.opUndoImport(cb)
 					st.focusCanvas(c, cb)
@@ -8855,18 +8817,14 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset 
 				}
 			}
 
-			okBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-imp-ok-"+id)).Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
-				Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
-				Label(theme.Tr("知道了", "Got it")))
-			if glassShell {
-				bui.GlassControlSurface(okBtn, okBtn.Hovered(), okBtn.Pressed(), false)
-			} else if okBtn.Hovered() || okBtn.Pressed() {
-				okBtn.Background(pal.Hover)
-			}
-			okBtn.Children(func() {
-				ui.Text(c, theme.Tr("知道了", "Got it")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-					TextColor(pal.Text).SingleLine()
-			})
+			okBtn := st.keepCanvasButtonFocus(c, bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID:       "mm-imp-ok-" + id,
+				Label:    theme.Tr("知道了", "Got it"),
+				Style:    bui.ButtonPrimary,
+				Height:   theme.HeightCompact,
+				Grow:     1,
+				Truncate: true,
+			}))
 			if okBtn.Clicked() {
 				st.ImportResult = nil
 				st.ImportUndoBefore = ""
