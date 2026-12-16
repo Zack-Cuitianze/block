@@ -597,6 +597,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
 		OnPrefetchNote:       w.PrefetchNote,
+		OnOpenInDefaultApp:   w.openInDefaultApp,
 		OnOpenNotesInNewTabs: w.OpenNotesInNewTabs,
 		OnRenameItem:         w.finishSidebarRename,
 		OnMoveItem: func(srcPath, dstDir string) {

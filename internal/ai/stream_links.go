@@ -53,6 +53,14 @@ type aiHostOpenNoteAt interface {
 	OpenNoteAt(absPath string, lineHint, colHint int) error
 }
 
+type aiHostRevealPath interface {
+	RevealPath(absPath string)
+}
+
+type aiHostOpenInBrowser interface {
+	OpenInBrowser(absPath string)
+}
+
 type aiHostRunOnMain interface {
 	RunOnMain(fn func()) bool
 }
@@ -147,7 +155,8 @@ func (c *Controller) resolveAICodeLink(code string) (string, bool) {
 
 // openAILink opens a clicked link or inline file reference from an AI message:
 // - Supported local files open in Block's editor (with line/column hint when present).
-// - External URLs, directories, and unsupported local formats open in the OS default app.
+// - Web pages, directories, and unsupported local formats open in the OS default app.
+// - Programs, scripts Block cannot show, and app bundles are only revealed, never launched.
 func (c *Controller) openAILink(raw string) {
 	target := strings.TrimSpace(raw)
 	if target == "" || strings.HasPrefix(target, "#") {
@@ -174,12 +183,43 @@ func (c *Controller) openAILink(raw string) {
 			})
 			return
 		}
+		reveal := func() {
+			c.runAIMain(func() {
+				if rh, ok := host.(aiHostRevealPath); ok {
+					rh.RevealPath(absPath)
+				}
+			})
+		}
+		// Follow symlinks first so a harmless name cannot hide a program.
+		real, err := filepath.EvalSymlinks(absPath)
+		if err != nil {
+			reveal()
+			return
+		}
+		if isDir && (files.IsPackageBundlePath(absPath) || files.IsPackageBundlePath(real)) {
+			reveal()
+			return
+		}
 		if isDir {
 			_ = mygo.Shell.OpenPath(absPath)
 			return
 		}
-		cf, err := files.ClassifyFile(absPath)
-		if err == nil && (cf.Kind == model.OpenKindMarkdown || cf.Kind == model.OpenKindSource || cf.Kind == model.OpenKindPreview) {
+		info, err := os.Stat(real)
+		if err != nil {
+			reveal()
+			return
+		}
+		route, _, err := files.RouteOpen(real, info, func() (model.ClassifiedFile, error) {
+			return files.ClassifyFile(real)
+		})
+		switch {
+		case err != nil || route == files.RouteReveal:
+			reveal()
+		case route == files.RouteBrowser:
+			if bh, ok := host.(aiHostOpenInBrowser); ok {
+				bh.OpenInBrowser(real)
+			}
+		case route == files.RouteBlock:
 			c.runAIMain(func() {
 				if c.IsFullscreen() {
 					c.SetFullscreen(false)
@@ -191,12 +231,14 @@ func (c *Controller) openAILink(raw string) {
 					openErr = host.OpenNote(absPath, line)
 				}
 				if openErr != nil {
-					go func(p string) { _ = mygo.Shell.OpenPath(p) }(absPath)
+					reveal()
 				}
 			})
-			return
+		default:
+			if err := mygo.Shell.OpenPath(real); err != nil {
+				reveal()
+			}
 		}
-		_ = mygo.Shell.OpenPath(absPath)
 	}()
 }
 

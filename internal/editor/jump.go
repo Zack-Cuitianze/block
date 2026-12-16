@@ -1,9 +1,11 @@
 package editor
 
 import (
+	"net/url"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"block/internal/files"
@@ -221,6 +223,37 @@ func textLineColRuneRange(text string, line0, col1 int) (startRune, endRune int,
 }
 
 // JumpToBlock is used by the outline. Jumping preserves the editing caret.
+// jumpToHeadingAnchor follows a "#heading" link within the note. Punctuation,
+// spaces, and case are ignored so GitHub-style slugs and plain titles both match.
+func (s *Session) jumpToHeadingAnchor(anchor string) {
+	if dec, err := url.PathUnescape(anchor); err == nil {
+		anchor = dec
+	}
+	want := headingAnchorKey(anchor)
+	if want == "" {
+		s.JumpToBlock(0)
+		return
+	}
+	for _, item := range s.Outline() {
+		if headingAnchorKey(item.Title) == want {
+			s.JumpToBlock(item.BlockIndex)
+			return
+		}
+	}
+	if s.onNotify != nil {
+		s.onNotify(theme.Tr("没有找到链接指向的标题", "The linked heading was not found"), "warning")
+	}
+}
+
+func headingAnchorKey(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, text)
+}
+
 func (s *Session) JumpToBlock(idx int) {
 	s.jumpToOutlineBlock(idx, true)
 }

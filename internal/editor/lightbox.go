@@ -419,7 +419,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				return
 			}
 			s.PauseAllVideos()
-			s.openBlockLink(c.Services(), entries[idx].src)
+			s.openMediaExternally(c.Services(), entries[idx].src)
 		},
 	}
 

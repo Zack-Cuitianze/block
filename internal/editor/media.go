@@ -625,6 +625,10 @@ func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
 		s.openInlinePathLink(svc, inlineRaw)
 		return
 	}
+	if anchor := strings.TrimSpace(rawLink); strings.HasPrefix(anchor, "#") {
+		s.jumpToHeadingAnchor(anchor[1:])
+		return
+	}
 	if href := media.WebLink(rawLink); href != "" {
 		s.openExternalURL(svc, href)
 		return
@@ -1233,7 +1237,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				s.OpenMediaLightbox(id)
 			},
 			OnOpenExternal: func() {
-				s.openBlockLink(c.Services(), b.ImageSrc)
+				s.openMediaExternally(c.Services(), b.ImageSrc)
 			},
 		}
 		renderPlayer(player, ctrlState, opts)
@@ -1302,10 +1306,10 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			IconSize: theme.IconAction,
 		})
 		if openBtn.Clicked() {
-			s.openBlockLink(c.Services(), b.ImageSrc)
+			s.openMediaExternally(c.Services(), b.ImageSrc)
 		}
 	})
 	if card.Clicked() {
-		s.openBlockLink(c.Services(), b.ImageSrc)
+		s.openMediaExternally(c.Services(), b.ImageSrc)
 	}
 }

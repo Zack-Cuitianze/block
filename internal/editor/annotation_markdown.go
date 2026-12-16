@@ -58,6 +58,9 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 	s.annotMDOpts.OnLink = func(url string) {
 		if ui.SafeToOpen(url) {
 			s.openExternalURL(svc, url)
+		} else if _, inline := decodeInlinePathLink(url); !inline {
+			// Comments can come from other people: local targets stay inside the notebook.
+			s.openBlockLink(svc, url)
 		}
 	}
 	appUi.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {

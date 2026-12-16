@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -59,6 +60,11 @@ type pathRevealHost interface {
 
 type pathOpenBrowserHost interface {
 	OpenInBrowser(absPath string)
+}
+
+type pathOpenDefaultAppHost interface {
+	// OpenStagedCopy opens a read-only copy, revealing original when no app can.
+	OpenStagedCopy(staged, original string)
 }
 
 type pathRevealDirHost interface {
@@ -1035,87 +1041,45 @@ func (s *Session) resolveInlinePathNow(raw string) resolvedPathTarget {
 	return res
 }
 
-func isMacOSPackageBundleExt(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".app", ".bundle", ".framework", ".pkg", ".kext", ".plugin", ".prefpane", ".xpc", ".xcodeproj", ".xcworkspace":
-		return true
-	default:
-		return false
-	}
-}
-
 func isMacOSPackageBundle(path string) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
-	if isMacOSPackageBundleExt(path) {
+	if files.IsPackageBundlePath(path) {
 		return true
 	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != "" && resolved != path {
-		return isMacOSPackageBundleExt(resolved)
+		return files.IsPackageBundlePath(resolved)
 	}
 	return false
 }
 
-// isExternalOnlyDocOrMediaExt matches document/media formats that should always
-// be handed to the OS default viewer (never opened as raw text source in Block).
-func isExternalOnlyDocOrMediaExt(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".pdf", ".rtf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-		".odt", ".ods", ".odp", ".zip", ".mp3", ".wav", ".m4a", ".flac",
-		".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ogv":
-		return true
-	default:
-		return false
-	}
-}
+const (
+	stagedDirPrefix = "block-open-"
+	stagedDirTTL    = 7 * 24 * time.Hour
+)
 
-func isSafeExternalDocOrMediaExt(path string) bool {
-	if isExternalOnlyDocOrMediaExt(path) {
-		return true
+// cleanupExpiredStagedDirs drops old viewer copies, which can be large and were
+// otherwise left for the OS to clear.
+func cleanupExpiredStagedDirs() {
+	tmp := os.TempDir()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return
 	}
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".txt", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
-		".heic", ".tif", ".tiff", ".epub", ".pages", ".numbers", ".key",
-		".7z", ".rar", ".aac", ".ogg":
-		return true
-	default:
-		return false
-	}
-}
-
-func isExecutableFile(realPath string, info os.FileInfo) bool {
-	return isExecutableFileForOS(runtime.GOOS, realPath, info)
-}
-
-func isExecutableFileForOS(goos, realPath string, info os.FileInfo) bool {
-	if info == nil {
-		return true
-	}
-	if goos != "windows" && info.Mode().Perm()&0111 != 0 {
-		return true
-	}
-	ext := strings.ToLower(filepath.Ext(realPath))
-	switch ext {
-	case ".sh", ".command", ".tool", ".csh", ".zsh", ".bash", ".ksh", ".fish",
-		".exe", ".bat", ".cmd", ".com", ".msi", ".msp", ".mst",
-		".ps1", ".psm1", ".psd1", ".ps1xml",
-		".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".vb",
-		".scr", ".pif", ".lnk", ".url", ".scf", ".cpl",
-		".msc", ".reg", ".hta", ".chm", ".inf", ".ins", ".isp",
-		".application", ".gadget", ".diagcab",
-		".msix", ".appx", ".msixbundle", ".appxbundle",
-		".msh", ".msh1", ".msh2", ".mshxml", ".msh1xml", ".msh2xml",
-		".jar", ".appimage", ".run", ".dmg", ".pkg":
-		return true
-	}
-	if goos == "windows" {
-		switch ext {
-		case ".js":
-			return true
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), stagedDirPrefix) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) < stagedDirTTL {
+			continue
+		}
+		dir := filepath.Join(tmp, e.Name())
+		if copies, err := os.ReadDir(dir); err == nil && len(copies) == 1 && copies[0].Type().IsRegular() {
+			cleanupStagedDir(dir, filepath.Join(dir, copies[0].Name()))
 		}
 	}
-	return false
 }
 
 func cleanupStagedDir(subDir, dstPath string) {
@@ -1161,7 +1125,8 @@ func stageExternalPreviewCopy(realPath string, f *os.File, info os.FileInfo) (st
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
-	subDir, err := os.MkdirTemp("", "block-open-*")
+	cleanupExpiredStagedDirs()
+	subDir, err := os.MkdirTemp("", stagedDirPrefix+"*")
 	if err != nil {
 		return "", err
 	}
@@ -1249,6 +1214,7 @@ type preparedPathAction struct {
 	kind           preparedPathActionKind
 	path           string
 	url            string
+	staged         string // read-only copy of path handed to the default app
 	target         model.VerifiedFileTarget
 	preparedTab    model.PreparedTabTarget
 	hasPreparedTab bool
@@ -1328,10 +1294,35 @@ func prepareStagedExternalAction(realPath string, f *os.File, info os.FileInfo) 
 		}
 		return preparedPathAction{kind: pathActionRevealPath, path: realPath}
 	}
-	return preparedPathAction{kind: pathActionOpenExternalURL, url: localFileURL(stagedPath)}
+	return preparedPathAction{kind: pathActionOpenExternalURL, url: localFileURL(stagedPath), staged: stagedPath, path: realPath}
 }
 
+// resolveMarkdownLocalTarget resolves a Markdown link target. The literal name wins;
+// otherwise "#heading" / "?query" is dropped and a missing ".md" is filled in.
 func resolveMarkdownLocalTarget(rawLink, noteDir, projectRoot string, anchor pathScopeAnchor) resolvedPathTarget {
+	res := resolveMarkdownLocalLiteral(rawLink, noteDir, projectRoot, anchor)
+	if res.exists || res.permErr {
+		return res
+	}
+	base := strings.TrimSpace(rawLink)
+	if i := strings.IndexAny(base, "#?"); i >= 0 {
+		base = base[:i]
+		if base == "" {
+			return res
+		}
+		if hit := resolveMarkdownLocalLiteral(base, noteDir, projectRoot, anchor); hit.exists || hit.permErr {
+			return hit
+		}
+	}
+	if base != "" && !strings.HasSuffix(base, "/") && path.Ext(base) == "" {
+		if hit := resolveMarkdownLocalLiteral(base+".md", noteDir, projectRoot, anchor); hit.exists {
+			return hit
+		}
+	}
+	return res
+}
+
+func resolveMarkdownLocalLiteral(rawLink, noteDir, projectRoot string, anchor pathScopeAnchor) resolvedPathTarget {
 	s := strings.Trim(rawLink, " ")
 	if s == "" || len(s) > 16*1024 || strings.ContainsFunc(s, unicode.IsControl) {
 		return resolvedPathTarget{}
@@ -1396,6 +1387,7 @@ const (
 	openInlinePath confinedOpenMode = iota
 	openMarkdownLink
 	openFileEmbed
+	openExternally
 )
 
 func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, hasHost bool) preparedPathAction {
@@ -1450,11 +1442,6 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 		return preparedPathAction{}
 	}
 
-	// Handle executables FIRST before opening, classifying, or handing to OS viewer.
-	if isExecutableFile(res.absPath, linfo) || isExecutableFile(realAbsPath, linfo) {
-		return preparedPathAction{kind: pathActionRevealPath, path: realAbsPath}
-	}
-
 	f, fInfo, err := files.OpenRootRegularNonBlockNoFollow(root, resolvedRel)
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
@@ -1466,9 +1453,6 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 
 	if !os.SameFile(linfo, fInfo) {
 		return preparedPathAction{}
-	}
-	if isExecutableFile(res.absPath, fInfo) || isExecutableFile(realAbsPath, fInfo) {
-		return preparedPathAction{kind: pathActionRevealPath, path: realAbsPath}
 	}
 
 	verified := model.VerifiedFileTarget{
@@ -1492,59 +1476,32 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 		}
 		return preparedPathAction{kind: pathActionOpenClassified, target: verified, classified: cf}
 	}
-	if mode == openMarkdownLink {
-		if files.IsMarkdown(realAbsPath) && hasHost {
-			cf, cfErr := files.ClassifyFileHandle(realAbsPath, f, fInfo)
-			if cfErr != nil {
-				if errors.Is(cfErr, fs.ErrPermission) {
-					return preparedPathAction{kind: pathActionPermissionDenied}
-				}
-				return preparedPathAction{}
-			}
-			if !files.IsEditableMarkdown(realAbsPath, cf) {
-				return preparedPathAction{kind: pathActionRevealPath, path: realAbsPath}
-			}
-			return preparedPathAction{
-				kind:       pathActionOpenClassified,
-				target:     verified,
-				classified: cf,
-			}
-		}
-		if files.IsHTMLPath(realAbsPath) {
-			// Open the original: a staged copy would lose its relative CSS, scripts, and images.
-			return preparedPathAction{kind: pathActionOpenBrowser, path: realAbsPath}
-		}
-		if isSafeExternalDocOrMediaExt(realAbsPath) {
-			return prepareStagedExternalAction(realAbsPath, f, fInfo)
-		}
-		// Other types fall through: open in a tab when Block can show them, else reveal.
-	}
+	return routePathAction(verified, f, res, mode == openExternally, hasHost)
+}
 
-	if isExternalOnlyDocOrMediaExt(realAbsPath) {
-		return prepareStagedExternalAction(realAbsPath, f, fInfo)
+// routePathAction applies files.RouteOpen to a verified, already opened file.
+// external skips Block for an explicit "open in default app" command.
+func routePathAction(target model.VerifiedFileTarget, f *os.File, res resolvedPathTarget, external, hasHost bool) preparedPathAction {
+	path, info := target.AbsPath, target.FileInfo
+	var classify func() (model.ClassifiedFile, error)
+	if hasHost && !external {
+		classify = func() (model.ClassifiedFile, error) { return files.ClassifyFileHandle(path, f, info) }
 	}
-	if hasHost {
-		cf, cfErr := files.ClassifyFileHandle(realAbsPath, f, fInfo)
-		if cfErr != nil {
-			if errors.Is(cfErr, fs.ErrPermission) {
-				return preparedPathAction{kind: pathActionPermissionDenied}
-			}
-			return preparedPathAction{}
-		}
-		if cf.Kind == model.OpenKindMarkdown || cf.Kind == model.OpenKindSource || cf.Kind == model.OpenKindPreview {
-			return preparedPathAction{
-				kind:       pathActionOpenClassified,
-				target:     verified,
-				classified: cf,
-				line:       res.line,
-				col:        res.col,
-			}
-		}
+	route, cf, err := files.RouteOpen(path, info, classify)
+	if err != nil && errors.Is(err, fs.ErrPermission) {
+		return preparedPathAction{kind: pathActionPermissionDenied}
 	}
-	if isSafeExternalDocOrMediaExt(realAbsPath) {
-		return prepareStagedExternalAction(realAbsPath, f, fInfo)
+	switch route {
+	case files.RouteBlock:
+		return preparedPathAction{kind: pathActionOpenClassified, target: target, classified: cf, line: res.line, col: res.col}
+	case files.RouteBrowser:
+		// Open the original: a staged copy would lose its relative CSS, scripts, and images.
+		return preparedPathAction{kind: pathActionOpenBrowser, path: path}
+	case files.RouteDefaultApp:
+		return prepareStagedExternalAction(path, f, info)
+	default:
+		return preparedPathAction{kind: pathActionRevealPath, path: path}
 	}
-	return preparedPathAction{kind: pathActionRevealPath, path: realAbsPath}
 }
 
 func prepareAbsoluteTargetAction(res resolvedPathTarget, hasHost bool) preparedPathAction {
@@ -1579,11 +1536,6 @@ func prepareAbsoluteTargetAction(res resolvedPathTarget, hasHost bool) preparedP
 		return preparedPathAction{}
 	}
 
-	// Handle executables FIRST before opening, classifying, or handing to OS viewer.
-	if isExecutableFile(realPath, realInfo) {
-		return preparedPathAction{kind: pathActionRevealPath, path: realPath}
-	}
-
 	// Open once with O_NONBLOCK|O_NOFOLLOW to check readability and prevent TOCTOU swaps.
 	f, fInfo, err := files.OpenRegularNonBlockNoFollow(realPath)
 	if err != nil {
@@ -1597,40 +1549,12 @@ func prepareAbsoluteTargetAction(res resolvedPathTarget, hasHost bool) preparedP
 	if !os.SameFile(realInfo, fInfo) {
 		return preparedPathAction{}
 	}
-	if isExecutableFile(realPath, fInfo) {
-		return preparedPathAction{kind: pathActionRevealPath, path: realPath}
-	}
-
-	if isExternalOnlyDocOrMediaExt(realPath) {
-		return prepareStagedExternalAction(realPath, f, fInfo)
-	}
-	if hasHost {
-		cf, cfErr := files.ClassifyFileHandle(realPath, f, fInfo)
-		if cfErr != nil {
-			if errors.Is(cfErr, fs.ErrPermission) {
-				return preparedPathAction{kind: pathActionPermissionDenied}
-			}
-			return preparedPathAction{}
-		}
-		if cf.Kind == model.OpenKindMarkdown || cf.Kind == model.OpenKindSource || cf.Kind == model.OpenKindPreview {
-			return preparedPathAction{
-				kind: pathActionOpenClassified,
-				target: model.VerifiedFileTarget{
-					AbsPath:         realPath,
-					FileInfo:        fInfo,
-					FileIdentity:    files.FileIdentityToken(fInfo, f),
-					EnforceIdentity: true,
-				},
-				classified: cf,
-				line:       res.line,
-				col:        res.col,
-			}
-		}
-	}
-	if isSafeExternalDocOrMediaExt(realPath) {
-		return prepareStagedExternalAction(realPath, f, fInfo)
-	}
-	return preparedPathAction{kind: pathActionRevealPath, path: realPath}
+	return routePathAction(model.VerifiedFileTarget{
+		AbsPath:         realPath,
+		FileInfo:        fInfo,
+		FileIdentity:    files.FileIdentityToken(fInfo, f),
+		EnforceIdentity: true,
+	}, f, res, false, hasHost)
 }
 
 func prepareResolvedPathAction(res resolvedPathTarget, hasHost bool) preparedPathAction {
@@ -1688,6 +1612,10 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		}
 		s.revealDirectory(act.path)
 	case pathActionOpenExternalURL:
+		if dh, ok := s.host.(pathOpenDefaultAppHost); ok && act.staged != "" {
+			dh.OpenStagedCopy(act.staged, act.path)
+			return
+		}
 		if act.url != "" {
 			s.openExternalURL(svc, act.url)
 		}
@@ -1728,7 +1656,7 @@ func (s *Session) runPathAction(svc ui.Services, work func(noteDir, projRoot str
 	noteDir := s.mediaDir()
 	projRoot := s.projectRootDir()
 	anchor := s.pathScopeSnapshot(noteDir, projRoot)
-	hasHost := s.host != nil
+	_, hasHost := s.host.(pathOpenClassifiedHost)
 
 	asyncHost, canAsync := s.host.(pathAsyncHost)
 	if !canAsync || testing.Testing() || appUi.IsProbeEnabled() {
@@ -1800,16 +1728,29 @@ func (s *Session) CheckLocalLinkExists(rawLink string) (known bool, exists bool)
 	return true, true
 }
 
-// openLocalMarkdownLink opens an ordinary Markdown local link using the exact same
-// root-confined relative path policy, executable-first check, and staged external
-// viewer handling as inline relative paths.
+// openLocalMarkdownLink opens an ordinary Markdown local link using the same
+// root-confined path policy and files.RouteOpen rules as inline relative paths.
 func (s *Session) openLocalMarkdownLink(svc ui.Services, rawLink string) {
+	s.openLocalLinkAs(svc, rawLink, openMarkdownLink)
+}
+
+// openMediaExternally serves the explicit "open in default app" commands, which
+// must leave Block even though Block can show the file.
+func (s *Session) openMediaExternally(svc ui.Services, src string) {
+	if media.WebLink(src) != "" || s.OnOpenLocalLink != nil {
+		s.openBlockLink(svc, src)
+		return
+	}
+	s.openLocalLinkAs(svc, src, openExternally)
+}
+
+func (s *Session) openLocalLinkAs(svc ui.Services, rawLink string, mode confinedOpenMode) {
 	if s == nil || s.previewMedia != nil || strings.TrimSpace(rawLink) == "" {
 		return
 	}
 	s.runPathAction(svc, func(noteDir, projRoot string, anchor pathScopeAnchor, hasHost bool) preparedPathAction {
 		res := resolveMarkdownLocalTarget(rawLink, noteDir, projRoot, anchor)
-		act := prepareConfinedTargetAction(res, openMarkdownLink, hasHost)
+		act := prepareConfinedTargetAction(res, mode, hasHost)
 		if act.kind == pathActionNone && !res.exists && !res.permErr {
 			return preparedPathAction{kind: pathActionNotFound}
 		}

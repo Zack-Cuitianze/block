@@ -217,6 +217,12 @@ func (h *quickSessionHost) OpenInBrowser(absPath string) {
 	}
 }
 
+func (h *quickSessionHost) OpenStagedCopy(staged, original string) {
+	if dh, ok := h.q.host.(interface{ OpenStagedCopy(staged, original string) }); ok {
+		dh.OpenStagedCopy(staged, original)
+	}
+}
+
 func (h *quickSessionHost) RevealDirectory(absPath string) {
 	if h.q.host != nil {
 		if dh, ok := h.q.host.(interface{ RevealDirectory(string) }); ok {

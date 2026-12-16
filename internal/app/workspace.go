@@ -2848,6 +2848,41 @@ func (w *Workspace) OpenInBrowser(absPath string) {
 	}()
 }
 
+// OpenStagedCopy opens a verified read-only copy in the OS default app. When no
+// app takes it, the original is shown in its folder instead of failing silently.
+func (w *Workspace) OpenStagedCopy(staged, original string) {
+	go func() {
+		if !mygo.App.IsReady() {
+			return
+		}
+		if err := mygo.Shell.OpenPath(staged); err != nil {
+			files.LogWarnf("open file in default app failed: path=%s err=%v", original, err)
+			w.RunOnMain(func() { w.revealInShell(original) })
+		}
+	}()
+}
+
+// openInDefaultApp serves the explicit "open in default app" commands. Web pages
+// go to the browser because Block itself may be the registered HTML app.
+func (w *Workspace) openInDefaultApp(absPath string) {
+	if absPath == "" || !mygo.App.IsReady() {
+		return
+	}
+	if files.IsWebPagePath(absPath) {
+		w.OpenInBrowser(absPath)
+		return
+	}
+	go func() {
+		if err := mygo.Shell.OpenPath(absPath); err != nil {
+			files.LogWarnf("open file in default app failed: path=%s err=%v", absPath, err)
+			w.RunOnMain(func() {
+				w.notify(theme.Tr("没有能打开此文件的默认应用", "No default app could open this file"), "error")
+				w.RequestRedraw()
+			})
+		}
+	}()
+}
+
 // PrepareRevealDirectory resolves whether absPath belongs to the active notebook
 // on a background goroutine so ApplyPreparedRevealDirectory does no blocking I/O.
 func (w *Workspace) PrepareRevealDirectory(absPath string) model.PreparedDirectoryTarget {
@@ -9430,7 +9465,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnOpenExternal: func() {
 					if activeTab != "" {
 						if mygo.App.IsReady() {
-							_ = mygo.Shell.OpenPath(activeTab)
+							w.openInDefaultApp(activeTab)
 						} else {
 							c.OpenURL(LocalFileURL(activeTab))
 						}
@@ -9842,11 +9877,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 																mygo.Shell.ShowItemInFolder(p)
 															}
 														},
-														func(p string) {
-															if mygo.App.IsReady() {
-																_ = mygo.Shell.OpenPath(p)
-															}
-														},
+														w.openInDefaultApp,
 													)
 												}
 											case activeSess != nil && w.noteSourceActive(activeTab):
@@ -10706,6 +10737,7 @@ func (w *Workspace) renderSidebarColumn(
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
 		OnPrefetchNote: w.PrefetchNote,
+		OnOpenInDefaultApp:   w.openInDefaultApp,
 		OnOpenNotesInNewTabs: func(paths []string) {
 			if isDrawer {
 				w.mu.Lock()

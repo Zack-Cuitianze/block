@@ -16,7 +16,6 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -368,6 +367,7 @@ type SidebarProps struct {
 	OnOpenNote              func(path string, inNewTab bool)
 	OnPrefetchNote          func(path string)
 	OnOpenNotesInNewTabs    func(paths []string)
+	OnOpenInDefaultApp      func(path string)
 	OnRenameItem            func(oldPath, newName string) error
 	OnMoveItem              func(srcPath, dstDir string)
 	OnMoveItems             func(srcPaths []string, dstDir string)
@@ -2673,12 +2673,8 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							Icon:  &icOpenDefault,
 							OnClick: func() {
 								p.State.ClosePopups()
-								if targetPath != "" && mygo.App.IsReady() {
-									go func(target string) {
-										if err := mygo.Shell.OpenPath(target); err != nil {
-											files.LogWarnf("open file in default app failed: path=%s err=%v", target, err)
-										}
-									}(targetPath)
+								if p.OnOpenInDefaultApp != nil {
+									p.OnOpenInDefaultApp(targetPath)
 								}
 							},
 						},

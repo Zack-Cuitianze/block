@@ -912,9 +912,7 @@ func (s *Session) renderMarkdownPreviewSpans(
 					if linkClicked != nil {
 						*linkClicked = true
 					}
-					if s.OnOpenURL != nil {
-						s.OnOpenURL(href)
-					}
+					s.openExternalURL(c.Services(), href)
 				}
 			}
 		}

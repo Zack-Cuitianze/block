@@ -6116,7 +6116,7 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 	case cmdOpenExternal:
 		if b.Kind == model.BlockImage && strings.TrimSpace(b.ImageSrc) != "" {
 			s.PauseAllVideos()
-			s.openBlockLink(svc, b.ImageSrc)
+			s.openMediaExternally(svc, b.ImageSrc)
 		}
 		return
 	case cmdAlignLeft, cmdAlignCenter, cmdAlignRight:
