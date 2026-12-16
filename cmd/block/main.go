@@ -1041,6 +1041,12 @@ func main() {
 					hiddenByApp = true
 					w.Hide()
 				}
+				// Clear controller visibility too. Otherwise a hidden panel can
+				// suppress workspace activation or consume the next shortcut.
+				if ws.QuickNote().IsVisible() {
+					ws.QuickNote().Hide()
+				}
+				ws.SearchWindow().Hide()
 			}, func() {
 				if hiddenByApp && !panelRequested && !mygo.App.IsHidden() {
 					openMainWindow()

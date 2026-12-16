@@ -19,7 +19,7 @@ const (
 )
 
 // configureQuickWindow configures Quick Note as an activating floating window
-// on macOS: it stays on screen when the app is hidden (⌘H, Raycast "Hide App"),
+// on macOS: it hides with Block,
 // floats across all Spaces including full-screen apps, and keeps MyGoSurfaceView
 // as first responder. Using a regular activating NSWindow (instead of a
 // non-activating NSPanel) makes Quick Note the app's main/key window while
@@ -35,7 +35,7 @@ func configureQuickWindow(win *mygo.Window) {
 			return
 		}
 		nsWin := objc.ID(handle)
-		nsWin.Send(objc.RegisterName("setCanHide:"), false)
+		nsWin.Send(objc.RegisterName("setCanHide:"), true)
 		behavior := uintptr(quickCollectionCanJoinAllSpaces | quickCollectionFullScreenAuxiliary | quickCollectionIgnoresCycle | quickCollectionTransient)
 		nsWin.Send(objc.RegisterName("setCollectionBehavior:"), behavior)
 		ensureSurfaceFirstResponderMain(win)
