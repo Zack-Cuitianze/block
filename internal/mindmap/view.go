@@ -5242,17 +5242,18 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					locking := isMindMapPeerLocking(pres)
 					sum, hasSum := st.DescribeTarget(peer.Target)
 					label := mindMapPeerDisplayName(peer.Name)
+					where := ""
 					if hasSum {
 						if len(st.sheets) > 1 || sheetIdx != st.active {
-							label += " · " + truncateRunes(sum.SheetName, 8)
+							where = truncateRunes(sum.SheetName, 8)
 						}
 						if sum.HasNode && sum.NodeText != "" {
-							label += " · " + truncateRunes(sum.NodeText, 8)
+							where += theme.Tr("「"+truncateRunes(sum.NodeText, 8)+"」", " “"+truncateRunes(sum.NodeText, 8)+"”")
 						} else if hint := mindMapPeerModeHint(pres); hint != "" {
-							label += " · " + hint
+							where = strings.TrimSpace(where + " " + hint)
 						}
 					} else if hint := mindMapPeerModeHint(pres); hint != "" {
-						label += " · " + hint
+						where = hint
 					}
 					tip := theme.Tr("点击定位到协作者位置", "Click to jump to collaborator")
 					if hasSum {
@@ -5273,7 +5274,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						Cursor(ui.CursorPointer).
 						KeepFocus().
 						Shrink(0).
-						Label(label)
+						Label(strings.TrimSpace(label + " " + where))
 					if chipBtn.Hovered() {
 						chipBtn.Background(peer.Color.Alpha(0.22)).Border(1, peer.Color)
 					}
@@ -5288,6 +5289,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							FontWeight(theme.WeightControl).
 							TextColor(pal.Text).
 							SingleLine()
+						if where != "" {
+							ui.Text(c, strings.TrimSpace(where)).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+						}
 					})
 					if chipBtn.Clicked() {
 						if st.FocusPeerTarget(peer.Target) {
@@ -7550,7 +7554,15 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			if wide {
 				mapDivider(c)
 			}
-			if st.mapButton(c, "mm-hud-fit-"+id, icons.MapFit, theme.Tr("适配画布 · "+mmShortcutLabel("⌘0", "Ctrl+0"), "Fit canvas · "+mmShortcutLabel("⌘0", "Ctrl+0")), false).Clicked() {
+			if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
+				ID:       "mm-hud-fit-" + id,
+				Label:    theme.Tr("适配画布", "Fit canvas"),
+				Tooltip:  theme.Tr("适配画布", "Fit canvas"),
+				Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
+				Size:     theme.GlassCapsuleBtnSize,
+				IconSize: theme.IconRow,
+				Radius:   theme.RadiusPill,
+			})).Clicked() {
 				st.FitCanvas()
 				st.focusCanvas(c, cb)
 			}

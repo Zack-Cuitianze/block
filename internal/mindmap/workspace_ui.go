@@ -319,9 +319,9 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 								verb = theme.Tr("正在编写", "Editing")
 							}
 							if okSum && sum.HasNode && sum.NodeText != "" {
-								tipLines = append(tipLines, fmt.Sprintf("%s · %s「%s」", pName, verb, sum.NodeText))
+								tipLines = append(tipLines, fmt.Sprintf(theme.Tr("%s %s「%s」", "%s: %s “%s”"), pName, verb, sum.NodeText))
 							} else {
-								tipLines = append(tipLines, fmt.Sprintf("%s · %s", pName, verb))
+								tipLines = append(tipLines, fmt.Sprintf(theme.Tr("%s %s", "%s: %s"), pName, verb))
 							}
 						}
 						bui.Tooltip(c, btn, strings.Join(tipLines, "\n"))
@@ -768,7 +768,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 				if len(sps) > 1 {
 					peerHint = fmt.Sprintf("%s +%d", pName, len(sps)-1)
 				} else if isMindMapPeerTargetLocking(sps[0]) {
-					peerHint = pName + " · " + theme.Tr("编辑中", "Editing")
+					peerHint = pName + theme.Tr(" 编辑中", ": editing")
 				} else {
 					peerHint = pName
 				}

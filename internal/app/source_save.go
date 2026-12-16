@@ -198,11 +198,11 @@ func writeSourceTextToDisk(p sourceWriteParams, text string, snap *codeed.Snapsh
 				if draftErr := p.recovery.Save(p.path, draft, p.expectedFP, p.encoding); draftErr != nil {
 					label := theme.Tr("恢复草稿写入失败", "Could not save recovery draft")
 					err = errors.Join(err, fmt.Errorf("%s: %w", label, draftErr))
-					statusMsg += " · " + label + " · " + sourceSaveErrorText(draftErr)
+					statusMsg += theme.Tr("；", "; ") + label + theme.Tr("：", ": ") + sourceSaveErrorText(draftErr)
 				} else {
 					label := theme.Tr("本地修改已保留为恢复草稿", "Local edits kept in a recovery draft")
-					err = fmt.Errorf("%w · %s", err, label)
-					statusMsg += " · " + label
+					err = fmt.Errorf("%w; %s", err, label)
+					statusMsg += theme.Tr("；", "; ") + label
 				}
 			}()
 		}

@@ -64,7 +64,7 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 		for _, t := range m.Contributes.Themes {
 			label := m.Name.Resolve(loc)
 			if title := t.Title.Resolve(loc); len(m.Contributes.Themes) > 1 && title != "" && title != label {
-				label += " · " + title
+				label += theme.Tr("：", ": ") + title
 			}
 			if !a.Enabled {
 				label += theme.Tr("（选择并启用）", " (Enable)")

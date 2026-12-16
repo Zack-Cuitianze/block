@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/theme"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -699,21 +700,21 @@ func mindMapPeerModeHint(p PeerNodePresence) string {
 	}
 	switch p.Mode {
 	case "edit":
-		return theme.Tr("编辑中 · 已锁定", "Editing · Locked")
+		return theme.Tr("编辑中（已锁定）", "Editing (locked)")
 	case "outedit":
-		return theme.Tr("大纲编辑 · 已锁定", "Outline · Locked")
+		return theme.Tr("大纲编辑（已锁定）", "Outline (locked)")
 	case "link":
-		return theme.Tr("编辑链接 · 已锁定", "Link · Locked")
+		return theme.Tr("编辑链接（已锁定）", "Link (locked)")
 	case "drag":
-		return theme.Tr("拖拽中 · 已锁定", "Moving · Locked")
+		return theme.Tr("拖拽中（已锁定）", "Moving (locked)")
 	case "src":
 		if p.Editing {
-			return theme.Tr("源码·编辑中", "Source · editing")
+			return theme.Tr("正在编辑源码", "Editing source")
 		}
 		return theme.Tr("源码", "Source")
 	case "out":
 		if p.Editing {
-			return theme.Tr("大纲·编辑中", "Outline · editing")
+			return theme.Tr("正在编辑大纲", "Editing outline")
 		}
 		return theme.Tr("大纲", "Outline")
 	default:
@@ -996,12 +997,8 @@ func paintMindMapPeerBadge(
 	ink := theme.CollabBadgeForeground(col)
 	editing := isMindMapPeerActivelyEditing(peer)
 	locking := isMindMapPeerLocking(peer) && !peer.FoldedHint
-	label := mindMapPeerDisplayName(peer.Name)
-	if hint := mindMapPeerModeHint(peer); hint != "" {
-		label += " · " + hint
-	}
-	sp := ui.Span{Text: label, Size: theme.FontMicro, Weight: theme.WeightControl, Color: ink}
-	tw, th := p.MeasureText(0, sp)
+	spans := bui.CollabFlagSpans(mindMapPeerDisplayName(peer.Name), mindMapPeerModeHint(peer), ink)
+	tw, th := p.MeasureText(0, spans...)
 	const padX float32 = 6
 	const padY float32 = 2.5
 	dotBlockW := float32(8)
@@ -1051,7 +1048,7 @@ func paintMindMapPeerBadge(
 	} else {
 		p.Fill(ui.Rect{X: pillR.X + padX, Y: cy - 2, W: 4, H: 4}, ink.Alpha(0.85), theme.RadiusPill)
 	}
-	p.RichText(pillR.X+padX+dotBlockW, cy-th*0.5, 0, sp)
+	p.RichText(pillR.X+padX+dotBlockW, cy-th*0.5, 0, spans...)
 	return pillR
 }
 

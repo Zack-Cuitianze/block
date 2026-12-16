@@ -123,10 +123,10 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 		}
 		tooltip := theme.Tr("思维导图源码", "Mind map source")
 		if sheetLabel != "" {
-			tooltip += " · " + sheetLabel
+			tooltip += theme.Tr("：", ": ") + sheetLabel
 		}
 		if firstLine != "" {
-			tooltip += " · " + truncateRunes(firstLine, 48)
+			tooltip += "\n" + truncateRunes(firstLine, 48)
 		}
 		return SelectionSnapshot{
 			Key:           key,
@@ -189,7 +189,7 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 	var tipParts []string
 	tipHeader := theme.Tr("思维导图", "Mind map")
 	if sheetLabel != "" {
-		tipHeader += " · " + sheetLabel
+		tipHeader += theme.Tr("：", ": ") + sheetLabel
 	}
 	tipParts = append(tipParts, tipHeader)
 	if len(nodes) == 1 {

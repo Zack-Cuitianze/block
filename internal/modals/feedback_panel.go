@@ -622,9 +622,8 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 				ui.Text(c, theme.Tr("附带脱敏日志", "Masked log")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(labelFG).SingleLine().Shrink(0)
-				ui.Text(c, theme.Tr("· 不含笔记", "· No notes")).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				internalui.SemanticTag(c, internalui.TagOptions{Label: theme.Tr("不含笔记", "No notes"), Compact: true, Truncate: true}).
+					Shrink(1).MinWidth(0)
 			})
 			if hasLog {
 				ui.Row(c).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {

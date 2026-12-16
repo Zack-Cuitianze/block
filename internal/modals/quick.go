@@ -2360,7 +2360,7 @@ func (q *QuickNoteController) renderPager(c *ui.Context, active int, names [quic
 
 			tip := pageName
 			if name := strings.TrimSpace(names[slot]); name != "" {
-				tip = fmt.Sprintf("%s · %d", name, slot+1)
+				tip = name
 			}
 			internalui.RichTooltip(c, btn, internalui.TooltipSpec{
 				Placement: internalui.TooltipBelow,

@@ -184,7 +184,7 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 	active := p.CollabAnyActive
 	label := theme.Tr("协同工作", "Collaboration")
 	if active && p.CollabStatusText != "" {
-		label += " · " + p.CollabStatusText
+		label += theme.Tr("，", ", ") + p.CollabStatusText
 	}
 	var tipSpec *bui.TooltipSpec
 	if !p.CollabOpen {
@@ -214,7 +214,7 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 				})
 			} else if !p.CollabActive && p.CollabTotalCount > 0 {
 				rows = append(rows, bui.TooltipRow{
-					Detail: fmt.Sprintf(theme.Tr("当前笔记未开启 · 共 %d 篇正在协同", "Current note not shared · %d active"), p.CollabTotalCount),
+					Detail: fmt.Sprintf(theme.Tr("当前笔记未开启，共 %d 篇正在协同", "Current note not shared, %d active"), p.CollabTotalCount),
 				})
 			}
 		}
@@ -309,7 +309,7 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 		if link.Role == collab.RoleView {
 			role = theme.Tr("只读查看", "view only")
 		}
-		ok, _ := bui.ConfirmDialog(c, &open, bui.ConfirmDialogOptions{ID: "collab-join", Width: 400, Title: fmt.Sprintf(theme.Tr("加入「%s」？", "Join “%s”?"), name), Description: fmt.Sprintf(theme.Tr("来自 %s 的邀请，加入后可%s。", "Invitation from %s · %s"), u.Host, role), ConfirmLabel: theme.Tr("加入协同", "Join")})
+		ok, _ := bui.ConfirmDialog(c, &open, bui.ConfirmDialogOptions{ID: "collab-join", Width: 400, Title: fmt.Sprintf(theme.Tr("加入「%s」？", "Join “%s”?"), name), Description: fmt.Sprintf(theme.Tr("来自 %s 的邀请，加入后可%s。", "Invitation from %s (%s)"), u.Host, role), ConfirmLabel: theme.Tr("加入协同", "Join")})
 		if !open {
 			wc.invite = nil
 		}
@@ -535,15 +535,15 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 	folderName := filepath.Base(f.dir)
 
 	heading := fmt.Sprintf(theme.Tr("文件夹「%s」协同中", "Sharing folder “%s”"), folderName)
-	desc := fmt.Sprintf(theme.Tr("共 %d 篇笔记 · 拿到链接的人可浏览并编辑已有笔记。", "%d notes · Guests can browse and edit existing notes."), f.noteCount)
+	desc := fmt.Sprintf(theme.Tr("共 %d 篇笔记，拿到链接的人可浏览并编辑已有笔记。", "%d notes. Guests can browse and edit existing notes."), f.noteCount)
 	if readOnlyDefault {
-		desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记 · 拿到链接的人可浏览并只读查看。", "%d notes · Guests can browse in view-only mode."), f.noteCount)
+		desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，拿到链接的人可浏览并只读查看。", "%d notes. Guests can browse in view-only mode."), f.noteCount)
 	}
 	if public {
 		if readOnlyDefault {
-			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记 · 可通过公网只读浏览整个文件夹。", "%d notes · View-only folder access over the internet."), f.noteCount)
+			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，可通过公网只读浏览整个文件夹。", "%d notes. View-only folder access over the internet."), f.noteCount)
 		} else {
-			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记 · 可通过公网浏览并编辑已有笔记。", "%d notes · Edit existing notes over the internet."), f.noteCount)
+			desc = fmt.Sprintf(theme.Tr("共 %d 篇笔记，可通过公网浏览并编辑已有笔记。", "%d notes. Edit existing notes over the internet."), f.noteCount)
 		}
 	}
 	switch {
@@ -561,7 +561,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 	}
 	mergedPeers := wc.mergedFolderPeers(f)
 	if ready && len(mergedPeers) == 2 {
-		heading = fmt.Sprintf(theme.Tr("正在与%s协同「%s」", "Sharing with %s · “%s”"), wc.mgr.DisplayNameForGuest(mergedPeers[1].GuestID, mergedPeers[1].Name), folderName)
+		heading = fmt.Sprintf(theme.Tr("正在与%s协同「%s」", "Sharing with %s in “%s”"), wc.mgr.DisplayNameForGuest(mergedPeers[1].GuestID, mergedPeers[1].Name), folderName)
 	} else if ready && len(mergedPeers) > 2 {
 		heading = fmt.Sprintf(theme.Tr("%d 人正在协同「%s」", "%d online in “%s”"), len(mergedPeers), folderName)
 	}
@@ -1187,13 +1187,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					} else if isEditing {
 						subtitle = theme.Tr("正在编写", "Editing")
 					}
-					if p.DeviceHint != "" {
-						if subtitle != "" {
-							subtitle += " · " + p.DeviceHint
-						} else {
-							subtitle = p.DeviceHint
-						}
-					}
+					deviceHint := p.DeviceHint
 					canJump := inCurrentNote || (folderDir != "" && p.ActiveRelPath != "")
 					infoBtn := ui.ButtonBase(c.Key(key+"-jump")).Grow(1).MinWidth(0).Radius(theme.RadiusSM).
 						Padding(theme.Space2, theme.Space4).AlignItems(ui.Center).Label(displayName)
@@ -1208,13 +1202,20 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
 							bui.FadeText(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.Text)
-							if subtitle != "" {
+							if subtitle != "" || deviceHint != "" {
 								subCol := pal.TextSecondary
 								if isEditing {
 									subCol = dotColor
 								}
-								bui.FadeText(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(subCol)
+								ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+									if subtitle != "" {
+										bui.FadeText(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											TextColor(subCol).Shrink(1).MinWidth(0)
+									}
+									if deviceHint != "" {
+										bui.SemanticTag(c, bui.TagOptions{Label: deviceHint, Compact: true, Truncate: true}).Shrink(1).MinWidth(0)
+									}
+								})
 							}
 						})
 					})
@@ -1336,7 +1337,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 				snap := f.client.Snapshot()
 				itemReady := snap.Phase == collab.PhaseConnected
 				itemName := filepath.Base(dir)
-				meta := fmt.Sprintf(theme.Tr("文件夹 · %d 篇", "Folder · %d"), f.noteCount)
+				meta := fmt.Sprintf(theme.Tr("%d 篇", "%d notes"), f.noteCount)
 				dotColor := pal.Warning
 				if itemReady || snap.Phase == collab.PhaseConnecting {
 					dotColor = pal.Accent
@@ -1345,13 +1346,14 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 				ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
 					jumpBtn := ui.ButtonBase(c.Key(rowKey + "-open")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-						Label(itemName + " · " + meta)
+						Label(itemName + theme.Tr("，文件夹，", ", folder, ") + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
 					bui.ChoiceRowSurface(jumpBtn, false, hov, prs, false)
 					jumpBtn.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							TextColor(pal.Text).Grow(1).MinWidth(0)
+						bui.SemanticTag(c, bui.TagOptions{Label: theme.Tr("文件夹", "Folder"), Compact: true})
 						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
@@ -1410,7 +1412,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 				ui.Row(c.Key(rowKey)).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
 					jumpBtn := ui.ButtonBase(c.Key(rowKey + "-open")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 						PaddingX(theme.Space8).Gap(theme.Space8).Radius(theme.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-						Label(itemName + " · " + meta)
+						Label(itemName + theme.Tr("，", ", ") + meta)
 					hov, prs := jumpBtn.Hovered(), jumpBtn.Pressed()
 					bui.ChoiceRowSurface(jumpBtn, false, hov, prs, false)
 					jumpBtn.Children(func() {
@@ -1623,17 +1625,16 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 				dropState = &bui.DropdownSelectState{Compact: true}
 				d.guestDrops[g.GuestID] = dropState
 			}
-			var metaParts []string
+			var metaTags []string
 			if g.Alias != "" && g.SelfName != "" && g.SelfName != g.Alias {
-				metaParts = append(metaParts, g.SelfName)
+				metaTags = append(metaTags, g.SelfName)
 			}
 			if g.DeviceHint != "" {
-				metaParts = append(metaParts, g.DeviceHint)
+				metaTags = append(metaTags, g.DeviceHint)
 			}
 			if seen := formatGuestLastSeen(g.LastSeenAt); seen != "" {
-				metaParts = append(metaParts, seen)
+				metaTags = append(metaTags, seen)
 			}
-			metaText := strings.Join(metaParts, " · ")
 
 			bui.SettingsRowFrame(ui.Row(c.Key(rowKey))).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(theme.Space8, theme.Space8).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
@@ -1672,9 +1673,12 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
 						bui.FadeText(c, displayName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							FontWeight(theme.WeightControl).TextColor(pal.Text)
-						if metaText != "" {
-							bui.FadeText(c, metaText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary)
+						if len(metaTags) > 0 {
+							ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Clip().Children(func() {
+								for _, t := range metaTags {
+									bui.SemanticTag(c, bui.TagOptions{Label: t, Compact: true, Truncate: true}).Shrink(1).MinWidth(0)
+								}
+							})
 						}
 					})
 					if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{

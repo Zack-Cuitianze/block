@@ -182,7 +182,7 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 				add("languages", v.ID, v.Name.Resolve(loc))
 			}
 			for _, v := range c.FileViewers {
-				add("viewers", v.ID, v.Title.Resolve(loc)+" · "+strings.Join(v.Extensions, ", "))
+				add("viewers", v.ID, v.Title.Resolve(loc)+" ("+strings.Join(v.Extensions, ", ")+")")
 			}
 			for _, v := range c.URIHandlers {
 				add("uri_handlers", v.Action, v.Title.Resolve(loc))

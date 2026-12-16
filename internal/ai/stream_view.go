@@ -1958,11 +1958,9 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			} else if st.Done {
 				statusBase = theme.Tr("已完成", "Completed")
 			}
-			statusLabel := statusBase
-			if toolName := strings.TrimSpace(st.ToolName); toolName != "" {
-				statusLabel = statusBase + " · " + toolName
-			} else if rawDetail == "" && strings.TrimSpace(st.Title) != "" {
-				statusLabel = statusBase + " · " + strings.TrimSpace(st.Title)
+			statusTool, statusTail := strings.TrimSpace(st.ToolName), ""
+			if statusTool == "" && rawDetail == "" {
+				statusTail = strings.TrimSpace(st.Title)
 			}
 
 			ui.Row(cUI.Key("step-detail-status")).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
@@ -1978,9 +1976,23 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 						bui.ThinkOrbitLoader(cUI, theme.IconMicro, pal.TextSecondary)
 					}
 				})
-				ui.Text(cUI, statusLabel).
+				status := ui.Text(cUI, statusBase).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(statusTextCol).Grow(1).MinWidth(0)
+					TextColor(statusTextCol)
+				switch {
+				case statusTool != "":
+					status.Shrink(0)
+					ui.Row(cUI).Grow(1).MinWidth(0).Children(func() {
+						bui.SemanticTag(cUI, bui.TagOptions{Label: statusTool, Mono: true, Truncate: true})
+					})
+				case statusTail != "":
+					status.Shrink(0)
+					ui.Text(cUI, statusTail).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+				default:
+					status.Grow(1).MinWidth(0)
+				}
 			})
 		})
 	}

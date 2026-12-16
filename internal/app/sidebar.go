@@ -3292,7 +3292,7 @@ func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal
 				if detail == "" {
 					detail = b.BadgeID
 				}
-				rows = append(rows, blockui.TooltipRow{Trigger: b.PluginID + " · " + detail})
+				rows = append(rows, blockui.TooltipRow{Trigger: b.PluginID, Detail: detail})
 			}
 			count := ui.Text(c, "+"+strconv.Itoa(len(rows))).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			blockui.RichTooltip(c, count, blockui.TooltipSpec{Placement: blockui.TooltipAbove, Rows: rows})

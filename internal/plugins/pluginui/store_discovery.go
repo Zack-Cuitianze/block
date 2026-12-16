@@ -113,10 +113,14 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 			})
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				stamp := storeEntryDate(entry, storeSortUpdated)
-				label := storeAuthorLabel(card) + " · " + storeUpdateAge(c.Now(), stamp)
-				meta := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-				bui.Tooltip(c, meta, storeAuthorLabel(card)+" · "+stamp.Local().Format("2006-01-02 15:04"))
+				meta := ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, storeAuthorLabel(card)).MinWidth(0).Shrink(1).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+					if age := storeUpdateAge(c.Now(), stamp); age != "" {
+						bui.SemanticTag(c, bui.TagOptions{Label: age, Compact: true})
+					}
+				})
+				bui.Tooltip(c, meta, theme.Tr("更新于 ", "Updated ")+stamp.Local().Format("2006-01-02 15:04"))
 				hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
 				handled, actionHovered = renderStoreCardAction(c, ctrl, card, ctrl.sup.IsInstalling(entry.ID), hasSettings,
 					installingID, onSelectTab, "app-store-new-")

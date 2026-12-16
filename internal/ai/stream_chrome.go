@@ -456,7 +456,7 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 		if toolSuffix == "" {
 			return base
 		}
-		return base + " · " + toolSuffix
+		return base + theme.Tr("，", ", ") + toolSuffix
 	}
 
 	if outcome == "failed" {

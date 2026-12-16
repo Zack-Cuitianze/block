@@ -104,10 +104,10 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 	feedback := !showFeedback && p.feedbackHint() != ""
 	label := theme.Tr("工具抽屉", "Tools")
 	if sharing && p.CollabStatusText != "" {
-		label += " · " + p.CollabStatusText
+		label += theme.Tr("，", ", ") + p.CollabStatusText
 	}
 	if feedback {
-		label += theme.Tr(" · 反馈", " · Feedback") + " · " + p.feedbackHint()
+		label += theme.Tr("，反馈：", ", Feedback: ") + p.feedbackHint()
 	}
 	opts := blockui.IconButtonOptions{
 		ID: "titlebar-tools", Label: label, ChromeHover: true,

@@ -175,7 +175,7 @@ func (s *Supervisor) requestPluginCommand(raw json.RawMessage) (string, bool) {
 	}
 	var once sync.Once
 	req := ToastRequest{Message: LocalizedText{Zh: "允许 AI 执行插件命令？", En: "Allow AI to run this plugin command?"}.Resolve(loc), Tone: "warning", Duration: 30 * time.Second,
-		Body: fmt.Sprintf("%s / %s · %s", id, a.command, title), Action: &ToastAction{ID: "approve-command", Label: LocalizedText{Zh: "执行一次", En: "Run once"}.Resolve(loc)},
+		Body: fmt.Sprintf("%s (%s / %s)", title, id, a.command), Action: &ToastAction{ID: "approve-command", Label: LocalizedText{Zh: "执行一次", En: "Run once"}.Resolve(loc)},
 		OnAction: func() {
 			once.Do(func() {
 				if !a.valid(s) {
