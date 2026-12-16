@@ -58,7 +58,12 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 		cardGap = theme.Space8
 	}
 
-	ui.Column(ctx.Key("plugin-surface-body-" + scope)).FillWidth().MinWidth(0).Gap(bodyGap).Children(func() {
+	surfaceBody := ui.Column(ctx.Key("plugin-surface-body-" + scope)).FillWidth().MinWidth(0).Gap(bodyGap)
+	var hostVP ui.Rect
+	if panel {
+		hostVP = surfaceBody.Bounds()
+	}
+	surfaceBody.Children(func() {
 		if vs.Error != "" {
 			errorRow := ui.Row(ctx.Key("plugin-error-"+scope)).FillWidth().MinWidth(0).
 				Padding(theme.Space10, theme.Space12).Gap(theme.Space12).Radius(theme.RadiusMD).
@@ -125,6 +130,7 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 			fb := actionFeedbackFromView(vs)
 			fb.CompactLayout = sidebar || panel
 			fb.SidebarLayout = sidebar
+			fb.HostViewport = hostVP
 			if len(page.HeaderActions) > 0 && surface != plugins.SurfaceSettingsPage {
 				headerFeedback := fb
 				headerFeedback.CompactLayout = true

@@ -354,6 +354,11 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 	}
 	historyMaxH := min(max(winH-140, 160), capH)
 	spec := bui.PlaceBelow(trigger).InGlassCapsule().WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	if !fullscreen {
+		// Docked panel: keep the card inside the panel instead of spilling onto the paper.
+		spec = spec.WithViewport(panelBox)
+		menuW = min(menuW, max(panelBox.W-2*spec.Margin, 1))
+	}
 	rowH, menuPad := theme.HeightControl, theme.MenuPadding
 	estH := float32(44)
 	if len(convs) > 0 {
@@ -905,9 +910,14 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		targetW = min(max(panelW-24, 296), 340)
 	}
 	popW := min(targetW, max(winW-16, 260))
-	showLeftRail := isMultiBackend && popW >= 340
 
 	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft})
+	if !fullscreen {
+		// Docked panel or floating card: keep the picker inside the panel bounds.
+		spec = spec.WithViewport(panelBox)
+		popW = min(popW, max(panelBox.W-2*spec.Margin, 1))
+	}
+	showLeftRail := isMultiBackend && popW >= 340
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, max(winH-16, bui.MinScrollHeight))
 
 	headerH := float32(38)

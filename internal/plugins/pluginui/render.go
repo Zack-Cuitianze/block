@@ -54,6 +54,8 @@ type ActionFeedback struct {
 	Error                  string
 	CompactLayout          bool
 	SidebarLayout          bool
+	// HostViewport is the docked panel's content rect; zero outside docked panels.
+	HostViewport ui.Rect
 }
 
 func actionFeedbackFromView(vs plugins.PluginViewState) ActionFeedback {
@@ -1053,7 +1055,7 @@ func renderItem(
 		renderIconStrip(c, item)
 
 	case plugins.KindLogList:
-		renderLogListItem(c, pluginID, item, values, bindings, fb.BusyAction, fb.SidebarLayout, onAction)
+		renderLogListItem(c, pluginID, item, values, bindings, fb.BusyAction, fb.SidebarLayout, fb.HostViewport, onAction)
 
 	case plugins.KindProgress:
 		renderProgressItem(c, pluginID, item, fb)
@@ -1311,6 +1313,7 @@ func renderLogListItem(
 	bindings *InputBindings,
 	busyAction string,
 	sidebar bool,
+	hostVP ui.Rect,
 	onAction func(actionID string, currentValues map[string]any),
 ) {
 	renderBody := func() {
@@ -1318,7 +1321,7 @@ func renderLogListItem(
 			renderLogTimeline(c, pluginID, item, values, bindings, busyAction, sidebar, onAction)
 			return
 		}
-		renderLogEntries(c, pluginID, item, values, bindings, busyAction, sidebar, onAction)
+		renderLogEntries(c, pluginID, item, values, bindings, busyAction, sidebar, hostVP, onAction)
 	}
 	if strings.TrimSpace(item.Label) != "" {
 		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
@@ -1585,11 +1588,16 @@ func renderLogThumbZoomOverlay(
 	thumb ui.Element,
 	asset logMediaAsset,
 	fileName string,
+	hostVP ui.Rect,
 ) {
 	if c == nil || !thumb.Valid() || asset.Image == nil {
 		return
 	}
 	vpW, vpH := c.Size()
+	// Docked plugin panel: size and place the preview within the panel column
+	// so it never slides out onto the paper.
+	thumbRect := thumb.Bounds()
+	docked := hostVP.W > 0 && vpW > 0 && vpH > 0 && thumbRect.W > 0
 	maxW := float32(280)
 	maxH := float32(220)
 	if vpW > theme.Space24*2 {
@@ -1597,6 +1605,9 @@ func renderLogThumbZoomOverlay(
 	}
 	if vpH > 120 {
 		maxH = min(maxH, max(vpH-100, 100))
+	}
+	if docked {
+		maxW = min(maxW, max(hostVP.W-theme.Space24*2, 64))
 	}
 	sw, sh := ui.ImageSize(asset.Image)
 	drawW, drawH := float32(200), float32(140)
@@ -1625,13 +1636,25 @@ func renderLogThumbZoomOverlay(
 			frameBorder = pal.GlassOutlineOn(frameBG)
 		}
 	}
+	hasCaption := strings.TrimSpace(fileName) != "" || (sw > 0 && sh > 0)
 	ui.Overlay(c, func() {
-		card := ui.Column(c.Key(rowKey+"-zoom-pop")).
+		card := ui.Column(c.Key(rowKey + "-zoom-pop")).
 			IgnoreInput(true).
-			Padding(pad).Gap(theme.Space6).
-			AttachTo(thumb, ui.AnchorTopLeft, ui.AnchorBottomLeft).
-			AttachedOrigin().
-			Margin(theme.Space6, 0)
+			Padding(pad).Gap(theme.Space6)
+		if docked {
+			cardW, cardH := drawW+pad*2, drawH+pad*2
+			if hasCaption {
+				cardH += theme.Space6 + theme.LineMeta
+			}
+			vp := ui.Rect{X: hostVP.X, Y: 0, W: hostVP.W, H: vpH}
+			spec := bui.PlaceBelow(thumbRect).WithViewport(vp).WithGap(theme.Space6)
+			pl := bui.ResolvePlacement(spec, cardW, cardH, vpW, vpH)
+			card.Absolute().Left(pl.X).Top(pl.Y).TransformOrigin(pl.OriginX, pl.OriginY)
+		} else {
+			card.AttachTo(thumb, ui.AnchorTopLeft, ui.AnchorBottomLeft).
+				AttachedOrigin().
+				Margin(theme.Space6, 0)
+		}
 		if glassShell {
 			bui.FloatingSurface(card, bui.FloatingLightboxCard).Transition(bui.PopupTransition())
 		} else {
@@ -1643,7 +1666,7 @@ func renderLogThumbZoomOverlay(
 			frame.Children(func() {
 				ui.Image(c, asset.Image).Fill().Fit(ui.Contain)
 			})
-			if strings.TrimSpace(fileName) != "" || (sw > 0 && sh > 0) {
+			if hasCaption {
 				ui.Row(c).Width(drawW).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					if strings.TrimSpace(fileName) != "" {
 						ui.Text(c, fileName).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -1668,6 +1691,7 @@ func renderLogEntries(
 	bindings *InputBindings,
 	busyAction string,
 	sidebar bool,
+	hostVP ui.Rect,
 	onAction func(actionID string, currentValues map[string]any),
 ) {
 	pal := theme.Ocean()
@@ -2032,7 +2056,7 @@ func renderLogEntries(
 					}
 				}
 				if thumbEl.Hovered() && !row.Pressed() {
-					renderLogThumbZoomOverlay(c, pal, rowKey, thumbEl, asset, spec.FileName)
+					renderLogThumbZoomOverlay(c, pal, rowKey, thumbEl, asset, spec.FileName, hostVP)
 				}
 			} else if tip != "" {
 				if canCopy {
