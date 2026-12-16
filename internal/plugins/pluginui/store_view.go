@@ -94,7 +94,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			PaddingX:  theme.Space12,
 		})
 		if inTitlebar && theme.GlassShellEnabled() {
-			ui.Box(c).Width(1).Height(theme.IconInline).Shrink(0).Background(pal.Hairline)
+			bui.VDivider(c, theme.IconInline)
 		}
 		if upAllBtn.Clicked() && !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
 			ctrl.closeStoreMenus()
@@ -179,7 +179,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		}
 	})
 	if flatInCapsule {
-		ui.Box(c).Width(1).Height(14).Shrink(0).Margin(0, theme.Space2).Background(pal.Hairline)
+		bui.VDivider(c, 14).Margin(0, theme.Space2)
 	}
 	renderStoreFilterMenu(c, ctrl, filterBtn, hm)
 	renderStoreCreatePluginButton(c, ctrl, hm)

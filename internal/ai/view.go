@@ -391,8 +391,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 
 		panel.Children(func() {
 			if len(convs) == 0 {
-				ui.Text(cUI, theme.Tr("暂无历史会话", "No chat history")).
-					FontSize(theme.FontBody).TextColor(pal.TextSecondary).Padding(theme.Space12)
+				bui.EmptyList(cUI, theme.Tr("暂无历史会话", "No chat history"), 0)
 				return
 			}
 
@@ -1224,9 +1223,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					deckList.Children(func() {
 						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
 						if len(visible) == 0 {
-							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
-								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-							})
+							bui.EmptyList(cUI, theme.Tr("暂无已配置供应商", "No configured providers"), emptyDeckH)
 							return
 						}
 						if rawModelCount == 0 && mStatus == "loading" {
@@ -1240,9 +1237,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							} else if strings.HasPrefix(mStatus, "error:") {
 								msg = theme.Tr("无法获取模型", "Models unavailable")
 							}
-							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
-								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-							})
+							bui.EmptyList(cUI, msg, emptyDeckH)
 							return
 						}
 						groupAt := func(i int) string { return filtered[i].Group }
@@ -3396,9 +3391,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					models.Children(func() {
 						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
 						if len(configuredOrder) == 0 {
-							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
-								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-							})
+							bui.EmptyList(cUI, theme.Tr("暂无已配置供应商", "No configured providers"), emptyAnnotH)
 							return
 						}
 						if len(filteredAnnot) == 0 {
@@ -3410,9 +3403,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							} else if strings.HasPrefix(status, "error:") {
 								msg = theme.Tr("无法获取模型", "Models unavailable")
 							}
-							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
-								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-							})
+							bui.EmptyList(cUI, msg, emptyAnnotH)
 							return
 						}
 

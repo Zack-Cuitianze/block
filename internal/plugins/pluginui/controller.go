@@ -673,7 +673,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 		dormantCard.Children(func() {
 			if summary != "" {
 				ui.Text(ctx, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineTitle).TextColor(pal.Text)
-				ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+				bui.Divider(ctx)
 			}
 			metaRow := func(k, v string, truncateMiddle bool) {
 				if strings.TrimSpace(v) == "" {

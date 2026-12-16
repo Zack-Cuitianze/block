@@ -1291,8 +1291,7 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, overflow []to
 }
 
 func toolbarDivider(c *ui.Context) {
-	pal := theme.Ocean()
-	ui.Box(c).Width(1).Height(appUi.MenuPx(20)).MarginX(appUi.MenuPx(theme.Space4)).Background(pal.Hairline)
+	appUi.VDivider(c, appUi.MenuPx(20)).MarginX(appUi.MenuPx(theme.Space4))
 }
 
 func (s *Session) toggleToolbarPop(name string) {

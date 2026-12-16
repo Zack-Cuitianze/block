@@ -840,7 +840,7 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 		first := true
 		sep := func() {
 			if !first {
-				ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+				bui.VDivider(c, theme.Space12)
 			}
 			first = false
 		}

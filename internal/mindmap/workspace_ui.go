@@ -48,7 +48,7 @@ func mapBar(el ui.Element) ui.Element {
 }
 
 func mapDivider(c *ui.Context) {
-	ui.Box(c).Size(1, theme.Space12).Margin(0, theme.Space4).Background(theme.Ocean().Hairline).Shrink(0)
+	bui.VDivider(c, theme.Space12).Margin(0, theme.Space4)
 }
 
 func (st *BlockState) mapButton(c *ui.Context, key string, glyph icons.Icon, label string, active bool) ui.Element {

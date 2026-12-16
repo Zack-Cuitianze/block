@@ -626,7 +626,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 			}
 			listCol.Children(func() {
 				if len(m.historySnapshots) == 0 {
-					ui.Text(c, theme.Tr("暂无历史快照", "No history snapshots")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+					internalui.EmptyList(c, theme.Tr("暂无历史快照", "No history snapshots"), 0)
 					return
 				}
 				for i, snap := range m.historySnapshots {

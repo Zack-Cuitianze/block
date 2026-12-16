@@ -92,7 +92,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, availW float32) {
 	}
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	renderCapsuleDivider := func() {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
+		blockui.VDivider(c, 14).MarginX(theme.Space2)
 	}
 	tail.Children(func() {
 		renderAnimatedFileTools(c, p, surface, group, availW, renderCapsuleDivider)

@@ -5037,7 +5037,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						st.focusCanvas(c, cb)
 						c.Invalidate()
 					})
-					ui.Box(c).Size(1, theme.Space12).Margin(0, theme.Space2).Background(pal.Hairline).Shrink(0)
+					bui.VDivider(c, theme.Space12).Margin(0, theme.Space2)
 				}
 
 				switch st.View {
@@ -8990,7 +8990,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 						TextColor(lblCol).SingleLine().Shrink(0)
 				})
 				if it.divider && i < len(items)-1 {
-					ui.Box(c.Key(fmt.Sprintf("mm-hint-div-%d", i))).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+					bui.VDivider(c.Key(fmt.Sprintf("mm-hint-div-%d", i)), theme.Space12)
 				}
 			}
 		})
@@ -8998,7 +8998,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		// Pinned right-side Tutorial & Shortcuts buttons. 教程按钮只在未看过时露出，看过后永久收进快捷键面板。
 		unseen := st.lastCfgSet && !st.lastCfg.TutorialSeen
 		if unseen || st.TutorialOpen {
-			ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+			bui.VDivider(c, theme.Space12)
 			tutBtn := ui.ButtonBase(c.Key("mm-tut-btn-"+id)).
 				Height(theme.HeightCompact).PaddingX(theme.Space10).Margin(0, theme.Space4, 0, theme.Space4).
 				Radius(theme.RadiusMD).AlignItems(ui.Center).Gap(theme.Space4).
@@ -9047,7 +9047,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			}
 		}
 
-		ui.Box(c.Key("mm-sc-sep-"+id)).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+		bui.VDivider(c.Key("mm-sc-sep-"+id), theme.Space12)
 		scBtn := ui.ButtonBase(c.Key("mm-sc-btn-" + id)).
 			Height(theme.HeightControl).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
 			Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("快捷键", "Shortcuts")).KeepFocus()

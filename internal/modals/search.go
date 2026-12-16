@@ -1573,32 +1573,14 @@ func renderSearchHeaderView(
 	}
 	scopeRow := func() {
 		scopeLabel := st.scopeLabel()
-		scopeTrigger = ui.ButtonBase(c.Key("search-scope-trigger")).
-			FillWidth().Height(theme.HeightControl).Shrink(0).Padding(0, theme.Space10).Gap(theme.Space8).
-			AlignItems(ui.Center).Radius(theme.RadiusMD).
-			Cursor(ui.CursorPointer).TabStop(false).Label(scopeLabel)
-		hovered := scopeTrigger.Hovered()
-		pressed := scopeTrigger.Pressed()
-		active := st.scopeMenuOpen || pressed
-		line := pal.TextSecondary
-		if active || hovered {
-			line = pal.Text
-		}
-		switch {
-		case active:
-			scopeTrigger.Background(pal.Selected)
-		case hovered:
-			scopeTrigger.Background(pal.Hover)
-		}
-		internalui.TactileCard(scopeTrigger, hovered, pressed, st.scopeMenuOpen, false)
-		scopeTrigger.Children(func() {
-			// 图标和上面的放大镜对齐，名字占满中间，箭头靠右。
-			icons.Draw(c, icons.Folder, theme.IconRow, pal.DuoIconColors(line))
-			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				internalui.FadeText(c, scopeLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(line)
-			})
-			icons.DrawAnimated(c, icons.ChevronDown, theme.IconInline, pal.DuoIconColors(line), active || hovered)
-		})
+		folderIc := icons.Folder
+		scopeTrigger = internalui.DropdownTrigger(c, internalui.DropdownTriggerOptions{
+			ID:         "search-scope-trigger",
+			Label:      scopeLabel,
+			Leading:    &folderIc,
+			Open:       st.scopeMenuOpen,
+			Borderless: true,
+		}).FillWidth().Shrink(0).TabStop(false)
 		// Tab 能换范围，提示收进悬停气泡，不占界面。
 		if !st.scopeMenuOpen {
 			tabHint := ""
@@ -1611,7 +1593,6 @@ func renderSearchHeaderView(
 				internalui.TooltipShortcut(c, scopeTrigger, tabHint, "Tab")
 			}
 		}
-		internalui.Probe(scopeTrigger, "search-scope-trigger")
 		if scopeTrigger.Clicked() {
 			st.toggleScopeMenu()
 			if inputHandle != nil {
@@ -1623,8 +1604,7 @@ func renderSearchHeaderView(
 		ui.Row(c.Key("search-input-row")).FillWidth().Height(searchHeaderHeight).Shrink(0).
 			Padding(0, theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(inputRow)
 		scopeRow()
-		ui.Box(c.Key("search-header-divider")).FillWidth().Height(1).Shrink(0).
-			Margin(theme.Space4, 0, theme.Space2, 0).Background(pal.Hairline)
+		internalui.Divider(c.Key("search-header-divider")).Margin(theme.Space4, 0, theme.Space2, 0)
 	})
 	return scopeTrigger
 }

@@ -1062,7 +1062,7 @@ func (c *Controller) renderSidebar(
 						}
 						if formatSupportsWatermark(format) {
 							ui.Column(ctx.Key("export-elem-watermark")).FillWidth().Children(func() {
-								ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+								internalui.Divider(ctx)
 								wmVal := watermark
 								if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
 									c.ToggleWatermark()
@@ -1081,7 +1081,7 @@ func (c *Controller) renderSidebar(
 								aiErr := c.aiErr
 								aiHint := c.aiHint
 								c.mu.Unlock()
-								ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+								internalui.Divider(ctx)
 								aiVal := aiDeco && aiReady
 								if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
 									c.ToggleAIDeco()

@@ -1259,7 +1259,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 			}
 
 			// 3. Divider.
-			ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Hairline)
+			internalui.Divider(c)
 
 			// 4. Physical route rows: CN Mirror & GitHub.
 			routes := []struct {

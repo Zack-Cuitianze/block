@@ -462,7 +462,7 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 					}
 				}
 
-				ui.Box(c.Key("search-picker-sep")).FillWidth().Height(1).Background(pal.Hairline)
+				appUi.Divider(c.Key("search-picker-sep"))
 
 				sc := appUi.Scroll(c.Key("search-picker-scroll"), &st.scroll).FillWidth().MaxHeight(listMaxH)
 				sc.Children(func() {

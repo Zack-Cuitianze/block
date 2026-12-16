@@ -221,3 +221,18 @@ func GhostRow(c *ui.Context, id, label string, glyph icons.Icon) ui.Element {
 	}
 	return row
 }
+
+// EmptyList is the placeholder inside a list, menu or picker that has no rows:
+// one secondary line centred in the list area. height > 0 pins the area to the
+// list's height so the panel does not jump; 0 just pads around the text.
+func EmptyList(c *ui.Context, msg string, height float32) ui.Element {
+	col := ui.Column(c).FillWidth().Center().Padding(theme.Space12)
+	if height > 0 {
+		col.Height(height)
+	}
+	col.Children(func() {
+		ui.Text(c, msg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			TextColor(theme.Ocean().TextSecondary).Wrap()
+	})
+	return col
+}

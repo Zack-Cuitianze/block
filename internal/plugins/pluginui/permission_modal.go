@@ -584,7 +584,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			})
 		})
 
-		ui.Box(ctx).Height(1).FillWidth().Shrink(0).Background(pal.Hairline)
+		bui.Divider(ctx)
 
 		// Grouped sensitive permissions (scrollable middle body)
 		byCat := make(map[plugins.PermissionCategory][]plugins.Permission, len(plugins.PermissionCategoryOrder))
@@ -645,7 +645,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 							Padding(theme.Space10, theme.Space12).Gap(theme.Space10).Children(func() {
 							for i, p := range perms {
 								if i > 0 {
-									ui.Box(ctx).Height(1).FillWidth().Background(pal.Hairline)
+									bui.Divider(ctx)
 								}
 								label := plugins.PermissionLabel(p, locale)
 								customReason := ""
@@ -728,7 +728,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			})
 		})
 
-		ui.Box(ctx).Height(1).FillWidth().Shrink(0).Background(pal.Hairline)
+		bui.Divider(ctx)
 
 		// Fixed Footer actions
 		ui.Row(ctx).FillWidth().MinWidth(0).Shrink(0).

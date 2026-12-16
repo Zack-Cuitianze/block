@@ -460,32 +460,15 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 					}
 					ui.Box(c).Grow(1)
 
-					resetBtn := ui.ButtonBase(c.Key("icon-picker-reset")).
-						Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().
-						Radius(railRadius).FocusRing(false).
-						Disabled(!hasCustom).Cursor(ui.CursorPointer).
-						Label(theme.Tr("恢复默认", "Reset"))
-					rHov := hasCustom && resetBtn.Hovered()
-					rPrs := hasCustom && resetBtn.Pressed()
-					rBG := ui.Transparent
-					if rHov || rPrs {
-						rBG = hoverBG
-					}
-					blockui.AnimateSurfaceColors(resetBtn, rBG, ui.Transparent, false)
-					fg := pal.TextSecondary
-					if !hasCustom {
-						fg = pal.Placeholder
-					} else if rHov || rPrs {
-						fg = pal.Text
-					}
-					blockui.RichTooltip(c, resetBtn, blockui.TooltipSpec{
-						Placement: blockui.TooltipAbove,
-						Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("恢复默认", "Reset")}},
+					resetBtn := blockui.IconButton(c, icons.Refresh, blockui.IconButtonOptions{
+						ID:           "icon-picker-reset",
+						Tooltip:      theme.Tr("恢复默认", "Reset"),
+						TooltipAbove: true,
+						Size:         iconPickerRailBtn,
+						IconSize:     theme.IconAction,
+						Radius:       railRadius,
+						Disabled:     !hasCustom,
 					})
-					resetBtn.Children(func() {
-						icons.DrawAnimated(c, icons.Refresh, theme.IconAction, pal.DuoIconColors(fg), rHov || rPrs)
-					})
-					blockui.Probe(resetBtn, "icon-picker-reset")
 					if hasCustom && resetBtn.Clicked() {
 						resetIcon()
 					}

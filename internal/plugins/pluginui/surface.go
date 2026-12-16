@@ -176,15 +176,12 @@ func (c *Controller) RenderSettingsSections(ctx *ui.Context, tab string, onSelec
 			}
 			if onSelectTab != nil {
 				trail = func() {
-					jump := ui.ButtonBase(ctx.Key("plugin-sec-jump-"+s.PluginID+"-"+s.ID)).
-						Padding(theme.Space2, theme.Space6).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-						Label(theme.Tr("前往插件设置", "Open plugin settings"))
-					if jump.Hovered() {
-						jump.Background(pal.Hover)
-					}
-					jump.Children(func() {
-						jumpActive := jump.Hovered() || jump.Pressed()
-						icons.DrawAnimated(ctx, icons.TbChevronRight, theme.IconMicro, pal.HoverIconColors(jumpActive), jumpActive)
+					jump := bui.IconButton(ctx, icons.TbChevronRight, bui.IconButtonOptions{
+						ID:       "plugin-sec-jump-" + s.PluginID + "-" + s.ID,
+						Tooltip:  theme.Tr("前往插件设置", "Open plugin settings"),
+						Size:     theme.HeightMicro,
+						IconSize: theme.IconMicro,
+						Radius:   theme.RadiusSM,
 					})
 					if jump.Clicked() {
 						onSelectTab(modals.TabPluginPrefix + s.PluginID)

@@ -911,7 +911,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								for j, ent := range storeEntries {
 									renderPluginNavButton(ent, j)
 								}
-								ui.Box(c.Key("settings-store-divider")).FillWidth().Height(1).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4).Background(pal.Hairline)
+								internalui.Divider(c.Key("settings-store-divider")).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4)
 								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
 									Padding(0, theme.Space2, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 									toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).Grow(1).MinWidth(0).Height(theme.SettingsSectionTitleH).

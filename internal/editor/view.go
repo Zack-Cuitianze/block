@@ -5201,7 +5201,6 @@ func (s *Session) overlayBounds(c *ui.Context) (minX, maxX, winW, winH float32) 
 }
 
 func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
-	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	id := b.ID
 	vp, winW, winH := s.overlayViewport(c)
@@ -5300,7 +5299,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					s.toggleToolbarPop("reactions")
 				}
 
-				ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
+				appUi.VDivider(c, divH).MarginX(divMarginX)
 			}
 
 			for _, item := range []struct {
@@ -5327,7 +5326,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				}
 			}
 
-			ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
+			appUi.VDivider(c, divH).MarginX(divMarginX)
 
 			delLbl := theme.Tr("删除图片", "Delete image")
 			delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{

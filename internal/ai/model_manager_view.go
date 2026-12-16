@@ -392,9 +392,7 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 					case query != "" && len(items) > 0:
 						msg = theme.Tr("无匹配模型", "No matching models")
 					}
-					ui.Column(cUI).FillWidth().Height(emptyH).Center().Padding(theme.Space12).Children(func() {
-						ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-					})
+					bui.EmptyList(cUI, msg, emptyH)
 					return
 				}
 

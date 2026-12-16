@@ -51,7 +51,6 @@ func DropdownSelect(
 	if state == nil || value == nil {
 		return false
 	}
-	pal := theme.Ocean()
 	curVal := *value
 	activeLabel := placeholder
 	var activeSwatch ui.Color
@@ -72,22 +71,12 @@ func DropdownSelect(
 	if id != "" {
 		c.Key(id)
 	}
-	trigH := theme.HeightControl
-	trigRad := theme.RadiusMD
-	if inSettingsSection() {
-		trigH = theme.HeightCompact
-		trigRad = theme.RadiusSM
-	}
-	btn := ui.ButtonBase(c).
-		MaxWidth(theme.AIPanelDefaultWidth).
-		Height(trigH).
-		Padding(0, theme.Space10, 0, theme.Space12).
-		AlignItems(ui.Center).
-		Justify(ui.SpaceBetween).
-		Gap(theme.Space8).
-		Radius(trigRad).
-		Cursor(ui.CursorPointer).
-		Label(activeLabel)
+	btn := DropdownTrigger(c, DropdownTriggerOptions{
+		Label:      activeLabel,
+		Swatch:     activeSwatch,
+		Open:       open,
+		Borderless: state.Borderless,
+	}).MaxWidth(theme.AIPanelDefaultWidth)
 	if state.FitTrigger {
 		textW, _ := c.MeasureText(0, ui.Span{Text: activeLabel, Size: theme.FontBody})
 		chrome := theme.Space12 + theme.Space8 + theme.IconInline + theme.Space10
@@ -101,35 +90,6 @@ func DropdownSelect(
 		btn.Width(180).MinWidth(0).Shrink(1)
 	}
 
-	hovered := btn.Hovered()
-	pressed := btn.Pressed()
-	var bg ui.Color
-	if state.Borderless {
-		bg = ui.Transparent
-		if pressed {
-			bg = pal.Selected
-		} else if hovered || open {
-			bg = pal.Hover
-		}
-	} else {
-		_, bg, _ = pal.SecondaryButtonColors(false, hovered || open, pressed)
-	}
-	if theme.GlassShellEnabled() {
-		g := pal.Glass(false)
-		bd := ui.Transparent
-		if state.Borderless {
-			bg = glassGhostBackground(g, hovered, pressed, open)
-		} else {
-			bg = glassControlBackground(g, hovered, pressed, open)
-			bd = g.ControlBorder
-		}
-		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, bd)
-		glassControlFocus(btn, pal, bg)
-	} else {
-		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	}
-	TactileCard(btn, hovered, pressed, open, false)
-
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		state.TriggerRect = r
 		if id != "" && IsProbeEnabled() {
@@ -137,26 +97,6 @@ func DropdownSelect(
 		}
 	})
 
-	btn.Children(func() {
-		if activeSwatch.A > 0 {
-			ui.Box(c.Key("select-swatch")).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(activeSwatch).Shrink(0)
-		}
-		FadeText(c.Key("select-label"), activeLabel).
-			FontSize(theme.FontBody).
-			FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).
-			Grow(1).
-			MinWidth(0)
-		glyph := icons.ChevronDown
-		if open {
-			glyph = icons.ChevronUp
-		}
-		ic := pal.DuoIconColors(pal.TextSecondary)
-		if open || hovered || pressed {
-			ic = pal.DuoIconColors(pal.Text)
-		}
-		icons.DrawAnimated(c.Key("select-chevron"), glyph, theme.IconInline, ic, open || hovered || pressed)
-	})
 	if btn.Clicked() {
 		state.Open = !state.Open
 		state.Cursor = -1
@@ -174,6 +114,109 @@ func DropdownSelect(
 		}
 	}
 	return changed
+}
+
+// DropdownTriggerOptions configures DropdownTrigger.
+type DropdownTriggerOptions struct {
+	ID      string
+	Label   string
+	Leading *icons.Icon // optional glyph before the label
+	Swatch  ui.Color    // optional colour dot before the label
+	Open    bool        // menu is showing: lit surface, chevron flips up
+	// Borderless keeps the trigger transparent at rest and only tints on hover,
+	// for triggers that sit inside a panel row instead of a form.
+	Borderless bool
+}
+
+// DropdownTrigger is the button that opens a dropdown menu: optional icon or
+// swatch, the current value fading out when long, and a chevron. Width is left
+// to the caller (Width / FillWidth / Grow); the caller owns the menu and reads
+// Clicked() to toggle it.
+func DropdownTrigger(c *ui.Context, opts DropdownTriggerOptions) ui.Element {
+	pal := theme.Ocean()
+	if opts.ID != "" {
+		c.Key(opts.ID)
+	}
+	open := opts.Open
+	trigH := theme.HeightControl
+	trigRad := theme.RadiusMD
+	if inSettingsSection() {
+		trigH = theme.HeightCompact
+		trigRad = theme.RadiusSM
+	}
+	btn := ui.ButtonBase(c).
+		Height(trigH).
+		Padding(0, theme.Space10, 0, theme.Space12).
+		AlignItems(ui.Center).
+		Justify(ui.SpaceBetween).
+		Gap(theme.Space8).
+		Radius(trigRad).
+		Cursor(ui.CursorPointer).
+		Expanded(open).
+		Label(opts.Label)
+	if opts.Leading != nil {
+		btn.Padding(0, theme.Space10)
+	}
+	hovered := btn.Hovered()
+	pressed := btn.Pressed()
+	var bg ui.Color
+	if opts.Borderless {
+		bg = ui.Transparent
+		if pressed {
+			bg = pal.Selected
+		} else if hovered || open {
+			bg = pal.Hover
+		}
+	} else {
+		_, bg, _ = pal.SecondaryButtonColors(false, hovered || open, pressed)
+	}
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		bd := ui.Transparent
+		if opts.Borderless {
+			bg = glassGhostBackground(g, hovered, pressed, open)
+		} else {
+			bg = glassControlBackground(g, hovered, pressed, open)
+			bd = g.ControlBorder
+		}
+		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, bd)
+		glassControlFocus(btn, pal, bg)
+	} else {
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
+	TactileCard(btn, hovered, pressed, open, false)
+	lit := open || hovered || pressed
+	btn.Children(func() {
+		if opts.Leading != nil {
+			ic := pal.DuoIconColors(pal.TextSecondary)
+			if lit {
+				ic = pal.DuoIconColors(pal.Text)
+			}
+			icons.Draw(c.Key("select-leading"), *opts.Leading, theme.IconRow, ic)
+		}
+		if opts.Swatch.A > 0 {
+			ui.Box(c.Key("select-swatch")).Size(theme.IconInline, theme.IconInline).Radius(theme.RadiusPill).Background(opts.Swatch).Shrink(0)
+		}
+		FadeText(c.Key("select-label"), opts.Label).
+			FontSize(theme.FontBody).
+			FixedLineHeight(theme.LineBody).
+			TextColor(pal.Text).
+			Grow(1).
+			MinWidth(0)
+		glyph := icons.ChevronDown
+		if open {
+			glyph = icons.ChevronUp
+		}
+		ic := pal.DuoIconColors(pal.TextSecondary)
+		if lit {
+			ic = pal.DuoIconColors(pal.Text)
+		}
+		icons.DrawAnimated(c.Key("select-chevron"), glyph, theme.IconInline, ic, lit)
+	})
+	if opts.ID != "" {
+		Probe(btn, opts.ID)
+	}
+	return btn
 }
 
 // SelectMenu renders the floating option menu below state.TriggerRect while state.Open is set,

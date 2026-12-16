@@ -51,7 +51,7 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 		if glass {
 			pad, gap, h = theme.Space4, theme.Space4, theme.GlassCapsuleBtnSize
 		} else {
-			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+			bui.Divider(c)
 		}
 		row := ui.Row(c.Key("plugin-status-row")).FillWidth().MinWidth(0).Height(h).PaddingX(pad).Gap(gap).AlignItems(ui.Center).Justify(ui.End).Clip()
 		if glass {

@@ -202,29 +202,20 @@ func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockVie
 
 			copyLabel := theme.Tr("复制", "Copy")
 			copyIcon := icons.Copy
-			copyFG := pal.TextSecondary
+			copyStyle := bui.ButtonGhost
 			if copied {
 				copyLabel = theme.Tr("已复制", "Copied")
 				copyIcon = icons.Check
-				copyFG = pal.Accent
+				copyStyle = bui.ButtonSuccess
 			}
-			copyBtn := ui.ButtonBase(cUI.Key("ai-code-copy-"+cardKey)).
-				Height(theme.HeightMicro).Padding(0, theme.Space6).Gap(theme.Space4).
-				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-				Label(copyLabel)
-			hovered := copyBtn.Hovered()
-			pressed := copyBtn.Pressed()
-			bg := ui.Transparent
-			if pressed {
-				bg = pal.Selected
-			} else if hovered {
-				bg = pal.Hover
-			}
-			bui.AnimateSurfaceColors(copyBtn, bg, ui.Transparent, true)
-			copyBtn.Children(func() {
-				icons.Draw(cUI, copyIcon, theme.IconMicro, pal.DuoIconColors(copyFG))
-				ui.Text(cUI, copyLabel).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-					TextColor(copyFG).SingleLine()
+			copyBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+				ID:          "ai-code-copy-" + cardKey,
+				Label:       copyLabel,
+				Leading:     &copyIcon,
+				Style:       copyStyle,
+				Height:      theme.HeightMicro,
+				PaddingX:    theme.Space6,
+				CompactText: true,
 			})
 			if copyBtn.Clicked() {
 				c.mu.Lock()
