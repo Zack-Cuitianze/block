@@ -642,9 +642,9 @@ func (st *BlockState) showNotice(now time.Time, text string) {
 	st.noticeUntil = now.Add(workspaceNoticeDuration)
 }
 
-// limitCamera stops user pans and zooms once a third of the canvas is blank
-// beyond the content. Content smaller than the canvas can still move around
-// inside it. A view already past the limit (a fold or a restored camera) never
+// limitCamera stops user pans and zooms once half of the canvas is blank
+// beyond the content. Content smaller than the canvas can always reach every
+// edge of it. A view already past the limit (a fold or a restored camera) never
 // jumps: it may stay or come back, but cannot go further out.
 func (st *BlockState) limitCamera(prev Camera) {
 	b := st.layoutCacheBounds
@@ -663,9 +663,8 @@ func (st *BlockState) limitCamera(prev Camera) {
 func limitAxis(pos, prev, scale, prevScale, lo, hi, view, inset float32) float32 {
 	// Allowed blank screen pixels before and after the content.
 	room := func(z float32) (float32, float32) {
-		before, after := view/3, view/3+inset
 		free := view - (hi-lo)*z
-		return max(before, free-after), max(after, free-before)
+		return max(view/2, free-inset), max(view/2+inset, free)
 	}
 	before, after := room(prevScale)
 	overBefore := max(0, (lo-prev)*prevScale-before)
