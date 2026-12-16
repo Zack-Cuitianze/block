@@ -907,7 +907,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			}
 			toolbarEl = ui.Row(c.Key(id+"-toolbar")).FillWidth().Height(headerH).Shrink(0).
 				Padding(0, hdrMetrics.RightPad, 0, hdrMetrics.LeftPad).Gap(theme.Space8).AlignItems(ui.Center).
-				Transition(toolbarTransition)
+				Transition(toolbarTransition).DragWindow()
 			Probe(toolbarEl, id+"-toolbar")
 			toolbarEl.Children(func() {
 				leftCapsule := ui.Row(c.Key(id+"-toolbar-left")).Height(toolbarH).Shrink(1).MinWidth(0).

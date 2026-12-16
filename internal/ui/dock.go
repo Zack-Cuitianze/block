@@ -85,11 +85,8 @@ func DockHeaderGlass(c *ui.Context, key string, overlay, fullscreen, glass bool)
 		header.Background(theme.Ocean().Paper)
 	} else if overlay {
 		header.Absolute().Top(0).Left(0).Right(0).ZIndex(5)
-		if !fullscreen {
-			header.PassThrough()
-		}
 	}
-	if fullscreen {
+	if fullscreen || glass {
 		header.DragWindow()
 	}
 	return header

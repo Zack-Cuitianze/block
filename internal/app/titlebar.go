@@ -426,7 +426,7 @@ func titlebarRow(c *ui.Context, p TitlebarProps) ui.Element {
 	if p.InSettings {
 		key = "settings-titlebar"
 	}
-	bar := ui.Row(c.Key(key))
+	bar := ui.Row(c.Key(key)).DragWindow()
 	if !testing.Testing() && !c.Preferences().ReduceMotion {
 		bar.Transition(ui.ElementTransition{
 			Duration: 75 * time.Millisecond, Ease: ui.CubicBezier(0.42, 0, 0.58, 1),
@@ -843,7 +843,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	// AfterExits waits for the old header alone, independently of the paper
 	// and sidebar transitions. The outgoing copy has no input handlers.
 	ui.Box(c.Key("glass-titlebar-host")).Absolute().Left(0).Right(0).Top(0).
-		Height(theme.GlassTopOverlayClear).ZIndex(5).PassThrough().Children(func() {
+		Height(theme.GlassTopOverlayClear).ZIndex(5).DragWindow().Children(func() {
 		renderGlassTitlebarRow(c, p)
 	})
 }
@@ -885,7 +885,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 	}
 
 	bar := titlebarRow(c, p).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
-		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).DragWindow()
+		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center)
 	// The paper column fixes this row's width independently of the capsules.
 	bounds := bar.LayoutBounds()
 	availW := bounds.W

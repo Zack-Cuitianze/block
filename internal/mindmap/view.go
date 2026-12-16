@@ -300,7 +300,6 @@ type BlockState struct {
 	fsBorderFocused        bool
 	fsWinW, fsWinH         float32
 	fsHeaderH              float32
-	headerLeft, headerRight ui.Point
 	fsEscHintStart         time.Time
 	fsEscHintShown         bool
 
@@ -4867,58 +4866,6 @@ func mindMapFullscreenHeaderMetrics(c *ui.Context, width, basePad float32) mindM
 	}
 }
 
-// Buttons own their presses in MyGo. Forward their movement to the whole
-// capsule and consume the release click only once a drag has started.
-type headerPress struct {
-	pending ui.Point
-	moving  bool
-}
-
-func (st *BlockState) headerClick(el ui.Element, offset *ui.Point) bool {
-	if !st.Fullscreen || st.View != ViewMap {
-		return el.Clicked()
-	}
-	press := ui.Local(el, headerPress{}, func() headerPress { return headerPress{} })
-	dx, dy, held := el.Dragged()
-	if held {
-		press.pending.X += dx
-		press.pending.Y += dy
-		p := press.pending
-		if press.moving || p.X*p.X+p.Y*p.Y >= 16 {
-			press.moving = true
-			offset.X += p.X
-			offset.Y += p.Y
-			press.pending = ui.Point{}
-		}
-	}
-	clicked := el.Clicked() && !press.moving
-	if !held {
-		*press = headerPress{}
-	}
-	return clicked
-}
-
-func (st *BlockState) moveHeaderGroup(c *ui.Context, bar ui.Element, offset *ui.Point) {
-	if !st.Fullscreen || st.View != ViewMap || st.fsAnimActive {
-		return
-	}
-	st.headerClick(bar, offset)
-	r := bar.LayoutBounds()
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
-	w, h := c.Size()
-	pad := theme.Space4
-	left, right := pad, pad
-	offset.Y = max(pad-r.Y, min(offset.Y, h-pad-r.Y-r.H))
-	if r.Y+offset.Y < st.fsHeaderH {
-		m := mindMapFullscreenHeaderMetrics(c, w, theme.GlassShellPad)
-		left, right = m.leftPad, m.rightPad
-	}
-	offset.X = max(left-r.X, min(offset.X, w-right-r.X-r.W))
-	bar.Translate(offset.X, offset.Y)
-}
-
 // --- Header Bar ---
 
 func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
@@ -4948,12 +4895,17 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	st.selectionBarInHeader = availW >= selectionBarHeaderMinW
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
-		hdr.Padding(0, rightPad, 0, leftPad)
-		if mapView {
-		// Only the floating controls intercept input over the canvas.
-			hdr.Absolute().Left(0).Top(0).ZIndex(1).PassThrough()
+	hdr.Padding(0, rightPad, 0, leftPad)
+	if mapView {
+		hdr.Absolute().Left(0).Top(0).ZIndex(1)
+		if !fullscreen {
+			hdr.PassThrough()
+		}
 	} else if fullscreen {
-			hdr.HandleInput(swallowScroll)
+		hdr.HandleInput(swallowScroll)
+	}
+	if fullscreen {
+		hdr.DragWindow()
 	}
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
@@ -4979,7 +4931,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			IconSize: theme.IconAction,
 			Radius:   btnRadius,
 		}))
-		if st.headerClick(fsBtn, &st.headerRight) {
+		if fsBtn.Clicked() {
 			if fullscreen {
 				st.ExitFullscreen(cb)
 			} else {
@@ -4996,7 +4948,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			leftGroup.Children(func() {
 				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 				mapBar(seg)
-				defer st.moveHeaderGroup(c, seg, &st.headerLeft)
 				seg.Children(func() {
 					tabs := []struct {
 						mode  ViewMode
@@ -5044,7 +4995,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 							}
 						})
-						if st.headerClick(btn, &st.headerLeft) && !active {
+						if btn.Clicked() && !active {
 							// Apply before the next header so every tab and the body see one view.
 							st.pendingView = tab.mode
 							c.Invalidate()
@@ -5114,7 +5065,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						IconSize: theme.IconAction,
 						Radius:   btnRadius,
 					}))
-					if st.headerClick(foldBtn, &st.headerRight) {
+					if foldBtn.Clicked() {
 						st.outlineToggleFoldAll()
 						c.Invalidate()
 					}
@@ -5143,7 +5094,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						Active:      copied,
 						ActiveStyle: bui.ActiveAccentFlat,
 					}).KeepFocus()
-					if st.headerClick(copyBtn, &st.headerRight) {
+					if copyBtn.Clicked() {
 						src := st.sheetSource()
 						if src == "" && st.Root != nil {
 							src = SerializeMarkdown(st.Root)
@@ -5175,7 +5126,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						})
 					}
 					st.keepCanvasButtonFocus(c, btn)
-					if st.headerClick(btn, &st.headerRight) {
+					if btn.Clicked() {
 						if st.popup == "looks" {
 							st.resetTools()
 						} else {
@@ -5205,7 +5156,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if b := scBtn.Bounds(); b.W > 0 && b.H > 0 {
 						st.shortcutsAnchor = b
 					}
-					if st.headerClick(scBtn, &st.headerRight) {
+					if scBtn.Clicked() {
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
 							st.shortcutsPendingSeen = false
@@ -5236,7 +5187,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 						ActiveStyle: bui.ActiveAccent,
 					}
 					aiBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.AIAssistant, aiOpts))
-					if st.headerClick(aiBtn, &st.headerRight) {
+					if aiBtn.Clicked() {
 						cb.OnToggleAI()
 						c.Invalidate()
 					}
@@ -5253,7 +5204,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 					if b := moreBtn.Bounds(); b.W > 0 && b.H > 0 {
 						st.exportAnchor = b
 					}
-					if st.headerClick(moreBtn, &st.headerRight) {
+					if moreBtn.Clicked() {
 						if st.ExportMenuOpen {
 							st.ExportMenuOpen = false
 							st.restoreFocusAfterPopover(c, cb)
@@ -5268,7 +5219,6 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				renderFullscreenBtn()
 			}
 			actions.Children(renderActions)
-			st.moveHeaderGroup(c, actions, &st.headerRight)
 		}
 
 		// Collaborator presence chips inside MindMap header (click to switch sheet & jump/center on peer's node).
@@ -5451,7 +5401,7 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 		path.LineTo(cx+dir*2.0, cy+0.4)
 		p.StrokePath(&path, 1.4, fg)
 	})
-	if st.headerClick(btn, &st.headerRight) && enabled && onClick != nil {
+	if btn.Clicked() && enabled && onClick != nil {
 		onClick()
 	}
 }

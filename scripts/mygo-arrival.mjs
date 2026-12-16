@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // MyGo 0.9 has no public mount hook. Keep its module cache read-only and
-// apply the two hooks to a private build copy. Fail visibly on upstream drift.
+// apply the UI hooks to a private build copy. Fail visibly on upstream drift.
 export function withArrival(root, run) {
   const dep = JSON.parse(execFileSync("go", ["mod", "download", "-json", "github.com/egoist/mygo"], { cwd: root }));
   if (dep.Version !== "v0.9.2" || !dep.Dir) throw new Error("Review the MyGo content arrival hooks for " + dep.Version);
@@ -33,6 +33,14 @@ export function withArrival(root, run) {
     patch("runtime.go", "s.laidX, s.laidY = s.scrollX, s.scrollY", "rt.blockCommitArrival(e)\n\ts.laidX, s.laidY = s.scrollX, s.scrollY");
     patch("paint.go", "styled := e.styleFn != nil || r != nil", "styled := e.styleFn != nil || r != nil || e.st.blockArrival != 0");
     patch("paint.go", "if e.flags&flagInvisible != 0 || e.backface", "if e.st.blockArrival != 0 && !e.effecting { p.blockPaintArrival(e) }\n\tif e.flags&flagInvisible != 0 || e.backface");
+    // MyGo normally starts a window drag only on an empty DragWindow region.
+    // Keep button clicks until the same movement threshold used for data drags.
+    patch("runtime.go", "type engine struct {", "type engine struct {\n\tblockWindowPress bool");
+    patch("input.go", "rt.downing++", "rt.blockWindowPress = false\n\trt.downing++");
+    patch("input.go", "rt.pressDragger = pressDragger(rt, chain, target)",
+      "$&\n\trt.blockWindowPress = button == 0 && rt.pressDragger == 0 && rt.blockWindowButton(chain, target)");
+    patch("input.go", "rt.pressed.drag.move(rt.now(), dx, dy, x-rt.pointerX, y-rt.pointerY)",
+      "$&\n\t\tif rt.blockWindowPress && rt.pressed.drag.far {\n\t\t\trt.blockWindowPress = false\n\t\t\trt.pointerX, rt.pointerY = x, y\n\t\t\trt.pointerCancel(0)\n\t\t\trt.host.startDrag()\n\t\t\treturn\n\t\t}");
     const hooks = readFileSync(join(root, "scripts/mygo-arrival.go"), "utf8");
     writeFileSync(join(ui, "block_arrival.go"), hooks.slice(hooks.indexOf("package ui")));
     copyFileSync(join(root, "internal/ui/arrival.go"), join(ui, "block_arrival_curve.go"));

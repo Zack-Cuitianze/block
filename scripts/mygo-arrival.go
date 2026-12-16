@@ -62,3 +62,24 @@ func (p *Painter) blockPaintArrival(e *node) {
 	e.Opacity(ArrivalOpacity(elapsed))
 	p.AnimationFrame()
 }
+
+// Only ordinary controls inside an explicit window handle participate.
+// Tabs, plugin reorder handles, sliders and text selections own their drags.
+func (rt *engine) blockWindowButton(chain []uint64, target *state) bool {
+	if target.flags&(flagClickable|flagTrackPointer) == 0 {
+		return false
+	}
+	for _, id := range chain {
+		s := rt.states[id]
+		if s == nil {
+			continue
+		}
+		if s.flags&(flagEditable|flagSelectable|flagDraggable|flagMenuButton) != 0 || s.drags() {
+			return false
+		}
+		if s.flags&flagDragWindow != 0 {
+			return true
+		}
+	}
+	return false
+}
