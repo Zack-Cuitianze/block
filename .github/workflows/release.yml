@@ -61,7 +61,7 @@ jobs:
       sync_only_tag: ${{ steps.preflight.outputs.sync_only_tag || '' }}
       verify_windows: ${{ steps.win_verify.outputs.run || 'no' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -91,7 +91,7 @@ jobs:
           else
             echo 'run=no' >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.preflight.outputs.needs_release == 'yes'
         with:
           name: release-preflight-${{ env.SOURCE_SHA }}
@@ -112,17 +112,17 @@ jobs:
       should_build: ${{ steps.check.outputs.should_build }}
       publish: ${{ steps.check.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-preflight-${{ env.SOURCE_SHA }}
       - name: Restore previously generated notes for this range
         if: needs.prepare.outputs.notes_base != ''
         id: reuse
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/block-notes.json
@@ -138,12 +138,12 @@ jobs:
         run: node scripts/release/select-release.mjs
       - name: Save notes before a newer push can supersede packaging
         if: needs.prepare.outputs.notes_base != '' && steps.reuse.outputs.cache-hit != 'true' && steps.check.outputs.should_build == 'yes'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/block-notes.json
           key: notes-v1-${{ needs.prepare.outputs.notes_base }}-${{ needs.prepare.outputs.notes_tip }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.check.outputs.should_build == 'yes'
         with:
           name: release-plan-${{ env.SOURCE_SHA }}
@@ -165,25 +165,25 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps: &package-steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - name: Setup Go
         run: bash scripts/ci/setup-go.sh
       - name: Cache Go modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/go-mod
           key: go-mod-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
       - name: Cache compiled packages for this target
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/go-build
           key: release-v3-${{ matrix.target }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
       - name: Cache dmgbuild venv
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/dmgbuild-venv
           key: dmgbuild-1.6.5-${{ matrix.runner }}-${{ runner.arch }}
@@ -254,14 +254,14 @@ jobs:
           node scripts/release/generate-deltas.mjs --strict --with-chunks \
             --target "$TARGET" --to-version "$VERSION" --target-path "$input" \
             --full-installer "$full" --out-dir "$RUNNER_TEMP/installers"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: block-installer-${{ matrix.target }}
           path: ${{ runner.temp }}/installers/
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.target == 'windows' && needs.prepare.outputs.verify_windows == 'yes'
         with:
           name: setup-verify-tools
@@ -293,16 +293,16 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: block-installer-windows
           path: ${{ runner.temp }}/setup-verify/installers
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: setup-verify-tools
           path: ${{ runner.temp }}/setup-verify/tools
@@ -314,7 +314,7 @@ jobs:
             "$RUNNER_TEMP/setup-verify/installers/$setup" \
             "$RUNNER_TEMP/setup-verify/tools/mygo-automation.exe" \
             "$RUNNER_TEMP/setup-verify/screenshots" "${{ matrix.scope }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && matrix.scope == 'user'
         with:
           name: setup-verify-screenshots
@@ -337,14 +337,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-plan-${{ env.SOURCE_SHA }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: block-installer-*
           merge-multiple: true
@@ -375,7 +375,7 @@ jobs:
             assert.ok(files.includes(name), name);
           }
           JS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: needs.notes.outputs.publish != 'yes'
         with:
           name: block-release-${{ env.SOURCE_SHA }}
@@ -416,7 +416,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
