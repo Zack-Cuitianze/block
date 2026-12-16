@@ -19,6 +19,7 @@ const (
 
 // OnboardingActions are the workspace operations the first-run guide needs.
 type OnboardingActions struct {
+	Preview func(*ui.Context, model.AppState, string, float32)
 	// ChooseFolder opens the native folder picker and reports the pick on the main thread.
 	ChooseFolder func(picked func(path string))
 	// OpenNotebook switches to the folder, creating nothing itself.
@@ -76,7 +77,13 @@ func (m *Manager) RenderOnboarding(c *ui.Context, act OnboardingActions) {
 			m.onboardingFooter(c, page, act)
 		})
 		if showPreview {
-			m.onboardingPreview(c, st, winW-onboardingPanelWidth)
+			folder := theme.Tr("我的笔记", "My Notes")
+			if m.onboardNew {
+				folder = theme.Tr("Block 笔记", "Block Notes")
+			} else if m.onboardFolder != "" {
+				folder = filepath.Base(m.onboardFolder)
+			}
+			act.Preview(c, st, folder, winW-onboardingPanelWidth)
 		}
 	})
 }
@@ -304,128 +311,5 @@ func (m *Manager) onboardingFooter(c *ui.Context, page int, act OnboardingAction
 			m.onboardFolder, m.onboardNew = "", false
 			m.mutateState(func(s *model.AppState) { s.Onboarding = 0 })
 		}
-	})
-}
-
-// onboardingPreview is a small Block window that follows every choice. It is
-// built from the same palette and editor type as the real one.
-func (m *Manager) onboardingPreview(c *ui.Context, st model.AppState, paneW float32) {
-	pal := theme.Ocean()
-	glass := theme.GlassShellEnabled()
-	clear := theme.WindowGlassSupported() && st.WindowGlassOn()
-	w := min(float32(600), max(float32(260), paneW-4*theme.Space24))
-	h := w * 0.76
-	chrome := pal.ShellChrome()
-
-	// Stand-in for the desktop behind a translucent window.
-	desk := pal.Shell.Mix(pal.Accent, 0.22)
-	ground, side := chrome.Ground, pal.Sidebar
-	if glass {
-		ground = pal.Shell.Mix(pal.Text, 0.04)
-	}
-	if clear {
-		ground, side = desk.Mix(ground, 0.45), pal.Sidebar.Alpha(0.72)
-	}
-	folder := theme.Tr("我的笔记", "My Notes")
-	if m.onboardNew {
-		folder = theme.Tr("Block 笔记", "Block Notes")
-	} else if m.onboardFolder != "" {
-		folder = filepath.Base(m.onboardFolder)
-	}
-	noteTitle := theme.Tr("海边的周末", "Weekend by the Sea")
-	sideW := w * 0.27
-	pad, radius := float32(0), float32(0)
-	if glass {
-		pad, radius = theme.Space6, theme.RadiusLG
-	}
-
-	ui.Column(c.Key("onboarding-preview")).Grow(1).MinWidth(0).FillHeight().Center().Background(pal.SettingsBG).IgnoreInput(true).Children(func() {
-		win := ui.Column(c.Key("onboarding-preview-window")).Width(w).Height(h).Shrink(0).Radius(theme.RadiusLG).Clip().
-			Background(ground).Border(theme.GlassBorderWidth, pal.Hairline)
-		bui.Elevate(win, theme.ElevationPopover)
-		win.Children(func() {
-			if !glass {
-				// Classic shell: one titlebar, a full-height sidebar, and a paper
-				// card inset on the right and bottom. No divider down the middle.
-				ui.Row(c).FillWidth().Height(theme.TitleBarHeight).Shrink(0).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Width(sideW).Shrink(0)
-					tab := ui.Row(c).Height(theme.Space24).PaddingX(theme.Space10).AlignItems(ui.Center).
-						Radius(theme.RadiusSM).Background(chrome.Card).Border(theme.GlassBorderWidth, chrome.TabBorder)
-					tab.Children(func() {
-						ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-					})
-				})
-			}
-			ui.Row(c).Grow(1).MinHeight(0).FillWidth().Padding(pad).Gap(pad).Children(func() {
-				ui.Column(c).Width(sideW).Shrink(0).FillHeight().Padding(theme.Space10, theme.Space6).Gap(theme.Space2).
-					Radius(radius).Background(side).Clip().Children(func() {
-					line := func(text string, selected, muted bool) {
-						r := ui.Row(c).FillWidth().Height(theme.Space20).PaddingX(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusXS)
-						fg := pal.Text
-						if muted {
-							fg = pal.TextSecondary
-						}
-						if selected {
-							r.Background(pal.Selected)
-						}
-						r.Children(func() {
-							ui.Text(c, text).FontSize(theme.FontMeta).TextColor(fg).SingleLine().Ellipsis("…")
-						})
-					}
-					line(folder, false, true)
-					line(noteTitle, true, false)
-					line(theme.Tr("读书摘录", "Reading notes"), false, false)
-					line(theme.Tr("买菜清单", "Groceries"), false, false)
-				})
-				paper := ui.Column(c).Grow(1).MinWidth(0).FillHeight()
-				if !glass {
-					paper.Padding(0, theme.SolidShellInset, theme.SolidShellInset, 0)
-				}
-				paper.Children(func() {
-					card := ui.Column(c).Fill().Radius(radius).Background(pal.Paper).Clip().AlignItems(ui.Center)
-					if !glass {
-						card.Radius(theme.RadiusLG)
-						bui.Elevate(card, theme.ElevationCard)
-					}
-					card.Children(func() {
-						top := theme.Space20
-						if glass {
-							ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space8, 0, theme.Space8).Children(func() {
-								pill := ui.Row(c).Height(theme.Space24).PaddingX(theme.Space10).AlignItems(ui.Center).
-									Radius(theme.RadiusPill).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.Hairline)
-								pill.Children(func() {
-									ui.Text(c, noteTitle).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-								})
-							})
-							top = theme.Space12
-						}
-						measure := float32(0.62)
-						if st.FullWidth {
-							measure = 0.9
-						}
-						inset := float32(0)
-						if !glass {
-							inset = theme.SolidShellInset
-						}
-						bodyW := (w - sideW - 2*pad - inset) * measure
-						font, size := theme.ResolvedEditorFont(), theme.FontSmall
-						lead := size * st.LineHeight.Factor()
-						ui.Column(c).Width(bodyW).Padding(top, 0, 0, 0).Gap(theme.Space8).Children(func() {
-							if st.ShowNoteTitleOn() {
-								ui.Text(c, noteTitle).Font(font).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
-							}
-							ui.Text(c, theme.Tr(
-								"天还没亮，渔船就出港了。我们沿着防波堤走到灯塔，风里有一点盐的味道。回来的路上买了刚出炉的面包，坐在台阶上分着吃完。",
-								"The boats left before dawn. We walked the breakwater out to the lighthouse with salt on the wind, then shared warm bread on the steps on the way back.",
-							)).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text)
-							ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-								ui.Box(c).Size(theme.Space12, theme.Space12).Radius(theme.RadiusXS).Border(1, pal.BtnBorder)
-								ui.Text(c, theme.Tr("订周六早上的船票", "Book Saturday’s early boat")).Font(font).FontSize(size).FixedLineHeight(lead).TextColor(pal.Text).SingleLine()
-							})
-						})
-					})
-				})
-			})
-		})
 	})
 }

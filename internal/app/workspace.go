@@ -101,6 +101,7 @@ type Workspace struct {
 	recentTabDropAt    time.Time
 
 	tabMenu   *TabMenuState
+	guideNote *editor.Session
 	sidebarUI *SidebarUIState
 	edgeFloat EdgeFloatController
 
@@ -8821,12 +8822,14 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if w.needsOnboarding() {
 		w.renderFullWindowStage(c, windowStageOnboarding, "stage-onboarding", func() {
 			w.modals.RenderOnboarding(c, modals.OnboardingActions{
+				Preview:      w.renderGuideWindow,
 				ChooseFolder: w.chooseFolder,
 				OpenNotebook: w.SetNotebook,
 			})
 		})
 		return
 	}
+	w.guideNote = nil
 
 	if w.exportCtrl.IsOpen() {
 		w.renderFullWindowStage(c, windowStageExport, "stage-export", func() {
@@ -10707,8 +10710,8 @@ func (w *Workspace) renderSidebarColumn(
 			}
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
-		OnPrefetchNote: w.PrefetchNote,
-		OnOpenInDefaultApp:   w.openInDefaultApp,
+		OnPrefetchNote:     w.PrefetchNote,
+		OnOpenInDefaultApp: w.openInDefaultApp,
 		OnOpenNotesInNewTabs: func(paths []string) {
 			if isDrawer {
 				w.mu.Lock()
@@ -11406,4 +11409,72 @@ func (w *Workspace) runSearchPassthroughShortcut(action string) {
 		}
 	}
 	w.RequestRedraw()
+}
+
+// Keep the sample detached from live tabs, notebook storage and editor commands.
+func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder string, pane float32) {
+	pal := theme.Ocean()
+	chrome := pal.ShellChrome()
+	glass := theme.GlassShellEnabled()
+	clear := theme.WindowGlassSupported() && st.WindowGlassOn() && !theme.GlassUsesOpaqueSurface(c.Preferences())
+	ground := chrome.Ground
+	pad, inset, radius := float32(0), theme.SolidShellInset, theme.RadiusLG
+	if glass {
+		ground = pal.Glass(clear).ShellBG
+		pad, inset, radius = theme.GlassShellPad, 0, theme.RadiusSlab
+	} else if clear {
+		ground = pal.GlassGround(ground)
+	}
+	if clear {
+		// The inset preview has no OS desktop behind it.
+		ground = ground.Over(pal.Shell.Mix(pal.Accent, 0.22))
+	}
+	vw, vh := c.Size()
+	width := max(vw, float32(1160))
+	scale := min((pane-2*theme.Space24)/width, (vh-4*theme.Space24)/(width*0.65), 1)
+	if scale <= 0 {
+		return
+	}
+	height := min(width*0.78, (vh-4*theme.Space24)/scale)
+	side := SidebarDefaultW
+	var entries []model.FileEntry
+	for _, name := range []string{theme.Tr("海边的周末", "Weekend by the Sea"), theme.Tr("读书摘录", "Reading Notes"), theme.Tr("买菜清单", "Shopping List")} {
+		entries = append(entries, model.FileEntry{Name: name, RawName: name + ".md", Path: filepath.Join(folder, name+".md"), IsMarkdown: true})
+	}
+	path := entries[0].Path
+	if w.guideNote == nil || w.guideNote.NotePath() != path {
+		src := theme.Tr("天还没亮，渔船就出港了。我们沿着防波堤走到灯塔，风里有一点盐的味道。回来的路上买了刚出炉的面包，坐在台阶上分着吃完。\n\n- [ ] 订周六早上的船票", "The fishing boats left before dawn. We walked along the breakwater to the lighthouse, salt in the air. On the way back we shared warm bread on the steps.\n\n- [ ] Book Saturday’s early boat")
+		w.guideNote = editor.NewSession(path, w.codec.Parse(src), w.codec, nil)
+	}
+	w.guideNote.SetInlineTitleEnabled(st.ShowNoteTitleOn())
+	tb := TitlebarProps{SidebarWide: true, SidebarWidth: side, NotebookPath: folder, Tabs: []string{path}, ActiveTab: path, MenuState: NewTabMenuState(), RevealOpacity: 1}
+	ui.Column(c.Key("onboarding-preview")).Grow(1).MinWidth(0).FillHeight().Center().Background(pal.SettingsBG).IgnoreInput(true).Children(func() {
+		ui.Box(c).Width(width * scale).Height(height * scale).Children(func() {
+			win := ui.Column(c.Key("onboarding-preview-window")).Absolute().Left(0).Top(0).Width(width).Height(height).TransformOrigin(0, 0).Scale(scale, scale).Radius(theme.RadiusSlab).Clip().Background(ground).Border(theme.GlassBorderWidth, pal.Hairline).Padding(pad)
+			blockui.Elevate(win, theme.ElevationPopover)
+			win.Children(func() {
+				if blockui.MacTrafficLightClear() {
+					ui.Row(c).Absolute().Top(theme.Space12 + pad).Left(theme.Space16 + pad).Gap(theme.Space8).ZIndex(6).Children(func() {
+						for _, color := range []ui.Color{pal.Danger, pal.Warning, pal.Success} {
+							ui.Box(c).Size(theme.Space12, theme.Space12).Radius(theme.Space6).Background(color)
+						}
+					})
+				}
+				if !glass {
+					RenderTitlebar(c, tb)
+				}
+				ui.Row(c).Grow(1).MinHeight(0).FillWidth().Gap(pad).Padding(0, inset, inset, 0).Children(func() {
+					RenderSidebar(c, SidebarProps{State: NewSidebarUIState(), Width: &side, MaxWidth: SidebarMaxW, Glass: clear, ActiveNotebook: folder, Notebooks: []string{folder}, Entries: entries, ActiveNote: path, RevealOpacity: 1, RenderGlassTop: func() { RenderGlassSidebarHeader(c, tb) }})
+					card := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Radius(radius).Clip().Background(chrome.Card)
+					blockui.Elevate(card, theme.ElevationCard)
+					card.Children(func() { theme.WithSurface("paper", func() { w.guideNote.Render(c, width-side-3*pad-inset, true) }) })
+				})
+				if glass {
+					tb.dockLeft = side + pad
+					tb.sidebarReveal = 1
+					RenderGlassTitlebarOverlay(c, tb)
+				}
+			})
+		})
+	})
 }
