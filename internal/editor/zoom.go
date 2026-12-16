@@ -3,6 +3,7 @@ package editor
 import (
 	"block/internal/model"
 	"block/internal/theme"
+	appUi "block/internal/ui"
 )
 
 func (s *Session) zoom() float32 {
@@ -96,30 +97,60 @@ func (s *Session) calloutFirstLineCenter(fontSize, lh float32) float32 {
 	return s.scale(10) + fontSize*lh/2
 }
 
-func (s *Session) blockHandleTopScaled(b *model.Block, topGap float32) float32 {
-	z := s.zoom()
-	stripH := 24 * z
-	if b == nil {
-		return 0
-	}
-	switch {
-	case b.Kind == model.BlockTable:
-		return (tableMinRowHeight*z - stripH) * 0.5
-	case b.Kind == model.BlockImage:
-		return 4 * z
-	case b.Kind == model.BlockCallout:
-		fontSize, _, lh := s.textMetrics(b.Kind)
-		return max(s.calloutFirstLineCenter(fontSize, lh)-stripH/2, -topGap)
-	case b.Kind == model.BlockDivider:
-		return max((18*z-stripH)*0.5, -topGap)
-	case b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML:
-		return max(5*z, -topGap)
-	default:
-		fontSize, _, lh := s.textMetrics(b.Kind)
-		top := (fontSize*lh - stripH) * 0.5
-		if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
-			top += 2 * z
+// blockHandleTopScaled centers the gutter controls on the block's first line.
+func (s *Session) blockHandleTopScaled(idx int, b *model.Block) float32 {
+	return s.blockFirstLineCenter(idx, b) - s.scale(24)/2
+}
+
+// blockFirstLineCenter is the vertical center of the block's first row of
+// content, measured from the top of its body: the first text line, the header
+// bar of a card, or the first table row. Images and mind maps have no first
+// line, so their controls stay near the top edge.
+func (s *Session) blockFirstLineCenter(idx int, b *model.Block) float32 {
+	const cardBorder float32 = 1
+	fontSize, _, lh := s.textMetrics(b.Kind)
+	lineH := fontSize * lh
+	switch b.Kind {
+	case model.BlockImage:
+		return s.scale(16)
+	case model.BlockDivider:
+		return s.scale(18) / 2
+	case model.BlockTable:
+		// Cells center their text, so a wrapped neighbor pushes the first line down.
+		_, cellLineH, minRowH, _, _, _, _ := s.tableMetrics()
+		center := minRowH / 2
+		if cell, ok := s.tableCellRect(b.ID, 0, 0); ok {
+			center = cell.H / 2
+			if _, _, _, origin, ok := s.tableCellTextLayout(b, 0, 0); ok {
+				center = origin.Y - cell.Y + cellLineH/2
+			}
 		}
-		return max(top, -topGap)
+		return appUi.TableGridRuleWidth + center
+	case model.BlockCode, model.BlockRawHTML:
+		if isFrontmatterBlock(idx, b) {
+			return s.scale(12) + s.codeFontSize()*1.5/2
+		}
+		return s.scale(theme.Space6 + theme.HeightMicro/2)
 	}
+	if s.embedLink(b) != "" {
+		if st := s.fileEmbeds[b.ID]; st != nil && st.open {
+			return cardBorder + embedTitleHeight/2
+		}
+		// The link text is centered in its row until it wraps past the row height.
+		textH := lineH
+		if r, ok := s.blockTextRect(b.ID); ok {
+			textH = max(textH, r.H)
+		}
+		return max(s.embedLinkRowHeight()-textH, 0)/2 + lineH/2
+	}
+	if _, _, ok := s.matchBlockDecorator(b); ok {
+		return cardBorder + s.scale(6) + lineH/2
+	}
+	if b.Kind == model.BlockCallout {
+		return cardBorder + s.calloutFirstLineCenter(fontSize, lh)
+	}
+	if b.Kind == model.BlockQuote || b.QuoteDepth > 0 {
+		return s.scale(2) + lineH/2
+	}
+	return lineH / 2
 }

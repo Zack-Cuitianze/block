@@ -26,7 +26,16 @@ type fileEmbedHost interface {
 	PickEmbedFile(func(string))
 }
 
-const defaultEmbedHeight = 480
+const (
+	defaultEmbedHeight         = 480
+	embedTitleHeight   float32 = 44
+)
+
+// embedLinkRowHeight fits the link/expand switch at every zoom, so the row
+// does not grow when the switch appears on hover.
+func (s *Session) embedLinkRowHeight() float32 {
+	return max(s.scale(36), theme.HeightCompact)
+}
 
 type fileEmbed struct {
 	link                                     string
@@ -216,7 +225,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 		st = s.fileEmbeds[id]
 	}
 	if st == nil || !st.open {
-		ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.scale(36)).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
+		ui.Row(c.Key("file-link")).FillWidth().MinHeight(s.embedLinkRowHeight()).AlignItems(ui.Center).Padding(0, theme.Space8, 0, 0).Gap(theme.Space8).Children(func() {
 			text := ui.Column(c.Key("file-link-text")).Grow(1).Shrink(1).MinWidth(0)
 
 			text.Children(func() {
@@ -246,7 +255,7 @@ func (s *Session) renderFileEmbed(c *ui.Context, line ui.Element, idx int, b *mo
 	}
 	card.Border(1, border)
 	card.Children(func() {
-		ui.Row(c.Key("embed-title")).FillWidth().Height(44).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+		ui.Row(c.Key("embed-title")).FillWidth().Height(embedTitleHeight).Padding(0, theme.Space8, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			bui.FadeText(c.Key("name"), b.PlainText()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).Shrink(1)
 			if st.missing {
 				ui.Text(c, theme.Tr("文件不可用", "File unavailable")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)

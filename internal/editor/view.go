@@ -1110,9 +1110,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				if hasGutterControls {
 					gutter.Children(func() {
 						btn24 := s.scale(24)
-						handleTop := s.blockHandleTopScaled(b, topGap)
+						handleTop := s.blockHandleTopScaled(idx, b)
 						if isCollapsedDrag {
-							handleTop = max((s.scale(theme.HeightCompact)-btn24)*0.5, -topGap)
+							handleTop = (s.scale(theme.HeightCompact) - btn24) * 0.5
 						}
 						icGutter := s.scale(theme.IconChrome)
 						strip := ui.Row(c.Key("handle-strip")).Absolute().Left(0).Right(0).Top(handleTop).Height(btn24).
