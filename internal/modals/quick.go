@@ -211,6 +211,12 @@ func (h *quickSessionHost) RevealPath(absPath string) {
 	}
 }
 
+func (h *quickSessionHost) OpenInBrowser(absPath string) {
+	if bh, ok := h.q.host.(interface{ OpenInBrowser(string) }); ok {
+		bh.OpenInBrowser(absPath)
+	}
+}
+
 func (h *quickSessionHost) RevealDirectory(absPath string) {
 	if h.q.host != nil {
 		if dh, ok := h.q.host.(interface{ RevealDirectory(string) }); ok {

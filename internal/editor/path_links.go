@@ -57,6 +57,10 @@ type pathRevealHost interface {
 	RevealPath(absPath string)
 }
 
+type pathOpenBrowserHost interface {
+	OpenInBrowser(absPath string)
+}
+
 type pathRevealDirHost interface {
 	RevealDirectory(absPath string)
 }
@@ -1071,7 +1075,9 @@ func isSafeExternalDocOrMediaExt(path string) bool {
 		return true
 	}
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".txt", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+	case ".txt", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+		".heic", ".tif", ".tiff", ".epub", ".pages", ".numbers", ".key",
+		".7z", ".rar", ".aac", ".ogg":
 		return true
 	default:
 		return false
@@ -1236,6 +1242,7 @@ const (
 	pathActionRevealDir
 	pathActionOpenClassified
 	pathActionOpenExternalURL
+	pathActionOpenBrowser
 )
 
 type preparedPathAction struct {
@@ -1431,7 +1438,7 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 	}
 	realAbsPath := filepath.Clean(filepath.Join(res.confineRoot, resolvedRel))
 	if linfo.IsDir() {
-		if mode != openInlinePath {
+		if mode == openFileEmbed {
 			return preparedPathAction{}
 		}
 		if isMacOSPackageBundle(res.absPath) || isMacOSPackageBundle(realAbsPath) {
@@ -1495,7 +1502,7 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 				return preparedPathAction{}
 			}
 			if !files.IsEditableMarkdown(realAbsPath, cf) {
-				return preparedPathAction{}
+				return preparedPathAction{kind: pathActionRevealPath, path: realAbsPath}
 			}
 			return preparedPathAction{
 				kind:       pathActionOpenClassified,
@@ -1503,10 +1510,14 @@ func prepareConfinedTargetAction(res resolvedPathTarget, mode confinedOpenMode, 
 				classified: cf,
 			}
 		}
+		if files.IsHTMLPath(realAbsPath) {
+			// Open the original: a staged copy would lose its relative CSS, scripts, and images.
+			return preparedPathAction{kind: pathActionOpenBrowser, path: realAbsPath}
+		}
 		if isSafeExternalDocOrMediaExt(realAbsPath) {
 			return prepareStagedExternalAction(realAbsPath, f, fInfo)
 		}
-		return preparedPathAction{}
+		// Other types fall through: open in a tab when Block can show them, else reveal.
 	}
 
 	if isExternalOnlyDocOrMediaExt(realAbsPath) {
@@ -1680,6 +1691,12 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		if act.url != "" {
 			s.openExternalURL(svc, act.url)
 		}
+	case pathActionOpenBrowser:
+		if bh, ok := s.host.(pathOpenBrowserHost); ok {
+			bh.OpenInBrowser(act.path)
+			return
+		}
+		s.openExternalURL(svc, localFileURL(act.path))
 	case pathActionOpenClassified:
 		if s.host == nil {
 			return

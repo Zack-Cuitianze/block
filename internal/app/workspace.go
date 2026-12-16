@@ -2833,6 +2833,21 @@ func (w *Workspace) RevealPath(absPath string) {
 	w.revealInShell(absPath)
 }
 
+// OpenInBrowser opens a local file in the system browser without blocking the UI.
+func (w *Workspace) OpenInBrowser(absPath string) {
+	go func() {
+		err := openFileInDefaultBrowser(absPath)
+		if err == nil {
+			return
+		}
+		files.LogWarnf("open in browser failed: path=%s err=%v", absPath, err)
+		w.RunOnMain(func() {
+			w.notify(theme.Tr("无法在浏览器中打开此文件", "Couldn't open this file in a browser"), "error")
+			w.RequestRedraw()
+		})
+	}()
+}
+
 // PrepareRevealDirectory resolves whether absPath belongs to the active notebook
 // on a background goroutine so ApplyPreparedRevealDirectory does no blocking I/O.
 func (w *Workspace) PrepareRevealDirectory(absPath string) model.PreparedDirectoryTarget {
@@ -9483,18 +9498,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						c.OpenURL(LocalFileURL(activeTab))
 						return
 					}
-					path := activeTab
-					go func() {
-						err := openFileInDefaultBrowser(path)
-						if err == nil {
-							return
-						}
-						files.LogWarnf("open in browser failed: path=%s err=%v", path, err)
-						mygo.RunOnMain(func() {
-							w.notify(theme.Tr("无法在浏览器中打开此文件", "Couldn't open this file in a browser"), "error")
-							w.RequestRedraw()
-						})
-					}()
+					w.OpenInBrowser(activeTab)
 				},
 				AppVersion:      updater.CurrentVersion(),
 				HasUpdate:       brandHasUpdate,
