@@ -645,10 +645,11 @@ func (st *BlockState) showNotice(now time.Time, text string) {
 // limitCamera stops user pans and zooms once half of the canvas is blank
 // beyond the content. Content smaller than the canvas can always reach every
 // edge of it. A view already past the limit (a fold or a restored camera) never
-// jumps: it may stay or come back, but cannot go further out.
+// jumps: it may stay or come back, but cannot go further out. Fullscreen is a
+// free workspace and stays unlimited.
 func (st *BlockState) limitCamera(prev Camera) {
 	b := st.layoutCacheBounds
-	if !st.layoutCacheValid || st.layoutCacheRoot != st.Root || prev.Scale <= 0 || st.Camera.Scale <= 0 ||
+	if st.Fullscreen || !st.layoutCacheValid || st.layoutCacheRoot != st.Root || prev.Scale <= 0 || st.Camera.Scale <= 0 ||
 		st.LastCanvasW <= 0 || st.LastCanvasH <= 0 || b.Width() <= 0 || b.Height() <= 0 {
 		return
 	}
