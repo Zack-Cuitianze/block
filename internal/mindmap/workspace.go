@@ -642,6 +642,38 @@ func (st *BlockState) showNotice(now time.Time, text string) {
 	st.noticeUntil = now.Add(workspaceNoticeDuration)
 }
 
+// limitCamera stops user pans and zooms once a third of the canvas is blank
+// beyond the content. Content smaller than the canvas can still move around
+// inside it. A view already past the limit (a fold or a restored camera) never
+// jumps: it may stay or come back, but cannot go further out.
+func (st *BlockState) limitCamera(prev Camera) {
+	b := st.layoutCacheBounds
+	if !st.layoutCacheValid || st.layoutCacheRoot != st.Root || prev.Scale <= 0 || st.Camera.Scale <= 0 ||
+		st.LastCanvasW <= 0 || st.LastCanvasH <= 0 || b.Width() <= 0 || b.Height() <= 0 {
+		return
+	}
+	var inset float32
+	if st.popup == "looks" {
+		inset = st.panelInset // the panel covers the right side of the canvas
+	}
+	st.Camera.X = limitAxis(st.Camera.X, prev.X, st.Camera.Scale, prev.Scale, b.MinX, b.MaxX, st.LastCanvasW, inset)
+	st.Camera.Y = limitAxis(st.Camera.Y, prev.Y, st.Camera.Scale, prev.Scale, b.MinY, b.MaxY, st.LastCanvasH, 0)
+}
+
+func limitAxis(pos, prev, scale, prevScale, lo, hi, view, inset float32) float32 {
+	// Allowed blank screen pixels before and after the content.
+	room := func(z float32) (float32, float32) {
+		before, after := view/3, view/3+inset
+		free := view - (hi-lo)*z
+		return max(before, free-after), max(after, free-before)
+	}
+	before, after := room(prevScale)
+	overBefore := max(0, (lo-prev)*prevScale-before)
+	overAfter := max(0, view-(hi-prev)*prevScale-after)
+	before, after = room(scale)
+	return clampFloat32(pos, lo-(before+overBefore)/scale, hi+(after+overAfter-view)/scale)
+}
+
 // Use the original camera so coalesced moves (even a release without
 // a final move event) follow the pointer without accumulating drift.
 func (st *BlockState) movePan(x, y float32) {
@@ -655,13 +687,16 @@ func (st *BlockState) movePan(x, y float32) {
 	if st.SpaceHeld {
 		st.SpaceUsedForPan = true
 	}
+	prev := st.Camera
 	if st.panPrevCam.Scale > 0 {
+		prev = st.panPrevCam
 		st.Camera.X = st.panPrevCam.X - dx/st.Camera.Scale
 		st.Camera.Y = st.panPrevCam.Y - dy/st.Camera.Scale
 	} else {
 		st.Camera.X -= (x - st.PanLastX) / st.Camera.Scale
 		st.Camera.Y -= (y - st.PanLastY) / st.Camera.Scale
 	}
+	st.limitCamera(prev)
 	st.PanLastX, st.PanLastY = x, y
 }
 

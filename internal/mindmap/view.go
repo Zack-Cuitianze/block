@@ -1656,8 +1656,10 @@ func (st *BlockState) advanceBranchDrag(c *ui.Context, w, h float32) {
 			dt = clampFloat32(float32(now.Sub(st.dragTick).Seconds()), 0, .04)
 		}
 		st.dragTick = now
+		prev := st.Camera
 		st.Camera.X += vx * dt * 520 / st.Camera.Scale
 		st.Camera.Y += vy * dt * 520 / st.Camera.Scale
+		st.limitCamera(prev)
 		st.camGlide = camGlide{}
 		st.zoomGlide = zoomGlide{}
 		c.Invalidate()
@@ -1867,10 +1869,12 @@ func (st *BlockState) advanceZoomGlide(c *ui.Context) bool {
 	curLog := math.Log(float64(st.Camera.Scale))
 	tgtLog := math.Log(float64(g.targetScale))
 	diff := tgtLog - curLog
+	prev := st.Camera
 	if math.Abs(diff) < 0.0015 {
 		st.Camera.Scale = g.targetScale
 		st.Camera.X = g.wx - g.sx/g.targetScale
 		st.Camera.Y = g.wy - g.sy/g.targetScale
+		st.limitCamera(prev)
 		*g = zoomGlide{}
 		return true
 	}
@@ -1879,6 +1883,7 @@ func (st *BlockState) advanceZoomGlide(c *ui.Context) bool {
 	st.Camera.Scale = scale
 	st.Camera.X = g.wx - g.sx/scale
 	st.Camera.Y = g.wy - g.sy/scale
+	st.limitCamera(prev)
 	g.last = st.Camera
 	c.AnimationFrame()
 	return true
@@ -6904,8 +6909,10 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 		}
 		st.fsCamAnimActive = false
 		st.zoomGlide = zoomGlide{}
+		prev := st.Camera
 		st.Camera.X += ev.DX / st.Camera.Scale
 		st.Camera.Y += ev.DY / st.Camera.Scale
+		st.limitCamera(prev)
 	}
 	st.camGlide = camGlide{}
 	if canvasSwipe(ev) || ev.Kind == ui.InputZoom {
@@ -7062,10 +7069,12 @@ func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
 	if st.Camera.Scale <= 0 {
 		st.Camera.Scale = 1
 	}
+	prev := st.Camera
 	wx, wy := st.Camera.ScreenToWorld(sx, sy)
 	st.Camera.Scale = targetScale
 	st.Camera.X = wx - sx/targetScale
 	st.Camera.Y = wy - sy/targetScale
+	st.limitCamera(prev)
 }
 
 func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifiers, cb Callbacks) bool {
@@ -7334,13 +7343,17 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 	case ui.KeyPageUp:
 		if st.Camera.Scale > 0 {
 			st.fsCamAnimActive = false
+			prev := st.Camera
 			st.Camera.Y -= max(st.LastCanvasH*0.65, 120) / st.Camera.Scale
+			st.limitCamera(prev)
 			return true
 		}
 	case ui.KeyPageDown:
 		if st.Camera.Scale > 0 {
 			st.fsCamAnimActive = false
+			prev := st.Camera
 			st.Camera.Y += max(st.LastCanvasH*0.65, 120) / st.Camera.Scale
+			st.limitCamera(prev)
 			return true
 		}
 	case ui.KeyUp:
