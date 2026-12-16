@@ -554,14 +554,15 @@ func (c SkinChoice) Swatch(dark bool) SkinSwatch {
 	if c.Skin != nil && c.Skin.ShellStyle != "" {
 		glass = c.Skin.ShellStyle == "glass"
 	}
-	// Shell-only skins share the built-in colors. Use different sample
-	// materials for the default finish and an explicitly solid shell.
+	// Shell-only skins share the built-in colors. Sample the neutral paper and
+	// chrome directly for a solid shell; the default finish uses glass tones.
 	if c.Skin == nil || (!c.Skin.ChromeDark && len(c.Skin.Light)+len(c.Skin.Dark)+len(c.Skin.Surfaces) == 0) {
 		if c.Skin != nil && c.Skin.ShellStyle == "solid" {
+			s := PreviewSkin(dark, c.Skin)
 			if dark {
-				return SkinSwatch{ui.Hex("#987453"), ui.Hex("#533b30"), ui.Hex("#251b1a"), ui.Hex("#d2a36b"), glass}
+				return SkinSwatch{s.Shell.Mix(s.Text, .14), s.Sidebar, s.Paper, s.Shell, glass}
 			}
-			return SkinSwatch{ui.Hex("#fff9e9"), ui.Hex("#f2dfbc"), ui.Hex("#bb8c59"), ui.Hex("#ffefc8"), glass}
+			return SkinSwatch{s.Paper, s.Sidebar, s.Shell.Mix(s.Text, .06), s.Shell, glass}
 		}
 		if dark {
 			return SkinSwatch{ui.Hex("#768092"), ui.Hex("#343844"), ui.Hex("#101117"), ui.Hex("#a6afc8"), glass}

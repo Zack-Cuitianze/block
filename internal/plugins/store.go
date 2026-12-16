@@ -2447,7 +2447,7 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		return nil, err
 	}
 	_ = os.RemoveAll(backup)
-	return &InstalledApp{
+	app := InstalledApp{
 		Manifest:    *m,
 		InstallDir:  dstDir,
 		DataDir:     filepath.Join(s.DataRoot, m.ID),
@@ -2455,7 +2455,13 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		Dev:         isDevInstalled(dstDir, m.ID),
 		nativeCollaboration: isNativeCollaboration(m.ID, dstDir),
 		InstalledAt: pluginInstalledAt(dstDir),
-	}, nil
+	}
+	// Theme samples must be right in the session that installs the package,
+	// not only after the next launch lists it from disk.
+	if offersThemes(app) {
+		cacheThemePreviews(app)
+	}
+	return &app, nil
 }
 
 func pluginInstalledAt(dir string) time.Time {
