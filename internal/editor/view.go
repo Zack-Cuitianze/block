@@ -131,6 +131,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root, ptrX, ptrY, ptrOver)
 	canvasWidth := max(viewportWidth-animEdgeL-animEdgeR, 0)
 	s.viewportWidth = max(canvasWidth, 240)
+	s.updateFullBodyWidth()
 	editorBounds := s.editorRect
 	if editorBounds.W > 0 {
 		canvasWidth = min(canvasWidth, max(editorBounds.W-animEdgeL-animEdgeR, 0))
@@ -302,6 +303,9 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					s.inBlockFlow = true
 					defer func() { s.inBlockFlow = false }()
 					virtSig := viewportWidth*1000 + s.zoom()
+					if s.fullBodyW > 0 {
+						virtSig = -virtSig // full-width rows wrap differently at the same pane width
+					}
 					nBlocks := len(s.doc.Blocks)
 					virtThreshold := virtualizeBlockThreshold
 					if s.notePreview || s.embedded {

@@ -1631,6 +1631,18 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 					}
 				})
 
+				fullWidth := st.FullWidth
+				fullWidthLabel := theme.Tr("全宽正文", "Full-Width Text")
+				internalui.SettingsRow(c, fullWidthLabel, func() {
+					if internalui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
+						on := fullWidth
+						theme.SetFullWidth(on)
+						m.mutateState(func(s *model.AppState) {
+							s.FullWidth = on
+						})
+					}
+				})
+
 				showTitle := st.ShowNoteTitleOn()
 				showTitleLabel := theme.Tr("页面顶部显示标题", "Show Note Title at Top")
 				internalui.SettingsRow(c, showTitleLabel, func() {

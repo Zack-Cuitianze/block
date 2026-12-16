@@ -783,6 +783,7 @@ func applyThemeFromState(st model.AppState) {
 	}
 	theme.SetTypography(editorFont, st.CodeFont, st.LineHeight)
 	theme.SetZoom(float32(zoomPctFromState(st.EditorZoom)) / 100.0)
+	theme.SetFullWidth(st.FullWidth)
 	theme.SetFolderRules(st.FolderRules)
 	theme.SetIgnoredSearchFolders(st.IgnoredSearchFolders)
 	editor.SetDefaultRenderMarkdownCodeBlocks(st.RenderMarkdownCodeBlocks)

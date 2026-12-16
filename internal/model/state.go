@@ -306,6 +306,7 @@ type AppState struct {
 	PluginToolbarPosition      string                         `json:"plugin_toolbar_position,omitempty"`
 	WindowGlass                *bool                          `json:"window_glass,omitempty"`
 	ShowNoteTitle              *bool                          `json:"show_note_title,omitempty"`
+	FullWidth                  bool                           `json:"full_width,omitempty"`
 	HistoryViewMode            string                         `json:"history_view_mode,omitempty"`
 	SettingsInstalledCollapsed bool                           `json:"settings_installed_collapsed,omitempty"`
 	VideoVolume                *float32                       `json:"video_volume,omitempty"`

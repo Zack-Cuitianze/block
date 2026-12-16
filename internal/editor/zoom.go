@@ -25,7 +25,20 @@ func (s *Session) scale(px float32) float32 {
 }
 
 func (s *Session) standardWidth() float32 {
-	return theme.EditorStandardWidth * s.zoom()
+	return max(theme.EditorStandardWidth*s.zoom(), s.fullBodyW)
+}
+
+// updateFullBodyWidth fixes this frame's full-width body once the canvas width
+// is known. It keeps the outline rail's minimum side margin, so the body never
+// runs under the rail or the scrollbar. Previews, embeds and quick notes keep
+// their own column.
+func (s *Session) updateFullBodyWidth() {
+	s.fullBodyW = 0
+	if !theme.FullWidth() || s.embedded || s.notePreview || s.minimal || s.viewportWidth <= 0 {
+		return
+	}
+	side := theme.OutlineRailMinLeftMargin + 1
+	s.fullBodyW = max(s.viewportWidth-theme.ScrollGutter-2*side-s.leftContentGutter()-s.rightContentInset(), 0)
 }
 
 // SetCompactGutter keeps the block grip and heading fold controls available

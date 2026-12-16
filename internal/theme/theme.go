@@ -918,6 +918,7 @@ func ResolveNamedBG(name string, dark bool) (ui.Color, bool) {
 var (
 	langAtomic      atomic.Int32 // 0 = unset, 1 = Zh, 2 = En
 	darkAtomic      atomic.Bool
+	fullWidthAtomic atomic.Bool
 	fontEpochAtomic atomic.Uint64
 	modeMu          sync.RWMutex
 	themeMode       = model.ThemeSystem
@@ -1193,6 +1194,13 @@ func SetTypography(edFont, cdFont string, lh model.LineHeightMode) {
 	modeMu.Unlock()
 	maybeEnsureHarmonyFont(ed, cd)
 }
+
+// SetFullWidth switches every main editor between the standard reading column
+// and a body that fills the pane.
+func SetFullWidth(on bool) { fullWidthAtomic.Store(on) }
+
+// FullWidth reports whether main editors use the full-width body.
+func FullWidth() bool { return fullWidthAtomic.Load() }
 
 func Typography() (edFont, cdFont string, lh model.LineHeightMode) {
 	modeMu.RLock()
