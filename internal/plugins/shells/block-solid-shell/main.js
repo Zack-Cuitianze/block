@@ -5,11 +5,11 @@ let english = false;
 
 function settings() {
   const active = callHost('host.ui.theme_skin_state', {}).enabled;
-  const title = english ? 'Vellum' : '素笺';
+  const title = english ? 'Vellum' : '留白';
   return {
     page: {
       title,
-      header_actions: active ? [] : [{ id: 'apply', label: english ? 'Apply Vellum' : '应用素笺', variant: 'primary' }],
+      header_actions: active ? [] : [{ id: 'apply', label: english ? 'Apply Vellum' : '应用留白', variant: 'primary' }],
       cards: [{ id: 'vellum', items: [{ kind: 'kv', rows: [
         { label: english ? 'Style' : '界面风格', value: english ? 'Soft' : '柔和' },
       ] }] }],

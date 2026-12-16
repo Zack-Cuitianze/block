@@ -343,7 +343,10 @@ func loadStateLocked(path string) (model.AppState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return defaultState(), nil
+			// Only a profile with no saved state gets the first-run guide.
+			st := defaultState()
+			st.Onboarding = 1
+			return st, nil
 		}
 		return defaultState(), err
 	}

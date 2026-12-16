@@ -357,11 +357,14 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			sup.ShutdownAll()
 		}
 	}()
-	if err := ws.SetNotebook(nbDir); err != nil {
-		return SceneShotResult{}, fmt.Errorf("SetNotebook: %w", err)
-	}
-	if err := ws.OpenNote(sampleNotePath, 0); err != nil {
-		return SceneShotResult{}, fmt.Errorf("OpenNote: %w", err)
+	// The first-run guide only shows while the profile has no notebook.
+	if !strings.HasPrefix(scene, "onboarding") {
+		if err := ws.SetNotebook(nbDir); err != nil {
+			return SceneShotResult{}, fmt.Errorf("SetNotebook: %w", err)
+		}
+		if err := ws.OpenNote(sampleNotePath, 0); err != nil {
+			return SceneShotResult{}, fmt.Errorf("OpenNote: %w", err)
+		}
 	}
 
 	tt := ui.NewTester(ws.Render, sz.Width, sz.Height)
@@ -374,6 +377,22 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	switch scene {
 	case "workspace", "mindmap":
 		// Already in active workspace with sample note open.
+	case "onboarding", "onboarding-solid", "onboarding-folder":
+		var clicks []string
+		switch scene {
+		case "onboarding-solid":
+			clicks = []string{"onboarding-theme-solid", "onboarding-full-width"}
+		case "onboarding-folder":
+			clicks = []string{"onboarding-next", "onboarding-folder-new"}
+		}
+		for _, id := range clicks {
+			if err := clickTarget(tt, id); err != nil {
+				return SceneShotResult{}, err
+			}
+			tt.Frame()
+			tt.Advance(400 * time.Millisecond)
+			tt.Frame()
+		}
 	case "brand-menu":
 		if err := clickTarget(tt, "app-brand-mark"); err != nil {
 			return SceneShotResult{}, err

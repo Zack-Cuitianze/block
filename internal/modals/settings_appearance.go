@@ -149,7 +149,7 @@ func appearanceTypeSample(c *ui.Context, st model.AppState, lh model.LineHeightM
 }
 
 func (m *Manager) appearanceChoices() ([]theme.SkinChoice, [2]string) {
-	choices := []theme.SkinChoice{{Label: theme.Tr("默认", "Default")}}
+	choices := []theme.SkinChoice{{Label: theme.DefaultThemeLabel()}}
 	if m.PluginHost == nil {
 		return choices, [2]string{}
 	}

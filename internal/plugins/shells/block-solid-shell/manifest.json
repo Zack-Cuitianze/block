@@ -4,10 +4,10 @@
   "id": "block-solid-shell",
   "category": "appearance",
   "name": {
-    "zh": "素笺",
+    "zh": "留白",
     "en": "Vellum"
   },
-  "version": "1.0.19",
+  "version": "1.0.21",
   "author": "Block Community",
   "repo": "blockmd-plugins/block-solid-shell",
   "summary": {
@@ -22,7 +22,7 @@
   ],
   "permission_reasons": {
     "ui:appearance": {
-      "zh": "应用素笺的经典布局和柔和分隔线。",
+      "zh": "应用留白的经典布局和柔和分隔线。",
       "en": "Apply Vellum’s classic layout and subtle dividers."
     }
   },

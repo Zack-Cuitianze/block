@@ -202,6 +202,8 @@ type Manager struct {
 	appearancePage         string
 	accentPicker           internalui.DropdownSelectState
 	themePickError         bool
+	onboardFolder          string
+	onboardNew, onboardErr bool
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
 	searchIgnoreLoaded     string

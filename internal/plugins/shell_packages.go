@@ -45,17 +45,16 @@ func init() {
 		}
 		entry.DownloadURL = "builtin://" + entry.ID
 		entry.Verified = true
-		if skin.ShellStyle == "solid" {
-			solidShellSeed = builtinSeed{Entry: entry, FS: shellPackages, Sub: dir}
-		}
-		if !theme.SolidShellDefault() {
-			continue
-		}
 		switch skin.ShellStyle {
 		case "solid":
 			solidShellID = entry.ID
+			solidShellSeed = builtinSeed{Entry: entry, FS: shellPackages, Sub: dir}
 		case "glass":
 			glassShellID = entry.ID
+		}
+		// macOS lists Vellum from the store and has no separate glass package.
+		if !theme.SolidShellPlatform() {
+			continue
 		}
 		RegisterBuiltinCatalogApp(entry, shellPackages, dir)
 	}
@@ -63,7 +62,26 @@ func init() {
 
 // IsDefaultShell reports whether the catalog item ships preinstalled.
 func IsDefaultShell(id string) bool {
-	return id != "" && id == solidShellID
+	return theme.SolidShellPlatform() && id != "" && id == solidShellID
+}
+
+const (
+	shellMarker      = ".shell-initialized"
+	glassShellMarker = ".shell-glass-default"
+)
+
+// solidShellProfile reports a Windows or Linux profile created while the
+// solid layout was the default. It keeps that layout; everyone else starts
+// on glass and picks Vellum explicitly.
+func solidShellProfile(dataRoot string) bool {
+	if !theme.SolidShellPlatform() {
+		return false
+	}
+	if _, err := os.Lstat(filepath.Join(dataRoot, shellMarker)); err != nil {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dataRoot, glassShellMarker))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // Only offer the default once per profile. Keep the marker outside the
@@ -92,11 +110,13 @@ func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp 
 			installed[i] = *updated
 		}
 	}
-	if !theme.SolidShellDefault() {
+	marker := filepath.Join(s.DataRoot, shellMarker)
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
 		return installed
 	}
-	marker := filepath.Join(s.DataRoot, ".shell-initialized")
-	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+	// Record the glass default first: a crash in between leaves a fresh profile.
+	if err := os.Mkdir(filepath.Join(s.DataRoot, glassShellMarker), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		files.LogErrorf("record default appearance: %v", err)
 		return installed
 	}
 	install := true
@@ -108,7 +128,7 @@ func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp 
 		}
 	}
 	if install {
-		app, err := s.installBuiltin(solidShellID, nil, installPolicy{forbidEscalation: true})
+		app, err := s.installSeed(solidShellSeed, "builtin:"+solidShellID, nil, installPolicy{forbidEscalation: true})
 		if err != nil {
 			files.LogErrorf("install default appearance: %v", err)
 			return installed

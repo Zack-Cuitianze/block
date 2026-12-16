@@ -4527,6 +4527,11 @@ func (w *Workspace) handleExternalNotebookReclaim(renamedFrom, newRoot, nbID str
 
 // ChooseNotebookDialog opens the native directory picker to switch notebooks.
 func (w *Workspace) ChooseNotebookDialog() {
+	w.chooseFolder(func(path string) { _ = w.SetNotebook(path) })
+}
+
+// chooseFolder reports the folder picked in the native dialog on the main thread.
+func (w *Workspace) chooseFolder(picked func(path string)) {
 	if !mygo.App.IsReady() {
 		return
 	}
@@ -4537,9 +4542,18 @@ func (w *Workspace) ChooseNotebookDialog() {
 			Directory: true,
 		})
 		if err == nil && len(paths) > 0 && paths[0] != "" {
-			mygo.RunOnMain(func() { _ = w.SetNotebook(paths[0]) })
+			mygo.RunOnMain(func() { picked(paths[0]) })
 		}
 	}()
+}
+
+// needsOnboarding keeps the first-run guide off anything already on screen:
+// a file opened from the system, Settings, or an open dialog.
+func (w *Workspace) needsOnboarding() bool {
+	w.mu.RLock()
+	st, tabs := w.state, len(w.sessions)+len(w.surfaces)
+	w.mu.RUnlock()
+	return modals.NeedsOnboarding(st) && tabs == 0 && len(st.OpenTabs) == 0 && !w.modals.IsSettingsOpen()
 }
 
 func fileTreeEqual(a, b []model.FileEntry) bool {
@@ -8804,6 +8818,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.ShutdownCollab()
 	}
 
+	if w.needsOnboarding() {
+		w.renderFullWindowStage(c, windowStageOnboarding, "stage-onboarding", func() {
+			w.modals.RenderOnboarding(c, modals.OnboardingActions{
+				ChooseFolder: w.chooseFolder,
+				OpenNotebook: w.SetNotebook,
+			})
+		})
+		return
+	}
+
 	if w.exportCtrl.IsOpen() {
 		w.renderFullWindowStage(c, windowStageExport, "stage-export", func() {
 			w.exportCtrl.Render(c)
@@ -10415,6 +10439,7 @@ const (
 	windowStagePluginFullWindow
 	windowStageAIImmersive
 	windowStageSettings
+	windowStageOnboarding
 )
 
 func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {

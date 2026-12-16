@@ -319,6 +319,9 @@ type AppState struct {
 	RenderMarkdownCodeBlocks   bool                           `json:"render_markdown_code_blocks,omitempty"`
 	LaunchAtLogin              bool                           `json:"launch_at_login,omitempty"`
 	CloseToTray                bool                           `json:"close_to_tray"` // Persist false: Windows defaults to true.
+	// Onboarding is the first-run guide page still to finish (1 or 2); 0 once
+	// done, skipped, or for a profile that existed before the guide.
+	Onboarding int `json:"onboarding,omitempty"`
 }
 
 const (
