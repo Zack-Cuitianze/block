@@ -420,11 +420,11 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 						Absolute().Left(0).Right(0).Bottom(0).Height(theme.Space8).
 						Cursor(ui.CursorPointer)
 					progRatio := float32(clampFloat64(posSec/tutorialDurationSec, 0, 1))
+					barH := float32(2.5)
+					if progTrack.Hovered() {
+						barH = 4
+					}
 					progTrack.Draw(func(p *ui.Painter, r ui.Rect) {
-						barH := float32(2.5)
-						if progTrack.Hovered() {
-							barH = 4
-						}
 						by := r.Y + r.H - barH
 						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, pal.Hairline.Over(pal.Paper).Alpha(0.75), 0)
 						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W * progRatio, H: barH}, pal.Accent, 0)

@@ -433,11 +433,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	if !fullscreen && c.renderWidth > 0 {
 		panelW = c.renderWidth
 	} else if fullscreen {
-		winW, _ := cUI.Size()
-		if glassShell {
-			winW -= 2 * theme.GlassShellPad
-		}
-		panelW = max(winW, 1)
+		panelW = bui.FullWindowBounds(cUI).W
 	}
 	now := cUI.Now()
 	resized := sc.lastWidth != panelW || sc.lastFullscreen != fullscreen

@@ -4718,11 +4718,11 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		}
 	}
 
-	winW, winH := c.Size()
-	if winW > 0 && winH > 0 {
+	bounds := bui.FullWindowBounds(c)
+	if bounds.W > 0 && bounds.H > 0 {
 		// The AI panel floats above this overlay. Size the map, outline and
 		// source to the usable area, not the hidden area behind the panel.
-		usable, usableH := max(1, winW-2*fullscreenMargin-cb.RightOverlayInset), max(1, winH-2*fullscreenMargin)
+		usable, usableH := max(1, bounds.W-cb.RightOverlayInset), bounds.H
 		if st.Fullscreen && !st.fsAnimActive && st.fsWinW > 0 && (usable != st.fsWinW || usableH != st.fsWinH) {
 			if st.CameraInit && st.Camera == st.fitCanvas(st.layoutCacheBounds, st.fsWinW, st.fsWinH) {
 				st.AutoFitPending = true
@@ -4737,24 +4737,11 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	overlayBG := pal.CodeBG
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
 	ui.Overlay(c, func() {
-		// The exposed margin moves the window and blocks the workspace below.
-		// The glass shell already shows its own ground there.
-		frame := ui.Box(c.Key("mm-fullscreen-frame-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).DragWindow()
-		if !st.Fullscreen {
-			frame.IgnoreInput(true)
-		}
-		if !theme.GlassShellEnabled() {
-			theme.WithSurface("chrome", func() {
-				ground := theme.Ocean().ShellChrome().Ground
-				if animatingOverlay {
-					ground = ground.Alpha(clampFloat32(st.fsVisualProgress, 0, 1))
-				}
-				frame.Background(ground)
-			})
-		}
+		key := "mm-fullscreen-" + id
 		var overlay ui.Element
 		if animatingOverlay {
 			p := clampFloat32(st.fsVisualProgress, 0, 1)
+			bui.FullWindowTransitionGround(c, key, p).IgnoreInput(!st.Fullscreen)
 			inlineWin := st.inlineCardRect
 			if !st.Fullscreen {
 				targetH := st.inlinePlaceholderInnerHeight(cfg) + 2
@@ -4763,7 +4750,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 				}
 			}
 			inlineWin = clipRect(inlineWin, st.editorBounds)
-			fullWin := ui.Rect{X: fullscreenMargin, Y: fullscreenMargin, W: winW - 2*fullscreenMargin, H: winH - 2*fullscreenMargin}
+			fullWin := bounds
 			if fullWin.W <= 0 || fullWin.H <= 0 {
 				fullWin = st.editorBounds
 			}
@@ -4780,27 +4767,14 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 			borderAlpha := 1 - p
 			// The body clips its own contents. A rounded clip on the changing
 			// overlay also rasterizes a new window-sized mask on every frame.
-			overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
+			overlay = ui.Column(c.Key(key)).Absolute().
 				Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
 				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).
-				Radius(fromRadius + (fullscreenCardRadius()-fromRadius)*p)
-			if !st.Fullscreen {
-				overlay.IgnoreInput(true)
-			}
+				Radius(fromRadius + (bui.FullWindowRadius()-fromRadius)*p)
 		} else {
-			overlay = ui.Column(c.Key("mm-fullscreen-" + id)).Absolute().
-				Left(fullscreenMargin).Top(fullscreenMargin).Right(fullscreenMargin).Bottom(fullscreenMargin).
-				Background(overlayBG).Radius(fullscreenCardRadius()).Clip()
-			// A ring outside the card marks the margin without shrinking the canvas.
-			if !theme.GlassShellEnabled() {
-				overlay.Shadow(0, 0, 0, 1, pal.Hairline) // design:allow outline ring, not elevation
-			} else if theme.GlassUsesOpaqueSurface(c.Preferences()) {
-				overlay.Shadow(0, 0, 0, theme.GlassBorderWidth, pal.Glass(false).PaperBorder) // design:allow outline ring, not elevation
-			}
-			if !st.Fullscreen {
-				overlay.IgnoreInput(true)
-			}
+			overlay = bui.FullWindowCanvas(c, key).Background(overlayBG)
 		}
+		overlay.IgnoreInput(!st.Fullscreen)
 		bui.Probe(overlay, "mm-fullscreen-"+id)
 		hadModalPopup := st.popup != "" || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
 		overlay.Children(func() {
@@ -4899,17 +4873,6 @@ type mindMapHeaderMetrics struct {
 	availW   float32
 }
 
-// fullscreenMargin keeps the window's edge exposed around a fullscreen map, so
-// the window can still be moved while the canvas owns every drag inside it.
-const fullscreenMargin = theme.GlassShellPad
-
-func fullscreenCardRadius() float32 {
-	if theme.GlassShellEnabled() {
-		return theme.RadiusSlab
-	}
-	return theme.RadiusLG
-}
-
 // mindMapFullscreenHeaderMetrics aligns the fullscreen header capsules with
 // system or custom window controls across macOS (traffic lights), Windows
 // (custom top-right capsule), and Linux (GTK CSD on either side, or none).
@@ -4932,8 +4895,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	mapView := st.View == ViewMap
 	width, _ := st.expectedCanvasSize(fullscreen)
 	if fullscreen {
-		width, _ = c.Size()
-		width = max(width-2*fullscreenMargin, 1)
+		width = bui.FullWindowBounds(c).W
 	}
 	hdrPadX, hdrGap := theme.GlassShellPad, theme.Space6
 	btnSize, btnRadius := theme.GlassCapsuleBtnSize, theme.RadiusPill
@@ -8010,7 +7972,7 @@ func (st *BlockState) headerMenuFallbackAnchor(c *ui.Context) ui.Rect {
 	if st.exportAnchor.W > 0 && st.exportAnchor.H > 0 {
 		return st.exportAnchor
 	}
-	vpW, _ := bui.MenuViewport(c)
+	bounds := bui.FullWindowBounds(c)
 	inset := theme.Space8
 	if theme.GlassShellEnabled() {
 		inset = theme.GlassShellPad
@@ -8025,8 +7987,8 @@ func (st *BlockState) headerMenuFallbackAnchor(c *ui.Context) ui.Rect {
 		}
 	}
 	return ui.Rect{
-		X: max(vpW-fullscreenMargin-inset-btn, theme.PopoverMargin),
-		Y: fullscreenMargin + (mindMapHeaderHeight()-btn)*0.5,
+		X: max(bounds.X+bounds.W-inset-btn, theme.PopoverMargin),
+		Y: bounds.Y + (mindMapHeaderHeight()-btn)*0.5,
 		W: btn,
 		H: btn,
 	}

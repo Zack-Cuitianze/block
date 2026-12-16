@@ -8707,51 +8707,6 @@ func (w *Workspace) isVideoTheaterOpen() bool {
 	return false
 }
 
-func (w *Workspace) hasFullWindowCapsuleChrome() bool {
-	if w == nil {
-		return false
-	}
-	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
-		return true
-	}
-	if w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
-		return false
-	}
-	if stage := w.activePluginStage(); stage != nil && stage.FullWindow {
-		return false
-	}
-	if w.modals.IsFeedbackLightboxOpen() {
-		return true
-	}
-	if w.modals.IsSettingsOpen() {
-		return false
-	}
-	if w.ai != nil && w.ai.IsLightboxOpen() {
-		return true
-	}
-	if w.isVideoTheaterOpen() {
-		return true
-	}
-	if w.ActiveSurface() == nil {
-		if sess := w.ActiveSession(); sess != nil && (sess.HasMindMapFullscreen() || sess.IsLightboxOpen()) {
-			return true
-		}
-	}
-	return false
-}
-
-// mindMapOwnsWindowTop reports whether the full-window header on screen is the
-// fullscreen mind map's, whose card keeps a draggable edge around it.
-func (w *Workspace) mindMapOwnsWindowTop() bool {
-	if !w.hasFullWindowCapsuleChrome() || w.ActiveSurface() != nil || w.isVideoTheaterOpen() ||
-		w.modals.IsFeedbackLightboxOpen() || w.ai != nil && w.ai.IsLightboxOpen() ||
-		w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
-		return false
-	}
-	sess := w.ActiveSession()
-	return sess != nil && sess.HasMindMapFullscreen() && !sess.IsLightboxOpen()
-}
-
 // Render renders the complete main window UI for one frame.
 func (w *Workspace) Render(c *ui.Context) {
 	start := time.Now()
@@ -8773,23 +8728,43 @@ func (w *Workspace) Render(c *ui.Context) {
 	if c.Zoom() != appZoom {
 		c.SetZoom(appZoom)
 	}
-	capsuleChrome := !shell && w.hasFullWindowCapsuleChrome()
-	blockui.SetWindowControlsDark(false)
-	framedChrome := capsuleChrome && w.mindMapOwnsWindowTop()
-	blockui.SetFullWindowCapsuleChrome(capsuleChrome, framedChrome)
-	syncTrafficLights(appZoom)
+	blockui.BeginWindowChrome(c)
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
-		nextCapsule := !shell && w.hasFullWindowCapsuleChrome()
-		nextFramed := nextCapsule && w.mindMapOwnsWindowTop()
-		if nextCapsule != capsuleChrome || nextFramed != framedChrome {
-			blockui.SetFullWindowCapsuleChrome(nextCapsule, nextFramed)
-			syncTrafficLights(appZoom)
-			c.Invalidate()
-		}
+		blockui.EndWindowChrome(c)
+		syncTrafficLights(appZoom)
 		blockui.RenderWindowControls(c)
+	})
+}
+
+// renderFullWindowStage owns the window frame and overlays. A page only
+// renders its content, including for a plugin backed by a native WebView.
+func (w *Workspace) renderFullWindowStage(c *ui.Context, stage windowCornerStage, id string, render func()) {
+	w.mu.Lock()
+	w.wasFullWindowStage = true
+	w.mu.Unlock()
+	if stage != windowStagePluginFullWindow {
+		blockui.ClearWebViewHoles()
+	}
+	pal := theme.Ocean()
+	root := ui.Column(c.Key("workspace-root")).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
+	blockui.ApplyUIFontFeatures(root)
+	blockui.Probe(root, "workspace-root")
+	root.Children(func() {
+		blockui.FullWindow(c, id).Transition(blockui.SurfaceStageTransition()).Children(render)
+		if stage != windowStageExport {
+			w.modals.RenderModals(c)
+		}
+		blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, stage, TitlebarProps{}))
+		if stage != windowStageExport {
+			w.renderPluginOverlays(c, blockui.CornerDockWindow)
+		} else if w.pluginUI != nil {
+			w.pluginUI.renderToast(c, blockui.CornerDockWindow)
+		}
+		blockui.RenderCornerDocks(c)
+		blockui.RenderSmokeHUD(c)
 	})
 }
 
@@ -8829,128 +8804,81 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.ShutdownCollab()
 	}
 
-	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
-		w.mu.Lock()
-		w.wasFullWindowStage = true
-		w.mu.Unlock()
-		blockui.ClearWebViewHoles()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
-		blockui.Probe(root, "workspace-root")
-		root.Children(func() {
-			ui.Column(c.Key("stage-export")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
-				w.exportCtrl.Render(c)
-			})
-			if w.pluginUI != nil {
-				blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageExport, TitlebarProps{}))
-				w.pluginUI.renderToast(c, blockui.CornerDockWindow)
-			}
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+		w.renderFullWindowStage(c, windowStageExport, "stage-export", func() {
+			w.exportCtrl.Render(c)
 		})
 		return
 	}
 
-	// Full-window Page History stage covers the entire window when active.
 	if w.IsPageHistoryOpen() {
-		w.mu.Lock()
-		w.wasFullWindowStage = true
-		w.mu.Unlock()
-		blockui.ClearWebViewHoles()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
-		if feats := theme.UIFontFeatures(); len(feats) > 0 {
-			root.FontFeatures(feats...)
-		}
-		blockui.Probe(root, "workspace-root")
-		root.Children(func() {
+		w.renderFullWindowStage(c, windowStagePageHistory, "stage-history", func() {
 			notePath := w.historyView.NotePath
-			ui.Column(c.Key("stage-history")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
-				w.historyView.Render(
-					c,
-					func() { w.ClosePageHistory() },
-					func(id string) {
-						w.historyView.SelectVersion(id, func(snapID string) (string, error) {
-							return files.ReadHistorySnapshot(notePath, snapID)
-						}, files.DiffHistoryLines)
+			w.historyView.Render(
+				c,
+				func() { w.ClosePageHistory() },
+				func(id string) {
+					w.historyView.SelectVersion(id, func(snapID string) (string, error) {
+						return files.ReadHistorySnapshot(notePath, snapID)
+					}, files.DiffHistoryLines)
+					w.RequestRedraw()
+				},
+				func(delta int) {
+					w.historyView.Navigate(delta, func(snapID string) (string, error) {
+						return files.ReadHistorySnapshot(notePath, snapID)
+					}, files.DiffHistoryLines)
+					w.RequestRedraw()
+				},
+				func() { w.OpenPageHistory() },
+				func(_ string, restoredText string) {
+					w.bgSaveMu.Lock()
+					defer w.bgSaveMu.Unlock()
+					w.mu.RLock()
+					currentSession := w.sessions[notePath]
+					sourceDirty := w.noteSourceDirtyLocked(notePath)
+					w.mu.RUnlock()
+					if currentSession != nil && (currentSession.Dirty() || sourceDirty) {
+						w.historyView.ErrorMsg = theme.Tr("笔记已有新编辑，无法恢复", "The note has newer edits")
 						w.RequestRedraw()
-					},
-					func(delta int) {
-						w.historyView.Navigate(delta, func(snapID string) (string, error) {
-							return files.ReadHistorySnapshot(notePath, snapID)
-						}, files.DiffHistoryLines)
+						return
+					}
+					preRestore, _, err := files.ReadNote(notePath)
+					if err == nil && preRestore != w.historyView.CurrentText {
+						err = errors.New(theme.Tr("文件已变化，请重新对比", "The file changed. Compare it again before restoring"))
+					}
+					if err == nil {
+						_, err = files.RecordHistorySnapshot(notePath, preRestore, theme.Tr("恢复前快照", "Before restore"))
+					}
+					if err == nil {
+						err = w.writeNoteLocked(notePath, restoredText)
+					}
+					if err != nil {
+						w.historyView.ErrorMsg = err.Error()
 						w.RequestRedraw()
-					},
-					func() { w.OpenPageHistory() },
-					func(_ string, restoredText string) {
-						w.bgSaveMu.Lock()
-						defer w.bgSaveMu.Unlock()
-						w.mu.RLock()
-						currentSession := w.sessions[notePath]
-						sourceDirty := w.noteSourceDirtyLocked(notePath)
-						w.mu.RUnlock()
-						if currentSession != nil && (currentSession.Dirty() || sourceDirty) {
-							w.historyView.ErrorMsg = theme.Tr("笔记已有新编辑，无法恢复", "The note has newer edits")
-							w.RequestRedraw()
-							return
-						}
-						preRestore, _, err := files.ReadNote(notePath)
-						if err == nil && preRestore != w.historyView.CurrentText {
-							err = errors.New(theme.Tr("文件已变化，请重新对比", "The file changed. Compare it again before restoring"))
-						}
-						if err == nil {
-							_, err = files.RecordHistorySnapshot(notePath, preRestore, theme.Tr("恢复前快照", "Before restore"))
-						}
-						if err == nil {
-							err = w.writeNoteLocked(notePath, restoredText)
-						}
-						if err != nil {
-							w.historyView.ErrorMsg = err.Error()
-							w.RequestRedraw()
-							return
-						}
-						w.historyView.Close()
-						w.mu.Lock()
-						w.historyToast = &HistoryToast{
-							Active:              true,
-							NotePath:            notePath,
-							Message:             theme.Tr("已恢复到所选历史版本", "Restored selected snapshot"),
-							UndoContent:         preRestore,
-							RestoredFingerprint: files.TextFingerprint(restoredText, false),
-							CanUndo:             preRestore != restoredText,
-						}
-						w.mu.Unlock()
-						w.RequestRedraw()
-					},
-				)
-			})
-			w.modals.RenderModals(c)
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePageHistory, TitlebarProps{}))
-			w.renderPluginOverlays(c, blockui.CornerDockWindow)
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+						return
+					}
+					w.historyView.Close()
+					w.mu.Lock()
+					w.historyToast = &HistoryToast{
+						Active:              true,
+						NotePath:            notePath,
+						Message:             theme.Tr("已恢复到所选历史版本", "Restored selected snapshot"),
+						UndoContent:         preRestore,
+						RestoredFingerprint: files.TextFingerprint(restoredText, false),
+						CanUndo:             preRestore != restoredText,
+					}
+					w.mu.Unlock()
+					w.RequestRedraw()
+				},
+			)
 		})
 		return
 	}
 
 	activeStage := w.activePluginStage()
 	if activeStage != nil && activeStage.FullWindow {
-		w.mu.Lock()
-		w.wasFullWindowStage = true
-		w.mu.Unlock()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
-		blockui.Probe(root, "workspace-root")
-		root.Children(func() {
-			ui.Column(c.Key("stage-plugin")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
-				w.RenderPluginStage(c, pal)
-			})
-			w.modals.RenderModals(c)
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePluginFullWindow, TitlebarProps{}))
-			w.renderPluginOverlays(c, blockui.CornerDockWindow)
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+		w.renderFullWindowStage(c, windowStagePluginFullWindow, "stage-plugin", func() {
+			w.RenderPluginStage(c, pal)
 		})
 		return
 	}
@@ -9129,7 +9057,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	reveal := w.stepStartupReveal(c)
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
-	if glassShell {
+	if glassShell && !aiImmersive {
 		root.Padding(theme.GlassShellPad)
 	}
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
@@ -9180,11 +9108,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	root.Children(func() {
-		if glassShell {
+		if glassShell && !aiImmersive {
 			// 玻璃壳外圈留白：四条透明拖动条，只盖住内边距，不影响卡片内部。
 			pad := theme.GlassShellPad
 			ui.Box(c.Key("shell-drag-top")).Absolute().Left(0).Right(0).Top(0).Height(pad).DragWindow()
 			ui.Box(c.Key("shell-drag-bottom")).Absolute().Left(0).Right(0).Bottom(0).Height(pad).DragWindow()
+			ui.Box(c.Key("shell-drag-left")).Absolute().Left(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 			ui.Box(c.Key("shell-drag-right")).Absolute().Right(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 		}
 		renderBrandBand := func(key string, sceneW float32) {
@@ -9623,13 +9552,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				blockui.ClearWebViewHoles()
 				if layout.ChatDocked {
 					w.chatDockP = 0
-					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
+					immCol := blockui.FullWindow(c, "stage-ai-immersive").
 						Transition(blockui.StageCrossfadeTransition())
 					if glassShell {
 						blockui.GlassSlabSurface(immCol, glassActive)
 					}
 					immCol.Children(func() {
-						w.ai.SetRenderWidth(layout.ChatWidth)
+						w.ai.SetRenderWidth(blockui.FullWindowBounds(c).W)
 						w.ai.RenderPanel(c)
 					})
 				}
@@ -10172,7 +10101,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		w.renderPluginOverlays(c, dockID)
 		if w.mindMapIntro != nil && !inSettings && !aiImmersive && activeStage == nil &&
-			w.allowSurfaceShortcuts(c) && !w.hasFullWindowCapsuleChrome() {
+			w.allowSurfaceShortcuts(c) && !blockui.HasFullWindow(c) {
 			w.registerMindMapIntro(c)
 		}
 		blockui.RenderCornerDocks(c)
@@ -10500,8 +10429,7 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 		}
 		top := theme.GlassShellPad + blockui.CornerDockTopOffset(hasToolbar)
 		if stage == windowStagePageHistory {
-			// History uses a full-width row outside the padded paper.
-			top = blockui.WindowTitleBarHeight() + theme.Space8
+			top = theme.GlassShellPad + theme.GlassTitlebarHeight + theme.Space8
 		}
 		return blockui.CornerDockAnchor{
 			Top:   top,
@@ -10514,6 +10442,10 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 		right = trailing
 	}
 	top := theme.TitleBarHeight + theme.Space12
+	if stage != windowStageSettings {
+		top += theme.GlassShellPad
+		right += theme.GlassShellPad
+	}
 	if stage == windowStagePluginFullWindow && !hasWindowTopRightControls(c) {
 		top = theme.Space12
 	}

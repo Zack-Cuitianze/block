@@ -95,11 +95,12 @@ func RenderVideoTheaterCurtain(c *ui.Context, id string, th *VideoTheaterState) 
 	}
 	SetWindowControlsDark(true)
 	ui.Overlay(c, func() {
-		ui.Box(c.Key(id + "-theater")).
+		layer := ui.Box(c.Key(id + "-theater")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Background(theme.Ocean().LightboxStageBG()).
 			Modal().TabStop(false).FocusRing(false).Cursor(ui.CursorNone).
 			Transition(lightboxLayerTransition())
+		card, _ := mediaWindow(c, layer, id+"-theater")
+		card.Background(theme.Ocean().LightboxStageBG())
 	})
 }
 
@@ -121,7 +122,6 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		pal := theme.Ocean()
 		layer := ui.Box(c.Key(opts.ID + "-theater")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Background(pal.LightboxStageBG()).
 			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label).
 			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
@@ -153,12 +153,13 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 			}
 		}
 
-		w, h := c.Size()
+		card, bounds := mediaWindow(c, layer, opts.ID+"-theater")
+		card.Background(pal.LightboxStageBG())
 		tb := TitleBar(c)
 		hasWindowBand := tb.Left > 0 || tb.Right > 0 || tb.Height > 0
-		hdr := FullWindowCapsuleHeaderMetrics(c, w, theme.GlassShellPad)
+		hdr := mediaHeaderMetrics(c, bounds)
 		onInteract := opts.OnInteract
-		opts.StageWidth, opts.StageHeight = w, h
+		opts.StageWidth, opts.StageHeight = bounds.W, bounds.H
 		opts.InLightbox = true
 		opts.FollowTheme = false
 		opts.CaptureKeys = true
@@ -180,7 +181,7 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 				onInteract()
 			}
 		}
-		layer.Children(func() {
+		card.Children(func() {
 			RenderVideoPlayer(c, player, st, opts)
 			if hasWindowBand {
 				ui.Row(c.Key(opts.ID+"-theater-drag")).Absolute().Top(0).Left(0).Right(0).

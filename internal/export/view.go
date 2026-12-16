@@ -693,7 +693,8 @@ func (c *Controller) Render(ctx *ui.Context) {
 	c.mu.Unlock()
 
 	pal := theme.Ocean()
-	vpW, vpH := ctx.Size()
+	bounds := internalui.FullWindowBounds(ctx)
+	vpW, vpH := bounds.W, bounds.H
 	if vpW <= 0 {
 		vpW = 1200
 	}
@@ -707,8 +708,8 @@ func (c *Controller) Render(ctx *ui.Context) {
 	minScale := minFitScale
 	borderPad := float32(0)
 	if glassShell {
-		stageW = max(0, stageW-3*theme.GlassShellPad)
-		stageH = max(0, vpH-2*theme.GlassShellPad)
+		stageW = max(0, stageW-theme.GlassShellPad)
+		stageH = vpH
 		borderPad = 2
 		minScale = 0
 	}
@@ -722,7 +723,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	}
 	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label("export-view")
 	if glassShell {
-		root.Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
+		root.Gap(theme.GlassShellPad)
 	}
 	internalui.Probe(root, "export-view")
 
@@ -750,7 +751,7 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 }
 
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
-	tb := internalui.TitleBar(ctx)
+	tb := internalui.FullWindowTitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
 	showTrafficLights := internalui.MacTrafficLightClear()
 	leftLead := theme.Space12

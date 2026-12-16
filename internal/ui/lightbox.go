@@ -316,18 +316,15 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 	ui.Overlay(c, func() {
 		loadVideoIcons()
-		scrim := ui.Box(c.Key(id + "-scrim")).
-			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Background(pal.LightboxScrim()).
-			Transition(ScrimFadeTransition())
-		Probe(scrim, id+"-scrim")
-
 		layer := ui.Column(c.Key(id + "-layer")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
 			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(displayName).
 			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
 		Probe(layer, id)
+		card, bounds := mediaWindow(c, layer, id)
+		card.Background(pal.LightboxScrim())
+		Probe(card, id+"-scrim")
 
 		local := ui.Local(layer, lightboxLocalKey{}, func() lightboxLocalState {
 			return lightboxLocalState{lastIndex: -1}
@@ -465,7 +462,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		videoPosterPreview := itemHasVideoPoster(item)
 		immersiveMedia := activeVideo || videoPosterPreview || canZoom
 		if immersiveMedia {
-			scrim.Background(pal.LightboxStageBG())
+			card.Background(pal.LightboxStageBG())
 			SetWindowControlsDark(true)
 		}
 
@@ -482,10 +479,10 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		}
 		st.toolbarHovered = false
 
-		vpWinW, vpWinH := c.Size()
+		vpWinW, vpWinH := bounds.W, bounds.H
 		tb := TitleBar(c)
 		titleClearance := lightboxTitlebarClearance(tb)
-		hdrMetrics := FullWindowCapsuleHeaderMetrics(c, vpWinW, theme.GlassShellPad)
+		hdrMetrics := mediaHeaderMetrics(c, bounds)
 		isWinFS := isWindowFullscreen()
 		canWinFS := hasWindowFullscreen()
 		glassMode := theme.GlassShellEnabled()
@@ -1070,7 +1067,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			})
 		}
 
-		layer.Children(func() {
+		card.Children(func() {
 			if !immersiveMedia {
 				renderTopChrome()
 			}
@@ -1414,7 +1411,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		overStageScrollbar := stageBarAxes != 0 && stageEl.Valid() &&
 			pointerOverScrollbarTrack(c, stageEl, stageBarAxes)
 
-		if local.mountedFrames > 0 && (layer.PressedInside() || scrim.PressedInside()) && !clickedInteractive && !overStageScrollbar {
+		if local.mountedFrames > 0 && card.PressedInside() && !clickedInteractive && !overStageScrollbar {
 			closeLightbox()
 		}
 		local.mountedFrames++
