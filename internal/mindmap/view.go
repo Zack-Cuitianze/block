@@ -4473,7 +4473,9 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		ClipInset(0, 0, 0, 0, theme.RadiusMenuG)
 	bui.DisableContextMenu(card)
 	if st.View == ViewMap && !st.IsFullscreenOverlayActive() {
-		card.HandleInput(canvasSwipe)
+		if st.ownsSwipes() {
+			card.HandleInput(canvasSwipe)
+		}
 		// A centered map usually only translates when a sidebar moves.
 		// Keep its GPU layer warm before the first drag event. Cache tracks
 		// changes to the drawing, theme, scale and available width.
@@ -5963,7 +5965,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 		case ui.InputZoom, ui.InputScroll:
 			before := st.Camera
-			if !st.cameraInput(ev, fullscreen || st.hand) {
+			if !st.cameraInput(ev, fullscreen || st.ownsSwipes()) {
 				return false
 			}
 			if st.zoomGlide.active {
@@ -6875,8 +6877,15 @@ func (st *BlockState) refreshHoverAt(sx, sy float32, readOnly bool) {
 	}
 }
 
-// A two-finger pan owns both axes for the whole gesture. Only discrete
-// wheel input on an inline canvas can scroll the surrounding note.
+// ownsSwipes reports whether an inline canvas takes two-finger pans on both
+// axes. Until it is clicked (focused) or in hand mode, vertical scrolling over
+// it keeps moving the note, so the page never gets stuck on an embedded map.
+func (st *BlockState) ownsSwipes() bool {
+	return st.hand || st.lastHasFocus || st.EditingID != 0
+}
+
+// An owned canvas pans on both axes. Otherwise only horizontal-dominant
+// input pans it and vertical input scrolls the surrounding note.
 func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
@@ -6890,7 +6899,7 @@ func (st *BlockState) cameraInput(ev ui.InputEvent, freePan bool) bool {
 			return true
 		}
 	default:
-		if !freePan && !canvasSwipe(ev) {
+		if !freePan {
 			if ev.Mods&ui.Shift != 0 && ev.DX == 0 {
 				ev.DX = ev.DY
 			} else if abs32(ev.DX) <= abs32(ev.DY) {
