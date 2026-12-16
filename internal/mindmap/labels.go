@@ -35,12 +35,12 @@ var labelWorker = make(chan struct{}, 1)
 
 // Keep at most two atlases warm. Only immutable strings leave the UI thread;
 // a stale completion cannot replace the current scene or display stale text.
-func (st *BlockState) sceneLabels(p *ui.Painter, r ui.Rect) *labelAtlas {
-	s, cam := st.scene, st.Camera
+func (st *BlockState) sceneLabels(p *ui.Painter, r ui.Rect, cam Camera) *labelAtlas {
+	s := st.scene
 	if s == nil || cam.Scale <= 0 {
 		return nil
 	}
-	moving := st.fsAnimActive || st.fsCamAnimActive || st.zoomGlide.active || !st.gestureUntil.IsZero()
+	moving := st.fsAnimActive || st.fsCamAnimActive || st.zoomGlide.active || st.fitPeek.t > 0 || !st.gestureUntil.IsZero()
 	if !moving && (cam.Scale > 0.8 || cam.Scale*p.Scale() > 1.1) {
 		return nil // Keep native text sharp at rest.
 	}

@@ -408,7 +408,7 @@ func (a *markerShape) relationStem() (x, y [5]float32) {
 	return split(a.x), split(a.y)
 }
 
-func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook) {
+func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Camera, r ui.Rect, selectedMarkID, hoveredMarkID string, preview *mapLook, labelFade float32) {
 	z := cam.Scale
 	if z <= 0 {
 		return
@@ -528,6 +528,12 @@ func paintMarkers(p *ui.Painter, marks []*markerShape, pal theme.Palette, cam Ca
 					ringR := ui.Rect{X: rect.X - pad, Y: rect.Y - pad, W: rect.W + pad*2, H: rect.H + pad*2}
 					p.Stroke(ringR, pal.Accent, rad+pad, max(1.6, 1.8*z))
 				}
+			}
+			if labelFade >= 1 {
+				continue
+			}
+			if labelFade > 0 {
+				textCol = textCol.Alpha(1 - labelFade)
 			}
 			span := ui.Span{Text: truncateRunes(a.Text, 28), Size: theme.FontBody * z, Weight: theme.WeightControl, Color: textCol}
 			w, h := p.MeasureText(0, span)

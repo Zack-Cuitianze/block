@@ -1892,6 +1892,7 @@ type PaintOptions struct {
 	previewLook   *mapLook
 	scene         *sceneIndex
 	labels        *labelAtlas
+	labelFade     float32 // 1 hides all labels and leaves plain blocks
 	motions       map[*Node]*nodeMotion
 	focus         *focusFx
 	SelectedID    int
@@ -2043,7 +2044,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				break
 			}
 		}
-		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook)
+		paintMarkers(p, marks, pal, cam, r, opt.SelectedMarkID, opt.HoveredMarkID, opt.previewLook, opt.labelFade)
 		paintRails(p, root, cam, r, pal, opt.previewLook)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
@@ -2267,6 +2268,10 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						haloCol.Alpha(0.26*haloFade*dimFactor), haloRad)
 				}
 
+				if opt.labelFade > 0 && !isSelected && (presetStyle == plainPreset || !hasPreset && n.Depth > 1) {
+					// Text-only nodes need a block of their own once the label is gone.
+					p.Fill(leafR, col.Alpha(0.2*opt.labelFade*dimFactor), leafRad)
+				}
 				if hasPreset {
 					nodeRad := presetRadius(rect, presetStyle, scale)
 					if isEditing {
@@ -2484,7 +2489,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					tx += layoutTaskBox + layoutTaskGap
 				}
 
-				if !isEditing {
+				if !isEditing && opt.labelFade < 1 {
 					txtColor := pal.Text
 					if look.dark(n) {
 						txtColor = pal.Paper
@@ -2502,6 +2507,9 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					}
 					if dimFactor < 1 {
 						txtColor = txtColor.Alpha(dimFactor)
+					}
+					if opt.labelFade > 0 {
+						txtColor = txtColor.Alpha(1 - opt.labelFade)
 					}
 
 					fontSize := nodeFontSize(n.Depth) * scale

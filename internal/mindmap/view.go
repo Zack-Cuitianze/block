@@ -270,6 +270,7 @@ type BlockState struct {
 	focus                      focusFx
 	camGlide                   camGlide
 	zoomGlide                  zoomGlide
+	fitPeek                    fitPeek
 	wheelZoomAt                time.Time
 	wheelZoomUsed              float64
 
@@ -4512,7 +4513,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		// Keep its GPU layer warm before the first drag event. Cache tracks
 		// changes to the drawing, theme, scale and available width.
 		if st.inlineAccelerated && !card.Hovered() && !st.cameraMoving() &&
-			st.camGlide.start.IsZero() && len(st.motions) == 0 && !st.HasEscapeOwner(c) {
+			st.camGlide.start.IsZero() && st.fitPeek.t == 0 && len(st.motions) == 0 && !st.HasEscapeOwner(c) {
 			card.Cache()
 		}
 	}
@@ -6521,11 +6522,18 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			opt.DragGhostX = st.DragCurrX
 			opt.DragGhostY = st.DragCurrY
 		}
+		cam, labelFade := st.paintCamera(worldBounds, r)
+		if labelFade > 0 {
+			opt.labelFade = labelFade
+			opt.HoveredID, opt.HoveredHit, opt.FoldButtonID = 0, HitNone, 0
+		}
 		if len(opt.motions) == 0 {
 			opt.scene = st.scene
-			opt.labels = st.sceneLabels(p, r)
+			if labelFade < 1 {
+				opt.labels = st.sceneLabels(p, r, cam)
+			}
 		}
-		PaintScene(p, st.Root, r, st.Camera, opt)
+		PaintScene(p, st.Root, r, cam, opt)
 	})
 
 	// Floating link hover tooltip when pointer hovers a node's link badge.
@@ -6557,6 +6565,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		ui.Row(c.Key("mm-narrow-sel-" + id)).Absolute().Top(barTop).Left(0).Right(0).Justify(ui.Center).PassThrough().
 			Children(func() { st.renderSelectionBar(c, id, cb) })
 	}
+	st.fitPeek.hovered = false
 	if st.Root != nil && !st.ShortcutsOpen {
 		showTabs := fullscreen || st.lastInlineFocused || len(st.sheets) > 1 || len(cb.allPeerSelections) > 0 ||
 			st.popup == "sheet" || st.popup == "rename" || st.popup == "delete" || st.popup == "sheets"
@@ -6565,6 +6574,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		st.renderZoomHUD(c, id, cb)
 	}
+	st.advanceFitPeek(c)
 	st.showTools(c, id, cb)
 
 	// Transparent inline IME composition preview while directly typing CJK on a selected node.
@@ -7554,7 +7564,11 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			}
 		}
 
-		scalePct := int(math.Round(float64(st.Camera.Scale * 100)))
+		scale := st.Camera.Scale
+		if st.fitPeek.t > 0 {
+			scale = st.fitPeek.scale
+		}
+		scalePct := int(math.Round(float64(scale * 100)))
 		if scalePct <= 0 {
 			scalePct = 100
 		}
@@ -7608,7 +7622,7 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 		if wide {
 			mapDivider(c)
 		}
-		if st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
+		fitBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.MapFit, bui.IconButtonOptions{
 			ID:       "mm-hud-fit-" + id,
 			Label:    theme.Tr("适配画布", "Fit canvas"),
 			Tooltip:  theme.Tr("适配画布", "Fit canvas"),
@@ -7616,7 +7630,10 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			Size:     theme.GlassCapsuleBtnSize,
 			IconSize: theme.IconRow,
 			Radius:   theme.RadiusPill,
-		})).Clicked() {
+		}))
+		st.fitPeek.hovered = fitBtn.Hovered()
+		if fitBtn.Clicked() {
+			st.fitPeek.t, st.fitPeek.spent = 0, true
 			st.FitCanvas()
 			st.focusCanvas(c, cb)
 		}
