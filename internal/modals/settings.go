@@ -2941,13 +2941,12 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 				ui.Column(c.Key("settings-ignore-search-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
 					if dir != "" {
 						ui.Row(c.Key("settings-ignore-search-head")).FillWidth().Height(theme.MenuItemHeight).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-							backBtn := ui.ButtonBase(c.Key("settings-ignore-search-back")).Width(theme.MenuItemHeight).Height(theme.MenuItemHeight).
-								AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(theme.Tr("返回上一级", "Back"))
-							if backBtn.Hovered() {
-								backBtn.Background(pal.MenuHover)
-							}
-							backBtn.Children(func() {
-								icons.DrawAnimated(c, icons.ChevronLeft, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), backBtn.Hovered())
+							backBtn := internalui.IconButton(c, icons.ChevronLeft, internalui.IconButtonOptions{
+								ID:       "settings-ignore-search-back",
+								Label:    theme.Tr("返回上一级", "Back"),
+								Size:     theme.MenuItemHeight,
+								IconSize: theme.IconInline,
+								Radius:   theme.RadiusMD,
 							})
 							if backBtn.Clicked() {
 								goBack = true
@@ -2961,14 +2960,14 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 								ui.Text(c, theme.Tr("已排除", "Excluded")).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine().Shrink(0).PaddingX(theme.Space10)
 								return
 							}
-							exBtn := ui.ButtonBase(c.Key("settings-ignore-search-exclude-current")).Height(theme.MenuItemHeight).PaddingX(theme.Space10).
-								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("排除此文件夹", "Exclude This Folder"))
-							internalui.Probe(exBtn, "settings-ignore-search-exclude-current")
-							if exBtn.Hovered() {
-								exBtn.Background(pal.MenuHover)
-							}
-							exBtn.Children(func() {
-								ui.Text(c, theme.Tr("排除", "Exclude")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+							exBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+								ID:                 "settings-ignore-search-exclude-current",
+								Label:              theme.Tr("排除", "Exclude"),
+								AccessibilityLabel: theme.Tr("排除此文件夹", "Exclude This Folder"),
+								Style:              internalui.ButtonLink,
+								Height:             theme.MenuItemHeight,
+								PaddingX:           theme.Space10,
+								CompactText:        true,
 							})
 							if exBtn.Clicked() {
 								exclude = dir

@@ -1307,31 +1307,15 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			actions := ui.Row(uiCtx.Key("plugin-stage-placeholder-actions")).
 				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
 			actions.Children(func() {
-				if glassShell {
-					closeBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
-						ID:       "plugin-stage-placeholder-close-btn",
-						Label:    theme.Tr("关闭", "Close"),
-						Style:    blockui.ButtonPrimary,
-						Height:   theme.HeightControl,
-						PaddingX: theme.Space16,
-					})
-					if closeBtn.Clicked() {
-						sup.CloseStage(stage.PluginID, stage.StageID)
-					}
-				} else {
-					closeBtn := ui.ButtonBase(uiCtx.Key("plugin-stage-placeholder-close-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Hover).Border(1, pal.BtnBorder).
-						Label(theme.Tr("关闭", "Close"))
-					closeBtn.Children(func() {
-						ui.Text(uiCtx, theme.Tr("关闭", "Close")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text)
-					})
-					if closeBtn.Clicked() {
-						sup.CloseStage(stage.PluginID, stage.StageID)
-					}
+				closeBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+					ID:       "plugin-stage-placeholder-close-btn",
+					Label:    theme.Tr("关闭", "Close"),
+					Style:    blockui.ButtonPrimary,
+					Height:   theme.HeightControl,
+					PaddingX: theme.Space16,
+				})
+				if closeBtn.Clicked() {
+					sup.CloseStage(stage.PluginID, stage.StageID)
 				}
 			})
 		})

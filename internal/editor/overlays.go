@@ -1787,30 +1787,14 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 					s.commentFocusPending = false
 				}
 				hasText := strings.TrimSpace(s.commentDraft) != ""
-				btn := ui.ButtonBase(c.Key("annotate-submit")).Size(btnSize, btnSize).Shrink(0).Center().
-					Radius(theme.RadiusPill).Disabled(!hasText).
-					Label(theme.Tr("保存", "Save"))
-				if hasText {
-					btn.Cursor(ui.CursorPointer)
-				}
-				btnHovered := btn.Hovered() && hasText
-				btnPressed := btn.Pressed() && hasText
-				btnBG := ui.Transparent
-				iconColor := pal.Placeholder
-				if hasText {
-					btnBG = pal.Accent
-					if btnHovered {
-						btnBG = pal.AccentHover
-					}
-					iconColor = pal.AccentText
-				}
-				appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-				appUi.TactileButton(btn, btnHovered, btnPressed, !hasText)
-				btn.Children(func() {
-					icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), btnHovered || btnPressed)
+				btn := appUi.SendButton(c, appUi.SendButtonOptions{
+					ID:       "annotate-submit",
+					Label:    theme.Tr("保存", "Save"),
+					Enabled:  hasText,
+					Size:     btnSize,
+					IconSize: appUi.MenuPx(theme.IconInline),
 				})
-				appUi.Probe(btn, "annotate-submit")
-				if btn.Clicked() {
+				if btn.Clicked() && hasText {
 					submit()
 				}
 			})
@@ -3154,26 +3138,12 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 				s.frameTabChildFocused = true
 			}
 
-			sendBG := pal.BtnBorder
-			sendFG := pal.AccentText
-			if hasDraft {
-				sendBG = pal.Accent
-			}
-			sendBtn := ui.ButtonBase(c.Key("ann-followup-send-"+id)).Size(theme.IconButtonBox, theme.IconButtonBox).
-				Shrink(0).Center().Radius(theme.RadiusPill).Background(sendBG).
-				Label(theme.Tr("发送追问", "Send follow-up"))
-			if hasDraft {
-				sendBtn.Cursor(ui.CursorPointer)
-				if sendBtn.Hovered() {
-					sendBtn.Background(pal.AccentHover)
-				}
-			} else {
-				sendBtn.Disabled(true)
-			}
-			sendBtn.Children(func() {
-				icons.Draw(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
+			sendBtn := appUi.SendButton(c, appUi.SendButtonOptions{
+				ID:      "ann-followup-send-" + id,
+				Label:   theme.Tr("发送追问", "Send follow-up"),
+				Enabled: hasDraft,
+				Size:    theme.IconButtonBox,
 			})
-			appUi.Probe(sendBtn, "ann-followup-send-"+id)
 			if hasDraft && sendBtn.Clicked() {
 				if s.SendAnnotationFollowup(id, *draft) {
 					delete(s.followupDrafts, id)

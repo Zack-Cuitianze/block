@@ -1528,18 +1528,12 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
 					srcLabel := theme.Tr("查看源码", "View Source")
-					srcBtn := ui.ButtonBase(uiCtx.Key("html-preview-switch-source-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Center().Cursor(ui.CursorPointer).Label(srcLabel)
-					if glassShell {
-						blockui.GlassControlSurface(srcBtn, srcBtn.Hovered(), srcBtn.Pressed(), false)
-					} else {
-						srcBtn.Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.BtnBorder)
-					}
-					srcBtn.Children(func() {
-						ui.Text(uiCtx, srcLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text)
+					srcBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+						ID:       "html-preview-switch-source-btn",
+						Label:    srcLabel,
+						Style:    blockui.ButtonSecondary,
+						Height:   theme.HeightControl,
+						PaddingX: theme.Space16,
 					})
 					if srcBtn.Clicked() {
 						onSwitchToSource()
@@ -1551,18 +1545,12 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 					if surf != nil && !surf.IsHTML {
 						openLabel = theme.Tr("用默认应用打开", "Open in Default App")
 					}
-					openBtn := ui.ButtonBase(uiCtx.Key("html-preview-open-browser-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Accent).Border(1, pal.Accent).
-						Label(openLabel)
-					if glassShell {
-						openBtn.Radius(theme.RadiusPill)
-					}
-					openBtn.Children(func() {
-						ui.Text(uiCtx, openLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Paper)
+					openBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+						ID:       "html-preview-open-browser-btn",
+						Label:    openLabel,
+						Style:    blockui.ButtonPrimary,
+						Height:   theme.HeightControl,
+						PaddingX: theme.Space16,
 					})
 					if openBtn.Clicked() {
 						onOpenInBrowser()

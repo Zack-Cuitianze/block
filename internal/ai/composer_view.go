@@ -1129,29 +1129,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								Detail: theme.Tr("本机工具已启用，可运行命令和访问本机文件。", "Local tools are enabled and can run commands and access local files."),
 							})
 						}
-						sendCursor := ui.CursorDefault
-						sendBG := pal.Selected
-						sendFG := pal.TextSecondary
-						if canSend {
-							sendCursor = ui.CursorPointer
-							sendBG = pal.Accent
-							sendFG = pal.AccentText
-						}
-						sendBtn := ui.ButtonBase(cUI.Key("ai-chat-send")).
-							Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
-							Radius(theme.RadiusPill).Cursor(sendCursor).Disabled(!canSend).DimDisabled(false).
-							Background(sendBG).Label(theme.Tr("发送", "Send") + ", " + scope + ", " + dest)
-						bui.RichTooltip(cUI, sendBtn, sendTip)
-						if canSend {
-							if sendBtn.Hovered() {
-								sendBtn.Background(pal.AccentHover)
-							}
-							bui.TactileCard(sendBtn, sendBtn.Hovered(), sendBtn.Pressed(), false, false)
-						}
-						bui.Probe(sendBtn, "ai-chat-send")
-						sendBtn.Children(func() {
-							icons.Draw(cUI, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
+						sendBtn := bui.SendButton(cUI, bui.SendButtonOptions{
+							ID:      "ai-chat-send",
+							Label:   theme.Tr("发送", "Send") + ", " + scope + ", " + dest,
+							Enabled: canSend,
 						})
+						bui.RichTooltip(cUI, sendBtn, sendTip)
 						if sendBtn.Clicked() && canSend {
 							c.SendPrompt(draft)
 						}

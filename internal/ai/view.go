@@ -1186,67 +1186,25 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							if isLoading {
 								refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
 							}
-							refBtn := ui.ButtonBase(cUI.Key("ai-deck-refresh")).Size(tabSz, tabSz).Shrink(0).Center().
-								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(isLoading).DimDisabled(false).Label(refLbl)
-							if isLoading {
-								refBtn.Cursor(ui.CursorDefault)
-							}
-							bui.Tooltip(cUI, refBtn, refLbl)
-							refHov := !isLoading && refBtn.Hovered()
-							refPrs := !isLoading && refBtn.Pressed()
-							refBG := ui.Transparent
-							if refPrs {
-								refBG = ais.SelectedBG
-							} else if refHov {
-								refBG = ais.HoverBG
-							}
-							if glassShell && (refHov || refPrs) {
-								bui.GlassControlSurface(refBtn, refHov, refPrs, false).Radius(theme.RadiusListG)
-							} else {
-								bui.AnimateSurfaceColors(refBtn, refBG, ui.Transparent, false)
-							}
-							bui.TactileButton(refBtn, refHov, refPrs, false)
-							bui.Probe(refBtn, "ai-deck-refresh")
-							refBtn.Children(func() {
-								if isLoading {
-									ui.Spinner(cUI).FontSize(tabIco).TextColor(pal.Accent)
-								} else {
-									icCol := pal.Placeholder
-									if refHov || refPrs {
-										icCol = pal.Text
-									}
-									icons.DrawAnimated(cUI, icons.Refresh, tabIco, pal.DuoIconColors(icCol), refHov || refPrs)
-								}
+							refBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+								ID:       "ai-deck-refresh",
+								Tooltip:  refLbl,
+								Size:     tabSz,
+								IconSize: tabIco,
+								Radius:   theme.RadiusSM,
+								Loading:  isLoading,
 							})
 							if refBtn.Clicked() && !isLoading {
 								c.forceRefreshModelsAsync(selected)
 							}
 
 							setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
-							setBtn := ui.ButtonBase(cUI.Key("ai-deck-settings")).Size(tabSz, tabSz).Shrink(0).Center().
-								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(setLbl)
-							bui.Tooltip(cUI, setBtn, setLbl)
-							setHov := setBtn.Hovered()
-							setPrs := setBtn.Pressed()
-							setBG := ui.Transparent
-							if setPrs {
-								setBG = ais.SelectedBG
-							} else if setHov {
-								setBG = ais.HoverBG
-							}
-							if glassShell && (setHov || setPrs) {
-								bui.GlassControlSurface(setBtn, setHov, setPrs, false).Radius(theme.RadiusListG)
-							} else {
-								bui.AnimateSurfaceColors(setBtn, setBG, ui.Transparent, false)
-							}
-							bui.TactileButton(setBtn, setHov, setPrs, false)
-							bui.Probe(setBtn, "ai-deck-settings")
-							setBtn.Children(func() {
-								icCol := pal.Placeholder
-								if setHov || setPrs {
-									icCol = pal.Text
-								}
-								icons.DrawAnimated(cUI, icons.Sliders, tabIco, pal.DuoIconColors(icCol), setHov || setPrs)
+							setBtn := bui.IconButton(cUI, icons.Sliders, bui.IconButtonOptions{
+								ID:       "ai-deck-settings",
+								Tooltip:  setLbl,
+								Size:     tabSz,
+								IconSize: tabIco,
+								Radius:   theme.RadiusSM,
 							})
 							if setBtn.Clicked() {
 								c.mu.Lock()
@@ -1651,19 +1609,14 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 									chev = icons.ChevronUp
 									chevLbl = theme.Tr("收起", "Collapse")
 								}
-								chevBtn := ui.ButtonBase(cUI.Key(rowID+"-chev")).Size(theme.HeightChrome, theme.HeightChrome).
-									Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(chevLbl + " " + p.Name)
-								if glassShell {
-									chevBtn.Radius(theme.RadiusPill).Expanded(isExpanded)
-									if chevBtn.Hovered() || chevBtn.Pressed() || chevBtn.FocusVisible() {
-										bui.GlassControlSurface(chevBtn, chevBtn.Hovered(), chevBtn.Pressed(), isExpanded)
-									}
-								} else if chevBtn.Hovered() {
-									chevBtn.Background(pal.Hover)
-								}
-								chevBtn.Children(func() {
-									icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), chevBtn.Hovered() || chevBtn.Pressed())
+								chevBtn := bui.IconButton(cUI, chev, bui.IconButtonOptions{
+									ID:       rowID + "-chev",
+									Label:    chevLbl + " " + p.Name,
+									Size:     theme.HeightChrome,
+									IconSize: theme.IconInline,
+									Radius:   theme.RadiusSM,
 								})
+								chevBtn.Expanded(isExpanded)
 								if chevBtn.Clicked() {
 									toggleExpand()
 								}

@@ -560,22 +560,12 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 					m.pickFeedbackFiles(false)
 				}
 				canSend := m.feedbackCanSend()
-				sendBG, sendFG, cursor := pal.Selected, pal.TextSecondary, ui.CursorDefault
-				if canSend {
-					sendBG, sendFG, cursor = pal.Accent, pal.AccentText, ui.CursorPointer
-				}
-				send := ui.ButtonBase(c.Key("feedback-send")).
-					Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
-					Radius(theme.RadiusPill).Cursor(cursor).Disabled(!canSend).DimDisabled(false).
-					Background(sendBG).Label(theme.Tr("发送", "Send"))
-				if canSend && send.Hovered() {
-					send.Background(pal.AccentHover)
-				}
-				internalui.Probe(send, "feedback-send")
-				internalui.TrackClick(send, "feedback-send", !canSend)
-				send.Children(func() {
-					icons.Draw(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
+				send := internalui.SendButton(c, internalui.SendButtonOptions{
+					ID:      "feedback-send",
+					Label:   theme.Tr("发送", "Send"),
+					Enabled: canSend,
 				})
+				internalui.TrackClick(send, "feedback-send", !canSend)
 				if send.Clicked() && canSend {
 					m.submitFeedback()
 				}
