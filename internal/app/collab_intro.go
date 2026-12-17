@@ -23,10 +23,12 @@ func (w *Workspace) playCollabIntro() {
 }
 
 func (w *Workspace) startCollabIntro(inline bool) {
-	const file = "collab-v1-zh.mp4"
+	const site = "https://block.cooool.top/assets/block-"
+	const hd = "collab-v1-zh.mp4" // H.264 edition, also used by earlier clients.
 	w.playIntroStream(collabFilm, []introSource{
-		{url: "https://block.cooool.top/assets/block-" + file},
-		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + file},
+		{url: site + "collab-v2-zh.mp4"},
+		{url: site + hd},
+		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + hd},
 	}, inline)
 }
 
@@ -61,8 +63,8 @@ func (wc *workspaceCollab) renderIntro(c *ui.Context) {
 	}
 	wrap.Children(func() {
 		bui.RenderCompactVideo(c, player, controls, bui.CompactVideoOptions{
-			ID: string(collabFilm), Label: theme.Tr("播放协同工作演示，时长 30 秒", "Play collaboration demo in Chinese, 30 seconds"),
-			Height: collabIntroHeight, Poster: cover, Duration: 30 * time.Second,
+			ID: string(collabFilm), Label: theme.Tr("播放协同工作教程，时长 36 秒", "Play the collaboration tutorial in Chinese, 36 seconds"),
+			Height: collabIntroHeight, Poster: cover, Duration: 36 * time.Second,
 			OnPlay: wc.playIntro,
 			OnDismiss: func() {
 				wc.dismissIntro()

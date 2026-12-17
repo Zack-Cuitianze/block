@@ -232,7 +232,7 @@ func (w *Workspace) toggleCollab(path string) {
 	wc.openPanel(path)
 	// Only an explicit titlebar / Tools action claims the first-use cover.
 	// Invitations, sidebar actions and restoring settings must not consume it.
-	wc.introOffer = claimReleaseNotice(w.dataDir, "collab-intro-v1")
+	wc.introOffer = claimReleaseNotice(w.dataDir, "collab-intro-v2")
 }
 
 func (w *Workspace) startCollabForNote(path string) {
