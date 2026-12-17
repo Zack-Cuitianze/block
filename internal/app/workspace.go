@@ -11411,6 +11411,35 @@ func (w *Workspace) runSearchPassthroughShortcut(action string) {
 	w.RequestRedraw()
 }
 
+// paintGuideDesktop draws a soft multicolor wallpaper, already blurred the way
+// the system material shows it, so translucency is visible in the guide.
+func paintGuideDesktop(p *ui.Painter, r ui.Rect, dark bool) {
+	base, strength := ui.Hex("#dfe6fb"), float32(0.7) // design:allow
+	if dark {
+		base, strength = ui.Hex("#1b2040"), 0.55 // design:allow
+	}
+	p.Fill(r, base, 0)
+	// Most of the visible glass is the sidebar, so the hues change down the left edge.
+	for _, blob := range []struct {
+		x, y, rad float32
+		color     ui.Color
+	}{
+		{0.02, 0.02, 0.34, ui.Hex("#7cc4ff")}, // design:allow
+		{0.20, 0.30, 0.30, ui.Hex("#b79bff")}, // design:allow
+		{0.00, 0.58, 0.32, ui.Hex("#ff9ecb")}, // design:allow
+		{0.16, 0.98, 0.36, ui.Hex("#ffc27a")}, // design:allow
+		{0.55, 0.00, 0.34, ui.Hex("#ff9ecb")}, // design:allow
+		{0.95, 0.02, 0.34, ui.Hex("#ffc27a")}, // design:allow
+		{1.00, 0.60, 0.34, ui.Hex("#7fe0c3")}, // design:allow
+		{0.70, 1.00, 0.34, ui.Hex("#7cc4ff")}, // design:allow
+	} {
+		x, y, rad := r.X+blob.x*r.W, r.Y+blob.y*r.H, blob.rad*r.W
+		p.FillRadialGradient(ui.Rect{X: x - rad, Y: y - rad, W: 2 * rad, H: 2 * rad}, ui.RadialGradient{Radius: rad, Stops: []ui.GradientStop{
+			{Color: blob.color.Alpha(strength), At: 0}, {Color: blob.color.Alpha(strength * 0.9), At: 0.2}, {Color: blob.color.Alpha(strength * 0.5), At: 0.5}, {Color: blob.color.Alpha(strength * 0.1), At: 0.8}, {Color: blob.color.Alpha(0), At: 1},
+		}}, rad)
+	}
+}
+
 // Keep the sample detached from live tabs, notebook storage and editor commands.
 func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder string, pane float32) {
 	pal := theme.Ocean()
@@ -11424,10 +11453,6 @@ func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder s
 		pad, inset, radius = theme.GlassShellPad, 0, theme.RadiusSlab
 	} else if clear {
 		ground = pal.GlassGround(ground)
-	}
-	if clear {
-		// The inset preview has no OS desktop behind it.
-		ground = ground.Over(pal.Shell.Mix(pal.Accent, 0.22))
 	}
 	vw, vh := c.Size()
 	width := max(vw, float32(1160))
@@ -11452,7 +11477,17 @@ func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder s
 		ui.Box(c).Width(width * scale).Height(height * scale).Children(func() {
 			win := ui.Column(c.Key("onboarding-preview-window")).Absolute().Left(0).Top(0).Width(width).Height(height).TransformOrigin(0, 0).Scale(scale, scale).Radius(theme.RadiusSlab).Clip().Background(ground).Border(theme.GlassBorderWidth, pal.Hairline).Padding(pad)
 			blockui.Elevate(win, theme.ElevationPopover)
+			if clear {
+				win.Background(pal.Shell)
+			}
 			win.Children(func() {
+				if clear {
+					// The inset preview has no OS desktop behind it, so paint one for the tint to sit on.
+					ui.Box(c.Key("onboarding-preview-desktop")).Absolute().ZIndex(-1).Left(0).Top(0).Right(0).Bottom(0).Radius(theme.RadiusSlab).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+						paintGuideDesktop(p, r, pal.Dark)
+						p.Fill(r, ground, 0)
+					})
+				}
 				if blockui.MacTrafficLightClear() {
 					ui.Row(c).Absolute().Top(theme.Space12 + pad).Left(theme.Space16 + pad).Gap(theme.Space8).ZIndex(6).Children(func() {
 						for _, color := range []ui.Color{pal.Danger, pal.Warning, pal.Success} {
