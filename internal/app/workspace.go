@@ -11411,15 +11411,15 @@ func (w *Workspace) runSearchPassthroughShortcut(action string) {
 	w.RequestRedraw()
 }
 
-// paintGuideDesktop draws a soft multicolor wallpaper, already blurred the way
-// the system material shows it, so translucency is visible in the guide.
+// paintGuideDesktop draws the soft multicolor desktop behind the guide's sample
+// window, so translucency has something real to show through.
 func paintGuideDesktop(p *ui.Painter, r ui.Rect, dark bool) {
-	base, strength := ui.Hex("#dfe6fb"), float32(0.7) // design:allow
+	base, strength := ui.Hex("#dfe6fb"), float32(0.62) // design:allow
 	if dark {
 		base, strength = ui.Hex("#1b2040"), 0.55 // design:allow
 	}
 	p.Fill(r, base, 0)
-	// Most of the visible glass is the sidebar, so the hues change down the left edge.
+	// The sidebar is most of the visible glass, so the hues change down the left edge.
 	for _, blob := range []struct {
 		x, y, rad float32
 		color     ui.Color
@@ -11448,7 +11448,9 @@ func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder s
 	clear := theme.WindowGlassSupported() && st.WindowGlassOn() && !theme.GlassUsesOpaqueSurface(c.Preferences())
 	ground := chrome.Ground
 	pad, inset, radius := float32(0), theme.SolidShellInset, theme.RadiusLG
+	frost := float32(0.62)
 	if glass {
+		frost = 0.2 // the sidebar slab adds its own frosting
 		ground = pal.Glass(clear).ShellBG
 		pad, inset, radius = theme.GlassShellPad, 0, theme.RadiusSlab
 	} else if clear {
@@ -11473,18 +11475,21 @@ func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder s
 	}
 	w.guideNote.SetInlineTitleEnabled(st.ShowNoteTitleOn())
 	tb := TitlebarProps{SidebarWide: true, SidebarWidth: side, NotebookPath: folder, Tabs: []string{path}, ActiveTab: path, MenuState: NewTabMenuState(), RevealOpacity: 1}
-	ui.Column(c.Key("onboarding-preview")).Grow(1).MinWidth(0).FillHeight().Center().Background(pal.SettingsBG).IgnoreInput(true).Children(func() {
+	ui.Column(c.Key("onboarding-preview")).Grow(1).MinWidth(0).FillHeight().Center().Clip().Background(pal.SettingsBG).IgnoreInput(true).Children(func() {
+		ui.Box(c.Key("onboarding-preview-desktop")).Absolute().ZIndex(-1).Left(0).Top(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			paintGuideDesktop(p, r, pal.Dark)
+		})
 		ui.Box(c).Width(width * scale).Height(height * scale).Children(func() {
 			win := ui.Column(c.Key("onboarding-preview-window")).Absolute().Left(0).Top(0).Width(width).Height(height).TransformOrigin(0, 0).Scale(scale, scale).Radius(theme.RadiusSlab).Clip().Background(ground).Border(theme.GlassBorderWidth, pal.Hairline).Padding(pad)
 			blockui.Elevate(win, theme.ElevationPopover)
 			if clear {
-				win.Background(pal.Shell)
+				win.Background(ui.Transparent)
 			}
 			win.Children(func() {
 				if clear {
-					// The inset preview has no OS desktop behind it, so paint one for the tint to sit on.
-					ui.Box(c.Key("onboarding-preview-desktop")).Absolute().ZIndex(-1).Left(0).Top(0).Right(0).Bottom(0).Radius(theme.RadiusSlab).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-						paintGuideDesktop(p, r, pal.Dark)
+					// Stand in for the system material: frosted, so the desktop only tints the glass.
+					ui.Box(c.Key("onboarding-preview-material")).Absolute().ZIndex(-1).Left(0).Top(0).Right(0).Bottom(0).Radius(theme.RadiusSlab).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Fill(r, pal.Shell.Alpha(frost), 0)
 						p.Fill(r, ground, 0)
 					})
 				}
