@@ -37,7 +37,7 @@ const (
 )
 
 const (
-	startupShellSettleDelay = 16 * time.Millisecond
+	startupRevealDuration   = bui.ContentArrival / 2
 	startupHydrationSoftCap = 180 * time.Millisecond
 	startupIconBudget       = 32 * time.Millisecond
 )
@@ -116,21 +116,19 @@ func (w *Workspace) stepStartupReveal(c *ui.Context) startupRevealFrame {
 		s.revealFrame = time.Time{}
 	} else {
 		if !s.revealFrame.IsZero() {
-			// A slow first layout or a missed refresh must not consume the
-			// whole fade in one step. Normal frames track the display clock.
-			delta := c.Now().Sub(s.revealFrame)
-			s.revealElapsed += min(max(delta, 0), bui.ContentArrival/4)
+			// Count slow visible frames too, so layout cost cannot stretch the fade.
+			s.revealElapsed += max(c.Now().Sub(s.revealFrame), 0)
 		}
 		s.revealFrame = c.Now()
 	}
-	if c.Preferences().ReduceMotion || s.revealElapsed >= bui.ContentArrival {
+	if c.Preferences().ReduceMotion || s.revealElapsed >= startupRevealDuration {
 		w.finishStartupReveal()
 		return startupRevealFrame{Opacity: 1}
 	}
 	if !hidden {
 		c.AnimationFrame()
 	}
-	return startupRevealFrame{Active: true, Opacity: bui.ArrivalOpacity(s.revealElapsed)}
+	return startupRevealFrame{Active: true, Opacity: bui.ArrivalOpacity(bui.ContentArrival - startupRevealDuration + s.revealElapsed)}
 }
 
 func (w *Workspace) finishStartupReveal() {
@@ -141,9 +139,7 @@ func (w *Workspace) finishStartupReveal() {
 	w.triggerPostRevealWarmup()
 }
 
-// markStartupShellPainted records the first empty-shell paint and schedules
-// Phase 2 async hydration after one vsync so the empty frame reaches the screen
-// before any disk I/O or animation CPU wakes up.
+// Start background reads as soon as DrawOver records the first shell frame.
 func (w *Workspace) markStartupShellPainted() {
 	w.startup.shellOnce.Do(func() {
 		d := time.Since(processStartedAt)
@@ -153,13 +149,9 @@ func (w *Workspace) markStartupShellPainted() {
 		w.startupNanos.Store(d.Nanoseconds())
 		files.LogInfof("startup phase: shell_painted=%dms", d.Milliseconds())
 		w.startStartupFontWarmup()
-		time.AfterFunc(startupShellSettleDelay, func() {
-			if w.startup.closed.Load() {
-				return
-			}
-			w.startup.phase.CompareAndSwap(int32(startupPhaseShell), int32(startupPhaseLoading))
+		if w.startup.phase.CompareAndSwap(int32(startupPhaseShell), int32(startupPhaseLoading)) {
 			go w.runStartupContentHydration()
-		})
+		}
 	})
 }
 
@@ -327,6 +319,11 @@ wait:
 			treeWait = nil
 		case <-noteWait:
 			noteWait = nil
+			// A usable note can appear while the sidebar finishes scanning.
+			// With no note, the tree itself is the first useful content.
+			if active != "" && result.err == nil {
+				break wait
+			}
 		case <-capTimer.C:
 			break wait
 		}
@@ -464,7 +461,7 @@ waitAssets:
 		w.startup.phase.Store(int32(startupPhaseReveal))
 		// Keep services available in a hidden window. The wall clock must
 		// never finish an animation that the renderer has not shown yet.
-		time.AfterFunc(bui.ContentArrival+200*time.Millisecond, func() {
+		time.AfterFunc(startupRevealDuration+200*time.Millisecond, func() {
 			if !w.startup.closed.Load() && w.startupPhase() == startupPhaseReveal {
 				w.triggerPostRevealWarmup()
 			}
