@@ -39,10 +39,6 @@ func launchWindowsUpdater(_ string) error {
 	return errors.New("windows installer launch is not supported on this platform")
 }
 
-func launchWindowsDeltaUpdater(_ string, _ *VerifiedRecord) error {
-	return errors.New("windows delta update is not supported on this platform")
-}
-
 func consumeLastUpdateError() string {
 	return ""
 }

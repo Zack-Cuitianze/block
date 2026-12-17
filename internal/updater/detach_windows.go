@@ -78,13 +78,15 @@ func isWindowsDeltaEligible() (string, bool) {
 	return exe, true
 }
 
-func windowsDeltaSwapScript(parentPID int, stage, stagedNew, targetExe, targetVersion, readyFile, preparedFile string) string {
+func windowsDeltaSwapScript(parentPID int, stage, stagedNew, targetExe, targetVersion, targetHash, readyFile, preparedFile string) string {
 	return fmt.Sprintf("\xEF\xBB\xBF"+`$ErrorActionPreference = 'SilentlyContinue'
 $parentPid = %d
 $stage = '%s'
 $stagedNew = '%s'
 $targetExe = '%s'
 $targetVersion = '%s'
+$targetHash = '%s'
+$fromVersion = '%s'
 $readyFile = '%s'
 $preparedFile = '%s'
 
@@ -95,19 +97,32 @@ function Write-Log([string]$msg) {
 
 function Write-UpdateError([string]$msg) {
     Write-Log "ERROR $msg"
+    try { [IO.File]::WriteAllText("$readyFile.delta-attempt", $fromVersion) } catch {}
     try {
         New-Item -Path 'HKCU:\Software\Block' -Force -ErrorAction SilentlyContinue | Out-Null
         Set-ItemProperty -Path 'HKCU:\Software\Block' -Name 'LastUpdateError' -Value $msg -Type String -ErrorAction SilentlyContinue
     } catch {}
 }
 
+# Start-Process treats brackets in the working directory as wildcards.
+function Start-Block {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $targetExe
+    $info.WorkingDirectory = [IO.Path]::GetDirectoryName($targetExe)
+    $info.UseShellExecute = $false
+    return [Diagnostics.Process]::Start($info)
+}
+
 function Restore-OldExe([string]$oldPath, [string]$dstPath) {
     for ($r = 0; $r -lt 20; $r++) {
         try {
-            if (Test-Path -LiteralPath $dstPath) {
-                Remove-Item -LiteralPath $dstPath -Force -ErrorAction Stop
+            if (-not [IO.File]::Exists($oldPath)) { return $false }
+            if ([IO.File]::Exists($dstPath)) {
+                [IO.File]::Replace($oldPath, $dstPath, "$dstPath.new", $true)
+                Remove-Item -LiteralPath "$dstPath.new" -Force -ErrorAction SilentlyContinue
+            } else {
+                [IO.File]::Move($oldPath, $dstPath)
             }
-            Move-Item -LiteralPath $oldPath -Destination $dstPath -Force -ErrorAction Stop
             return $true
         } catch {
             Start-Sleep -Milliseconds 150
@@ -136,56 +151,71 @@ if (-not (Test-Path -LiteralPath $stagedNew)) {
     Clear-StagedFiles $false
     if ($relaunch) {
         Write-UpdateError "Incremental update failed: staged executable is missing"
-        try { Start-Process -FilePath $targetExe } catch {}
+        try { [void](Start-Block) } catch {}
         exit 1
     }
     Write-Log "staged file missing; exiting"
     exit 0
 }
 
-$targetDir = Split-Path -Parent $targetExe
+$targetDir = [IO.Path]::GetDirectoryName($targetExe)
 $localNew = "$targetExe.new"
 $oldExe = "$targetExe.old"
 
-try {
-    Copy-Item -LiteralPath $stagedNew -Destination $localNew -Force -ErrorAction Stop
-} catch {
-    Clear-StagedFiles $true
-    Write-UpdateError "Incremental update failed: unable to stage new block.exe"
-    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
-    exit 1
-}
-
-$movedOld = $false
+# Keep the installed path intact until both the copy and its hash are ready.
+$swapped = $false
+$copied = $false
 for ($i = 0; $i -lt 60; $i++) {
     try {
-        if (Test-Path -LiteralPath $oldExe) {
-            Remove-Item -LiteralPath $oldExe -Force -ErrorAction Stop
+        if (-not $copied) {
+            [IO.File]::Copy($stagedNew, $localNew, $true)
+            if ((Get-FileHash -LiteralPath $localNew -Algorithm SHA256 -ErrorAction Stop).Hash -ne $targetHash) {
+                Write-Log "staged executable digest mismatch"
+                break
+            }
+            $copied = $true
         }
-        Move-Item -LiteralPath $targetExe -Destination $oldExe -Force -ErrorAction Stop
-        $movedOld = $true
+        if (-not [IO.File]::Exists($targetExe)) {
+            [void](Restore-OldExe $oldExe $targetExe)
+            break
+        }
+        [IO.File]::Delete($oldExe)
+        [IO.File]::Replace($localNew, $targetExe, $oldExe, $true)
+        $swapped = $true
         break
     } catch {
+        if ($i -eq 0 -or $i -eq 59) { Write-Log "swap attempt $i failed: $($_.Exception.Message)" }
+        # ReplaceFile may have moved the original to the backup before failing.
+        if (-not [IO.File]::Exists($targetExe)) {
+            [void](Restore-OldExe $oldExe $targetExe)
+            break
+        }
         Start-Sleep -Milliseconds 250
     }
 }
-if (-not $movedOld) {
-    Remove-Item -LiteralPath $localNew -Force -ErrorAction SilentlyContinue
+if (-not $swapped) {
+    try { [IO.File]::Delete($localNew) } catch {}
     Clear-StagedFiles $true
-    Write-UpdateError "Incremental update failed: unable to replace running block.exe"
-    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
+    Write-UpdateError "Incremental update failed: unable to replace block.exe"
+    if ($relaunch) { try { [void](Start-Block) } catch {} }
     exit 1
 }
 
-try {
-    Move-Item -LiteralPath $localNew -Destination $targetExe -Force -ErrorAction Stop
-} catch {
-    Remove-Item -LiteralPath $localNew -Force -ErrorAction SilentlyContinue
-    [void](Restore-OldExe $oldExe $targetExe)
-    Clear-StagedFiles $true
-    Write-UpdateError "Incremental update failed: unable to move new block.exe into place"
-    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
-    exit 1
+if ($relaunch) {
+    try {
+        $proc = Start-Block
+        Start-Sleep -Milliseconds 1500
+        if ($proc.HasExited -and $proc.ExitCode -ne 0) {
+            throw "updated block.exe exited immediately with code $($proc.ExitCode)"
+        }
+    } catch {
+        Write-Log "WARN relaunch failed ($($_.Exception.Message)); rolling back"
+        $restored = Restore-OldExe $oldExe $targetExe
+        Clear-StagedFiles $true
+        Write-UpdateError "Incremental update failed to launch new version (rollback=$restored)"
+        try { [void](Start-Block) } catch {}
+        exit 1
+    }
 }
 
 # Best-effort update of HKCU Uninstall DisplayVersion.
@@ -207,23 +237,6 @@ try {
     }
 } catch {}
 
-if ($relaunch) {
-    try {
-        $proc = Start-Process -FilePath $targetExe -WorkingDirectory $targetDir -PassThru -ErrorAction Stop
-        Start-Sleep -Milliseconds 1500
-        if ($proc.HasExited -and $proc.ExitCode -ne 0) {
-            throw "updated block.exe exited immediately with code $($proc.ExitCode)"
-        }
-    } catch {
-        Write-Log "WARN relaunch failed ($($_.Exception.Message)); rolling back"
-        [void](Restore-OldExe $oldExe $targetExe)
-        Clear-StagedFiles $true
-        Write-UpdateError "Incremental update failed to launch new version and rolled back"
-        try { Start-Process -FilePath $targetExe -WorkingDirectory $targetDir } catch {}
-        exit 1
-    }
-}
-
 Clear-StagedFiles $true
 Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
 Write-Log "delta update to v$targetVersion succeeded (relaunch=$relaunch)"
@@ -232,6 +245,8 @@ Write-Log "delta update to v$targetVersion succeeded (relaunch=$relaunch)"
 		escapePSString(stagedNew),
 		escapePSString(targetExe),
 		escapePSString(targetVersion),
+		escapePSString(targetHash),
+		escapePSString(CurrentVersion()),
 		escapePSString(readyFile),
 		escapePSString(preparedFile),
 	)
@@ -287,6 +302,7 @@ func armWindowsExitUpdater(dataDir string, rec *VerifiedRecord) (preparedStageRe
 			rec.ArchivePath,
 			targetExe,
 			rec.Version,
+			rec.TargetSHA256,
 			readyRecordPath(dataDir),
 			preparedRecordPath(dataDir),
 		)
@@ -339,11 +355,18 @@ $readyFile = '%s'
 $preparedFile = '%s'
 $silentArgs = '%s'
 try { Wait-Process -Id $parentPid } catch {}
-if (Test-Path (Join-Path $stage 'cancel')) { exit 0 }
-if (Test-Path (Join-Path $stage 'relaunch')) { exit 0 }
-if (-not (Test-Path $installer)) { exit 0 }
-Remove-Item -Force -ErrorAction SilentlyContinue $readyFile, $preparedFile
-Start-Process -FilePath $installer -ArgumentList $silentArgs -WindowStyle Hidden
+if (Test-Path -LiteralPath (Join-Path $stage 'cancel')) { exit 0 }
+if (Test-Path -LiteralPath (Join-Path $stage 'relaunch')) { exit 0 }
+if (-not (Test-Path -LiteralPath $installer)) { exit 0 }
+$info = New-Object System.Diagnostics.ProcessStartInfo
+$info.FileName = $installer
+$info.Arguments = $silentArgs
+$info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$info.WorkingDirectory = [IO.Path]::GetDirectoryName($installer)
+if ([Diagnostics.Process]::Start($info)) {
+    Remove-Item -LiteralPath $readyFile, $preparedFile -Force -ErrorAction SilentlyContinue
+}
 `, os.Getpid(),
 		escapePSString(stage),
 		escapePSString(rec.ArchivePath),
@@ -368,44 +391,6 @@ Start-Process -FilePath $installer -ArgumentList $silentArgs -WindowStyle Hidden
 		ParentPID:   os.Getpid(),
 		WatcherPID:  watcherPID,
 	}, nil
-}
-
-// launchWindowsDeltaUpdater spawns a hidden detached PowerShell helper that waits for
-// the running Block PID to exit, atomically swaps block.exe with automatic rollback,
-// updates HKCU Uninstall DisplayVersion, and relaunches the updated binary.
-func launchWindowsDeltaUpdater(dataDir string, rec *VerifiedRecord) error {
-	if rec == nil || rec.ApplyMode != ApplyModeDeltaExe {
-		return fmt.Errorf("invalid Windows delta update record")
-	}
-	targetExe, ok := isWindowsDeltaEligible()
-	if !ok {
-		return fmt.Errorf("current Windows installation does not support in-place delta replacement")
-	}
-	stage := filepath.Join(updatesRoot(dataDir), "win-exit-stage")
-	if err := os.MkdirAll(stage, 0o700); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Join(stage, "cancel"))
-	if err := os.WriteFile(filepath.Join(stage, "relaunch"), []byte("1\n"), 0o600); err != nil {
-		return err
-	}
-	psScript := filepath.Join(stage, "apply-delta.ps1")
-	body := windowsDeltaSwapScript(
-		os.Getpid(),
-		stage,
-		rec.ArchivePath,
-		targetExe,
-		rec.Version,
-		readyRecordPath(dataDir),
-		preparedRecordPath(dataDir),
-	)
-	if err := os.WriteFile(psScript, []byte(body), 0o600); err != nil {
-		return err
-	}
-	if _, err := startHiddenPowerShellScript(dataDir, stage, psScript); err != nil {
-		return fmt.Errorf("failed to launch windows delta updater: %w", err)
-	}
-	return nil
 }
 
 func escapePSString(s string) string {

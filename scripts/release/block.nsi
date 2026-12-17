@@ -831,22 +831,41 @@ Section "Install"
 
   ClearErrors
   SetOutPath $INSTDIR
-  IfErrors inst_write_failed
+  IfErrors inst_fail_have_exe
 
   ; Stage the new binary on the same volume first, then swap atomically so an
   ; interruption mid-unpack never leaves a truncated block.exe behind.
   Delete "$INSTDIR\block.exe.new"
   ClearErrors
   File "/oname=$INSTDIR\block.exe.new" "${BINARY}"
-  IfErrors inst_write_failed
-  IfFileExists "$INSTDIR\block.exe.new" 0 inst_write_failed
+  IfErrors inst_fail_have_exe
+  IfFileExists "$INSTDIR\block.exe.new" 0 inst_fail_have_exe
 
-  Delete "$INSTDIR\block.exe.old"
-  IfFileExists "$INSTDIR\block.exe" inst_replace_existing inst_move_new
+  ; A scan can lock either file after the preflight unlock check. Retry the
+  ; actual swap, without re-extracting or restoring a stale backup.
+  StrCpy $R8 60
+  inst_replace_retry:
+    Delete "$INSTDIR\block.exe.old"
+    IfFileExists "$INSTDIR\block.exe.old" inst_replace_busy
+    IfFileExists "$INSTDIR\block.exe" inst_replace_existing inst_move_new
   inst_replace_existing:
     ; REPLACEFILE_IGNORE_MERGE_ERRORS (2) | REPLACEFILE_IGNORE_ACL_ERRORS (4) = 6
     System::Call 'kernel32::ReplaceFileW(t "$INSTDIR\block.exe", t "$INSTDIR\block.exe.new", t "$INSTDIR\block.exe.old", i 6, p 0, p 0) i .r0'
-    IntCmp $0 0 inst_write_failed inst_exe_ready inst_exe_ready
+    IntCmp $0 0 inst_replace_check inst_exe_ready inst_exe_ready
+  inst_replace_check:
+    ; ReplaceFileW can move the original aside even on failure. In that
+    ; case restore it now, never delete its backup on another iteration.
+    IfFileExists "$INSTDIR\block.exe.old" inst_write_failed
+    IfFileExists "$INSTDIR\block.exe" 0 inst_replace_abort
+    IfFileExists "$INSTDIR\block.exe.new" 0 inst_replace_abort
+  inst_replace_busy:
+    IntOp $R8 $R8 - 1
+    IntCmp $R8 0 inst_replace_abort inst_replace_abort 0
+    Sleep 250
+    Goto inst_replace_retry
+  inst_replace_abort:
+    Delete "$INSTDIR\block.exe.new"
+    Goto inst_fail_have_exe
   inst_move_new:
     ; MOVEFILE_REPLACE_EXISTING = 1
     System::Call 'kernel32::MoveFileExW(t "$INSTDIR\block.exe.new", t "$INSTDIR\block.exe", i 1) i .r0'
@@ -856,9 +875,16 @@ Section "Install"
   File "THIRD_PARTY_NOTICES.md"
 
   CreateShortcut "$BLOCK_SHORTCUT_PATH" "$INSTDIR\block.exe" "" "$INSTDIR\block.exe" 0
-  ClearErrors
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-  IfErrors inst_write_failed
+  StrCpy $R8 20
+  inst_write_uninstaller:
+    ClearErrors
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+    IfErrors 0 inst_uninstaller_ready
+    IntOp $R8 $R8 - 1
+    IntCmp $R8 0 inst_write_failed inst_write_failed 0
+    Sleep 250
+    Goto inst_write_uninstaller
+  inst_uninstaller_ready:
 
   StrCmp $BLOCK_INSTALL_SCOPE "machine" inst_reg_machine inst_reg_user
 

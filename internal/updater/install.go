@@ -82,6 +82,16 @@ func readyRecordPath(dataDir string) string {
 	return filepath.Join(updatesRoot(dataDir), "ready.json")
 }
 
+// A restart that brings the same Windows binary back must not keep offering
+// the same swap. Use the full installer until a different build starts.
+func windowsDeltaFailed(dataDir, runningVersion string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	raw, err := os.ReadFile(readyRecordPath(dataDir) + ".delta-attempt")
+	return err == nil && strings.TrimSpace(string(raw)) == runningVersion
+}
+
 func stageRecordPath(dataDir string) string {
 	return filepath.Join(updatesRoot(dataDir), "install-stage.json")
 }
@@ -140,7 +150,7 @@ func disarmPreparedStage(p preparedStageRecord) {
 	if p.Path != "" {
 		_ = os.WriteFile(filepath.Join(p.Path, "cancel"), []byte("1\n"), 0o600)
 	}
-	if p.WatcherPID > 0 {
+	if p.WatcherPID > 0 && (runtime.GOOS != "windows" || p.ParentPID == os.Getpid()) {
 		stopWatcherProcess(p.WatcherPID)
 	}
 }
@@ -228,7 +238,7 @@ func armUnixStageWatcher(dataDir string, p preparedStageRecord) (preparedStageRe
 		return p, nil
 	}
 	// Stop any stale watcher from an earlier run before re-arming for this PID.
-	if p.WatcherPID > 0 {
+	if p.WatcherPID > 0 && (runtime.GOOS != "windows" || p.ParentPID == os.Getpid()) {
 		stopWatcherProcess(p.WatcherPID)
 	}
 	_ = os.Remove(filepath.Join(p.Path, "cancel"))
@@ -281,16 +291,12 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 			_, _ = armUnixStageWatcher(dataDir, p)
 			return nil
 		case "windows":
-			if os.Getenv("BLOCK_MOCK_UPDATE") == "1" || os.Getenv("MYGO_AUTOMATION") != "" {
-				return nil
-			}
-			if armed, err := armWindowsExitUpdater(dataDir, rec); err == nil && armed.WatcherPID > 0 {
-				_ = writePreparedStage(dataDir, armed)
-				logInfo("prepare.watcher_armed", "version", rec.Version, "watcher_pid", armed.WatcherPID, "stage", armed.Path)
-			}
+			// Re-arm below with the same error handling as a new download.
+			// The stored PID of this inactive watcher may already be recycled.
+			_ = os.Remove(preparedRecordPath(dataDir))
+		default:
 			return nil
 		}
-		return nil
 	}
 
 	start := time.Now()
@@ -580,7 +586,9 @@ func downloadAndStageInternal(
 	}
 
 	// A failed direct patch can still be recovered from the chunk index.
-	if inPlace {
+	if inPlace && windowsDeltaFailed(dataDir, CurrentVersion()) {
+		logInfo("download.delta_skipped", "version", entry.Version, "reason", "previous_swap_failed")
+	} else if inPlace {
 		if len(entry.Deltas) == 0 && !entry.signedMirror && mode != SourceMirror {
 			entry.Deltas = recoverDeltaMetadata(ctx, entry, asset)
 		}
@@ -1118,27 +1126,20 @@ func acknowledgeStartupAndClean(dataDir, runningVersion, lastUpdatedFrom string)
 		}
 	}
 
-	if runtime.GOOS == "windows" {
-		for _, candidate := range []string{resolvedExe, exe} {
-			cleanExe := filepath.Clean(strings.TrimSpace(candidate))
-			if cleanExe == "" || cleanExe == "." {
-				continue
-			}
-			for _, suffix := range []string{".old", ".new"} {
-				rem := cleanExe + suffix
-				if _, err := os.Stat(rem); err == nil {
-					if rErr := os.Remove(rem); rErr == nil {
-						logInfo("startup.cleaned_windows_delta_backup", "file", filepath.Base(rem))
-					}
-				}
-			}
-		}
+	// The updater owns .new and .old through its relaunch check. Removing
+	// either here races the swap and can destroy the only rollback copy.
+	failedSwap := windowsDeltaFailed(dataDir, runningVersion)
+	if failedSwap {
+		logWarn("startup.windows_delta_not_applied", "running_version", runningVersion, "fallback", "full")
+	} else if runtime.GOOS == "windows" {
+		_ = os.Remove(readyRecordPath(dataDir) + ".delta-attempt")
 	}
 
 	var keepVer string
 	if raw, err := os.ReadFile(readyRecordPath(dataDir)); err == nil {
 		var rec VerifiedRecord
-		if json.Unmarshal(raw, &rec) == nil && CompareVersion(rec.Version, runningVersion) > 0 {
+		if json.Unmarshal(raw, &rec) == nil && CompareVersion(rec.Version, runningVersion) > 0 &&
+			!(failedSwap && rec.ApplyMode == ApplyModeDeltaExe) {
 			keepVer = rec.Version
 		} else {
 			cleanupDeltaBundleStage(&rec)
@@ -1764,26 +1765,30 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 					return fmt.Errorf("cannot save changes before updating: %w", err)
 				}
 			}
-			if fastPath && isPreparedWatcherActive(prepared) {
-				return quitApp(func() error {
-					if err := os.WriteFile(filepath.Join(prepared.Path, "relaunch"), []byte("1\n"), 0o600); err != nil {
-						return err
-					}
-					_ = os.Remove(preparedRecordPath(dataDir))
-					logInfo("install.watcher_signaled_relaunch", "watcher_pid", prepared.WatcherPID, "stage", prepared.Path)
-					return nil
-				})
+			if !fastPath || !isPreparedWatcherActive(prepared) {
+				// Arm before quitting so a launch error leaves the app open.
+				if err := PrepareInstall(dataDir, rec, true); err != nil {
+					return err
+				}
+				prepared, fastPath = usablePreparedStage(dataDir, rec)
+				if !fastPath || !isPreparedWatcherActive(prepared) {
+					return errors.New("Windows update helper is unavailable")
+				}
 			}
-			if fastPath {
-				disarmPreparedStage(prepared)
+			return quitApp(func() error {
+				// Only record an attempt after all cancellable quit checks pass.
+				// This also covers a helper blocked by Windows before it can log.
+				if err := os.WriteFile(readyRecordPath(dataDir)+".delta-attempt", []byte(fromVer), 0o600); err != nil {
+					logWarn("install.windows_attempt_record_failed", "err", err)
+				}
+				files.LogInfof("updater restart: mode=delta from=%s to=%s", fromVer, rec.Version)
+				if err := os.WriteFile(filepath.Join(prepared.Path, "relaunch"), []byte("1\n"), 0o600); err != nil {
+					return err
+				}
 				_ = os.Remove(preparedRecordPath(dataDir))
-			}
-			if err := launchWindowsDeltaUpdater(dataDir, rec); err != nil {
-				logError("install.windows_delta_launch_failed", "err", err)
-				return err
-			}
-			logInfo("install.windows_delta_launched", "path", rec.ArchivePath)
-			return quitApp(func() error { return nil })
+				logInfo("install.watcher_signaled_relaunch", "watcher_pid", prepared.WatcherPID, "stage", prepared.Path)
+				return nil
+			})
 		}
 
 		if !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".exe") {
@@ -1811,6 +1816,7 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 			logError("install.windows_launch_failed", "err", err)
 			return err
 		}
+		files.LogInfof("updater restart: mode=full from=%s to=%s", fromVer, rec.Version)
 		logInfo("install.windows_installer_launched", "path", rec.ArchivePath)
 		return quitApp(func() error {
 			if fastPath {
