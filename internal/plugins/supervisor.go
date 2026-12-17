@@ -444,6 +444,11 @@ func (s *Supervisor) Hydrate() {
 			return
 		}
 		hadStartupIcons := len(s.startupIcons) > 0
+		// Bundled upgrades above mark their package as being replaced. Release it
+		// here, or that plugin stays in the starting state until the next launch.
+		for i := range installed {
+			s.clearReplacingLocked(installed[i].Manifest.ID)
+		}
 		s.installed = installed
 		s.startupIcons = nil
 		s.wasmEngine = wasmEng
