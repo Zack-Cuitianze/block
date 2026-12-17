@@ -3,7 +3,7 @@ package editor
 import (
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 )
 
 func (s *Session) zoom() float32 {
@@ -125,7 +125,7 @@ func (s *Session) blockFirstLineCenter(idx int, b *model.Block) float32 {
 				center = origin.Y - cell.Y + cellLineH/2
 			}
 		}
-		return appUi.TableGridRuleWidth + center
+		return bui.TableGridRuleWidth + center
 	case model.BlockCode, model.BlockRawHTML:
 		if isFrontmatterBlock(idx, b) {
 			return s.scale(12) + s.codeFontSize()*1.5/2

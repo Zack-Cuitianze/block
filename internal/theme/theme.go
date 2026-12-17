@@ -14,7 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Ocean Paper layout & radius constants (matching DESIGN.md & src/theme.rs).
+// Ocean Paper layout & radius constants (matching DESIGN.md).
 const (
 	TitleBarHeight      float32 = 36
 	FullscreenBarHeight float32 = 52

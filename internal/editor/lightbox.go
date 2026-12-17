@@ -15,7 +15,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -285,7 +285,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	} else {
 		s.resolveImageSource(active.src)
 	}
-	items := make([]appUi.LightboxItem, len(entries))
+	items := make([]bui.LightboxItem, len(entries))
 	for i, entry := range entries {
 		name := entry.alt
 		if name == "" {
@@ -298,7 +298,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				name = theme.Tr("图片", "Image")
 			}
 		}
-		item := appUi.LightboxItem{
+		item := bui.LightboxItem{
 			ID:      fmt.Sprintf("doc-media-%d", entry.blockID),
 			Name:    name,
 			OpenURL: entry.src,
@@ -330,11 +330,11 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				dur := player.Duration()
 				switch {
 				case vw > 0 && vh > 0 && dur > 0:
-					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh), appUi.FormatMediaDuration(dur)}
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh), bui.FormatMediaDuration(dur)}
 				case vw > 0 && vh > 0:
 					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh)}
 				case dur > 0:
-					item.MetaTags = []string{appUi.FormatMediaDuration(dur)}
+					item.MetaTags = []string{bui.FormatMediaDuration(dur)}
 				default:
 					item.MetaTags = []string{theme.Tr("视频", "Video")}
 				}
@@ -377,7 +377,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	}
 
 	prevIdx := s.lightbox.Index
-	cb := appUi.LightboxCallbacks{
+	cb := bui.LightboxCallbacks{
 		OnClose: func() {
 			s.PauseAllVideos()
 			c.Invalidate()
@@ -423,7 +423,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 		},
 	}
 
-	appUi.WithMenuScale(1, func() {
-		appUi.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
+	bui.WithMenuScale(1, func() {
+		bui.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
 	})
 }

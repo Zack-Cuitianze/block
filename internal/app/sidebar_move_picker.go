@@ -9,7 +9,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,7 +33,7 @@ const (
 // moveRow is one line of the "Move to…" picker.
 type moveRow struct {
 	kind    moveRowKind
-	spec    blockui.MenuItemSpec
+	spec    bui.MenuItemSpec
 	header  string
 	path    string
 	depth   int
@@ -155,7 +155,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 		if dst == active || !canMovePathsToDir(roots, dst) {
 			continue
 		}
-		notebooks = append(notebooks, moveRow{path: dst, parent: -1, spec: blockui.MenuItemSpec{
+		notebooks = append(notebooks, moveRow{path: dst, parent: -1, spec: bui.MenuItemSpec{
 			ID:      "move-dest:" + dst,
 			Label:   noteDisplayTitle(dst, true),
 			Icon:    &icNotebook,
@@ -198,7 +198,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 				}
 				if canMovePathsToDir(roots, dst) {
 					hint := whereHint(dst)
-					match(moveRow{path: dst, parent: -1, spec: blockui.MenuItemSpec{
+					match(moveRow{path: dst, parent: -1, spec: bui.MenuItemSpec{
 						ID:       "move-find:" + dst,
 						Label:    e.Name,
 						Hint:     hint,
@@ -224,7 +224,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 			rows = append(rows, h.row)
 		}
 		if len(rows) == 0 {
-			rows = append(rows, moveRow{parent: -1, spec: blockui.MenuItemSpec{
+			rows = append(rows, moveRow{parent: -1, spec: bui.MenuItemSpec{
 				Label:    theme.Tr("没有匹配的文件夹", "No matching folders"),
 				Disabled: true,
 			}})
@@ -266,7 +266,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 			rows = append(rows, moveRow{kind: moveRowHeader, parent: -1, header: theme.Tr("最近移动到", "Recent")})
 		}
 		hint := whereHint(dst)
-		rows = append(rows, moveRow{path: dst, parent: -1, spec: blockui.MenuItemSpec{
+		rows = append(rows, moveRow{path: dst, parent: -1, spec: bui.MenuItemSpec{
 			ID:       "move-recent:" + dst,
 			Label:    label,
 			Hint:     hint,
@@ -278,7 +278,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 	}
 	divide := func() {
 		if len(rows) > 0 {
-			rows = append(rows, moveRow{kind: moveRowSeparator, parent: -1, spec: blockui.MenuItemSpec{Separator: true}})
+			rows = append(rows, moveRow{kind: moveRowSeparator, parent: -1, spec: bui.MenuItemSpec{Separator: true}})
 		}
 	}
 
@@ -286,7 +286,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 	currentHint := theme.Tr("当前位置", "Current")
 	treeStart := len(rows)
 	if active != "" && (curParent == active || canMovePathsToDir(roots, active)) {
-		spec := blockui.MenuItemSpec{
+		spec := bui.MenuItemSpec{
 			ID:     "move-dest-root:" + active,
 			Label:  theme.Tr("根目录", "Notebook root"),
 			Icon:   &icNotebook,
@@ -314,7 +314,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 					break
 				}
 			}
-			spec := blockui.MenuItemSpec{
+			spec := bui.MenuItemSpec{
 				ID:     "move-dest-dir:" + dst,
 				Label:  e.Name,
 				Icon:   &icFolder,
@@ -337,7 +337,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 	}
 	walk(p.Entries, 0, -1)
 	if treeStart > 0 && len(rows) > treeStart {
-		rows = append(rows[:treeStart], append([]moveRow{{kind: moveRowSeparator, parent: -1, spec: blockui.MenuItemSpec{Separator: true}}}, rows[treeStart:]...)...)
+		rows = append(rows[:treeStart], append([]moveRow{{kind: moveRowSeparator, parent: -1, spec: bui.MenuItemSpec{Separator: true}}}, rows[treeStart:]...)...)
 		for i := treeStart + 1; i < len(rows); i++ {
 			if rows[i].parent >= treeStart {
 				rows[i].parent++
@@ -351,7 +351,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 		rows = append(rows, notebooks...)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, moveRow{parent: -1, spec: blockui.MenuItemSpec{
+		rows = append(rows, moveRow{parent: -1, spec: bui.MenuItemSpec{
 			Label:    theme.Tr("没有可移动的目标位置", "No available destinations"),
 			Disabled: true,
 		}})
@@ -444,7 +444,7 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 		return false
 	}
 
-	specs := make([]blockui.MenuItemSpec, 0, len(rows))
+	specs := make([]bui.MenuItemSpec, 0, len(rows))
 	headers := 0
 	for _, r := range rows {
 		if r.kind == moveRowHeader {
@@ -453,64 +453,64 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 			specs = append(specs, r.spec)
 		}
 	}
-	gap := blockui.MenuPx(theme.MenuGap)
-	searchH := blockui.MenuPx(theme.GlassMenuItemHeight)
-	headerH := blockui.MenuPx(movePickerHeaderH)
-	sepMargin := blockui.MenuPx(theme.MenuSeparatorMarginY)
+	gap := bui.MenuPx(theme.MenuGap)
+	searchH := bui.MenuPx(theme.GlassMenuItemHeight)
+	headerH := bui.MenuPx(movePickerHeaderH)
+	sepMargin := bui.MenuPx(theme.MenuSeparatorMarginY)
 	topH := searchH + 1 + 2*sepMargin
-	estH := blockui.EstimateMenuHeight(specs) + topH + float32(headers)*(headerH+gap)
+	estH := bui.EstimateMenuHeight(specs) + topH + float32(headers)*(headerH+gap)
 
-	panelW := min(max(menuW, blockui.MenuPx(movePickerWidth)), max(vpW-16, 1))
-	spec := blockui.PlaceBelow(rowRect).WithAlignX(blockui.CascadeRightDefault())
+	panelW := min(max(menuW, bui.MenuPx(movePickerWidth)), max(vpW-16, 1))
+	spec := bui.PlaceBelow(rowRect).WithAlignX(bui.CascadeRightDefault())
 
 	var card ui.Element
-	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "tree-move-pop",
 		Spec:         spec,
 		Width:        panelW,
 		EstHeight:    estH,
-		MaxHeightCap: blockui.MenuPx(movePickerMaxHeight),
+		MaxHeightCap: bui.MenuPx(movePickerMaxHeight),
 		Inline:       true,
 		DisableEsc:   true,
-	}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		card = panel
-		blockui.ObserveMenuPointer(c, panel, &st.MoveCursor)
+		bui.ObserveMenuPointer(c, panel, &st.MoveCursor)
 
 		panel.Children(func() {
 			var in ui.Element
-			ui.Row(c).FillWidth().MinWidth(0).Height(searchH).Shrink(0).PaddingX(blockui.MenuPx(theme.Space10)).Gap(blockui.MenuPx(theme.Space8)).
+			ui.Row(c).FillWidth().MinWidth(0).Height(searchH).Shrink(0).PaddingX(bui.MenuPx(theme.Space10)).Gap(bui.MenuPx(theme.Space8)).
 				AlignItems(ui.Center).Children(func() {
-				icons.Draw(c, icons.FindSearch, blockui.MenuPx(theme.IconRow), pal.DuoIconColors(pal.TextSecondary))
+				icons.Draw(c, icons.FindSearch, bui.MenuPx(theme.IconRow), pal.DuoIconColors(pal.TextSecondary))
 				in = ui.TextInputBase(c.Key("tree-move-search"), &st.MoveQuery).
 					Grow(1).MinWidth(0).FillHeight().Padding(0).Background(ui.Transparent).BorderWidth(0).FocusRing(false).
-					FontSize(blockui.MenuPx(theme.FontBody)).FixedLineHeight(blockui.MenuPx(theme.LineBody)).
+					FontSize(bui.MenuPx(theme.FontBody)).FixedLineHeight(bui.MenuPx(theme.LineBody)).
 					TextColor(pal.Text).CaretColor(pal.Accent).
 					Placeholder(theme.Tr("搜索文件夹", "Search folders")).PlaceholderColor(pal.Placeholder).AutoFocus()
-				blockui.InputEditMenu(in)
-				blockui.Probe(in, "tree-move-search")
+				bui.InputEditMenu(in)
+				bui.Probe(in, "tree-move-search")
 				if in.Changed() {
 					st.MoveCursor = -1
 					if strings.TrimSpace(st.MoveQuery) != "" {
 						st.MoveCursor = first
 					}
 				}
-				in.OnTextKey(blockui.WithHostChords(onKey))
+				in.OnTextKey(bui.WithHostChords(onKey))
 			})
-			blockui.MenuDivider(c, pal.MenuSeparator, sepMargin)
+			bui.MenuDivider(c, pal.MenuSeparator, sepMargin)
 
-			blockui.Scroll(c).FillWidth().MaxHeight(max(layout.InnerMaxHeight-topH, 1)).Children(func() {
+			bui.Scroll(c).FillWidth().MaxHeight(max(layout.InnerMaxHeight-topH, 1)).Children(func() {
 				ui.Column(c).FillWidth().Gap(gap).Children(func() {
 					for i, r := range rows {
 						switch r.kind {
 						case moveRowHeader:
 							ui.Row(c.Key("move-head-" + strconv.Itoa(i))).FillWidth().Height(headerH).Shrink(0).
-								PaddingX(blockui.MenuPx(theme.Space10)).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, r.header).FontSize(blockui.MenuPx(theme.FontSmall)).FixedLineHeight(blockui.MenuPx(theme.LineSmall)).
+								PaddingX(bui.MenuPx(theme.Space10)).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, r.header).FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).
 									TextColor(pal.TextSecondary).SingleLine()
 							})
 							continue
 						case moveRowSeparator:
-							blockui.MenuRow(c, r.spec, false)
+							bui.MenuRow(c, r.spec, false)
 							continue
 						}
 						item := r.spec
@@ -518,13 +518,13 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 						item.SuppressHover = st.MoveCursor >= 0
 						highlighted := i == st.MoveCursor
 						if !r.tree {
-							blockui.MenuRow(c, item, highlighted)
+							bui.MenuRow(c, item, highlighted)
 							continue
 						}
 						ui.Column(c.Key("move-tree:" + r.path)).FillWidth().Children(func() {
 							for d := 0; d < r.depth; d++ {
 								x := theme.Space6 + float32(d)*movePickerIndent + movePickerChevron/2
-								ui.Box(c.Key("guide-" + strconv.Itoa(d))).Absolute().Left(blockui.MenuPx(x)).Top(-gap).Bottom(0).Width(1).
+								ui.Box(c.Key("guide-" + strconv.Itoa(d))).Absolute().Left(bui.MenuPx(x)).Top(-gap).Bottom(0).Width(1).
 									Background(pal.MenuSeparator).IgnoreInput(true)
 							}
 							chevHovered := false
@@ -535,8 +535,8 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 									tip, glyph = theme.Tr("收起", "Collapse"), icons.ChevronDown
 								}
 								chev := ui.ButtonBase(c.Key("chev")).Absolute().
-									Left(blockui.MenuPx(theme.Space6 + float32(r.depth)*movePickerIndent)).Top(0).Bottom(0).
-									Width(blockui.MenuPx(movePickerChevron)).ZIndex(1).
+									Left(bui.MenuPx(theme.Space6 + float32(r.depth)*movePickerIndent)).Top(0).Bottom(0).
+									Width(bui.MenuPx(movePickerChevron)).ZIndex(1).
 									AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Label(tip + " " + r.spec.Label)
 								chevHovered = chev.Hovered()
 								chevColor := pal.MenuMuted
@@ -544,14 +544,14 @@ func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect 
 									chevColor = pal.Text
 								}
 								chev.Children(func() {
-									icons.Draw(c, glyph, blockui.MenuPx(theme.IconMicro), pal.MinimalIconColors(chevColor))
+									icons.Draw(c, glyph, bui.MenuPx(theme.IconMicro), pal.MinimalIconColors(chevColor))
 								})
 								if chev.Clicked() {
 									st.MoveExpanded[r.path] = !r.open
 									in.Focus()
 								}
 							}
-							blockui.MenuRow(c, item, highlighted || (chevHovered && !item.Disabled))
+							bui.MenuRow(c, item, highlighted || (chevHovered && !item.Disabled))
 						})
 					}
 				})

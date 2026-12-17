@@ -7,7 +7,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -146,8 +146,8 @@ type pluginPanelScrollKey struct{}
 // renderDockedPanel must run every frame, open or not, so the shared dock
 // motion animates a plugin panel opened or closed through the plugin API;
 // wrap styles its surface (the glass slab) inside the moving slot.
-func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-plugin-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
+func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff bui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return bui.DockPanelGapHandoff(c, "docked-plugin-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		ref := h.currentOrClosingPanel()
 		if ref == nil {
 			return
@@ -161,7 +161,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 			return
 		}
 		pal := theme.Ocean()
-		blockui.DockResizeHandle(c, "plugin-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, h.setPanelWidth)
+		bui.DockResizeHandle(c, "plugin-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, h.setPanelWidth)
 		host := ui.Row(c.Key("plugin-panel-host")).FillHeight().Shrink(0)
 		if wrap != nil {
 			host = wrap(host)
@@ -174,14 +174,14 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 			if !glassShell {
 				col.Background(pal.Paper)
 			}
-			blockui.Probe(col, "plugin-side-panel")
+			bui.Probe(col, "plugin-side-panel")
 			col.Children(func() {
 				const hdrHeight = theme.GlassTopOverlayClear
-				blockui.DockHeader(c, "plugin-panel-header", glassEdges, false).Children(func() {
+				bui.DockHeader(c, "plugin-panel-header", glassEdges, false).Children(func() {
 					if len(panel.Icon.StrokePaths) > 0 {
 						pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
-					blockui.DockTitle(c, panel.Title, false)
+					bui.DockTitle(c, panel.Title, false)
 					ui.Spacer(c)
 					renderActions := func() {
 						btnSize := float32(0)
@@ -190,7 +190,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 							btnSize = theme.GlassCapsuleBtnSize
 							btnRad = theme.RadiusPill
 						}
-						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 							ID:      "plugin-panel-close",
 							Label:   theme.Tr("关闭面板", "Close panel"),
 							Tooltip: theme.Tr("关闭", "Close"),
@@ -202,7 +202,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 						}
 					}
 					if glassShell {
-						capRow := blockui.GlassCapsuleSurface(
+						capRow := bui.GlassCapsuleSurface(
 							ui.Row(c.Key("plugin-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 						)
 						capRow.Children(renderActions)
@@ -215,9 +215,9 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 					Grow(1).MinHeight(0).FillWidth()
 				if glassEdges {
 					scroll := ui.Local(body, pluginPanelScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
-					blockui.AutoHideScrollbars(c, body, scroll)
+					bui.AutoHideScrollbars(c, body, scroll)
 					if scroll.Y > theme.Space2 {
-						blockui.GlassTopScrollEdge(c, "plugin-panel-top-edge", pal.Glass(false).SlabBG)
+						bui.GlassTopScrollEdge(c, "plugin-panel-top-edge", pal.Glass(false).SlabBG)
 						if h := body.LayoutBounds().H; h > 0 {
 							fadeStart := min((hdrHeight-theme.Space8)/h, 1)
 							fadeEnd := min((hdrHeight+theme.Space12)/h, 1)
@@ -228,7 +228,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, layout ShellL
 						}
 					}
 				} else {
-					blockui.AutoHideScrollbars(c, body).Padding(theme.Space12, theme.Space16)
+					bui.AutoHideScrollbars(c, body).Padding(theme.Space12, theme.Space16)
 				}
 				renderBody := func() {
 					if h.w.pluginsUI != nil {

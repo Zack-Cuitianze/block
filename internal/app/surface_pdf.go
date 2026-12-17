@@ -14,7 +14,7 @@ import (
 	"block/internal/icons"
 	"block/internal/pdf"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -483,7 +483,7 @@ func (s *TabSurface) renderPDFPreview(
 	onOpenExternal func(path string),
 ) {
 	pal := theme.Ocean()
-	syncMode := testing.Testing() || blockui.IsProbeEnabled()
+	syncMode := testing.Testing() || bui.IsProbeEnabled()
 	s.ensurePDFOpened(syncMode)
 
 	st := &s.pdf
@@ -504,7 +504,7 @@ func (s *TabSurface) renderPDFPreview(
 	}
 
 	root := ui.Box(c.Key("pdf-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(canvasBG)
-	blockui.Probe(root, "pdf-preview-stage")
+	bui.Probe(root, "pdf-preview-stage")
 	root.Children(func() {
 		if loading || len(pageSizes) == 0 {
 			ui.Column(c.Key("pdf-loading-stage")).Fill().Center().Gap(theme.Space10).Children(func() {
@@ -577,7 +577,7 @@ func (s *TabSurface) renderPDFPreview(
 				st.allSelected = true
 				if s.OnNotify != nil {
 					s.OnNotify(
-						theme.Tr("已全选 PDF 文本，按 ", "Selected all PDF text — press ")+blockui.FormatShortcutDisplay("cmd-c")+theme.Tr(" 复制", " to copy"),
+						theme.Tr("已全选 PDF 文本，按 ", "Selected all PDF text — press ")+bui.FormatShortcutDisplay("cmd-c")+theme.Tr(" 复制", " to copy"),
 						"info",
 					)
 				}
@@ -696,7 +696,7 @@ func (s *TabSurface) renderPDFPreview(
 		renderEnd := min(lastVis+pdfPrefetchMargin, len(slots)-1)
 		rasterScale := max(pdfRasterMinScale*max(c.Zoom(), 1.0), pdfRasterMinScale)
 
-		scrollEl := blockui.ScrollBoth(c.Key("pdf-scroll"), &st.scroll).Fill().MinWidth(0).MinHeight(0)
+		scrollEl := bui.ScrollBoth(c.Key("pdf-scroll"), &st.scroll).Fill().MinWidth(0).MinHeight(0)
 		scrollEl.HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputZoom && ev.Scale > 0 && math.Abs(float64(ev.Scale-1)) > 0.001 {
 				next := s.effectivePDFScale(vpW, vpH, previewTop, pageSizes) * ev.Scale
@@ -732,7 +732,7 @@ func (s *TabSurface) renderPDFPreview(
 							Radius(theme.RadiusSM).Clip().
 							Background(pal.Card).
 							Border(1, pal.Hairline)
-						blockui.Elevate(pageCard, theme.ElevationCard)
+						bui.Elevate(pageCard, theme.ElevationCard)
 						if bmp != nil {
 							pageCard.Children(func() {
 								ui.Image(c, bmp).Size(sl.w, sl.h)
@@ -774,16 +774,16 @@ func (s *TabSurface) renderPDFToolbarDock(
 			Gap(theme.Space2).
 			AlignItems(ui.Center)
 		if glassMode {
-			blockui.ToolbarCapsule(c, capsule)
+			bui.ToolbarCapsule(c, capsule)
 		} else {
-			blockui.FloatingSurface(capsule, blockui.FloatingPopover).
+			bui.FloatingSurface(capsule, bui.FloatingPopover).
 				Height(theme.GlassCapsuleHeight).
 				Radius(theme.RadiusPill)
 		}
-		blockui.Probe(capsule, "pdf-toolbar-capsule")
+		bui.Probe(capsule, "pdf-toolbar-capsule")
 		capsule.Children(func() {
 			// Group 1: Page navigation
-			prevBtn := blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
+			prevBtn := bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 				ID:           "pdf-prev-page",
 				Tooltip:      theme.Tr("上一页", "Previous page"),
 				Shortcut:     "PgUp",
@@ -799,12 +799,12 @@ func (s *TabSurface) renderPDFToolbarDock(
 			}
 
 			pageText := fmt.Sprintf("%d / %d", st.currentPage+1, pageCount)
-			pageChip := blockui.Chip(c, blockui.ChipOptions{
+			pageChip := bui.Chip(c, bui.ChipOptions{
 				ID:    "pdf-page-indicator",
 				Label: pageText,
-				Style: blockui.ChipMuted,
+				Style: bui.ChipMuted,
 			})
-			blockui.TooltipShortcut(
+			bui.TooltipShortcut(
 				c,
 				pageChip,
 				fmt.Sprintf(theme.Tr("第 %d 页，共 %d 页（点击回到首页）", "Page %d of %d (click for first page)"), st.currentPage+1, pageCount),
@@ -815,7 +815,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 				c.Invalidate()
 			}
 
-			nextBtn := blockui.IconButton(c, icons.ChevronDown, blockui.IconButtonOptions{
+			nextBtn := bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 				ID:           "pdf-next-page",
 				Tooltip:      theme.Tr("下一页", "Next page"),
 				Shortcut:     "PgDn",
@@ -833,7 +833,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			renderPDFToolbarDivider(c, pal)
 
 			// Group 2: Zoom controls
-			zoomOutBtn := blockui.IconButton(c, icons.TbMinus, blockui.IconButtonOptions{
+			zoomOutBtn := bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
 				ID:           "pdf-zoom-out",
 				Tooltip:      theme.Tr("缩小", "Zoom out"),
 				Shortcut:     modPrefix + "-",
@@ -849,22 +849,22 @@ func (s *TabSurface) renderPDFToolbarDock(
 			}
 
 			pct := int(math.Round(float64(scale * 100)))
-			zoomChip := blockui.Chip(c, blockui.ChipOptions{
+			zoomChip := bui.Chip(c, bui.ChipOptions{
 				ID:    "pdf-zoom-reset",
 				Label: fmt.Sprintf("%d%%", pct),
-				Style: blockui.ChipDefault,
+				Style: bui.ChipDefault,
 			})
 			zoomResetLabel := theme.Tr("恢复 100%", "Actual size (100%)")
 			if st.zoomMode == pdfZoomManual && math.Abs(float64(scale-1.0)) < 0.01 {
 				zoomResetLabel = theme.Tr("适应宽度", "Fit width")
 			}
-			blockui.TooltipShortcut(c, zoomChip, zoomResetLabel, modPrefix+"0")
+			bui.TooltipShortcut(c, zoomChip, zoomResetLabel, modPrefix+"0")
 			if zoomChip.Clicked() {
 				s.handlePDFZoom(0)
 				c.Invalidate()
 			}
 
-			zoomInBtn := blockui.IconButton(c, icons.TbPlus, blockui.IconButtonOptions{
+			zoomInBtn := bui.IconButton(c, icons.TbPlus, bui.IconButtonOptions{
 				ID:           "pdf-zoom-in",
 				Tooltip:      theme.Tr("放大", "Zoom in"),
 				Shortcut:     modPrefix + "+",
@@ -883,7 +883,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			if st.zoomMode == pdfZoomFitPage {
 				fitTip = theme.Tr("适应宽度", "Fit width")
 			}
-			fitBtn := blockui.IconButton(c, icons.Maximize, blockui.IconButtonOptions{
+			fitBtn := bui.IconButton(c, icons.Maximize, bui.IconButtonOptions{
 				ID:           "pdf-zoom-fit",
 				Tooltip:      fitTip,
 				TooltipAbove: true,
@@ -905,7 +905,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 			// Group 3: Local file actions
 			if onReveal != nil {
-				revBtn := blockui.IconButton(c, icons.FolderReveal, blockui.IconButtonOptions{
+				revBtn := bui.IconButton(c, icons.FolderReveal, bui.IconButtonOptions{
 					ID:           "pdf-reveal",
 					Tooltip:      revealFileLabel(),
 					TooltipAbove: true,
@@ -919,7 +919,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			}
 
 			if onOpenExternal != nil {
-				openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+				openBtn := bui.IconButton(c, icons.LinkOpen, bui.IconButtonOptions{
 					ID:           "pdf-open-external",
 					Tooltip:      theme.Tr("用默认应用打开", "Open in default app"),
 					TooltipAbove: true,
@@ -936,7 +936,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 }
 
 func renderPDFToolbarDivider(c *ui.Context, pal theme.Palette) {
-	blockui.VDivider(c, theme.IconAction).Margin(0, theme.Space4, 0, theme.Space4)
+	bui.VDivider(c, theme.IconAction).Margin(0, theme.Space4, 0, theme.Space4)
 }
 
 func (s *TabSurface) renderPDFErrorStage(
@@ -955,26 +955,26 @@ func (s *TabSurface) renderPDFErrorStage(
 	}
 
 	c.Key("pdf-preview-failed")
-	stage := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
+	stage := bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 		icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
-		blockui.EmptyHeading(c, filepath.Base(s.Path))
-		blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth).MinWidth(0).Wrap()
+		bui.EmptyHeading(c, filepath.Base(s.Path))
+		bui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth).MinWidth(0).Wrap()
 		ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0).Children(func() {
 			if onOpenExternal != nil {
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton(c, "pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in default app"), &icExt, blockui.ButtonPrimary, false)
+				openBtn := bui.ActionButton(c, "pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in default app"), &icExt, bui.ButtonPrimary, false)
 				if openBtn.Clicked() {
 					onOpenExternal(s.Path)
 				}
 			}
 			if onReveal != nil {
 				icRev := icons.FolderReveal
-				revBtn := blockui.ActionButton(c, "pdf-reveal-fallback", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
+				revBtn := bui.ActionButton(c, "pdf-reveal-fallback", revealFileLabel(), &icRev, bui.ButtonSecondary, false)
 				if revBtn.Clicked() {
 					onReveal(s.Path)
 				}
 			}
 		})
 	})
-	blockui.Probe(stage, "pdf-preview-failed")
+	bui.Probe(stage, "pdf-preview-failed")
 }

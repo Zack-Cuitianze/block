@@ -158,7 +158,7 @@ func MonogramBadge(c *ui.Context, title string) ui.Element {
 	}
 	badge := ui.Box(c).Size(18, 18).Shrink(0).Radius(theme.RadiusBadge).Center().Background(pal.IconFill)
 	badge.Children(func() {
-		ui.Text(c, glyph).FontSize(theme.FontMicro).FixedLineHeight(18).FontWeight(theme.WeightTitle).
+		ui.Text(c, glyph).FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
 			TextColor(chrome.BadgeFG).SingleLine()
 	})
 	return badge

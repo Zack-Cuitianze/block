@@ -13,7 +13,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -770,7 +770,7 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 	if s.blockViews.remote != nil {
 		cfg.DefaultLayout = s.sharedLayout(b.Code)
 	}
-	appUi.WithMenuScale(1, func() {
+	bui.WithMenuScale(1, func() {
 		if st.RenderInline(c, id, b.Code, cfg, isFocused, cb) {
 			s.mindMapHistoryKeys(c, b.ID, false)
 		}
@@ -807,7 +807,7 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 		if s.blockViews.remote != nil {
 			cfg.DefaultLayout = s.sharedLayout(b.Code)
 		}
-		appUi.WithMenuScale(1, func() {
+		bui.WithMenuScale(1, func() {
 			st.RenderFullscreen(c, id, b.Code, cfg, cb)
 			if st.Fullscreen {
 				s.mindMapHistoryKeys(c, b.ID, true)
@@ -838,7 +838,7 @@ func (s *Session) renderMindMapTutorialOverlay(c *ui.Context, readOnly bool) {
 		}
 		id := fmt.Sprintf("block-%d", b.ID)
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
-		appUi.WithMenuScale(1, func() {
+		bui.WithMenuScale(1, func() {
 			st.RenderTutorialOverlay(c, id, cb)
 		})
 		return

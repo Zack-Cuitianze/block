@@ -11,7 +11,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -723,9 +723,9 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	ticks := sampleOutlineTicks(items, activeIdx, hoverIdx, maxTicks)
 	preferList := s.outlinePrefersList(len(items))
 
-	panelMargin := appUi.MenuPx(theme.Space8)
-	panelMinH := appUi.MenuPx(theme.OutlinePanelMinHeight)
-	panelMaxCap := appUi.MenuPx(theme.OutlinePanelMaxHeight)
+	panelMargin := bui.MenuPx(theme.Space8)
+	panelMinH := bui.MenuPx(theme.OutlinePanelMinHeight)
+	panelMaxCap := bui.MenuPx(theme.OutlinePanelMaxHeight)
 	panelMaxH := clampFloat32(vp.H*theme.OutlinePanelViewportRatio, panelMinH, panelMaxCap)
 	if vp.H > 0 {
 		panelMaxH = min(panelMaxH, max(vp.H-2*panelMargin, 0))
@@ -752,10 +752,10 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	paneLeft, paneRight := max(vp.X, 0), vp.X+vp.W
 	leftEdge := max(paneRight-theme.OutlineRailWidth-theme.OutlineRailLeftOffset, paneLeft)
 	bottomEdge := max(winH-(vp.Y+vp.H), 0)
-	bridgeW := appUi.MenuPx(theme.OutlineBridgeWidth)
+	bridgeW := bui.MenuPx(theme.OutlineBridgeWidth)
 	availPopupW := max(min(leftEdge-bridgeW-panelMargin-paneLeft, vp.W-2*panelMargin), 0)
-	hoverCardW := min(appUi.MenuPx(theme.OutlineHoverCardWidth), availPopupW)
-	panelW := min(appUi.MenuPx(theme.OutlinePanelWidth), availPopupW)
+	hoverCardW := min(bui.MenuPx(theme.OutlineHoverCardWidth), availPopupW)
+	panelW := min(bui.MenuPx(theme.OutlinePanelWidth), availPopupW)
 	popupStageW := max(hoverCardW, panelW)
 	popupLeft := max(leftEdge-bridgeW-popupStageW, paneLeft+panelMargin)
 	if popupLeft+popupStageW > paneRight-panelMargin {
@@ -777,9 +777,9 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 		})
 
 		if s.outlineMode != outlineModeClosed {
-			bridgeH := max(railH, appUi.MenuPx(96))
+			bridgeH := max(railH, bui.MenuPx(96))
 			if s.outlineMode == outlineModePanel {
-				estPanelH := min(panelMaxH, float32(len(items))*appUi.MenuPx(theme.HeightCompact)+appUi.MenuPx(60))
+				estPanelH := min(panelMaxH, float32(len(items))*bui.MenuPx(theme.HeightCompact)+bui.MenuPx(60))
 				bridgeH = max(railH, estPanelH*0.5)
 			}
 			bridgeStage := ui.Column(c.Key("outline-bridge-stage")).
@@ -806,7 +806,7 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 			Justify(ui.Center).
 			AlignItems(ui.End).
 			PassThrough()
-		appUi.Probe(popupStage, "outline-popup-stage")
+		bui.Probe(popupStage, "outline-popup-stage")
 		popupStage.Children(func() {
 			switch s.outlineMode {
 			case outlineModeHoverCard:
@@ -904,30 +904,30 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 	}
 	cardItem := items[cardIdx]
 
-	space2 := appUi.MenuPx(theme.Space2)
-	space4 := appUi.MenuPx(theme.Space4)
-	space6 := appUi.MenuPx(theme.Space6)
-	space8 := appUi.MenuPx(theme.Space8)
-	space10 := appUi.MenuPx(theme.Space10)
-	space12 := appUi.MenuPx(theme.Space12)
-	fontMeta := appUi.MenuPx(theme.FontMeta)
+	space2 := bui.MenuPx(theme.Space2)
+	space4 := bui.MenuPx(theme.Space4)
+	space6 := bui.MenuPx(theme.Space6)
+	space8 := bui.MenuPx(theme.Space8)
+	space10 := bui.MenuPx(theme.Space10)
+	space12 := bui.MenuPx(theme.Space12)
+	fontMeta := bui.MenuPx(theme.FontMeta)
 
-	card := appUi.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
+	card := bui.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
 		Width(cardW).
 		Padding(space10, space12, space10, space12).
 		Gap(space6)).
 		TransformOrigin(1, 0.5).
-		Transition(appUi.OutlinePopoverTransition()).
+		Transition(bui.OutlinePopoverTransition()).
 		HandleInput(s.ForwardDocumentScroll)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		card.Padding(space6, space8)
 	}
-	appUi.Probe(card, "outline-hovercard")
+	bui.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space6).Children(func() {
-			ui.Box(c).Padding(space2, space6).Radius(appUi.MenuPx(theme.RadiusXS)).Background(pal.Selected).Children(func() {
+			ui.Box(c).Padding(space2, space6).Radius(bui.MenuPx(theme.RadiusXS)).Background(pal.Selected).Children(func() {
 				ui.Text(c, fmt.Sprintf("H%d", cardItem.Level)).
 					FontSize(fontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 			})
@@ -937,13 +937,13 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 				renderOutlinePeerDots(c, secPeers, pal, time.Now())
 			}
 
-			expandBtn := appUi.IconButton(c, icons.AiList, appUi.IconButtonOptions{
+			expandBtn := bui.IconButton(c, icons.AiList, bui.IconButtonOptions{
 				ID:       "outline-expand-btn",
 				Label:    theme.Tr("切换为目录视图", "Switch to outline list"),
 				Tooltip:  theme.Tr("切换为目录视图", "Switch to outline list"),
-				Size:     appUi.MenuPx(theme.HeightMicro),
-				IconSize: appUi.MenuPx(theme.IconInline),
-				Radius:   appUi.MenuPx(theme.RadiusMD),
+				Size:     bui.MenuPx(theme.HeightMicro),
+				IconSize: bui.MenuPx(theme.IconInline),
+				Radius:   bui.MenuPx(theme.RadiusMD),
 			})
 			if expandBtn.Clicked() {
 				*switchTarget = model.OutlineViewList
@@ -952,11 +952,11 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		})
 
 		body := ui.ButtonBase(c.Key("outline-hovercard-body")).
-			FillWidth().Padding(space4, space6).Radius(appUi.MenuPx(theme.RadiusMD)).
+			FillWidth().Padding(space4, space6).Radius(bui.MenuPx(theme.RadiusMD)).
 			Cursor(ui.CursorPointer).KeepFocus().FocusRing(false).Label(cardItem.Title)
 		bodyBG, hoverBG := ui.Transparent, pal.Hover
 		if glassShell {
-			body.Radius(appUi.MenuPx(theme.RadiusListG))
+			body.Radius(bui.MenuPx(theme.RadiusListG))
 			hoverBG = pal.Glass(false).MenuHoverBG
 		}
 		if body.Pressed() {
@@ -964,18 +964,18 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		} else if body.Hovered() {
 			bodyBG = hoverBG
 		}
-		appUi.AnimateSurfaceColors(body, bodyBG, ui.Transparent, false)
+		bui.AnimateSurfaceColors(body, bodyBG, ui.Transparent, false)
 		body.Children(func() {
 			ui.Column(c).FillWidth().MinWidth(0).Gap(space4).Children(func() {
 				ui.Text(c, cardItem.Title).
-					FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
+					FontSize(bui.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
 				preview := cardItem.Preview
 				if preview == "" {
 					preview = s.outlinePreviewAfter(cardItem.BlockIndex)
 				}
 				if preview != "" {
 					ui.Text(c, preview).
-						FontSize(appUi.MenuPx(theme.FontSmall)).FixedLineHeight(appUi.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
+						FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
 				}
 			})
 		})
@@ -990,21 +990,21 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 
 func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, panelW, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
 	glassShell := theme.GlassShellEnabled()
-	space2 := appUi.MenuPx(theme.Space2)
-	space6 := appUi.MenuPx(theme.Space6)
-	space8 := appUi.MenuPx(theme.Space8)
-	space10 := appUi.MenuPx(theme.Space10)
-	space12 := appUi.MenuPx(theme.Space12)
-	heightCompact := appUi.MenuPx(theme.HeightCompact)
-	fontSmall := appUi.MenuPx(theme.FontSmall)
-	lineSmall := appUi.MenuPx(theme.LineSmall)
+	space2 := bui.MenuPx(theme.Space2)
+	space6 := bui.MenuPx(theme.Space6)
+	space8 := bui.MenuPx(theme.Space8)
+	space10 := bui.MenuPx(theme.Space10)
+	space12 := bui.MenuPx(theme.Space12)
+	heightCompact := bui.MenuPx(theme.HeightCompact)
+	fontSmall := bui.MenuPx(theme.FontSmall)
+	lineSmall := bui.MenuPx(theme.LineSmall)
 
-	panel := appUi.MenuShellSurface(ui.Column(c.Key("outline-popover")).
+	panel := bui.MenuShellSurface(ui.Column(c.Key("outline-popover")).
 		Width(panelW).MaxHeight(panelMaxH)).
 		TransformOrigin(1, 0.5).
-		Transition(appUi.OutlinePopoverTransition()).
+		Transition(bui.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
-	appUi.Probe(panel, "outline-popover")
+	bui.Probe(panel, "outline-popover")
 
 	var (
 		listHoveredID model.BlockID
@@ -1029,10 +1029,10 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					PaddingX(inPadX).Gap(space6).AlignItems(ui.Center)
 				// 玻璃面板里筛选行直接平铺，靠下面那条线和列表分开，不再套一枚胶囊。
 				if !glassShell {
-					field.Radius(appUi.MenuPx(theme.RadiusMD)).Background(pal.Paper).Border(1, inBorder)
+					field.Radius(bui.MenuPx(theme.RadiusMD)).Background(pal.Paper).Border(1, inBorder)
 				}
 				field.Children(func() {
-					icons.DrawAnimated(c, icons.FindSearch, appUi.MenuPx(theme.IconMicro), pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
+					icons.DrawAnimated(c, icons.FindSearch, bui.MenuPx(theme.IconMicro), pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
 					in := ui.TextInputBase(c.Key("outline-filter-input"), &s.outlineFilter).
 						Grow(1).MinWidth(0).Height(heightCompact).Padding(0).
 						FontSize(fontSmall).FixedLineHeight(lineSmall).
@@ -1041,8 +1041,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						PlaceholderColor(pal.Placeholder).
 						Label(theme.Tr("筛选目录", "Filter headings")).
 						Bind(&s.outlineInputHandle)
-					appUi.InputEditMenu(in)
-					appUi.Probe(in, "outline-filter-input")
+					bui.InputEditMenu(in)
+					bui.Probe(in, "outline-filter-input")
 					inComposing := in.Composing()
 					if s.outlineFocusPending {
 						in.Focus()
@@ -1057,7 +1057,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 							s.outlineInputComposing = false
 						}
 					})
-					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+					in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
 							return true
 						}
@@ -1093,13 +1093,13 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				})
 
 				toggleTooltip := theme.Tr("切换为卡片视图", "Switch to card preview")
-				toggleBtn := appUi.IconButton(c, icons.WindowRestore, appUi.IconButtonOptions{
+				toggleBtn := bui.IconButton(c, icons.WindowRestore, bui.IconButtonOptions{
 					ID:       "outline-view-toggle-btn",
 					Label:    toggleTooltip,
 					Tooltip:  toggleTooltip,
 					Size:     heightCompact,
-					IconSize: appUi.MenuPx(theme.IconInline),
-					Radius:   appUi.MenuPx(theme.RadiusMD),
+					IconSize: bui.MenuPx(theme.IconInline),
+					Radius:   bui.MenuPx(theme.RadiusMD),
 					Active:   false,
 				})
 				if toggleBtn.Clicked() {
@@ -1108,7 +1108,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				}
 			})
 
-		appUi.MenuDivider(c, pal.MenuSeparator, 0)
+		bui.MenuDivider(c, pal.MenuSeparator, 0)
 
 		filtered := outlineFilteredIndices(items, s.outlineFilter)
 		s.syncOutlineFilterSelection(c, items, filtered)
@@ -1124,18 +1124,18 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 
 		headerH := heightCompact + space8 + space6 + 3
 		scrollMaxH := max(panelMaxH-headerH, 0)
-		appUi.Scroll(c.Key("outline-scroll"), &s.outlineListScroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
+		bui.Scroll(c.Key("outline-scroll"), &s.outlineListScroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
 			ui.Column(c.Key("outline-list")).FillWidth().Padding(space6).Gap(space2).Children(func() {
-				rowH, rowRad, hoverBG := heightCompact, appUi.MenuPx(theme.RadiusMD), pal.Hover
+				rowH, rowRad, hoverBG := heightCompact, bui.MenuPx(theme.RadiusMD), pal.Hover
 				if glassShell {
-					rowH, rowRad, hoverBG = appUi.MenuPx(theme.GlassMenuItemHeight), appUi.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
+					rowH, rowRad, hoverBG = bui.MenuPx(theme.GlassMenuItemHeight), bui.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
 				}
 				outlinePeers := s.collabOutlinePeersByItem(items)
 				outlineNow := time.Now()
 				for _, origIdx := range filtered {
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
-					indent := appUi.MenuPx(outlinePanelIndent(item.Level))
+					indent := bui.MenuPx(outlinePanelIndent(item.Level))
 					row := ui.ButtonBase(c.Key(origIdx)).
 						FillWidth().Height(rowH).
 						Padding(0, max(space8-1, 0), 0, max(indent+space8-1, 0)).Gap(space6).
@@ -1163,30 +1163,30 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						rowBG = hoverBG
 						textCol = pal.Text
 					}
-					slide := glassShell && isActive && appUi.SlidesSelection(c)
+					slide := glassShell && isActive && bui.SlidesSelection(c)
 					if glassShell {
 						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						appUi.GlassListRowSurface(row, !slide && (isActive || rowPressed), !isActive && rowHot)
+						bui.GlassListRowSurface(row, !slide && (isActive || rowPressed), !isActive && rowHot)
 					} else {
-						appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
+						bui.AnimateSurfaceColors(row, rowBG, rowBD, true)
 					}
 
 					row.Children(func() {
-						appUi.FadeText(c.Key("outline-label"), item.Title).FontSize(fontSmall).FontWeight(fontW).
+						bui.FadeText(c.Key("outline-label"), item.Title).FontSize(fontSmall).FontWeight(fontW).
 							TextColor(textCol).Grow(1).MinWidth(0)
 						if rowPeers := outlinePeers[origIdx]; len(rowPeers) > 0 {
 							renderOutlinePeerDots(c, rowPeers, pal, outlineNow)
 						}
 						if slide {
-							appUi.SlidingSelectionPill(c, outlineSelectionMatch{session: s})
+							bui.SlidingSelectionPill(c, outlineSelectionMatch{session: s})
 						}
 					})
-					appUi.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
+					bui.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
 					if isActive && s.outlineRevealPending {
 						row.ScrollIntoView(ui.ScrollIntoViewOptions{
 							Block:     ui.ScrollNearest,
 							Inline:    ui.ScrollNearest,
-							Animation: appUi.JumpScrollAnimation(true),
+							Animation: bui.JumpScrollAnimation(true),
 						})
 						s.outlineRevealPending = false
 					}
@@ -1244,7 +1244,7 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 		AlignItems(ui.Start).
 		Gap(0).
 		HandleInput(s.ForwardDocumentScroll)
-	appUi.Probe(rail, "outline-rail")
+	bui.Probe(rail, "outline-rail")
 
 	var hoveredBlockID model.BlockID
 	tickPeers := s.collabOutlinePeersByItem(items)
@@ -1286,9 +1286,9 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 
 			tickBtn.Children(func() {
 				barBox := ui.Box(c).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
-				w := appUi.SpringTo(barBox, "w", barW)
+				w := bui.SpringTo(barBox, "w", barW)
 				barBox.Width(w)
-				appUi.AnimateSurfaceColors(barBox, barCol, ui.Transparent, false)
+				bui.AnimateSurfaceColors(barBox, barCol, ui.Transparent, false)
 				if len(secPeers) > 0 {
 					p0 := secPeers[0]
 					pCol := theme.CollabColor(p0.ColorHex, pal)
@@ -1298,7 +1298,7 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 					}
 				}
 			})
-			appUi.Probe(tickBtn, fmt.Sprintf("outline-bar-%d", origIdx))
+			bui.Probe(tickBtn, fmt.Sprintf("outline-bar-%d", origIdx))
 			if tickBtn.Clicked() {
 				s.JumpToBlock(item.BlockIndex)
 				c.Invalidate()

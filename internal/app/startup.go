@@ -13,7 +13,7 @@ import (
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -119,18 +119,18 @@ func (w *Workspace) stepStartupReveal(c *ui.Context) startupRevealFrame {
 			// A slow first layout or a missed refresh must not consume the
 			// whole fade in one step. Normal frames track the display clock.
 			delta := c.Now().Sub(s.revealFrame)
-			s.revealElapsed += min(max(delta, 0), blockui.ContentArrival/4)
+			s.revealElapsed += min(max(delta, 0), bui.ContentArrival/4)
 		}
 		s.revealFrame = c.Now()
 	}
-	if c.Preferences().ReduceMotion || s.revealElapsed >= blockui.ContentArrival {
+	if c.Preferences().ReduceMotion || s.revealElapsed >= bui.ContentArrival {
 		w.finishStartupReveal()
 		return startupRevealFrame{Opacity: 1}
 	}
 	if !hidden {
 		c.AnimationFrame()
 	}
-	return startupRevealFrame{Active: true, Opacity: blockui.ArrivalOpacity(s.revealElapsed)}
+	return startupRevealFrame{Active: true, Opacity: bui.ArrivalOpacity(s.revealElapsed)}
 }
 
 func (w *Workspace) finishStartupReveal() {
@@ -464,7 +464,7 @@ waitAssets:
 		w.startup.phase.Store(int32(startupPhaseReveal))
 		// Keep services available in a hidden window. The wall clock must
 		// never finish an animation that the renderer has not shown yet.
-		time.AfterFunc(blockui.ContentArrival+200*time.Millisecond, func() {
+		time.AfterFunc(bui.ContentArrival+200*time.Millisecond, func() {
 			if !w.startup.closed.Load() && w.startupPhase() == startupPhaseReveal {
 				w.triggerPostRevealWarmup()
 			}
@@ -743,7 +743,7 @@ func (w *Workspace) renderStartupEmptyShell(
 	// Building the view does not mean it has painted. Arm the next phase
 	// only once the renderer has actually drawn the complete empty shell.
 	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
-		blockui.RecordBounds("workspace-root", bounds)
+		bui.RecordBounds("workspace-root", bounds)
 		w.markStartupShellPainted()
 	})
 
@@ -770,7 +770,7 @@ func (w *Workspace) renderStartupEmptyShell(
 						sb.Margin(0, dockGap, 0, 0)
 					}
 					if glassShell {
-						blockui.GlassSlabSurface(sb, glassActive)
+						bui.GlassSlabSurface(sb, glassActive)
 					}
 				}
 				cardLeft := theme.SolidShellInset
@@ -791,7 +791,7 @@ func (w *Workspace) renderStartupEmptyShell(
 					if glassShell {
 						cardRad = theme.RadiusSlab
 					}
-					panelCard := blockui.Elevate(
+					panelCard := bui.Elevate(
 						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
 							Background(chrome.Card),
 						cardElev,
@@ -799,7 +799,7 @@ func (w *Workspace) renderStartupEmptyShell(
 					if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 						panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
 					}
-					blockui.Probe(panelCard, "workspace-panel-card")
+					bui.Probe(panelCard, "workspace-panel-card")
 					panelCard.Children(func() {
 						theme.WithSurface("paper", func() {
 							paperPal := theme.Ocean()

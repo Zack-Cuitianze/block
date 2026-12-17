@@ -19,7 +19,7 @@ import (
 	"block/internal/icons"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -126,7 +126,7 @@ func stageChromeFor(tb ui.TitleBar, zoom float32, fullWindow bool) stageChrome {
 	tb.Right *= zoom
 	out := stageChrome{Height: theme.TitleBarHeight}
 	if theme.IsMacOS() {
-		if blockui.MacTrafficLightClear() {
+		if bui.MacTrafficLightClear() {
 			out.Left = max(theme.TrafficLeadingMacOS, tb.Left+12)
 			// TitleBar already follows the active shell. Convert to window DIPs once.
 			out.Height = max(out.Height, tb.Height)
@@ -1240,13 +1240,13 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 	wrap.Children(func() {
 		var card ui.Element
 		if glassShell {
-			card = blockui.GroupCardSurface(
+			card = bui.GroupCardSurface(
 				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
 					FillWidth().MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
 					Padding(theme.Space24).Gap(theme.Space12),
 			)
 		} else {
-			card = blockui.Elevate(
+			card = bui.Elevate(
 				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
 					Width(pluginStagePlaceholderCardW).MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
 					Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
@@ -1254,16 +1254,16 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				theme.ElevationCard,
 			)
 		}
-		blockui.Probe(card, "plugin-stage-placeholder")
+		bui.Probe(card, "plugin-stage-placeholder")
 		card.Children(func() {
 			header := ui.Row(uiCtx.Key("plugin-stage-placeholder-header")).
 				FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8)
 			header.Children(func() {
-				blockui.FadeText(uiCtx, title).
+				bui.FadeText(uiCtx, title).
 					Grow(1).MinWidth(0).
 					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
-				closeIconOpts := blockui.IconButtonOptions{
+				closeIconOpts := bui.IconButtonOptions{
 					ID:      "plugin-stage-placeholder-close-icon",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
@@ -1271,7 +1271,7 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				if glassShell {
 					closeIconOpts.Radius = theme.RadiusPill
 				}
-				closeIcon := blockui.IconButton(uiCtx, icons.Close, closeIconOpts)
+				closeIcon := bui.IconButton(uiCtx, icons.Close, closeIconOpts)
 				if closeIcon.Clicked() {
 					sup.CloseStage(stage.PluginID, stage.StageID)
 				}
@@ -1279,17 +1279,17 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 
 			ui.Row(uiCtx.Key("plugin-stage-placeholder-meta")).
 				FillWidth().MinWidth(0).Gap(theme.Space6).Wrap().AlignItems(ui.Center).Children(func() {
-				blockui.SemanticTag(uiCtx, blockui.TagOptions{
+				bui.SemanticTag(uiCtx, bui.TagOptions{
 					Label:    stage.PluginID,
-					Tone:     blockui.TagOutline,
+					Tone:     bui.TagOutline,
 					Mono:     true,
 					Compact:  true,
 					Truncate: true,
 				})
 				if route := strings.TrimSpace(stage.Route); route != "" {
-					blockui.SemanticTag(uiCtx, blockui.TagOptions{
+					bui.SemanticTag(uiCtx, bui.TagOptions{
 						Label:    route,
-						Tone:     blockui.TagNeutral,
+						Tone:     bui.TagNeutral,
 						Mono:     true,
 						Compact:  true,
 						Truncate: true,
@@ -1307,10 +1307,10 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			actions := ui.Row(uiCtx.Key("plugin-stage-placeholder-actions")).
 				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
 			actions.Children(func() {
-				closeBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+				closeBtn := bui.ActionButtonWithOptions(uiCtx, bui.ActionButtonOptions{
 					ID:       "plugin-stage-placeholder-close-btn",
 					Label:    theme.Tr("关闭", "Close"),
-					Style:    blockui.ButtonPrimary,
+					Style:    bui.ButtonPrimary,
 					Height:   theme.HeightControl,
 					PaddingX: theme.Space16,
 				})
@@ -1349,7 +1349,7 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, "")
 		return
 	}
-	w.stageCtrl.updateChrome(stageChromeFor(blockui.FullWindowTitleBar(c), c.Zoom(), stage.FullWindow))
+	w.stageCtrl.updateChrome(stageChromeFor(bui.FullWindowTitleBar(c), c.Zoom(), stage.FullWindow))
 	wv, errMsg := w.stageCtrl.ensureWebView(win, sup, stage, pal)
 	if wv == nil || wv.IsDestroyed() {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, errMsg)
@@ -1357,6 +1357,6 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 	}
 	ui.WebView(c.Key("plugin-stage-webview-"+stage.PluginID+"-"+stage.StageID), wv).Fill().
 		DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			blockui.SetWebViewHole(r)
+			bui.SetWebViewHole(r)
 		})
 }

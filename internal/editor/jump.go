@@ -12,7 +12,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	appUI "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -325,15 +325,15 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 }
 
 func (s *Session) findJumpTopClearance() float32 {
-	clearance := appUI.CornerDockTopOffset(!s.embedded && !s.minimal) + appUI.FindBarHeight(s.findReplaceOpen && !s.readOnly) + theme.FindBarJumpGap
+	clearance := bui.CornerDockTopOffset(!s.embedded && !s.minimal) + bui.FindBarHeight(s.findReplaceOpen && !s.readOnly) + theme.FindBarJumpGap
 	if s.findInCapsule {
 		// Only a floating header and an expanded replacement can cover the text.
 		clearance = s.scale(theme.Space24)
 		if theme.GlassShellEnabled() {
-			clearance = appUI.CornerDockTopOffset(true) + theme.FindBarJumpGap - theme.Space12
+			clearance = bui.CornerDockTopOffset(true) + theme.FindBarJumpGap - theme.Space12
 		}
 		if s.findReplaceOpen && !s.readOnly {
-			clearance = appUI.TitlebarReplaceTop() + appUI.TitlebarReplaceHeight() + theme.FindBarJumpGap
+			clearance = bui.TitlebarReplaceTop() + bui.TitlebarReplaceHeight() + theme.FindBarJumpGap
 		}
 	}
 	if r, ok := s.overlayPanelRects["find-bar"]; ok && r.H > 0 && s.scrollRect.H > 0 && r.Y >= s.scrollRect.Y {
@@ -450,7 +450,7 @@ func (s *Session) revealJump(c *ui.Context, contentTop float32) {
 		return
 	}
 	s.jump.pending = false
-	anim := appUI.JumpScrollAnimation(s.scrollRect.H > 0)
+	anim := bui.JumpScrollAnimation(s.scrollRect.H > 0)
 	if s.notePreview {
 		anim = nil
 	}
@@ -472,7 +472,7 @@ func (s *Session) jumpHighlight(c *ui.Context) float32 {
 	if s.jump.shownAt.IsZero() {
 		s.jump.shownAt = c.Now()
 	}
-	fade := appUI.FadeColor.Duration
+	fade := bui.FadeColor.Duration
 	elapsed := c.Now().Sub(s.jump.shownAt)
 	if elapsed < jumpHighlightHold {
 		s.settleJump(c)

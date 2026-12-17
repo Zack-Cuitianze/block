@@ -5,7 +5,7 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -41,8 +41,8 @@ func sourceQueryInput(c *ui.Context, f *codeed.FindBar, width float32) ui.Elemen
 		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("查找", "Find")).FocusRing(false)
 	f.QueryInput(in)
-	blockui.InputEditMenu(in)
-	blockui.Probe(in, "source-find-input")
+	bui.InputEditMenu(in)
+	bui.Probe(in, "source-find-input")
 	return in
 }
 
@@ -84,9 +84,9 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 		bar.Top(0).Margin(0, theme.GlassShellPad, 0, theme.GlassShellPad)
 		itemRadius = theme.RadiusListG
 	}
-	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
-	bar.TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
-	blockui.Probe(bar, "source-find-bar")
+	bui.FloatingSurface(bar, bui.FloatingFindBar)
+	bar.TransformOrigin(1, 0).Transition(bui.PopoverSpringTransitionDir(0, -4))
+	bui.Probe(bar, "source-find-bar")
 	sourceFindShortcuts(bar, f)
 	bar.Children(func() {
 		ui.Column(c).Gap(theme.Space4).Children(func() {
@@ -96,7 +96,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					if f.Replacing() {
 						glyph, label = icons.ChevronDown, theme.Tr("收起替换", "Hide replace")
 					}
-					if blockui.IconButton(c, glyph, blockui.IconButtonOptions{
+					if bui.IconButton(c, glyph, bui.IconButtonOptions{
 						ID: "source-find-replace-toggle", Label: label, Tooltip: label,
 						Shortcut: shortcutLabel("⌥⌘F", "Ctrl+H"),
 						Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius,
@@ -110,7 +110,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				if glassShell {
 					in.Shrink(1).MinWidth(2 * theme.Space24)
 				}
-				in.OnTextKey(blockui.TakeHostChord)
+				in.OnTextKey(bui.TakeHostChord)
 
 				sourceFindOptions(c, f.CaseSensitive(), f.Regexp())
 				countText, count, invalid := sourceFindStatus(f)
@@ -119,26 +119,26 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					countColor = pal.Danger
 				}
 				ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontSmall).TextColor(countColor).SingleLine(), "tnum")
+					bui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontSmall).TextColor(countColor).SingleLine(), "tnum")
 				})
 
-				blockui.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)
+				bui.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)
 
-				if blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
+				if bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 					ID: "source-find-prev", Label: theme.Tr("上一处", "Previous match"), Tooltip: theme.Tr("上一处", "Previous match"),
 					Shortcut: shortcutLabel("⇧↩", "Shift+Enter"),
 					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius, Disabled: count == 0,
 				}).Clicked() {
 					f.Previous()
 				}
-				if blockui.IconButton(c, icons.ChevronDown, blockui.IconButtonOptions{
+				if bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 					ID: "source-find-next", Label: theme.Tr("下一处", "Next match"), Tooltip: theme.Tr("下一处", "Next match"),
 					Shortcut: shortcutLabel("↩", "Enter"),
 					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius, Disabled: count == 0,
 				}).Clicked() {
 					f.Next()
 				}
-				if blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID: "source-find-close", Label: theme.Tr("关闭查找", "Close find"), Tooltip: theme.Tr("关闭查找", "Close find"),
 					Shortcut: "Esc",
 					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius,
@@ -154,11 +154,11 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 
 	// This bar is drawn inside the source editor. Reserve its current rows
 	// immediately, even on the first frame before its position is measured.
-	h := blockui.FindBarHeight(canReplace && f.Replacing())
+	h := bui.FindBarHeight(canReplace && f.Replacing())
 	bounds := bar.LayoutBounds()
-	blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
+	bui.RegisterCornerDockItem(c, bui.CornerDockEditor, bui.CornerDockItem{
 		Key:   "source-findbar-spacer",
-		Order: blockui.CornerDockOrderFindBar,
+		Order: bui.CornerDockOrderFindBar,
 		UnderlayHeight: func(top float32) float32 {
 			if bounds.H > 0 {
 				return max(bounds.Y+h-top, 0)
@@ -174,14 +174,14 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindView) {
 	pal := theme.Ocean()
 	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).
-		Transition(blockui.CascadeItemTransition(0, true)).Children(func() {
+		Transition(bui.CascadeItemTransition(0, true)).Children(func() {
 		inputW, height := sourceFindInputW, theme.HeightControl
 		if view == nil {
 			ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
 		} else if theme.GlassShellEnabled() {
 			inputW = 132
 		} else {
-			inputW, height = blockui.FindCapsuleMinInput, theme.HeightChrome
+			inputW, height = bui.FindCapsuleMinInput, theme.HeightChrome
 		}
 		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(inputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
@@ -191,14 +191,14 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 		}
 		f.ReplacementInput(in)
 		if view == nil {
-			in.OnTextKey(blockui.TakeHostChord)
+			in.OnTextKey(bui.TakeHostChord)
 		} else {
 			sourceFindShortcuts(in, f)
 			if !in.Submitted() && in.Shortcut(ui.Cmd, ui.KeyEnter) {
 				f.ReplaceAll()
 				c.Invalidate()
 			}
-			in.OnTextKey(blockui.WithHostChords(func(k ui.TextKey) bool {
+			in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyTab && k.Mods == ui.Shift {
 					view.focusQuery = true
 					return true
@@ -213,15 +213,15 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 				c.Invalidate()
 			}
 		}
-		blockui.InputEditMenu(in)
-		blockui.Probe(in, "source-find-replace-input")
+		bui.InputEditMenu(in)
+		bui.Probe(in, "source-find-replace-input")
 
 		ui.Box(c).Grow(1)
 		count, _ := f.Matches()
 		none := count == 0
 		replaceButton := func(id, label string) bool {
-			btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
-				ID: id, Label: label, Style: blockui.ButtonGhost,
+			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID: id, Label: label, Style: bui.ButtonGhost,
 				Height: height, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 			})
 			if view != nil {
@@ -248,11 +248,11 @@ func sourceFindOption(c *ui.Context, on *bool, label, tip string) {
 		Label(tip).KeepFocus().Cursor(ui.CursorPointer)
 	color := pal.TextSecondary
 	if theme.GlassShellEnabled() {
-		blockui.Tooltip(c, b, tip)
+		bui.Tooltip(c, b, tip)
 	} else {
 		b.Tooltip(tip)
 	}
-	blockui.ListRowSurface(b, *on, b.Hovered())
+	bui.ListRowSurface(b, *on, b.Hovered())
 	if *on {
 		color = pal.Accent
 	}

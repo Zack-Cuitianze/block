@@ -5,7 +5,7 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 )
 
 // The feedback chat shares the right-hand dock with the AI panel and plugin
@@ -41,10 +41,10 @@ func (w *Workspace) feedbackPanelWidth() float32 {
 	return ClampChatWidth(w.feedbackPanelW)
 }
 
-func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
+func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLayout, gap float32, handoff bui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return bui.DockPanelGapHandoff(c, "docked-feedback-slot", open, layout.ChatWidth, gap, true, false, handoff, func() {
 		pal := theme.Ocean()
-		blockui.DockResizeHandle(c, "feedback-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, func(width float32) {
+		bui.DockResizeHandle(c, "feedback-panel-resize", layout.ChatWidth, layout.ChatMaxWidth, func(width float32) {
 			clamped := ClampChatWidth(width)
 			if w.feedbackPanelW != clamped {
 				w.feedbackPanelW = clamped
@@ -62,9 +62,9 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 			if !glassShell {
 				col.Background(pal.Paper)
 			}
-			blockui.Probe(col, "feedback-side-panel")
+			bui.Probe(col, "feedback-side-panel")
 			col.Children(func() {
-				blockui.DockHeader(c, "feedback-panel-header", glassEdges, false).Children(func() {
+				bui.DockHeader(c, "feedback-panel-header", glassEdges, false).Children(func() {
 					viewingLog := w.modals.IsFeedbackViewingLog()
 					title := theme.Tr("反馈", "Feedback")
 					if viewingLog {
@@ -74,7 +74,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 							title = theme.Tr("诊断日志", "Diagnostic log")
 						}
 					}
-					blockui.DockTitle(c, title, false)
+					bui.DockTitle(c, title, false)
 					ui.Spacer(c)
 					btnSize, btnRad := float32(0), float32(0)
 					if glassShell {
@@ -82,7 +82,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 					}
 					renderAction := func() {
 						if viewingLog {
-							backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+							backBtn := bui.IconButton(c, icons.ArrowLeft, bui.IconButtonOptions{
 								ID:      "feedback-log-back",
 								Label:   theme.Tr("返回反馈", "Back to feedback"),
 								Tooltip: theme.Tr("返回", "Back"),
@@ -94,7 +94,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 							}
 							return
 						}
-						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 							ID:      "feedback-panel-close",
 							Label:   theme.Tr("关闭反馈", "Close feedback"),
 							Tooltip: theme.Tr("关闭", "Close"),
@@ -106,7 +106,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, layout ShellLay
 						}
 					}
 					if glassShell {
-						blockui.GlassCapsuleSurface(
+						bui.GlassCapsuleSurface(
 							ui.Row(c.Key("feedback-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 						).Children(renderAction)
 					} else {

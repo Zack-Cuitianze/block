@@ -8,7 +8,7 @@ import (
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -124,7 +124,7 @@ func (pins *titlebarPins) render(c *ui.Context, p TitlebarProps, before, after b
 	}
 	divider := func(id string) {
 		slot(id, 1+2*theme.Space2, pins.divider, 0, true, func() {
-			blockui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
+			bui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 		})
 	}
 	if before {

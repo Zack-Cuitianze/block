@@ -8,7 +8,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -70,7 +70,7 @@ func (s *Session) shouldVirtualizeReadOnlyCode(b *model.Block) bool {
 	if (s.embedded && !s.readOnly) || b == nil || len(b.Code) < 256 {
 		return false
 	}
-	if appUi.IsProbeEnabled() && !forceVirtInTests {
+	if bui.IsProbeEnabled() && !forceVirtInTests {
 		return false
 	}
 	return countNewlinesAtLeast(b.Code, codeVirtLineThreshold)
@@ -322,7 +322,7 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 	codeMinLineH float32,
 	codeSelMinH float32,
 	padTop float32,
-	peerBands []appUi.RichBand,
+	peerBands []bui.RichBand,
 ) {
 	id := b.ID
 	pal := theme.Ocean()

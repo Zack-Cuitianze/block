@@ -7,7 +7,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,8 +50,8 @@ type caretBlinkState struct {
 // blockHighlightBands computes non-layout-splitting highlight bands (annotations, find matches,
 // and block selections) so neither unfocused RichText nor focused RichInput ever splits Span
 // padding or shifts glyph positions.
-func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette, includeSelection bool) []appUi.RichBand {
-	var out []appUi.RichBand
+func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette, includeSelection bool) []bui.RichBand {
+	var out []bui.RichBand
 
 	for _, ann := range s.annotations {
 		if !isAnnotationVisible(ann) {
@@ -67,7 +67,7 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 		} else if ann.ID == s.annotFlashID && s.annotFlashAlpha > 0 {
 			fill = pal.AnnotationBG.Mix(pal.AnnotationActive, s.annotFlashAlpha)
 		}
-		out = append(out, appUi.RichBand{
+		out = append(out, bui.RichBand{
 			Start:    lo,
 			End:      hi,
 			Fill:     fill,
@@ -78,7 +78,7 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 
 	matches, first := s.findMatchesForBlock(idx)
 	for i, m := range matches {
-		band := appUi.RichBand{
+		band := bui.RichBand{
 			Start:    m.StartRune,
 			End:      m.EndRune,
 			Fill:     pal.FindMatch,
@@ -95,7 +95,7 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 	if includeSelection {
 		if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
 			if s.toolbarPop == "comment" {
-				out = append(out, appUi.RichBand{
+				out = append(out, bui.RichBand{
 					Start:     selLo,
 					End:       selHi,
 					Fill:      pal.AnnotationBG,
@@ -104,7 +104,7 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 					TintOver:  true,
 				})
 			} else {
-				out = append(out, appUi.RichBand{
+				out = append(out, bui.RichBand{
 					Start:        selLo,
 					End:          selHi,
 					Fill:         pal.EditorSelectionBG(),
@@ -138,30 +138,30 @@ func blockOpaqueBGRanges(b *model.Block) [][2]int {
 	return out
 }
 
-func blockLinkRanges(b *model.Block) []appUi.RichLinkRange {
+func blockLinkRanges(b *model.Block) []bui.RichLinkRange {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
-	var out []appUi.RichLinkRange
+	var out []bui.RichLinkRange
 	pos := 0
 	for _, sp := range b.Spans {
 		n := utf8.RuneCountInString(sp.Text)
 		if sp.Link != "" && !strings.HasPrefix(sp.Link, inlinePathLinkPrefix) && n > 0 {
-			out = append(out, appUi.RichLinkRange{Start: pos, End: pos + n, URL: sp.Link})
+			out = append(out, bui.RichLinkRange{Start: pos, End: pos + n, URL: sp.Link})
 		}
 		pos += n
 	}
 	return out
 }
 
-func blockCodeRanges(b *model.Block, baseSize float32) []appUi.RichCodeRange {
+func blockCodeRanges(b *model.Block, baseSize float32) []bui.RichCodeRange {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
 	_, _, padX, padY, radius := inlineCodeStyle(baseSize)
 	pal := theme.Ocean()
 	dark := pal.Dark
-	var out []appUi.RichCodeRange
+	var out []bui.RichCodeRange
 	pos := 0
 	for _, sp := range b.Spans {
 		n := utf8.RuneCountInString(sp.Text)
@@ -170,7 +170,7 @@ func blockCodeRanges(b *model.Block, baseSize float32) []appUi.RichCodeRange {
 			if m := len(out); m > 0 && out[m-1].End == pos {
 				out[m-1].End = pos + n
 			} else {
-				out = append(out, appUi.RichCodeRange{
+				out = append(out, bui.RichCodeRange{
 					Start:  pos,
 					End:    pos + n,
 					PadX:   padX,

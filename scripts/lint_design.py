@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Design-token guard: UI code must read colours, shadows, radii, font sizes and
-weights from internal/theme instead of raw literals. Data colours (user content,
-chart series) may opt out with a trailing `// design:allow` comment."""
+weights from internal/theme instead of raw literals. Spacing, line heights, shared
+controls and interface copy are checked too. Data colours (user content, chart
+series) may opt out with a trailing `// design:allow` comment."""
 import pathlib
 import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_DESIGN_DIRS = ("internal/theme/", "internal/markdown/")
+# Note content scales with the editor zoom, so it keeps relative metrics.
+ZOOMED_DIRS = ("internal/editor/",)
 RULES = [
     (re.compile(r"\bui\.(Hex|RGBA|RGB)\("), "raw colour -> theme.Ocean() / theme colour group"),
     (re.compile(r"\.Shadow\("), "raw shadow -> blockui.Elevate(el, theme.Elevation*)"),
@@ -17,6 +20,7 @@ RULES = [
     (re.compile(r"(?:\.|^\s*)Selected\("), "raw .Selected(...) paints accent fill -> use .AccessSelected(...) and style with theme.Selected / GlassListSelectedSurface"),
 ]
 NON_UI_RULES = [
+    (re.compile(r"\bui\.Box\([^)]*\)\.Size\(\s*1\s*,.*\.Background\("), "raw vertical divider -> bui.VDivider"),
     (re.compile(r"\bui\.Switch(?:Base)?\("), "raw switch -> internal/ui.Switch / SwitchWithOptions / TogglePill"),
     (re.compile(r"(?<!\bbui)(?<!\bappUi)(?<!\bblockui)(?<!\binternalui)\.ContextMenu\("),
      "raw .ContextMenu(...) -> internal/ui.ContextMenu / InputEditMenu"),
@@ -27,6 +31,24 @@ NON_UI_RULES = [
     (re.compile(r"""AnimateTo\(\s*"dockOpen"|RevealTo\([^)]*"dock"""),
      "hand-rolled dock motion -> blockui.DockPanel / DockPanelGap (shared OS-native panel motion)"),
 ]
+
+METRIC_RULES = [
+    (re.compile(r"\.(?:Padding|Margin|Gap)[XY]?\((?:[^()]*,)?\s*(?:[2-9]|[1-9]\d+)(?:\.\d+)?\s*[,)]"),
+     "raw spacing -> theme.Space*"),
+    (re.compile(r"\.LineHeight\(\s*(?!1\s*\))[0-9]|\.FixedLineHeight\(\s*[0-9]"),
+     "raw line height -> .FixedLineHeight(theme.Line*) paired with the font size"),
+    (re.compile(r"\.Opacity\(\s*0?\.[3-6]\d*\s*\)"),
+     "raw state opacity -> theme.DisabledOpacity / theme.DraggingOpacity"),
+]
+COPY_RULES = [
+    (re.compile(r"\b[Tt]r\([^)]*\S ?· ?\S"), "middle dot in interface copy -> put the second fact in a tag"),
+    (re.compile(r'\.Label\(\s*"[a-z0-9]+(?:-[a-z0-9]+)+"\s*\)'),
+     "internal id as accessibility label -> theme.Tr(visible name)"),
+]
+UI_IMPORT_RE = re.compile(r'^\s*(?:import\s+)?(\w*)\s*"block/internal/ui"')
+SMALL_FONT_RE = re.compile(r"\bFont(?:Meta|Micro)\b")
+CJK_TEXT_RE = re.compile(r'\b[Tt]r\(|"[^"]*[\u4e00-\u9fff]')
+TEXT_START_RE = re.compile(r"\b(?:ui|bui)\.(?:Text|FadeText|ShimmerText)\(|\bui\.Span\{")
 
 ICON_CONST_RE = re.compile(
     r'^\s*[A-Z]\w*\s+(Icon|MascotState)\s*=\s*"([^"]+)"'
@@ -446,6 +468,23 @@ def _strip_line_comment(line: str) -> str:
     return line
 
 
+def check_small_text(rel: str, lines: list[str]) -> list[str]:
+    """Translated or Chinese copy must be at least FontSmall (12px)."""
+    problems = []
+    for no, line in enumerate(lines):
+        if not TEXT_START_RE.search(_strip_line_comment(line)):
+            continue
+        stmt = [line]
+        while stmt[-1].rstrip().endswith((".", ",", "(")) and no + len(stmt) < len(lines) and len(stmt) < 8:
+            stmt.append(lines[no + len(stmt)])
+        body = " ".join(_strip_line_comment(part) for part in stmt)
+        if "design:allow" in " ".join(stmt):
+            continue
+        if CJK_TEXT_RE.search(body) and SMALL_FONT_RE.search(body):
+            problems.append(f"{rel}:{no + 1}: copy below 12px -> theme.FontSmall / theme.LineSmall")
+    return problems
+
+
 def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[str]) -> list[str]:
     problems: list[str] = []
     lines = text.splitlines()
@@ -462,6 +501,13 @@ def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[st
                 for pat, hint in NON_UI_RULES:
                     if pat.search(code):
                         problems.append(f"{rel}:{no}: {hint}")
+                alias = UI_IMPORT_RE.match(code)
+                if alias and alias.group(1) != "bui":
+                    problems.append(f'{rel}:{no}: import "block/internal/ui" as bui')
+            for pat, hint in COPY_RULES + ([] if rel.startswith(ZOOMED_DIRS) else METRIC_RULES):
+                if pat.search(code):
+                    problems.append(f"{rel}:{no}: {hint}")
+        problems.extend(check_small_text(rel, lines))
         problems.extend(check_row_flex_min_width(rel, lines))
     problems.extend(check_icon_literals(rel, text, lines, valid_icons, valid_mascots))
     problems.extend(check_bilingual_text(rel, text, lines))
@@ -471,7 +517,7 @@ def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[st
 def main() -> int:
     valid_icons, valid_mascots = load_valid_icons(ROOT)
     problems = []
-    for path in sorted((ROOT / "internal").rglob("*.go")):
+    for path in sorted([*(ROOT / "internal").rglob("*.go"), *(ROOT / "cmd").rglob("*.go")]):
         rel = path.relative_to(ROOT).as_posix()
         if rel.endswith("_test.go"):
             continue

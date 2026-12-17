@@ -6,7 +6,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -389,16 +389,16 @@ func drawListGuides(c *ui.Context, id model.BlockID, ctx listCtx, leftGutter, zo
 		x := listGuideX(leftGutter, zoom, anc)
 		g := ui.Box(c.Key(listGuideUIKey{id: id, idx: i})).Absolute().Top(0).Bottom(0).Left(x).Width(1).
 			Background(pal.ListGuide).IgnoreInput(true)
-		if appUi.IsProbeEnabled() {
-			appUi.Probe(g, fmt.Sprintf("list-guide-%d-%d", id, i))
+		if bui.IsProbeEnabled() {
+			bui.Probe(g, fmt.Sprintf("list-guide-%d-%d", id, i))
 		}
 	}
 	if showSelfStem && ctx.HasSelfGuide {
 		x := listGuideX(leftGutter, zoom, ctx.SelfGuide)
 		g := ui.Box(c.Key(listSelfGuideUIKey{id: id})).Absolute().Top(selfStemTop).Bottom(0).Left(x).Width(1).
 			Background(pal.ListGuide).IgnoreInput(true)
-		if appUi.IsProbeEnabled() {
-			appUi.Probe(g, fmt.Sprintf("list-stem-%d", id))
+		if bui.IsProbeEnabled() {
+			bui.Probe(g, fmt.Sprintf("list-stem-%d", id))
 		}
 	}
 }
@@ -424,8 +424,8 @@ func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx l
 			default:
 				dot.Border(max(1, 1.25*z), pal.ListBullet)
 			}
-			if appUi.IsProbeEnabled() {
-				appUi.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
+			if bui.IsProbeEnabled() {
+				bui.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
 			}
 		})
 	case model.BlockNumbered:
@@ -437,8 +437,8 @@ func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx l
 		cell.Children(func() {
 			txt := ui.Text(c, formatMenuTitle(max(ctx.Number, 1))).Font(resolvedCodeFont()).
 				FontSize(size * 0.84).FontWeight(theme.WeightMono).TextColor(col).SingleLine()
-			if appUi.IsProbeEnabled() {
-				appUi.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
+			if bui.IsProbeEnabled() {
+				bui.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
 			}
 		})
 	case model.BlockTodo:
@@ -454,20 +454,20 @@ func (s *Session) renderTodoCheckbox(c *ui.Context, idx int, checked, readOnly b
 	cb := ui.ButtonBase(c.Key(id)).Margin(top, 0, 0, 4.8*z).
 		Cursor(ui.CursorPointer).Disabled(readOnly).
 		Label(theme.Tr("待办复选框", "Todo checkbox"))
-	appUi.TodoBox(c, cb, appUi.TodoBoxOptions{
+	bui.TodoBox(c, cb, bui.TodoBoxOptions{
 		Checked:  checked,
 		Hovered:  cb.Hovered(),
 		Pressed:  cb.Pressed(),
 		ReadOnly: readOnly,
 		Scale:    z,
 		Overlay: func() {
-			if appUi.IsProbeEnabled() {
+			if bui.IsProbeEnabled() {
 				idLayer := ui.Box(c).Absolute().Left(0).Top(0).Size(boxSz, boxSz).PassThrough()
-				appUi.Probe(idLayer, fmt.Sprintf("todo-checkbox-%d", id))
+				bui.Probe(idLayer, fmt.Sprintf("todo-checkbox-%d", id))
 			}
 		},
 	})
-	appUi.Probe(cb, "todo-checkbox")
+	bui.Probe(cb, "todo-checkbox")
 	if cb.Clicked() && !readOnly {
 		s.ToggleTodo(idx)
 	}

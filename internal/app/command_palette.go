@@ -10,7 +10,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -168,12 +168,12 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		p.revealSelected = true
 	}
 
-	blockui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command palette"), &p.open, blockui.ModalLayout{
+	bui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command palette"), &p.open, bui.ModalLayout{
 		Width:     commandPaletteWidth,
 		MaxHeight: maxCardH,
 		Centered:  true,
 	}, func() {
-		if blockui.MatchShortcut(c, blockui.DefaultCommandPaletteShortcut) ||
+		if bui.MatchShortcut(c, bui.DefaultCommandPaletteShortcut) ||
 			(!theme.IsMacOS() && (c.Shortcut(0, ui.KeyF1) || c.Shortcut(ui.Ctrl, ui.KeyF4))) {
 			if !c.ShortcutRepeated() {
 				p.Close()
@@ -198,8 +198,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 					Bind(&p.inputHandle).AutoFocus()
-				blockui.InputEditMenu(in)
-				blockui.Probe(in, "command-palette-input")
+				bui.InputEditMenu(in)
+				bui.Probe(in, "command-palette-input")
 			})
 
 		if in.Valid() {
@@ -248,7 +248,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			}
 			empty := ui.Box(c.Key("command-palette-empty")).FillWidth().Height(commandPaletteEmptyH).Center().
 				Padding(0, theme.Space24, 0, theme.Space24)
-			blockui.Probe(empty, "command-palette-empty")
+			bui.Probe(empty, "command-palette-empty")
 			empty.Children(func() {
 				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			})
@@ -258,7 +258,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			if glassShell {
 				listGap = theme.Space4
 			}
-			scroll := blockui.Scroll(c.Key("command-palette-list"), &p.scroll).
+			scroll := bui.Scroll(c.Key("command-palette-list"), &p.scroll).
 				FillWidth().MaxHeight(maxBodyH).
 				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(listGap)
 			scroll.Children(func() {
@@ -266,7 +266,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 				pitch := estRowH + listGap
 				total := len(filtered)
 				startIdx, endIdx := 0, total
-				if total > 40 && !blockui.IsProbeEnabled() {
+				if total > 40 && !bui.IsProbeEnabled() {
 					scrollY := max(p.scroll.Y, 0)
 					overscan := max(maxBodyH*0.5, pitch*4)
 					startIdx = max(int((scrollY-overscan)/pitch), 0)
@@ -296,12 +296,12 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 						Radius(rowRad).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
 					hovered := row.Hovered()
 					pressed := row.Pressed()
-					slidePill := glassShell && selected && blockui.SlidesSelection(c)
+					slidePill := glassShell && selected && bui.SlidesSelection(c)
 					// A sliding capsule, drawn as the row's first child, is the selection surface.
-					blockui.ListRowSurface(row, !slidePill && (selected || pressed), !slidePill && hovered)
-					blockui.TactileCard(row, hovered, pressed, selected, false)
+					bui.ListRowSurface(row, !slidePill && (selected || pressed), !slidePill && hovered)
+					bui.TactileCard(row, hovered, pressed, selected, false)
 					if selected && p.revealSelected {
-						blockui.RevealActiveItem(row)
+						bui.RevealActiveItem(row)
 						p.revealSelected = false
 					}
 					row.Children(func() {
@@ -321,22 +321,22 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 										subMarks = fuzzy.HighlightRanges(item.Subtitle, p.query)
 									}
 								}
-								blockui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
+								bui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
 									FixedLineHeight(theme.LineBody)
 								if item.Subtitle != "" {
-									blockui.HighlightedFadeText(c.Key("cp-sub"), item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
+									bui.HighlightedFadeText(c.Key("cp-sub"), item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
 										FixedLineHeight(theme.LineSmall)
 								}
 							})
 							if item.Shortcut != "" {
-								blockui.ShortcutKeycap(c.Key("cp-shortcut"), item.Shortcut)
+								bui.ShortcutKeycap(c.Key("cp-shortcut"), item.Shortcut)
 							}
 						})
 						if slidePill {
-							blockui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
+							bui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
 						}
 					})
-					blockui.Probe(row, rowID)
+					bui.Probe(row, rowID)
 					if row.Clicked() {
 						p.Close()
 						if onRun != nil {
@@ -387,7 +387,7 @@ func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
 func renderPaletteHint(c *ui.Context, pal theme.Palette, keys []string, label string) {
 	ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
 		for _, k := range keys {
-			blockui.Keycap(c, k)
+			bui.Keycap(c, k)
 		}
 		ui.Text(c, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 	})

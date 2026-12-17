@@ -15,7 +15,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -206,14 +206,14 @@ type Session struct {
 	lastAutoConvert      *autoConvertRecord
 	nextInsertGuard      *nextInsertStyleGuard
 	rightStyleBias       *rightStyleBias
-	postEditCodeEdge     appUi.RichCodeEdge
+	postEditCodeEdge     bui.RichCodeEdge
 	// navCarryX is the sticky window column kept by consecutive Up/Down across blocks.
 	navCarryX float32
 	navCarry  bool
 
 	blockHandles         map[model.BlockID]ui.Handle
-	richInputs           map[model.BlockID]*appUi.RichInputState
-	tableInputs          map[tableCellKey]*appUi.RichInputState
+	richInputs           map[model.BlockID]*bui.RichInputState
+	tableInputs          map[tableCellKey]*bui.RichInputState
 	canvasLayoutOrigin   ui.Point
 	hasCanvasOrigin      bool
 	blockDocRects        map[model.BlockID]ui.Rect
@@ -449,7 +449,7 @@ type Session struct {
 	imagePopBlock          model.BlockID
 	imagePopKind           string // "", "more", "alt", "size", "crop"
 	imageAltDraft          string
-	lightbox               appUi.LightboxState
+	lightbox               bui.LightboxState
 	imageAltHandle         ui.Handle
 	imageMu                sync.Mutex
 	imageCache             map[string]ui.ImageSource
@@ -461,7 +461,7 @@ type Session struct {
 	imageEpoch             uint64
 	imageFailed            map[string]bool
 	videoPlayers           map[string]*ui.VideoPlayer
-	videoCtrlStates        map[string]*appUi.VideoControlState
+	videoCtrlStates        map[string]*bui.VideoControlState
 	videoAspect            map[string]float32
 	videoLastFrame         map[string]uint64
 	activeVideoSrc         string
@@ -642,8 +642,8 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		dragDropTo:               -1,
 		mouseOriginBlock:         -1,
 		blockHandles:             make(map[model.BlockID]ui.Handle),
-		richInputs:               make(map[model.BlockID]*appUi.RichInputState),
-		tableInputs:              make(map[tableCellKey]*appUi.RichInputState),
+		richInputs:               make(map[model.BlockID]*bui.RichInputState),
+		tableInputs:              make(map[tableCellKey]*bui.RichInputState),
 		blockDocRects:            make(map[model.BlockID]ui.Rect),
 		blockTextDocRects:        make(map[model.BlockID]ui.Rect),
 		tableCellDocRects:        make(map[tableCellKey]tableCellGeom),
@@ -886,7 +886,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.resetBlockDrag()
 	s.firstLineDeleteArmed = false
 	s.clearAutoConvertState()
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.blockMenu = nil
 	s.toolbarPop = ""
 	s.cancelInlineAI()
@@ -1404,25 +1404,25 @@ func (s *Session) setBlockHandle(id model.BlockID, h ui.Handle) {
 	s.blockHandles[id] = h
 }
 
-func (s *Session) richInputState(id model.BlockID) *appUi.RichInputState {
+func (s *Session) richInputState(id model.BlockID) *bui.RichInputState {
 	if s.richInputs == nil {
-		s.richInputs = make(map[model.BlockID]*appUi.RichInputState)
+		s.richInputs = make(map[model.BlockID]*bui.RichInputState)
 	}
 	st, ok := s.richInputs[id]
 	if !ok || st == nil {
-		st = &appUi.RichInputState{}
+		st = &bui.RichInputState{}
 		s.richInputs[id] = st
 	}
 	return st
 }
 
-func (s *Session) tableInputState(key tableCellKey) *appUi.RichInputState {
+func (s *Session) tableInputState(key tableCellKey) *bui.RichInputState {
 	if s.tableInputs == nil {
-		s.tableInputs = make(map[tableCellKey]*appUi.RichInputState)
+		s.tableInputs = make(map[tableCellKey]*bui.RichInputState)
 	}
 	st, ok := s.tableInputs[key]
 	if !ok || st == nil {
-		st = &appUi.RichInputState{}
+		st = &bui.RichInputState{}
 		s.tableInputs[key] = st
 	}
 	return st
@@ -1795,7 +1795,7 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 	s.resetBlockDrag()
 	s.firstLineDeleteArmed = false
 	s.clearAutoConvertState()
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.blockMenu = nil
 	s.toolbarPop = ""
 	s.toolbarMoreIndex = 0

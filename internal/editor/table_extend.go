@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"block/internal/model"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -284,7 +284,7 @@ func (s *Session) beginTableExtend(idx int, id model.BlockID, axis tableExtendAx
 	}
 
 	if axis == tableExtendRow {
-		rowStep := max(tMinRowH+appUi.TableGridRuleWidth, s.scale(24))
+		rowStep := max(tMinRowH+bui.TableGridRuleWidth, s.scale(24))
 		ext.curCount = baseRows
 		ext.addStep = rowStep
 		ext.removeSteps = make([]float32, baseRows)
@@ -298,12 +298,12 @@ func (s *Session) beginTableExtend(idx int, id model.BlockID, axis tableExtendAx
 			}
 			h := rowStep
 			if maxCellH > 0 {
-				h = maxCellH + appUi.TableGridRuleWidth
+				h = maxCellH + bui.TableGridRuleWidth
 			}
 			ext.removeSteps[r] = h
 			estGridH += h
 		}
-		estGridH += appUi.TableGridRuleWidth
+		estGridH += bui.TableGridRuleWidth
 		if geom, ok := s.tableGridGeoms[id]; ok && geom.h > 0 {
 			ext.baseGridH = geom.h
 		} else {
@@ -320,9 +320,9 @@ func (s *Session) beginTableExtend(idx int, id model.BlockID, axis tableExtendAx
 		for c := 0; c < baseCols; c++ {
 			w := colStep
 			if c < len(colWidths) && colWidths[c] > 0 {
-				w = clampFloat32(colWidths[c]+appUi.TableGridRuleWidth, minStep, maxStep)
+				w = clampFloat32(colWidths[c]+bui.TableGridRuleWidth, minStep, maxStep)
 			} else if cr, ok := s.tableCellRect(id, 0, c); ok && cr.W > 0 {
-				w = clampFloat32(cr.W+appUi.TableGridRuleWidth, minStep, maxStep)
+				w = clampFloat32(cr.W+bui.TableGridRuleWidth, minStep, maxStep)
 			}
 			ext.removeSteps[c] = w
 		}

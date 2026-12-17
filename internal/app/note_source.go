@@ -7,7 +7,7 @@ import (
 	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -24,8 +24,8 @@ type noteSourceView struct {
 	recordedUndo bool
 	docRev       uint64
 	focusPending bool
-	scrollbars   blockui.EditorScrollbars
-	tabArrows    blockui.EditorTabWhitespace
+	scrollbars   bui.EditorScrollbars
+	tabArrows    bui.EditorTabWhitespace
 	findOpen     bool
 }
 
@@ -382,16 +382,16 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	w.noteSource.tabArrows.Prepare(c, st)
 	c.Key("note-source:" + tab)
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
-	blockui.Probe(outer, "note-source")
+	bui.Probe(outer, "note-source")
 	var ed ui.Element
 	allowFallback := w.allowSurfaceShortcuts(c)
 	outer.Children(func() {
 		c.Key("note-source-editor-wrap:" + tab)
 		edWrap := ui.Box(c).Fill()
-		blockui.Probe(edWrap, "note-source-editor")
+		bui.Probe(edWrap, "note-source-editor")
 		edWrap.Children(func() {
-			blockui.WithMenuScale(z, func() {
-				blockui.MenuThemed(c).Fill().Children(func() {
+			bui.WithMenuScale(z, func() {
+				bui.MenuThemed(c).Fill().Children(func() {
 					c.Key("note-source-editor:" + tab)
 					ed = codeed.View(c, st).Fill()
 				})

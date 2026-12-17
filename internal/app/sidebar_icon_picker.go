@@ -9,7 +9,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,7 +33,7 @@ type iconPickerCellSelectionMatch struct {
 
 type iconPickerRailSelectionMatch struct{}
 
-func iconPickerPlacementSpec(iconRect, rowRect ui.Rect, anchor string) blockui.PlacementSpec {
+func iconPickerPlacementSpec(iconRect, rowRect ui.Rect, anchor string) bui.PlacementSpec {
 	if anchor != "titlebar" {
 		sideRef := iconRect
 		if anchor == "switcher" && rowRect.W > 0 && rowRect.H > 0 {
@@ -43,7 +43,7 @@ func iconPickerPlacementSpec(iconRect, rowRect ui.Rect, anchor string) blockui.P
 			if rowRect.H > 0 && rowRect.Y <= sideRef.Y && rowRect.Y+rowRect.H >= sideRef.Y+sideRef.H {
 				sideRef.Y = rowRect.Y
 			}
-			return blockui.PlaceBelow(sideRef).WithAlignX(blockui.CascadeRightDefault())
+			return bui.PlaceBelow(sideRef).WithAlignX(bui.CascadeRightDefault())
 		}
 	}
 
@@ -54,7 +54,7 @@ func iconPickerPlacementSpec(iconRect, rowRect ui.Rect, anchor string) blockui.P
 	if rectAnchor.W <= 0 && rectAnchor.H <= 0 {
 		rectAnchor = ui.Rect{X: 24, Y: 80, W: 22, H: 22}
 	}
-	spec := blockui.PlaceBelow(rectAnchor)
+	spec := bui.PlaceBelow(rectAnchor)
 	if anchor == "titlebar" {
 		spec = spec.InGlassCapsule()
 	}
@@ -221,18 +221,18 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		case hovered || pressed:
 			bg = hoverBG
 		}
-		slidePill := glassShell && selected && blockui.SlidesSelection(c)
+		slidePill := glassShell && selected && bui.SlidesSelection(c)
 		if slidePill {
 			cell.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if glassShell && selected {
-			blockui.GlassListSelectedSurface(cell)
+			bui.GlassListSelectedSurface(cell)
 		} else {
-			blockui.AnimateSurfaceColors(cell, bg, bd, false)
+			bui.AnimateSurfaceColors(cell, bg, bd, false)
 		}
-		blockui.TactileButton(cell, hovered, pressed, false)
-		blockui.RichTooltip(c, cell, blockui.TooltipSpec{
-			Placement: blockui.TooltipAbove,
-			Rows:      []blockui.TooltipRow{{Trigger: ic.Name.Resolve(loc)}},
+		bui.TactileButton(cell, hovered, pressed, false)
+		bui.RichTooltip(c, cell, bui.TooltipSpec{
+			Placement: bui.TooltipAbove,
+			Rows:      []bui.TooltipRow{{Trigger: ic.Name.Resolve(loc)}},
 		})
 
 		lineCol := pal.MenuIcon
@@ -251,10 +251,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		cell.Children(func() {
 			pluginui.DrawFileIconAnimated(c, ic.Ref, spec, 20, colors, hovered || pressed || selected)
 			if slidePill {
-				blockui.SlidingSelectionPill(c, iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
+				bui.SlidingSelectionPill(c, iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
 			}
 		})
-		blockui.Probe(cell, "icon-picker-cell:"+ic.ID)
+		bui.Probe(cell, "icon-picker-cell:"+ic.ID)
 
 		if allowReveal && selected && p.State.IconPickerRevealCurrent {
 			cell.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -280,7 +280,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 	}
 
 	var card ui.Element
-	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "sidebar-icon-picker",
 		Spec:         spec,
 		Width:        popW,
@@ -290,7 +290,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		Role:         ui.RoleDialog,
 		Inline:       true,
 		FixedHeight:  true,
-	}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		card = panel
 		panel.Label(theme.Tr("选择图标", "Choose icon"))
 		bodyH := max(min(popH, layout.MaxHeight)-headerH-iconPickerFooterH-2, 80)
@@ -317,17 +317,17 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 							case hov || prs:
 								bg = hoverBG
 							}
-							slidePill := glassShell && active && blockui.SlidesSelection(c)
+							slidePill := glassShell && active && bui.SlidesSelection(c)
 							if slidePill {
 								cb.Background(ui.Transparent)
 							} else if glassShell && active {
-								blockui.GlassListSelectedSurface(cb)
+								bui.GlassListSelectedSurface(cb)
 							} else {
-								blockui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
+								bui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
 							}
-							blockui.RichTooltip(c, cb, blockui.TooltipSpec{
-								Placement: blockui.TooltipAbove,
-								Rows:      []blockui.TooltipRow{{Trigger: cat.Name.Resolve(loc)}},
+							bui.RichTooltip(c, cb, bui.TooltipSpec{
+								Placement: bui.TooltipAbove,
+								Rows:      []bui.TooltipRow{{Trigger: cat.Name.Resolve(loc)}},
 							})
 							if def, ok := pack.ByID[cat.Icon]; ok {
 								lineCol := pal.MenuMuted
@@ -345,26 +345,26 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 								cb.Children(func() {
 									pluginui.DrawFileIconAnimated(c, def.Ref, spec, theme.IconAction, colors, active || hov || prs)
 									if slidePill {
-										blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
+										bui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 									}
 								})
 							} else if slidePill {
 								cb.Children(func() {
-									blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
+									bui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 								})
 							}
-							blockui.Probe(cb, "icon-rail:"+cat.ID)
+							bui.Probe(cb, "icon-rail:"+cat.ID)
 							if cb.Clicked() {
 								p.State.IconPickerActiveCat = cat.ID
 								p.State.IconPickerJumpCat = cat.ID
 							}
 						}
 					})
-				blockui.MenuDivider(c, pal.MenuSeparator, 0)
+				bui.MenuDivider(c, pal.MenuSeparator, 0)
 			}
 
 			// 2. Scrollable icon grid
-			scrollBox := blockui.Scroll(c.Key("icon-picker-scroll"), &p.State.IconPickerScroll).
+			scrollBox := bui.Scroll(c.Key("icon-picker-scroll"), &p.State.IconPickerScroll).
 				FillWidth().Height(bodyH).Shrink(0)
 			scrollRect := scrollBox.Bounds()
 			var observedCat string
@@ -402,7 +402,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 							if p.State.IconPickerJumpCat == cat.ID {
 								hdr.ScrollIntoView(ui.ScrollIntoViewOptions{
 									Block:     ui.ScrollStart,
-									Animation: &blockui.SpringTactile,
+									Animation: &bui.SpringTactile,
 								})
 								p.State.IconPickerJumpCat = ""
 							}
@@ -421,7 +421,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 			}
 
 			// 3. Footer: 7 solid tint swatches + icon-only Reset (matches the design).
-			blockui.MenuDivider(c, pal.MenuSeparator, 0)
+			bui.MenuDivider(c, pal.MenuSeparator, 0)
 			ui.Row(c.Key("icon-picker-footer")).FillWidth().Height(iconPickerFooterH).Shrink(0).
 				Padding(0, iconPickerPadX, 0, iconPickerPadX).Gap(theme.Space4).AlignItems(ui.Center).
 				Children(func() {
@@ -435,14 +435,14 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 							Label(theme.IconTintLabel(t))
 						hov := sw.Hovered()
 						// Keep the button surface clear; the selected state is drawn by the ring only.
-						blockui.AnimateSurfaceColors(sw, ui.Transparent, ui.Transparent, false)
+						bui.AnimateSurfaceColors(sw, ui.Transparent, ui.Transparent, false)
 						dotSize := iconPickerSwatch
 						if hov && !selected {
 							dotSize = iconPickerSwatch + 2
 						}
-						blockui.RichTooltip(c, sw, blockui.TooltipSpec{
-							Placement: blockui.TooltipAbove,
-							Rows:      []blockui.TooltipRow{{Trigger: theme.IconTintLabel(t)}},
+						bui.RichTooltip(c, sw, bui.TooltipSpec{
+							Placement: bui.TooltipAbove,
+							Rows:      []bui.TooltipRow{{Trigger: theme.IconTintLabel(t)}},
 						})
 						sw.Children(func() {
 							// Selected: same solid dot with a small check, no ring or halo.
@@ -453,14 +453,14 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 									}
 								})
 						})
-						blockui.Probe(sw, "icon-tint:"+string(t))
+						bui.Probe(sw, "icon-tint:"+string(t))
 						if sw.Clicked() {
 							applyTint(t)
 						}
 					}
 					ui.Box(c).Grow(1)
 
-					resetBtn := blockui.IconButton(c, icons.Refresh, blockui.IconButtonOptions{
+					resetBtn := bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{
 						ID:           "icon-picker-reset",
 						Tooltip:      theme.Tr("恢复默认", "Reset"),
 						TooltipAbove: true,

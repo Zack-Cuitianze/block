@@ -8,7 +8,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -240,7 +240,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		s.tableColCache[id] = cached
 	}
 
-	borderOverhead := float32(cols+1) * appUi.TableGridRuleWidth
+	borderOverhead := float32(cols+1) * bui.TableGridRuleWidth
 	innerAvail := max(availGrid-borderOverhead, float32(cols))
 	z := s.zoom()
 
@@ -395,7 +395,7 @@ func renderPlainTableRowsDecorated[T any](c *ui.Context, grid ui.Element, rows [
 			if r == 0 {
 				bg, weight = pal.Table().HeaderBG, theme.WeightControl
 			}
-			appUi.TableGridRow(c.Key(tableRowUIKey{row: r})).Children(func() {
+			bui.TableGridRow(c.Key(tableRowUIKey{row: r})).Children(func() {
 				for col := 0; col < cols; col++ {
 					text := ""
 					if col < len(row) {

@@ -2,7 +2,7 @@ package editor
 
 import (
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -63,7 +63,7 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 			s.openBlockLink(svc, url)
 		}
 	}
-	appUi.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {
+	bui.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {
 		markdown.View(c, text, &s.annotMDOpts)
 	})
 }

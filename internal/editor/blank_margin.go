@@ -7,7 +7,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -542,15 +542,15 @@ func (s *Session) renderTrailingAddOverlay(c *ui.Context, readOnly bool) {
 	left := slot.btnRect.X - s.editorRect.X
 	top := slot.btnRect.Y - s.editorRect.Y
 	wrap := ui.Box(c.Key("trailing-add-wrap")).Absolute().Left(left).Top(top).
-		Transition(appUi.GutterHandleTransition()).HandleInput(s.ForwardDocumentScroll)
+		Transition(bui.GutterHandleTransition()).HandleInput(s.ForwardDocumentScroll)
 	wrap.Children(func() {
-		tip := appUi.TooltipSpec{
-			Placement: appUi.TooltipAbove,
-			Rows: []appUi.TooltipRow{{
+		tip := bui.TooltipSpec{
+			Placement: bui.TooltipAbove,
+			Rows: []bui.TooltipRow{{
 				Detail: theme.Tr("添加块", "Add block"),
 			}},
 		}
-		addBtn := appUi.IconButton(c, icons.Plus, appUi.IconButtonOptions{
+		addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
 			ID:          "trailing-add",
 			Label:       theme.Tr("添加块", "Add block"),
 			TooltipSpec: &tip,

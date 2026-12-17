@@ -9,7 +9,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -262,7 +262,7 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 			st.pointerActive = false
 			st.scroll.ScrollTo(0, 0, ui.Animation{})
 			st.scroll.Y = 0
-		} else if s.host != nil && !appUi.IsProbeEnabled() {
+		} else if s.host != nil && !bui.IsProbeEnabled() {
 			st.searchGen++
 			gen := st.searchGen
 			st.searching = true
@@ -318,8 +318,8 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	vp, _, _ := s.overlayViewport(c)
-	margin := appUi.MenuPx(theme.PopoverMargin)
-	panelW := clampOverlayExtent(appUi.MenuPx(340), vp.W, margin)
+	margin := bui.MenuPx(theme.PopoverMargin)
+	panelW := clampOverlayExtent(bui.MenuPx(340), vp.W, margin)
 
 	trigger := st.spec.TriggerRect
 	if trigger.W <= 0 && s.doc != nil && st.spec.BlockIdx >= 0 && st.spec.BlockIdx < len(s.doc.Blocks) {
@@ -334,19 +334,19 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 		trigger = ui.Rect{X: vp.X + 80, Y: vp.Y + 80, W: 200, H: 28}
 	}
 
-	capH := clampOverlayExtent(appUi.MenuPx(340), vp.H, margin)
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithReserveHeight(capH)
-	rowH := appUi.MenuPx(44)
-	headerH := appUi.MenuPx(46)
-	listEstH := appUi.MenuPx(44)
+	capH := clampOverlayExtent(bui.MenuPx(340), vp.H, margin)
+	spec := bui.PlaceBelow(trigger).WithViewport(vp).WithReserveHeight(capH)
+	rowH := bui.MenuPx(44)
+	headerH := bui.MenuPx(46)
+	listEstH := bui.MenuPx(44)
 	if len(st.items) > 0 {
-		listEstH = float32(len(st.items))*rowH + appUi.MenuPx(8)
+		listEstH = float32(len(st.items))*rowH + bui.MenuPx(8)
 	}
 
-	space6 := appUi.MenuPx(theme.Space6)
-	space8 := appUi.MenuPx(theme.Space8)
-	space10 := appUi.MenuPx(theme.Space10)
-	inputH := appUi.MenuPx(theme.HeightCompact)
+	space6 := bui.MenuPx(theme.Space6)
+	space8 := bui.MenuPx(theme.Space8)
+	space10 := bui.MenuPx(theme.Space10)
+	inputH := bui.MenuPx(theme.HeightCompact)
 
 	commitItem := func(idx int) {
 		if idx < 0 || idx >= len(st.items) {
@@ -362,7 +362,7 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		appUi.FloatingMenuPanel(c, appUi.FloatingMenuPanelOptions{
+		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 			ID:           "search-picker",
 			Spec:         spec,
 			Width:        panelW,
@@ -371,9 +371,9 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 			NoPadding:    true,
 			Role:         ui.RoleDialog,
 			Inline:       true,
-		}, func(shell ui.Element, layout appUi.FloatingMenuLayout) {
+		}, func(shell ui.Element, layout bui.FloatingMenuLayout) {
 			shell.Padding(space8, space8).Gap(space6)
-			listMaxH := max(layout.MaxHeight-headerH-appUi.MenuPx(10), appUi.MenuPx(64))
+			listMaxH := max(layout.MaxHeight-headerH-bui.MenuPx(10), bui.MenuPx(64))
 			svc := c.Services()
 			shell.HandleInput(func(ev ui.InputEvent) bool {
 				switch ev.Kind {
@@ -406,21 +406,21 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 				if glassShell {
 					padX = space10
 				}
-				well, in := appUi.InputWell(c, "search-picker-input-well", padX, padX, func() ui.Element {
+				well, in := bui.InputWell(c, "search-picker-input-well", padX, padX, func() ui.Element {
 					return ui.TextInputBase(c.Key("search-picker-input"), &st.query).
-						FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
+						FontSize(bui.MenuPx(theme.FontBody)).FixedLineHeight(bui.MenuPx(theme.LineBody)).
 						TextColor(pal.Text).Placeholder(placeholder).PlaceholderColor(pal.Placeholder).Label(placeholder).
 						Bind(&st.inputHandle)
 				})
-				well.FillWidth().MinWidth(0).Height(inputH).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
-				appUi.InputEditMenu(in)
+				well.FillWidth().MinWidth(0).Height(inputH).Radius(bui.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
+				bui.InputEditMenu(in)
 				if glassShell {
-					appUi.GlassControlSurface(well, well.Hovered(), false, false)
+					bui.GlassControlSurface(well, well.Hovered(), false, false)
 					if in.Focused() {
 						well.Border(0.5, pal.Accent)
 					}
 				}
-				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 					switch k.Key {
 					case ui.KeyEscape:
 						s.cancelSearchPicker()
@@ -462,23 +462,23 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 					}
 				}
 
-				appUi.Divider(c.Key("search-picker-sep"))
+				bui.Divider(c.Key("search-picker-sep"))
 
-				sc := appUi.Scroll(c.Key("search-picker-scroll"), &st.scroll).FillWidth().MaxHeight(listMaxH)
+				sc := bui.Scroll(c.Key("search-picker-scroll"), &st.scroll).FillWidth().MaxHeight(listMaxH)
 				sc.Children(func() {
-					list := ui.Column(c.Key("search-picker-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
+					list := ui.Column(c.Key("search-picker-list")).FillWidth().Gap(bui.MenuPx(theme.MenuGap))
 					list.Children(func() {
 						if len(items) == 0 {
 							ui.Box(c.Key("search-picker-empty")).FillWidth().Padding(space10, space8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, emptyText).FontSize(appUi.MenuPx(theme.FontSmall)).TextColor(pal.TextSecondary).SingleLine()
+								ui.Text(c, emptyText).FontSize(bui.MenuPx(theme.FontSmall)).TextColor(pal.TextSecondary).SingleLine()
 							})
 							return
 						}
-						rowGap := appUi.MenuPx(theme.MenuGap)
+						rowGap := bui.MenuPx(theme.MenuGap)
 						pitch := rowH + rowGap
 						total := len(items)
 						startIdx, endIdx := 0, total
-						if total > 30 && !appUi.IsProbeEnabled() {
+						if total > 30 && !bui.IsProbeEnabled() {
 							scrollY := max(st.scroll.Y, 0)
 							overscan := max(listMaxH*0.5, pitch*4)
 							startIdx = max(int((scrollY-overscan)/pitch), 0)
@@ -500,11 +500,11 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 							idx := i
 							selected := idx == st.activeIndex
 							row := ui.Column(c.Key(fmt.Sprintf("search-picker-item-%d", idx))).
-								FillWidth().Padding(appUi.MenuPx(theme.Space6), space8).Gap(appUi.MenuPx(2)).
-								Radius(appUi.MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer)
-							appUi.RevealOnHighlight(row, selected && !st.pointerActive)
+								FillWidth().Padding(bui.MenuPx(theme.Space6), space8).Gap(bui.MenuPx(2)).
+								Radius(bui.MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer)
+							bui.RevealOnHighlight(row, selected && !st.pointerActive)
 							hovered := st.pointerActive && row.Hovered()
-							appUi.ListRowSurface(row, selected, hovered)
+							bui.ListRowSurface(row, selected, hovered)
 							if hovered && st.activeIndex != idx {
 								st.activeIndex = idx
 							}
@@ -517,10 +517,10 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 								titleText = strings.TrimSpace(item.Subtitle)
 							}
 							row.Children(func() {
-								appUi.FadeText(c, titleText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
+								bui.FadeText(c, titleText).FontSize(bui.MenuPx(theme.FontBody)).FontWeight(theme.WeightControl).
 									TextColor(pal.Text).MinWidth(0).Shrink(1)
 								if sub := strings.TrimSpace(item.Subtitle); sub != "" && sub != titleText {
-									appUi.FadeText(c, sub).FontSize(appUi.MenuPx(theme.FontSmall)).
+									bui.FadeText(c, sub).FontSize(bui.MenuPx(theme.FontSmall)).
 										TextColor(pal.TextSecondary).MinWidth(0).Shrink(1)
 								}
 							})

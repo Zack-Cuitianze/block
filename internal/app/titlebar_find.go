@@ -2,7 +2,7 @@ package app
 
 import (
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +14,7 @@ func titlebarFindMaxInput(availW float32) float32 {
 
 func (p TitlebarProps) findProgress(tail ui.Element) (float32, bool) {
 	m := p.MenuState
-	t := blockui.CapsuleMorphTo(tail, p.findOpen)
+	t := bui.CapsuleMorphTo(tail, p.findOpen)
 	if !p.findOpen && t > 0 && (p.find == nil || m == nil || m.findOwner != p.ActiveTab || m.findSource != p.findSource) {
 		// A different document must never inherit the previous input.
 		t = tail.Jump("capsule-morph", 0)
@@ -33,7 +33,7 @@ func renderTitlebarTailStage(c *ui.Context, p TitlebarProps, tail ui.Element, t,
 	tail.Children(func() {
 		stage := ui.Row(c.Key("tail-stage")).Shrink(0).FillHeight().AlignItems(ui.Center)
 		drawFind := t > 0 || live
-		var find blockui.TitlebarFind
+		var find bui.TitlebarFind
 		var width, findW float32
 		if drawFind {
 			find = p.find(c)
@@ -47,7 +47,7 @@ func renderTitlebarTailStage(c *ui.Context, p TitlebarProps, tail ui.Element, t,
 			if t == 0 || (m != nil && m.findTailW <= 0) {
 				stage.Jump("find-width", findW)
 			}
-			width = blockui.SpringPanelTo(stage, "find-width", findW)
+			width = bui.SpringPanelTo(stage, "find-width", findW)
 			if t < 1 && m != nil && m.findTailW > 0 {
 				width = m.findTailW + (width-m.findTailW)*t
 			}

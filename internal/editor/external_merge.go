@@ -7,7 +7,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/textmerge"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 )
 
 // SavedMarkdown returns the Markdown last loaded from or written to disk, the
@@ -64,7 +64,7 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 	s.resetBlockDrag()
 	s.firstLineDeleteArmed = false
 	s.clearAutoConvertState()
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.blockMenu = nil
 	s.toolbarPop = ""
 	s.toolbarMoreIndex = 0

@@ -4,7 +4,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
@@ -100,7 +100,7 @@ func planTitlebar(c *ui.Context, p TitlebarProps, width float32) {
 			m.nextTailExtraW += cost
 		}
 	}
-	m.brandHidden = budget < blockui.AppMarkButtonWidth+brandMarkGap+gap
+	m.brandHidden = budget < bui.AppMarkButtonWidth+brandMarkGap+gap
 }
 
 func titlebarBrandFits(_ *ui.Context, p TitlebarProps) bool {
@@ -116,32 +116,32 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 	open := p.MenuState != nil && p.MenuState.BrandMenuOpen
 	versionLabel := brandVersionLabel(p)
 	a11yLabel := versionLabel
-	firstRow := blockui.TooltipRow{Trigger: "Block"}
+	firstRow := bui.TooltipRow{Trigger: "Block"}
 	if p.AppVersion != "" {
 		firstRow.Badge = "v" + p.AppVersion
 		firstRow.BadgeMono = true
 	}
-	rows := []blockui.TooltipRow{firstRow}
+	rows := []bui.TooltipRow{firstRow}
 	switch {
 	case p.HasUpdate:
 		status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
 		a11yLabel = versionLabel + ", " + status
-		rows = append(rows, blockui.TooltipRow{
+		rows = append(rows, bui.TooltipRow{
 			Trigger:     status,
-			TriggerTone: blockui.TooltipToneAccent,
+			TriggerTone: bui.TooltipToneAccent,
 		})
 	case p.UpdateChecking:
 		checking := theme.Tr("正在检查更新…", "Checking for updates…")
 		a11yLabel = versionLabel + ", " + checking
-		rows = append(rows, blockui.TooltipRow{
+		rows = append(rows, bui.TooltipRow{
 			Detail: checking,
 		})
 	}
-	spec := blockui.TooltipSpec{
-		Placement: blockui.TooltipBelow,
+	spec := bui.TooltipSpec{
+		Placement: bui.TooltipBelow,
 		Rows:      rows,
 	}
-	btn := blockui.AppMarkButton(c, blockui.AppMarkOptions{
+	btn := bui.AppMarkButton(c, bui.AppMarkOptions{
 		Label:       a11yLabel,
 		TooltipSpec: &spec,
 		Active:      open,
@@ -157,7 +157,7 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 			rim = pal.Sidebar
 		}
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("app-brand-mark", r)
+			bui.RecordBounds("app-brand-mark", r)
 			paintTitlebarBadgeDot(pt, r, theme.UpdaterBadgeDotSize, theme.Space2, pal.UpdaterColors().BadgeDot, rim)
 		})
 	}
@@ -183,7 +183,7 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 // wordmark is hidden: a download glyph with a dot appears only while an update waits.
 func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap float32) {
 	status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
-	opts := blockui.IconButtonOptions{
+	opts := bui.IconButtonOptions{
 		ID:          "titlebar-update",
 		Size:        26,
 		IconSize:    16,
@@ -195,7 +195,7 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap flo
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, icons.Download, opts)
+	btn := bui.IconButton(c, icons.Download, opts)
 	if leadingGap > 0 {
 		btn.Margin(0, 0, 0, leadingGap)
 	}
@@ -206,7 +206,7 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap flo
 		rim = pal.Sidebar
 	}
 	btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-		blockui.RecordBounds("titlebar-update", r)
+		bui.RecordBounds("titlebar-update", r)
 		paintTitlebarBadgeDot(pt, r, size, theme.Space2, dot, rim)
 	})
 	if btn.Clicked() {
@@ -226,7 +226,7 @@ func brandVersionLabel(p TitlebarProps) string {
 }
 
 // buildBrandMenuItems lists where the app comes from and how to keep it current.
-func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec {
+func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []bui.MenuItemSpec {
 	icSite := icons.LinkOpen
 	icUpdate := icons.Refresh
 	if p.HasUpdate {
@@ -234,8 +234,8 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 	}
 	icStore := icons.Plug
 	icAbout := icons.HelpCircle
-	item := func(id, label, hint string, ic *icons.Icon, restoreFocus bool, fn func()) blockui.MenuItemSpec {
-		return blockui.MenuItemSpec{ID: id, Label: label, Hint: hint, Icon: ic, OnClick: func() {
+	item := func(id, label, hint string, ic *icons.Icon, restoreFocus bool, fn func()) bui.MenuItemSpec {
+		return bui.MenuItemSpec{ID: id, Label: label, Hint: hint, Icon: ic, OnClick: func() {
 			if restoreFocus {
 				p.MenuState.CloseAndRestoreFocus(c)
 			} else {
@@ -257,7 +257,7 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 			updateLabel = theme.Tr("检查更新…", "Check for updates…")
 		}
 	}
-	items := []blockui.MenuItemSpec{
+	items := []bui.MenuItemSpec{
 		item("brand-update", updateLabel, p.UpdateHint, &icUpdate, false, p.OnOpenUpdater),
 		item("brand-website", theme.Tr("打开官网", "Open website"), "", &icSite, true, func() { c.OpenURL(brandWebsiteURL) }),
 		item("brand-plugin-store", theme.Tr("插件商店", "Plugin store"), "", &icStore, false, p.OnOpenPluginStore),
@@ -280,7 +280,7 @@ func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 			ui.Row(c.Key("brand-menu-header")).FillWidth().Height(brandMenuHeaderH).Shrink(0).
 				PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center().Children(func() {
-					blockui.AppMarkImage(c, theme.IconRow)
+					bui.AppMarkImage(c, theme.IconRow)
 				})
 				ui.Text(c, "Block").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 					FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
@@ -289,7 +289,7 @@ func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 						TextColor(pal.MenuMuted).SingleLine().Shrink(0)
 				}
 			})
-			blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+			bui.MenuRow(c, bui.MenuItemSpec{Separator: true}, false)
 		},
 	})
 }
@@ -300,7 +300,7 @@ type titlebarMenuSpec struct {
 	InGlassCapsule bool
 	AlignRight     bool
 	Width          float32
-	Items          []blockui.MenuItemSpec
+	Items          []bui.MenuItemSpec
 	HeaderH        float32
 	Header         func()
 }
@@ -319,10 +319,10 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 	}
 	spec := placeBelowTitlebarAnchor(anchor, m.InGlassCapsule)
 	if m.AlignRight {
-		spec = spec.WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+		spec = spec.WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	}
-	estH := blockui.EstimateMenuHeight(m.Items) + m.HeaderH
-	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+	estH := bui.EstimateMenuHeight(m.Items) + m.HeaderH
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           m.Key,
 		Spec:         spec,
 		Width:        menuW,
@@ -331,18 +331,18 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 		AutoFocus:    true,
 		Inline:       true,
 		OnClose:      func() { p.MenuState.CloseAndRestoreFocus(c) },
-	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+	}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 		navigateTitlebarMenu(c, card, m.Items, p.MenuState)
 		card.Children(func() {
-			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+			bui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 					if m.Header != nil {
 						m.Header()
 					}
 					for i, it := range m.Items {
-						row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+						row := bui.MenuRow(c, it, i == p.MenuState.MenuCursor)
 						if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-							blockui.RevealActiveItem(row)
+							bui.RevealActiveItem(row)
 						}
 					}
 				})

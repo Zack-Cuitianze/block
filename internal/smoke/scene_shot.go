@@ -20,7 +20,7 @@ import (
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,7 +33,7 @@ type ShotSize struct {
 	Height int `json:"height"`
 }
 
-// ProbeAnomaly records a blockui probe with non-positive dimensions or
+// ProbeAnomaly records a bui probe with non-positive dimensions or
 // coordinates extending outside the rendered window viewport.
 type ProbeAnomaly struct {
 	ID     string  `json:"id"`
@@ -149,7 +149,7 @@ func parseShotSize(raw string) (ShotSize, error) {
 
 // RunSceneShots renders every (scene, theme, size) combination offscreen with
 // ui.Tester, exports PNGs and summary.json into cfg.OutDir, and checks all
-// registered blockui probes for non-positive size or viewport overflow.
+// registered bui probes for non-positive size or viewport overflow.
 func RunSceneShots(baseTempDir string, cfg SceneShotConfig) (*SceneShotSummary, error) {
 	if err := os.MkdirAll(cfg.OutDir, 0o755); err != nil {
 		return nil, fmt.Errorf("mkdir out dir: %w", err)
@@ -338,8 +338,8 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	}
 
-	blockui.ResetSmoke()
-	defer blockui.ResetSmoke()
+	bui.ResetSmoke()
+	defer bui.ResetSmoke()
 	defer theme.SetLanguage(model.LangZh)
 
 	dark := th == "dark"
@@ -483,7 +483,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		tt.Frame()
-		if pt, ok := blockui.TargetCenter("annotation-model-trigger"); ok {
+		if pt, ok := bui.TargetCenter("annotation-model-trigger"); ok {
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	case "settings-ai-models":
@@ -493,7 +493,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		tt.Frame()
-		if pt, ok := blockui.TargetCenter("ai-provider-models-openai"); ok {
+		if pt, ok := bui.TargetCenter("ai-provider-models-openai"); ok {
 			tt.ClickAt(pt.X, pt.Y)
 		}
 		for i := 0; i < 6; i++ {
@@ -581,7 +581,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				tt.Frame()
 				tt.Advance(50 * time.Millisecond)
 			}
-			if pt, ok := blockui.TargetCenter("export-options"); ok {
+			if pt, ok := bui.TargetCenter("export-options"); ok {
 				tt.Scroll(pt.X, pt.Y, 0, 2000)
 				tt.Frame()
 				tt.Advance(300 * time.Millisecond)
@@ -607,7 +607,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 		// BLOCK_SHOT_PRESS：搜索框开着时按一个快捷键（如 cmd-n），看它是否照常生效。
 		if spec := os.Getenv("BLOCK_SHOT_PRESS"); spec != "" && scene == "search" {
-			if mods, key, ok := blockui.ParseShortcut(spec); ok {
+			if mods, key, ok := bui.ParseShortcut(spec); ok {
 				tt.Key(mods, key)
 				for i := 0; i < 4; i++ {
 					tt.Advance(150 * time.Millisecond)
@@ -793,7 +793,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.Frame()
 			tt.Advance(100 * time.Millisecond)
 			tt.Frame()
-			pt, ok := blockui.TargetCenter("updater-source-btn")
+			pt, ok := bui.TargetCenter("updater-source-btn")
 			if !ok {
 				return SceneShotResult{}, fmt.Errorf("missing updater-source-btn target for scene %q", scene)
 			}
@@ -837,7 +837,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(popupSettle)
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("code-lang-md-render-toggle"); !ok {
+		if _, ok := bui.TargetBounds("code-lang-md-render-toggle"); !ok {
 			return SceneShotResult{}, fmt.Errorf("missing code-lang-md-render-toggle probe in scene %q", scene)
 		}
 		if scene == "md-code-rendered" {
@@ -854,7 +854,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.Frame()
 			tt.Advance(popupSettle)
 			tt.Frame()
-			if _, stillOpen := blockui.TargetBounds("code-lang-md-render-toggle"); stillOpen {
+			if _, stillOpen := bui.TargetBounds("code-lang-md-render-toggle"); stillOpen {
 				tt.ClickAt(380, 120)
 				tt.Frame()
 				tt.Advance(popupSettle)
@@ -862,7 +862,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 			for _, id := range mdBlockIDs {
 				pid := fmt.Sprintf("code-preview-%d", id)
-				if _, ok := blockui.TargetBounds(pid); !ok {
+				if _, ok := bui.TargetBounds(pid); !ok {
 					return SceneShotResult{}, fmt.Errorf("missing rendered preview probe %q in scene %q", pid, scene)
 				}
 			}
@@ -895,7 +895,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		return SceneShotResult{}, fmt.Errorf("close %s: %w", outPath, err)
 	}
 
-	targets := blockui.AllTargets()
+	targets := bui.AllTargets()
 	anomalies := inspectProbeBounds(targets, sz.Width, sz.Height)
 
 	return SceneShotResult{

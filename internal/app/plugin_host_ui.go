@@ -20,7 +20,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -852,14 +852,14 @@ func toastSingleLineText(s string) string {
 }
 
 func hasWindowTopRightControls(c *ui.Context) bool {
-	if blockui.WindowControlsDrawn() {
+	if bui.WindowControlsDrawn() {
 		return true
 	}
-	return !theme.IsMacOS() && blockui.TitleBar(c).Right > 0
+	return !theme.IsMacOS() && bui.TitleBar(c).Right > 0
 }
 
 func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
-	if dockID == blockui.CornerDockEditor {
+	if dockID == bui.CornerDockEditor {
 		h.presentReleaseNotice(c)
 	}
 	visible := h.visibleToasts()
@@ -867,19 +867,19 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 		return
 	}
 	if dockID == "" {
-		dockID = blockui.CornerDockWindow
+		dockID = bui.CornerDockWindow
 	}
-	blockui.RegisterCornerDockItem(c, dockID, blockui.CornerDockItem{
+	bui.RegisterCornerDockItem(c, dockID, bui.CornerDockItem{
 		Key:   "global-toast-stack",
-		Order: blockui.CornerDockOrderToast,
+		Order: bui.CornerDockOrderToast,
 		Render: func(c *ui.Context) {
 			pal := theme.Ocean()
 			glassShell := theme.GlassShellEnabled()
-			colW := blockui.CornerDockMaxWidth(c, dockID)
+			colW := bui.CornerDockMaxWidth(c, dockID)
 			if colW <= 0 {
 				colW, _ = c.Size()
 			}
-			_, maxW := blockui.ToastWidthBounds(colW)
+			_, maxW := bui.ToastWidthBounds(colW)
 
 			stack := ui.Column(c.Key("global-toast-layer")).
 				MaxWidth(maxW).
@@ -919,7 +919,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						textW, _ := c.MeasureText(0, ui.Span{Text: msgText, Size: theme.FontBody, Weight: theme.WeightControl})
 						isSingleRow = textW+theme.ToastBannerIconBox+theme.Space8+2*theme.Space12+theme.Space2 <= maxW
 					}
-					motion := blockui.ToastBannerTransition(!isSingleRow, c.Preferences().ReduceMotion)
+					motion := bui.ToastBannerTransition(!isSingleRow, c.Preferences().ReduceMotion)
 					var card ui.Element
 					if isSingleRow {
 						card = ui.Row(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
@@ -929,7 +929,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 							Gap(theme.Space8).
 							AlignItems(ui.Center).
 							Transition(motion)
-						blockui.FloatingSurface(card, blockui.FloatingPopover)
+						bui.FloatingSurface(card, bui.FloatingPopover)
 						if glassShell {
 							card.Radius(theme.RadiusPill)
 							if t.Tone == "error" {
@@ -945,7 +945,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 							Padding(theme.Space12, theme.Space10, theme.Space10, theme.Space12).
 							Gap(theme.Space6).
 							Transition(motion)
-						blockui.FloatingSurface(card, blockui.FloatingPopover)
+						bui.FloatingSurface(card, bui.FloatingPopover)
 						if glassShell {
 							card.Radius(theme.RadiusMenuG)
 							if t.Tone == "error" {
@@ -957,9 +957,9 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 					}
 
 					if i == 0 {
-						blockui.Probe(card, "global-toast")
+						bui.Probe(card, "global-toast")
 					} else {
-						blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
+						bui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
 					}
 					if t.remaining > 0 {
 						h.setToastHovered(t.ID, card.Hovered())
@@ -987,10 +987,10 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 
 					renderAction := func() {
 						noShrink := float32(0)
-						btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
 							Label:       actLabel,
-							Style:       blockui.ButtonLink,
+							Style:       bui.ButtonLink,
 							CompactText: true,
 							Height:      theme.ToastBannerActionHeight,
 							PaddingX:    theme.Space4,
@@ -1010,9 +1010,9 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 					}
 
 					renderClose := func() {
-						cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 							ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
-							Variant:  blockui.IconPlain,
+							Variant:  bui.IconPlain,
 							Size:     theme.ToastBannerCloseSize,
 							Radius:   closeRadius,
 							IconSize: theme.IconMicro,
@@ -1020,7 +1020,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 						})
 						cls.Margin(-theme.Space2, 0, 0, 0)
 						if i == 0 {
-							blockui.Probe(cls, "global-toast-close")
+							bui.Probe(cls, "global-toast-close")
 						}
 						if cls.Clicked() {
 							h.finishToast(t.ID)
@@ -1191,18 +1191,18 @@ func (h *pluginHostUI) renderDialog(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
 	id := "plugin-dialog-" + dlg.PluginID + "-" + dlg.ID
-	blockui.Dialog(c, id, dlg.Title, &open, blockui.ModalLayout{
+	bui.Dialog(c, id, dlg.Title, &open, bui.ModalLayout{
 		Width:    float32(dlg.Width),
 		Centered: true,
 	}, func() {
 		ui.Column(c.Key(id + "-body")).FillWidth().Padding(theme.Space20).Gap(theme.Space16).
-			Transition(blockui.SurfaceStageTransition()).Children(func() {
+			Transition(bui.SurfaceStageTransition()).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
 				ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if len(dlg.Icon.StrokePaths) > 0 {
 						pluginui.DrawDuoSpec(c, dlg.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
-					blockui.FadeText(c, dlg.Title).
+					bui.FadeText(c, dlg.Title).
 						FontSize(theme.FontTitle).
 						FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).
@@ -1210,7 +1210,7 @@ func (h *pluginHostUI) renderDialog(c *ui.Context) {
 						MinWidth(0).
 						Shrink(1)
 				})
-				cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+				cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:      id + "-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
@@ -1390,7 +1390,7 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 		h.mu.Unlock()
 		h.w.mu.Lock()
 		virtual := h.w.draftTabs[activeTab]
-		syncInline := h.w.win == nil || blockui.IsProbeEnabled()
+		syncInline := h.w.win == nil || bui.IsProbeEnabled()
 		if !virtual && !syncInline {
 			if h.w.autoSaveTimer != nil {
 				h.w.autoSaveTimer.Stop()
@@ -1758,5 +1758,5 @@ func (h *pluginHostUI) OpenWithPrompt(req plugins.AIOpenPromptRequest) error {
 // isHostReservedShortcut delegates to internal/ui.IsHostReservedShortcut so
 // Settings shortcut recording and runtime dispatch share one source of truth.
 func isHostReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
-	return blockui.IsHostReservedShortcut(mods, key)
+	return bui.IsHostReservedShortcut(mods, key)
 }

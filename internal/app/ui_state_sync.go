@@ -11,7 +11,7 @@ import (
 	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/model"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 
 func (w *Workspace) scheduleSavePluginPanelWidth(clamped float32) {
 	w.mu.Lock()
-	if w.win == nil || blockui.IsProbeEnabled() {
+	if w.win == nil || bui.IsProbeEnabled() {
 		w.hasPendingPluginW = false
 		w.state.PluginPanelWidth = clamped
 		w.mu.Unlock()
@@ -66,7 +66,7 @@ func (w *Workspace) flushPendingPluginPanelWidth() {
 
 func (w *Workspace) scheduleSaveFeedbackPanelWidth(clamped float32) {
 	w.mu.Lock()
-	if w.win == nil || blockui.IsProbeEnabled() {
+	if w.win == nil || bui.IsProbeEnabled() {
 		w.hasPendingFeedbackW = false
 		w.state.FeedbackPanelWidth = clamped
 		w.mu.Unlock()
@@ -110,7 +110,7 @@ func (w *Workspace) flushPendingFeedbackPanelWidth() {
 func (w *Workspace) scheduleSaveAIPanelWidth(clamped float32) {
 	clamped = ClampChatWidth(clamped)
 	w.mu.Lock()
-	if w.win == nil || blockui.IsProbeEnabled() {
+	if w.win == nil || bui.IsProbeEnabled() {
 		w.hasPendingAIW = false
 		v := clamped
 		w.state.AIPanelWidth = &v

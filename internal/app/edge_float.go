@@ -7,7 +7,7 @@ import (
 	"block/internal/modals"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -414,19 +414,19 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			Width(leftCardW).
 			Bind(&ef.leftCardHandle)
 		if inSettings {
-			cardBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
+			cardBox.TransformOrigin(0.10, 0).Transition(bui.SettingsDrawerGenieTransition())
 		} else {
-			cardBox.Transition(blockui.EdgeFloatCardTransition(false))
+			cardBox.Transition(bui.EdgeFloatCardTransition(false))
 		}
 		var card ui.Element
 		if glassShell {
-			card = blockui.FloatingSurface(cardBox, blockui.FloatingDrawer)
+			card = bui.FloatingSurface(cardBox, bui.FloatingDrawer)
 		} else {
 			cardBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar).Border(1, efPal.CardBorder)
-			card = blockui.Elevate(cardBox, theme.ElevationDrawer)
+			card = bui.Elevate(cardBox, theme.ElevationDrawer)
 		}
 		ef.cardHovered = card.Hovered()
-		blockui.Probe(card, "edge-float-sidebar")
+		bui.Probe(card, "edge-float-sidebar")
 		card.Children(func() {
 			if inSettings {
 				w.modals.RenderSettingsSidebar(c, true, func() {
@@ -449,16 +449,16 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			Right(cardInset).Top(cardTop).Bottom(cardInset).
 			Width(rightCardW).
 			Bind(&ef.rightCardHandle).
-			Transition(blockui.EdgeFloatCardTransition(true))
+			Transition(bui.EdgeFloatCardTransition(true))
 		var card ui.Element
 		if glassShell {
-			card = blockui.FloatingSurface(aiBox, blockui.FloatingDrawer)
+			card = bui.FloatingSurface(aiBox, bui.FloatingDrawer)
 		} else {
 			aiBox.Radius(theme.RadiusLG).Clip().Background(pal.Paper).Border(1, efPal.CardBorder)
-			card = blockui.Elevate(aiBox, theme.ElevationDrawer)
+			card = bui.Elevate(aiBox, theme.ElevationDrawer)
 		}
 		ef.cardHovered = card.Hovered()
-		blockui.Probe(card, "edge-float-ai")
+		bui.Probe(card, "edge-float-ai")
 		card.Children(func() {
 			w.ai.SetRenderWidth(rightCardW)
 			w.ai.RenderPanel(c)
@@ -486,7 +486,7 @@ func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label strin
 	} else {
 		zone.Left(-pad)
 	}
-	blockui.Probe(zone, zoneID)
+	bui.Probe(zone, zoneID)
 	if zone.Clicked() && onClick != nil {
 		onClick()
 	}

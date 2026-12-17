@@ -25,7 +25,7 @@ MAX_SIGS = 16
 TYPE_PATTERN = re.compile(r"^type\s+([A-Z][A-Za-z0-9_]*)\b(.*)$")
 FUNC_PATTERN = re.compile(r"^func\s+([A-Z][A-Za-z0-9_]*)\b(.*)$")
 METHOD_PATTERN = re.compile(r"^func\s+\(([^)]+)\)\s+([A-Za-z0-9_]+)\b(.*)$")
-PROBE_PATTERN = re.compile(r"(?:blockui\.|ui\.)?(Probe|RecordBounds)\s*\(")
+PROBE_PATTERN = re.compile(r"(?:\bb?ui\.)?(Probe|RecordBounds)\s*\(")
 
 
 def find_repo_root() -> Path:

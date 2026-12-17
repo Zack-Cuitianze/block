@@ -7,7 +7,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/model"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -197,13 +197,13 @@ func (s *Session) previewExpandedState(src string) (bool, bool) {
 	return s.isPreviewMediaExpanded(src)
 }
 
-func (s *Session) videoCtrlState(src string) *appUi.VideoControlState {
+func (s *Session) videoCtrlState(src string) *bui.VideoControlState {
 	if s.videoCtrlStates == nil {
-		s.videoCtrlStates = make(map[string]*appUi.VideoControlState)
+		s.videoCtrlStates = make(map[string]*bui.VideoControlState)
 	}
 	st, ok := s.videoCtrlStates[src]
 	if !ok {
-		st = &appUi.VideoControlState{BaseRate: 1.0, SavedVolume: 1.0}
+		st = &bui.VideoControlState{BaseRate: 1.0, SavedVolume: 1.0}
 		s.videoCtrlStates[src] = st
 	}
 	return st

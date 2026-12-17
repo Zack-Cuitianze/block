@@ -10,7 +10,7 @@ import (
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -353,7 +353,7 @@ func (s *SearchWindowController) Open() {
 		s.st.appliedIndexVer == files.SearchIndexVersion() &&
 		s.st.appliedGen > 0 &&
 		!testing.Testing() &&
-		!internalui.IsProbeEnabled() &&
+		!bui.IsProbeEnabled() &&
 		s.SearchFn == nil
 	needRefresh := keepQuery && normQ != "" && !canReuse
 	if canReuse {
@@ -375,7 +375,7 @@ func (s *SearchWindowController) Open() {
 	if needRefresh {
 		s.runSearch()
 	}
-	if !testing.Testing() && !internalui.IsProbeEnabled() && len(folders) > 0 {
+	if !testing.Testing() && !bui.IsProbeEnabled() && len(folders) > 0 {
 		files.RefreshSearchIndexIfStaleAsync(folders, s.scanOptions(), func() {
 			s.st.indexRefreshDirty.Store(true)
 			s.Invalidate()
@@ -539,7 +539,7 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 		return
 	}
 
-	if testing.Testing() || internalui.IsProbeEnabled() || s.SearchFn != nil {
+	if testing.Testing() || bui.IsProbeEnabled() || s.SearchFn != nil {
 		s.runSearchSync(gen, folders)
 		return
 	}
@@ -691,7 +691,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	}
 	pal := theme.Ocean()
 	uiTheme := pal.ToUITheme("")
-	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
+	uiTheme.ScrollbarStyle = bui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 
@@ -728,8 +728,8 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	} else {
 		root.Background(pal.Menu)
 	}
-	internalui.Probe(root, "search-window")
-	internalui.ApplyUIFontFeatures(root)
+	bui.Probe(root, "search-window")
+	bui.ApplyUIFontFeatures(root)
 
 	var scopeTrigger ui.Element
 	activeNotebook := s.activeNotebookPath()
@@ -870,13 +870,13 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		s.Hide()
 		return
 	}
-	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "global_summon")); ok {
+	if mods, key, ok := bui.ParseShortcut(EffectiveShortcut(s.currentState(), "global_summon")); ok {
 		if c.Shortcut(mods, key) && MarkSearchTriggered() {
 			s.Hide()
 			return
 		}
 	}
-	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "search")); ok {
+	if mods, key, ok := bui.ParseShortcut(EffectiveShortcut(s.currentState(), "search")); ok {
 		if c.Shortcut(mods, key) {
 			s.Hide()
 			return

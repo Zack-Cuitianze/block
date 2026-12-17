@@ -9,7 +9,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1246,7 +1246,7 @@ func appendInlineStreamCursor(spans []ui.Span, fontSize float32) []ui.Span {
 }
 
 func inlineStreamStaticVisual(reduceMotion bool) bool {
-	return reduceMotion || appUi.IsProbeEnabled()
+	return reduceMotion || bui.IsProbeEnabled()
 }
 
 func inlineStreamCursorAlpha(now time.Time, staticVisual bool, activelyFlowing bool) float32 {

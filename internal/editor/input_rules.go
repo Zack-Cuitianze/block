@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/model"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 )
 
 type autoConvertRecord struct {
@@ -633,7 +633,7 @@ type inlineRuleResult struct {
 	spans      []model.Span
 	caret      int
 	changed    bool
-	codeEdge   appUi.RichCodeEdge
+	codeEdge   bui.RichCodeEdge
 	clearMask  model.Mark
 	clearBG    bool
 	isMath     bool
@@ -688,7 +688,7 @@ func applyInlineInputRules(spans []model.Span, caretRune, insLen int, allowImage
 					return sp
 				})
 				res.caret = spacePos + 1
-				res.codeEdge = appUi.RichCodeEdgeNone
+				res.codeEdge = bui.RichCodeEdgeNone
 				res.clearMask = 0
 				res.clearBG = false
 				curR := []rune(model.PlainTextOfSpans(res.spans))
@@ -720,7 +720,7 @@ func applyInlineInputRules(spans []model.Span, caretRune, insLen int, allowImage
 				continue
 			}
 			res.caret = caretRune - (n - utf8.RuneCountInString(model.PlainTextOfSpans(res.spans)))
-			res.codeEdge = appUi.RichCodeEdgeNone
+			res.codeEdge = bui.RichCodeEdgeNone
 			res.clearMask = 0
 			res.clearBG = false
 			return res
@@ -883,7 +883,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 			return replaceInlineDelimited(spans, len(r), open, end, 1, func(sp model.Span) model.Span {
 				sp.Marks = (sp.Marks &^ model.MarkMath) | model.MarkCode
 				return sp
-			}, appUi.RichCodeEdgeAfter, model.MarkCode|model.MarkMath, false)
+			}, bui.RichCodeEdgeAfter, model.MarkCode|model.MarkMath, false)
 		}
 		return inlineRuleResult{spans: spans, caret: end}
 	}
@@ -915,7 +915,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 			res := replaceInlineDelimited(spans, len(r), open, end, 1, func(sp model.Span) model.Span {
 				sp.Marks = (sp.Marks &^ model.MarkCode) | model.MarkMath
 				return sp
-			}, appUi.RichCodeEdgeAfter, model.MarkCode|model.MarkMath, false)
+			}, bui.RichCodeEdgeAfter, model.MarkCode|model.MarkMath, false)
 			res.isMath = true
 			return res
 		}
@@ -934,7 +934,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 				return replaceInlineDelimited(spans, len(r), open, end, 2, func(sp model.Span) model.Span {
 					sp.BGColor = "yellow"
 					return sp
-				}, appUi.RichCodeEdgeNone, 0, true)
+				}, bui.RichCodeEdgeNone, 0, true)
 			}
 		}
 		return inlineRuleResult{spans: spans, caret: end}
@@ -947,7 +947,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 				return replaceInlineDelimited(spans, len(r), open, end, 2, func(sp model.Span) model.Span {
 					sp.Marks |= model.MarkStrike
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkStrike, false)
+				}, bui.RichCodeEdgeNone, model.MarkStrike, false)
 			}
 			return inlineRuleResult{spans: spans, caret: end}
 		}
@@ -956,7 +956,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 				return replaceInlineDelimited(spans, len(r), open, end, 1, func(sp model.Span) model.Span {
 					sp.Marks = (sp.Marks &^ model.MarkSuperscript) | model.MarkSubscript
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkSubscript, false)
+				}, bui.RichCodeEdgeNone, model.MarkSubscript, false)
 			}
 		}
 		return inlineRuleResult{spans: spans, caret: end}
@@ -969,7 +969,7 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 				return replaceInlineDelimited(spans, len(r), open, end, 1, func(sp model.Span) model.Span {
 					sp.Marks = (sp.Marks &^ model.MarkSubscript) | model.MarkSuperscript
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkSuperscript, false)
+				}, bui.RichCodeEdgeNone, model.MarkSuperscript, false)
 			}
 		}
 		return inlineRuleResult{spans: spans, caret: end}
@@ -989,21 +989,21 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 				return replaceInlineDelimited(spans, len(r), open, end, 3, func(sp model.Span) model.Span {
 					sp.Marks |= model.MarkBold | model.MarkItalic
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkBold|model.MarkItalic, false)
+				}, bui.RichCodeEdgeNone, model.MarkBold|model.MarkItalic, false)
 			}
 		} else if closeRun == 2 && end >= 5 {
 			if open, ok := findPairedDoubleDelim(r, end, last); ok && !spanCodeOrMathAt(spans, open, end) {
 				return replaceInlineDelimited(spans, len(r), open, end, 2, func(sp model.Span) model.Span {
 					sp.Marks |= model.MarkBold
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkBold, false)
+				}, bui.RichCodeEdgeNone, model.MarkBold, false)
 			}
 		} else if last != '＊' && closeRun == 1 && end >= 3 {
 			if open, ok := findPairedSingleEmphasisDelim(r, end, last); ok && !spanCodeOrMathAt(spans, open, end) {
 				return replaceInlineDelimited(spans, len(r), open, end, 1, func(sp model.Span) model.Span {
 					sp.Marks |= model.MarkItalic
 					return sp
-				}, appUi.RichCodeEdgeNone, model.MarkItalic, false)
+				}, bui.RichCodeEdgeNone, model.MarkItalic, false)
 			}
 		}
 	}
@@ -1143,7 +1143,7 @@ func spanSplitsInlineImage(spans []model.Span, open, end, delimLen int) bool {
 	return false
 }
 
-func replaceInlineDelimited(spans []model.Span, totalRunes, open, end, delimLen int, fn func(model.Span) model.Span, codeEdge appUi.RichCodeEdge, clearMask model.Mark, clearBG bool) inlineRuleResult {
+func replaceInlineDelimited(spans []model.Span, totalRunes, open, end, delimLen int, fn func(model.Span) model.Span, codeEdge bui.RichCodeEdge, clearMask model.Mark, clearBG bool) inlineRuleResult {
 	if spanSplitsInlineImage(spans, open, end, delimLen) {
 		return inlineRuleResult{spans: spans, caret: end}
 	}
@@ -2899,7 +2899,7 @@ func (s *Session) handleTableCellTextInput(blockIdx, rIdx, cIdx int, text string
 
 // --- Unified Table Cell Edit Pipeline ---
 
-func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText string, anchor, caret int, codeEdge appUi.RichCodeEdge) {
+func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText string, anchor, caret int, codeEdge bui.RichCodeEdge) {
 	if s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
 		return
 	}
@@ -2934,7 +2934,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	clearMask, clearBG := s.consumeNextInsertGuard(b.ID, true, key, insStart, insLen)
 	useRightBias := s.consumeRightStyleBias(b.ID, true, key, insStart, insLen)
 	s.lastAutoConvert = nil
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
 	rDelta := len([]rune(newText)) - len([]rune(oldDraft))
 	if rDelta < 0 {
@@ -2962,7 +2962,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	beforeConvertCaret := clampInt(caret, 0, len([]rune(newText)))
 	converted := false
 	finalCaret := beforeConvertCaret
-	finalEdge := appUi.RichCodeEdgeNone
+	finalEdge := bui.RichCodeEdgeNone
 	var nextClearMask model.Mark
 	var nextClearBG bool
 	isMathConvert := false

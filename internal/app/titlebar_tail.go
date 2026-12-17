@@ -10,7 +10,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,7 +92,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, availW float32) {
 	}
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	renderCapsuleDivider := func() {
-		blockui.VDivider(c, 14).MarginX(theme.Space2)
+		bui.VDivider(c, 14).MarginX(theme.Space2)
 	}
 	tail.Children(func() {
 		renderAnimatedFileTools(c, p, surface, group, availW, renderCapsuleDivider)
@@ -137,13 +137,13 @@ func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, 
 		return
 	}
 	if dividerBefore {
-		blockui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
+		bui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 	}
 	for _, b := range inline {
 		renderPluginTitlebarButton(c, p, b)
 	}
 	if dividerAfter {
-		blockui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
+		bui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 	}
 }
 
@@ -168,7 +168,7 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	btn := ui.ButtonBase(c).Size(boxSize, boxSize).Shrink(0).Center().
 		Radius(boxRad).Cursor(ui.CursorPointer)
 	if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
-		p.MenuState.PluginDragGate.Attach(btn, slotID, pluginButtonDragItem{SlotID: slotID, FromTray: false}, blockui.DefaultDragThreshold)
+		p.MenuState.PluginDragGate.Attach(btn, slotID, pluginButtonDragItem{SlotID: slotID, FromTray: false}, bui.DefaultDragThreshold)
 	}
 	dropTarget := false
 	dropAfter := false
@@ -194,9 +194,9 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	}
 	btn.Label(pluginButtonLabel(b))
 	if b.Tooltip != "" && !ctxOpen {
-		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: b.Tooltip}},
+		bui.RichTooltip(c, btn, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows:      []bui.TooltipRow{{Trigger: b.Tooltip}},
 		})
 	}
 	hovered := btn.Hovered()
@@ -218,8 +218,8 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	} else if pressed || hovered {
 		bgCol = pal.ShellChrome().Hover
 	}
-	blockui.AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
-	blockui.TactileButton(btn, hovered, pressed, false)
+	bui.AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
+	bui.TactileButton(btn, hovered, pressed, false)
 
 	badge := strings.TrimSpace(b.Badge)
 	dotBadge := isDotBadge(badge)
@@ -230,17 +230,17 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 		}
 		pluginui.DrawTitlebarIcon(c, b, theme.IconChrome, ic, active || hovered || pressed)
 		if badge != "" && !dotBadge {
-			blockui.CountBadge(c, badge, blockui.CountBadgeOptions{Floating: true, Rim: titlebarBadgeRim(c, pal)})
+			bui.CountBadge(c, badge, bui.CountBadgeOptions{Floating: true, Rim: titlebarBadgeRim(c, pal)})
 		}
 	})
-	if dotBadge || dropTarget || blockui.IsProbeEnabled() {
+	if dotBadge || dropTarget || bui.IsProbeEnabled() {
 		dot, ring, accent := pal.Accent, titlebarBadgeRim(c, pal), pal.Accent
 		after := dropAfter
 		showDrop := dropTarget
 		showDot := dotBadge
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds(key, r)
-			blockui.RecordBounds(legacyProbeID, r)
+			bui.RecordBounds(key, r)
+			bui.RecordBounds(legacyProbeID, r)
 			if showDot {
 				paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 			}
@@ -279,24 +279,24 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 	if p.FeedbackOpen {
 		tip = ""
 	}
-	opts := blockui.IconButtonOptions{
+	opts := bui.IconButtonOptions{
 		ID:          "titlebar-feedback",
 		Label:       label,
 		Tooltip:     tip,
 		Active:      p.FeedbackOpen,
-		ActiveStyle: blockui.ActiveAccentFlat,
+		ActiveStyle: bui.ActiveAccentFlat,
 		ChromeHover: true,
 	}
 	if theme.GlassShellEnabled() {
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, def.Icon, opts)
+	btn := bui.IconButton(c, def.Icon, opts)
 	if p.feedbackHint() != "" {
 		pal := theme.Ocean()
 		ring := titlebarBadgeRim(c, pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("titlebar-feedback", r)
+			bui.RecordBounds("titlebar-feedback", r)
 			paintTitlebarBadgeDot(pt, r, 5.5, 3, pal.Accent, ring)
 		})
 	}
@@ -310,19 +310,19 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 func renderAIButton(c *ui.Context, p TitlebarProps) {
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotAI)
 	sc := nonEmptyOr(p.ShortcutAI, "cmd-j")
-	opts := blockui.IconButtonOptions{
+	opts := bui.IconButtonOptions{
 		ID:          "titlebar-ai",
 		Tooltip:     def.UIText(),
-		Shortcut:    blockui.FormatShortcutDisplay(sc),
+		Shortcut:    bui.FormatShortcutDisplay(sc),
 		Active:      p.AIOpen,
-		ActiveStyle: blockui.ActiveAccent,
+		ActiveStyle: bui.ActiveAccent,
 		ChromeHover: true,
 	}
 	if theme.GlassShellEnabled() {
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, def.Icon, opts)
+	btn := bui.IconButton(c, def.Icon, opts)
 	if p.OnSetPluginToolbarPosition != nil {
 		dropOver := false
 		dropAfter := false
@@ -352,7 +352,7 @@ func renderAIButton(c *ui.Context, p TitlebarProps) {
 			accent := theme.Ocean().Accent
 			after := dropAfter
 			btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				blockui.RecordBounds("titlebar-ai", r)
+				bui.RecordBounds("titlebar-ai", r)
 				x := r.X
 				if after {
 					x = r.X + r.W - 2
@@ -407,10 +407,10 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 			bg, border = g.CapsuleActiveBG, g.CapsuleActiveBorder
 		}
 	}
-	reveal := blockui.RevealTo(pill, "pillReveal", target)
+	reveal := bui.RevealTo(pill, "pillReveal", target)
 	inset := pillInset * reveal
 	pill.Height(pillHeight + inset).Padding(inset)
-	blockui.AnimateSurfaceColors(pill, bg, border, !theme.GlassShellEnabled())
+	bui.AnimateSurfaceColors(pill, bg, border, !theme.GlassShellEnabled())
 	if theme.GlassShellEnabled() && reveal > 0 {
 		pill.Border(reveal, border)
 	}
@@ -445,23 +445,23 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					moreSize = theme.GlassCapsuleBtnSize
 					moreRad = theme.RadiusPill
 				}
-				btn := blockui.IconButton(c, moreDef.Icon, blockui.IconButtonOptions{
+				btn := bui.IconButton(c, moreDef.Icon, bui.IconButtonOptions{
 					ID:          "titlebar-more",
 					Label:       moreLabel,
 					Tooltip:     "",
 					Active:      open,
-					ActiveStyle: blockui.ActiveAccent,
+					ActiveStyle: bui.ActiveAccent,
 					Size:        moreSize,
 					Radius:      moreRad,
 					ChromeHover: !split,
 				})
 				if foldedSendAttention && !open {
-					blockui.RichTooltip(c, btn, blockui.TooltipSpec{
-						Placement: blockui.TooltipBelow,
-						Rows: []blockui.TooltipRow{{
+					bui.RichTooltip(c, btn, bui.TooltipSpec{
+						Placement: bui.TooltipBelow,
+						Rows: []bui.TooltipRow{{
 							Trigger:   moreTitle,
 							Badge:     badgeText,
-							BadgeTone: blockui.TooltipToneAccent,
+							BadgeTone: bui.TooltipToneAccent,
 						}},
 					})
 				}
@@ -507,7 +507,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					outlineCol := pal.Accent
 					outlineRad := moreRad
 					btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-						blockui.RecordBounds("titlebar-more", r)
+						bui.RecordBounds("titlebar-more", r)
 						if showOutline {
 							pt.Stroke(r, outlineCol, outlineRad, 1.5)
 						}
@@ -583,11 +583,11 @@ func renderSendGroup(c *ui.Context, p TitlebarProps, reveal float32, sendAfterMo
 		}
 		content.Children(func() {
 			if sendAfterMore {
-				blockui.VDivider(c, theme.ToolbarDividerHeight)
+				bui.VDivider(c, theme.ToolbarDividerHeight)
 				renderSendAllSegment(c, p)
 			} else {
 				renderSendAllSegment(c, p)
-				blockui.VDivider(c, theme.ToolbarDividerHeight)
+				bui.VDivider(c, theme.ToolbarDividerHeight)
 			}
 		})
 	})
@@ -625,8 +625,8 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 			bg = pal.Hover
 		}
 	}
-	blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	blockui.TactileCard(btn, hovered, pressed, false, !enabled)
+	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	bui.TactileCard(btn, hovered, pressed, false, !enabled)
 	btn.Children(func() {
 		if p.AnnotGenerating {
 			ui.Spinner(c).FontSize(theme.IconInline).TextColor(pal.Accent)
@@ -638,7 +638,7 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 			ui.Text(c, strconv.Itoa(p.AnnotDrafts)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 		}
 	})
-	blockui.Probe(btn, "annotations-send-all")
+	bui.Probe(btn, "annotations-send-all")
 	if enabled && btn.Clicked() {
 		p.OnSendAnnotations()
 	}

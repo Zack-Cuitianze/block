@@ -11,7 +11,7 @@ import (
 	"block/internal/icons"
 	"block/internal/media"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -64,7 +64,7 @@ func (s *TabSurface) videoSiblings() (prev, next string) {
 	}
 	s.videoSiblingsAsked = true
 	path, onRedraw := s.Path, s.OnRedraw
-	if path == "" || onRedraw == nil || testing.Testing() || blockui.IsProbeEnabled() {
+	if path == "" || onRedraw == nil || testing.Testing() || bui.IsProbeEnabled() {
 		return "", ""
 	}
 	go func() {
@@ -175,7 +175,7 @@ func (s *TabSurface) videoCoverImage() ui.ImageSource {
 	}
 	s.videoCoverAsked = true
 	path, onRedraw := s.Path, s.OnRedraw
-	if path == "" || onRedraw == nil || testing.Testing() || blockui.IsProbeEnabled() {
+	if path == "" || onRedraw == nil || testing.Testing() || bui.IsProbeEnabled() {
 		return nil
 	}
 	go func() {
@@ -206,14 +206,14 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 	player := s.ensureVideoPlayer()
 	if player == nil {
 		c.Key("video-preview-failed")
-		blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
+		bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 			icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
-			blockui.EmptyHeading(c, filepath.Base(s.Path))
-			blockui.EmptyLead(c, theme.Tr("当前视频格式不支持预览", "This video format can't be previewed")).
+			bui.EmptyHeading(c, filepath.Base(s.Path))
+			bui.EmptyLead(c, theme.Tr("当前视频格式不支持预览", "This video format can't be previewed")).
 				MaxWidth(theme.EmptyActionWidth)
 			ui.Row(c).Margin(theme.Space20, 0, 0, 0).Children(func() {
 				ic := icons.LinkOpen
-				btn := blockui.ActionButton(c, "video-open-external", theme.Tr("用默认应用打开", "Open in default app"), &ic, blockui.ButtonSecondary, false)
+				btn := bui.ActionButton(c, "video-open-external", theme.Tr("用默认应用打开", "Open in default app"), &ic, bui.ButtonSecondary, false)
 				if btn.Clicked() && onOpenExternal != nil {
 					onOpenExternal(s.Path)
 				}
@@ -224,9 +224,9 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 	s.trackVideoProgress(c, player)
 	c.Key("video-preview-stage")
 	stage := ui.Box(c).Fill().Background(pal.Paper)
-	blockui.Probe(stage, "video-preview-stage")
+	bui.Probe(stage, "video-preview-stage")
 	stage.Children(func() {
-		opts := blockui.VideoPlayerOptions{
+		opts := bui.VideoPlayerOptions{
 			ID:                "tab-video",
 			Label:             filepath.Base(s.Path),
 			FillMode:          s.videoFill,
@@ -244,7 +244,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		}
 		if s.videoTheater.Active {
 			// Fullscreen: the player moves to a window-covering layer; the tab underneath stays blank.
-			blockui.RenderVideoTheater(c, player, &s.videoCtrl, &s.videoTheater, opts)
+			bui.RenderVideoTheater(c, player, &s.videoCtrl, &s.videoTheater, opts)
 			return
 		}
 		opts.StageWidth, opts.StageHeight = previewStageSize(c, stage)
@@ -257,7 +257,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 			s.videoTheater.Enter()
 			c.Invalidate()
 		}
-		blockui.RenderVideoPlayer(c, player, &s.videoCtrl, opts)
+		bui.RenderVideoPlayer(c, player, &s.videoCtrl, opts)
 	})
 	s.syncVideoPrefs(player)
 }
@@ -295,8 +295,8 @@ func (s *TabSurface) syncVideoPrefs(p *ui.VideoPlayer) {
 // replaces it in the tab, while that video loads.
 type videoHandoff struct {
 	path     string
-	theater  blockui.VideoTheaterState
-	ctrl     blockui.VideoControlState
+	theater  bui.VideoTheaterState
+	ctrl     bui.VideoControlState
 	start    videoStartState
 	deadline time.Time
 }
@@ -318,7 +318,7 @@ func (w *Workspace) openSiblingVideo(from *TabSurface, path string) {
 	}
 	h.ctrl.CarryFrom(&from.videoCtrl)
 	// The old tab must not take the window out of fullscreen as it closes.
-	h.theater, from.videoTheater = from.videoTheater, blockui.VideoTheaterState{}
+	h.theater, from.videoTheater = from.videoTheater, bui.VideoTheaterState{}
 	w.videoHandoff = h
 	if err := w.openNoteInternalPos(path, false, true, 0, 0); err != nil {
 		w.videoHandoff = nil
@@ -347,7 +347,7 @@ func (w *Workspace) settleVideoHandoff(c *ui.Context, activeTab string, activeSu
 		}
 		activeSurf.videoTheater = h.theater
 	case activeTab == h.path && activeSurf == nil && time.Now().Before(h.deadline):
-		blockui.RenderVideoTheaterCurtain(c, "tab-video", &h.theater)
+		bui.RenderVideoTheaterCurtain(c, "tab-video", &h.theater)
 		return
 	default:
 		h.theater.Exit()

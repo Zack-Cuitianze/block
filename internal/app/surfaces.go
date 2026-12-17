@@ -20,7 +20,7 @@ import (
 	"block/internal/pdf"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -90,11 +90,11 @@ type TabSurface struct {
 	FitScale float32
 
 	videoPlayer *ui.VideoPlayer
-	videoCtrl   blockui.VideoControlState
+	videoCtrl   bui.VideoControlState
 	videoFailed bool
 	videoFill   bool
 	// videoTheater is the tab player's true fullscreen mode.
-	videoTheater blockui.VideoTheaterState
+	videoTheater bui.VideoTheaterState
 	// videoCover is the poster frame shown before playback first starts; guarded by imgMu.
 	videoCover      ui.ImageSource
 	videoCoverAsked bool
@@ -131,8 +131,8 @@ type TabSurface struct {
 	statVersion      uint64
 	statCharacters   int
 	statLines        int
-	scrollbars       blockui.EditorScrollbars
-	tabArrows        blockui.EditorTabWhitespace
+	scrollbars       bui.EditorScrollbars
+	tabArrows        bui.EditorTabWhitespace
 	findOpen         bool
 	focusPending     bool
 	shortcutsAllowed bool
@@ -273,7 +273,7 @@ func (s *TabSurface) reparseSVG() {
 	s.SVGParsed = true
 	s.SVGText = text
 	onRedraw := s.OnRedraw
-	if len(text) > svgAsyncParseThreshold && onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+	if len(text) > svgAsyncParseThreshold && onRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled() {
 		s.svgMu.Unlock()
 		go func(raw string, myGen uint64) {
 			parsed, err := ui.ParseSVG([]byte(raw))
@@ -332,7 +332,7 @@ func (s *TabSurface) ensureImageLoaded() {
 		}
 		return decoded, ""
 	}
-	if onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+	if onRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled() {
 		s.ImgLoading = true
 		s.imgMu.Unlock()
 		go func() {
@@ -860,33 +860,33 @@ func (s *TabSurface) Render(
 	switch {
 	case s.Kind == model.OpenKindBlocked:
 		c.Key("blocked-file-view")
-		box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
+		box := bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 			icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
-			blockui.EmptyHeading(c, filepath.Base(s.Path))
+			bui.EmptyHeading(c, filepath.Base(s.Path))
 			reason := s.BlockedReason
 			if reason == "" {
 				reason = theme.Tr("无法将此文件完整解码为文本。", "This file could not be fully decoded as text.")
 			}
-			lead := blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
+			lead := bui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
 			actions := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0)
 			if glassShell {
 				lead.MinWidth(0).Wrap()
-				blockui.GroupCardSurface(actions).Padding(theme.Space8)
+				bui.GroupCardSurface(actions).Padding(theme.Space8)
 			}
 			actions.Children(func() {
 				icRev := icons.FolderReveal
-				revBtn := blockui.ActionButton(c, "blocked-reveal", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
+				revBtn := bui.ActionButton(c, "blocked-reveal", revealFileLabel(), &icRev, bui.ButtonSecondary, false)
 				if revBtn.Clicked() && onReveal != nil {
 					onReveal(s.Path)
 				}
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton(c, "blocked-open-external", theme.Tr("用默认应用打开", "Open in default app"), &icExt, blockui.ButtonSecondary, false)
+				openBtn := bui.ActionButton(c, "blocked-open-external", theme.Tr("用默认应用打开", "Open in default app"), &icExt, bui.ButtonSecondary, false)
 				if openBtn.Clicked() && onOpenExternal != nil {
 					onOpenExternal(s.Path)
 				}
 			})
 		})
-		blockui.Probe(box, "blocked-file-view")
+		bui.Probe(box, "blocked-file-view")
 
 	case s.IsSVG:
 		if !s.SVGShowSource || !s.HasSource {
@@ -895,8 +895,8 @@ func (s *TabSurface) Render(
 			}
 			s.reparseSVG()
 			c.Key("svg-preview-stage")
-			stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
-			blockui.Probe(stage, "svg-preview-stage")
+			stage := bui.ScrollBoth(c).Fill().Background(previewBG)
+			bui.Probe(stage, "svg-preview-stage")
 			if s.shortcutsAllowed && !c.FocusTakesText() && s.HasCopyableText() &&
 				(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
 				if txt := s.CurrentText(); txt != "" {
@@ -911,9 +911,9 @@ func (s *TabSurface) Render(
 				ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
 					card := ui.Column(c).Padding(theme.Space24).Center().Gap(theme.Space10)
 					if glassShell {
-						blockui.GroupCardSurface(card)
+						bui.GroupCardSurface(card)
 					} else {
-						blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
+						bui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
 					}
 					card.Children(func() {
 						s.svgMu.Lock()
@@ -955,8 +955,8 @@ func (s *TabSurface) Render(
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")
-		stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
-		blockui.Probe(stage, "image-preview-stage")
+		stage := bui.ScrollBoth(c).Fill().Background(previewBG)
+		bui.Probe(stage, "image-preview-stage")
 		if s.shortcutsAllowed && !c.FocusTakesText() &&
 			(c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
 			if err := copyImageFileToClipboard(s.Path, c.Services()); err != nil {
@@ -972,9 +972,9 @@ func (s *TabSurface) Render(
 			ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
 				card := ui.Column(c).Padding(theme.Space16).Center().Gap(theme.Space10)
 				if glassShell {
-					blockui.GroupCardSurface(card)
+					bui.GroupCardSurface(card)
 				} else {
-					blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
+					bui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
 				}
 				card.Children(func() {
 					s.imgMu.Lock()
@@ -1002,7 +1002,7 @@ func (s *TabSurface) Render(
 								FontSize(theme.FontBody).TextColor(pal.TextSecondary).
 								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-								blockui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
+								bui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
 							})
 						})
 					} else {
@@ -1324,7 +1324,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 		return true
 	}
 	now := time.Now()
-	if !testing.Testing() && !blockui.IsProbeEnabled() && !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
+	if !testing.Testing() && !bui.IsProbeEnabled() && !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
 		return h.ExternalConflict
 	}
 	h.lastStatCheck = now
@@ -1336,7 +1336,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 		h.lastStatSize = info.Size()
 		h.hasStat = true
 	}
-	if h.OnRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+	if h.OnRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled() {
 		if h.conflictCheckInFlight.CompareAndSwap(false, true) {
 			notePath := h.NotePath
 			curText := h.CurrentText
@@ -1409,7 +1409,7 @@ func (h *PageHistoryView) SelectVersion(
 		return
 	}
 
-	useAsync := h.OnRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled()
+	useAsync := h.OnRedraw != nil && !testing.Testing() && !bui.IsProbeEnabled()
 	if useAsync {
 		// Fast sync path only when the snapshot is tiny (<= 16 KB) AND already warm in RAM.
 		if sz := h.entrySizeByID(id); sz > 0 && sz <= historySyncSmallSnapBytes {
@@ -1527,14 +1527,14 @@ func (h *PageHistoryView) Render(
 	onConfirmRestore func(snapID, content string),
 ) {
 	pal := theme.Ocean()
-	tb := blockui.FullWindowTitleBar(c)
-	vpW := blockui.FullWindowBounds(c).W
+	tb := bui.FullWindowTitleBar(c)
+	vpW := bui.FullWindowBounds(c).W
 	if vpW <= 0 {
 		vpW = 1100
 	}
 	narrowHist := vpW < 780
 	leftLead := theme.Space12
-	if blockui.MacTrafficLightClear() {
+	if bui.MacTrafficLightClear() {
 		leftLead = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 	} else if tb.Left > 0 {
 		leftLead = max(leftLead, tb.Left+theme.Space12)
@@ -1546,7 +1546,7 @@ func (h *PageHistoryView) Render(
 
 	c.Key("history-view")
 	root := ui.Column(c).Fill().Background(pal.Paper)
-	blockui.Probe(root, "history-view")
+	bui.Probe(root, "history-view")
 	if root.Shortcut(0, ui.KeyEscape) {
 		if h.ConfirmOpen {
 			h.ConfirmOpen = false
@@ -1567,13 +1567,13 @@ func (h *PageHistoryView) Render(
 
 	root.Children(func() {
 		glassShell := theme.GlassShellEnabled()
-		blockui.WindowTitleBarRow(c).Children(func() {
+		bui.WindowTitleBarRow(c).Children(func() {
 			left := ui.Row(c).FillHeight().Shrink(0).Padding(0, theme.Space12, 0, leftLead).AlignItems(ui.Center).Gap(theme.Space8).DragWindow()
 			if !glassShell {
 				left.BorderWidth(0, 1, 0, 0).BorderColor(pal.SidebarBorder)
 			}
 			left.Children(func() {
-				backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+				backBtn := bui.IconButton(c, icons.ArrowLeft, bui.IconButtonOptions{
 					ID:      "history-back",
 					Tooltip: theme.Tr("返回", "Back"),
 				})
@@ -1584,16 +1584,16 @@ func (h *PageHistoryView) Render(
 
 			center := ui.Row(c).Grow(1).MinWidth(16).FillHeight().PaddingX(theme.Space12).AlignItems(ui.Center).
 				Justify(ui.SpaceBetween).Gap(theme.Space10).Clip().DragWindow()
-			blockui.Probe(center, "history-titlebar-drag")
+			bui.Probe(center, "history-titlebar-drag")
 			center.Children(func() {
 				noteName := noteDisplayTitle(h.NotePath, false)
 				pill := ui.Row(c).Height(theme.HeightCompact).PaddingX(theme.Space10).MaxWidth(360).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).
 					Radius(theme.RadiusMD).Background(pal.Selected).Border(1, pal.Hairline)
 				pill.Children(func() {
-					blockui.FadeText(c, noteName).
+					bui.FadeText(c, noteName).
 						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-						blockui.MetaBadge(c, theme.Tr("历史", "History"))
+						bui.MetaBadge(c, theme.Tr("历史", "History"))
 					})
 				})
 				ts := h.selectedTimestamp()
@@ -1608,7 +1608,7 @@ func (h *PageHistoryView) Render(
 				if h.Mode == "clean" {
 					modeIdx = 1
 				}
-				if blockui.SegmentedControl(c, "history-mode-seg", &modeIdx, []blockui.SegmentOption{
+				if bui.SegmentedControl(c, "history-mode-seg", &modeIdx, []bui.SegmentOption{
 					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
 					{ID: "history-mode-clean", Label: theme.Tr("阅读视图", "Clean")},
 				}) {
@@ -1633,16 +1633,16 @@ func (h *PageHistoryView) Render(
 					restoreHint = theme.Tr("与当前版本内容相同", "Identical to current version")
 				}
 				histIc := icons.History
-				resBtn := blockui.ActionButton(
+				resBtn := bui.ActionButton(
 					c,
 					"history-restore",
 					theme.Tr("恢复此版本", "Restore this version"),
 					&histIc,
-					blockui.ButtonPrimary,
+					bui.ButtonPrimary,
 					!canRestore || h.ConfirmOpen,
 				)
 				if restoreHint != "" {
-					blockui.Tooltip(c, resBtn, restoreHint)
+					bui.Tooltip(c, resBtn, restoreHint)
 				}
 				if resBtn.Clicked() && canRestore {
 					h.ConfirmOpen = true
@@ -1666,7 +1666,7 @@ func (h *PageHistoryView) Render(
 						ui.Text(c, theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						refIc := icons.Refresh
-						reBtn := blockui.ActionButton(c, "history-error-action", theme.Tr("重新对比", "Re-diff"), &refIc, blockui.ButtonSecondary, false)
+						reBtn := bui.ActionButton(c, "history-error-action", theme.Tr("重新对比", "Re-diff"), &refIc, bui.ButtonSecondary, false)
 						if reBtn.Clicked() && onRetry != nil {
 							onRetry()
 						}
@@ -1686,7 +1686,7 @@ func (h *PageHistoryView) Render(
 
 				if h.Mode == "clean" && len(h.Entries) > 0 && errMsg == "" && !isLoading {
 					cleanWrap := ui.Box(c.Key("history-clean-preview")).Grow(1).MinHeight(0).FillWidth().Background(pal.Paper)
-					blockui.Probe(cleanWrap, "history-preview")
+					bui.Probe(cleanWrap, "history-preview")
 					cleanW := cleanWrap.Bounds().W
 					if cleanW <= 0 {
 						timelineW := float32(268)
@@ -1702,8 +1702,8 @@ func (h *PageHistoryView) Render(
 					return
 				}
 
-				previewCol := blockui.Scroll(c.Key("history-diff-scroll"), &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space24, previewPadX, 2*theme.Space20, previewPadX).Background(pal.Paper)
-				blockui.Probe(previewCol, "history-preview")
+				previewCol := bui.Scroll(c.Key("history-diff-scroll"), &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space24, previewPadX, 2*theme.Space20, previewPadX).Background(pal.Paper)
+				bui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()
 				previewCol.Children(func() {
@@ -1721,7 +1721,7 @@ func (h *PageHistoryView) Render(
 						if errMsg != "" {
 							ui.Column(c).FillWidth().Padding(theme.Space16).Radius(theme.RadiusMD).Background(pal.DangerSurface).Gap(theme.Space8).Children(func() {
 								ui.Text(c, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
-								retryBtn := blockui.BtnRetry(c, "history-retry", blockui.PresetOptions{})
+								retryBtn := bui.BtnRetry(c, "history-retry", bui.PresetOptions{})
 								if retryBtn.Clicked() && onRetry != nil {
 									onRetry()
 								}
@@ -1750,7 +1750,7 @@ func (h *PageHistoryView) Render(
 							}
 						}
 						firstIdx, lastIdx := 0, nDiff
-						if nDiff > historyDiffVirtThreshold && !blockui.IsProbeEnabled() {
+						if nDiff > historyDiffVirtThreshold && !bui.IsProbeEnabled() {
 							vpH := previewBounds.H
 							if vpH <= 0 {
 								vpH = 900
@@ -1817,15 +1817,15 @@ func (h *PageHistoryView) Render(
 			c.Key("history-timeline")
 			side := ui.Column(c).Width(timelineW).Shrink(0).FillHeight().Background(pal.Sidebar).
 				BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder).
-				Transition(blockui.DockedPanelTransition(true))
-			blockui.Probe(side, "history-timeline")
+				Transition(bui.DockedPanelTransition(true))
+			bui.Probe(side, "history-timeline")
 			side.Children(func() {
 				ui.Row(c).FillWidth().Height(38).PaddingX(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 					BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries))).
 						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 				})
-				blockui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space8).Children(func() {
+				bui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space8).Children(func() {
 					ui.Column(c).FillWidth().Gap(theme.Space4).Children(func() {
 						for ix, entry := range h.Entries {
 							entry := entry
@@ -1838,23 +1838,23 @@ func (h *PageHistoryView) Render(
 							}
 							btn := ui.ButtonBase(c).FillWidth().Padding(theme.Space8, theme.Space10, theme.Space8, theme.Space10).Radius(theme.RadiusMD).
 								Cursor(ui.CursorPointer).Label(lbl).
-								Transition(blockui.CascadeItemTransition(ix, true))
+								Transition(bui.CascadeItemTransition(ix, true))
 							if sel && h.revealSelected {
 								btn.ScrollIntoView()
 								h.revealSelected = false
 							}
 							rowHover := btn.Hovered()
 							rowPress := btn.Pressed()
-							blockui.ChoiceRowSurface(btn, sel, rowHover, rowPress, false)
+							bui.ChoiceRowSurface(btn, sel, rowHover, rowPress, false)
 							btn.Children(func() {
 								col := ui.Column(c).FillWidth().Gap(theme.Space4)
 								col.Children(func() {
 									ts := formatSnapshotTime(entry.Timestamp, "01-02 15:04:05")
 									ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-									blockui.FadeText(c, lbl).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+									bui.FadeText(c, lbl).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 								})
 							})
-							blockui.Probe(btn, rowID)
+							bui.Probe(btn, rowID)
 							if btn.Clicked() && onSelect != nil {
 								onSelect(entry.ID)
 							}
@@ -1867,23 +1867,23 @@ func (h *PageHistoryView) Render(
 
 	// 3. Restore confirmation modal overlay.
 	title := fmt.Sprintf(theme.Tr("恢复到「%s」？", `Restore to "%s"?`), h.selectedTimestamp())
-	blockui.ModalCard(c, "history-confirm-modal", title, &h.ConfirmOpen, 400, 0, func() {
+	bui.ModalCard(c, "history-confirm-modal", title, &h.ConfirmOpen, 400, 0, func() {
 		ui.Column(c).FillWidth().Padding(theme.Space20).Gap(theme.Space12).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-				btn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{ID: "history-restore-close", Label: theme.Tr("关闭", "Close")})
+				btn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "history-restore-close", Label: theme.Tr("关闭", "Close")})
 				if btn.Clicked() {
 					h.ConfirmOpen = false
 				}
 			})
 			ui.Text(c, theme.Tr("当前内容会保留在历史中。", "Current content will be retained in history.")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 			ui.Row(c).FillWidth().Justify(ui.End).Gap(theme.Space8).Children(func() {
-				cancelBtn := blockui.BtnCancel(c, "history-cancel-restore", blockui.PresetOptions{})
+				cancelBtn := bui.BtnCancel(c, "history-cancel-restore", bui.PresetOptions{})
 				if cancelBtn.Clicked() {
 					h.ConfirmOpen = false
 				}
 				histIc := icons.History
-				okBtn := blockui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, blockui.ButtonPrimary, false)
+				okBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, bui.ButtonPrimary, false)
 				if okBtn.Clicked() {
 					snapID := h.SelectedID
 					txt := h.SelectedText
@@ -1902,13 +1902,13 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 	if t == nil || !t.Active {
 		return
 	}
-	blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
+	bui.RegisterCornerDockItem(c, bui.CornerDockEditor, bui.CornerDockItem{
 		Key:   "history-toast",
-		Order: blockui.CornerDockOrderToast + 1,
+		Order: bui.CornerDockOrderToast + 1,
 		Render: func(c *ui.Context) {
 			pal := theme.Ocean()
 			glassShell := theme.GlassShellEnabled()
-			minW, maxW := blockui.ToastWidthBounds(colW)
+			minW, maxW := bui.ToastWidthBounds(colW)
 			card := ui.Row(c.Key("history-toast")).
 				MinWidth(minW).
 				MaxWidth(maxW).
@@ -1916,14 +1916,14 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 				Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
 				Gap(theme.Space8).
 				AlignItems(ui.Center).
-				Transition(blockui.ToastBannerTransition(t.CanUndo, c.Preferences().ReduceMotion))
-			blockui.FloatingSurface(card, blockui.FloatingPopover)
+				Transition(bui.ToastBannerTransition(t.CanUndo, c.Preferences().ReduceMotion))
+			bui.FloatingSurface(card, bui.FloatingPopover)
 			if glassShell {
 				card.Radius(theme.RadiusPill)
 			} else {
 				card.Border(1, pal.MenuBorder)
 			}
-			blockui.Probe(card, "history-toast")
+			bui.Probe(card, "history-toast")
 			card.Children(func() {
 				ui.Text(c, t.Message).
 					FontSize(theme.FontBody).
@@ -1936,11 +1936,11 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 				ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if t.CanUndo {
 						undoIc := icons.TbReset
-						undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+						undoBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:          "history-toast-undo",
 							Label:       theme.Tr("撤销恢复", "Undo restore"),
 							Leading:     &undoIc,
-							Style:       blockui.ButtonSecondary,
+							Style:       bui.ButtonSecondary,
 							CompactText: true,
 							Pill:        glassShell,
 							Height:      theme.ToastBannerActionHeight,
@@ -1954,9 +1954,9 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 					if glassShell {
 						closeRadius = theme.RadiusPill
 					}
-					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+					closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:       "history-toast-dismiss",
-						Variant:  blockui.IconPlain,
+						Variant:  bui.IconPlain,
 						Size:     theme.ToastBannerCloseSize,
 						Radius:   closeRadius,
 						IconSize: theme.IconMicro,

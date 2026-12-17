@@ -21,7 +21,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -976,7 +976,7 @@ func (s *Session) probeInlinePath(raw string) (resolvedPathTarget, bool) {
 			return entry.target, true
 		}
 	}
-	if s.host == nil || testing.Testing() || appUi.IsProbeEnabled() {
+	if s.host == nil || testing.Testing() || bui.IsProbeEnabled() {
 		epoch := s.pathProbeEpoch
 		s.pathProbeMu.Unlock()
 		res := resolvePathTargetWithAnchor(raw, noteDir, projRoot, anchor)
@@ -1679,7 +1679,7 @@ func (s *Session) runPathAction(svc ui.Services, work func(noteDir, projRoot str
 	_, hasHost := s.host.(pathOpenClassifiedHost)
 
 	asyncHost, canAsync := s.host.(pathAsyncHost)
-	if !canAsync || testing.Testing() || appUi.IsProbeEnabled() {
+	if !canAsync || testing.Testing() || bui.IsProbeEnabled() {
 		act := s.finalizeBackgroundPathAction(work(noteDir, projRoot, anchor, hasHost))
 		s.applyPreparedPathAction(svc, act)
 		return
@@ -1935,7 +1935,7 @@ func findInlinePathCandidateAtPoint(spans []model.Span, plain string, lay *ui.Te
 		return inlinePathCandidate{}, ui.Rect{}, false
 	}
 	for _, cand := range cands {
-		rects := appUi.RichLinkRects(lay, plain, appUi.RichLinkRange{Start: cand.start, End: cand.end})
+		rects := bui.RichLinkRects(lay, plain, bui.RichLinkRange{Start: cand.start, End: cand.end})
 		for _, rect := range rects {
 			if rect.Contains(localPt.X, localPt.Y) {
 				return cand, rect, true
@@ -1964,18 +1964,18 @@ func formatResolvedPathTooltip(res resolvedPathTarget) string {
 	return res.absPath
 }
 
-func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *ui.TextLayout, textOrigin ui.Point, ptrWin ui.Point, cmdActive bool) (appUi.RichLinkRange, bool) {
+func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *ui.TextLayout, textOrigin ui.Point, ptrWin ui.Point, cmdActive bool) (bui.RichLinkRange, bool) {
 	if !cmdActive || s == nil || s.previewMedia != nil || lay == nil || s.hasMenuPopupOpen() || s.lightbox.Open {
-		return appUi.RichLinkRange{}, false
+		return bui.RichLinkRange{}, false
 	}
 	localPt := ui.Point{X: ptrWin.X - textOrigin.X, Y: ptrWin.Y - textOrigin.Y}
 	cand, localRect, ok := findInlinePathCandidateAtPoint(spans, plain, lay, localPt)
 	if !ok {
-		return appUi.RichLinkRange{}, false
+		return bui.RichLinkRange{}, false
 	}
 	res, ready := s.probeInlinePath(cand.raw)
 	if !ready || !res.exists {
-		return appUi.RichLinkRange{}, false
+		return bui.RichLinkRange{}, false
 	}
 	s.framePathHover = &hoveredPathTooltip{
 		rect: ui.Rect{
@@ -1987,7 +1987,7 @@ func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *
 		display: formatResolvedPathTooltip(res),
 		isDir:   res.isDir,
 	}
-	return appUi.RichLinkRange{
+	return bui.RichLinkRange{
 		Start:        cand.start,
 		End:          cand.end,
 		URL:          encodeInlinePathLink(cand.raw),
@@ -2089,7 +2089,7 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 		}
 		localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
 		for _, lr := range blockLinkRanges(&cellBlock) {
-			for _, rect := range appUi.RichLinkRects(lay, plain, lr) {
+			for _, rect := range bui.RichLinkRects(lay, plain, lr) {
 				if rect.Contains(localPt.X, localPt.Y) {
 					return lr.URL
 				}
@@ -2103,7 +2103,7 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 	}
 	localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
 	for _, lr := range blockLinkRanges(b) {
-		for _, rect := range appUi.RichLinkRects(lay, plain, lr) {
+		for _, rect := range bui.RichLinkRects(lay, plain, lr) {
 			if rect.Contains(localPt.X, localPt.Y) {
 				return lr.URL
 			}
@@ -2275,22 +2275,22 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	if !theme.IsMacOS() {
 		trigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 	}
-	margin := appUi.MenuPx(theme.Space8)
-	outerMargin := appUi.MenuPx(theme.Space12)
-	offset := appUi.MenuPx(theme.TooltipOffset)
-	fontSmall := appUi.MenuPx(theme.FontSmall)
-	lineSmall := appUi.MenuPx(theme.LineSmall)
-	padY := appUi.MenuPx(theme.Space4)
-	padX := appUi.MenuPx(theme.Space10)
-	gap := appUi.MenuPx(theme.Space6)
+	margin := bui.MenuPx(theme.Space8)
+	outerMargin := bui.MenuPx(theme.Space12)
+	offset := bui.MenuPx(theme.TooltipOffset)
+	fontSmall := bui.MenuPx(theme.FontSmall)
+	lineSmall := bui.MenuPx(theme.LineSmall)
+	padY := bui.MenuPx(theme.Space4)
+	padX := bui.MenuPx(theme.Space10)
+	gap := bui.MenuPx(theme.Space6)
 
-	maxW := min(appUi.MenuPx(520), max(vp.W-2*outerMargin, 0))
-	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, appUi.MenuPx(320)), appUi.MenuPx(theme.TooltipHeight))
+	maxW := min(bui.MenuPx(520), max(vp.W-2*outerMargin, 0))
+	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, bui.MenuPx(320)), bui.MenuPx(theme.TooltipHeight))
 	if glassShell {
 		maxW = max(vp.W-2*margin, 0)
 		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: fontSmall, Weight: theme.WeightControl})
 		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: fontSmall, Weight: theme.WeightRegular})
-		estW = min(maxW, triggerW+pathW+2*padX+gap+appUi.MenuPx(theme.Space2))
+		estW = min(maxW, triggerW+pathW+2*padX+gap+bui.MenuPx(theme.Space2))
 		estH = lineSmall + 2*padY + 1
 	} else if maxW > 0 {
 		estW = min(estW, maxW)
@@ -2306,11 +2306,11 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		pill := appUi.FloatingSurface(
+		pill := bui.FloatingSurface(
 			ui.Row(c.Key("inline-path-tooltip")).Absolute().Left(x).Top(y).MaxWidth(maxW).
 				Padding(padY, padX).Gap(gap).AlignItems(ui.Center).
-				IgnoreInput(true).Transition(appUi.TooltipFadeTransition()),
-			appUi.FloatingTooltip,
+				IgnoreInput(true).Transition(bui.TooltipFadeTransition()),
+			bui.FloatingTooltip,
 		).Radius(theme.RadiusPill)
 		if glassShell {
 			pill.Width(estW)

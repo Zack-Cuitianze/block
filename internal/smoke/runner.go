@@ -18,7 +18,7 @@ import (
 	"block/internal/modals"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,18 +47,18 @@ const popupSettle = 200 * time.Millisecond
 func clickTarget(tt *ui.Tester, id string) error {
 	tt.Frame()
 	tt.Advance(popupSettle)
-	r, ok := blockui.TargetBounds(id)
+	r, ok := bui.TargetBounds(id)
 	if !ok {
 		return fmt.Errorf("probe %q not found in frame", id)
 	}
 	cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
-	blockui.SetSmokeStep(&ui.Point{X: cx, Y: cy}, id)
+	bui.SetSmokeStep(&ui.Point{X: cx, Y: cy}, id)
 	tt.ClickAt(cx, cy)
 	return nil
 }
 
 func rightClickTarget(tt *ui.Tester, id string) error {
-	r, ok := blockui.TargetBounds(id)
+	r, ok := bui.TargetBounds(id)
 	if !ok {
 		return fmt.Errorf("probe %q not found for right-click", id)
 	}
@@ -103,9 +103,9 @@ func RunAll(baseTempDir string) (*Report, error) {
 	}
 
 	theme.SetLanguage(model.LangZh)
-	blockui.ResetSmoke()
-	blockui.EnableSmokeMode()
-	defer blockui.DisableSmokeMode()
+	bui.ResetSmoke()
+	bui.EnableSmokeMode()
+	defer bui.DisableSmokeMode()
 
 	if err := installSmokePluginFixture(baseTempDir, dataDir); err != nil {
 		return nil, fmt.Errorf("installSmokePluginFixture: %w", err)
@@ -139,7 +139,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 	}
 
 	runStep := func(idx int, name string, fn func() (string, error)) error {
-		blockui.SetSmokeStep(nil, fmt.Sprintf("[%d/26] %s", idx, name))
+		bui.SetSmokeStep(nil, fmt.Sprintf("[%d/26] %s", idx, name))
 		t0 := time.Now()
 		detail, err := fn()
 		dur := time.Since(t0)
@@ -154,7 +154,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			sr.Detail = err.Error()
 			rep.FailedCount++
 			rep.Steps = append(rep.Steps, sr)
-			blockui.SetSmokeFinished(false, fmt.Sprintf("Step %d failed: %v", idx, err))
+			bui.SetSmokeFinished(false, fmt.Sprintf("Step %d failed: %v", idx, err))
 			return fmt.Errorf("step %d (%s): %w", idx, name, err)
 		}
 		rep.PassedCount++
@@ -214,7 +214,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !sess.IsSlashMenuOpen() {
 			return "", fmt.Errorf("expected slash menu open after '/'")
 		}
-		menuRect, ok := blockui.TargetBounds("block-menu")
+		menuRect, ok := bui.TargetBounds("block-menu")
 		if !ok || menuRect.H <= 0 {
 			return "", fmt.Errorf("block-menu bounds missing")
 		}
@@ -299,7 +299,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		sess.SelectRange(todoIdx, 0, todoIdx, 4)
 		tt.Frame()
 		tt.Advance(popupSettle)
-		if _, ok := blockui.TargetBounds("selection-toolbar"); !ok {
+		if _, ok := bui.TargetBounds("selection-toolbar"); !ok {
 			return "", fmt.Errorf("selection-toolbar not visible")
 		}
 		if err := clickTarget(tt, "tb-bold"); err != nil {
@@ -336,14 +336,14 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "tb-palette"); err != nil {
 			return "", err
 		}
-		if r, ok := blockui.TargetBounds("palette-panel"); !ok || r.X < 0 || r.Y < 0 || r.X+r.W > 1200 {
+		if r, ok := bui.TargetBounds("palette-panel"); !ok || r.X < 0 || r.Y < 0 || r.X+r.W > 1200 {
 			return "", fmt.Errorf("palette-panel out of bounds: %+v", r)
 		}
 		// Link card popover
 		if err := clickTarget(tt, "tb-link"); err != nil {
 			return "", err
 		}
-		if r, ok := blockui.TargetBounds("format-link-card"); !ok || r.X < 0 || r.Y < 0 || r.X+r.W > 1200 {
+		if r, ok := bui.TargetBounds("format-link-card"); !ok || r.X < 0 || r.Y < 0 || r.X+r.W > 1200 {
 			return "", fmt.Errorf("format-link-card out of bounds: %+v", r)
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -354,21 +354,21 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "titlebar-more"); err != nil {
 			return "", err
 		}
-		if r, ok := blockui.TargetBounds("page-more-menu"); !ok || r.X < 0 || r.X+r.W > 1200 {
+		if r, ok := bui.TargetBounds("page-more-menu"); !ok || r.X < 0 || r.X+r.W > 1200 {
 			return "", fmt.Errorf("page-more-menu out of viewport: %+v", r)
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 
 		// Brand menu drops below the mark when visible (hidden at narrow single-row glass widths to preserve drag room).
-		if markR, ok := blockui.TargetBounds("app-brand-mark"); ok {
+		if markR, ok := bui.TargetBounds("app-brand-mark"); ok {
 			if err := clickTarget(tt, "app-brand-mark"); err != nil {
 				return "", err
 			}
-			if r, ok := blockui.TargetBounds("brand-menu"); !ok || r.X < 0 || r.Y < markR.Y+markR.H {
+			if r, ok := bui.TargetBounds("brand-menu"); !ok || r.X < 0 || r.Y < markR.Y+markR.H {
 				return "", fmt.Errorf("brand-menu not below its mark: mark=%+v menu=%+v", markR, r)
 			}
-			if _, ok := blockui.TargetBounds("brand-about"); !ok {
+			if _, ok := bui.TargetBounds("brand-about"); !ok {
 				return "", fmt.Errorf("brand-menu rows missing")
 			}
 			tt.Key(0, ui.KeyEscape)
@@ -376,14 +376,14 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 
 		// Upward notebook switcher above footer trigger
-		swTrig, ok := blockui.TargetBounds("notebook-switcher")
+		swTrig, ok := bui.TargetBounds("notebook-switcher")
 		if !ok {
 			return "", fmt.Errorf("notebook-switcher missing")
 		}
 		if err := clickTarget(tt, "notebook-switcher"); err != nil {
 			return "", err
 		}
-		swPop, ok := blockui.TargetBounds("notebook-switcher-pop")
+		swPop, ok := bui.TargetBounds("notebook-switcher-pop")
 		if !ok || swPop.Y+swPop.H > swTrig.Y+4 {
 			return "", fmt.Errorf("expected notebook-switcher-pop above trigger: pop=%+v trig=%+v", swPop, swTrig)
 		}
@@ -395,7 +395,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := rightClickTarget(tt, rowKey); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("tree-menu-pop"); !ok {
+		if _, ok := bui.TargetBounds("tree-menu-pop"); !ok {
 			return "", fmt.Errorf("tree-menu-pop missing after right-click")
 		}
 		// Let the 160ms popup enter motion finish before acting on its rows.
@@ -403,7 +403,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "tree-move-row"); err != nil {
 			return "", err
 		}
-		movePop, ok := blockui.TargetBounds("tree-move-pop")
+		movePop, ok := bui.TargetBounds("tree-move-pop")
 		if !ok || movePop.X < 0 || movePop.X+movePop.W > 1200 {
 			return "", fmt.Errorf("tree-move-pop out of viewport: %+v", movePop)
 		}
@@ -436,7 +436,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !sess.FirstLineDeleteArmed() {
 			return "", fmt.Errorf("expected FirstLineDeleteArmed on first Backspace")
 		}
-		if _, ok := blockui.TargetBounds("first-line-delete-badge"); !ok {
+		if _, ok := bui.TargetBounds("first-line-delete-badge"); !ok {
 			return "", fmt.Errorf("expected first-line-delete-badge probe")
 		}
 		tt.Key(0, ui.KeyBackspace)
@@ -505,8 +505,8 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Frame()
 		// 1200px window minus the sidebar is below the wide-rail threshold
 		// (672+72 body + 232 rail + 14 gutter), so the card sits in the block foot.
-		_, railOK := blockui.TargetBounds("annotation-rail")
-		_, cardOK := blockui.TargetBounds("annotation-card-" + ann.ID)
+		_, railOK := bui.TargetBounds("annotation-rail")
+		_, cardOK := bui.TargetBounds("annotation-card-" + ann.ID)
 		if !railOK && !cardOK {
 			return "", fmt.Errorf("expected annotation rail or block-foot card visible")
 		}
@@ -542,7 +542,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if len(sess.Outline()) != 4 {
 			return "", fmt.Errorf("expected 4 outline items, got %d", len(sess.Outline()))
 		}
-		railRect, ok := blockui.TargetBounds("outline-rail")
+		railRect, ok := bui.TargetBounds("outline-rail")
 		if !ok {
 			return "", fmt.Errorf("outline-rail missing at 1400px")
 		}
@@ -559,7 +559,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// Shrink below 960px -> outline rail must auto-hide!
 		tt.SetSize(820, 780)
 		tt.Advance(popupSettle)
-		if _, stillVisible := blockui.TargetBounds("outline-rail"); stillVisible {
+		if _, stillVisible := bui.TargetBounds("outline-rail"); stillVisible {
 			return "", fmt.Errorf("expected outline-rail hidden below 960px")
 		}
 		tt.SetSize(1200, 780)
@@ -630,7 +630,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "sidebar-toggle"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("sidebar-drawer-scrim"); !ok {
+		if _, ok := bui.TargetBounds("sidebar-drawer-scrim"); !ok {
 			return "", fmt.Errorf("expected sidebar-drawer-scrim in narrow drawer mode")
 		}
 		if err := clickTarget(tt, "sidebar-drawer-scrim"); err != nil {
@@ -655,7 +655,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !ws.Modals().IsFeedbackOpen() {
 			return "", fmt.Errorf("expected feedback panel open")
 		}
-		if _, ok := blockui.TargetBounds("feedback-side-panel"); !ok {
+		if _, ok := bui.TargetBounds("feedback-side-panel"); !ok {
 			return "", fmt.Errorf("expected feedback panel docked on the right")
 		}
 		if err := clickTarget(tt, "feedback-message"); err != nil {
@@ -706,7 +706,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Advance(popupSettle)
-		if _, ok := blockui.TargetBounds("settings-ignore-search"); !ok {
+		if _, ok := bui.TargetBounds("settings-ignore-search"); !ok {
 			return "", fmt.Errorf("expected settings-ignore-search section")
 		}
 		if err := clickTarget(tt, "settings-folder-rule-add"); err != nil {
@@ -766,7 +766,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Advance(popupSettle)
 		if err := waitUntil(time.Second, func() bool {
 			tt.Advance(popupSettle)
-			_, ok := blockui.TargetBounds("ai-cover-settings")
+			_, ok := bui.TargetBounds("ai-cover-settings")
 			return ok
 		}); err != nil {
 			return "", fmt.Errorf("unconfigured AI cover did not render: %w", err)
@@ -812,7 +812,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "ai-deck-trigger"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("ai-deck"); !ok {
+		if _, ok := bui.TargetBounds("ai-deck"); !ok {
 			return "", fmt.Errorf("expected ai-deck popup open")
 		}
 		_ = clickTarget(tt, "ai-backend-Builtin")
@@ -829,7 +829,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Type("@")
-		if _, ok := blockui.TargetBounds("ai-ref-picker"); !ok {
+		if _, ok := bui.TargetBounds("ai-ref-picker"); !ok {
 			return "", fmt.Errorf("expected ai-ref-picker for 1200+ files")
 		}
 		// IME composition Enter must not submit
@@ -843,7 +843,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Type("/searchNotes")
-		if _, ok := blockui.TargetBounds("ai-skill-picker"); !ok {
+		if _, ok := bui.TargetBounds("ai-skill-picker"); !ok {
 			return "", fmt.Errorf("expected ai-skill-picker on '/'")
 		}
 		tt.Key(0, ui.KeyEnter)
@@ -863,7 +863,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "ai-process-toggle"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("ai-process-steps"); !ok {
+		if _, ok := bui.TargetBounds("ai-process-steps"); !ok {
 			return "", fmt.Errorf("expected ai-process-steps expanded")
 		}
 
@@ -924,7 +924,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 	if err := runStep(14, "About modal & Performance 7-category Treemap (60GiB sparse)", func() (string, error) {
 		ws.Modals().OpenAbout()
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("about-modal"); !ok {
+		if _, ok := bui.TargetBounds("about-modal"); !ok {
 			return "", fmt.Errorf("expected about-modal open")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -949,7 +949,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		ws.Modals().RefreshPerformanceDisk(nbDir)
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("perf-treemap"); !ok {
+		if _, ok := bui.TargetBounds("perf-treemap"); !ok {
 			return "", fmt.Errorf("expected perf-treemap rendered")
 		}
 		cats := ws.Modals().PerformanceCategories()
@@ -983,7 +983,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected immediate second hotkey (<180ms) debounced")
 		}
 		ttQuick := ui.NewTester(qn.RenderView, 440, 520)
-		if _, ok := blockui.TargetBounds("quick-note-editor"); !ok {
+		if _, ok := bui.TargetBounds("quick-note-editor"); !ok {
 			return "", fmt.Errorf("expected quick-note-editor rendered")
 		}
 		qn.SetText("# Quick Capture\n\nSaved from floating panel.\n")
@@ -1054,14 +1054,14 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.SetSize(680, 720)
 		tt.Frame()
 		tt.Advance(popupSettle)
-		if _, sideDocked := blockui.TargetBounds("sidebar"); sideDocked {
+		if _, sideDocked := bui.TargetBounds("sidebar"); sideDocked {
 			return "", fmt.Errorf("expected left sidebar yielded at 680px when AI chat is docked")
 		}
 		if err := clickTarget(tt, "tb-more"); err != nil {
 			return "", fmt.Errorf("expected tb-more overflow button in narrow column: %w", err)
 		}
 		tt.Advance(popupSettle)
-		if _, ok := blockui.TargetBounds("toolbar-more-menu"); !ok {
+		if _, ok := bui.TargetBounds("toolbar-more-menu"); !ok {
 			return "", fmt.Errorf("expected toolbar-more-menu open after clicking tb-more")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -1072,14 +1072,14 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Advance(popupSettle)
-		if _, ok := blockui.TargetBounds("sidebar-drawer-scrim"); !ok {
+		if _, ok := bui.TargetBounds("sidebar-drawer-scrim"); !ok {
 			return "", fmt.Errorf("expected sidebar-drawer-scrim open")
 		}
 		if err := clickTarget(tt, "tree-row:"+firstNotePath); err != nil {
 			return "", err
 		}
 		tt.Advance(popupSettle)
-		if _, stillOpen := blockui.TargetBounds("sidebar-drawer-scrim"); stillOpen {
+		if _, stillOpen := bui.TargetBounds("sidebar-drawer-scrim"); stillOpen {
 			return "", fmt.Errorf("expected sidebar drawer auto-closed after opening file")
 		}
 
@@ -1104,13 +1104,13 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Frame()
 
 		// Empty-block caret hint keycaps (`/` `、`)
-		if _, ok := blockui.TargetBounds("empty-hint-menu-keys"); !ok {
+		if _, ok := bui.TargetBounds("empty-hint-menu-keys"); !ok {
 			return "", fmt.Errorf("expected empty-hint-menu-keys on focused empty paragraph")
 		}
 
 		// Nested list ancestor guide hairline
 		nestedID := sess.Doc().Blocks[2].ID
-		if _, ok := blockui.TargetBounds(fmt.Sprintf("list-guide-%d-0", nestedID)); !ok {
+		if _, ok := bui.TargetBounds(fmt.Sprintf("list-guide-%d-0", nestedID)); !ok {
 			return "", fmt.Errorf("expected list-guide-%d-0 on nested list item", nestedID)
 		}
 
@@ -1118,7 +1118,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "callout-icon"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("callout-kind-menu"); !ok {
+		if _, ok := bui.TargetBounds("callout-kind-menu"); !ok {
 			return "", fmt.Errorf("expected callout-kind-menu open")
 		}
 		if err := clickTarget(tt, "callout-opt-3"); err != nil {
@@ -1133,7 +1133,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Frame()
 		tt.Type("/ai")
 		tt.Key(0, ui.KeyEnter)
-		if _, ok := blockui.TargetBounds("inline-ai"); !ok {
+		if _, ok := bui.TargetBounds("inline-ai"); !ok {
 			return "", fmt.Errorf("expected inline-ai open after /ai")
 		}
 		if err := clickTarget(tt, "ai-saved-star-0"); err != nil {
@@ -1147,7 +1147,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("inline-ai-preview"); !ok {
+		if _, ok := bui.TargetBounds("inline-ai-preview"); !ok {
 			return "", fmt.Errorf("expected inline-ai-preview on paper")
 		}
 		if err := clickTarget(tt, "ai-accept"); err != nil {
@@ -1182,7 +1182,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("image-preview-stage"); !ok {
+		if _, ok := bui.TargetBounds("image-preview-stage"); !ok {
 			return "", fmt.Errorf("expected image-preview-stage for .png")
 		}
 		if err := clickTarget(tt, "tb-img-zoom-in"); err != nil {
@@ -1201,13 +1201,13 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("svg-preview-stage"); !ok {
+		if _, ok := bui.TargetBounds("svg-preview-stage"); !ok {
 			return "", fmt.Errorf("expected svg-preview-stage for .svg")
 		}
 		if err := clickTarget(tt, "svg-mode-source"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("source-editor"); !ok {
+		if _, ok := bui.TargetBounds("source-editor"); !ok {
 			return "", fmt.Errorf("expected source-editor after switching SVG to Source mode")
 		}
 
@@ -1220,16 +1220,16 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("html-preview-stage"); !ok {
+		if _, ok := bui.TargetBounds("html-preview-stage"); !ok {
 			return "", fmt.Errorf("expected html-preview-stage for .html")
 		}
-		if _, ok := blockui.TargetBounds("html-browser"); !ok {
+		if _, ok := bui.TargetBounds("html-browser"); !ok {
 			return "", fmt.Errorf("expected html-browser button in titlebar for .html")
 		}
 		if err := clickTarget(tt, "html-mode-source"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("source-editor"); !ok {
+		if _, ok := bui.TargetBounds("source-editor"); !ok {
 			return "", fmt.Errorf("expected source-editor after switching HTML to Source mode")
 		}
 
@@ -1259,7 +1259,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("blocked-file-view"); !ok {
+		if _, ok := bui.TargetBounds("blocked-file-view"); !ok {
 			return "", fmt.Errorf("expected blocked-file-view for binary file")
 		}
 
@@ -1298,7 +1298,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !ws.IsPageHistoryOpen() {
 			return "", fmt.Errorf("expected full-window Page History open")
 		}
-		if _, ok := blockui.TargetBounds("history-view"); !ok {
+		if _, ok := bui.TargetBounds("history-view"); !ok {
 			return "", fmt.Errorf("expected history-view probe")
 		}
 		// Toggle clean mode & back to diff mode, select older snapshot (history-snap-1), restore -> confirm!
@@ -1327,7 +1327,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected restored Version One, got %q", got)
 		}
 		// Post-restore toast undo (`history-toast-undo`) restores Version Two!
-		if _, ok := blockui.TargetBounds("history-toast-undo"); !ok {
+		if _, ok := bui.TargetBounds("history-toast-undo"); !ok {
 			return "", fmt.Errorf("expected history-toast-undo card in corner dock")
 		}
 		if err := clickTarget(tt, "history-toast-undo"); err != nil {
@@ -1400,7 +1400,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected full-window export stage open")
 		}
 		for _, id := range []string{"export-view", "export-back", "export-stage", "export-options", "export-save"} {
-			if _, ok := blockui.TargetBounds(id); !ok {
+			if _, ok := bui.TargetBounds(id); !ok {
 				return "", fmt.Errorf("expected probe %q in A-Export view", id)
 			}
 		}
@@ -1421,12 +1421,12 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "export-style-journal"); err != nil {
 			return "", err
 		}
-		if optRect, ok := blockui.TargetBounds("export-options"); ok {
+		if optRect, ok := bui.TargetBounds("export-options"); ok {
 			tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, 400)
 			tt.Frame()
 		}
 		for _, id := range []string{"export-title-toggle", "export-watermark"} {
-			if _, ok := blockui.TargetBounds(id); !ok {
+			if _, ok := bui.TargetBounds(id); !ok {
 				return "", fmt.Errorf("expected probe %q in A-Export view", id)
 			}
 		}
@@ -1504,7 +1504,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 
 		baseline := make(map[string]ui.Rect, len(trackedProbes))
 		for _, id := range trackedProbes {
-			r, ok := blockui.TargetBounds(id)
+			r, ok := bui.TargetBounds(id)
 			if !ok {
 				return "", fmt.Errorf("missing baseline probe %q in rich note", id)
 			}
@@ -1514,7 +1514,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		assertNoShift := func(contextLabel string) error {
 			for _, id := range trackedProbes {
 				base := baseline[id]
-				cur, ok := blockui.TargetBounds(id)
+				cur, ok := bui.TargetBounds(id)
 				if !ok {
 					return fmt.Errorf("probe %q vanished during %s", id, contextLabel)
 				}
@@ -1544,7 +1544,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 					return "", err
 				}
 				tt.Frame()
-				if _, ok := blockui.TargetBounds("image-toolbar"); !ok {
+				if _, ok := bui.TargetBounds("image-toolbar"); !ok {
 					return "", fmt.Errorf("expected floating image-toolbar overlay when image block focused")
 				}
 				if err := assertNoShift("image-toolbar-focus"); err != nil {
@@ -1725,7 +1725,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Key(0, ui.KeyEnter)
 		if err := waitUntil(2*time.Second, func() bool {
 			tt.Frame()
-			_, ok := blockui.TargetBounds("ai-accept")
+			_, ok := bui.TargetBounds("ai-accept")
 			return ok
 		}); err != nil {
 			return "", fmt.Errorf("live Inline AI SSE timeout: %w", err)
@@ -1752,7 +1752,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// 统一发送 runs in the background; wait for the accept button.
 		if err := waitUntil(3*time.Second, func() bool {
 			tt.Frame()
-			_, ok := blockui.TargetBounds("ann-accept-" + ann.ID)
+			_, ok := bui.TargetBounds("ann-accept-" + ann.ID)
 			return ok
 		}); err != nil {
 			return "", fmt.Errorf("expected ann-accept-%s after 统一发送: %w", ann.ID, err)
@@ -1778,7 +1778,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		ttQuick.Frame()
 
 		for _, id := range []string{"quick-slot-0", "quick-slot-1", "quick-slot-2", "save-to-note", "quick-note-editor"} {
-			if _, ok := blockui.TargetBounds(id); !ok {
+			if _, ok := bui.TargetBounds(id); !ok {
 				return "", fmt.Errorf("missing Quick Note probe %q", id)
 			}
 		}
@@ -1818,7 +1818,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// 1) AI tab: verify AI 与本机 Agent split rail + 普通功能 -> 标注功能 trigger.
 		ws.OpenSettings("ai")
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("annotation-model-trigger"); !ok {
+		if _, ok := bui.TargetBounds("annotation-model-trigger"); !ok {
 			return "", fmt.Errorf("missing annotation-model-trigger in AI settings")
 		}
 
@@ -1828,7 +1828,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
 			return "", err
 		}
-		if _, ok := blockui.TargetBounds("font-picker-menu"); !ok {
+		if _, ok := bui.TargetBounds("font-picker-menu"); !ok {
 			return "", fmt.Errorf("missing anchored font-picker-menu popover")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -1846,7 +1846,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			"settings-keycap-new",
 			"settings-keycap-ai",
 		} {
-			b, ok := blockui.TargetBounds(id)
+			b, ok := bui.TargetBounds(id)
 			if !ok {
 				return "", fmt.Errorf("missing shortcut row %q", id)
 			}
@@ -1872,7 +1872,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		tt.Key(ui.Alt|ui.Shift, ui.KeyQ)
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("settings-shortcut-conflict-notice"); !ok {
+		if _, ok := bui.TargetBounds("settings-shortcut-conflict-notice"); !ok {
 			return "", fmt.Errorf("expected settings-shortcut-conflict-notice on duplicate chord")
 		}
 
@@ -1928,14 +1928,14 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
-		if _, ok := blockui.TargetBounds("history-error-action"); !ok {
+		if _, ok := bui.TargetBounds("history-error-action"); !ok {
 			return "", fmt.Errorf("expected history-error-action (重新对比) when note changes externally on disk")
 		}
 		if err := clickTarget(tt, "history-error-action"); err != nil {
 			return "", err
 		}
 		tt.Frame()
-		if _, stillConflict := blockui.TargetBounds("history-error-action"); stillConflict {
+		if _, stillConflict := bui.TargetBounds("history-error-action"); stillConflict {
 			return "", fmt.Errorf("expected external conflict banner cleared after clicking 重新对比")
 		}
 
@@ -1964,7 +1964,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		return rep, err
 	}
 
-	blockui.SetSmokeFinished(true, "All 26 acceptance steps passed")
+	bui.SetSmokeFinished(true, "All 26 acceptance steps passed")
 	rep.TotalTime = time.Since(startAll)
 	return rep, nil
 }

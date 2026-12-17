@@ -10,7 +10,7 @@ import (
 	"block/internal/icons"
 	"block/internal/modals"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
@@ -70,7 +70,7 @@ func planTitlebarUpdate(c *ui.Context, bar ui.Element, p TitlebarProps) titlebar
 		}
 		slot.target = 2*theme.Space8 + icon + theme.Space6 + w + slot.gap
 	}
-	slot.shown = blockui.SpringPanelTo(bar, "update-width", slot.target)
+	slot.shown = bui.SpringPanelTo(bar, "update-width", slot.target)
 	return slot
 }
 
@@ -117,10 +117,10 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 		return
 	}
 
-	opts := blockui.ActionButtonOptions{
+	opts := bui.ActionButtonOptions{
 		ID:                "titlebar-update-action",
 		Label:             titlebarUpdateLabel(snap),
-		Style:             blockui.ButtonGhost,
+		Style:             bui.ButtonGhost,
 		Width:             p.updateSlot.target - p.updateSlot.gap,
 		TabularLabelWidth: p.updateSlot.numberW,
 		Height:            theme.HeightChrome,
@@ -132,22 +132,22 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 		opts.Radius = theme.RadiusPill
 	}
 	var action func()
-	var tooltipRows []blockui.TooltipRow
+	var tooltipRows []bui.TooltipRow
 	switch snap.Status {
 	case updater.StatusDownloading:
-		row1 := blockui.TooltipRow{
+		row1 := bui.TooltipRow{
 			Trigger: theme.Tr("正在下载更新", "Downloading update"),
 		}
 		if snap.LatestVersion != "" {
 			row1.Trigger = theme.Tr("正在下载", "Downloading")
 			row1.Badge = "v" + snap.LatestVersion
-			row1.BadgeTone = blockui.TooltipToneAccent
+			row1.BadgeTone = bui.TooltipToneAccent
 			row1.BadgeMono = true
 		}
 		tooltipRows = append(tooltipRows, row1)
 		speed, remaining := modals.UpdaterDownloadRate(snap, theme.IsEn())
 		if speed != "" || remaining != "" {
-			tooltipRows = append(tooltipRows, blockui.TooltipRow{
+			tooltipRows = append(tooltipRows, bui.TooltipRow{
 				Badge:     speed,
 				BadgeMono: true,
 				Detail:    remaining,
@@ -155,21 +155,21 @@ func renderTitlebarUpdateButton(c *ui.Context, p TitlebarProps, settled bool) {
 		}
 		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " " + opts.Label
 		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
-			blockui.UpdateProgressRing(c, size, snap.Percent)
+			bui.UpdateProgressRing(c, size, snap.Percent)
 		}
 		action = p.OnOpenUpdater
 	case updater.StatusReady:
 		refresh := icons.Refresh
 		opts.Leading = &refresh
-		opts.Style = blockui.ButtonPrimary
+		opts.Style = bui.ButtonPrimary
 		action = p.OnInstallUpdate
 	case updater.StatusInstalling:
 		opts.Loading = true
 	}
-	btn := blockui.ActionButtonWithOptions(c, opts).Shrink(0)
+	btn := bui.ActionButtonWithOptions(c, opts).Shrink(0)
 	if settled && len(tooltipRows) > 0 {
-		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
+		bui.RichTooltip(c, btn, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
 			Rows:      tooltipRows,
 		})
 	}

@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -430,9 +430,9 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 			CaretWidth(2).
 			FocusRing(false).
 			ReadOnly(readOnly)
-		appUi.AutoHideScrollbars(c, in)
-		appUi.InputEditMenu(in)
-		appUi.Probe(in, "editor-inline-title")
+		bui.AutoHideScrollbars(c, in)
+		bui.InputEditMenu(in)
+		bui.Probe(in, "editor-inline-title")
 
 		if ib := in.Bounds(); ib.W > 0 {
 			s.inlineTitleInputRect = ib
@@ -451,7 +451,7 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 				s.inlineTitlePendingPaste = sanitizeInlineTitle(text)
 				return true
 			})
-			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+			in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter {
 					if k.Mods != 0 {
 						return true
@@ -631,10 +631,10 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 						Grow(1).
 						MinWidth(0)
 					shrinkZero := float32(0)
-					revertBtn := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+					revertBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:          "editor-inline-title-revert",
 						Label:       theme.Tr("恢复原名", "Revert"),
-						Style:       appUi.ButtonGhost,
+						Style:       bui.ButtonGhost,
 						Height:      theme.HeightMicro,
 						PaddingX:    theme.Space8,
 						Radius:      theme.RadiusXS,

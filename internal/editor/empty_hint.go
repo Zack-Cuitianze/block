@@ -5,7 +5,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,7 +87,7 @@ func (s *Session) paintWritingBand(line ui.Element, b *model.Block, empty bool, 
 		band := ui.Rect{X: r.X + left, Y: r.Y - pad, W: max(0, r.W-left+bleed), H: r.H + 2*pad}
 		p.Fill(band, fill, theme.RadiusSM)
 		if empty {
-			appUi.RecordBounds("empty-line-band", band)
+			bui.RecordBounds("empty-line-band", band)
 		}
 	})
 }
@@ -118,16 +118,16 @@ func (s *Session) renderEmptyHintRow(c *ui.Context, hint *emptyHintSpec, fontSiz
 			keys := ui.Row(c.Key("empty-hint-menu-keys")).AlignItems(ui.Center).Gap(theme.Space6)
 			keys.Children(func() {
 				if s.minimal {
-					appUi.Keycap(c, "/")
+					bui.Keycap(c, "/")
 				} else {
-					appUi.Keycap(c, "/")
+					bui.Keycap(c, "/")
 					if !theme.IsEn() {
-						appUi.Keycap(c, "、")
+						bui.Keycap(c, "、")
 					}
 					ui.Text(c, theme.Tr("菜单", "Menu")).FontSize(s.scale(theme.FontSmall)).TextColor(hintCol).SingleLine()
 				}
 			})
-			appUi.Probe(keys, "empty-hint-menu-keys")
+			bui.Probe(keys, "empty-hint-menu-keys")
 		}
 	})
 }

@@ -14,7 +14,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,10 +24,10 @@ func renderGlassScrollEdges(c *ui.Context, key string, scroll *ui.ScrollState, b
 		return
 	}
 	if scroll.Y > 0.5 {
-		internalui.GlassTopScrollEdge(c, key+"-top", bg).Height(theme.Space16)
+		bui.GlassTopScrollEdge(c, key+"-top", bg).Height(theme.Space16)
 	}
 	if scroll.Y < scroll.MaxY-0.5 {
-		internalui.GlassBottomScrollEdge(c, key+"-bottom", bg, theme.Space16).ZIndex(4)
+		bui.GlassBottomScrollEdge(c, key+"-bottom", bg, theme.Space16).ZIndex(4)
 	}
 }
 
@@ -102,16 +102,16 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
 	title := theme.Tr("关于 Block", "About Block")
-	internalui.ModalCard(c, "about-modal", title, &open, 344, 0, func() {
+	bui.ModalCard(c, "about-modal", title, &open, 344, 0, func() {
 		ui.Column(c).FillWidth().Padding(theme.Space24, theme.Space20, theme.Space20, theme.Space20).Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Absolute().Top(theme.Space10).Right(theme.Space10).Children(func() {
-				if internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{ID: "about-close", Label: theme.Tr("关闭", "Close")}).Clicked() {
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "about-close", Label: theme.Tr("关闭", "Close")}).Clicked() {
 					m.CloseAbout()
 				}
 			})
 			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				emblem := ui.Image(c.Key("about-emblem"), aboutLogo()).Size(76, 76).Margin(0, 0, theme.Space4, 0)
-				internalui.Probe(emblem, "about-emblem")
+				bui.Probe(emblem, "about-emblem")
 				ui.Text(c, "Block").FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 
 				ver := updater.CurrentVersion()
@@ -137,12 +137,12 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 					}
 				}
 				if theme.GlassShellEnabled() {
-					internalui.GlassControlSurface(verBtn, verHover, verPress, copied)
+					bui.GlassControlSurface(verBtn, verHover, verPress, copied)
 				} else {
-					internalui.AnimateSurfaceColors(verBtn, verBG, ui.Transparent, false)
+					bui.AnimateSurfaceColors(verBtn, verBG, ui.Transparent, false)
 				}
-				internalui.TactileButton(verBtn, verHover, verPress, false)
-				internalui.Probe(verBtn, "about-version")
+				bui.TactileButton(verBtn, verHover, verPress, false)
+				bui.Probe(verBtn, "about-version")
 				verBtn.Children(func() {
 					ui.Text(c, verLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(verFG).
 						MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
@@ -156,11 +156,11 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					ghIcon := icons.Github
-					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "about-repo",
 						Label:    "GitHub",
 						Leading:  &ghIcon,
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 						Grow:     1,
@@ -169,11 +169,11 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 						c.OpenURL("https://github.com/eachann1024/block")
 					}
 					privacyIcon := icons.ShieldCheck
-					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "about-privacy",
 						Label:    theme.Tr("隐私政策", "Privacy policy"),
 						Leading:  &privacyIcon,
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 						Grow:     1,
@@ -182,10 +182,10 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 						c.OpenURL("https://block.cooool.top/privacy/")
 					}
 				})
-				if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:            "about-open-privacy-settings",
 					Label:         theme.Tr("前往设置管理匿名使用统计 →", "Manage usage stats in settings →"),
-					Style:         internalui.ButtonGhost,
+					Style:         bui.ButtonGhost,
 					Height:        theme.HeightCompact,
 					PaddingX:      theme.Space8,
 					CompactText:   true,
@@ -438,7 +438,7 @@ func (m *Manager) selectHistorySnapshot(snapID string) {
 		m.historyMu.Unlock()
 		return
 	}
-	if m.host != nil && !internalui.IsProbeEnabled() {
+	if m.host != nil && !bui.IsProbeEnabled() {
 		if sz := m.historySnapshotSize(snapID); sz > 0 && sz <= historyModalSyncSmallBytes {
 			if content, ok := files.PeekHistorySnapshot(m.historyNotePath, snapID); ok {
 				entry := &historyModalCacheEntry{
@@ -509,7 +509,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 
 	glassShell := theme.GlassShellEnabled()
 	const headerHeight = 48
-	layout := internalui.ModalLayout{Width: 780, MaxHeight: 560}
+	layout := bui.ModalLayout{Width: 780, MaxHeight: 560}
 	bodyHeight := historyDiffViewHeight
 	if glassShell {
 		layout.Centered, layout.NoScroll = true, true
@@ -522,7 +522,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		}
 	}
 
-	internalui.Dialog(c, "history-modal", title, &open, layout, func() {
+	bui.Dialog(c, "history-modal", title, &open, layout, func() {
 		// Header.
 		header := ui.Row(c.Key("history-header")).FillWidth().Height(headerHeight).PaddingX(theme.Space20).Gap(theme.Space12).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween)
@@ -537,11 +537,11 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				showBadge = false
 			}
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				internalui.FadeText(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
+				bui.FadeText(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
 					TextColor(pal.Text).Shrink(1).MinWidth(0)
 				if showBadge {
 					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-						internalui.MetaBadge(c, theme.Tr("历史", "History"))
+						bui.MetaBadge(c, theme.Tr("历史", "History"))
 					})
 				}
 			})
@@ -551,7 +551,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				if m.historyMode == "clean" {
 					modeIdx = 1
 				}
-				if internalui.SegmentedControl(c, "history-mode-seg", &modeIdx, []internalui.SegmentOption{
+				if bui.SegmentedControl(c, "history-mode-seg", &modeIdx, []bui.SegmentOption{
 					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
 					{ID: "history-mode-clean", Label: theme.Tr("快照全文", "Snapshot")},
 				}) {
@@ -563,11 +563,11 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				}
 
 				histIc := icons.History
-				restoreBtn := internalui.ActionButton(c, "history-restore", theme.Tr("恢复此版本", "Restore"), &histIc, internalui.ButtonPrimary, m.historySelectedID == "")
+				restoreBtn := bui.ActionButton(c, "history-restore", theme.Tr("恢复此版本", "Restore"), &histIc, bui.ButtonPrimary, m.historySelectedID == "")
 				if restoreBtn.Clicked() {
 					m.historyConfirmRestore = true
 				}
-				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+				cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:    "history-close",
 					Label: theme.Tr("关闭", "Close"),
 				})
@@ -581,7 +581,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		if m.historyConfirmRestore {
 			bar := ui.Row(c.Key("history-confirm-bar")).Padding(theme.Space10, theme.Space20, theme.Space10, theme.Space20).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).
-				Transition(internalui.CascadeItemTransition(0, false))
+				Transition(bui.CascadeItemTransition(0, false))
 			if glassShell {
 				bar.AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Margin(0, theme.Space16, 0, theme.Space16).
 					Padding(theme.Space10, theme.Space12).Radius(theme.RadiusMenuG).
@@ -598,12 +598,12 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					buttons.Shrink(0)
 				}
 				buttons.Children(func() {
-					cancelBtn := internalui.BtnCancel(c, "history-cancel-restore", internalui.PresetOptions{})
+					cancelBtn := bui.BtnCancel(c, "history-cancel-restore", bui.PresetOptions{})
 					if cancelBtn.Clicked() {
 						m.historyConfirmRestore = false
 					}
 					confirmIc := icons.History
-					confirmBtn := internalui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Confirm"), &confirmIc, internalui.ButtonDanger, false)
+					confirmBtn := bui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Confirm"), &confirmIc, bui.ButtonDanger, false)
 					if confirmBtn.Clicked() {
 						m.restoreSelectedHistory()
 					}
@@ -618,16 +618,16 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		}
 		body.Children(func() {
 			// Left snapshot list.
-			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(theme.Space10).Gap(theme.Space4)
+			listCol := bui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(theme.Space10).Gap(theme.Space4)
 			if glassShell {
-				internalui.GroupCardSurface(listCol).WidthPercent(32).MaxWidth(220).MinWidth(0).Shrink(0).
+				bui.GroupCardSurface(listCol).WidthPercent(32).MaxWidth(220).MinWidth(0).Shrink(0).
 					Padding(theme.Space8).Clip()
 			} else {
 				listCol.BorderWidth(0, 1, 0, 0).Background(pal.Sidebar).BorderColor(pal.SidebarBorder)
 			}
 			listCol.Children(func() {
 				if len(m.historySnapshots) == 0 {
-					internalui.EmptyList(c, theme.Tr("暂无历史快照", "No history snapshots"), 0)
+					bui.EmptyList(c, theme.Tr("暂无历史快照", "No history snapshots"), 0)
 					return
 				}
 				for i, snap := range m.historySnapshots {
@@ -640,14 +640,14 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					}
 					row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(theme.Space8, theme.Space10, theme.Space8, theme.Space10).Gap(theme.Space2).
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(ts).
-						Transition(internalui.CascadeItemTransition(i, false))
+						Transition(bui.CascadeItemTransition(i, false))
 					hovered := row.Hovered()
 					pressed := row.Pressed()
 					type historySnapshotSelectionMatch struct{}
-					slide := glassShell && selected && internalui.SlidesSelection(c)
+					slide := glassShell && selected && bui.SlidesSelection(c)
 					if glassShell {
 						row.MinWidth(0)
-						internalui.GlassListRowSurface(row, !slide && (selected || pressed), hovered)
+						bui.GlassListRowSurface(row, !slide && (selected || pressed), hovered)
 					} else if selected {
 						row.Background(pal.Selected).Border(1, pal.SelectedBorder)
 					} else if pressed {
@@ -657,11 +657,11 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					} else {
 						row.Border(1, ui.Transparent)
 					}
-					internalui.TactileCard(row, hovered, pressed, selected, false)
+					bui.TactileCard(row, hovered, pressed, selected, false)
 					row.Children(func() {
 						ui.Column(c).FillWidth().Gap(theme.Space2).Children(func() {
 							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-							sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
+							sub := bui.FormatBytesIEC(uint64(max(s.Size, 0)))
 							if s.Summary != "" {
 								sub = s.Summary
 							}
@@ -672,10 +672,10 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 							}
 						})
 						if slide {
-							internalui.SlidingSelectionPill(c, historySnapshotSelectionMatch{})
+							bui.SlidingSelectionPill(c, historySnapshotSelectionMatch{})
 						}
 					})
-					internalui.Probe(row, rowID)
+					bui.Probe(row, rowID)
 					if row.Clicked() {
 						m.selectHistorySnapshot(s.ID)
 					}
@@ -683,10 +683,10 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 			})
 
 			// Right preview/diff pane.
-			preview := internalui.Scroll(c.Key("history-preview"), &m.historyScroll).Grow(1).FillHeight().
+			preview := bui.Scroll(c.Key("history-preview"), &m.historyScroll).Grow(1).FillHeight().
 				Padding(14, 18, 14, 18).Gap(theme.Space4)
 			if glassShell {
-				internalui.GroupCardSurface(preview).MinWidth(0).Padding(theme.Space12).Clip()
+				bui.GroupCardSurface(preview).MinWidth(0).Padding(theme.Space12).Clip()
 			}
 			m.historyMu.Lock()
 			histErr := m.historyErr
@@ -1051,7 +1051,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 	title := theme.Tr("导出笔记", "Export note")
 	glassShell := theme.GlassShellEnabled()
 
-	internalui.ModalCard(c, "export-modal", title, &open, 520, 480, func() {
+	bui.ModalCard(c, "export-modal", title, &open, 520, 480, func() {
 		body := ui.Column(c).FillWidth().Padding(theme.ModalPad).Gap(theme.Space16)
 		if glassShell {
 			body.MinWidth(0).Padding(theme.ModalPad).Gap(theme.GlassGroupGap)
@@ -1059,7 +1059,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 		body.Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+				cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:    "export-close",
 					Label: theme.Tr("关闭", "Close"),
 				})
@@ -1083,19 +1083,19 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 			}
 			formatGroup := ui.Column(c).FillWidth().Gap(theme.Space8)
 			if glassShell {
-				internalui.GroupCardSurface(formatGroup).MinWidth(0).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+				bui.GroupCardSurface(formatGroup).MinWidth(0).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 			}
 			formatGroup.Children(func() {
 				ui.Text(c, theme.Tr("导出格式", "Format")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 				ui.Row(c).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
 					for _, item := range formats {
-						style := internalui.ButtonSecondary
+						style := bui.ButtonSecondary
 						selected := m.exportFormat == item.fmt
 						if selected {
-							style = internalui.ButtonPrimary
+							style = bui.ButtonPrimary
 						}
 						ic := item.icon
-						btn := internalui.ActionButton(c, "export-fmt-"+string(item.fmt), item.label, &ic, style, false)
+						btn := bui.ActionButton(c, "export-fmt-"+string(item.fmt), item.label, &ic, style, false)
 						if selected {
 							btn.Border(1, ui.Transparent)
 						}
@@ -1119,7 +1119,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 					themeIdx = 2
 				}
 				dialogRow(c, theme.Tr("导出主题", "Theme"), func() {
-					if internalui.SegmentedControl(c, "export-theme-seg", &themeIdx, []internalui.SegmentOption{
+					if bui.SegmentedControl(c, "export-theme-seg", &themeIdx, []bui.SegmentOption{
 						{Label: theme.Tr("跟随当前", "Current")},
 						{Label: theme.Tr("浅色", "Light")},
 						{Label: theme.Tr("深色", "Dark")},
@@ -1128,13 +1128,13 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 					}
 				})
 				dialogRow(c, theme.Tr("包含前置元数据", "Include Frontmatter"), func() {
-					internalui.TogglePill(c, "export-include-meta", theme.Tr("包含元数据", "Include Frontmatter"), &m.exportIncludeMeta, false)
+					bui.TogglePill(c, "export-include-meta", theme.Tr("包含元数据", "Include Frontmatter"), &m.exportIncludeMeta, false)
 				})
 
 				// Output path.
 				ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
 					ui.Text(c, theme.Tr("输出路径", "Output path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-					frame, in := internalui.TextInput(c, &m.exportOutPath, internalui.TextInputOptions{
+					frame, in := bui.TextInput(c, &m.exportOutPath, bui.TextInputOptions{
 						ID:          "export-out-path",
 						Placeholder: "note.md",
 						Label:       theme.Tr("输出路径", "Output path"),
@@ -1148,7 +1148,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 			}
 			if glassShell {
 				outputGroup := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8)
-				internalui.GroupCardSurface(outputGroup).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).Children(renderOutputOptions)
+				bui.GroupCardSurface(outputGroup).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).Children(renderOutputOptions)
 			} else {
 				renderOutputOptions()
 			}
@@ -1162,7 +1162,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				} else {
 					ui.Box(c).Grow(1)
 				}
-				submit := internalui.ActionButton(c, "export-submit", theme.Tr("导出", "Export"), &[]icons.Icon{icons.Download}[0], internalui.ButtonPrimary, m.exportBusy)
+				submit := bui.ActionButton(c, "export-submit", theme.Tr("导出", "Export"), &[]icons.Icon{icons.Download}[0], bui.ButtonPrimary, m.exportBusy)
 				if submit.Clicked() {
 					m.runExport()
 				}

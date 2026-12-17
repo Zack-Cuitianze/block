@@ -26,7 +26,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -1492,19 +1492,19 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 	if glassShell {
 		wrap.Background(pal.Paper)
 	}
-	blockui.Probe(wrap, "html-preview-stage")
+	bui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
 		card := ui.Column(uiCtx.Key("html-preview-placeholder")).
 			Width(htmlPreviewPlaceholderCardW).MaxWidth(htmlPreviewPlaceholderCardW).MinWidth(0).
 			Padding(theme.Space24).Gap(theme.Space12)
 		if glassShell {
-			blockui.GroupCardSurface(card.FillWidth())
+			bui.GroupCardSurface(card.FillWidth())
 		} else {
-			blockui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
+			bui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
 		}
 		card.Children(func() {
 			if title != "" {
-				blockui.FadeText(uiCtx, title).
+				bui.FadeText(uiCtx, title).
 					FillWidth().MinWidth(0).
 					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
@@ -1528,10 +1528,10 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
 					srcLabel := theme.Tr("查看源码", "View source")
-					srcBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+					srcBtn := bui.ActionButtonWithOptions(uiCtx, bui.ActionButtonOptions{
 						ID:       "html-preview-switch-source-btn",
 						Label:    srcLabel,
-						Style:    blockui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightControl,
 						PaddingX: theme.Space16,
 					})
@@ -1545,10 +1545,10 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 					if surf != nil && !surf.IsHTML {
 						openLabel = theme.Tr("用默认应用打开", "Open in default app")
 					}
-					openBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+					openBtn := bui.ActionButtonWithOptions(uiCtx, bui.ActionButtonOptions{
 						ID:       "html-preview-open-browser-btn",
 						Label:    openLabel,
-						Style:    blockui.ButtonPrimary,
+						Style:    bui.ButtonPrimary,
 						Height:   theme.HeightControl,
 						PaddingX: theme.Space16,
 					})
@@ -1578,7 +1578,7 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	entry, errMsg, loading := c.ensureEntry(win, pal, surf, rev)
 	if loading {
 		wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
-		blockui.Probe(wrap, "html-preview-stage")
+		bui.Probe(wrap, "html-preview-stage")
 		return
 	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
@@ -1605,11 +1605,11 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	}
 
 	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
-	blockui.Probe(wrap, "html-preview-stage")
+	bui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
 		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				blockui.SetWebViewHole(r)
+				bui.SetWebViewHole(r)
 			})
 	})
 	handleWebViewSurfaceShortcuts(uiCtx, surf, entry.wv, entry.page, entry.kind == previewKindImage)

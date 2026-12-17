@@ -16,7 +16,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -4340,7 +4340,7 @@ func (s *Session) insertDetachedTextIntoFocusedBlock(delStart, delEnd int, ins s
 		hi := clampInt(pos+delEnd, lo, len(rs))
 		next := string(rs[:lo]) + ins + string(rs[hi:])
 		newPos := lo + len([]rune(ins))
-		s.applyTableCellTextEdit(idx, rIdx, cIdx, next, newPos, newPos, appUi.RichCodeEdgeNone)
+		s.applyTableCellTextEdit(idx, rIdx, cIdx, next, newPos, newPos, bui.RichCodeEdgeNone)
 		key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
 		if st, ok := s.tableInputs[key]; ok && st != nil {
 			st.Sync(cell.PlainText(), newPos, newPos)
@@ -4354,7 +4354,7 @@ func (s *Session) insertDetachedTextIntoFocusedBlock(delStart, delEnd int, ins s
 		hi := clampInt(pos+delEnd, lo, len(rs))
 		next := string(rs[:lo]) + ins + string(rs[hi:])
 		newPos := lo + len([]rune(ins))
-		s.applyBlockTextEditWithEdge(idx, next, newPos, appUi.RichCodeEdgeNone)
+		s.applyBlockTextEditWithEdge(idx, next, newPos, bui.RichCodeEdgeNone)
 		if st, ok := s.richInputs[b.ID]; ok && st != nil {
 			st.Sync(b.PlainText(), s.selAnchor.Offset, s.selHead.Offset)
 		}
@@ -4362,10 +4362,10 @@ func (s *Session) insertDetachedTextIntoFocusedBlock(delStart, delEnd int, ins s
 }
 
 func (s *Session) applyBlockTextEdit(idx int, newText string, caretHint int) {
-	s.applyBlockTextEditWithEdge(idx, newText, caretHint, appUi.RichCodeEdgeNone)
+	s.applyBlockTextEditWithEdge(idx, newText, caretHint, bui.RichCodeEdgeNone)
 }
 
-func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint int, codeEdge appUi.RichCodeEdge) {
+func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint int, codeEdge bui.RichCodeEdge) {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
@@ -4397,7 +4397,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	clearMask, clearBG := s.consumeNextInsertGuard(b.ID, false, tableCellKey{}, insStart, insLen)
 	useRightBias := s.consumeRightStyleBias(b.ID, false, tableCellKey{}, insStart, insLen)
 	s.lastAutoConvert = nil
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.firstLineDeleteArmed = false
 	rDelta := len([]rune(newText)) - len([]rune(oldText))
 	if rDelta < 0 {
@@ -4486,7 +4486,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		// Check inline rules: :emoji:, smart typography, and inline Markdown constructs.
 		curCaret := rawCaret
 		converted := false
-		finalEdge := appUi.RichCodeEdgeNone
+		finalEdge := bui.RichCodeEdgeNone
 		var nextClearMask model.Mark
 		var nextClearBG bool
 		isMathConvert := false
@@ -4542,10 +4542,10 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 }
 
 func spliceSpansByTextEdit(spans []model.Span, oldText, newText string) []model.Span {
-	return spliceSpansByTextEditWithEdge(spans, oldText, newText, -1, appUi.RichCodeEdgeNone)
+	return spliceSpansByTextEditWithEdge(spans, oldText, newText, -1, bui.RichCodeEdgeNone)
 }
 
-func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, caretHint int, codeEdge appUi.RichCodeEdge) []model.Span {
+func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, caretHint int, codeEdge bui.RichCodeEdge) []model.Span {
 	if newText == "" {
 		return nil
 	}
@@ -4609,7 +4609,7 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 	if inserted != "" {
 		// Inherit style of the span at insertion boundary if any.
 		template := model.Span{Text: inserted}
-		if codeEdge == appUi.RichCodeEdgeInsideStart && len(right) > 0 && right[0].Marks&(model.MarkCode|model.MarkMath) != 0 {
+		if codeEdge == bui.RichCodeEdgeInsideStart && len(right) > 0 && right[0].Marks&(model.MarkCode|model.MarkMath) != 0 {
 			template = right[0]
 			template.Text = inserted
 		} else if pref > 0 {
@@ -4618,7 +4618,7 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 				template.Text = inserted
 			}
 		}
-		if codeEdge == appUi.RichCodeEdgeAfter {
+		if codeEdge == bui.RichCodeEdgeAfter {
 			template.Marks &^= model.MarkCode | model.MarkMath
 		}
 		// Typing at the end of a link keeps the surrounding style and exits the link.
@@ -5241,7 +5241,7 @@ func (s *Session) handleShiftEnterOnBlock(idx int, text string, caretRune int) b
 	caretRune = clampInt(caretRune, 0, len(r))
 	s.lastAutoConvert = nil
 	s.firstLineDeleteArmed = false
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
 	pushedUndo := false
 	pushUndoOnce := func() {
@@ -5266,7 +5266,7 @@ func (s *Session) handleShiftEnterOnBlock(idx int, text string, caretRune int) b
 		}
 	}
 
-	codeEdge := appUi.RichCodeEdgeNone
+	codeEdge := bui.RichCodeEdgeNone
 	if !hadSel {
 		if st, ok := s.richInputs[b.ID]; ok && st != nil {
 			codeEdge = st.CodeEdge()
@@ -5345,7 +5345,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	caretRune = clampInt(caretRune, 0, len(r))
 	s.lastAutoConvert = nil
 	s.firstLineDeleteArmed = false
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
 	pushedUndo := false
 	pushUndoOnce := func() {
@@ -5372,7 +5372,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	}
 
 	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
-	codeEdge := appUi.RichCodeEdgeNone
+	codeEdge := bui.RichCodeEdgeNone
 	if !hadSel {
 		if st, ok := s.tableInputs[key]; ok && st != nil {
 			codeEdge = st.CodeEdge()

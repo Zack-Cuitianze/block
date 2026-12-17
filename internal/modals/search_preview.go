@@ -18,7 +18,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -249,7 +249,7 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string, hits
 	}
 
 	// Synchronous path for tests/probes or small notes (<= 24 KB parses in < 0.5 ms).
-	syncBuild := testing.Testing() || internalui.IsProbeEnabled() || !hasMeta || size <= searchPreviewSyncBytes
+	syncBuild := testing.Testing() || bui.IsProbeEnabled() || !hasMeta || size <= searchPreviewSyncBytes
 	if syncBuild {
 		if !fromCache && hasMeta && size <= searchPreviewMaxBytes {
 			if b, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(b) {
@@ -343,7 +343,7 @@ func (st *searchPaletteState) scheduleAsyncPreviewUpgrade(
 // schedulePreviewPrefetch pre-builds full previews for neighboring hits (selected+1, -1, +2, +3, -2)
 // in the background so pressing Up/Down lands on a 0ms cache hit.
 func (st *searchPaletteState) schedulePreviewPrefetch(hits []model.SearchHit, selected int, query string) {
-	if testing.Testing() || internalui.IsProbeEnabled() || len(hits) <= 1 {
+	if testing.Testing() || bui.IsProbeEnabled() || len(hits) <= 1 {
 		return
 	}
 	offsets := [...]int{1, -1, 2, 3, -2}

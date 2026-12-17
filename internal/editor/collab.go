@@ -14,7 +14,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -573,7 +573,7 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 	s.resetBlockDrag()
 	s.firstLineDeleteArmed = false
 	s.clearAutoConvertState()
-	s.postEditCodeEdge = appUi.RichCodeEdgeNone
+	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
 	s.annotations = nil
 	s.annotLoadedPath = ""
@@ -1080,11 +1080,11 @@ func utf16Len(s string) int {
 	return n
 }
 
-func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palette) []appUi.RichBand {
+func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palette) []bui.RichBand {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return nil
 	}
-	var out []appUi.RichBand
+	var out []bui.RichBand
 	for _, mapped := range s.collabMappedPeers() {
 		p := mapped.peer
 		if p.Anchor == p.Head || mapped.anchor.Block < 0 || mapped.head.Block < 0 {
@@ -1109,7 +1109,7 @@ func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palett
 		if hi <= lo {
 			continue
 		}
-		out = append(out, appUi.RichBand{
+		out = append(out, bui.RichBand{
 			Start:        lo,
 			End:          hi,
 			Fill:         theme.CollabSelectionColor(p.ColorHex, pal),
@@ -1121,7 +1121,7 @@ func (s *Session) collabHighlightBands(idx int, b *model.Block, pal theme.Palett
 	return out
 }
 
-func drawCollabCodeBands(p *ui.Painter, r ui.Rect, layout *ui.TextLayout, text string, base int, bands []appUi.RichBand) {
+func drawCollabCodeBands(p *ui.Painter, r ui.Rect, layout *ui.TextLayout, text string, base int, bands []bui.RichBand) {
 	if layout == nil || len(bands) == 0 {
 		return
 	}
@@ -1621,7 +1621,7 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 					if btn.Hovered() {
 						btn.Background(pal.Hover).Border(1, col)
 					}
-					appUi.Elevate(btn, theme.ElevationPopover)
+					bui.Elevate(btn, theme.ElevationPopover)
 					btn.Children(func() {
 						ui.Text(c, arrow).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
 						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)

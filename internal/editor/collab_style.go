@@ -11,7 +11,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -387,7 +387,7 @@ func paintCollabBadge(
 	ink := theme.CollabBadgeForeground(col)
 	editing := peer.IsActivelyEditing(now)
 
-	spans := appUi.CollabFlagSpans(peer.DisplayName(), CollabActivityLabel(peer, contextHint, now), ink)
+	spans := bui.CollabFlagSpans(peer.DisplayName(), CollabActivityLabel(peer, contextHint, now), ink)
 	tw, th := p.MeasureText(0, spans...)
 	const padX float32 = 6
 	const padY float32 = 2.5

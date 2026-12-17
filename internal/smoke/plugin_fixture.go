@@ -10,7 +10,7 @@ import (
 
 	"block/internal/app"
 	"block/internal/plugins"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -263,7 +263,7 @@ func waitForProbe(tt *ui.Tester, id string, timeout time.Duration) (ui.Rect, err
 	err := waitUntil(timeout, func() bool {
 		tt.Frame()
 		tt.Advance(40 * time.Millisecond)
-		r, ok := blockui.TargetBounds(id)
+		r, ok := bui.TargetBounds(id)
 		if ok && r.W > 0 && r.H > 0 {
 			found = r
 			return true
@@ -280,7 +280,7 @@ func waitForProbeGone(tt *ui.Tester, id string, timeout time.Duration) error {
 	return waitUntil(timeout, func() bool {
 		tt.Frame()
 		tt.Advance(60 * time.Millisecond)
-		_, ok := blockui.TargetBounds(id)
+		_, ok := bui.TargetBounds(id)
 		return !ok
 	})
 }
@@ -291,7 +291,7 @@ func scrollSettingsUntilVisible(tt *ui.Tester, id string) (ui.Rect, error) {
 	tt.Frame()
 	minY, maxY := float32(56), float32(776)
 	scrollX, scrollY := float32(760), float32(420)
-	if page, ok := blockui.TargetBounds("settings-page"); ok {
+	if page, ok := bui.TargetBounds("settings-page"); ok {
 		minY = page.Y + 4
 		maxY = page.Y + page.H - 4
 		scrollX = page.X + page.W*0.5
@@ -301,19 +301,19 @@ func scrollSettingsUntilVisible(tt *ui.Tester, id string) (ui.Rect, error) {
 		cy := r.Y + r.H*0.5
 		return r.W > 0 && r.H > 0 && cy >= minY && cy <= maxY
 	}
-	initial, ok := blockui.TargetBounds(id)
+	initial, ok := bui.TargetBounds(id)
 	if ok && inView(initial) {
 		return initial, nil
 	}
 	for i := 0; i < 20; i++ {
 		tt.Scroll(scrollX, scrollY, 0, 200)
 		tt.Frame()
-		cur, curOK := blockui.TargetBounds(id)
+		cur, curOK := bui.TargetBounds(id)
 		if curOK && inView(cur) {
 			return cur, nil
 		}
 	}
-	r, ok := blockui.TargetBounds(id)
+	r, ok := bui.TargetBounds(id)
 	if !ok {
 		return ui.Rect{}, fmt.Errorf("probe %q missing after scrolling settings", id)
 	}
@@ -355,13 +355,13 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	if _, err := waitForProbe(tt, statusItemID, 5*time.Second); err != nil {
 		return "", err
 	}
-	if _, ok := blockui.TargetBounds("titlebar-tools"); !ok {
+	if _, ok := bui.TargetBounds("titlebar-tools"); !ok {
 		return "", fmt.Errorf("expected titlebar tools drawer visible before hiding")
 	}
-	if _, ok := blockui.TargetBounds("titlebar-ai"); !ok {
+	if _, ok := bui.TargetBounds("titlebar-ai"); !ok {
 		return "", fmt.Errorf("expected titlebar-ai visible before hiding")
 	}
-	if _, ok := blockui.TargetBounds("titlebar-more"); !ok {
+	if _, ok := bui.TargetBounds("titlebar-more"); !ok {
 		return "", fmt.Errorf("expected titlebar-more visible before hiding")
 	}
 
@@ -380,7 +380,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	if _, err := waitForProbe(tt, "global-toast", 5*time.Second); err != nil {
 		return "", fmt.Errorf("appearance settings plugin action did not trigger toast: %w", err)
 	}
-	if _, ok := blockui.TargetBounds("global-toast-close"); ok {
+	if _, ok := bui.TargetBounds("global-toast-close"); ok {
 		_ = clickTarget(tt, "global-toast-close")
 		_ = waitForProbeGone(tt, "global-toast", 2*time.Second)
 	}
@@ -394,7 +394,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	tt.Frame()
 	tt.Advance(popupSettle)
 	tt.Frame()
-	if _, ok := blockui.TargetBounds("titlebar-more"); !ok {
+	if _, ok := bui.TargetBounds("titlebar-more"); !ok {
 		return "", fmt.Errorf("expected titlebar-more to stay visible")
 	}
 
@@ -447,7 +447,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 
 	// Dismiss the status toast produced by show_toast if shown.
 	tt.Frame()
-	if _, ok := blockui.TargetBounds("global-toast-close"); ok {
+	if _, ok := bui.TargetBounds("global-toast-close"); ok {
 		_ = clickTarget(tt, "global-toast-close")
 		_ = waitForProbeGone(tt, "global-toast", 2*time.Second)
 	}
@@ -554,7 +554,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 		return "", fmt.Errorf("plugin dialog did not close via host.ui.close_dialog: %w", err)
 	}
 	// Dismiss insert toast if still visible.
-	if _, ok := blockui.TargetBounds("global-toast-close"); ok {
+	if _, ok := bui.TargetBounds("global-toast-close"); ok {
 		_ = clickTarget(tt, "global-toast-close")
 		_ = waitForProbeGone(tt, "global-toast", 2*time.Second)
 	}

@@ -11,7 +11,7 @@ import (
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -520,7 +520,7 @@ func (s *TabSurface) SetShortcutsAllowed(allowed bool) {
 }
 
 func sourceFindBindings(bindings []codeed.Binding) []codeed.Binding {
-	mods, key, ok := blockui.ParseShortcut(editor.FindShortcut())
+	mods, key, ok := bui.ParseShortcut(editor.FindShortcut())
 	out := bindings[:0]
 	if ok && !(mods == ui.Cmd && key == ui.KeyF) {
 		out = append(out,
@@ -697,15 +697,15 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 	}
 	c.Key("source-surface:" + s.Path)
 	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
-	blockui.Probe(outer, "source-surface")
+	bui.Probe(outer, "source-surface")
 	var ed ui.Element
 	outer.Children(func() {
 		c.Key("source-editor-wrap:" + s.Path)
 		edWrap := ui.Box(c).Fill()
-		blockui.Probe(edWrap, "source-editor")
+		bui.Probe(edWrap, "source-editor")
 		edWrap.Children(func() {
-			blockui.WithMenuScale(z, func() {
-				blockui.MenuThemed(c).Fill().Children(func() {
+			bui.WithMenuScale(z, func() {
+				bui.MenuThemed(c).Fill().Children(func() {
 					c.Key("source-editor:" + s.Path)
 					ed = codeed.View(c, st).Fill()
 				})

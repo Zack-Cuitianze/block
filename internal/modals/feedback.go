@@ -20,7 +20,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 )
 
@@ -72,7 +72,7 @@ type feedbackUI struct {
 	scrollToEnd bool
 	lastCount   int
 	media       map[string]*feedbackMedia
-	lightbox    internalui.LightboxState
+	lightbox    bui.LightboxState
 	lightboxKey string
 	panelOpen   atomic.Bool
 	wake        chan struct{}
@@ -759,7 +759,7 @@ func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 	}
 	ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Gap(theme.Space12).
 		AlignItems(ui.Center).Radius(theme.RadiusMD).Background(bg).Border(1, bd).
-		Transition(internalui.CascadeRowTransition(0)).Children(func() {
+		Transition(bui.CascadeRowTransition(0)).Children(func() {
 		ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(fg).Grow(1).MinWidth(0)
 		if action != nil {

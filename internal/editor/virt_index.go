@@ -13,7 +13,7 @@ import (
 )
 
 // forceVirtInTests allows internal tests/benchmarks to exercise the virtualized
-// scroll path even though appUi.IsProbeEnabled() returns true under testing.Testing().
+// scroll path even though bui.IsProbeEnabled() returns true under testing.Testing().
 var forceVirtInTests bool
 
 // virtHeightIndex maintains an O(log N) Fenwick tree of block heights as deltas

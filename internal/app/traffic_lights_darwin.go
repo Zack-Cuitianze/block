@@ -6,7 +6,7 @@ import (
 	"math"
 	"sync"
 
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 )
@@ -51,7 +51,7 @@ var trafficMain struct {
 
 // InitTrafficLights binds the main window for native traffic-light alignment.
 func InitTrafficLights(win *mygo.Window, x, _ int) {
-	blockui.SetMacLaunchTrafficX(x)
+	bui.SetMacLaunchTrafficX(x)
 	trafficSync.mu.Lock()
 	trafficSync.win = win
 	trafficSync.zoom, trafficSync.x, trafficSync.centerY = 1, 0, 0
@@ -78,7 +78,7 @@ func InitTrafficLights(win *mygo.Window, x, _ int) {
 
 // A zero zoom requests a native relayout using the last render's scale.
 func syncTrafficLights(zoom float32) {
-	_, left, center := blockui.MainTitleBarGeometry()
+	_, left, center := bui.MainTitleBarGeometry()
 	trafficSync.mu.Lock()
 	force := zoom <= 0
 	if !force {

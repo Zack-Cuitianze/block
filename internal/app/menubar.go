@@ -5,7 +5,7 @@ import (
 	"runtime"
 
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo"
 )
 
@@ -56,12 +56,12 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 	accel := func(actionKey, fallback string) string {
 		if shortcuts != nil {
 			if raw, ok := shortcuts[actionKey]; ok && raw != "" {
-				if s := blockui.ToMyGoAccelerator(raw); s != "" {
+				if s := bui.ToMyGoAccelerator(raw); s != "" {
 					return s
 				}
 			}
 		}
-		return blockui.ToMyGoAccelerator(fallback)
+		return bui.ToMyGoAccelerator(fallback)
 	}
 	call := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(item *mygo.MenuItem, _ *mygo.Window) {
@@ -82,7 +82,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 		{ID: "menu-new-tab", Label: theme.Tr("新建标签页", "New Tab"), Accelerator: accel("new_tab", "cmd-t"), Click: call(act.OnNewTab)},
 		{ID: "menu-open-folder", Label: theme.Tr("打开文件夹…", "Open Folder…"), Accelerator: accel("open_folder", "cmd-o"), Click: call(act.OnOpenFolder)},
 		mygo.Separator(),
-		{ID: "menu-save", Label: theme.Tr("保存", "Save"), Accelerator: blockui.ToMyGoAccelerator("cmd-s"), Click: call(act.OnSave)},
+		{ID: "menu-save", Label: theme.Tr("保存", "Save"), Accelerator: bui.ToMyGoAccelerator("cmd-s"), Click: call(act.OnSave)},
 		mygo.Separator(),
 		{ID: "menu-quick-note", Label: theme.Tr("速记小窗", "Quick Note"), Accelerator: accel("quick_note", "alt-n"), Click: call(act.OnQuickNote)},
 		{ID: "menu-search", Label: theme.Tr("搜索…", "Search…"), Accelerator: accel("search", "cmd-k"), Click: call(act.OnSearch)},
@@ -100,7 +100,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 	if !isMac {
 		fileSubmenu = append(fileSubmenu,
 			mygo.Separator(),
-			&mygo.MenuItem{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: blockui.ToMyGoAccelerator(blockui.SettingsShortcut), Click: call(act.OnSettings)},
+			&mygo.MenuItem{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: bui.ToMyGoAccelerator(bui.SettingsShortcut), Click: call(act.OnSettings)},
 			mygo.Separator(),
 			&mygo.MenuItem{Role: mygo.RoleQuit, Label: theme.Tr("退出 Block", "Exit"), Accelerator: "Ctrl+Q"},
 		)
@@ -132,7 +132,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 	)
 
 	viewSubmenu := []*mygo.MenuItem{
-		{ID: "menu-command-palette", Label: theme.Tr("命令面板…", "Command Palette…"), Accelerator: accel("command_palette", blockui.DefaultCommandPaletteShortcut), Click: call(act.OnCommandPalette)},
+		{ID: "menu-command-palette", Label: theme.Tr("命令面板…", "Command Palette…"), Accelerator: accel("command_palette", bui.DefaultCommandPaletteShortcut), Click: call(act.OnCommandPalette)},
 		mygo.Separator(),
 		{ID: "menu-toggle-sidebar", Label: theme.Tr("显示或隐藏侧栏", "Toggle Sidebar"), Accelerator: accel("toggle_sidebar", "alt-b"), Click: call(act.OnToggleSidebar)},
 	}
@@ -177,7 +177,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 			{ID: "menu-website", Label: theme.Tr("打开官网", "Open Website"), Click: call(openBrandWebsite)},
 			{ID: "menu-perf", Label: theme.Tr("性能与占用", "Performance & Usage"), Accelerator: accel("performance", "cmd-shift-m"), Click: call(act.OnPerformance)},
 			mygo.Separator(),
-			{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: blockui.ToMyGoAccelerator(blockui.SettingsShortcut), Click: call(act.OnSettings)},
+			{ID: "menu-settings", Label: theme.Tr("偏好设置…", "Settings…"), Accelerator: bui.ToMyGoAccelerator(bui.SettingsShortcut), Click: call(act.OnSettings)},
 			mygo.Separator(),
 			{Role: mygo.RoleServices, Label: theme.Tr("服务", "Services")},
 			mygo.Separator(),

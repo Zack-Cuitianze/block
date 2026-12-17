@@ -21,7 +21,7 @@ import (
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/ja"
@@ -189,7 +189,7 @@ func main() {
 	mygo.App.SetName("Block")
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "ja")
 	if smokeFlag || os.Getenv("MYGO_AUTOMATION") != "" {
-		blockui.EnableSmokeMode()
+		bui.EnableSmokeMode()
 	}
 	// Marks the start of a run in the log before the workspace logs the notes
 	// it opens; "app started" below follows once the window is set up.
@@ -542,7 +542,7 @@ func main() {
 			return
 		}
 		mygo.GlobalShortcut.UnregisterAll()
-		if quickAccel := blockui.ToMyGoAccelerator(modals.EffectiveShortcut(cur, "quick_note")); quickAccel != "" {
+		if quickAccel := bui.ToMyGoAccelerator(modals.EffectiveShortcut(cur, "quick_note")); quickAccel != "" {
 			_ = mygo.GlobalShortcut.Register(quickAccel, func() {
 				if ws.Modals().IsRecordingShortcut() {
 					return
@@ -552,7 +552,7 @@ func main() {
 				ws.QuickNote().TriggerHotkey()
 			})
 		}
-		if summonAccel := blockui.ToMyGoAccelerator(modals.EffectiveShortcut(cur, "global_summon")); summonAccel != "" {
+		if summonAccel := bui.ToMyGoAccelerator(modals.EffectiveShortcut(cur, "global_summon")); summonAccel != "" {
 			_ = mygo.GlobalShortcut.Register(summonAccel, func() {
 				if ws.Modals().IsRecordingShortcut() || !modals.MarkSearchTriggered() {
 					return
@@ -659,7 +659,7 @@ func main() {
 			return existing
 		}
 		resolved := ws.ResolveMainWindowOptions()
-		tbHeight, trafficX, centerY := blockui.MainTitleBarGeometry()
+		tbHeight, trafficX, centerY := bui.MainTitleBarGeometry()
 		// Use the standard button radius until AppKit reports the actual size.
 		const radius = theme.TitleBarHeight/2 - theme.TrafficY
 		trafficPt := &mygo.Point{X: int(trafficX), Y: int(centerY - radius)}
@@ -673,7 +673,7 @@ func main() {
 			Maximized:            resolved.Maximized,
 			FullScreen:           resolved.Fullscreen,
 			TitleBarStyle:        mygo.TitleBarHidden,
-			HideWindowButtons:    blockui.CustomWindowControls(),
+			HideWindowButtons:    bui.CustomWindowControls(),
 			TitleBarHeight:       int(tbHeight),
 			TrafficLightPosition: trafficPt,
 			BackgroundColor:      "light-dark(#f0f2f4, #14191e)",

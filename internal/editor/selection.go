@@ -12,7 +12,7 @@ import (
 	"block/internal/codepreview"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1944,7 +1944,7 @@ func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element,
 
 // updateFocusedRichInputDrag bridges an active pointer drag inside a RichInput into live
 // multi-block selection when the pointer crosses out of the block's vertical bounds.
-func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, idx int) bool {
+func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st *bui.RichInputState, idx int) bool {
 	if st != nil && st.Dragging() && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
@@ -2007,7 +2007,7 @@ func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st 
 
 // updateFocusedRichTableCellDrag promotes a drag inside a RichInput table cell into
 // multi-cell or multi-block selection when dragged outside that cell.
-func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
+func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element, st *bui.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
 	if st != nil && st.Dragging() && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()

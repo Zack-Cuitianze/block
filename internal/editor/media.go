@@ -16,7 +16,7 @@ import (
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
@@ -969,7 +969,7 @@ func (s *Session) videoCardPlaceholderHeight(b *model.Block, maxHeight float32) 
 		widthPct = b.ImageWidth
 	}
 	mediaW := s.mediaBlockWidth(b, widthPct)
-	dockH := appUi.InlineVideoDockHeight()
+	dockH := bui.InlineVideoDockHeight()
 	if mediaW <= 0 {
 		defaultH := theme.VideoPlaceholderHeight
 		if maxHeight > 0 && defaultH > maxHeight {
@@ -1030,9 +1030,9 @@ func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool)
 
 func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
 	pal := theme.Ocean()
-	renderPlayer := func(player *ui.VideoPlayer, ctrlState *appUi.VideoControlState, opts appUi.VideoPlayerOptions) {
-		appUi.WithMenuScale(1, func() {
-			appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+	renderPlayer := func(player *ui.VideoPlayer, ctrlState *bui.VideoControlState, opts bui.VideoPlayerOptions) {
+		bui.WithMenuScale(1, func() {
+			bui.RenderVideoPlayer(c, player, ctrlState, opts)
 		})
 	}
 	lbl := strings.TrimSpace(b.ImageAlt)
@@ -1060,7 +1060,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			handleKeys := !anyLightboxOpen && !thisExpanded &&
 				(s.activeVideoSrc == b.ImageSrc || (s.activeVideoSrc == "" && player.Playing()))
 			vw, vh := player.Size()
-			opts := appUi.VideoPlayerOptions{
+			opts := bui.VideoPlayerOptions{
 				ID:                fmt.Sprintf("video-stage-%d", id),
 				Label:             lbl,
 				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
@@ -1088,7 +1088,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		if previewPoster != nil && !unavailable {
 			ctrlState := s.videoCtrlState(b.ImageSrc)
 			thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
-			opts := appUi.VideoPlayerOptions{
+			opts := bui.VideoPlayerOptions{
 				ID:                fmt.Sprintf("video-stage-%d", id),
 				Label:             lbl,
 				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
@@ -1134,7 +1134,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		var playClicked bool
 		card.Children(func() {
 			if asset.Loading {
-				appUi.SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
+				bui.SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
 			} else {
 				icons.Duo(c, icons.Video, theme.IconChrome, !unavailable)
 			}
@@ -1142,12 +1142,12 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…").TruncateMiddle()
 			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				vidIc := icons.Video
-				btn := appUi.ActionButton(c, fmt.Sprintf("preview-video-%d", id), label, &vidIc, appUi.ButtonPrimary, asset.Loading || unavailable)
+				btn := bui.ActionButton(c, fmt.Sprintf("preview-video-%d", id), label, &vidIc, bui.ButtonPrimary, asset.Loading || unavailable)
 				if btn.Clicked() {
 					playClicked = true
 				}
 				if s.onPreviewMediaOpen != nil && !unavailable {
-					expBtn := appUi.BtnExpand(c, fmt.Sprintf("preview-video-expand-%d", id), appUi.PresetOptions{})
+					expBtn := bui.BtnExpand(c, fmt.Sprintf("preview-video-expand-%d", id), bui.PresetOptions{})
 					if expBtn.Clicked() {
 						expandClicked = true
 					}
@@ -1173,7 +1173,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		if posterOK {
 			ctrlState := s.videoCtrlState(b.ImageSrc)
 			thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
-			opts := appUi.VideoPlayerOptions{
+			opts := bui.VideoPlayerOptions{
 				ID:                fmt.Sprintf("video-stage-%d", id),
 				Label:             lbl,
 				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
@@ -1221,7 +1221,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		handleKeys := !anyLightboxOpen && !thisExpanded &&
 			!s.hasBlockingOverlay() && s.activeVideoSrc == b.ImageSrc && s.hasFocusedBlockID(id)
 		vw, vh := player.Size()
-		opts := appUi.VideoPlayerOptions{
+		opts := bui.VideoPlayerOptions{
 			ID:                fmt.Sprintf("video-stage-%d", id),
 			Label:             lbl,
 			PlayProbeID:       fmt.Sprintf("video-play-%d", id),
@@ -1247,7 +1247,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	if playRequested && posterOK && !s.videoFailed[b.ImageSrc] && !s.videoWaitsForRoom(b.ImageSrc) {
 		ctrlState := s.videoCtrlState(b.ImageSrc)
 		thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
-		opts := appUi.VideoPlayerOptions{
+		opts := bui.VideoPlayerOptions{
 			ID:                fmt.Sprintf("video-stage-%d", id),
 			Label:             lbl,
 			PlayProbeID:       fmt.Sprintf("video-play-%d", id),
@@ -1283,7 +1283,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(fallbackH).PaddingX(theme.Space16).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Cursor(ui.CursorPointer)
 	if theme.GlassShellEnabled() {
-		appUi.GlassControlSurface(card, card.Hovered(), false, false).Radius(theme.RadiusSM)
+		bui.GlassControlSurface(card, card.Hovered(), false, false).Radius(theme.RadiusSM)
 	} else {
 		card.Background(pal.CodeBlockBG)
 	}
@@ -1299,7 +1299,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			})
 			ui.Text(c, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
-		openBtn := appUi.IconButton(c, icons.LinkOpen, appUi.IconButtonOptions{
+		openBtn := bui.IconButton(c, icons.LinkOpen, bui.IconButtonOptions{
 			ID:       fmt.Sprintf("vid-open-%d", id),
 			Label:    theme.Tr("打开视频", "Open video"),
 			Size:     theme.HeightCompact,

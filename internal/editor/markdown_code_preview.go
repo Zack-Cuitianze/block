@@ -10,7 +10,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -360,14 +360,14 @@ func (s *Session) renderMarkdownCodePreview(c *ui.Context, idx int, b *model.Blo
 	pal := theme.Ocean()
 	box := ui.Column(c.Key("code-preview")).FillWidth().
 		Padding(s.scale(theme.Space10), s.scale(theme.Space12)).Gap(s.scale(theme.Space4))
-	appUi.DisableContextMenu(box)
+	bui.DisableContextMenu(box)
 	if theme.GlassShellEnabled() {
-		appUi.GroupCardSurface(box).Radius(theme.RadiusMD)
+		bui.GroupCardSurface(box).Radius(theme.RadiusMD)
 	} else {
 		box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Hairline)
 	}
-	if appUi.IsProbeEnabled() {
-		appUi.Probe(box, fmt.Sprintf("code-preview-%d", b.ID))
+	if bui.IsProbeEnabled() {
+		bui.Probe(box, fmt.Sprintf("code-preview-%d", b.ID))
 	}
 
 	linkClicked := false
@@ -614,7 +614,7 @@ func (s *Session) renderMarkdownPreviewListItem(
 		case model.BlockTodo:
 			topPad := max((lineH-s.scale(theme.CheckboxSize))*0.5, 0)
 			cb := ui.Box(c.Key("md-todo-cb")).Margin(topPad, s.scale(theme.Space8), 0, 0)
-			appUi.TodoBox(c, cb, appUi.TodoBoxOptions{Checked: b.Checked, Static: true, Scale: s.scale(1)})
+			bui.TodoBox(c, cb, bui.TodoBoxOptions{Checked: b.Checked, Static: true, Scale: s.scale(1)})
 		}
 
 		body := ui.Column(c.Key("md-list-body")).Grow(1).Shrink(1).MinWidth(0)
@@ -665,8 +665,8 @@ func (s *Session) renderMarkdownPreviewTable(
 	cellLH := float32(1.42)
 
 	drawGrid := func(minW float32) {
-		grid := appUi.TableGrid(c.Key("md-tbl"), pal.Table().Border)
-		appUi.DisableContextMenu(grid)
+		grid := bui.TableGrid(c.Key("md-tbl"), pal.Table().Border)
+		bui.DisableContextMenu(grid)
 		if minW > 0 {
 			grid.MinWidth(minW)
 		} else {
@@ -675,7 +675,7 @@ func (s *Session) renderMarkdownPreviewTable(
 		grid.Children(func() {
 			for rIdx, row := range rows {
 				isHeaderRow := rIdx == 0
-				appUi.TableGridRow(c.Key(mdPreviewTableRowKey{blockIdx: blockIdx, row: rIdx})).Children(func() {
+				bui.TableGridRow(c.Key(mdPreviewTableRowKey{blockIdx: blockIdx, row: rIdx})).Children(func() {
 					for colIdx := 0; colIdx < cols; colIdx++ {
 						var cell model.TableCell
 						if colIdx < len(row) {
@@ -709,8 +709,8 @@ func (s *Session) renderMarkdownPreviewTable(
 	wrap.Children(func() {
 		if cols > 6 {
 			minW := float32(cols) * 90 * s.zoom()
-			sc := appUi.ScrollHorizontal(c.Key("md-tbl-scroll")).FillWidth().HandleInput(s.scrollOverStrip)
-			appUi.DisableContextMenu(sc)
+			sc := bui.ScrollHorizontal(c.Key("md-tbl-scroll")).FillWidth().HandleInput(s.scrollOverStrip)
+			bui.DisableContextMenu(sc)
 			sc.Children(func() {
 				drawGrid(minW)
 			})

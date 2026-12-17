@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -104,7 +104,7 @@ func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element, ptrX, ptrY 
 			s.scrollHidePointerSet = false
 		}
 	}
-	left := appUi.SpringPanelTo(root, "edgeInsetL", s.edgeInsetLeft)
-	right := appUi.SpringPanelTo(root, "edgeInsetR", s.edgeInsetRight)
+	left := bui.SpringPanelTo(root, "edgeInsetL", s.edgeInsetLeft)
+	right := bui.SpringPanelTo(root, "edgeInsetR", s.edgeInsetRight)
 	return left, right
 }

@@ -16,7 +16,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -693,7 +693,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	c.mu.Unlock()
 
 	pal := theme.Ocean()
-	bounds := internalui.FullWindowBounds(ctx)
+	bounds := bui.FullWindowBounds(ctx)
 	vpW, vpH := bounds.W, bounds.H
 	if vpW <= 0 {
 		vpW = 1200
@@ -725,7 +725,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	if glassShell {
 		root.Gap(theme.GlassShellPad)
 	}
-	internalui.Probe(root, "export-view")
+	bui.Probe(root, "export-view")
 
 	root.Children(func() {
 		if !glassShell {
@@ -751,9 +751,9 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 }
 
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
-	tb := internalui.FullWindowTitleBar(ctx)
+	tb := bui.FullWindowTitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
-	showTrafficLights := internalui.MacTrafficLightClear()
+	showTrafficLights := bui.MacTrafficLightClear()
 	leftLead := theme.Space12
 	leftMinW := float32(140)
 	if showTrafficLights {
@@ -767,14 +767,14 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		leftMinW = 0
 	}
 
-	internalui.WindowTitleBarRow(ctx).DragWindow().Children(func() {
+	bui.WindowTitleBarRow(ctx).DragWindow().Children(func() {
 		// Left: macOS clearance + divider + export-back
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Padding(0, 8, 0, leftLead).Gap(theme.Space10).Children(func() {
 			if showTrafficLights {
-				internalui.VDivider(ctx, theme.Space16)
+				bui.VDivider(ctx, theme.Space16)
 			}
-			backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
+			backBtn := bui.IconButton(ctx, icons.ArrowLeft, bui.IconButtonOptions{
 				ID:      "export-back",
 				Label:   theme.Tr("返回", "Back"),
 				Tooltip: theme.Tr("返回", "Back"),
@@ -787,11 +787,11 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		// Center: icon + Title + 导出预览
 		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(theme.Space8).Center().Gap(theme.Space8).Clip().DragWindow().Children(func() {
 			icons.Draw(ctx, icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
-			internalui.FadeText(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
+			bui.FadeText(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if !compact {
-				internalui.SemanticTag(ctx, internalui.TagOptions{
+				bui.SemanticTag(ctx, bui.TagOptions{
 					Label:   theme.Tr("导出预览", "Export preview"),
-					Tone:    internalui.TagAccent,
+					Tone:    bui.TagAccent,
 					Pill:    true,
 					Compact: true,
 				})
@@ -810,9 +810,9 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			Justify(ui.End).Padding(0, rightPr, 0, theme.Space8).Children(func() {
 			if !compact && dimBadge != "" {
 				ui.Row(ctx).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					internalui.SemanticTag(ctx, internalui.TagOptions{
+					bui.SemanticTag(ctx, bui.TagOptions{
 						Label:   dimBadge,
-						Tone:    internalui.TagNeutral,
+						Tone:    bui.TagNeutral,
 						Mono:    true,
 						Compact: true,
 					})
@@ -856,16 +856,16 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	}
 	stage.Children(func() {
 		ctx.Key("export-stage")
-		scroller := internalui.ScrollBoth(ctx).Fill().Label(theme.Tr("预览区", "Preview"))
-		internalui.Probe(scroller, "export-stage")
+		scroller := bui.ScrollBoth(ctx).Fill().Label(theme.Tr("预览区", "Preview"))
+		bui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
 			inner := ui.Column(ctx).Size(contentW, contentH).Shrink(0).Center().
 				Padding(padTop, previewPadX, previewPadBottom, previewPadX)
 			inner.Children(func() {
 				if bm != nil && pw > 0 && ph > 0 {
-					paperWrap := internalui.Elevate(
+					paperWrap := bui.Elevate(
 						ui.Box(ctx.Key("export-preview-card")).Size(drawW, drawH).Shrink(0).
-							Transition(internalui.SurfaceStageTransition()),
+							Transition(bui.SurfaceStageTransition()),
 						theme.ElevationDialog,
 					)
 					paperWrap.Children(func() {
@@ -873,9 +873,9 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 					})
 				} else if previewErr != "" {
 					errBox := ui.Box(ctx.Key("export-preview-err")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
-						Transition(internalui.SurfaceStageTransition())
+						Transition(bui.SurfaceStageTransition())
 					if glassShell {
-						internalui.GroupCardSurface(errBox).Border(0.5, pal.Danger.Alpha(0.5))
+						bui.GroupCardSurface(errBox).Border(0.5, pal.Danger.Alpha(0.5))
 					} else {
 						errBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Danger.Alpha(0.5))
 					}
@@ -884,9 +884,9 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 					})
 				} else {
 					loadBox := ui.Box(ctx.Key("export-preview-loading")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
-						Transition(internalui.SurfaceStageTransition())
+						Transition(bui.SurfaceStageTransition())
 					if glassShell {
-						internalui.GroupCardSurface(loadBox)
+						bui.GroupCardSurface(loadBox)
 					} else {
 						loadBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.SidebarBorder)
 					}
@@ -897,10 +897,10 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			})
 		})
 		if glassShell {
-			internalui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
-			tb := internalui.TitleBar(ctx)
+			bui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
+			tb := bui.TitleBar(ctx)
 			leftLead := theme.GlassShellPad
-			if internalui.MacTrafficLightClear() {
+			if bui.MacTrafficLightClear() {
 				leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 			} else if tb.Left > 0 {
 				leftLead = max(theme.GlassShellPad, tb.Left-theme.GlassShellPad+theme.Space12)
@@ -923,11 +923,11 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			showCaption := chromeW+titleW+captionW+dimW <= viewportW
 			ui.Row(ctx.Key("export-glass-bar")).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(theme.GlassShellPad).
 				Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow().Children(func() {
-				backCap := internalui.GlassCapsuleSurface(
+				backCap := bui.GlassCapsuleSurface(
 					ui.Row(ctx.Key("export-glass-back")).Shrink(0).PaddingX(theme.Space4).AlignItems(ui.Center),
 				)
 				backCap.Children(func() {
-					backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
+					backBtn := bui.IconButton(ctx, icons.ArrowLeft, bui.IconButtonOptions{
 						ID:      "export-back",
 						Label:   theme.Tr("返回", "Back"),
 						Tooltip: theme.Tr("返回", "Back"),
@@ -938,16 +938,16 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 						c.Close()
 					}
 				})
-				titleCap := internalui.GlassCapsuleSurface(
+				titleCap := bui.GlassCapsuleSurface(
 					ui.Row(ctx.Key("export-glass-title")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center).DragWindow(),
 				)
 				titleCap.Children(func() {
 					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					internalui.FadeText(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
+					bui.FadeText(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 					if showCaption {
-						internalui.SemanticTag(ctx, internalui.TagOptions{
+						bui.SemanticTag(ctx, bui.TagOptions{
 							Label:   caption,
-							Tone:    internalui.TagAccent,
+							Tone:    bui.TagAccent,
 							Pill:    true,
 							Compact: true,
 						})
@@ -955,13 +955,13 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 				})
 				ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().DragWindow()
 				if dimBadge != "" {
-					dimCap := internalui.GlassCapsuleSurface(
+					dimCap := bui.GlassCapsuleSurface(
 						ui.Row(ctx.Key("export-glass-dim")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 					)
 					dimCap.Children(func() {
-						internalui.SemanticTag(ctx, internalui.TagOptions{
+						bui.SemanticTag(ctx, bui.TagOptions{
 							Label:   dimBadge,
-							Tone:    internalui.TagNeutral,
+							Tone:    bui.TagNeutral,
 							Mono:    true,
 							Compact: true,
 						})
@@ -995,10 +995,10 @@ func (c *Controller) renderSidebar(
 ) {
 	glassShell := theme.GlassShellEnabled()
 	sidebar := ui.Column(ctx.Key("export-sidebar")).Width(sideW).Shrink(0).FillHeight().
-		Transition(internalui.DockedPanelTransition(true))
+		Transition(bui.DockedPanelTransition(true))
 	if glassShell {
-		internalui.GlassSlabSurface(sidebar, false)
-		if !theme.IsMacOS() && internalui.TitleBar(ctx).Right > 0 {
+		bui.GlassSlabSurface(sidebar, false)
+		if !theme.IsMacOS() && bui.TitleBar(ctx).Right > 0 {
 			sidebar.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
 		}
 	} else {
@@ -1006,8 +1006,8 @@ func (c *Controller) renderSidebar(
 	}
 	sidebar.Children(func() {
 		ctx.Key("export-options")
-		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label(theme.Tr("导出选项", "Export options"))
-		internalui.Probe(scrollBody, "export-options")
+		scrollBody := bui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label(theme.Tr("导出选项", "Export options"))
+		bui.Probe(scrollBody, "export-options")
 		scrollBody.Children(func() {
 			colGap := float32(18)
 			if glassShell {
@@ -1063,7 +1063,7 @@ func (c *Controller) renderSidebar(
 						}
 						if formatSupportsWatermark(format) {
 							ui.Column(ctx.Key("export-elem-watermark")).FillWidth().Children(func() {
-								internalui.Divider(ctx)
+								bui.Divider(ctx)
 								wmVal := watermark
 								if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
 									c.ToggleWatermark()
@@ -1082,7 +1082,7 @@ func (c *Controller) renderSidebar(
 								aiErr := c.aiErr
 								aiHint := c.aiHint
 								c.mu.Unlock()
-								internalui.Divider(ctx)
+								bui.Divider(ctx)
 								aiVal := aiDeco && aiReady
 								if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI accents"), &aiVal, !aiReady) {
 									c.ToggleAIDeco()
@@ -1114,7 +1114,7 @@ func (c *Controller) renderSidebar(
 			if notice != "" {
 				noticeRow := ui.Row(ctx.Key("export-footer-notice")).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
 				if glassShell {
-					internalui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
+					bui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
 				} else {
 					noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
 				}
@@ -1129,11 +1129,11 @@ func (c *Controller) renderSidebar(
 						ctx.Key("export-reveal")
 						rev := ui.ButtonBase(ctx).Shrink(0).Cursor(ui.CursorPointer).
 							Label("export-reveal")
-						internalui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
+						bui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
 						rev.Children(func() {
 							ui.Text(ctx, revealLabel()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 						})
-						internalui.Probe(rev, "export-reveal")
+						bui.Probe(rev, "export-reveal")
 						if rev.Clicked() {
 							c.revealSaved()
 						}
@@ -1175,7 +1175,7 @@ func (c *Controller) renderSidebar(
 
 func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, content func()) {
 	if theme.GlassShellEnabled() {
-		card := internalui.GroupCardSurface(ui.Column(ctx).FillWidth().Padding(theme.GlassGroupPadY, theme.Space12).Gap(theme.Space8))
+		card := bui.GroupCardSurface(ui.Column(ctx).FillWidth().Padding(theme.GlassGroupPadY, theme.Space12).Gap(theme.Space8))
 		card.Children(func() {
 			ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 			content()
@@ -1197,20 +1197,20 @@ type segChoice struct {
 
 func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active int, items []segChoice) (int, bool) {
 	cur := active
-	opts := make([]internalui.SegmentOption, len(items))
+	opts := make([]bui.SegmentOption, len(items))
 	for i, it := range items {
-		opts[i] = internalui.SegmentOption{
+		opts[i] = bui.SegmentOption{
 			ID:       it.ID,
 			Label:    it.Label,
 			Badge:    it.Badge,
 			Disabled: !it.Enabled,
 		}
 	}
-	segmentOpts := internalui.SegmentedControlOptions{
+	segmentOpts := bui.SegmentedControlOptions{
 		FillWidth:   true,
 		TrackHeight: 38,
 	}
-	changed := internalui.SegmentedControlWithOptions(ctx, id, &cur, opts, segmentOpts)
+	changed := bui.SegmentedControlWithOptions(ctx, id, &cur, opts, segmentOpts)
 	return cur, changed
 }
 
@@ -1264,7 +1264,7 @@ func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 	g := theme.Ocean().Glass(false)
 	return ui.Box(ctx.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Radius(theme.RadiusMenuG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
-		IgnoreInput(true).ZIndex(-1).Transition(internalui.SelectionPillTransition(match))
+		IgnoreInput(true).ZIndex(-1).Transition(bui.SelectionPillTransition(match))
 }
 
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
@@ -1296,21 +1296,21 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 		bg = pal.Hover
 		fg = pal.Text
 	}
-	slidePill := glassShell && selected && internalui.SlidesSelection(ctx)
+	slidePill := glassShell && selected && bui.SlidesSelection(ctx)
 	thumbRadius := theme.RadiusSM
 	if glassShell {
 		thumbRadius = theme.RadiusMD
 		if slidePill {
 			btn.Radius(theme.RadiusMenuG)
 		} else if selected {
-			internalui.GlassListSelectedSurface(btn).Radius(theme.RadiusMenuG)
+			bui.GlassListSelectedSurface(btn).Radius(theme.RadiusMenuG)
 		} else {
-			internalui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusMenuG)
+			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusMenuG)
 		}
 	} else {
-		internalui.AnimateSurfaceColors(btn, bg, bd, true)
+		bui.AnimateSurfaceColors(btn, bg, bd, true)
 	}
-	internalui.TactileCard(btn, hovered, pressed, selected, false)
+	bui.TactileCard(btn, hovered, pressed, selected, false)
 
 	chipBorder := pal.Export().ChipBorder
 
@@ -1337,7 +1337,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
 		}
 	})
-	internalui.Probe(btn, id)
+	bui.Probe(btn, id)
 	return btn.Clicked()
 }
 
@@ -1353,7 +1353,7 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 			col = pal.TextSecondary
 		}
 		ui.Text(ctx, label).FontSize(theme.FontBody).TextColor(col).SingleLine()
-		changed = internalui.TogglePill(ctx, id, label, value, disabled)
+		changed = bui.TogglePill(ctx, id, label, value, disabled)
 	})
 	return changed
 }
@@ -1362,7 +1362,7 @@ func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	next := text
 	focused := false
 	ui.Box(ctx).FillWidth().Padding(0, 0, theme.Space10, 0).Children(func() {
-		frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+		frame, in := bui.TextInput(ctx, &next, bui.TextInputOptions{
 			ID:          "export-watermark-text",
 			Placeholder: "cooool.top",
 		})
@@ -1385,7 +1385,7 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 	focused := false
 	ui.Column(ctx).FillWidth().Padding(0, 0, theme.Space10, 0).Gap(theme.Space8).Children(func() {
 		ui.Row(ctx).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-			frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+			frame, in := bui.TextInput(ctx, &next, bui.TextInputOptions{
 				ID:          "export-ai-hint",
 				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
 			})
@@ -1395,10 +1395,10 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 				regen = true
 			}
 			z := float32(0)
-			btn := internalui.ActionButtonWithOptions(ctx, internalui.ActionButtonOptions{
+			btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 				ID:               "export-ai-regen",
 				Label:            theme.Tr("重新生成", "Regenerate"),
-				Style:            internalui.ButtonSecondary,
+				Style:            bui.ButtonSecondary,
 				Loading:          loading,
 				Disabled:         loading,
 				Height:           theme.InputHeight,
@@ -1435,9 +1435,9 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 }
 
 func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, glyph icons.Icon, primary, disabled bool) ui.Element {
-	style := internalui.ButtonSecondary
+	style := bui.ButtonSecondary
 	if primary {
-		style = internalui.ButtonPrimary
+		style = bui.ButtonPrimary
 	}
 	var leading *icons.Icon
 	if glyph != "" {
@@ -1448,7 +1448,7 @@ func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, gl
 	if theme.GlassShellEnabled() {
 		padX = theme.Space12
 	}
-	return internalui.ActionButtonWithOptions(ctx, internalui.ActionButtonOptions{
+	return bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 		ID:                 id,
 		Label:              label,
 		AccessibilityLabel: id,

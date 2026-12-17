@@ -6,7 +6,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -53,7 +53,7 @@ func (s *Session) takeCarryColumn(syncSel bool) (float32, bool) {
 }
 
 // navigatePastBlock continues an arrow move that ran off block idx into its visible neighbour.
-func (s *Session) navigatePastBlock(idx int, e appUi.RichEdge) bool {
+func (s *Session) navigatePastBlock(idx int, e bui.RichEdge) bool {
 	if s.doc == nil {
 		return false
 	}
@@ -337,7 +337,7 @@ func (s *Session) tableCellOffsetAtX(idx, row, col int, x float32, top bool) int
 
 // navigateFromTableCell continues an arrow move that ran off cell (row, col) of table block idx:
 // to the cell above/below at the same column, the previous/next cell, or out of the table.
-func (s *Session) navigateFromTableCell(idx, row, col int, e appUi.RichEdge) bool {
+func (s *Session) navigateFromTableCell(idx, row, col int, e bui.RichEdge) bool {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
 	}
@@ -408,7 +408,7 @@ func (s *Session) navigateFromCodeKey(idx int, key ui.Key, mods ui.Modifiers, te
 	if s.navCarry && vertical {
 		x = s.navCarryX
 	}
-	return s.navigatePastBlock(idx, appUi.RichEdge{Dir: dir, Vertical: vertical, Extend: extend, ColumnX: x})
+	return s.navigatePastBlock(idx, bui.RichEdge{Dir: dir, Vertical: vertical, Extend: extend, ColumnX: x})
 }
 
 // containsNewline reports a newline before (dir<0) or after (dir>0) rune offset off.
@@ -438,7 +438,7 @@ func (s *Session) navigateFromAtomic(idx int, key ui.Key, mods ui.Modifiers) boo
 		vertical = false
 	}
 	// At the document's edge the key is still consumed so the block stays focused.
-	s.navigatePastBlock(idx, appUi.RichEdge{Dir: dir, Vertical: vertical, Extend: extend, ColumnX: s.navCarryX})
+	s.navigatePastBlock(idx, bui.RichEdge{Dir: dir, Vertical: vertical, Extend: extend, ColumnX: s.navCarryX})
 	return true
 }
 

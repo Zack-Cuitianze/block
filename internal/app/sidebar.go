@@ -15,7 +15,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,13 +56,13 @@ type SidebarUIState struct {
 	renameInput     ui.Handle
 
 	drop         treeDrop // where the current drag would land
-	TreeDragGate blockui.DragGate
+	TreeDragGate bui.DragGate
 	FileDragOver bool
 
 	PendingMiddleOpenPath string
 	NBDragTarget          string
 	NBDragAfter           bool
-	NBDragGate            blockui.DragGate
+	NBDragGate            bui.DragGate
 	ConfirmForgetNotebook string
 
 	SwitcherOpen     bool
@@ -500,7 +500,7 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, ent
 			continue
 		}
 
-		progress, settled := blockui.TreeDrawerProgress(rowEl, "drawerOpen", exp)
+		progress, settled := bui.TreeDrawerProgress(rowEl, "drawerOpen", exp)
 		if !exp && (settled || progress <= 0.001) {
 			continue
 		}
@@ -626,11 +626,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 	if p.FloatingCard && !glassShell {
 		root.Background(pal.Sidebar)
 	}
-	blockui.Probe(root, "sidebar")
+	bui.Probe(root, "sidebar")
 	root.Children(func() {
 		col := ui.Column(c.Key("sidebar-body")).Grow(1).MinWidth(0).FillHeight()
 		if glassShell && !p.FloatingCard {
-			blockui.GlassSlabSurface(col, glassActive)
+			bui.GlassSlabSurface(col, glassActive)
 		}
 		allowFileDrop := p.OnDropFiles != nil
 		fileDragOver := allowFileDrop && col.FileDragOver()
@@ -700,8 +700,8 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					if glassShell {
 						treePadX = theme.GlassShellPad
 					}
-					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, theme.Space8, treePadX)
-					blockui.Probe(treeScroll, "file-tree-root")
+					treeScroll := bui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, theme.Space8, treePadX)
+					bui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
 					scrollH = scrollBounds.H
 					if p.State.hasRestoreScroll && len(rows) > 0 && scrollH > 0 {
@@ -710,12 +710,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						p.State.hasRestoreScroll = false
 						c.Invalidate()
 					}
-					blockui.ScrollEdgeFade(treeScroll, &p.State.treeScroll, scrollBounds.H)
+					bui.ScrollEdgeFade(treeScroll, &p.State.treeScroll, scrollBounds.H)
 					treeScroll.Children(func() {
 						if p.ActiveNotebook == "" {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
 							choices.Children(func() {
-								if blockui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
+								if bui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
 									p.OnChooseNotebook()
 								}
 							})
@@ -724,7 +724,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						if len(rows) == 0 {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
 							choices.Children(func() {
-								if blockui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
+								if bui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
 									p.OnNewNote()
 								}
 							})
@@ -732,10 +732,10 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 
 						anyDragOver := false
-						suppressHover := blockui.IsScrollingForHover(c, treeScroll)
+						suppressHover := bui.IsScrollingForHover(c, treeScroll)
 						p.PauseDecoration = p.PauseDecoration || suppressHover
 						rowGap := theme.TreeRowPitch - theme.HeightControl
-						canVirtTree, suppressTreeArrival := p.State.syncVirtTree(c.Now(), len(rows), blockui.IsProbeEnabled())
+						canVirtTree, suppressTreeArrival := p.State.syncVirtTree(c.Now(), len(rows), bui.IsProbeEnabled())
 						firstIdx, lastIdx := 0, len(rows)
 						if canVirtTree {
 							vpH := scrollBounds.H
@@ -860,7 +860,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				footerH = theme.GlassFooterCtrlH + theme.Space8
 				footerPadL, footerPadR, footerGap = theme.GlassShellPad, theme.Space6, theme.Space2
 			}
-			showArt := blockui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
+			showArt := bui.SidebarScene(c, pal.SidebarArt(), p.BrandDeco, footerH, len(rows), p.PauseDecoration)
 			footer := ui.Row(c.Key("sidebar-footer")).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
 			if p.FloatingCard && !glassShell && !showArt {
 				footer.Background(pal.Sidebar)
@@ -896,7 +896,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				swHovered := sw.Hovered()
 				swPressed := sw.Pressed()
 				if glassShell {
-					blockui.GlassBareControlSurface(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
+					bui.GlassBareControlSurface(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
 				} else {
 					swBG := ui.Transparent
 					if p.State.SwitcherOpen {
@@ -904,9 +904,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					} else if swPressed || swHovered {
 						swBG = chrome.Hover
 					}
-					blockui.AnimateSurfaceColors(sw, swBG, ui.Transparent, false)
+					bui.AnimateSurfaceColors(sw, swBG, ui.Transparent, false)
 				}
-				blockui.TactileCard(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
+				bui.TactileCard(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
 				var nbIconClicked bool
 				var nbIconRect ui.Rect
 				drawFooterNBIcon := func(lineHot, accentHot bool) {
@@ -919,7 +919,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						drawAssignedFileIcon(c, nbIcon, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen || accentHot)
 						return
 					}
-					blockui.MonogramBadge(c, nbTitle)
+					bui.MonogramBadge(c, nbTitle)
 				}
 				sw.Children(func() {
 					if p.ActiveNotebook != "" {
@@ -942,18 +942,18 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							case iHov || iPrs:
 								tileBG = pal.SidebarIconTileHover()
 							}
-							blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
-							blockui.TactileButton(iconBtn, iHov || nbPickerTarget, iPrs, false)
+							bui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
+							bui.TactileButton(iconBtn, iHov || nbPickerTarget, iPrs, false)
 							if !nbPickerTarget {
-								blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
-									Placement: blockui.TooltipAbove,
-									Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
+								bui.RichTooltip(c, iconBtn, bui.TooltipSpec{
+									Placement: bui.TooltipAbove,
+									Rows:      []bui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 								})
 							}
 							iconBtn.Children(func() {
 								drawFooterNBIcon(true, iHov || iPrs || nbPickerTarget)
 							})
-							blockui.Probe(iconBtn, "notebook-switcher-icon")
+							bui.Probe(iconBtn, "notebook-switcher-icon")
 							nbIconRect = iconBtn.Bounds()
 							nbIconClicked = iconBtn.Clicked()
 						} else {
@@ -963,12 +963,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						ic := pal.DuoIconColors(pal.Text)
 						icons.DrawAnimated(c.Key("notebook-switcher-icon"), icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
 					}
-					blockui.FadeText(c.Key("notebook-switcher-label"), nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+					bui.FadeText(c.Key("notebook-switcher-label"), nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						status := ui.Box(c.Key("notebook-switcher-missing")).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
 						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
 						if glassShell {
-							blockui.Tooltip(c, status, tip)
+							bui.Tooltip(c, status, tip)
 						} else {
 							status.Tooltip(tip)
 						}
@@ -977,7 +977,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					if p.State.SwitcherOpen {
 						chevTarget = 180
 					}
-					chevDeg := sw.AnimateTo("nbChev", chevTarget, blockui.SpringTactile)
+					chevDeg := sw.AnimateTo("nbChev", chevTarget, bui.SpringTactile)
 					chevWrap := ui.Box(c.Key("notebook-switcher-chev")).Size(theme.IconInline, theme.IconInline).Shrink(0).Center()
 					if chevDeg != 0 {
 						chevWrap.Rotate(chevDeg)
@@ -986,7 +986,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						icons.DrawAnimated(c, icons.ChevronUp, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), swHovered || swPressed || p.State.SwitcherOpen)
 					})
 				})
-				blockui.Probe(sw, "notebook-switcher")
+				bui.Probe(sw, "notebook-switcher")
 				if b := sw.Bounds(); b.W > 0 {
 					p.State.SwitcherBounds = b
 					if nbPickerTarget {
@@ -1020,18 +1020,18 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					sortBtn := ui.ButtonBase(c).Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).Shrink(0).
 						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & filter"))
 					sortHov, sortPrs := sortBtn.Hovered(), sortBtn.Pressed()
-					blockui.GlassBareControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen, true)
-					blockui.TactileButton(sortBtn, sortHov, sortPrs, false)
-					blockui.RichTooltip(c, sortBtn, blockui.TooltipSpec{
-						Placement: blockui.TooltipAbove,
-						Rows: []blockui.TooltipRow{{
+					bui.GlassBareControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen, true)
+					bui.TactileButton(sortBtn, sortHov, sortPrs, false)
+					bui.RichTooltip(c, sortBtn, bui.TooltipSpec{
+						Placement: bui.TooltipAbove,
+						Rows: []bui.TooltipRow{{
 							Trigger: theme.Tr("排序与筛选", "Sort & filter"),
 						}},
 					})
 					sortBtn.Children(func() {
 						icons.DrawAnimated(c, icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), sortHov || sortPrs || p.State.SortFilterOpen)
 					})
-					blockui.Probe(sortBtn, "sidebar-sort-filter")
+					bui.Probe(sortBtn, "sidebar-sort-filter")
 					if b := sortBtn.Bounds(); b.W > 0 {
 						p.State.SortFilterBounds = b
 					}
@@ -1045,30 +1045,30 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					setBtn := ui.ButtonBase(c).Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).Shrink(0).
 						Center().Cursor(ui.CursorPointer).Label(theme.Tr("设置", "Settings"))
 					setHov, setPrs := setBtn.Hovered(), setBtn.Pressed()
-					blockui.GlassBareControlSurface(setBtn, setHov, setPrs, p.SettingsOpen, true)
-					blockui.TactileButton(setBtn, setHov, setPrs, false)
-					blockui.RichTooltip(c, setBtn, blockui.TooltipSpec{
-						Placement: blockui.TooltipAbove,
-						Rows: []blockui.TooltipRow{{
+					bui.GlassBareControlSurface(setBtn, setHov, setPrs, p.SettingsOpen, true)
+					bui.TactileButton(setBtn, setHov, setPrs, false)
+					bui.RichTooltip(c, setBtn, bui.TooltipSpec{
+						Placement: bui.TooltipAbove,
+						Rows: []bui.TooltipRow{{
 							Trigger:  theme.Tr("设置", "Settings"),
-							Shortcut: blockui.FormatShortcutDisplay("cmd-,"),
+							Shortcut: bui.FormatShortcutDisplay("cmd-,"),
 						}},
 					})
 					setBtn.Children(func() {
 						icons.DrawAnimated(c, icons.Sliders, theme.IconChrome, pal.DuoIconColors(pal.Text), setHov || setPrs || p.SettingsOpen)
 					})
-					blockui.Probe(setBtn, "settings-button")
+					bui.Probe(setBtn, "settings-button")
 					if setBtn.Clicked() && p.OnOpenSettings != nil {
 						p.OnOpenSettings()
 					}
 				} else {
-					setBtn := blockui.IconButton(c, icons.Sliders, blockui.IconButtonOptions{
+					setBtn := bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{
 						ID:          "settings-button",
 						Size:        28,
 						IconSize:    16,
 						Radius:      theme.RadiusSM,
 						Tooltip:     theme.Tr("设置", "Settings"),
-						Shortcut:    blockui.FormatShortcutDisplay("cmd-,"),
+						Shortcut:    bui.FormatShortcutDisplay("cmd-,"),
 						Active:      p.SettingsOpen,
 						ChromeHover: !p.FloatingCard,
 					})
@@ -1098,7 +1098,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 
 		// Right-edge resize splitter (omitted inside rounded floating edge card).
 		if !p.FloatingCard && p.Width != nil {
-			if blockui.SeamlessResizeHandle(c, "sidebar-resize", p.Width, SidebarMinW, p.MaxWidth, theme.SidebarDefaultWidth) {
+			if bui.SeamlessResizeHandle(c, "sidebar-resize", p.Width, SidebarMinW, p.MaxWidth, theme.SidebarDefaultWidth) {
 				if p.OnWidthChanged != nil {
 					p.OnWidthChanged(*p.Width)
 				}
@@ -1136,7 +1136,7 @@ func renderSidebarFileDropOverlay(c *ui.Context, p SidebarProps, pal theme.Palet
 	overlay := ui.Column(c.Key("sidebar-file-drop-overlay")).
 		Absolute().Fill().PassThrough().
 		Background(drop.ScrimBG).
-		Transition(blockui.ScrimFadeTransition())
+		Transition(bui.ScrimFadeTransition())
 	if outerRad > 0 {
 		overlay.Radius(outerRad).Border(theme.ImageSelectBorderWidth, drop.Border).
 			Center().Padding(theme.Space16).Gap(theme.Space10).Children(renderCue)
@@ -1153,7 +1153,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	pal := theme.Ocean()
 	chrome := pal.ShellChrome()
 	glassShell := theme.GlassShellEnabled()
-	scSearch := blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
+	scSearch := bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
 
 	if glassShell {
 		if !p.FloatingCard {
@@ -1163,7 +1163,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			Padding(theme.GlassShellPad, theme.GlassShellPad, theme.Space4, theme.GlassShellPad).
 			Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 			ui.Spacer(c)
-			searchBtn := blockui.IconButton(c, icons.FindSearch, blockui.IconButtonOptions{
+			searchBtn := bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{
 				ID:       "search-button",
 				Size:     theme.GlassCapsuleBtnSize,
 				IconSize: theme.IconChrome,
@@ -1176,13 +1176,13 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 				p.OnOpenSearch()
 			}
 
-			newBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
+			newBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
 				ID:       "new-note",
 				Size:     theme.GlassCapsuleBtnSize,
 				IconSize: theme.IconChrome,
 				Radius:   theme.RadiusPill,
 				Tooltip:  theme.Tr("新建页面", "New page"),
-				Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+				Shortcut: bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 				Disabled: p.ActiveNotebook == "",
 			})
 			if newBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
@@ -1226,33 +1226,33 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			sFG = pal.Text
 			sIcon = pal.DuoIconColors(pal.Text)
 		}
-		blockui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
-		blockui.TactileCard(searchBtn, sHov, sPress, p.SearchOpen, false)
-		blockui.RichTooltip(c, searchBtn, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
-			Rows: []blockui.TooltipRow{{
+		bui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
+		bui.TactileCard(searchBtn, sHov, sPress, p.SearchOpen, false)
+		bui.RichTooltip(c, searchBtn, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows: []bui.TooltipRow{{
 				Trigger:  searchLabel,
 				Shortcut: scSearch,
 			}},
 		})
 		searchBtn.Children(func() {
 			icons.DrawAnimated(c, icons.FindSearch, theme.IconChrome, sIcon, sHov || sPress || p.SearchOpen)
-			blockui.FadeText(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			bui.FadeText(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(sFG).Grow(1).MinWidth(0)
 		})
-		blockui.Probe(searchBtn, "search-button")
+		bui.Probe(searchBtn, "search-button")
 		if searchBtn.Clicked() && p.OnOpenSearch != nil {
 			p.OnOpenSearch()
 		}
 
-		sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
+		sortBtn := bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
 			ID:          "sidebar-sort-filter",
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
 			Tooltip:     theme.Tr("排序与筛选", "Sort & filter"),
 			Active:      p.State.SortFilterOpen,
-			ActiveStyle: blockui.ActiveAccent,
+			ActiveStyle: bui.ActiveAccent,
 			ChromeHover: !p.FloatingCard,
 			RestColor:   mutedFG,
 		})
@@ -1265,13 +1265,13 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.State.SortFilterOpen = next
 		}
 
-		folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
+		folderBtn := bui.IconButton(c, icons.FolderPlus, bui.IconButtonOptions{
 			ID:          "new-folder",
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
 			Tooltip:     theme.Tr("新建文件夹", "New folder"),
-			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+			Shortcut:    bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Disabled:    p.ActiveNotebook == "",
 			ChromeHover: !p.FloatingCard,
 			RestColor:   mutedFG,
@@ -1280,13 +1280,13 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnNewFolder()
 		}
 
-		noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
+		noteBtn := bui.IconButton(c, icons.NotePlus, bui.IconButtonOptions{
 			ID:          "new-note",
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
 			Tooltip:     theme.Tr("新建页面", "New page"),
-			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+			Shortcut:    bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Disabled:    p.ActiveNotebook == "",
 			ChromeHover: !p.FloatingCard,
 			RestColor:   mutedFG,
@@ -1299,8 +1299,8 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 
 func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, treeFocus ui.Element, scrollH float32) {
 	claimEsc := p.State.HasSelection() || p.State.HasCutClipboard()
-	act := blockui.MatchTreeShortcut(treeFocus, claimEsc)
-	if act == blockui.TreeKeyNone {
+	act := bui.MatchTreeShortcut(treeFocus, claimEsc)
+	if act == bui.TreeKeyNone {
 		return
 	}
 	pageStep := 10
@@ -1308,43 +1308,43 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 		pageStep = max(int(scrollH/theme.TreeRowPitch)-1, 1)
 	}
 	switch act {
-	case blockui.TreeKeyUp:
+	case bui.TreeKeyUp:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -1, false, p.ActiveNote)
-	case blockui.TreeKeyDown:
+	case bui.TreeKeyDown:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, 1, false, p.ActiveNote)
-	case blockui.TreeKeyShiftUp:
+	case bui.TreeKeyShiftUp:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -1, true, p.ActiveNote)
-	case blockui.TreeKeyShiftDown:
+	case bui.TreeKeyShiftDown:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, 1, true, p.ActiveNote)
-	case blockui.TreeKeyHome:
+	case bui.TreeKeyHome:
 		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, 0, false, p.ActiveNote)
-	case blockui.TreeKeyEnd:
+	case bui.TreeKeyEnd:
 		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, len(rows)-1, false, p.ActiveNote)
-	case blockui.TreeKeyShiftHome:
+	case bui.TreeKeyShiftHome:
 		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, 0, true, p.ActiveNote)
-	case blockui.TreeKeyShiftEnd:
+	case bui.TreeKeyShiftEnd:
 		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, len(rows)-1, true, p.ActiveNote)
-	case blockui.TreeKeyPageUp:
+	case bui.TreeKeyPageUp:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -pageStep, false, p.ActiveNote)
-	case blockui.TreeKeyPageDown:
+	case bui.TreeKeyPageDown:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, pageStep, false, p.ActiveNote)
-	case blockui.TreeKeyShiftPageUp:
+	case bui.TreeKeyShiftPageUp:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -pageStep, true, p.ActiveNote)
-	case blockui.TreeKeyShiftPageDown:
+	case bui.TreeKeyShiftPageDown:
 		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, pageStep, true, p.ActiveNote)
-	case blockui.TreeKeyRight:
+	case bui.TreeKeyRight:
 		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
@@ -1357,7 +1357,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				}
 			}
 		}
-	case blockui.TreeKeyLeft:
+	case bui.TreeKeyLeft:
 		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
@@ -1373,7 +1373,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				}
 			}
 		}
-	case blockui.TreeKeyAltRight:
+	case bui.TreeKeyAltRight:
 		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
@@ -1383,7 +1383,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				p.State.SetSubtreeExpanded(p.Entries, filepath.Dir(r.Entry.Path), true)
 			}
 		}
-	case blockui.TreeKeyAltLeft:
+	case bui.TreeKeyAltLeft:
 		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
@@ -1395,15 +1395,15 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				p.State.SelectSingle(parentDir, true)
 			}
 		}
-	case blockui.TreeKeySelectAll:
+	case bui.TreeKeySelectAll:
 		p.State.SelectAllVisible(rows)
-	case blockui.TreeKeyEscape:
+	case bui.TreeKeyEscape:
 		if p.State.HasSelection() {
 			p.State.ClearSelection()
 		} else if p.State.HasCutClipboard() {
 			p.State.ClearClipboard()
 		}
-	case blockui.TreeKeyRename:
+	case bui.TreeKeyRename:
 		if p.State.HasMultiSelection() {
 			return
 		}
@@ -1414,7 +1414,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 		} else if p.ActiveNote != "" {
 			p.State.StartRename(p.ActiveNote, false)
 		}
-	case blockui.TreeKeyOpen:
+	case bui.TreeKeyOpen:
 		p.State.KeyboardNav = true
 		if p.State.HasMultiSelection() {
 			return
@@ -1429,7 +1429,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				p.OnOpenNote(r.Entry.Path, false)
 			}
 		}
-	case blockui.TreeKeyOpenNewTab:
+	case bui.TreeKeyOpenNewTab:
 		targets := p.State.EffectiveTargets(rows, p.ActiveNote)
 		var filePaths []string
 		for _, tp := range targets {
@@ -1440,7 +1440,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 		if len(filePaths) > 0 {
 			sidebarOpenNotesInNewTabs(p, filePaths)
 		}
-	case blockui.TreeKeyCopy:
+	case bui.TreeKeyCopy:
 		targets := p.State.EffectiveRootTargets(rows, p.ActiveNote)
 		if len(targets) > 0 {
 			p.State.SetClipboard(targets, false)
@@ -1452,12 +1452,12 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 				}
 			}
 		}
-	case blockui.TreeKeyCut:
+	case bui.TreeKeyCut:
 		targets := p.State.EffectiveRootTargets(rows, p.ActiveNote)
 		if len(targets) > 0 {
 			p.State.SetClipboard(targets, true)
 		}
-	case blockui.TreeKeyPaste:
+	case bui.TreeKeyPaste:
 		if !p.State.HasClipboard() || p.ActiveNotebook == "" {
 			return
 		}
@@ -1472,17 +1472,17 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 		} else {
 			sidebarCopyItems(p, clip, dst)
 		}
-	case blockui.TreeKeyDuplicate:
+	case bui.TreeKeyDuplicate:
 		targets := p.State.EffectiveRootTargets(rows, p.ActiveNote)
 		if len(targets) > 0 {
 			sidebarDuplicateItems(p, targets)
 		}
-	case blockui.TreeKeyTrash:
+	case bui.TreeKeyTrash:
 		targets := p.State.EffectiveRootTargets(rows, p.ActiveNote)
 		if len(targets) > 0 {
 			sidebarTrashItems(p, targets)
 		}
-	case blockui.TreeKeyUndoTrash:
+	case bui.TreeKeyUndoTrash:
 		if p.OnUndoTrash != nil {
 			p.OnUndoTrash()
 		}
@@ -1513,13 +1513,13 @@ func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 
-			dupBtn := blockui.IconButton(c, icons.Duplicate, blockui.IconButtonOptions{
+			dupBtn := bui.IconButton(c, icons.Duplicate, bui.IconButtonOptions{
 				ID:          "sidebar-sel-duplicate",
 				Size:        theme.IconButtonBox,
 				IconSize:    theme.IconAction,
 				Radius:      theme.RadiusSM,
 				Tooltip:     theme.Tr("创建副本", "Duplicate"),
-				Shortcut:    blockui.FormatShortcutDisplay("cmd-d"),
+				Shortcut:    bui.FormatShortcutDisplay("cmd-d"),
 				ChromeHover: !p.FloatingCard,
 			})
 			if dupBtn.Clicked() {
@@ -1530,13 +1530,13 @@ func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			if theme.IsMacOS() {
 				trashSC = "cmd-backspace"
 			}
-			trashBtn := blockui.IconButton(c, icons.Trash, blockui.IconButtonOptions{
+			trashBtn := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
 				ID:          "sidebar-sel-trash",
 				Size:        theme.IconButtonBox,
 				IconSize:    theme.IconAction,
 				Radius:      theme.RadiusSM,
 				Tooltip:     theme.Tr("移到废纸篓", "Move to Trash"),
-				Shortcut:    blockui.FormatShortcutDisplay(trashSC),
+				Shortcut:    bui.FormatShortcutDisplay(trashSC),
 				Danger:      true,
 				ChromeHover: !p.FloatingCard,
 			})
@@ -1544,7 +1544,7 @@ func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow
 				sidebarTrashItems(p, p.State.SelectedRootPaths(rows))
 			}
 
-			clearBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+			clearBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 				ID:          "sidebar-sel-clear",
 				Size:        theme.IconButtonBox,
 				IconSize:    theme.IconAction,
@@ -1614,7 +1614,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			box.Opacity(1)
 		}
 		if glassShell {
-			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
+			bui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
 		} else {
 			box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
 		}
@@ -1654,8 +1654,8 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				inp.ScrollIntoView()
 				p.State.RenameFocus = false
 			}
-			blockui.InputEditMenu(inp)
-			blockui.Probe(inp, "tree-rename-input")
+			bui.InputEditMenu(inp)
+			bui.Probe(inp, "tree-rename-input")
 			if inp.Submitted() {
 				finish()
 			} else if inp.Shortcut(0, ui.KeyEscape) {
@@ -1711,7 +1711,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		btn.Opacity(1)
 	}
 	if !entry.IsDir && p.State.RevealNotePath != "" && filepath.Clean(p.State.RevealNotePath) == cleanEntry {
-		blockui.RevealActiveItem(btn)
+		bui.RevealActiveItem(btn)
 		p.State.RevealNotePath = ""
 	}
 	if p.State.RevealCursor && p.State.CursorPath != "" && filepath.Clean(p.State.CursorPath) == cleanEntry {
@@ -1722,7 +1722,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	// Defer even normalizing the selection until a row is actually dragged.
 	// Rebuilding it for every painted row also stalls unrelated editor scrolls.
 	dragCount := 0
-	if p.State.TreeDragGate.Ready(btn, entry.Path, blockui.DefaultDragThreshold) {
+	if p.State.TreeDragGate.Ready(btn, entry.Path, bui.DefaultDragThreshold) {
 		payload := treeDragItem{Path: entry.Path, IsDir: entry.IsDir}
 		if !entry.IsDir {
 			payload.FilePaths = []string{entry.Path}
@@ -1830,13 +1830,13 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		rowBG = hoverBG
 	}
 
-	slidePill := glassShell && highlighted && !multiSelectActive && !useSelectionTint && !dragOverHere && blockui.SlidesSelection(c)
+	slidePill := glassShell && highlighted && !multiSelectActive && !useSelectionTint && !dragOverHere && bui.SlidesSelection(c)
 	if glassShell {
 		if slidePill {
 			// The sliding capsule draws the sole selection surface as the row's first child.
 			btn.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if highlighted && !useSelectionTint && !dragOverHere {
-			blockui.GlassListSelectedSurface(btn)
+			bui.GlassListSelectedSurface(btn)
 		} else {
 			bdW := theme.GlassBorderWidth
 			if useSelectionTint && treeHasFocus {
@@ -1845,7 +1845,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			btn.Background(rowBG).Border(bdW, rowBD)
 		}
 	} else {
-		blockui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
+		bui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
 	}
 
 	var iconClicked, iconRightClicked bool
@@ -1881,7 +1881,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			if r.Expanded {
 				chevTarget = 90
 			}
-			chevDeg := btn.AnimateTo("dirChev", chevTarget, blockui.TreeChevronAnim)
+			chevDeg := btn.AnimateTo("dirChev", chevTarget, bui.TreeChevronAnim)
 			chevBox := ui.Box(c.Key("tree-chev")).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
 			if chevDeg != 0 {
 				chevBox.Rotate(chevDeg)
@@ -1905,18 +1905,18 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			case iHov || iPrs:
 				tileBG = pal.SidebarIconTileHover()
 			}
-			blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
-			blockui.TactileButton(iconBtn, iHov || iconPickerTarget, iPrs, false)
+			bui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
+			bui.TactileButton(iconBtn, iHov || iconPickerTarget, iPrs, false)
 			if !iconPickerTarget {
-				blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
-					Placement: blockui.TooltipAbove,
-					Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
+				bui.RichTooltip(c, iconBtn, bui.TooltipSpec{
+					Placement: bui.TooltipAbove,
+					Rows:      []bui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 				})
 			}
 			iconBtn.Children(func() {
 				drawLeadingIcon(litRow || hovered || menuTarget || iHov || iconPickerTarget, iHov || iPrs || iconPickerTarget)
 			})
-			blockui.Probe(iconBtn, "tree-icon:"+entry.Path)
+			bui.Probe(iconBtn, "tree-icon:"+entry.Path)
 			iconRect = iconBtn.Bounds()
 			iconClicked = iconBtn.Clicked()
 			iconRightClicked = iconBtn.RightClicked()
@@ -1924,7 +1924,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			passiveFileIcon(c.Key("tree-icon:"+entry.Path), func() { drawLeadingIcon(litRow || hovered || menuTarget, false) })
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
-		blockui.FadeText(c.Key("tree-label"), rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+		bui.FadeText(c.Key("tree-label"), rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
 		if btn.Dragging() && dragCount > 1 {
 			ui.Box(c.Key("tree-drag-badge")).Padding(0, theme.Space6).Height(theme.KeycapHeight).Shrink(0).Center().
 				Radius(theme.RadiusPill).Background(pal.Accent).Children(func() {
@@ -1966,7 +1966,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			icons.DrawStroke(c.Key("tree-collab-badge"), icons.Collab, theme.IconMicro, tint)
 		}
 		if extBadge != "" {
-			blockui.FileExtBadge(c.Key("tree-ext-badge"), extBadge, litRow)
+			bui.FileExtBadge(c.Key("tree-ext-badge"), extBadge, litRow)
 		}
 		if !entry.IsDir && len(p.FileBadges) > 0 && p.ActiveNotebook != "" && relPath != "" {
 			if badges := p.FileBadges[relPath]; len(badges) > 0 {
@@ -1974,7 +1974,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			}
 		}
 		if slidePill {
-			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{}, &blockui.SpringTactile)
+			bui.SlidingSelectionPill(c, sidebarSelectionMatch{}, &bui.SpringTactile)
 		}
 	})
 	if iconPickerTarget {
@@ -1986,11 +1986,11 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 	}
 	drawCursor := showCursor && !isDropInto && !isDropReorder
-	if drawCursor || isDropReorder || blockui.IsProbeEnabled() {
+	if drawCursor || isDropReorder || bui.IsProbeEnabled() {
 		accent, path := pal.Accent, entry.Path
 		btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
-			if blockui.IsProbeEnabled() {
-				blockui.RecordBounds("tree-row:"+path, rect)
+			if bui.IsProbeEnabled() {
+				bui.RecordBounds("tree-row:"+path, rect)
 			}
 			if drawCursor {
 				pt.Stroke(rect, accent, rowRadius, 1.5)
@@ -2109,7 +2109,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 		}
 
 		if p.State.SortFilterOpen {
-			items := []blockui.MenuItemSpec{
+			items := []bui.MenuItemSpec{
 				{
 					ID:      "sort-manual",
 					Label:   theme.Tr("手动排序", "Manual order"),
@@ -2176,21 +2176,21 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 			}
 			menuW := min(float32(228), max(vpW-16, 1))
-			estH := blockui.EstimateMenuHeight(items)
+			estH := bui.EstimateMenuHeight(items)
 			anchor := p.State.SortFilterBounds
-			var spec blockui.PlacementSpec
+			var spec bui.PlacementSpec
 			if theme.GlassShellEnabled() {
 				if anchor.W <= 0 {
 					anchor = ui.Rect{X: 168, Y: vpH - 44, W: theme.GlassCapsuleBtnSize, H: theme.GlassCapsuleBtnSize}
 				}
-				spec = blockui.PlaceAbove(anchor)
+				spec = bui.PlaceAbove(anchor)
 			} else {
 				if anchor.W <= 0 {
 					anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
 				}
-				spec = blockui.PlaceBelow(anchor)
+				spec = bui.PlaceBelow(anchor)
 			}
-			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 				ID:           "sidebar-sort-filter-menu",
 				Spec:         spec,
 				Width:        menuW,
@@ -2198,11 +2198,11 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				MaxHeightCap: 304,
 				Inline:       true,
 				OnClose:      func() { p.State.ClosePopups() },
-			}, func(card ui.Element, _ blockui.FloatingMenuLayout) {
-				blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
+			}, func(card ui.Element, _ bui.FloatingMenuLayout) {
+				bui.NavigateMenu(c, card, items, &p.State.MenuCursor)
 				card.Children(func() {
 					for i, it := range items {
-						blockui.MenuRow(c, it, i == p.State.MenuCursor)
+						bui.MenuRow(c, it, i == p.State.MenuCursor)
 					}
 				})
 				if card.PressedOutside() {
@@ -2229,7 +2229,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			if missingCount > 0 && p.OnForgetNotebook != nil {
 				rowCount++
 			}
-			estH := theme.MenuPadding*2 + float32(rowCount)*blockui.MenuRowHeight() + float32(max(rowCount-1, 0))*theme.MenuGap
+			estH := theme.MenuPadding*2 + float32(rowCount)*bui.MenuRowHeight() + float32(max(rowCount-1, 0))*theme.MenuGap
 			if len(p.Notebooks) > 0 {
 				estH += 7 + theme.MenuGap
 			}
@@ -2237,9 +2237,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			if anchor.W <= 0 {
 				anchor = ui.Rect{X: 8, Y: vpH - 42, W: menuW, H: 30}
 			}
-			spec := blockui.PlaceAbove(anchor)
+			spec := bui.PlaceAbove(anchor)
 			icPlus := icons.FolderPlus
-			add := blockui.MenuItemSpec{
+			add := bui.MenuItemSpec{
 				ID:    "add-notebook",
 				Label: theme.Tr("选择文件夹…", "Choose folder…"),
 				Icon:  &icPlus,
@@ -2250,9 +2250,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					}
 				},
 			}
-			choices := make([]blockui.MenuItemSpec, 0, len(p.Notebooks)+1)
+			choices := make([]bui.MenuItemSpec, 0, len(p.Notebooks)+1)
 			for _, nb := range p.Notebooks {
-				choices = append(choices, blockui.MenuItemSpec{OnClick: func() {
+				choices = append(choices, bui.MenuItemSpec{OnClick: func() {
 					if avail.Missing(nb) {
 						if p.OnForgetNotebook != nil {
 							p.State.ConfirmForgetNotebook = nb
@@ -2268,7 +2268,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			choices = append(choices, add)
 
 			var card ui.Element
-			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 				ID:           "notebook-switcher-pop",
 				Spec:         spec,
 				Width:        menuW,
@@ -2276,7 +2276,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				MaxHeightCap: 304,
 				Inline:       true,
 				DisableEsc:   true,
-			}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+			}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 				card = panel
 				outerX, outerW := layout.Placement.X, menuW
 				if cb := panel.Bounds(); cb.W > 0 {
@@ -2289,7 +2289,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					return ui.Rect{X: outerX, Y: rb.Y, W: outerW, H: rb.H}
 				}
 				if !p.State.IconPickerOpen {
-					blockui.NavigateMenu(c, panel, choices, &p.State.MenuCursor)
+					bui.NavigateMenu(c, panel, choices, &p.State.MenuCursor)
 				}
 				panel.Children(func() {
 					if p.State.ConfirmForgetNotebook != "" {
@@ -2304,7 +2304,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							p.State.ConfirmForgetNotebook = ""
 						}
 					}
-					blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+					bui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 							for ix, nb := range p.Notebooks {
 								ix := ix
@@ -2375,7 +2375,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 									}
 								}
 								kbActive := ix == p.State.MenuCursor
-								blockui.RevealOnHighlight(row, kbActive)
+								bui.RevealOnHighlight(row, kbActive)
 								rowHover := !choices[ix].SuppressHover && row.Hovered()
 								nbBG := ui.Transparent
 								switch {
@@ -2384,18 +2384,18 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								case confirming || rowHover || kbActive || nbDrop:
 									nbBG = pal.MenuHover
 								}
-								slidePill := theme.GlassShellEnabled() && checked && blockui.SlidesSelection(c)
+								slidePill := theme.GlassShellEnabled() && checked && bui.SlidesSelection(c)
 								if theme.GlassShellEnabled() {
 									// A sliding capsule, drawn as the row's first child, is the selection surface.
-									blockui.GlassListRowSurface(row, checked && !slidePill, !checked && nbBG.A > 0)
+									bui.GlassListRowSurface(row, checked && !slidePill, !checked && nbBG.A > 0)
 								} else {
-									blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
+									bui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
 								}
 								row.Children(func() {
 									sel := ui.ButtonBase(c.Key("nb-row-btn")).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
 										Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
 									if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
-										p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, blockui.DefaultDragThreshold)
+										p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, bui.DefaultDragThreshold)
 									}
 									var rowIconClicked bool
 									var rowIconRect ui.Rect
@@ -2434,18 +2434,18 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											case iHov || iPrs:
 												tileBG = pal.SidebarIconTileHover()
 											}
-											blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
-											blockui.TactileButton(iconBtn, iHov || rowPickerTarget, iPrs, false)
+											bui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
+											bui.TactileButton(iconBtn, iHov || rowPickerTarget, iPrs, false)
 											if !rowPickerTarget {
-												blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
-													Placement: blockui.TooltipAbove,
-													Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
+												bui.RichTooltip(c, iconBtn, bui.TooltipSpec{
+													Placement: bui.TooltipAbove,
+													Rows:      []bui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 												})
 											}
 											iconBtn.Children(func() {
 												drawNBRowIcon(checked || rowHover || kbActive || iHov || rowPickerTarget, iHov || iPrs || rowPickerTarget)
 											})
-											blockui.Probe(iconBtn, "nb-switcher-icon:"+nb)
+											bui.Probe(iconBtn, "nb-switcher-icon:"+nb)
 											rowIconRect = iconBtn.Bounds()
 											rowIconClicked = iconBtn.Clicked()
 										} else if !missing && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil {
@@ -2460,7 +2460,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 										} else {
 											passiveFileIcon(c.Key("nb-switcher-icon:"+nb), func() { drawNBRowIcon(checked || rowHover || kbActive, false) })
 										}
-										blockui.FadeText(c.Key("nb-switcher-label"), noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
+										bui.FadeText(c.Key("nb-switcher-label"), noteDisplayTitle(nb, true)).FontSize(theme.FontBody).TextColor(nameColor).Grow(1).MinWidth(0)
 										if missing && !confirming && !rowHover {
 											ui.Text(c.Key("nb-switcher-missing"), theme.Tr("已移动或删除", "Moved or deleted")).FontSize(theme.FontSmall).TextColor(pal.Warning).Shrink(0).SingleLine()
 										}
@@ -2478,7 +2478,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											p.State.IconPickerRowBounds = switcherRowAnchor(rb)
 										}
 									}
-									blockui.Probe(sel, "nb-select:"+nb)
+									bui.Probe(sel, "nb-select:"+nb)
 									if missing {
 										sel.Tooltip(nb)
 									}
@@ -2502,7 +2502,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 									if p.OnForgetNotebook != nil {
 										fgID := "nb-forget:" + nb
 										if confirming {
-											confirmed, cancelled := blockui.InlineConfirm(c, blockui.InlineConfirmOptions{
+											confirmed, cancelled := bui.InlineConfirm(c, bui.InlineConfirmOptions{
 												ID:           fgID,
 												ConfirmLabel: theme.Tr("移除", "Remove"),
 												Danger:       true,
@@ -2515,7 +2515,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 												p.OnForgetNotebook(nb)
 											}
 										} else if rowHover {
-											fgBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+											fgBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 												ID:       fgID,
 												Size:     theme.TreeMoreBtnSize,
 												IconSize: theme.IconMenuCheck,
@@ -2529,7 +2529,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 										}
 									}
 									if slidePill {
-										blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
+										bui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
 									}
 								})
 							}
@@ -2540,7 +2540,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 									label = strings.Replace(label, "%d", strconv.Itoa(missingCount), 1)
 								}
 								icTrash := icons.Trash
-								if blockui.GhostRow(c, "nb-forget-missing", label, icTrash).Clicked() {
+								if bui.GhostRow(c, "nb-forget-missing", label, icTrash).Clicked() {
 									for _, nb := range append([]string(nil), p.Notebooks...) {
 										if avail.Missing(nb) {
 											avail.Forget(nb)
@@ -2551,9 +2551,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								}
 							}
 							if len(p.Notebooks) > 0 {
-								blockui.MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
+								bui.MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
 							}
-							blockui.MenuRow(c, add, p.State.MenuCursor == len(p.Notebooks))
+							bui.MenuRow(c, add, p.State.MenuCursor == len(p.Notebooks))
 						})
 					})
 				})
@@ -2592,12 +2592,12 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			icMove := icons.ArrowRight
 			icTrash := icons.Trash
 
-			trashShortcut := blockui.FormatShortcutDisplay("delete")
+			trashShortcut := bui.FormatShortcutDisplay("delete")
 			if theme.IsMacOS() {
-				trashShortcut = blockui.FormatShortcutDisplay("cmd-backspace")
+				trashShortcut = bui.FormatShortcutDisplay("cmd-backspace")
 			}
 
-			var items []blockui.MenuItemSpec
+			var items []bui.MenuItemSpec
 			switch {
 			case targetPath == "":
 				items = blankTreeMenuItems(p)
@@ -2607,22 +2607,22 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				if len(batchFiles) > 0 {
 					filesCopy := append([]string(nil), batchFiles...)
 					items = append(items,
-						blockui.MenuItemSpec{
+						bui.MenuItemSpec{
 							ID:       "batch-open-new-tabs",
 							Label:    fmt.Sprintf(theme.Tr("在新标签页打开 (%d)", "Open in new tabs (%d)"), len(filesCopy)),
-							Shortcut: blockui.FormatShortcutDisplay("cmd-enter"),
+							Shortcut: bui.FormatShortcutDisplay("cmd-enter"),
 							Icon:     &icOpen,
 							OnClick: func() {
 								p.State.ClosePopups()
 								sidebarOpenNotesInNewTabs(p, filesCopy)
 							},
 						},
-						blockui.MenuItemSpec{Separator: true},
+						bui.MenuItemSpec{Separator: true},
 					)
 				}
 				rootsCopy := append([]string(nil), contextPaths...)
 				items = append(items,
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{
 						ID:         "tree-move-row",
 						Label:      theme.Tr("移动到…", "Move to…"),
 						Icon:       &icMove,
@@ -2634,8 +2634,8 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							}
 						},
 					},
-					blockui.MenuItemSpec{Separator: true},
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{Separator: true},
+					bui.MenuItemSpec{
 						ID:       "batch-trash",
 						Label:    fmt.Sprintf(theme.Tr("移到废纸篓 (%d 项)", "Move %d items to Trash"), len(rootsCopy)),
 						Shortcut: trashShortcut,
@@ -2655,7 +2655,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					}
 					icOpenDefault := icons.LinkOpen
 					items = append(items,
-						blockui.MenuItemSpec{
+						bui.MenuItemSpec{
 							ID:       "open-new-tab",
 							Label:    theme.Tr("新标签页", "Open in new tab"),
 							Shortcut: openNewTabShortcut,
@@ -2667,7 +2667,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								}
 							},
 						},
-						blockui.MenuItemSpec{
+						bui.MenuItemSpec{
 							ID:    "open-default-app",
 							Label: theme.Tr("用默认应用打开", "Open in default app"),
 							Icon:  &icOpenDefault,
@@ -2686,7 +2686,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						}
 						if cState == collabBadgeNone && p.OnStartCollab != nil {
 							icCollab := icons.Collab
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collab-start",
 								Label: theme.Tr("开启协同", "Start collaboration"),
 								Icon:  &icCollab,
@@ -2698,7 +2698,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						} else if cState != collabBadgeNone {
 							if p.CollabCanCopyLink != nil && p.CollabCanCopyLink(targetPath) && p.OnCopyCollabLink != nil {
 								icCopyLink := icons.LinkCopy
-								items = append(items, blockui.MenuItemSpec{
+								items = append(items, bui.MenuItemSpec{
 									ID:    "tree-collab-copy",
 									Label: theme.Tr("复制协同链接", "Copy collaboration link"),
 									Icon:  &icCopyLink,
@@ -2714,7 +2714,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								if p.CollabIsGuest != nil && p.CollabIsGuest(targetPath) {
 									stopLabel = theme.Tr("退出协同", "Leave collaboration")
 								}
-								items = append(items, blockui.MenuItemSpec{
+								items = append(items, bui.MenuItemSpec{
 									ID:    "tree-collab-stop",
 									Label: stopLabel,
 									Icon:  &icStop,
@@ -2726,10 +2726,10 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							}
 						}
 					}
-					items = append(items, blockui.MenuItemSpec{Separator: true})
+					items = append(items, bui.MenuItemSpec{Separator: true})
 				} else {
 					if p.OnNewNoteIn != nil {
-						items = append(items, blockui.MenuItemSpec{
+						items = append(items, bui.MenuItemSpec{
 							ID:    "tree-new-note-in",
 							Label: theme.Tr("新建页面", "New page"),
 							Icon:  &icOpen,
@@ -2741,7 +2741,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					}
 					if p.OnNewFolderIn != nil {
 						icFolder := icons.FolderPlus
-						items = append(items, blockui.MenuItemSpec{
+						items = append(items, bui.MenuItemSpec{
 							ID:    "tree-new-folder-in",
 							Label: theme.Tr("新建文件夹", "New folder"),
 							Icon:  &icFolder,
@@ -2755,7 +2755,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						expNow := p.State.ExpandedDirs[targetPath]
 						if expNow {
 							icFold := icons.FoldAll
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collapse-subtree",
 								Label: theme.Tr("折叠全部子文件夹", "Collapse all subfolders"),
 								Icon:  &icFold,
@@ -2766,7 +2766,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							})
 						} else {
 							icUnfold := icons.UnfoldAll
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-expand-subtree",
 								Label: theme.Tr("展开全部子文件夹", "Expand all subfolders"),
 								Icon:  &icUnfold,
@@ -2781,7 +2781,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					if folderShared {
 						if p.CollabFolderCanCopy != nil && p.CollabFolderCanCopy(targetPath) && p.OnCopyCollabFolderLink != nil {
 							icCopyLink := icons.LinkCopy
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collab-folder-copy",
 								Label: theme.Tr("复制文件夹协同链接", "Copy folder link"),
 								Icon:  &icCopyLink,
@@ -2793,7 +2793,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						}
 						if p.OnStopCollabFolder != nil {
 							icStop := icons.LinkOff
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collab-folder-stop",
 								Label: theme.Tr("结束文件夹协同", "End folder sharing"),
 								Icon:  &icStop,
@@ -2806,7 +2806,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					} else {
 						if p.OnStartCollabFolder != nil {
 							icCollab := icons.Collab
-							items = append(items, blockui.MenuItemSpec{
+							items = append(items, bui.MenuItemSpec{
 								ID:    "tree-collab-folder-start",
 								Label: theme.Tr("开启文件夹协同", "Share folder"),
 								Icon:  &icCollab,
@@ -2819,7 +2819,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						if p.CollabDirCount != nil && p.OnStopCollabFolder != nil {
 							if count := p.CollabDirCount(targetPath); count > 0 {
 								icStop := icons.LinkOff
-								items = append(items, blockui.MenuItemSpec{
+								items = append(items, bui.MenuItemSpec{
 									ID:    "tree-collab-stop-dir",
 									Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End sharing in folder (%d)"), count),
 									Icon:  &icStop,
@@ -2832,7 +2832,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						}
 					}
 					if len(items) > 0 {
-						items = append(items, blockui.MenuItemSpec{Separator: true})
+						items = append(items, bui.MenuItemSpec{Separator: true})
 					}
 				}
 				renameShortcut := "↵"
@@ -2840,7 +2840,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					renameShortcut = "F2"
 				}
 				items = append(items,
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{
 						ID:       "rename",
 						Label:    theme.Tr("重命名", "Rename"),
 						Shortcut: renameShortcut,
@@ -2855,10 +2855,10 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					if !targetDir {
 						pasteDst = filepath.Dir(filepath.Clean(targetPath))
 					}
-					items = append(items, blockui.MenuItemSpec{
+					items = append(items, bui.MenuItemSpec{
 						ID:       "paste",
 						Label:    theme.Tr("粘贴", "Paste"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-v"),
+						Shortcut: bui.FormatShortcutDisplay("cmd-v"),
 						Icon:     &icCopy,
 						OnClick: func() {
 							clip := append([]string(nil), p.State.ClipboardPaths...)
@@ -2877,7 +2877,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					icChangeIcon := icons.Sparkles
 					rowBounds := p.State.ContextRowBounds
 					iconBounds := p.State.ContextIconBounds
-					items = append(items, blockui.MenuItemSpec{
+					items = append(items, bui.MenuItemSpec{
 						ID:    "change-icon",
 						Label: theme.Tr("更换图标…", "Change icon…"),
 						Icon:  &icChangeIcon,
@@ -2891,7 +2891,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					})
 				}
 				items = append(items,
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{
 						ID:         "tree-move-row",
 						Label:      theme.Tr("移动到…", "Move to…"),
 						Icon:       &icMove,
@@ -2905,12 +2905,12 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						},
 					},
 				)
-				items = append(items, blockui.MenuItemSpec{Separator: true})
-				var pluginItems []blockui.MenuItemSpec
+				items = append(items, bui.MenuItemSpec{Separator: true})
+				var pluginItems []bui.MenuItemSpec
 				for _, pm := range p.PluginContextMenu {
 					if (targetDir && pm.OnFolder) || (!targetDir && pm.OnNote) {
 						pmItem := pm
-						spec := blockui.MenuItemSpec{
+						spec := bui.MenuItemSpec{
 							ID:    "tree-plugin:" + pmItem.PluginID + "/" + pmItem.ID,
 							Label: pmItem.Title,
 							OnClick: func() {
@@ -2930,11 +2930,11 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					}
 				}
 				if len(pluginItems) > 0 {
-					items = append(items, blockui.PluginMenuGroup(pluginItems, &p.State.PluginMenuExpanded)...)
-					items = append(items, blockui.MenuItemSpec{Separator: true})
+					items = append(items, bui.PluginMenuGroup(pluginItems, &p.State.PluginMenuExpanded)...)
+					items = append(items, bui.MenuItemSpec{Separator: true})
 				}
 				items = append(items,
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{
 						ID:    "reveal",
 						Label: revealFileLabel(),
 						Icon:  &icReveal,
@@ -2945,8 +2945,8 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							}
 						},
 					},
-					blockui.MenuItemSpec{Separator: true},
-					blockui.MenuItemSpec{
+					bui.MenuItemSpec{Separator: true},
+					bui.MenuItemSpec{
 						ID:       "trash",
 						Label:    theme.Tr("移到废纸篓", "Move to Trash"),
 						Shortcut: trashShortcut,
@@ -2960,29 +2960,29 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				)
 			}
 
-			estH := blockui.EstimateMenuHeight(items)
-			mainSpec := blockui.PlaceAtPoint(p.State.ContextX, p.State.ContextY)
+			estH := bui.EstimateMenuHeight(items)
+			mainSpec := bui.PlaceAtPoint(p.State.ContextX, p.State.ContextY)
 			var mainCard ui.Element
-			var mainPl blockui.ResolvedPlacement
-			blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+			var mainPl bui.ResolvedPlacement
+			bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 				ID:         "tree-menu-pop",
 				Spec:       mainSpec,
 				Width:      menuW,
 				EstHeight:  estH,
 				Inline:     true,
 				DisableEsc: true,
-			}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
+			}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 				mainCard = panel
 				mainPl = layout.Placement
 				if !p.State.MoveSubmenuOpen {
-					blockui.NavigateMenu(c, panel, items, &p.State.MenuCursor)
+					bui.NavigateMenu(c, panel, items, &p.State.MenuCursor)
 				}
 				panel.Children(func() {
-					blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+					bui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 							for i, it := range items {
 								it.HoverScope = "sidebar-ctx-main"
-								el := blockui.MenuRow(c, it, i == p.State.MenuCursor || it.ID == "tree-move-row" && p.State.MoveSubmenuOpen)
+								el := bui.MenuRow(c, it, i == p.State.MenuCursor || it.ID == "tree-move-row" && p.State.MoveSubmenuOpen)
 								if it.ID == "tree-move-row" {
 									if b := el.Bounds(); b.W > 0 {
 										p.State.MoveRowBounds = b
@@ -3031,18 +3031,18 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 }
 
 // blankTreeMenuItems lists the context menu for blank sidebar space.
-func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
+func blankTreeMenuItems(p SidebarProps) []bui.MenuItemSpec {
 	icNote := icons.NotePlus
 	icFolder := icons.FolderPlus
 	icCopy := icons.Copy
 	icFold := icons.FoldAll
 	icReveal := icons.FolderReveal
 	root := p.ActiveNotebook
-	items := []blockui.MenuItemSpec{
+	items := []bui.MenuItemSpec{
 		{
 			ID:       "blank-new-note",
 			Label:    theme.Tr("新建页面", "New page"),
-			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+			Shortcut: bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Icon:     &icNote,
 			OnClick: func() {
 				p.State.ClosePopups()
@@ -3054,7 +3054,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		{
 			ID:       "blank-new-folder",
 			Label:    theme.Tr("新建文件夹", "New folder"),
-			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+			Shortcut: bui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Icon:     &icFolder,
 			OnClick: func() {
 				p.State.ClosePopups()
@@ -3065,10 +3065,10 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		},
 	}
 	if p.State.HasClipboard() && root != "" {
-		items = append(items, blockui.MenuItemSpec{
+		items = append(items, bui.MenuItemSpec{
 			ID:       "blank-paste",
 			Label:    theme.Tr("粘贴到根目录", "Paste into root"),
-			Shortcut: blockui.FormatShortcutDisplay("cmd-v"),
+			Shortcut: bui.FormatShortcutDisplay("cmd-v"),
 			Icon:     &icCopy,
 			OnClick: func() {
 				clip := append([]string(nil), p.State.ClipboardPaths...)
@@ -3084,7 +3084,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		})
 	}
 	if p.State.HasAnyExpandedDir() {
-		items = append(items, blockui.MenuItemSpec{
+		items = append(items, bui.MenuItemSpec{
 			ID:    "blank-collapse-all",
 			Label: theme.Tr("全部折叠", "Collapse all folders"),
 			Icon:  &icFold,
@@ -3095,8 +3095,8 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		})
 	}
 	items = append(items,
-		blockui.MenuItemSpec{Separator: true},
-		blockui.MenuItemSpec{
+		bui.MenuItemSpec{Separator: true},
+		bui.MenuItemSpec{
 			ID:    "blank-reveal",
 			Label: revealFileLabel(),
 			Icon:  &icReveal,
@@ -3114,16 +3114,16 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal theme.Palette) {
 	ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if len(badges) > 2 {
-			rows := make([]blockui.TooltipRow, 0, len(badges)-1)
+			rows := make([]bui.TooltipRow, 0, len(badges)-1)
 			for _, b := range badges[1:] {
 				detail := strings.TrimSpace(b.Text + " " + b.Tooltip)
 				if detail == "" {
 					detail = b.BadgeID
 				}
-				rows = append(rows, blockui.TooltipRow{Trigger: b.PluginID, Detail: detail})
+				rows = append(rows, bui.TooltipRow{Trigger: b.PluginID, Detail: detail})
 			}
 			count := ui.Text(c, "+"+strconv.Itoa(len(rows))).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-			blockui.RichTooltip(c, count, blockui.TooltipSpec{Placement: blockui.TooltipAbove, Rows: rows})
+			bui.RichTooltip(c, count, bui.TooltipSpec{Placement: bui.TooltipAbove, Rows: rows})
 			badges = badges[:1]
 		}
 		for _, b := range badges {
@@ -3141,9 +3141,9 @@ func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal
 			chip := ui.Row(c.Key("tree-badge-" + badge.PluginID + "-" + badge.BadgeID)).
 				Gap(theme.Space2).AlignItems(ui.Center).Shrink(0)
 			if badge.Tooltip != "" {
-				blockui.RichTooltip(c, chip, blockui.TooltipSpec{
-					Placement: blockui.TooltipAbove,
-					Rows:      []blockui.TooltipRow{{Trigger: badge.Tooltip}},
+				bui.RichTooltip(c, chip, bui.TooltipSpec{
+					Placement: bui.TooltipAbove,
+					Rows:      []bui.TooltipRow{{Trigger: badge.Tooltip}},
 				})
 			}
 			chip.Children(func() {

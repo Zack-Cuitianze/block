@@ -10,7 +10,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	appUi "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -295,7 +295,7 @@ func (s *Session) renderCollapsedDragBlock(c *ui.Context, idx int, b *model.Bloc
 		Padding(0, s.scale(theme.Space10), 0, s.scale(theme.Space10)).
 		Gap(s.scale(theme.Space8)).AlignItems(ui.Center)
 	if theme.GlassShellEnabled() {
-		appUi.GroupCardSurface(bar).Radius(theme.RadiusListG)
+		bui.GroupCardSurface(bar).Radius(theme.RadiusListG)
 	} else {
 		bar.Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Border(1, pal.Hairline)
 	}
@@ -303,7 +303,7 @@ func (s *Session) renderCollapsedDragBlock(c *ui.Context, idx int, b *model.Bloc
 		if !b.Kind.IsList() {
 			icons.Draw(c, collapsedDragBlockIcon(b), s.scale(theme.IconInline), pal.DuoIconColors(pal.TextSecondary))
 		}
-		appUi.FadeText(c, collapsedDragBlockSummary(b)).
+		bui.FadeText(c, collapsedDragBlockSummary(b)).
 			FontSize(s.scale(theme.FontBody)).FixedLineHeight(s.scale(theme.LineBody)).
 			TextColor(pal.Text).Grow(1).MinWidth(0)
 		if subtreeExtra > 0 {

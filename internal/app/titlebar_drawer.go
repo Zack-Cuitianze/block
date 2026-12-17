@@ -8,7 +8,7 @@ import (
 	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -109,9 +109,9 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 	if feedback {
 		label += theme.Tr("，反馈：", ", Feedback: ") + p.feedbackHint()
 	}
-	opts := blockui.IconButtonOptions{
+	opts := bui.IconButtonOptions{
 		ID: "titlebar-tools", Label: label, ChromeHover: true,
-		Active: m.ToolDrawerOpen, ActiveStyle: blockui.ActiveAccentFlat,
+		Active: m.ToolDrawerOpen, ActiveStyle: bui.ActiveAccentFlat,
 	}
 	if !m.ToolDrawerOpen {
 		opts.Tooltip = label
@@ -119,7 +119,7 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 	if theme.GlassShellEnabled() {
 		opts.Size, opts.Radius = theme.GlassCapsuleBtnSize, theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, icons.ToolDrawer, opts)
+	btn := bui.IconButton(c, icons.ToolDrawer, opts)
 	btn.Bind(&m.ToolDrawerTrigger)
 	if b := btn.Bounds(); b.W > 0 {
 		m.ToolDrawerAnchor = b
@@ -134,7 +134,7 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 		pal := theme.Ocean()
 		ring := titlebarBadgeRim(c, pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("titlebar-tools", r)
+			bui.RecordBounds("titlebar-tools", r)
 			paintTitlebarBadgeDot(pt, r, 5.5, 3, pal.Accent, ring)
 		})
 	}
@@ -152,7 +152,7 @@ type drawerToolDrag struct{ ID string }
 
 type drawerTool struct {
 	id, name string
-	item     blockui.MenuItemSpec
+	item     bui.MenuItemSpec
 }
 
 func drawerTools(p TitlebarProps) []drawerTool {
@@ -167,11 +167,11 @@ func drawerTools(p TitlebarProps) []drawerTool {
 		collabLabel = theme.Tr("协同工作（请先打开笔记）", "Collaboration (open a note first)")
 	}
 	tools := []drawerTool{
-		{toolCollab, theme.Tr("协同工作", "Collaboration"), blockui.MenuItemSpec{
+		{toolCollab, theme.Tr("协同工作", "Collaboration"), bui.MenuItemSpec{
 			ID: "tools-collab", Label: collabLabel, Hint: collabHint, Icon: &collabIcon, Checked: p.CollabAnyActive,
 			Disabled: (!note && !p.CollabAnyActive) || p.OnToggleCollab == nil, OnClick: p.OnToggleCollab,
 		}},
-		{toolFeedback, feedback.UIText(), blockui.MenuItemSpec{
+		{toolFeedback, feedback.UIText(), bui.MenuItemSpec{
 			ID: "tools-feedback", Label: feedback.UIText(), Icon: &feedback.Icon, Checked: p.FeedbackOpen,
 			Hint: p.feedbackHint(), Disabled: p.OnToggleFeedback == nil, OnClick: p.OnToggleFeedback,
 		}},
@@ -181,7 +181,7 @@ func drawerTools(p TitlebarProps) []drawerTool {
 	}
 	if p.AIEnabled {
 		ai, _ := plugins.BuiltinTitlebarSlotDef(toolAI)
-		tools = append(tools, drawerTool{toolAI, ai.UIText(), blockui.MenuItemSpec{
+		tools = append(tools, drawerTool{toolAI, ai.UIText(), bui.MenuItemSpec{
 			ID: "tools-ai", Label: ai.UIText(), Icon: &ai.Icon, Checked: p.AIOpen,
 			Disabled: p.OnToggleAI == nil, OnClick: p.OnToggleAI,
 		}})
@@ -209,7 +209,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 		return
 	}
 	tools := drawerTools(p)
-	items := make([]blockui.MenuItemSpec, 0, len(tools)+2)
+	items := make([]bui.MenuItemSpec, 0, len(tools)+2)
 	for _, tool := range tools {
 		it := tool.item
 		action := it.OnClick
@@ -225,7 +225,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	buttons := append(pins, rest...)
 	start := len(items)
 	for _, b := range buttons {
-		items = append(items, blockui.MenuItemSpec{ID: "titlebar-plugin-menu:" + pluginButtonSlotID(b), Label: pluginButtonLabel(b), Checked: b.Active, OnClick: func() {
+		items = append(items, bui.MenuItemSpec{ID: "titlebar-plugin-menu:" + pluginButtonSlotID(b), Label: pluginButtonLabel(b), Checked: b.Active, OnClick: func() {
 			if b.Panel == "" {
 				m.CloseAndRestoreFocus(c)
 			} else {
@@ -238,8 +238,8 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	}
 	anchor := m.ToolDrawerAnchor
 	anchor.W = max(anchor.W, m.drawerRight-anchor.X)
-	spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
-	estimate := blockui.EstimateMenuHeight(items)
+	spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
+	estimate := bui.EstimateMenuHeight(items)
 	if len(buttons) > 0 {
 		estimate += theme.LineSmall + theme.Space16
 	}
@@ -251,7 +251,7 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	if expanded {
 		anchor = m.drawerCapsule
 		anchor.H = 0
-		spec = blockui.PlaceBelow(anchor).WithGap(0).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+		spec = bui.PlaceBelow(anchor).WithGap(0).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 		width = max(width, anchor.W, m.drawerHeaderW)
 		headerH = theme.GlassCapsuleHeight + theme.Space4 + 1 - theme.MenuPadding
 		estimate += headerH
@@ -264,12 +264,12 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 		widthProgress := 1 - (1-progress)*(1-progress)
 		panelW = anchor.W + (width-anchor.W)*widthProgress
 	}
-	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID: "tool-drawer", Spec: spec, Inline: true, AutoFocus: m.ToolDrawerOpen,
 		NoPadding: expanded, DisableMotion: expanded, DisableEsc: !m.ToolDrawerOpen,
-		Width: blockui.MenuPx(panelW), EstHeight: estimate,
+		Width: bui.MenuPx(panelW), EstHeight: estimate,
 		OnClose: func() { m.CloseAndRestoreFocus(c) },
-	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+	}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 		if m.ToolDrawerOpen {
 			navigateTitlebarMenu(c, card, items, m)
 		}
@@ -294,16 +294,16 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 			renderBody := func() {
 				if expanded {
-					blockui.MenuDivider(c, theme.Ocean().Hairline, theme.Space2)
+					bui.MenuDivider(c, theme.Ocean().Hairline, theme.Space2)
 				}
-				blockui.Scroll(c).FillWidth().MaxHeight(max(1, layout.InnerMaxHeight-headerH)).Children(func() {
-					ui.Column(c).FillWidth().Gap(blockui.MenuPx(theme.MenuGap)).Children(func() {
+				bui.Scroll(c).FillWidth().MaxHeight(max(1, layout.InnerMaxHeight-headerH)).Children(func() {
+					ui.Column(c).FillWidth().Gap(bui.MenuPx(theme.MenuGap)).Children(func() {
 						for i, tool := range tools {
 							renderDrawerTool(c, p, tool, items[i], availW, i == m.MenuCursor, pinKey)
 						}
 						renderPageMoreExtensionsSection(c, p, buttons, pinned, items, start, true, availW)
 						for i := start + len(buttons); i < len(items); i++ {
-							blockui.MenuRow(c, items[i], i == m.MenuCursor)
+							bui.MenuRow(c, items[i], i == m.MenuCursor)
 						}
 					})
 				})
@@ -329,14 +329,14 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 	})
 }
 
-func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item blockui.MenuItemSpec, availW float32, selected, pinKey bool) {
+func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bui.MenuItemSpec, availW float32, selected, pinKey bool) {
 	row := ui.Row(c.Key("tool-row-" + tool.id)).FillWidth().AlignItems(ui.Center).Gap(theme.Space2).PaddingX(theme.Space2)
 	row.Children(func() {
-		button := blockui.MenuRow(c, item, selected).Basis(0).Grow(1).MinWidth(0)
+		button := bui.MenuRow(c, item, selected).Basis(0).Grow(1).MinWidth(0)
 		fixed := slices.Contains(p.PinnedTools, tool.id)
 		locked := tool.id == toolCollab && p.CollabAnyActive
 		if fixed && !locked && p.OnSetPinnedTools != nil {
-			p.MenuState.PluginDragGate.Attach(button, "drawer-tool:"+tool.id, drawerToolDrag{tool.id}, blockui.DefaultDragThreshold)
+			p.MenuState.PluginDragGate.Attach(button, "drawer-tool:"+tool.id, drawerToolDrag{tool.id}, bui.DefaultDragThreshold)
 			if drag, ok := ui.Drop[drawerToolDrag](row); ok && drag.ID != tool.id && slices.Contains(p.PinnedTools, drag.ID) {
 				after := slices.Index(p.PinnedTools, drag.ID) < slices.Index(p.PinnedTools, tool.id)
 				p.OnSetPinnedTools(insertSlotInList(removeSlotFromList(p.PinnedTools, drag.ID), drag.ID, tool.id, after))
@@ -354,9 +354,9 @@ func renderDrawerTool(c *ui.Context, p TitlebarProps, tool drawerTool, item bloc
 			}
 		}
 		pinActive := fixed || locked
-		pin := blockui.IconButton(c, icons.Pin, blockui.IconButtonOptions{
+		pin := bui.IconButton(c, icons.Pin, bui.IconButtonOptions{
 			ID: "tools-pin-" + tool.id, Tooltip: tip, Shortcut: shortcut, Size: theme.HeightChrome, IconSize: theme.IconInline,
-			Active: pinActive, ActiveStyle: blockui.ActiveAccentFlat, AlwaysDuo: pinActive, Disabled: locked,
+			Active: pinActive, ActiveStyle: bui.ActiveAccentFlat, AlwaysDuo: pinActive, Disabled: locked,
 		}).KeepFocus()
 		if !locked && (pin.Clicked() || (pinKey && (selected || p.MenuState.MenuCursor < 0 && row.Hovered()))) {
 			p.toggleToolPin(tool.id)

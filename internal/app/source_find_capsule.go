@@ -2,7 +2,7 @@ package app
 
 import (
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -23,7 +23,7 @@ func (frame *sourceFindFrame) render(c *ui.Context, bar ui.Element, f *codeed.Fi
 		return
 	}
 	frame.bounds = bar.Bounds()
-	blockui.WithMenuScale(1, func() { renderSourceFindBar(c, bar, f) })
+	bui.WithMenuScale(1, func() { renderSourceFindBar(c, bar, f) })
 }
 
 // Only presentation survives closing, scoped to the originating editor.
@@ -53,11 +53,11 @@ func (frame *sourceFindFrame) attach(outer ui.Element, host *TitlebarProps) {
 		view.focusReplace, view.focusQuery = false, false
 	}
 	host.findSource, host.findOpen = true, f != nil
-	host.find = func(c *ui.Context) blockui.TitlebarFind { return view.titlebarFind(c, f) }
+	host.find = func(c *ui.Context) bui.TitlebarFind { return view.titlebarFind(c, f) }
 }
 
-func (v *sourceFindView) titlebarFind(c *ui.Context, f *codeed.FindBar) blockui.TitlebarFind {
-	return blockui.TitlebarFind{
+func (v *sourceFindView) titlebarFind(c *ui.Context, f *codeed.FindBar) bui.TitlebarFind {
+	return bui.TitlebarFind{
 		Query: v.query, Compose: v.compose, Composing: v.composing,
 		Status: v.status, Invalid: v.invalid, HasMatches: v.matches > 0,
 		CanReplace: v.canReplace, Replacing: v.replacing,
@@ -86,12 +86,12 @@ func (v *sourceFindView) titlebarFind(c *ui.Context, f *codeed.FindBar) blockui.
 			if !v.canReplace || !f.Replacing() {
 				return
 			}
-			blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
-				Key: "source-find-replace", Order: blockui.CornerDockOrderFindBar,
-				UnderlayHeight: func(float32) float32 { return blockui.TitlebarReplaceHeight() },
+			bui.RegisterCornerDockItem(c, bui.CornerDockEditor, bui.CornerDockItem{
+				Key: "source-find-replace", Order: bui.CornerDockOrderFindBar,
+				UnderlayHeight: func(float32) float32 { return bui.TitlebarReplaceHeight() },
 				Render: func(c *ui.Context) {
-					bar := blockui.TitlebarReplaceBar(c, "source-find-replace-bar")
-					blockui.Probe(bar, "source-find-replace-bar")
+					bar := bui.TitlebarReplaceBar(c, "source-find-replace-bar")
+					bui.Probe(bar, "source-find-replace-bar")
 					bar.Children(func() { renderSourceReplaceRow(c, f, v) })
 				},
 			})
@@ -121,7 +121,7 @@ func (v *sourceFindView) renderInput(c *ui.Context, f *codeed.FindBar, width flo
 	if v.composing = in.Composing(); !v.composing {
 		v.compose = ""
 	}
-	in.OnTextKey(blockui.WithHostChords(func(k ui.TextKey) bool {
+	in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 		if !v.composing && k.Key == ui.KeyTab && k.Mods == 0 {
 			v.focusReplace = canReplace
 			return true

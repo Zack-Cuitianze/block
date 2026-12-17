@@ -13,7 +13,7 @@ import (
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -894,19 +894,19 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 	m.perfMu.Unlock()
 
 	var totalBytes uint64
-	treemapItems := make([]internalui.TreemapItem, len(cats))
+	treemapItems := make([]bui.TreemapItem, len(cats))
 	for i, cat := range cats {
 		totalBytes += cat.Bytes
-		entries := make([]internalui.TreemapEntry, len(cat.Entries))
+		entries := make([]bui.TreemapEntry, len(cat.Entries))
 		for ei, ent := range cat.Entries {
-			entries[ei] = internalui.TreemapEntry{
+			entries[ei] = bui.TreemapEntry{
 				Name:  ent.Name,
 				Path:  ent.Path,
 				Bytes: ent.Bytes,
 				Count: ent.Count,
 			}
 		}
-		treemapItems[i] = internalui.TreemapItem{
+		treemapItems[i] = bui.TreemapItem{
 			ID:        cat.ID,
 			ColorKey:  cat.ID,
 			Label:     cat.Label,
@@ -929,7 +929,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 		m.perfOffset.Y = max(-limitY, min(limitY, m.perfOffset.Y))
 	}
 	clampOffset()
-	internalui.Dialog(c, "perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset}, func() {
+	bui.Dialog(c, "perf-modal", title, &open, bui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset}, func() {
 		// Header bar (borderless, draggable).
 		header := ui.Row(c.Key("perf-header")).Cursor(ui.CursorGrab).FillWidth().
 			Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20).
@@ -946,7 +946,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 		header.Children(func() {
 			ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				ref := internalui.IconButton(c, icons.Refresh, internalui.IconButtonOptions{
+				ref := bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{
 					ID:      "perf-refresh",
 					Label:   theme.Tr("刷新磁盘统计", "Refresh disk usage"),
 					Tooltip: theme.Tr("刷新", "Refresh"),
@@ -954,7 +954,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 				if ref.Clicked() {
 					m.triggerPerformanceRefresh()
 				}
-				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+				cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:      "perf-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
@@ -970,13 +970,13 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			Padding(theme.Space2, theme.Space20, theme.Space12, theme.Space20).
 			Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Row(c).Gap(theme.Space20).MinWidth(0).AlignItems(ui.Center).Children(func() {
-				perfMetric(c, theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
-				perfMetric(c, theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
+				perfMetric(c, theme.Tr("磁盘占用", "Storage"), bui.FormatBytesIEC(totalBytes))
+				perfMetric(c, theme.Tr("物理内存", "Memory"), bui.FormatBytesIEC(rss))
 				perfMetric(c, "CPU", fmt.Sprintf("%.1f%%", cpu))
 			})
 			ts := ui.Text(c, lastScan).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).Shrink(0).SingleLine()
-			internalui.WrappedTooltip(c, ts, theme.Tr("上次统计时间", "Last scanned"))
+			bui.WrappedTooltip(c, ts, theme.Tr("上次统计时间", "Last scanned"))
 		})
 
 		// Body: borderless Bento storage map + synchronized breakdown list.
@@ -986,7 +986,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 					FontSize(theme.FontBody).TextColor(pal.Warning)
 			}
 
-			internalui.RenderStorageTreemap(c, &m.perfTreemap, treemapItems, totalBytes, internalui.TreemapOptions{
+			bui.RenderStorageTreemap(c, &m.perfTreemap, treemapItems, totalBytes, bui.TreemapOptions{
 				CanvasKey:       "perf-treemap",
 				CanvasProbeID:   "perf-treemap",
 				DetailKey:       "perf-detail-bar",

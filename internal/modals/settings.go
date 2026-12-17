@@ -20,7 +20,7 @@ import (
 	"block/internal/model"
 	"block/internal/systemintegration"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -198,9 +198,9 @@ type Manager struct {
 	assetsDraft            string
 	folderRuleDraft        string
 	folderRuleAdding       bool
-	searchIgnorePicker     internalui.DropdownSelectState
+	searchIgnorePicker     bui.DropdownSelectState
 	appearancePage         string
-	accentPicker           internalui.DropdownSelectState
+	accentPicker           bui.DropdownSelectState
 	themePickError         bool
 	onboardStart           time.Time
 	onboardDone            bool
@@ -236,7 +236,7 @@ type Manager struct {
 	perfSamples    int
 	perfLastScan   string
 	perfScanErr    string
-	perfTreemap    internalui.TreemapState
+	perfTreemap    bui.TreemapState
 	perfState      perfExtraState
 
 	// Quick Open and full search keep separate queries and selection.
@@ -310,7 +310,7 @@ type Manager struct {
 	Updater              *updater.Service
 	updaterOpen          bool
 	updaterScroll        ui.ScrollState
-	updaterSourceMenu    internalui.DropdownSelectState
+	updaterSourceMenu    bui.DropdownSelectState
 	updaterPreview       *updater.Snapshot
 	updaterProgressCheck time.Time
 }
@@ -424,7 +424,7 @@ func (m *Manager) OpenSettings(tab string) {
 	m.fontPickerOpen = ""
 	m.folderRuleError = ""
 	m.folderRuleAdding = false
-	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
+	m.searchIgnorePicker = bui.DropdownSelectState{Borderless: true}
 	m.setAppearancePage("")
 	m.themePickError = false
 	m.regexRuleError = ""
@@ -619,13 +619,13 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 		}
 		standaloneRoot.Padding(theme.SolidShellInset, theme.SolidShellInset, theme.SolidShellInset, left)
 	}
-	internalui.ApplyUIFontFeatures(standaloneRoot)
+	bui.ApplyUIFontFeatures(standaloneRoot)
 	standaloneRoot.Children(func() {
 		if showDockedSidebar {
 			m.RenderDockedSettingsSidebar(c, sbW, vpW, glassActive, nil)
 		}
 		if glassShell {
-			bodyCard := internalui.Elevate(
+			bodyCard := bui.Elevate(
 				ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
 					Radius(theme.RadiusSlab).Clip().
 					Background(pal.Glass(false).SettingsCanvasBG),
@@ -638,7 +638,7 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 				m.renderSettingsBody(c, false, nil, true)
 			})
 		} else {
-			internalui.Elevate(ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
+			bui.Elevate(ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
 				Radius(theme.RadiusLG).Clip().Background(pal.ShellChrome().Card), theme.ElevationCard).Children(func() {
 				m.renderSettingsBody(c, false, nil, true)
 			})
@@ -651,7 +651,7 @@ func (m *Manager) RenderDockedSettingsSidebar(c *ui.Context, sbW, winW float32, 
 	ui.Row(c.Key("settings-sidebar-dock")).Shrink(0).FillHeight().Children(func() {
 		if theme.GlassShellEnabled() {
 			slab := ui.Column(c.Key("settings-sidebar-slab")).Width(sbW).FillHeight().Shrink(0)
-			internalui.GlassSlabSurface(slab, glassActive).Children(func() {
+			bui.GlassSlabSurface(slab, glassActive).Children(func() {
 				if header != nil {
 					header()
 				}
@@ -668,7 +668,7 @@ func (m *Manager) RenderDockedSettingsSidebar(c *ui.Context, sbW, winW float32, 
 		// Drag in screen pixels and save the unscaled preference.
 		scale := theme.SettingsSidebarScale(winW)
 		minW, maxW := theme.SettingsSidebarRange(winW)
-		if internalui.SeamlessResizeHandle(c, "settings-sidebar-resize", &sbW, minW, maxW, theme.SidebarDefaultWidth*scale) {
+		if bui.SeamlessResizeHandle(c, "settings-sidebar-resize", &sbW, minW, maxW, theme.SidebarDefaultWidth*scale) {
 			*m.SidebarWidth = min(max(sbW/scale, theme.SidebarMinWidth), theme.SidebarMaxWidth)
 			if m.OnSidebarWidthChanged != nil {
 				m.OnSidebarWidthChanged(*m.SidebarWidth)
@@ -701,7 +701,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
-			internalui.GlassListRowSurface(btn, active || pressed, hovered)
+			bui.GlassListRowSurface(btn, active || pressed, hovered)
 		} else if active {
 			btn.Background(pal.Selected).Border(1, ui.Transparent)
 		} else if pressed || hovered {
@@ -709,7 +709,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		} else {
 			btn.Border(0.5, ui.Transparent)
 		}
-		internalui.TactileCard(btn, hovered, pressed, active, false)
+		bui.TactileCard(btn, hovered, pressed, active, false)
 	}
 	footerPadLeft := theme.Space12
 	if glassShell {
@@ -718,7 +718,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 
 	// The docked slot and its open/close motion belong to the workspace shell.
 	wrap := ui.Row(c.Key("settings-sidebar-wrap")).Shrink(0).FillHeight()
-	internalui.ApplyUIFontFeatures(wrap)
+	bui.ApplyUIFontFeatures(wrap)
 	wrap.Children(func() {
 		col := ui.Column(c.Key("settings-sidebar")).Width(sbW).FillHeight().Shrink(0)
 		if isDrawer && !glassShell {
@@ -726,8 +726,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		}
 		col.Children(func() {
 			var navHeight float32
-			sbScroll := internalui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
-			internalui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
+			sbScroll := bui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
+			bui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
 			sbScroll.Children(func() {
 				sbPadTop, sbPadLeft := theme.Space4, theme.Space12
 				if glassShell {
@@ -753,14 +753,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					if glassShell {
 						styleNavRow(backRow, false, backHov, backPress)
 					} else {
-						internalui.AnimateSurfaceColors(backRow, backBG, ui.Transparent, false)
+						bui.AnimateSurfaceColors(backRow, backBG, ui.Transparent, false)
 					}
-					internalui.TactileCard(backRow, backHov, backPress, false, false)
+					bui.TactileCard(backRow, backHov, backPress, false, false)
 					backRow.Children(func() {
 						icons.DrawAnimated(c, icons.ArrowLeft, theme.IconRow, pal.DuoIconColors(backFG), backHov || backPress)
 						ui.Text(c, theme.Tr("返回", "Back")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightRegular).TextColor(backFG).SingleLine()
 					})
-					internalui.Probe(backRow, "settings-sidebar-back")
+					bui.Probe(backRow, "settings-sidebar-back")
 					if backRow.Clicked() {
 						m.CloseSettings()
 					}
@@ -771,7 +771,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						title := theme.Tr(spec.zh, spec.en)
 						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 							AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-							Label(title).Transition(internalui.CascadeRowTransition(i))
+							Label(title).Transition(bui.CascadeRowTransition(i))
 						hovered := btn.Hovered()
 						pressed := btn.Pressed()
 						styleNavRow(btn, active, hovered, pressed)
@@ -789,9 +789,9 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 							} else if hovered || pressed {
 								col = pal.Text
 							}
-							internalui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
+							bui.FadeText(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0)
 						})
-						internalui.Probe(btn, navID)
+						bui.Probe(btn, navID)
 						if btn.Clicked() {
 							if isDrawer && onDismissDrawer != nil {
 								onDismissDrawer()
@@ -818,7 +818,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								navID := "settings-tab-" + ent.TabID
 								btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
 									AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-									Label(ent.Title).Transition(internalui.CascadeRowTransition(baseIdx + idx))
+									Label(ent.Title).Transition(bui.CascadeRowTransition(baseIdx + idx))
 								hovered := btn.Hovered()
 								pressed := btn.Pressed()
 								styleNavRow(btn, active, hovered, pressed)
@@ -853,7 +853,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 										col = pal.Text
 									}
 									ui.Row(c.Key("nav-label")).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-										internalui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1)
+										bui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1)
 										if ent.Beta {
 											betaCol := pal.TextSecondary
 											if disabled {
@@ -864,7 +864,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 										}
 									})
 									if ent.UpdateCount > 0 {
-										internalui.CountBadge(c, strconv.Itoa(ent.UpdateCount), internalui.CountBadgeOptions{})
+										bui.CountBadge(c, strconv.Itoa(ent.UpdateCount), bui.CountBadgeOptions{})
 									} else if ent.CountText != "" {
 										ui.Text(c, ent.CountText).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 											FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
@@ -895,7 +895,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 										})
 									}
 								})
-								internalui.Probe(btn, navID)
+								bui.Probe(btn, navID)
 								if btn.Clicked() {
 									if isDrawer && onDismissDrawer != nil {
 										onDismissDrawer()
@@ -910,7 +910,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								for j, ent := range storeEntries {
 									renderPluginNavButton(ent, j)
 								}
-								internalui.Divider(c.Key("settings-store-divider")).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4)
+								bui.Divider(c.Key("settings-store-divider")).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4)
 								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
 									Padding(0, theme.Space2, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 									toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).Grow(1).MinWidth(0).Height(theme.SettingsSectionTitleH).
@@ -942,11 +942,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 											s.SettingsInstalledCollapsed = next
 										})
 									}
-									addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
+									addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
 										ID:       "settings-installed-add",
 										Label:    theme.Tr("安装插件", "Install plugins"),
 										Tooltip:  theme.Tr("安装插件", "Install plugins"),
-										Variant:  internalui.IconPlain,
+										Variant:  bui.IconPlain,
 										IconSize: theme.IconAction,
 									})
 									if addBtn.Clicked() {
@@ -970,7 +970,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				// Measure the full column, since the scroll viewport already excludes the artwork.
 				footerH := theme.Space8
 				available := col.Bounds().H - navHeight - footerH
-				internalui.SidebarSceneWithSpace(c, pal.SidebarArt(), m.currentState().BrandDeco, footerH, available, internalui.IsScrollingForHover(c, sbScroll))
+				bui.SidebarSceneWithSpace(c, pal.SidebarArt(), m.currentState().BrandDeco, footerH, available, bui.IsScrollingForHover(c, sbScroll))
 			}
 			if isDrawer && onDismissDrawer != nil {
 				st := m.currentState()
@@ -990,11 +990,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						dFG = pal.Text
 					}
 					if glassShell {
-						internalui.GlassControlSurface(dismissBtn, dHov, dPress, false)
+						bui.GlassControlSurface(dismissBtn, dHov, dPress, false)
 					} else {
-						internalui.AnimateSurfaceColors(dismissBtn, dBG, ui.Transparent, false)
+						bui.AnimateSurfaceColors(dismissBtn, dBG, ui.Transparent, false)
 					}
-					internalui.TactileCard(dismissBtn, dHov, dPress, false, false)
+					bui.TactileCard(dismissBtn, dHov, dPress, false, false)
 					dismissBtn.Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).MinWidth(0).Shrink(1).Children(func() {
 							icons.DrawAnimated(c, icons.SidebarCollapse, theme.IconAction, pal.DuoIconColors(pal.Accent), dHov || dPress)
@@ -1003,10 +1003,10 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								FontWeight(theme.WeightControl).TextColor(dFG).SingleLine().Ellipsis("…")
 						})
 						if sbSpec != "" {
-							internalui.ShortcutKeycap(c, sbSpec)
+							bui.ShortcutKeycap(c, sbSpec)
 						}
 					})
-					internalui.Probe(dismissBtn, "settings-drawer-dismiss")
+					bui.Probe(dismissBtn, "settings-drawer-dismiss")
 					if dismissBtn.Clicked() {
 						onDismissDrawer()
 					}
@@ -1137,8 +1137,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
 		TabStop(false).FocusRing(false).Bind(&m.settingsFocusHandle)
-	internalui.ApplyUIFontFeatures(root)
-	internalui.Probe(root, "settings-page")
+	bui.ApplyUIFontFeatures(root)
+	bui.Probe(root, "settings-page")
 
 	// Capture keyboard for shortcut recording.
 	root.ObserveInput(func(ev ui.InputEvent) {
@@ -1221,7 +1221,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 
 	root.Children(func() {
-		internalui.Scroll(c.Key(scrollID), scroll).Grow(1).MinHeight(0).MinWidth(0).Fill().
+		bui.Scroll(c.Key(scrollID), scroll).Grow(1).MinHeight(0).MinWidth(0).Fill().
 			Background(canvasBG).Padding(padTop, padX, padBottom, padX).AlignItems(ui.Center).Children(func() {
 			ui.Column(c.Key("settings-content")).FillWidth().MinWidth(0).MaxWidth(contentWidth).
 				Gap(contentGap).Children(func() {
@@ -1245,9 +1245,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 									if listing || glassShell {
 										titleSize, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 									}
-									internalui.FadeText(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1)
+									bui.FadeText(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1)
 									if IsPluginSystemTab(tab) && m.PluginHost != nil && m.PluginHost.TabIsBeta(tab) {
-										internalui.BetaBadge(c, false)
+										bui.BetaBadge(c, false)
 									}
 								})
 							})
@@ -1262,11 +1262,11 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 										m.PluginHost.RenderHeaderExtras(c, tab, m.selectSettingsTab)
 									}
 									if showCloseBtn {
-										backBtn := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+										backBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 											ID:       "settings-back",
 											Label:    theme.Tr("返回", "Back"),
 											Tooltip:  theme.Tr("关闭设置", "Close settings"),
-											Variant:  internalui.IconChrome,
+											Variant:  bui.IconChrome,
 											IconSize: theme.IconInline,
 										})
 										if backBtn.Clicked() {
@@ -1280,7 +1280,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 				}
 
 				ui.Column(c.Key("settings-tab-stage-" + tab)).FillWidth().MinWidth(0).
-					Transition(internalui.SurfaceStageTransition()).Children(func() {
+					Transition(bui.SurfaceStageTransition()).Children(func() {
 					switch tab {
 					case "ai":
 						m.renderSettingsAITab(c)
@@ -1311,7 +1311,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			})
 		})
 		if glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences()) && scroll.Y < scroll.MaxY-0.5 {
-			internalui.GlassBottomScrollEdge(c, "settings-bottom-scroll-edge", canvasBG, theme.Space16).ZIndex(4)
+			bui.GlassBottomScrollEdge(c, "settings-bottom-scroll-edge", canvasBG, theme.Space16).ZIndex(4)
 		}
 	})
 
@@ -1390,8 +1390,8 @@ func (m *Manager) renderSettingsAITab(c *ui.Context) {
 		if m.RenderAISettings != nil {
 			m.RenderAISettings(c)
 		} else {
-			internalui.SettingsGroup(c, theme.Tr("AI Agent", "AI Agent"), nil, func() {
-				internalui.SettingsRowFrame(ui.Row(c)).Children(func() {
+			bui.SettingsGroup(c, theme.Tr("AI Agent", "AI Agent"), nil, func() {
+				bui.SettingsRowFrame(ui.Row(c)).Children(func() {
 					ui.Text(c, theme.Tr("在工作区接入 AI 提供商与模型配置。", "Configure AI providers and model backends in the workspace.")).
 						FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 				})
@@ -1452,7 +1452,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				if theme.Language() == model.LangEn {
 					active = 1
 				}
-				if internalui.SettingsSegmented(c, "settings-lang-seg", &active, []internalui.SegmentOption{
+				if bui.SettingsSegmented(c, "settings-lang-seg", &active, []bui.SegmentOption{
 					{ID: "settings-lang-zh", Label: "简体中文"},
 					{ID: "settings-lang-en", Label: "English"},
 				}) {
@@ -1478,7 +1478,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				case density == model.BrandDecoDensityMinimal:
 					decoVal = minimal
 				}
-				if internalui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []internalui.SegmentOption{
+				if bui.SegmentedControl(c, "settings-brand-deco-seg", &decoVal, []bui.SegmentOption{
 					{ID: "settings-brand-deco-off", Label: theme.Tr("关闭", "Off")},
 					{ID: "settings-brand-deco-minimal", Label: theme.Tr("简约", "Minimal")},
 					{ID: "settings-brand-deco-calm", Label: theme.Tr("舒缓", "Calm")},
@@ -1510,23 +1510,23 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 					ui.Text(c, theme.Tr("重启后生效", "Applies after restart")).
 						FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				}
-				if internalui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
+				if bui.Switch(c, "settings-window-glass", glassLabel, &glassOn) {
 					on := glassOn
 					m.mutateState(func(s *model.AppState) {
 						s.WindowGlass = &on
 					})
 				}
 			}
-			internalui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
-				internalui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
+			bui.SettingsGroup(c, theme.Tr("界面", "Interface"), nil, func() {
+				bui.SettingsRow(c, theme.Tr("界面语言", "Language"), language)
 				if showGlass {
-					internalui.SettingsRow(c, glassLabel, glass)
+					bui.SettingsRow(c, glassLabel, glass)
 				}
-				internalui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
+				bui.SettingsRow(c, theme.Tr("侧栏动画", "Sidebar motion"), decoration)
 			})
 
-			internalui.SettingsGroup(c, theme.Tr("系统联动", "System integration"), nil, func() {
-				internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
+			bui.SettingsGroup(c, theme.Tr("系统联动", "System integration"), nil, func() {
+				bui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown app"), func() {
 					m.defaultMdAppMu.Lock()
 					checked := m.defaultMdAppChecked
 					isDefault := m.defaultMdAppIsDefault
@@ -1556,7 +1556,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 						return
 					}
-					if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as default"), nil).Clicked() {
+					if bui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as default"), nil).Clicked() {
 						m.setDefaultMarkdownAppAsync()
 					}
 				})
@@ -1564,8 +1564,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				if runtime.GOOS != "darwin" {
 					autoStartOn := st.LaunchAtLogin
 					autoStartLabel := theme.Tr("开机自启动", "Launch at login")
-					internalui.SettingsRow(c, autoStartLabel, func() {
-						if internalui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
+					bui.SettingsRow(c, autoStartLabel, func() {
+						if bui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
 							on := autoStartOn
 							if err := systemintegration.SetAutoStart(on); err != nil {
 								files.LogWarnf("set auto start (%v) failed: %v", on, err)
@@ -1581,8 +1581,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				if !theme.IsMacOS() {
 					closeToTrayOn := st.CloseToTray
 					closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep running in background on close")
-					internalui.SettingsRow(c, closeToTrayLabel, func() {
-						if internalui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
+					bui.SettingsRow(c, closeToTrayLabel, func() {
+						if bui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
 							on := closeToTrayOn
 							m.mutateState(func(s *model.AppState) {
 								s.CloseToTray = on
@@ -1619,11 +1619,11 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 			}
 
 			appearanceTypeSample(c, st, lh)
-			internalui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & typography"), nil, func() {
-				internalui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
+			bui.SettingsGroup(c, theme.Tr("字体与排版", "Fonts & typography"), nil, func() {
+				bui.SettingsRow(c, theme.Tr("正文字体", "Body font"), func() {
 					m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
 				})
-				internalui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
+				bui.SettingsRow(c, theme.Tr("代码字体", "Code font"), func() {
 					m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
 				})
 
@@ -1634,8 +1634,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 				case model.LineHeightLoose:
 					lhIdx = 2
 				}
-				internalui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
-					if internalui.SettingsSegmented(c, "settings-lh-seg", &lhIdx, []internalui.SegmentOption{
+				bui.SettingsRow(c, theme.Tr("行高", "Line height"), func() {
+					if bui.SettingsSegmented(c, "settings-lh-seg", &lhIdx, []bui.SegmentOption{
 						{ID: "settings-lh-tight", Label: theme.Tr("紧凑", "Compact")},
 						{ID: "settings-lh-normal", Label: theme.Tr("标准", "Standard")},
 						{ID: "settings-lh-loose", Label: theme.Tr("宽松", "Relaxed")},
@@ -1651,8 +1651,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 
 				fullWidth := st.FullWidth
 				fullWidthLabel := theme.Tr("全宽正文", "Full-width text")
-				internalui.SettingsRow(c, fullWidthLabel, func() {
-					if internalui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
+				bui.SettingsRow(c, fullWidthLabel, func() {
+					if bui.Switch(c, "settings-full-width", fullWidthLabel, &fullWidth) {
 						on := fullWidth
 						theme.SetFullWidth(on)
 						m.mutateState(func(s *model.AppState) {
@@ -1663,8 +1663,8 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context, choices []theme.Ski
 
 				showTitle := st.ShowNoteTitleOn()
 				showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
-				internalui.SettingsRow(c, showTitleLabel, func() {
-					if internalui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+				bui.SettingsRow(c, showTitleLabel, func() {
+					if bui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
 						on := showTitle
 						m.mutateState(func(s *model.AppState) {
 							s.ShowNoteTitle = &on
@@ -1701,8 +1701,8 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 
 	ui.Column(c.Key("settings-about-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Card 1: Brand, Version & Updates.
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsRowFrame(ui.Row(c.Key("settings-about-brand-row"))).
+		bui.SettingsSection(c, func() {
+			bui.SettingsRowFrame(ui.Row(c.Key("settings-about-brand-row"))).
 				Padding(theme.Space12, 0, theme.Space12, 0).Justify(ui.SpaceBetween).Children(func() {
 				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
 					ui.Box(c).Size(48, 48).Radius(theme.RadiusLG).Clip().Shrink(0).Children(func() {
@@ -1737,12 +1737,12 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 								}
 							}
 							if theme.GlassShellEnabled() && !copied {
-								internalui.GlassControlSurface(verBtn, verHover, verPress, false)
+								bui.GlassControlSurface(verBtn, verHover, verPress, false)
 							} else {
-								internalui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
+								bui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
 							}
-							internalui.TactileButton(verBtn, verHover, verPress, false)
-							internalui.Probe(verBtn, "settings-about-version")
+							bui.TactileButton(verBtn, verHover, verPress, false)
+							bui.Probe(verBtn, "settings-about-version")
 							verBtn.Children(func() {
 								ui.Text(c, verLabel).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 									FontWeight(theme.WeightMono).TextColor(verFG).MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
@@ -1765,7 +1765,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 								Height(theme.Space20).PaddingX(theme.Space8).
 								AlignItems(ui.Center).Justify(ui.Center).
 								Radius(theme.RadiusPill).Background(badgeBG).Shrink(0)
-							internalui.Probe(badge, "settings-about-channel-badge")
+							bui.Probe(badge, "settings-about-channel-badge")
 							badge.Children(func() {
 								ui.Text(c, badgeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()
@@ -1783,7 +1783,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						btn := ui.ButtonBase(c.Key("settings-open-updater")).Height(theme.HeightCompact).PaddingX(theme.Space10).
 							Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(btnLabel)
 						if theme.GlassShellEnabled() {
-							internalui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
+							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
 						} else if btn.Hovered() || btn.Pressed() {
 							btn.Background(pal.Selected)
 						}
@@ -1793,7 +1793,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 							ui.Text(c, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 						})
-						internalui.Probe(btn, "settings-open-updater")
+						bui.Probe(btn, "settings-open-updater")
 						if btn.Clicked() {
 							m.OpenUpdater()
 						}
@@ -1804,11 +1804,11 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 							btnLabel = theme.Tr("正在检查…", "Checking…")
 						}
 						refIc := icons.Refresh
-						btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+						btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:       "settings-check-updates",
 							Label:    btnLabel,
 							Leading:  &refIc,
-							Style:    internalui.ButtonSecondary,
+							Style:    bui.ButtonSecondary,
 							Disabled: checking,
 							Loading:  checking,
 							Height:   theme.HeightChrome,
@@ -1826,8 +1826,8 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 
 			chModes := []updater.ReleaseChannel{updater.ReleaseStable, updater.ReleaseNightly}
 			chIdx := max(slices.Index(chModes, relCh), 0)
-			internalui.SettingsRow(c, theme.Tr("更新通道", "Update channel"), func() {
-				if internalui.SettingsSegmented(c, "settings-update-channel-seg", &chIdx, []internalui.SegmentOption{
+			bui.SettingsRow(c, theme.Tr("更新通道", "Update channel"), func() {
+				if bui.SettingsSegmented(c, "settings-update-channel-seg", &chIdx, []bui.SegmentOption{
 					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable")},
 					{ID: "settings-upd-ch-nightly", Label: theme.Tr("长青版", "Evergreen")},
 				}) {
@@ -1865,15 +1865,15 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				} else {
 					hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
 				}
-				internalui.Probe(hintRow, "settings-update-channel-hint")
+				bui.Probe(hintRow, "settings-update-channel-hint")
 				hintRow.Children(func() {
 					ui.Text(c, hintText).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 					if showStayNightly {
-						stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+						stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 							ID:          "settings-stay-nightly",
 							Label:       theme.Tr("留在长青版", "Stay on Evergreen"),
-							Style:       internalui.ButtonSecondary,
+							Style:       bui.ButtonSecondary,
 							Height:      theme.HeightChrome,
 							PaddingX:    theme.Space10,
 							CompactText: true,
@@ -1896,8 +1896,8 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				autoDownloadOn = snap.AutoDownload
 			}
 			autoDownloadLabel := theme.Tr("自动下载更新", "Auto-download updates")
-			internalui.SettingsRow(c.Key("settings-about-auto-download"), autoDownloadLabel, func() {
-				if internalui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
+			bui.SettingsRow(c.Key("settings-about-auto-download"), autoDownloadLabel, func() {
+				if bui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
 					enabled := autoDownloadOn
 					if m.Updater != nil {
 						m.Updater.SetAutoDownload(enabled)
@@ -1915,8 +1915,8 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			}
 			srcModes := []updater.SourceMode{updater.SourceAuto, updater.SourceMirror, updater.SourceGitHub}
 			srcIdx := max(slices.Index(srcModes, srcMode), 0)
-			internalui.SettingsRow(c.Key("settings-about-update-source"), theme.Tr("更新源", "Update source"), func() {
-				if internalui.SettingsSegmented(c, "settings-update-source-seg", &srcIdx, []internalui.SegmentOption{
+			bui.SettingsRow(c.Key("settings-about-update-source"), theme.Tr("更新源", "Update source"), func() {
+				if bui.SettingsSegmented(c, "settings-update-source-seg", &srcIdx, []bui.SegmentOption{
 					{ID: "settings-upd-src-auto", Label: theme.Tr("自动", "Auto")},
 					{ID: "settings-upd-src-mirror", Label: theme.Tr("国内加速", "Mirror")},
 					{ID: "settings-upd-src-github", Label: "GitHub"},
@@ -1934,12 +1934,12 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 		})
 
 		// Card 2: Privacy.
-		internalui.SettingsGroup(c, theme.Tr("隐私", "Privacy"), nil, func() {
+		bui.SettingsGroup(c, theme.Tr("隐私", "Privacy"), nil, func() {
 
 			telemetryOn := !st.TelemetryOff
 			telemetryLabel := theme.Tr("匿名使用统计", "Anonymous usage stats")
-			internalui.SettingsRow(c, telemetryLabel, func() {
-				if internalui.TogglePill(c, "settings-about-telemetry-pill", telemetryLabel, &telemetryOn, false) {
+			bui.SettingsRow(c, telemetryLabel, func() {
+				if bui.TogglePill(c, "settings-about-telemetry-pill", telemetryLabel, &telemetryOn, false) {
 					off := !telemetryOn
 					m.mutateState(func(s *model.AppState) {
 						s.TelemetryOff = off
@@ -1947,13 +1947,13 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				}
 			})
 
-			internalui.SettingsRow(c, theme.Tr("隐私政策", "Privacy policy"), func() {
+			bui.SettingsRow(c, theme.Tr("隐私政策", "Privacy policy"), func() {
 				privacyIc := icons.ShieldCheck
-				if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:       "settings-about-privacy-policy",
 					Label:    theme.Tr("打开隐私政策", "Open privacy policy"),
 					Leading:  &privacyIc,
-					Style:    internalui.ButtonSecondary,
+					Style:    bui.ButtonSecondary,
 					Height:   theme.HeightChrome,
 					PaddingX: theme.Space10,
 				}).Clicked() {
@@ -1963,26 +1963,26 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 		})
 
 		// Card 3: Open Source & Community.
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsRow(c, theme.Tr("开源项目与社区", "Open source & community"), func() {
+		bui.SettingsSection(c, func() {
+			bui.SettingsRow(c, theme.Tr("开源项目与社区", "Open source & community"), func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					ghIc := icons.Github
-					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "settings-about-github",
 						Label:    "GitHub",
 						Leading:  &ghIc,
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
 						c.OpenURL("https://github.com/eachann1024/block")
 					}
 					fbIc := icons.MessageSquare
-					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "settings-about-feedback",
 						Label:    theme.Tr("问题反馈", "Feedback"),
 						Leading:  &fbIc,
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
@@ -2075,11 +2075,11 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 	}
 	if theme.GlassShellEnabled() {
 		btn.MaxWidthPercent(100)
-		internalui.GlassControlSurface(btn, hovered, pressed, open)
+		bui.GlassControlSurface(btn, hovered, pressed, open)
 	} else {
-		internalui.AnimateSurfaceColors(btn, bg, borderCol, true)
+		bui.AnimateSurfaceColors(btn, bg, borderCol, true)
 	}
-	internalui.TactileCard(btn, hovered, pressed, open, false)
+	bui.TactileCard(btn, hovered, pressed, open, false)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if m.fontTriggerRects == nil {
 			m.fontTriggerRects = make(map[string]ui.Rect)
@@ -2088,12 +2088,12 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 			m.requestRedraw()
 		}
 		m.fontTriggerRects[role] = r
-		internalui.RecordBounds(id, r)
+		bui.RecordBounds(id, r)
 	})
 	btn.Children(func() {
 		suffix, gap := defaultFontSuffix()
 		ui.Row(c.Key("font-trigger-label")).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
-			internalui.FadeText(c.Key("font-trigger-name"), label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
+			bui.FadeText(c.Key("font-trigger-name"), label).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if isDefault {
 				ui.Text(c.Key("font-trigger-default"), suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
 			}
@@ -2477,10 +2477,10 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	}
 
 	popW := min(float32(300), max(winW-16, 1))
-	spec := internalui.PlaceBelow(anchor).
-		WithAlignX(internalui.AlignX{Kind: internalui.AlignRight}).
+	spec := bui.PlaceBelow(anchor).
+		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
 		WithReserveHeight(304)
-	maxH := internalui.MaxHeightForSpec(spec, winW, winH, 304)
+	maxH := bui.MaxHeightForSpec(spec, winW, winH, 304)
 	listCapH := max(maxH-54, 48)
 
 	fonts := m.filteredFonts()
@@ -2491,11 +2491,11 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	}
 	listH := float32(48)
 	if rowCount > 0 {
-		listH = min(internalui.MenuListHeight(min(rowCount, fontPickerMaxRows), 0), listCapH)
+		listH = min(bui.MenuListHeight(min(rowCount, fontPickerMaxRows), 0), listCapH)
 	}
 	popH := min(listH+54, maxH)
 
-	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "font-picker-menu",
 		Spec:         spec,
 		Width:        popW,
@@ -2505,9 +2505,9 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		OnClose: func() {
 			m.fontPickerOpen = ""
 		},
-	}, func(panel ui.Element, _ internalui.FloatingMenuLayout) {
+	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Padding(theme.Space6).Gap(theme.Space4).Clip()
-		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
+		bui.ObserveMenuPointer(c, panel, &m.fontCursor)
 
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
@@ -2527,8 +2527,8 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					Height(theme.HeightCompact).Padding(0).
 					Background(ui.Transparent).Border(0, ui.Transparent).
 					Bind(&m.fontSearchHandle).AutoFocus().Grow(1).MinWidth(0)
-				internalui.InputEditMenu(in)
-				internalui.Probe(in, "font-picker-search")
+				bui.InputEditMenu(in)
+				bui.Probe(in, "font-picker-search")
 				if in.Changed() {
 					m.fontCursor = 0
 					m.fontScroll.Y = 0
@@ -2539,11 +2539,11 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					}
 					curListH := float32(48)
 					if curRows > 0 {
-						curListH = min(internalui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
+						curListH = min(bui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
 					}
-					npl := internalui.ResolvePlacement(spec, popW, min(curListH+54, maxH), winW, winH)
+					npl := bui.ResolvePlacement(spec, popW, min(curListH+54, maxH), winW, winH)
 					panel.Left(npl.X).Top(npl.Y)
-					internalui.ApplyPlacementMotion(panel, npl)
+					bui.ApplyPlacementMotion(panel, npl)
 				}
 				in.OnTextKey(func(k ui.TextKey) bool {
 					hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""
@@ -2590,7 +2590,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			})
 
 			if theme.GlassShellEnabled() {
-				internalui.MenuDivider(c, pal.MenuSeparator, 0)
+				bui.MenuDivider(c, pal.MenuSeparator, 0)
 			}
 
 			hasDefaultRow := role == "body" && strings.TrimSpace(m.fontQuery) == ""
@@ -2600,13 +2600,13 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			}
 			curListH := float32(48)
 			if curRows > 0 {
-				curListH = min(internalui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
+				curListH = min(bui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
 			}
 			rowOffset := 0
 			if hasDefaultRow {
 				rowOffset = 1
 			}
-			internalui.VirtualMenuList(c, internalui.VirtualMenuListOptions{
+			bui.VirtualMenuList(c, bui.VirtualMenuListOptions{
 				ID:           "font-picker-list-" + role,
 				Scroll:       &m.fontScroll,
 				Count:        curRows,
@@ -2624,7 +2624,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 							marks = fuzzy.HighlightRanges(name, m.fontQuery)
 						}
 					}
-					internalui.MenuRow(c, internalui.MenuItemSpec{
+					bui.MenuRow(c, bui.MenuItemSpec{
 						ID:            rowID,
 						Label:         label,
 						LabelMarks:    marks,
@@ -2657,17 +2657,17 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 
 	ui.Column(c.Key("settings-folders-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Sidebar visibility card.
-		internalui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
+		bui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
 
-			showRow := internalui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Justify(ui.SpaceBetween)
+			showRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Justify(ui.SpaceBetween)
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				internalui.RecordBounds("folder-hide-non-md", r)
-				internalui.RecordBounds("settings-hide-non-md", r)
+				bui.RecordBounds("folder-hide-non-md", r)
+				bui.RecordBounds("settings-hide-non-md", r)
 			})
 			showRow.Children(func() {
 				ui.Text(c, theme.Tr("显示非 Markdown 文件", "Show non-Markdown files")).
 					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				if internalui.TogglePill(c, "settings-show-non-md-pill", theme.Tr("显示非 Markdown 文件", "Show non-Markdown files"), &showNonMD, false) {
+				if bui.TogglePill(c, "settings-show-non-md-pill", theme.Tr("显示非 Markdown 文件", "Show non-Markdown files"), &showNonMD, false) {
 					nextHide := !showNonMD
 					m.mutateState(func(s *model.AppState) {
 						v := nextHide
@@ -2676,15 +2676,15 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 				}
 			})
 
-			hiddenFilesRow := internalui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden-files"))).Justify(ui.SpaceBetween)
+			hiddenFilesRow := bui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden-files"))).Justify(ui.SpaceBetween)
 			hiddenFilesRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				internalui.RecordBounds("folder-show-hidden-files", r)
-				internalui.RecordBounds("settings-show-hidden-files", r)
+				bui.RecordBounds("folder-show-hidden-files", r)
+				bui.RecordBounds("settings-show-hidden-files", r)
 			})
 			hiddenFilesRow.Children(func() {
 				ui.Text(c, theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders")).
 					FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				if internalui.TogglePill(c, "settings-show-hidden-files-pill", theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders"), &showHidden, false) {
+				if bui.TogglePill(c, "settings-show-hidden-files-pill", theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders"), &showHidden, false) {
 					nextShow := showHidden
 					m.mutateState(func(s *model.AppState) {
 						s.ShowHiddenFiles = nextShow
@@ -2696,19 +2696,19 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		// Hidden folders grid.
 		hiddenWrap := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
 		hiddenWrap.Children(func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden folders"), nil)
+			bui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden folders"), nil)
 			hiddenCol := ui.Column(c.Key("settings-folders-hidden-card")).FillWidth().MinWidth(0)
 			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(hiddenCol).Padding(theme.Space12)
+				bui.GroupCardSurface(hiddenCol).Padding(theme.Space12)
 			}
 			hiddenCol.Children(func() {
 				rules := st.FolderRules
 				removeAssets := false
 				removeRuleIdx := -1
 				seenIDs := make(map[string]int, len(rules))
-				internalui.FolderTileGrid(c, "settings-folders-hidden-grid", func() {
+				bui.FolderTileGrid(c, "settings-folders-hidden-grid", func() {
 					if hideAssets {
-						if internalui.FolderTile(c, internalui.FolderTileSpec{
+						if bui.FolderTile(c, bui.FolderTileSpec{
 							ID:       "settings-hide-assets",
 							Name:     assetsName,
 							FullName: assetsName,
@@ -2731,7 +2731,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 							id = fmt.Sprintf("%s-%d", baseID, i)
 						}
 						seenIDs[baseID]++
-						if internalui.FolderTile(c, internalui.FolderTileSpec{
+						if bui.FolderTile(c, bui.FolderTileSpec{
 							ID:       id,
 							Name:     r.Pattern,
 							FullName: r.Pattern,
@@ -2776,20 +2776,20 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 
 		// Global search exclusions grid.
 		ignoreWrap := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
-		internalui.Probe(ignoreWrap, "settings-ignore-search")
+		bui.Probe(ignoreWrap, "settings-ignore-search")
 		ignoreWrap.Children(func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded folders"), nil)
+			bui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded folders"), nil)
 			ignoreCol := ui.Column(c.Key("settings-ignore-search-card")).FillWidth().MinWidth(0)
 			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(ignoreCol).Padding(theme.Space12)
+				bui.GroupCardSurface(ignoreCol).Padding(theme.Space12)
 			}
 			ignoreCol.Children(func() {
 				notebooks := m.knownNotebooks(st)
 				labels := searchIgnoreLabels(st.IgnoredSearchFolders, notebooks)
 				removePath := ""
-				internalui.FolderTileGrid(c, "settings-ignore-search-grid", func() {
+				bui.FolderTileGrid(c, "settings-ignore-search-grid", func() {
 					for i, folderPath := range st.IgnoredSearchFolders {
-						if internalui.FolderTile(c, internalui.FolderTileSpec{
+						if bui.FolderTile(c, bui.FolderTileSpec{
 							ID:       fmt.Sprintf("folder-search-ignore-%d", i),
 							Name:     labels[i],
 							FullName: folderPath,
@@ -2801,7 +2801,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 						m.searchIgnorePicker.Open = false
 						return
 					}
-					if internalui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude folder"), &m.searchIgnorePicker.TriggerRect) {
+					if bui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude folder"), &m.searchIgnorePicker.TriggerRect) {
 						m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
 						m.searchIgnorePicker.Cursor = -1
 						m.searchIgnoreDir = ""
@@ -2826,14 +2826,14 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 // renderFolderRuleAdd renders the add tile or expands into an inline folder input tile.
 func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 	if !m.folderRuleAdding {
-		if internalui.FolderAddTile(c, "settings-folder-rule-add", theme.Tr("添加隐藏文件夹", "Add hidden folder"), nil) {
+		if bui.FolderAddTile(c, "settings-folder-rule-add", theme.Tr("添加隐藏文件夹", "Add hidden folder"), nil) {
 			m.folderRuleAdding = true
 			m.folderRuleDraft = ""
 			m.folderRuleError = ""
 		}
 		return
 	}
-	in := internalui.FolderInputTile(
+	in := bui.FolderInputTile(
 		c,
 		"settings-folder-rule-input",
 		&m.folderRuleDraft,
@@ -2948,13 +2948,13 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 	if dir != "" {
 		rows += 2
 	}
-	spec := internalui.PlaceBelow(state.TriggerRect).
-		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft})
+	spec := bui.PlaceBelow(state.TriggerRect).
+		WithAlignX(bui.AlignX{Kind: bui.AlignLeft})
 	estH := float32(rows)*(theme.MenuItemHeight+theme.MenuGap) + theme.MenuPadding*2
 
 	var drill, exclude string
 	goBack := false
-	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "settings-ignore-search-picker-menu",
 		Spec:         spec,
 		Width:        popW,
@@ -2965,13 +2965,13 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 				state.Open = false
 			}
 		},
-	}, func(panel ui.Element, layout internalui.FloatingMenuLayout) {
+	}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			internalui.Scroll(c.Key("settings-ignore-search-scroll"), &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+			bui.Scroll(c.Key("settings-ignore-search-scroll"), &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 				ui.Column(c.Key("settings-ignore-search-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
 					if dir != "" {
 						ui.Row(c.Key("settings-ignore-search-head")).FillWidth().Height(theme.MenuItemHeight).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-							backBtn := internalui.IconButton(c, icons.ChevronLeft, internalui.IconButtonOptions{
+							backBtn := bui.IconButton(c, icons.ChevronLeft, bui.IconButtonOptions{
 								ID:       "settings-ignore-search-back",
 								Label:    theme.Tr("返回上一级", "Back"),
 								Size:     theme.MenuItemHeight,
@@ -2990,11 +2990,11 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 								ui.Text(c, theme.Tr("已排除", "Excluded")).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine().Shrink(0).PaddingX(theme.Space10)
 								return
 							}
-							exBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+							exBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 								ID:                 "settings-ignore-search-exclude-current",
 								Label:              theme.Tr("排除", "Exclude"),
 								AccessibilityLabel: theme.Tr("排除此文件夹", "Exclude this folder"),
-								Style:              internalui.ButtonLink,
+								Style:              bui.ButtonLink,
 								Height:             theme.MenuItemHeight,
 								PaddingX:           theme.Space10,
 								CompactText:        true,
@@ -3003,7 +3003,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 								exclude = dir
 							}
 						})
-						internalui.MenuRow(c, internalui.MenuItemSpec{Separator: true}, false)
+						bui.MenuRow(c, bui.MenuItemSpec{Separator: true}, false)
 					}
 					if len(entries) == 0 {
 						ui.Row(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).AlignItems(ui.Center).Children(func() {
@@ -3020,7 +3020,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 						if done {
 							hint = theme.Tr("已排除", "Excluded")
 						}
-						internalui.MenuRow(c, internalui.MenuItemSpec{
+						bui.MenuRow(c, bui.MenuItemSpec{
 							ID:         fmt.Sprintf("settings-ignore-search-opt-%d", i),
 							Label:      filepath.Base(entry.Path),
 							Hint:       hint,
@@ -3222,7 +3222,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 		if !customized {
 			return
 		}
-		if internalui.SettingsTextAction(c, "settings-shortcuts-reset", theme.Tr("恢复默认", "Reset"), nil).Clicked() {
+		if bui.SettingsTextAction(c, "settings-shortcuts-reset", theme.Tr("恢复默认", "Reset"), nil).Clicked() {
 			m.recordingShortcut = ""
 			m.shortcutConflictNotice = ""
 			m.mutateState(func(s *model.AppState) {
@@ -3236,7 +3236,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 	ui.Column(c.Key("settings-shortcuts-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		if hasPlugins {
 			ui.Row(c.Key("settings-shortcuts-toolbar")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
-				internalui.SettingsSegmented(c, "settings-shortcuts-scope", &m.shortcutScope, []internalui.SegmentOption{
+				bui.SettingsSegmented(c, "settings-shortcuts-scope", &m.shortcutScope, []bui.SegmentOption{
 					{Label: theme.Tr("全部", "All")},
 					{Label: theme.Tr("内置", "Built-in")},
 					{Label: theme.Tr("插件", "Plugins")},
@@ -3252,41 +3252,41 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 			if !hasPlugins {
 				trailing = resetAll
 			}
-			internalui.SettingsGroup(c.Key("settings-shortcuts-global"), theme.Tr("全局", "Global"), trailing, func() {
-				internalui.SettingsRow(c, theme.Tr("全局唤出", "Global summon"), func() {
+			bui.SettingsGroup(c.Key("settings-shortcuts-global"), theme.Tr("全局", "Global"), trailing, func() {
+				bui.SettingsRow(c, theme.Tr("全局唤出", "Global summon"), func() {
 					m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
 				})
-				internalui.SettingsRow(c, theme.Tr("速记小窗", "Quick note"), func() {
+				bui.SettingsRow(c, theme.Tr("速记小窗", "Quick note"), func() {
 					m.shortcutRecorderTray(c, "settings-rec-quick", "quick_note", quickSpec)
 				})
 			})
 
-			internalui.SettingsGroup(c.Key("settings-shortcuts-inapp"), theme.Tr("应用内", "In app"), nil, func() {
-				internalui.SettingsRow(c, theme.Tr("快速打开", "Quick open"), func() {
+			bui.SettingsGroup(c.Key("settings-shortcuts-inapp"), theme.Tr("应用内", "In app"), nil, func() {
+				bui.SettingsRow(c, theme.Tr("快速打开", "Quick open"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-quick-open", "quick_open", EffectiveShortcut(st, "quick_open"))
 				})
-				internalui.SettingsRow(c, theme.Tr("搜索笔记", "Search notes"), func() {
+				bui.SettingsRow(c, theme.Tr("搜索笔记", "Search notes"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
 				})
-				internalui.SettingsRow(c, theme.Tr("页内查找", "Find in page"), func() {
+				bui.SettingsRow(c, theme.Tr("页内查找", "Find in page"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-find", "find", EffectiveShortcut(st, "find"))
 				})
-				internalui.SettingsRow(c, theme.Tr("新建笔记", "New note"), func() {
+				bui.SettingsRow(c, theme.Tr("新建笔记", "New note"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-new", "new_note", EffectiveShortcut(st, "new_note"))
 				})
-				internalui.SettingsRow(c, theme.Tr("显示或隐藏侧栏", "Toggle sidebar"), func() {
+				bui.SettingsRow(c, theme.Tr("显示或隐藏侧栏", "Toggle sidebar"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-sidebar", "toggle_sidebar", EffectiveShortcut(st, "toggle_sidebar"))
 				})
 				if m.AIEnabled == nil || m.AIEnabled() {
-					internalui.SettingsRow(c, theme.Tr("AI Agent 面板", "AI Agent panel"), func() {
+					bui.SettingsRow(c, theme.Tr("AI Agent 面板", "AI Agent panel"), func() {
 						m.shortcutRecorderTray(c, "settings-keycap-ai", "toggle_ai", EffectiveShortcut(st, "toggle_ai"))
 					})
 				}
-				internalui.SettingsRow(c, theme.Tr("导出与生成图片", "Export & image"), func() {
+				bui.SettingsRow(c, theme.Tr("导出与生成图片", "Export & image"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-export", "export_image", EffectiveShortcut(st, "export_image"))
 				})
-				internalui.SettingsRow(c, theme.Tr("偏好设置", "Settings"), func() {
-					internalui.ShortcutKeycap(c, internalui.SettingsShortcut)
+				bui.SettingsRow(c, theme.Tr("偏好设置", "Settings"), func() {
+					bui.ShortcutKeycap(c, bui.SettingsShortcut)
 				})
 			})
 		}
@@ -3314,7 +3314,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				groups[idx].cmds = append(groups[idx].cmds, cmd)
 			}
 			for _, grp := range groups {
-				internalui.SettingsGroup(c.Key("settings-shortcuts-plugin-"+grp.id), grp.name, func() {
+				bui.SettingsGroup(c.Key("settings-shortcuts-plugin-"+grp.id), grp.name, func() {
 					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine()
 				}, func() {
@@ -3322,7 +3322,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 						action := PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID)
 						eff := EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.CommandID, cmd.DefaultShortcut)
 						probeID := "settings-keycap-plugin-" + cmd.PluginID + "-" + cmd.CommandID
-						internalui.SettingsRow(c, cmd.Title, func() {
+						bui.SettingsRow(c, cmd.Title, func() {
 							m.shortcutRecorderTray(c, probeID, action, eff)
 						})
 					}
@@ -3354,9 +3354,9 @@ func (m *Manager) renderPluginShortcutsSection(c *ui.Context, pluginID string) {
 		}
 	}
 	ui.Box(c.Key("plugin-shortcuts-wrap-"+pluginID)).FillWidth().Margin(settingsGroupGap(), 0, 0, 0).Children(func() {
-		internalui.SettingsGroup(c, theme.Tr("快捷键", "Shortcuts"), func() {
+		bui.SettingsGroup(c, theme.Tr("快捷键", "Shortcuts"), func() {
 			if customized {
-				if internalui.SettingsTextAction(c, "plugin-shortcuts-reset-"+pluginID, theme.Tr("恢复默认", "Reset"), nil).Clicked() {
+				if bui.SettingsTextAction(c, "plugin-shortcuts-reset-"+pluginID, theme.Tr("恢复默认", "Reset"), nil).Clicked() {
 					m.recordingShortcut = ""
 					m.shortcutConflictNotice = ""
 					m.mutateState(func(s *model.AppState) {
@@ -3372,7 +3372,7 @@ func (m *Manager) renderPluginShortcutsSection(c *ui.Context, pluginID string) {
 					})
 				}
 			}
-			if internalui.SettingsTextAction(c, "plugin-shortcuts-all-"+pluginID, theme.Tr("全部快捷键", "All shortcuts"), nil).Clicked() {
+			if bui.SettingsTextAction(c, "plugin-shortcuts-all-"+pluginID, theme.Tr("全部快捷键", "All shortcuts"), nil).Clicked() {
 				m.selectSettingsTab("shortcuts")
 			}
 		}, func() {
@@ -3381,7 +3381,7 @@ func (m *Manager) renderPluginShortcutsSection(c *ui.Context, pluginID string) {
 				action := PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID)
 				eff := EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.CommandID, cmd.DefaultShortcut)
 				probeID := "plugin-keycap-" + cmd.PluginID + "-" + cmd.CommandID
-				internalui.SettingsRow(c, cmd.Title, func() {
+				bui.SettingsRow(c, cmd.Title, func() {
 					m.shortcutRecorderTray(c, probeID, action, eff)
 				})
 			}
@@ -3397,7 +3397,7 @@ func (m *Manager) renderShortcutConflictNotice(c *ui.Context) {
 	noticeRow := ui.Row(c.Key("settings-shortcut-conflict-notice")).FillWidth().
 		Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12).Margin(0, 0, theme.Space8, 0).Radius(theme.RadiusMD).
 		Background(pal.WarningSurface)
-	internalui.Probe(noticeRow, "settings-shortcut-conflict-notice")
+	bui.Probe(noticeRow, "settings-shortcut-conflict-notice")
 	noticeRow.Children(func() {
 		ui.Text(c, m.shortcutConflictNotice).FontSize(theme.FontBody).TextColor(pal.Warning)
 	})
@@ -3432,14 +3432,14 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 		trayBG = pal.Hover
 	}
 	if theme.GlassShellEnabled() {
-		internalui.GlassControlSurface(btn, hovered, pressed, recording)
+		bui.GlassControlSurface(btn, hovered, pressed, recording)
 		if recording {
 			btn.Border(1, pal.InputFocusBorder())
 		}
 	} else {
-		internalui.AnimateSurfaceColors(btn, trayBG, borderCol, true)
+		bui.AnimateSurfaceColors(btn, trayBG, borderCol, true)
 	}
-	internalui.TactileCard(btn, hovered, pressed, recording, false)
+	bui.TactileCard(btn, hovered, pressed, recording, false)
 	btn.Children(func() {
 		if recording {
 			ui.Box(c).PaddingX(theme.Space6).Children(func() {
@@ -3454,7 +3454,7 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 			return
 		}
 		for _, part := range hotkeyParts(spec) {
-			internalui.ShortcutLabel(c, part, internalui.ShortcutLabelStyle{
+			bui.ShortcutLabel(c, part, bui.ShortcutLabelStyle{
 				FontSize:   theme.KeycapFontSize,
 				LineHeight: theme.LineMeta,
 				FontWeight: theme.WeightMono,
@@ -3463,7 +3463,7 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 			})
 		}
 	})
-	internalui.Probe(btn, id)
+	bui.Probe(btn, id)
 	if btn.Clicked() {
 		if recording {
 			m.recordingShortcut = ""
@@ -3684,8 +3684,8 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 	m.recordingShortcut = ""
 	m.justRecordedPasses = 4
 	normNew := normalizeShortcutSpec(spec)
-	if mods, key, ok := internalui.ParseShortcut(spec); ok &&
-		(internalui.IsFixedAppShortcut(mods, key) || (IsPluginCommandShortcutAction(action) && internalui.IsHostReservedShortcut(mods, key))) {
+	if mods, key, ok := bui.ParseShortcut(spec); ok &&
+		(bui.IsFixedAppShortcut(mods, key) || (IsPluginCommandShortcutAction(action) && bui.IsHostReservedShortcut(mods, key))) {
 		m.shortcutConflictNotice = theme.Tr("该快捷键为系统保留，请选择其他组合", "This shortcut is reserved by Block")
 		return
 	}
@@ -3749,7 +3749,7 @@ func (m *Manager) applyRecordedShortcut(action, spec string) {
 				if otherEff != "" && normalizeShortcutSpec(otherEff) == normNew {
 					swapSpec := prevSpec
 					if swapSpec != "" {
-						if mods, key, ok := internalui.ParseShortcut(swapSpec); ok && internalui.IsHostReservedShortcut(mods, key) {
+						if mods, key, ok := bui.ParseShortcut(swapSpec); ok && bui.IsHostReservedShortcut(mods, key) {
 							swapSpec = ""
 						}
 					}

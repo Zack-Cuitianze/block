@@ -8,7 +8,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -285,7 +285,7 @@ func renderPageMoreExtensionsSection(
 	p TitlebarProps,
 	tray []plugins.ResolvedTitlebarButton,
 	pinnedSet map[string]bool,
-	navItems []blockui.MenuItemSpec,
+	navItems []bui.MenuItemSpec,
 	trayStartIdx int,
 	hasAbove bool,
 	availW float32,
@@ -298,7 +298,7 @@ func renderPageMoreExtensionsSection(
 	narrow := isNarrowTitlebar(vpW, availW)
 
 	if hasAbove {
-		blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+		bui.MenuRow(c, bui.MenuItemSpec{Separator: true}, false)
 	}
 
 	extSection := ui.Column(c.Key("page-more-extensions")).FillWidth().Shrink(0).Gap(theme.MenuGap)
@@ -314,7 +314,7 @@ func renderPageMoreExtensionsSection(
 					FontWeight(theme.WeightControl).TextColor(pal.MenuMuted).SingleLine()
 			})
 
-		blockui.Scroll(c).FillWidth().MaxHeight(trayMaxH).Children(func() {
+		bui.Scroll(c).FillWidth().MaxHeight(trayMaxH).Children(func() {
 			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 				for i, raw := range tray {
 					b := raw
@@ -326,9 +326,9 @@ func renderPageMoreExtensionsSection(
 					row := ui.Row(c.Key(rowKey)).FillWidth().Height(theme.MenuItemHeight).
 						Padding(0, theme.Space6-1, 0, theme.Space10-1).Gap(theme.Space6).
 						AlignItems(ui.Center).Radius(theme.RadiusMD)
-					blockui.RevealOnHighlight(row, kbActive)
+					bui.RevealOnHighlight(row, kbActive)
 					if kbActive && p.MenuState != nil && p.MenuState.MenuRevealCursor {
-						blockui.RevealActiveItem(row)
+						bui.RevealActiveItem(row)
 					}
 
 					dropOver := false
@@ -365,7 +365,7 @@ func renderPageMoreExtensionsSection(
 					case rowHover || kbActive:
 						rowBG = pal.MenuHover
 					}
-					blockui.AnimateSurfaceColors(row, rowBG, rowBorder, true)
+					bui.AnimateSurfaceColors(row, rowBG, rowBorder, true)
 					if dropOver {
 						after := dropAfter
 						accent := pal.Accent
@@ -384,31 +384,31 @@ func renderPageMoreExtensionsSection(
 						sel := ui.ButtonBase(c.Key(selID)).Grow(1).MinWidth(0).FillHeight().Gap(theme.Space8).
 							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(label)
 						if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
-							p.MenuState.PluginDragGate.Attach(sel, "tray:"+slotID, pluginButtonDragItem{SlotID: slotID, FromTray: true}, blockui.DefaultDragThreshold)
+							p.MenuState.PluginDragGate.Attach(sel, "tray:"+slotID, pluginButtonDragItem{SlotID: slotID, FromTray: true}, bui.DefaultDragThreshold)
 						}
 						sel.Children(func() {
 							ic := pal.DuoIconColors(pal.MenuIcon)
 							pluginui.DrawTitlebarIcon(c, b, theme.IconRow, ic, b.Active || rowHover || kbActive)
-							blockui.FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							bui.FadeText(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 								TextColor(pal.Text).Grow(1).MinWidth(0)
 							badge := strings.TrimSpace(b.Badge)
 							if badge != "" {
 								if isDotBadge(badge) {
 									ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Accent)
 								} else {
-									blockui.CountBadge(c, badge, blockui.CountBadgeOptions{})
+									bui.CountBadge(c, badge, bui.CountBadgeOptions{})
 								}
 							}
 							if b.Active {
 								icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
 							}
 						})
-						blockui.Probe(sel, selID)
+						bui.Probe(sel, selID)
 						if sel.Clicked() && navIdx < len(navItems) && navItems[navIdx].OnClick != nil {
 							navItems[navIdx].OnClick()
 						}
 						if len(b.Menu) > 0 {
-							more := blockui.IconButton(c, icons.More, blockui.IconButtonOptions{ID: "plugin-tray-actions:" + slotID, Label: theme.Tr("更多操作", "More actions"), Tooltip: theme.Tr("更多操作", "More actions"), Size: theme.TreeMoreBtnSize, IconSize: theme.IconInline})
+							more := bui.IconButton(c, icons.More, bui.IconButtonOptions{ID: "plugin-tray-actions:" + slotID, Label: theme.Tr("更多操作", "More actions"), Tooltip: theme.Tr("更多操作", "More actions"), Size: theme.TreeMoreBtnSize, IconSize: theme.IconInline})
 							if more.Clicked() || sel.RightClicked() || (kbActive && c.Shortcut(0, ui.KeyRight)) {
 								m := p.MenuState
 								trigger := m.MenuTrigger
@@ -429,7 +429,7 @@ func renderPageMoreExtensionsSection(
 								pinA11y = fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to titlebar"), label)
 								pinTip = theme.Tr("固定到顶栏", "Pin to titlebar")
 							}
-							pinBtn := blockui.IconButton(c, icons.Pin, blockui.IconButtonOptions{
+							pinBtn := bui.IconButton(c, icons.Pin, bui.IconButtonOptions{
 								ID:          "titlebar-plugin-pin:" + slotID,
 								Label:       pinA11y,
 								Tooltip:     pinTip,
@@ -438,7 +438,7 @@ func renderPageMoreExtensionsSection(
 								IconSize:    theme.IconInline,
 								Radius:      theme.RadiusSM,
 								Active:      pinned,
-								ActiveStyle: blockui.ActiveAccentFlat,
+								ActiveStyle: bui.ActiveAccentFlat,
 								AlwaysDuo:   pinned,
 							}).KeepFocus()
 							if pinBtn.Clicked() {
@@ -476,10 +476,10 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 		p.MenuState.Close()
 		return
 	}
-	var items []blockui.MenuItemSpec
+	var items []bui.MenuItemSpec
 	for _, pm := range target.Menu {
 		pmItem := pm
-		spec := blockui.MenuItemSpec{
+		spec := bui.MenuItemSpec{
 			ID:       "titlebar-plugin-ctx-custom:" + pmItem.PluginID + "/" + pmItem.ID,
 			Label:    pmItem.Title,
 			Shortcut: pmItem.Shortcut,
@@ -500,14 +500,14 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 	}
 	if p.OnTogglePinPlugin != nil {
 		if len(items) > 0 {
-			items = append(items, blockui.MenuItemSpec{Separator: true})
+			items = append(items, bui.MenuItemSpec{Separator: true})
 		}
 		icPin := icons.Pin
 		pinLabel := theme.Tr("固定到顶栏", "Pin to titlebar")
 		if pinned[slotID] {
 			pinLabel = theme.Tr("取消固定", "Unpin from titlebar")
 		}
-		items = append(items, blockui.MenuItemSpec{
+		items = append(items, bui.MenuItemSpec{
 			ID:    "titlebar-plugin-ctx-pin",
 			Label: pinLabel,
 			Icon:  &icPin,

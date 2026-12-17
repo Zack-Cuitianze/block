@@ -12,7 +12,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
-	blockui "block/internal/ui"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -284,7 +284,7 @@ func renderTabGhostPill(c *ui.Context, p TitlebarProps, m *TabMenuState) {
 // tabTransition is the short open/close/reflow motion of a multi-tab pill.
 func tabTransition() ui.ElementTransition {
 	return ui.ElementTransition{
-		Animation:    &blockui.SpringPanel,
+		Animation:    &bui.SpringPanel,
 		ExitDuration: tabAnimMs * time.Millisecond,
 		ExitEase:     ui.CubicBezier(0.22, 1, 0.36, 1),
 		Position:     true,
@@ -386,7 +386,7 @@ func (m *tabStripMetrics) stepIcons(c *ui.Context) {
 		return
 	}
 	m.iconFrame = c.Now()
-	progress := blockui.ArrivalOpacity(m.iconFrame.Sub(m.iconStart))
+	progress := bui.ArrivalOpacity(m.iconFrame.Sub(m.iconStart))
 	if c.Instant() || c.Preferences().ReduceMotion {
 		progress = 1
 	}
@@ -507,7 +507,7 @@ func (m *tabStripMetrics) widthLimit(centerW, reserve float32) float32 {
 }
 
 func tabLabel(c *ui.Context, label string, fg ui.Color) {
-	blockui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+	bui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
 		FontWeight(theme.WeightRegular).TextColor(fg).Shrink(1).MinWidth(0)
 }
 
@@ -558,7 +558,7 @@ func (m *TabMenuState) tabListProgress(strip ui.Element, centerW float32, count 
 		}
 	}
 	m.listMotion = tabListMotion{}
-	return blockui.CapsuleMorphTo(strip, count > 1 && (m.tabsOverflow || m.TabListOpen))
+	return bui.CapsuleMorphTo(strip, count > 1 && (m.tabsOverflow || m.TabListOpen))
 }
 
 // renderTabStrip lays out the pills; past their tabMinW minimum the strip scrolls.
@@ -654,7 +654,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 		p.MenuState.tabStripRect = strip.Bounds()
 		p.MenuState.activeTabRect = ui.Rect{}
 	}
-	blockui.Probe(strip, "titlebar-tab-strip")
+	bui.Probe(strip, "titlebar-tab-strip")
 	strip.Children(func() {
 		if len(p.Tabs) == 1 {
 			if showGhost && p.MenuState.GhostIndex <= 0 {
@@ -704,7 +704,7 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 			drawAssignedFileIcon(c, *p.NotebookIcon, theme.IconRow, ic, accentHot)
 			return
 		}
-		blockui.MonogramBadge(c, nbTitle)
+		bui.MonogramBadge(c, nbTitle)
 	}
 	if !p.NotebookIconPicker || p.OnClickNotebookIcon == nil {
 		passiveFileIcon(c, func() { drawGlyph(true, false) })
@@ -735,18 +735,18 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 			tileBG = pal.SidebarIconTileHover()
 		}
 	}
-	blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
-	blockui.TactileButton(iconBtn, iHov || active, iPrs, false)
+	bui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
+	bui.TactileButton(iconBtn, iHov || active, iPrs, false)
 	if !active {
-		blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
+		bui.RichTooltip(c, iconBtn, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows:      []bui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 		})
 	}
 	iconBtn.Children(func() {
 		drawGlyph(true, iHov || iPrs || active)
 	})
-	blockui.Probe(iconBtn, "titlebar-nb-icon")
+	bui.Probe(iconBtn, "titlebar-nb-icon")
 	iconRect := iconBtn.Bounds()
 	rowRect := rowEl.Bounds()
 	if active && p.OnUpdateNotebookIconBounds != nil && iconRect.W > 0 {
@@ -791,18 +791,18 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 			fg = pal.Text
 		}
 	}
-	blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	blockui.TactileButton(btn, hovered || open, pressed, false)
+	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	bui.TactileButton(btn, hovered || open, pressed, false)
 	if !open {
-		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("文件位置", "File location")}},
+		bui.RichTooltip(c, btn, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows:      []bui.TooltipRow{{Trigger: theme.Tr("文件位置", "File location")}},
 		})
 	}
 	btn.Children(func() {
 		icons.DrawAnimated(c, icons.FolderReveal, theme.IconInline, pal.DuoIconColors(fg), hovered || pressed || open)
 	})
-	blockui.Probe(btn, "tab-ext-path")
+	bui.Probe(btn, "tab-ext-path")
 	b := btn.Bounds()
 	if open && p.MenuState != nil && b.W > 0 {
 		p.MenuState.ExtPathMenuAnchor = b
@@ -878,8 +878,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 			pill.MaxWidth(max(centerW-2*theme.Space4, 1))
 		}
 		if !external && nbTitle != "" {
-			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-				Rows: []blockui.TooltipRow{
+			bui.RichTooltip(c, pill, bui.TooltipSpec{
+				Rows: []bui.TooltipRow{
 					{Trigger: nbTitle + " / " + title},
 				},
 			})
@@ -893,7 +893,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 			} else {
 				icons.DrawAnimated(c, icons.FileIconOrDefault(filepath.Base(path)), theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
 			}
-			blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			bui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0)
 			if p.CollabBadge != nil {
 				renderTabCollabBadge(c, p.CollabBadge(path))
@@ -906,10 +906,10 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 		if p.OnFocusNoteTitle != nil && pill.WindowDoubleClicked() {
 			p.OnFocusNoteTitle()
 		}
-		if blockui.IsProbeEnabled() {
+		if bui.IsProbeEnabled() {
 			pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				blockui.RecordBounds("tab-0", r)
-				blockui.RecordBounds("tab:"+path, r)
+				bui.RecordBounds("tab-0", r)
+				bui.RecordBounds("tab:"+path, r)
 			})
 		}
 		return
@@ -921,10 +921,10 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 			AlignItems(ui.Center).DragWindow()
 		crumb.Children(func() {
 			renderTitlebarNotebookIcon(c, p, nbTitle, crumb)
-			blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			bui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.TextSecondary).MaxWidth(120).Shrink(0)
 		})
-		blockui.Probe(crumb, "titlebar-nb-crumb")
+		bui.Probe(crumb, "titlebar-nb-crumb")
 		ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 	}
 
@@ -938,8 +938,8 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 		labelWeight = theme.WeightControl
 	}
 	if !external && compactCrumb && nbTitle != "" {
-		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-			Rows: []blockui.TooltipRow{
+		bui.RichTooltip(c, pill, bui.TooltipSpec{
+			Rows: []bui.TooltipRow{
 				{Trigger: nbTitle + " / " + title},
 			},
 		})
@@ -950,7 +950,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 		} else {
 			renderTabIconSlot(c, p, tab, pal.Text, pill.Hovered() || pill.Pressed())
 		}
-		blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+		bui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
 			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0)
 		if p.CollabBadge != nil {
 			renderTabCollabBadge(c, p.CollabBadge(path))
@@ -963,10 +963,10 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 	if p.OnFocusNoteTitle != nil && pill.WindowDoubleClicked() {
 		p.OnFocusNoteTitle()
 	}
-	if blockui.IsProbeEnabled() {
+	if bui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("tab-0", r)
-			blockui.RecordBounds("tab:"+path, r)
+			bui.RecordBounds("tab-0", r)
+			bui.RecordBounds("tab:"+path, r)
 		})
 	}
 }
@@ -1010,9 +1010,9 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 		if showPathTip {
 			tip = theme.DisplayFolderPath(path)
 		}
-		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: tip}},
+		bui.RichTooltip(c, pill, bui.TooltipSpec{
+			Placement: bui.TooltipBelow,
+			Rows:      []bui.TooltipRow{{Trigger: tip}},
 		})
 	}
 	if menu := p.MenuState; menu != nil {
@@ -1055,7 +1055,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	} else {
 		switch {
 		case active:
-			blockui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
+			bui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
 			fg = pal.Text
 		case hovered || tabCtxOpen:
 			pill.Background(chrome.Hover)
@@ -1088,12 +1088,12 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			}
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		blockui.AnimateSurfaceColors(cb, cbBG, ui.Transparent, false)
-		blockui.TactileButton(cb, closeHover, closePress, false)
+		bui.AnimateSurfaceColors(cb, cbBG, ui.Transparent, false)
+		bui.TactileButton(cb, closeHover, closePress, false)
 		cb.Children(func() { icons.DrawAnimated(c, icons.Close, theme.IconMicro, ic, closeHover || closePress) })
-		if blockui.IsProbeEnabled() {
+		if bui.IsProbeEnabled() {
 			id := fmt.Sprintf("tab-close-%d", ix)
-			blockui.Probe(cb, id)
+			bui.Probe(cb, id)
 		}
 		closeClicked = cb.Clicked()
 	}
@@ -1111,7 +1111,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	if active || (!clipped && (pointed || dirty)) {
 		tailTarget = 1
 	}
-	tail := min(max(pill.AnimateTo("tab-tail", tailTarget, blockui.FadeTail), 0), 1)
+	tail := min(max(pill.AnimateTo("tab-tail", tailTarget, bui.FadeTail), 0), 1)
 
 	var sel ui.Element
 	pill.Children(func() {
@@ -1130,11 +1130,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			sel.MaskLinearGradient(tabTailMask(tabW, tail))
 		}
 		if p.OnReorderTab != nil {
-			var gate *blockui.DragGate
+			var gate *bui.DragGate
 			if p.MenuState != nil {
 				gate = &p.MenuState.TabDragGate
 			}
-			gate.Attach(sel, path, tabDragItem{Path: path}, blockui.DefaultDragThreshold)
+			gate.Attach(sel, path, tabDragItem{Path: path}, bui.DefaultDragThreshold)
 		}
 		if tabCtxOpen {
 			sel.Bind(&p.MenuState.TabCtxTrigger)
@@ -1166,10 +1166,10 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 			revealActiveTabPill(p.MenuState, p.MenuState.activeTabRect)
 		}
 	}
-	if blockui.IsProbeEnabled() {
+	if bui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds(fmt.Sprintf("tab-%d", ix), r)
-			blockui.RecordBounds("tab:"+path, r)
+			bui.RecordBounds(fmt.Sprintf("tab-%d", ix), r)
+			bui.RecordBounds("tab:"+path, r)
 		})
 	}
 
@@ -1221,7 +1221,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	if m == nil || len(p.Tabs) < 2 || m.tabListT <= 0 {
 		return
 	}
-	opts := blockui.IconButtonOptions{
+	opts := bui.IconButtonOptions{
 		ID:          "tab-list",
 		Label:       fmt.Sprintf(theme.Tr("全部标签页（%d）", "All tabs (%d)"), len(p.Tabs)),
 		Size:        theme.ChromeBoxSize,
@@ -1243,7 +1243,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 			IgnoreInput(!m.TabListOpen)
 	}
 	var btn ui.Element
-	slot.Children(func() { btn = blockui.IconButton(c, icons.ChevronDown, opts) })
+	slot.Children(func() { btn = bui.IconButton(c, icons.ChevronDown, opts) })
 	btn.Bind(&m.TabListTrigger)
 	b := btn.Bounds()
 	if m.TabListOpen && b.W > 0 {
@@ -1263,13 +1263,13 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	}
 }
 
-func buildTabListItems(p TitlebarProps) []blockui.MenuItemSpec {
+func buildTabListItems(p TitlebarProps) []bui.MenuItemSpec {
 	dirSuffixes := tabDirSuffixes(p.Tabs)
 	extIcon := icons.LinkOpen
-	items := make([]blockui.MenuItemSpec, 0, len(p.Tabs))
+	items := make([]bui.MenuItemSpec, 0, len(p.Tabs))
 	for _, path := range p.Tabs {
 		path := path
-		it := blockui.MenuItemSpec{
+		it := bui.MenuItemSpec{
 			ID:       "tab-list:" + path,
 			Label:    tabTitle(path),
 			Hint:     dirSuffixes[path],
@@ -1317,7 +1317,7 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 	}
 	spec := placeBelowTitlebarAnchor(anchor, true)
 	estH := estimateMenuHeight(items)
-	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "tab-list-menu",
 		Spec:         spec,
 		Width:        menuW,
@@ -1326,17 +1326,17 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		AutoFocus:    true,
 		Inline:       true,
 		OnClose:      func() { m.CloseAndRestoreFocus(c) },
-	}, func(card ui.Element, layout blockui.FloatingMenuLayout) {
+	}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 		navigateTitlebarMenu(c, card, items, m)
 		reveal := m.MenuRevealCursor || m.tabListReveal
 		m.tabListReveal = false
 		card.Children(func() {
-			blockui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+			bui.Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
 				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 					for i, it := range items {
-						row := blockui.MenuRow(c, it, i == m.MenuCursor)
+						row := bui.MenuRow(c, it, i == m.MenuCursor)
 						if reveal && i == m.MenuCursor {
-							blockui.RevealActiveItem(row)
+							bui.RevealActiveItem(row)
 						}
 					}
 				})
@@ -1395,5 +1395,5 @@ func revealActiveTabPill(m *TabMenuState, pill ui.Rect) {
 	m.tabRevealTarget = target
 	// Finish with the pill transition, within the reveal window. A longer
 	// glide can otherwise hide a tab selected on a quick reversal.
-	scroll.ScrollTo(target, scroll.Y, blockui.SpringTactile)
+	scroll.ScrollTo(target, scroll.Y, bui.SpringTactile)
 }

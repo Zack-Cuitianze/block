@@ -10,7 +10,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
+	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -23,7 +23,7 @@ func (m *Manager) OpenUpdater() {
 	m.updaterProgressCheck = time.Time{}
 	m.updaterOpen = true
 	m.updaterPreview = nil
-	m.updaterSourceMenu = internalui.DropdownSelectState{
+	m.updaterSourceMenu = bui.DropdownSelectState{
 		PreferAbove: true,
 		AlignLeft:   true,
 	}
@@ -45,7 +45,7 @@ func (m *Manager) OpenUpdaterPreview(snap updater.Snapshot) {
 func (m *Manager) SetUpdaterPreview(snap updater.Snapshot, openDialog bool) {
 	m.updaterOpen = openDialog
 	m.updaterPreview = &snap
-	m.updaterSourceMenu = internalui.DropdownSelectState{
+	m.updaterSourceMenu = bui.DropdownSelectState{
 		PreferAbove: true,
 		AlignLeft:   true,
 	}
@@ -298,7 +298,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 	title := updaterModalTitle(snap, showEn)
 	wasSourceMenuOpen := m.updaterSourceMenu.Open
 	glassShell := theme.GlassShellEnabled()
-	layout := internalui.ModalLayout{
+	layout := bui.ModalLayout{
 		Width:     theme.UpdaterModalWidth,
 		MaxHeight: theme.UpdaterModalMaxHeight,
 		Centered:  true,
@@ -312,7 +312,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 		}
 	}
 
-	internalui.Dialog(c, "updater-modal", title, &open, layout, func() {
+	bui.Dialog(c, "updater-modal", title, &open, layout, func() {
 		ui.Column(c).FillWidth().Clip().Padding(theme.Space20, 0, theme.Space16, 0).Gap(theme.Space20).Children(func() {
 			// 1. Light Header: App Icon + Title/Version + optional View Toggle + Close.
 			ui.Row(c.Key("updater-header")).FillWidth().PaddingX(theme.Space20).
@@ -322,7 +322,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 						Width(theme.UpdaterHeaderIconBox).Height(theme.UpdaterHeaderIconBox).
 						Radius(theme.RadiusLG).Background(uPal.Mark.Tile).Clip().
 						Center().Shrink(0).Children(func() {
-						internalui.CatMark(c, theme.UpdaterHeaderMarkSize, uPal.Mark)
+						bui.CatMark(c, theme.UpdaterHeaderMarkSize, uPal.Mark)
 					})
 
 					ui.Column(c).Gap(theme.Space2).Grow(1).MinWidth(0).Children(func() {
@@ -343,7 +343,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 							toggleIc = icons.ListBullet
 							toggleTip = updaterTr(showEn, "按分类查看", "By category")
 						}
-						toggleBtn := internalui.IconButton(c, toggleIc, internalui.IconButtonOptions{
+						toggleBtn := bui.IconButton(c, toggleIc, bui.IconButtonOptions{
 							ID:      "updater-view-toggle",
 							Label:   toggleTip,
 							Tooltip: toggleTip,
@@ -361,7 +361,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 						}
 					}
 
-					cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+					cls := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:      "updater-close",
 						Label:   updaterTr(showEn, "关闭", "Close"),
 						Tooltip: updaterTr(showEn, "关闭", "Close"),
@@ -374,13 +374,13 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 
 			// The notes scroll independently of the header and update actions.
 			renderNotes := func() {
-				notesScroll := internalui.Scroll(c.Key("updater-notes-scroll"), &m.updaterScroll).
+				notesScroll := bui.Scroll(c.Key("updater-notes-scroll"), &m.updaterScroll).
 					Column().FillWidth().MaxHeight(notesMaxHeight).
 					PaddingX(theme.Space20).Gap(theme.Space16)
 				if glassShell {
 					notesScroll.Gap(theme.GlassGroupGap)
 				}
-				internalui.Probe(notesScroll, "updater-notes-scroll")
+				bui.Probe(notesScroll, "updater-notes-scroll")
 				notesScroll.Children(func() {
 					if snap.Status == updater.StatusError {
 						if snap.AllRoutesUnavailable() {
@@ -398,7 +398,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 								errEl.MinWidth(0)
 							} else {
 								errEl.SingleLine().Ellipsis("…")
-								internalui.WrappedTooltip(c, errEl, errMsg)
+								bui.WrappedTooltip(c, errEl, errMsg)
 							}
 						}
 					}
@@ -409,11 +409,11 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 							FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
 							AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						if glassShell {
-							internalui.GroupCardSurface(hintRow)
+							bui.GroupCardSurface(hintRow)
 						} else {
 							hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
 						}
-						internalui.Probe(hintRow, "updater-waiting-stable-hint")
+						bui.Probe(hintRow, "updater-waiting-stable-hint")
 						hintRow.Children(func() {
 							msg := fmt.Sprintf(
 								updaterTr(showEn, "已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"),
@@ -421,10 +421,10 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 							)
 							ui.Text(c, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
-							stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+							stayBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 								ID:          "updater-stay-nightly",
 								Label:       updaterTr(showEn, "留在长青版", "Stay on Evergreen"),
-								Style:       internalui.ButtonSecondary,
+								Style:       bui.ButtonSecondary,
 								Height:      theme.HeightCompact,
 								PaddingX:    theme.Space10,
 								CompactText: true,
@@ -525,7 +525,7 @@ func renderTaggedHangingList(
 		group := ui.Row(c.Key("merged-grp-" + grp.id)).FillWidth().MinWidth(0).
 			Gap(theme.Space12).AlignItems(ui.Start)
 		if theme.GlassShellEnabled() {
-			internalui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
+			bui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
 		}
 		group.Children(func() {
 			ui.Row(c).Width(colW).Height(theme.LineBody).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
@@ -573,7 +573,7 @@ func renderVersionHangingList(
 		group := ui.Row(c.Key("updater-ver-" + entry.Version)).FillWidth().MinWidth(0).
 			Gap(theme.Space12).AlignItems(ui.Start)
 		if theme.GlassShellEnabled() {
-			internalui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
+			bui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
 		}
 		group.Children(func() {
 			ui.Row(c).Width(theme.UpdaterVerColWidth).Height(theme.LineBody).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
@@ -667,10 +667,10 @@ func (m *Manager) renderUpdaterFooter(
 	switch snap.Status {
 	case updater.StatusDownloading:
 		ui.Row(c.Key("updater-footer-downloading")).FillWidth().Justify(ui.End).Children(func() {
-			cancel := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+			cancel := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID:       "updater-abort-download",
 				Label:    updaterTr(showEn, "取消下载", "Cancel download"),
-				Style:    internalui.ButtonGhost,
+				Style:    bui.ButtonGhost,
 				Height:   theme.HeightLarge,
 				PaddingX: theme.Space12,
 			})
@@ -687,17 +687,17 @@ func (m *Manager) renderUpdaterFooter(
 			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Ellipsis("…")
 		})
-		internalui.Probe(track, "updater-progress-track")
+		bui.Probe(track, "updater-progress-track")
 
 	case updater.StatusReady:
 		ui.Row(c.Key("updater-footer-ready")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
-					fbBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
 						Label:    updaterTr(showEn, "反馈", "Feedback"),
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 					})
@@ -705,10 +705,10 @@ func (m *Manager) renderUpdaterFooter(
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
 				} else {
-					laterBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					laterBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-cancel",
 						Label:    updaterTr(showEn, "稍后", "Later"),
-						Style:    internalui.ButtonGhost,
+						Style:    bui.ButtonGhost,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 					})
@@ -716,10 +716,10 @@ func (m *Manager) renderUpdaterFooter(
 						m.CloseUpdater()
 					}
 				}
-				submitBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+				submitBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:       "updater-submit",
 					Label:    updaterTr(showEn, "重启并更新", "Restart & update"),
-					Style:    internalui.ButtonPrimary,
+					Style:    bui.ButtonPrimary,
 					Height:   theme.HeightLarge,
 					PaddingX: theme.Space12,
 				})
@@ -734,10 +734,10 @@ func (m *Manager) renderUpdaterFooter(
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
-					fbBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
 						Label:    updaterTr(showEn, "反馈", "Feedback"),
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 					})
@@ -745,10 +745,10 @@ func (m *Manager) renderUpdaterFooter(
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
 				} else {
-					laterBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					laterBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-cancel",
 						Label:    updaterTr(showEn, "稍后", "Later"),
-						Style:    internalui.ButtonGhost,
+						Style:    bui.ButtonGhost,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space10,
 					})
@@ -765,20 +765,20 @@ func (m *Manager) renderUpdaterFooter(
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				if snap.AllRoutesUnavailable() {
-					fbBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
 						Label:    updaterTr(showEn, "反馈问题", "Feedback"),
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
 					})
 					if fbBtn.Clicked() {
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
-					retryBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-submit",
 						Label:    updaterTr(showEn, "重试", "Retry"),
-						Style:    internalui.ButtonPrimary,
+						Style:    bui.ButtonPrimary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
 					})
@@ -788,7 +788,7 @@ func (m *Manager) renderUpdaterFooter(
 					return
 				}
 				if snap.LogPath != "" && (mygo.App.IsReady() || m.updaterPreview != nil) {
-					logBtn := internalui.IconButton(c, icons.FileLog, internalui.IconButtonOptions{
+					logBtn := bui.IconButton(c, icons.FileLog, bui.IconButtonOptions{
 						ID:           "updater-open-log",
 						Label:        updaterTr(showEn, "查看日志", "View log"),
 						Tooltip:      updaterTr(showEn, "查看日志", "View log"),
@@ -801,7 +801,7 @@ func (m *Manager) renderUpdaterFooter(
 					}
 				}
 				if snap.ReleaseURL != "" {
-					webBtn := internalui.IconButton(c, icons.LinkOpen, internalui.IconButtonOptions{
+					webBtn := bui.IconButton(c, icons.LinkOpen, bui.IconButtonOptions{
 						ID:           "updater-open-web",
 						Label:        updaterTr(showEn, "下载页", "Releases"),
 						Tooltip:      updaterTr(showEn, "下载页", "Releases"),
@@ -813,10 +813,10 @@ func (m *Manager) renderUpdaterFooter(
 						c.OpenURL(snap.ReleaseURL)
 					}
 				}
-				retryBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+				retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:       "updater-submit",
 					Label:    updaterTr(showEn, "重试", "Retry"),
-					Style:    internalui.ButtonPrimary,
+					Style:    bui.ButtonPrimary,
 					Height:   theme.HeightLarge,
 					PaddingX: theme.Space12,
 				})
@@ -831,20 +831,20 @@ func (m *Manager) renderUpdaterFooter(
 			m.renderUpdaterSourcePicker(c, snap, showEn, pal, uPal)
 			if snap.AllRoutesUnavailable() {
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
-					fbBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					fbBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-feedback",
 						Label:    updaterTr(showEn, "反馈问题", "Feedback"),
-						Style:    internalui.ButtonSecondary,
+						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
 					})
 					if fbBtn.Clicked() {
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)
 					}
-					retryBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+					retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "updater-submit",
 						Label:    updaterTr(showEn, "重试", "Retry"),
-						Style:    internalui.ButtonPrimary,
+						Style:    bui.ButtonPrimary,
 						Height:   theme.HeightLarge,
 						PaddingX: theme.Space12,
 					})
@@ -864,11 +864,11 @@ func (m *Manager) renderUpdaterFooter(
 			if checking {
 				leading = &refIc
 			}
-			btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID:       "updater-submit",
 				Label:    label,
 				Leading:  leading,
-				Style:    internalui.ButtonPrimary,
+				Style:    bui.ButtonPrimary,
 				Height:   theme.HeightLarge,
 				PaddingX: theme.Space12,
 				Disabled: checking,
@@ -883,10 +883,10 @@ func (m *Manager) renderUpdaterFooter(
 
 func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater.Snapshot, showEn bool) {
 	if snap.PackageManaged {
-		btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:       "updater-submit",
 			Label:    updaterTr(showEn, "前往下载页", "Open releases"),
-			Style:    internalui.ButtonPrimary,
+			Style:    bui.ButtonPrimary,
 			Height:   theme.HeightLarge,
 			PaddingX: theme.Space12,
 		})
@@ -896,10 +896,10 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 		return
 	}
 	if snap.DownloadPath != "" && !snap.InPlace {
-		btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:       "updater-submit",
 			Label:    updaterTr(showEn, "查看安装包", "Show installer"),
-			Style:    internalui.ButtonPrimary,
+			Style:    bui.ButtonPrimary,
 			Height:   theme.HeightLarge,
 			PaddingX: theme.Space12,
 		})
@@ -908,10 +908,10 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 		}
 		return
 	}
-	btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:       "updater-submit",
 		Label:    updaterTr(showEn, "下载更新", "Download update"),
-		Style:    internalui.ButtonPrimary,
+		Style:    bui.ButtonPrimary,
 		Height:   theme.HeightLarge,
 		PaddingX: theme.Space12,
 	})
@@ -928,16 +928,16 @@ func renderUpdaterDownloadProgress(c *ui.Context, snap updater.Snapshot, showEn 
 	}
 	speed, remaining := UpdaterDownloadRate(snap.Indicator(), showEn)
 	ui.Column(c.Key("updater-download-details")).FillWidth().PaddingX(theme.Space20).Gap(theme.Space8).Children(func() {
-		bar := internalui.ProgressBar(c, "updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
-		internalui.Probe(bar, "updater-progress-track")
+		bar := bui.ProgressBar(c, "updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
+		bui.Probe(bar, "updater-progress-track")
 		ui.Row(c).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, sizes).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
 				if speed != "" {
-					internalui.SemanticTag(c, internalui.TagOptions{
+					bui.SemanticTag(c, bui.TagOptions{
 						Label:   speed,
-						Tone:    internalui.TagOutline,
+						Tone:    bui.TagOutline,
 						Mono:    true,
 						Compact: true,
 					})
@@ -1023,15 +1023,15 @@ func (m *Manager) renderUpdaterSourcePicker(
 		bg = pal.Hover
 	}
 	if theme.GlassShellEnabled() {
-		internalui.GlassControlSurface(btn, hovered, pressed, open)
+		bui.GlassControlSurface(btn, hovered, pressed, open)
 	} else {
-		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	}
-	internalui.TactileButton(btn, hovered, pressed, false)
+	bui.TactileButton(btn, hovered, pressed, false)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		m.updaterSourceMenu.TriggerRect = r
-		if internalui.IsProbeEnabled() {
-			internalui.RecordBounds("updater-source-btn", r)
+		if bui.IsProbeEnabled() {
+			bui.RecordBounds("updater-source-btn", r)
 		}
 	})
 	btn.Children(func() {
@@ -1040,9 +1040,9 @@ func (m *Manager) renderUpdaterSourcePicker(
 		ui.Text(c, srcLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if modeBadge != "" {
-			internalui.SemanticTag(c, internalui.TagOptions{
+			bui.SemanticTag(c, bui.TagOptions{
 				Label:   modeBadge,
-				Tone:    internalui.TagAccent,
+				Tone:    bui.TagAccent,
 				Pill:    true,
 				Compact: true,
 			})
@@ -1098,8 +1098,8 @@ func (m *Manager) renderUpdaterSourcePopover(
 		estH += theme.UpdaterSourceErrorCardH + theme.Space4
 	}
 
-	spec := internalui.PlaceAbove(st.TriggerRect).
-		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft}).
+	spec := bui.PlaceAbove(st.TriggerRect).
+		WithAlignX(bui.AlignX{Kind: bui.AlignLeft}).
 		WithReserveHeight(estH)
 
 	mirrorMs, mirrorSt, mirrorKind := updaterChannelHealth(snap, updater.ChannelMirror)
@@ -1125,7 +1125,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 	clickedFeedback := false
 	dismissed := false
 
-	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
 		ID:           "updater-source-menu-menu",
 		Spec:         spec,
 		Width:        popW,
@@ -1135,7 +1135,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 		OnClose: func() {
 			dismissed = true
 		},
-	}, func(panel ui.Element, _ internalui.FloatingMenuLayout) {
+	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Padding(theme.Space6).Gap(theme.Space4)
 
 		panel.Children(func() {
@@ -1163,9 +1163,9 @@ func (m *Manager) renderUpdaterSourcePopover(
 					rFG = pal.Text
 				}
 				if theme.GlassShellEnabled() {
-					internalui.GlassControlSurface(reprobeBtn, rHover, rPress, anyProbing)
+					bui.GlassControlSurface(reprobeBtn, rHover, rPress, anyProbing)
 				} else {
-					internalui.AnimateSurfaceColors(reprobeBtn, rBG, ui.Transparent, false)
+					bui.AnimateSurfaceColors(reprobeBtn, rBG, ui.Transparent, false)
 				}
 				reprobeBtn.Children(func() {
 					if anyProbing {
@@ -1177,7 +1177,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(rFG).SingleLine()
 				})
-				internalui.Probe(reprobeBtn, "updater-source-reprobe")
+				bui.Probe(reprobeBtn, "updater-source-reprobe")
 				if reprobeBtn.Clicked() {
 					clickedReprobe = true
 				}
@@ -1226,11 +1226,11 @@ func (m *Manager) renderUpdaterSourcePopover(
 				aBG = pal.Hover
 			}
 			if theme.GlassShellEnabled() {
-				internalui.GlassListRowSurface(autoBtn, isAuto || aPress, aHover)
+				bui.GlassListRowSurface(autoBtn, isAuto || aPress, aHover)
 			} else {
-				internalui.AnimateSurfaceColors(autoBtn, aBG, aBD, hasABD)
+				bui.AnimateSurfaceColors(autoBtn, aBG, aBD, hasABD)
 			}
-			internalui.Probe(autoBtn, "updater-src-auto")
+			bui.Probe(autoBtn, "updater-src-auto")
 			autoBtn.Children(func() {
 				zapColors := pal.LitDuoIconColors(pal.Accent)
 				if allUnavailable {
@@ -1259,7 +1259,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 			}
 
 			// 3. Divider.
-			internalui.Divider(c)
+			bui.Divider(c)
 
 			// 4. Physical route rows: CN Mirror & GitHub.
 			routes := []struct {
@@ -1332,11 +1332,11 @@ func (m *Manager) renderUpdaterSourcePopover(
 					rBG = pal.Hover
 				}
 				if theme.GlassShellEnabled() {
-					internalui.GlassListRowSurface(rowBtn, checked || rPress, rHover)
+					bui.GlassListRowSurface(rowBtn, checked || rPress, rHover)
 				} else {
-					internalui.AnimateSurfaceColors(rowBtn, rBG, ui.Transparent, false)
+					bui.AnimateSurfaceColors(rowBtn, rBG, ui.Transparent, false)
 				}
-				internalui.Probe(rowBtn, route.id)
+				bui.Probe(rowBtn, route.id)
 				rowBtn.Children(func() {
 					renderSignalBars(c, bars, barCol, uPal.SignalBarOff)
 					ui.Text(c, route.label).
@@ -1344,9 +1344,9 @@ func (m *Manager) renderUpdaterSourcePopover(
 						FontWeight(theme.WeightControl).TextColor(pal.Text).
 						SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					if !anyProbing && bestCh == route.channel && route.st == updater.ProbeOK {
-						internalui.SemanticTag(c.Key("route-fastest"), internalui.TagOptions{
+						bui.SemanticTag(c.Key("route-fastest"), bui.TagOptions{
 							Label:   updaterTr(showEn, "最快", "Fastest"),
-							Tone:    internalui.TagSuccess,
+							Tone:    bui.TagSuccess,
 							Compact: true,
 						})
 					}
@@ -1385,7 +1385,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						Border(1, uPal.BadgeDangerBorder).
 						Shrink(0).Label(updaterTr(showEn, "反馈", "Feedback"))
 					if theme.GlassShellEnabled() {
-						internalui.GlassControlSurface(fbBtn, fbBtn.Hovered(), fbBtn.Pressed(), false)
+						bui.GlassControlSurface(fbBtn, fbBtn.Hovered(), fbBtn.Pressed(), false)
 					} else {
 						fbBtn.Background(pal.Paper)
 						if fbBtn.Pressed() {
@@ -1399,7 +1399,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightTitle).TextColor(uPal.BadgeDangerFG).SingleLine()
 					})
-					internalui.Probe(fbBtn, "updater-popover-feedback")
+					bui.Probe(fbBtn, "updater-popover-feedback")
 					if fbBtn.Clicked() {
 						clickedFeedback = true
 					}
