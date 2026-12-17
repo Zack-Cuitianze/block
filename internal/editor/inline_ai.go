@@ -1456,7 +1456,7 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 						continue
 					}
 					frag := string(runes[s0:s1])
-					ui.Box(c.Key(fmt.Sprintf("ai-struck-%d", pIdx))).FillWidth().Padding(2, 6).Margin(0, 0, 4, 0).Radius(theme.RadiusSM).Background(delBG).
+					ui.Box(c.Key(fmt.Sprintf("ai-struck-%d", pIdx))).FillWidth().Padding(theme.Space2, theme.Space6).Margin(0, 0, theme.Space4, 0).Radius(theme.RadiusSM).Background(delBG).
 						Children(func() {
 							ui.Text(c, frag).FontSize(s.scale(theme.FontEditor)).TextColor(delFG).Strikethrough().FillWidth()
 						})
@@ -1622,15 +1622,9 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 		ui.Row(c.Key(fmt.Sprintf("aip-list-%d", idx))).FillWidth().AlignItems(ui.Start).Children(func() {
 			marker := ui.Row(c).Width(editorMarkerWidth+indentPx).Height(lineH).Shrink(0).Padding(0, 0, 0, indentPx)
 			if b.Kind == model.BlockTodo {
-				top := max((lineH-16)*0.5, 0)
+				top := max((lineH-theme.CheckboxSize)*0.5, 0)
 				marker.AlignItems(ui.Start).Children(func() {
-					cb := ui.Box(c).Margin(top, 0, 0, 4.8).Size(16, 16).Center().Radius(theme.RadiusSM).
-						Background(pal.TodoBG).Border(1, pal.TodoRing)
-					if b.Checked {
-						cb.Children(func() {
-							icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
-						})
-					}
+					appUi.TodoBox(c, ui.Box(c).Margin(top, 0, 0, 4.8), appUi.TodoBoxOptions{Checked: b.Checked, Static: true})
 				})
 			} else {
 				marker.Justify(ui.End).AlignItems(ui.Center).Children(func() {
@@ -1640,7 +1634,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 							col = pal.Accent
 						}
 						ui.Text(c, fmt.Sprintf("%d", max(listNum, 1))).Font(resolvedCodeFont()).
-							FontSize(fontSize*0.84).FontWeight(theme.WeightMono).TextColor(col).Padding(0, 8, 0, 0).SingleLine()
+							FontSize(fontSize*0.84).FontWeight(theme.WeightMono).TextColor(col).Padding(0, theme.Space8, 0, 0).SingleLine()
 					} else {
 						d := float32(5)
 						if depth == 0 {
@@ -1665,7 +1659,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 	default:
 		wrap := ui.Column(c.Key(fmt.Sprintf("aip-txt-%d", idx))).FillWidth()
 		if b.Kind == model.BlockQuote {
-			wrap.Padding(2, 0, 2, 16).BorderWidth(0, 0, 0, 3).BorderColor(pal.QuoteBar)
+			wrap.Padding(theme.Space2, 0, theme.Space2, theme.Space16).BorderWidth(0, 0, 0, 3).BorderColor(pal.QuoteBar)
 		}
 		wrap.Children(func() {
 			renderRich(s.buildDisplaySpans(0, b, fontSize, weight), true)

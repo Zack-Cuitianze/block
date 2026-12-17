@@ -580,7 +580,7 @@ func renderVersionHangingList(
 				ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
 					Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 				ui.Text(c, "v"+entry.Version).Font("monospace").FontSize(theme.FontSmall).
-					FixedLineHeight(theme.LineBody).FontWeight(theme.WeightMono).
+					FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).
 					TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 			})
 
@@ -1051,7 +1051,7 @@ func (m *Manager) renderUpdaterSourcePicker(
 			ui.Box(c.Key("upd-src-badge")).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
 				Background(badgeBG).Shrink(0).Children(func() {
 				ui.Text(c, badgeText).Font("monospace").
-					FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightMono).TextColor(badgeFG).SingleLine()
 			})
 		}
@@ -1174,7 +1174,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						icons.DrawAnimated(c, icons.Refresh, theme.IconMicro, pal.MinimalIconColors(rFG), rHover || rPress)
 					}
 					ui.Text(c, updaterTr(showEn, "重测", "Retest")).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(rFG).SingleLine()
 				})
 				internalui.Probe(reprobeBtn, "updater-source-reprobe")
@@ -1244,7 +1244,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
 					ui.Text(c, autoSub).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(autoSubCol).SingleLine().Ellipsis("…")
 				})
 				ui.Box(c).Size(theme.IconAction, theme.LineBody).Center().Shrink(0).Children(func() {
@@ -1344,11 +1344,10 @@ func (m *Manager) renderUpdaterSourcePopover(
 						FontWeight(theme.WeightControl).TextColor(pal.Text).
 						SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					if !anyProbing && bestCh == route.channel && route.st == updater.ProbeOK {
-						ui.Box(c.Key("route-fastest")).Padding(0, theme.Space6).Radius(theme.RadiusXS).
-							Background(uPal.BadgeGoodBG).Shrink(0).Children(func() {
-							ui.Text(c, updaterTr(showEn, "最快", "Fastest")).
-								FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
-								FontWeight(theme.WeightTitle).TextColor(uPal.BadgeGoodFG).SingleLine()
+						internalui.SemanticTag(c.Key("route-fastest"), internalui.TagOptions{
+							Label:   updaterTr(showEn, "最快", "Fastest"),
+							Tone:    internalui.TagSuccess,
+							Compact: true,
 						})
 					}
 					ui.Box(c.Key("route-spacer")).Grow(1).MinWidth(0)
@@ -1376,7 +1375,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					Radius(theme.RadiusLG).Background(uPal.BadgeDangerBG).
 					Border(1, uPal.BadgeDangerBorder).Children(func() {
 					ui.Text(c, updaterTr(showEn, "线路均不可用", "All routes offline")).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						FontWeight(theme.WeightTitle).TextColor(uPal.BadgeDangerFG).
 						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 
@@ -1397,7 +1396,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					}
 					fbBtn.Children(func() {
 						ui.Text(c, updaterTr(showEn, "反馈", "Feedback")).
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightTitle).TextColor(uPal.BadgeDangerFG).SingleLine()
 					})
 					internalui.Probe(fbBtn, "updater-popover-feedback")

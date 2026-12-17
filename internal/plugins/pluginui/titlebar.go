@@ -448,7 +448,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 		}
 
 		if hasLeadingContent {
-			ui.Box(ctx).Size(1, 14).Background(pal.BtnBorder).MarginX(theme.Space2).Shrink(0)
+			bui.VDivider(ctx, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 		}
 
 		if !inst.NeedsUpdate {

@@ -160,7 +160,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		if canReplace {
 			prefixW += theme.HeightControl + theme.Space4
 		}
-		countW, _ := c.MeasureText(0, ui.Span{Text: s.findCountText(), Size: theme.FontMeta})
+		countW, _ := c.MeasureText(0, ui.Span{Text: s.findCountText(), Size: theme.FontSmall})
 		dividerW := 1 + 2*theme.Space2
 		tailW := countW + 2*theme.Space6 + dividerW + 3*theme.HeightControl + 5*theme.Space4
 		if canReplace && s.findReplaceOpen {
@@ -238,7 +238,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 					}
 
 					ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, s.findCountText()).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+						ui.Text(c, s.findCountText()).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 					})
 
 					appUi.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)
@@ -2942,7 +2942,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 				fontSize, lineH = theme.FontEditor, theme.LineEditor
 				if q := strings.TrimSpace(ann.QuotedText); q != "" {
 					ui.Text(c, q).FillWidth().MinWidth(0).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).Strikethrough()
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder).Strikethrough()
 				}
 			}
 			ui.Text(c, activeVer.Text).FillWidth().MinWidth(0).
@@ -3027,7 +3027,7 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 				toggle.Children(func() {
 					icons.DrawAnimated(c, icons.ChevronUp, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), toggle.Hovered() || toggle.Pressed())
 					ui.Text(c, theme.Tr("收起历史", "Collapse history")).SingleLine().
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Placeholder)
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
 				})
 				if toggle.Clicked() {
 					if s.annotThreadExpanded == nil {
@@ -3057,7 +3057,7 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			toggle.Children(func() {
 				icons.DrawAnimated(c, icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), toggle.Hovered() || toggle.Pressed())
 				ui.Text(c, lbl).SingleLine().
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Placeholder)
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
 			})
 			if toggle.Clicked() {
 				if s.annotThreadExpanded == nil {

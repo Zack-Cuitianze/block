@@ -2246,7 +2246,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 					badge := ui.Row(c.Key("quick-skin-badge")).Height(20).PaddingX(theme.Space8).AlignItems(ui.Center).
 						Radius(theme.RadiusPill).Background(badgeBG).Shrink(1).MinWidth(0)
 					badge.Children(func() {
-						internalui.FadeText(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).
+						internalui.FadeText(c, badgeText).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(badgeFG).
 							Shrink(1).MinWidth(0)
 					})
 				}

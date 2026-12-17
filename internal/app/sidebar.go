@@ -1702,7 +1702,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	pickerEnabled = pickerEnabled && relPath != ""
 
 	c.Key(treeRowKey(entry.Path))
-	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
+	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, rowLeftPad).Gap(rowGap).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		FocusRing(false).Role(ui.RoleTreeItem).AccessSelected(accessSelected).Label(entry.Name)
 	if isCut {
@@ -2316,9 +2316,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								rowPickerEnabled := !missing && !confirming && p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil
 								rowPickerTarget := rowPickerEnabled && p.State.IconPickerOpen && p.State.IconPickerAnchor == "switcher" &&
 									filepath.Clean(p.State.IconPickerPath) == filepath.Clean(nb)
-								rowPadL, selGap := float32(7), theme.Space6
+								rowPadL, selGap := theme.Space8, theme.Space6
 								c.Key("nb-item:" + nb)
-								row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, 7, 0, rowPadL).Gap(4).AlignItems(ui.Center).Radius(theme.RadiusMD)
+								row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, theme.Space8, 0, rowPadL).Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD)
 								if theme.GlassShellEnabled() {
 									row.Radius(theme.RadiusListG)
 								}

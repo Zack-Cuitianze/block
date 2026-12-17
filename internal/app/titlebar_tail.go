@@ -137,13 +137,13 @@ func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, 
 		return
 	}
 	if dividerBefore {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(2).Background(theme.Ocean().BtnBorder)
+		blockui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 	}
 	for _, b := range inline {
 		renderPluginTitlebarButton(c, p, b)
 	}
 	if dividerAfter {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(2).Background(theme.Ocean().BtnBorder)
+		blockui.VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 	}
 }
 
@@ -230,15 +230,7 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 		}
 		pluginui.DrawTitlebarIcon(c, b, theme.IconChrome, ic, active || hovered || pressed)
 		if badge != "" && !dotBadge {
-			chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
-				Center().Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true)
-			if theme.GlassShellEnabled() {
-				chip.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
-			}
-			chip.Children(func() {
-				ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
-					FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
-			})
+			blockui.CountBadge(c, badge, blockui.CountBadgeOptions{Floating: true, Rim: titlebarBadgeRim(c, pal)})
 		}
 	})
 	if dotBadge || dropTarget || blockui.IsProbeEnabled() {
@@ -564,7 +556,6 @@ const pillInset = 2
 // renderSendGroup clips the send segment and divider to reveal × their width,
 // anchored to the more button's adjacent edge, fading with the reveal.
 func renderSendGroup(c *ui.Context, p TitlebarProps, reveal float32, sendAfterMore bool) {
-	pal := theme.Ocean()
 	moving := reveal < 0.999
 	c.Key("titlebar-send-group")
 	clip := ui.Box(c).Shrink(0)
@@ -592,11 +583,11 @@ func renderSendGroup(c *ui.Context, p TitlebarProps, reveal float32, sendAfterMo
 		}
 		content.Children(func() {
 			if sendAfterMore {
-				ui.Box(c).Size(1, 14).Shrink(0).Background(pal.BtnBorder)
+				blockui.VDivider(c, theme.ToolbarDividerHeight)
 				renderSendAllSegment(c, p)
 			} else {
 				renderSendAllSegment(c, p)
-				ui.Box(c).Size(1, 14).Shrink(0).Background(pal.BtnBorder)
+				blockui.VDivider(c, theme.ToolbarDividerHeight)
 			}
 		})
 	})
@@ -615,14 +606,14 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 		label = theme.Tr("生成中…", "Generating…")
 	}
 	c.Key("annotations-send-all")
-	btn := ui.ButtonBase(c).Height(24).PaddingX(9).Gap(6).Shrink(0).Radius(theme.RadiusSM).Center().Label(label).Disabled(!enabled).DimDisabled(false)
+	btn := ui.ButtonBase(c).Height(24).PaddingX(theme.Space10).Gap(theme.Space6).Shrink(0).Radius(theme.RadiusSM).Center().Label(label).Disabled(!enabled).DimDisabled(false)
 	fg := pal.TextSecondary
 	bg := ui.Transparent
 	if active {
 		fg = pal.AnnotSendFG
 		bg = pal.Selected
 	} else {
-		btn.Opacity(0.55)
+		btn.Opacity(theme.DisabledOpacity)
 	}
 	hovered := false
 	pressed := false
@@ -642,9 +633,9 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 		} else {
 			ui.Box(c).Size(7, 7).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
 		}
-		ui.Text(c, label).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 		if p.AnnotDrafts > 0 && !p.AnnotGenerating {
-			ui.Text(c, strconv.Itoa(p.AnnotDrafts)).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+			ui.Text(c, strconv.Itoa(p.AnnotDrafts)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 		}
 	})
 	blockui.Probe(btn, "annotations-send-all")

@@ -108,7 +108,13 @@ const (
 
 // Component metrics, expressed on the scales above.
 const (
-	DisabledOpacity float32 = 0.5
+	DisabledOpacity float32 = 0.5  // controls that cannot be used right now
+	DraggingOpacity float32 = 0.45 // the item left in place while its ghost is dragged
+
+	// ToolbarDividerHeight is the VDivider length between toolbar buttons.
+	ToolbarDividerHeight float32 = 14
+	// CountBadgeSize is the height (and minimum width) of CountBadge.
+	CountBadgeSize = Space16
 
 	MenuItemHeight                = HeightCompact
 	MenuPadding                   = Space4

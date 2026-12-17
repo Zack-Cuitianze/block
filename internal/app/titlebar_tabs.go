@@ -507,7 +507,7 @@ func (m *tabStripMetrics) widthLimit(centerW, reserve float32) float32 {
 }
 
 func tabLabel(c *ui.Context, label string, fg ui.Color) {
-	blockui.FadeText(c, label).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
+	blockui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
 		FontWeight(theme.WeightRegular).TextColor(fg).Shrink(1).MinWidth(0)
 }
 
@@ -917,11 +917,11 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 
 	if nbTitle != "" && !compactCrumb {
 		c.Key("titlebar-nb-crumb")
-		crumb := ui.Row(c).Height(tabPillH).PaddingX(6).Gap(5).Shrink(0).
+		crumb := ui.Row(c).Height(tabPillH).PaddingX(theme.Space6).Gap(theme.Space6).Shrink(0).
 			AlignItems(ui.Center).DragWindow()
 		crumb.Children(func() {
 			renderTitlebarNotebookIcon(c, p, nbTitle, crumb)
-			blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).
+			blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.TextSecondary).MaxWidth(120).Shrink(0)
 		})
 		blockui.Probe(crumb, "titlebar-nb-crumb")
@@ -950,7 +950,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, tab *tabMetric, centerW, av
 		} else {
 			renderTabIconSlot(c, p, tab, pal.Text, pill.Hovered() || pill.Pressed())
 		}
-		blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
+		blockui.FadeText(c.Key("tab-title"), title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
 			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0)
 		if p.CollabBadge != nil {
 			renderTabCollabBadge(c, p.CollabBadge(path))
@@ -1026,7 +1026,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	recordTabGhostMid(p.MenuState, ix, len(p.Tabs), pill.Bounds())
 	isDraggingSelf := p.MenuState != nil && p.MenuState.GhostActive && p.MenuState.GhostSourcePath == path
 	if isDraggingSelf {
-		pill.Opacity(0.38)
+		pill.Opacity(theme.DraggingOpacity)
 	}
 
 	hovered := pill.Hovered()

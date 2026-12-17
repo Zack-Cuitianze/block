@@ -345,7 +345,7 @@ func (c *Controller) renderMessageImageTile(
 		default:
 			ui.Column(cUI).Center().Gap(theme.Space4).Padding(theme.Space8).Children(func() {
 				icons.Draw(cUI, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-				ui.Text(cUI, att.Name).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+				ui.Text(cUI, att.Name).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 					MaxWidth(max(w-theme.Space16, 40)).SingleLine().Ellipsis("…").TruncateMiddle()
 			})
 		}

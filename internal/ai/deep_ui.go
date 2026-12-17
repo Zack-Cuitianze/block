@@ -262,6 +262,21 @@ func deepTone(pal theme.Palette, tone string) (fg, surface ui.Color) {
 	return pal.TextSecondary, pal.CodeBlockBG
 }
 
+// deepTagTone maps the same tone names onto shared tags.
+func deepTagTone(tone string) bui.TagTone {
+	switch strings.ToLower(tone) {
+	case "ok", "good", "success", "pass", "up":
+		return bui.TagSuccess
+	case "warn", "warning", "risk":
+		return bui.TagWarning
+	case "bad", "danger", "error", "fail", "down":
+		return bui.TagDanger
+	case "info", "accent", "primary":
+		return bui.TagAccent
+	}
+	return bui.TagNeutral
+}
+
 func deepSeries(pal theme.Palette, i int) ui.Color {
 	cs := []ui.Color{pal.Accent, pal.SyntaxType, pal.SyntaxString, pal.Warning, pal.SyntaxKeyword, pal.SyntaxNumber}
 	return cs[((i%len(cs))+len(cs))%len(cs)]
@@ -281,7 +296,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 		ui.Row(cUI.Key(key + "-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
 			AlignItems(ui.Center).Children(func() {
 			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
-			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontMeta, theme.WeightControl, pal.TextSecondary, pal.Text)
+			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontSmall, theme.WeightControl, pal.TextSecondary, pal.Text)
 		})
 		return true
 	}
@@ -303,7 +318,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 			})
 		}
 		if foot != "" {
-			ui.Text(cUI, foot).FontSize(theme.FontMicro).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+			ui.Text(cUI, foot).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth()
 		}
 	})
 	return true
@@ -323,7 +338,7 @@ func renderDeepBlock(cUI *ui.Context, pal theme.Palette, key string, m deepNode,
 					ui.Text(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth()
 				}
 				if sub != "" {
-					ui.Text(cUI, sub).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+					ui.Text(cUI, sub).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).FillWidth()
 				}
 			})
 		}
@@ -366,7 +381,7 @@ func renderDeepBlock(cUI *ui.Context, pal theme.Palette, key string, m deepNode,
 
 func renderDeepText(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	if s := deepStr(m, "text", "md", "body", "content"); s != "" {
-		ui.Text(cUI.Key(key+"-txt"), s).FontSize(theme.FontSmall).LineHeight(1.55).TextColor(pal.Text).FillWidth()
+		ui.Text(cUI.Key(key+"-txt"), s).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).FillWidth()
 	}
 	if pts := deepStrs(m, "items", "pts", "points"); len(pts) > 0 {
 		renderDeepBullets(cUI, pal, key, pts, pal.TextSecondary)
@@ -377,8 +392,8 @@ func renderDeepBullets(cUI *ui.Context, pal theme.Palette, key string, pts []str
 	ui.Column(cUI.Key(key + "-pts")).FillWidth().Gap(theme.Space4).Children(func() {
 		for i, p := range pts {
 			ui.Row(cUI.Key(fmt.Sprintf("%s-pt%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				ui.Box(cUI).Size(5, 5).Margin(7, 0, 0, 0).Radius(theme.RadiusPill).Background(dot).Shrink(0)
-				ui.Text(cUI, p).FontSize(theme.FontSmall).LineHeight(1.5).TextColor(pal.Text).Grow(1).MinWidth(0)
+				ui.Box(cUI).Size(5, 5).Margin(theme.Space8, 0, 0, 0).Radius(theme.RadiusPill).Background(dot).Shrink(0)
+				ui.Text(cUI, p).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Grow(1).MinWidth(0)
 			})
 		}
 	})
@@ -392,15 +407,15 @@ func renderDeepKPI(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 			tile := ui.Column(cUI.Key(fmt.Sprintf("%s-k%d", key, i))).Basis(116).Grow(1).MinWidth(0).
 				Gap(theme.Space2).Padding(theme.Space8, theme.Space10).Background(pal.CodeBlockBG).Radius(theme.RadiusMD)
 			tile.Children(func() {
-				bui.FadeText(cUI, deepStr(it, "l", "label", "name", "title")).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+				bui.FadeText(cUI, deepStr(it, "l", "label", "name", "title")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).FillWidth()
 				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Baseline).Children(func() {
 					ui.Text(cUI, deepStr(it, "v", "value")).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
 					if tag := deepStr(it, "tag", "delta"); tag != "" {
-						ui.Text(cUI, tag).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Shrink(0)
+						ui.Text(cUI, tag).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Shrink(0)
 					}
 				})
 				if s := deepStr(it, "s", "sub", "note"); s != "" {
-					ui.Text(cUI, s).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+					ui.Text(cUI, s).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).FillWidth()
 				}
 			})
 		}
@@ -442,8 +457,8 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 			row := ui.Column(cUI.Key(fmt.Sprintf("%s-bar%d", key, i))).FillWidth().Gap(theme.Space4)
 			row.Children(func() {
 				ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0)
-					ui.Text(cUI, valText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					bui.FadeText(cUI, label).FontSize(theme.FontSmall).TextColor(pal.Text).Grow(1).MinWidth(0)
+					ui.Text(cUI, valText).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
 				track := ui.Box(cUI).FillWidth().Height(6).Radius(theme.RadiusPill).Background(pal.Hover)
 				track.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -504,8 +519,8 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 	unit := deepStr(m, "yUnit", "unit")
 	ui.Column(cUI.Key(key + "-line")).FillWidth().Gap(theme.Space6).Children(func() {
 		ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Gap(theme.Space6).Children(func() {
-			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
-			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
 		})
 		chart := ui.Box(cUI.Key(key + "-chart")).FillWidth().Height(132)
 		chart.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -547,7 +562,7 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 			}
 			ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Gap(theme.Space6).Children(func() {
 				for _, x := range shown {
-					ui.Text(cUI, x).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(cUI, x).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
 				}
 			})
 		}
@@ -559,7 +574,7 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 			})
 		}
 		if note := deepStr(m, "note"); note != "" {
-			ui.Text(cUI, note).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+			ui.Text(cUI, note).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).FillWidth()
 		}
 	})
 }
@@ -569,7 +584,7 @@ func renderDeepLegend(cUI *ui.Context, pal theme.Palette, key string, each func(
 		each(func(name string, col ui.Color) {
 			ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
-				ui.Text(cUI, name).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+				ui.Text(cUI, name).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			})
 		})
 	})
@@ -627,8 +642,8 @@ func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				pct := vals[i] / total * 100
 				ui.Row(cUI.Key(fmt.Sprintf("%s-sl%d", key, i))).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 					ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
-					bui.FadeText(cUI, deepStr(it, "l", "label", "name")).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0)
-					ui.Text(cUI, fmt.Sprintf("%.0f%%", pct)).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					bui.FadeText(cUI, deepStr(it, "l", "label", "name")).FontSize(theme.FontSmall).TextColor(pal.Text).Grow(1).MinWidth(0)
+					ui.Text(cUI, fmt.Sprintf("%.0f%%", pct)).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 				})
 			}
 		})
@@ -700,7 +715,7 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				} else if i == 0 {
 					weight = theme.WeightControl
 				}
-				ui.Text(cUI, s).FontSize(theme.FontMeta).FontWeight(weight).LineHeight(1.45).TextColor(fg).Basis(0).Grow(1).MinWidth(minColW)
+				ui.Text(cUI, s).FontSize(theme.FontSmall).FontWeight(weight).FixedLineHeight(theme.LineSmall).TextColor(fg).Basis(0).Grow(1).MinWidth(minColW)
 			}
 		})
 	}
@@ -741,7 +756,7 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	}
 	row.Children(func() {
 		for i, it := range items {
-			fg, surface := deepTone(pal, deepStr(it, "tone"))
+			fg, _ := deepTone(pal, deepStr(it, "tone"))
 			pick := deepBool(it, "pick", "best", "recommended")
 			bd := pal.Hairline
 			if pick {
@@ -763,18 +778,16 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 			card.Children(func() {
 				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 					ui.Text(cUI, deepStr(it, "name", "l", "label", "title")).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
-					badge := deepStr(it, "badge", "tag")
+					badge, tone := deepStr(it, "badge", "tag"), deepTagTone(deepStr(it, "tone"))
 					if badge == "" && pick {
-						badge = theme.Tr("推荐", "Pick")
-						fg, surface = pal.Accent, pal.Accent.Alpha(0.1)
+						badge, tone = theme.Tr("推荐", "Pick"), bui.TagAccent
 					}
 					if badge != "" {
-						ui.Text(cUI, badge).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(fg).
-							Background(surface).Radius(theme.RadiusPill).Padding(theme.Space2, theme.Space6).SingleLine().Shrink(0)
+						bui.SemanticTag(cUI, bui.TagOptions{Label: badge, Tone: tone, Compact: true})
 					}
 				})
 				if d := deepStr(it, "desc", "s", "text"); d != "" {
-					ui.Text(cUI, d).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+					ui.Text(cUI, d).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth()
 				}
 				if pts := deepStrs(it, "pts", "points", "items"); len(pts) > 0 {
 					renderDeepBullets(cUI, pal, fmt.Sprintf("%s-c%d", key, i), pts, fg)
@@ -831,9 +844,9 @@ func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 					if state == "" || state == "todo" || state == "pending" {
 						fg = pal.TextSecondary
 					}
-					ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).LineHeight(1.4).TextColor(fg).FillWidth()
+					ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth()
 					if sub != "" {
-						ui.Text(cUI, sub).FontSize(theme.FontMeta).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+						ui.Text(cUI, sub).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth()
 					}
 				})
 			})
@@ -854,7 +867,7 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 				ok = deepBool(v, "ok", "done", "checked", "state")
 			}
 			ui.Row(cUI.Key(fmt.Sprintf("%s-ck%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				box := ui.Box(cUI).Size(16, 16).Margin(1, 0, 0, 0).Radius(theme.RadiusXS).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+				box := ui.Box(cUI).Size(theme.CheckboxSize, theme.CheckboxSize).Radius(theme.RadiusXS).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 				if ok {
 					box.Background(pal.Success).Children(func() {
 						icons.Draw(cUI, icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
@@ -866,7 +879,7 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 				if ok {
 					fg = pal.TextSecondary
 				}
-				ui.Text(cUI, label).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(fg).Grow(1).MinWidth(0)
+				ui.Text(cUI, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).Grow(1).MinWidth(0)
 			})
 		}
 	})
@@ -888,7 +901,7 @@ func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 			if tone == "" {
 				fg = pal.Text
 			}
-			ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(fg).Background(surface).
+			ui.Text(cUI, label).FontSize(theme.FontSmall).TextColor(fg).Background(surface).
 				Radius(theme.RadiusPill).Padding(theme.Space2, theme.Space8).SingleLine()
 		}
 	})
@@ -910,7 +923,7 @@ func renderDeepCallout(cUI *ui.Context, pal theme.Palette, key string, m deepNod
 			ui.Text(cUI, t).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(fg).FillWidth()
 		}
 		if s := deepStr(m, "text", "body", "md", "sub"); s != "" {
-			ui.Text(cUI, s).FontSize(theme.FontSmall).LineHeight(1.5).TextColor(pal.Text).FillWidth()
+			ui.Text(cUI, s).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).FillWidth()
 		}
 		if pts := deepStrs(m, "items", "pts", "points"); len(pts) > 0 {
 			renderDeepBullets(cUI, pal, key+"-callout", pts, fg)
@@ -964,11 +977,11 @@ func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNo
 			}
 			ui.Column(cUI.Key(fmt.Sprintf("%s-pc%d", key, si))).Basis(200).Grow(1).MinWidth(0).Gap(theme.Space6).
 				Padding(theme.Space10, theme.Space12).Background(pal.CodeBlockBG).Radius(theme.RadiusMD).Children(func() {
-				ui.Text(cUI, s.name).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(s.fg).FillWidth()
+				ui.Text(cUI, s.name).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(s.fg).FillWidth()
 				for pi, pt := range s.pts {
 					ui.Row(cUI.Key(fmt.Sprintf("%s-pc%d-%d", key, si, pi))).FillWidth().Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
 						ui.Text(cUI, s.mark).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(s.fg).Shrink(0)
-						ui.Text(cUI, pt).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(pal.Text).Grow(1).MinWidth(0)
+						ui.Text(cUI, pt).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Grow(1).MinWidth(0)
 					})
 				}
 			})
@@ -1020,7 +1033,7 @@ func renderDeepFold(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 			icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered)
 			bui.FadeText(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 			if s := deepStr(m, "sub"); s != "" {
-				ui.Text(cUI, s).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				ui.Text(cUI, s).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			}
 		})
 		if head.Clicked() {
@@ -1074,7 +1087,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 					fg = pal.Text
 				}
 				btn.Children(func() {
-					bui.FadeText(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0)
+					bui.FadeText(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0)
 				})
 				if btn.Clicked() {
 					*sel = i

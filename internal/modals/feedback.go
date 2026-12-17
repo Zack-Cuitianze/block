@@ -720,7 +720,7 @@ func feedbackProgressPair(sent, total int64) string {
 // --- Rendering helpers ---
 
 func feedbackMeta(c *ui.Context, text string, color ui.Color) ui.Element {
-	return ui.Text(c, text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+	return ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 		FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(color).SingleLine().Shrink(0)
 }
 

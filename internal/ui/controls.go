@@ -1108,7 +1108,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(cancelBtn, pal, bg)
 		}
 		cancelBtn.Children(func() {
-			ui.Text(c, cancelText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineMeta)).
+			ui.Text(c, cancelText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
 				FontWeight(theme.WeightControl).TextColor(cancelFG).SingleLine()
 		})
 		if cancelID != "" {
@@ -1157,7 +1157,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(confirmBtn, pal, bg)
 		}
 		confirmBtn.Children(func() {
-			ui.Text(c, confirmText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineMeta)).
+			ui.Text(c, confirmText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
 				FontWeight(theme.WeightControl).TextColor(confirmFG).SingleLine()
 		})
 		if confirmID != "" {

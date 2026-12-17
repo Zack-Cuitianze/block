@@ -326,12 +326,12 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 					if canDrag {
 						st.tabDragGate.Attach(btn, key, sheetTabDrag{blockID: id, idx: i}, 8)
 						if btn.Dragging() {
-							row.Opacity(0.45)
+							row.Opacity(theme.DraggingOpacity)
 						}
 					}
 					btn.Children(func() {
 						if hasPeers {
-							dots := ui.Row(c.Key("sheet-peers")).AlignItems(ui.Center).Gap(2).Shrink(0)
+							dots := ui.Row(c.Key("sheet-peers")).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 							dots.Children(func() {
 								limit := min(len(sPeers), 2)
 								for j := range limit {
@@ -965,10 +965,10 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					}
 					// Both preset groups share one segmented look: a tinted track
 					// holding equal-height swatches, the picked one raised.
-					grid := ui.Column(c).FillWidth().Padding(3).Gap(3).Radius(theme.RadiusMD).Background(pal.SegmentedTrackBG())
+					grid := ui.Column(c).FillWidth().Padding(theme.Space4).Gap(theme.Space4).Radius(theme.RadiusMD).Background(pal.SegmentedTrackBG())
 					grid.Children(func() {
 						for j := 0; j < len(names); j += step {
-							row := ui.Row(c).FillWidth().Gap(3)
+							row := ui.Row(c).FillWidth().Gap(theme.Space4)
 							row.Children(func() {
 								for i := j; i < min(j+step, len(names)); i++ {
 									idx := i

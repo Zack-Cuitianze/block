@@ -859,30 +859,26 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 											if disabled {
 												betaCol = pal.Placeholder
 											}
-											ui.Text(c, "Beta").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											ui.Text(c, "Beta").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												FontWeight(theme.WeightRegular).TextColor(betaCol).SingleLine().Shrink(0)
 										}
 									})
 									if ent.UpdateCount > 0 {
-										ui.Row(c).Height(theme.Space16).MinWidth(theme.Space16).PaddingX(theme.Space4).Justify(ui.Center).
-											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0).Children(func() {
-											ui.Text(c, strconv.Itoa(ent.UpdateCount)).FontSize(theme.FontMicro).LineHeight(1).
-												FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Shrink(0)
-										})
+										internalui.CountBadge(c, strconv.Itoa(ent.UpdateCount), internalui.CountBadgeOptions{})
 									} else if ent.CountText != "" {
 										ui.Text(c, ent.CountText).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 											FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 									} else if isPlugin && ent.Starting {
 										ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
 									} else if isPlugin && ent.HasError {
-										ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(pal.Danger).SingleLine().Shrink(0)
 									} else if isPlugin && ent.Delisted {
 										ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
 											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
 											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
 												Radius(theme.RadiusPill).Background(pal.Warning)
-											ui.Text(c, theme.Tr("已下架", "Delisted")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											ui.Text(c, theme.Tr("已下架", "Delisted")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
 										})
 									} else if disabled {
@@ -894,7 +890,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
 											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
 												Radius(theme.RadiusPill).Background(pal.Warning)
-											ui.Text(c, status).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											ui.Text(c, status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
 										})
 									}
@@ -933,8 +929,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 											chevIcon = icons.ChevronRight
 										}
 										icons.Draw(c, chevIcon, theme.IconMicro, pal.DuoIconColors(toggleFG))
-										ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
-											FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
+										ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontSmall).
+											FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
 										ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
 											FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
 											TextColor(pal.TextSecondary).SingleLine().Shrink(0)
@@ -1003,7 +999,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).MinWidth(0).Shrink(1).Children(func() {
 							icons.DrawAnimated(c, icons.SidebarCollapse, theme.IconAction, pal.DuoIconColors(pal.Accent), dHov || dPress)
 							ui.Text(c, theme.Tr("收起浮窗导航", "Collapse navigation")).
-								FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(dFG).SingleLine().Ellipsis("…")
 						})
 						if sbSpec != "" {
@@ -1771,7 +1767,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 								Radius(theme.RadiusPill).Background(badgeBG).Shrink(0)
 							internalui.Probe(badge, "settings-about-channel-badge")
 							badge.Children(func() {
-								ui.Text(c, badgeLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								ui.Text(c, badgeLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()
 							})
 						})
@@ -1794,7 +1790,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						btn.Children(func() {
 							ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).Shrink(0).
 								Radius(theme.RadiusPill).Background(pal.Accent)
-							ui.Text(c, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineMeta).
+							ui.Text(c, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 						})
 						internalui.Probe(btn, "settings-open-updater")
@@ -2067,7 +2063,7 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		}
 	}
 	btn := ui.ButtonBase(c.Key(id)).MaxWidth(248).Shrink(1).MinWidth(0).Height(theme.HeightCompact).Padding(0, theme.Space8, 0, theme.Space10).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Radius(theme.RadiusMD).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Radius(theme.RadiusMD).
 		Cursor(ui.CursorPointer).Label(accLabel)
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
@@ -2772,7 +2768,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 				}
 				if m.folderRuleError != "" {
 					ui.Row(c).FillWidth().Padding(theme.Space6, 0, 0, 0).Children(func() {
-						ui.Text(c, m.folderRuleError).FontSize(theme.FontMeta).TextColor(pal.Danger)
+						ui.Text(c, m.folderRuleError).FontSize(theme.FontSmall).TextColor(pal.Danger)
 					})
 				}
 			})
@@ -3319,7 +3315,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 			}
 			for _, grp := range groups {
 				internalui.SettingsGroup(c.Key("settings-shortcuts-plugin-"+grp.id), grp.name, func() {
-					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine()
 				}, func() {
 					for _, cmd := range grp.cmds {

@@ -5296,12 +5296,12 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							dot.Border(theme.Space2, peer.Color.Alpha(0.28+0.35*pulse))
 						}
 						ui.Text(c, label).
-							FontSize(theme.FontMicro).
+							FontSize(theme.FontSmall).
 							FontWeight(theme.WeightControl).
 							TextColor(pal.Text).
 							SingleLine()
 						if where != "" {
-							ui.Text(c, strings.TrimSpace(where)).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+							ui.Text(c, strings.TrimSpace(where)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 						}
 					})
 					if chipBtn.Clicked() {
@@ -5313,7 +5313,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				if extra > 0 {
 					ui.Box(c).Height(theme.HeightMicro).Padding(0, theme.Space6).Radius(theme.RadiusPill).
 						Background(pal.Hover).Center().Shrink(0).Children(func() {
-						ui.Text(c, fmt.Sprintf("+%d", extra)).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						ui.Text(c, fmt.Sprintf("+%d", extra)).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 					})
 				}
 			})
@@ -7477,7 +7477,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 	}
 	tip.Children(func() {
 		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(icCol))
-		titleEl := bui.FadeText(c, title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+		titleEl := bui.FadeText(c, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 			TextColor(fg)
 		if glassShell {
 			titleEl.Shrink(1).MinWidth(0)
@@ -7485,7 +7485,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 			titleEl.Shrink(0).MaxWidth(maxTipW * 0.55)
 		}
 		if hint != "" {
-			ui.Text(c, hint).FontSize(theme.FontMeta).TextColor(sub).
+			ui.Text(c, hint).FontSize(theme.FontSmall).TextColor(sub).
 				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		}
 		if status == LinkStatusBroken {
@@ -7775,6 +7775,9 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, topInset float32, 
 
 // --- Source View ---
 
+// sourceLineHeight is the source editor's code leading; find marks measure with it too.
+const sourceLineHeight = 1.6
+
 func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	st.LastCanvasFocused = false
 	pal := theme.Ocean()
@@ -7795,7 +7798,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 		}
 		ta := ui.TextAreaBase(c.Key("mm-src-"+id), &draft).FillWidth().Grow(1).MinHeight(0).
 			Padding(padY, padX, padBottom, padX).BorderWidth(0).Background(pal.CodeBG).
-			Font(codeFont).FontSize(theme.FontSmall).LineHeight(1.6).
+			Font(codeFont).FontSize(theme.FontSmall).LineHeight(sourceLineHeight).
 			TextColor(pal.CodeBlock().TextFG).
 			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central topic\n- Branch 1")).
 			PlaceholderColor(pal.Placeholder).
@@ -7862,7 +7865,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 			srcDraft := draft
 			srcRoot := st.Root
 			srcScrollY := st.SourceScroll.Y
-			srcFont := ui.Font{Family: codeFont, Size: theme.FontSmall, LineHeight: 1.6}
+			srcFont := ui.Font{Family: codeFont, Size: theme.FontSmall, LineHeight: sourceLineHeight}
 			now := time.Now()
 			ta.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				paintSourcePeerOverlays(p, r, padX, padY, srcScrollY, srcDraft, srcRoot, srcFont, srcPeers, pal, now)
@@ -7915,7 +7918,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 						Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45)).
 						Shrink(1).MinWidth(0)
 					badge.Children(func() {
-						ui.Text(c, warnMsg).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+						ui.Text(c, warnMsg).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 							TextColor(pal.Warning).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					})
 				}
@@ -8330,7 +8333,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				Radius(theme.RadiusSM).Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45))
 			warn.Children(func() {
 				ui.Text(c, theme.Tr("目标笔记不存在或已移动，请重新选择或移除链接", "Target note missing or moved; pick a new target or remove link")).
-					FontSize(theme.FontMeta).TextColor(pal.Warning)
+					FontSize(theme.FontSmall).TextColor(pal.Warning)
 			})
 		}
 
@@ -8464,7 +8467,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							if dir != "." && dir != "" {
 								pathLabel = dir + "/"
 							}
-							ui.Text(c, pathLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+							ui.Text(c, pathLabel).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 								SingleLine().Ellipsis("…").TruncateMiddle()
 						})
 						if slide {
@@ -8700,7 +8703,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 					tutLink.Children(func() {
 						icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), tutHot)
 						ui.Text(c, theme.Tr("动画教程", "Guide")).
-							FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
+							FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
 					})
 					if tutLink.Clicked() {
 						st.OpenTutorial(false)
@@ -8743,7 +8746,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 					for _, g := range groups {
 						grp := ui.Column(c).FillWidth().Gap(theme.Space6)
 						grp.Children(func() {
-							ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
+							ui.Text(c, g.title).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).
 								TextColor(pal.TextSecondary).SingleLine()
 							for _, it := range g.items {
 								row := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
@@ -9031,7 +9034,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 						lblCol = pal.Text
 						lblWeight = theme.WeightControl
 					}
-					ui.Text(c.Key("hint-lbl"), it.label).FontSize(theme.FontMeta).FontWeight(lblWeight).
+					ui.Text(c.Key("hint-lbl"), it.label).FontSize(theme.FontSmall).FontWeight(lblWeight).
 						TextColor(lblCol).SingleLine().Shrink(0)
 				})
 				if it.divider && i < len(items)-1 {
@@ -9079,7 +9082,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			}
 			tutBtn.Children(func() {
 				icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), st.TutorialOpen || tutHot || unseen)
-				ui.Text(c, theme.Tr("教程", "Guide")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				ui.Text(c, theme.Tr("教程", "Guide")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 					TextColor(tutFG).SingleLine()
 			})
 			if tutBtn.Clicked() {
@@ -9118,7 +9121,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		}
 		scBtn.Children(func() {
 			icons.DrawAnimated(c, icons.HelpCircle, theme.IconMicro, pal.MonoIconColors(scFG), st.ShortcutsOpen || scHot)
-			ui.Text(c, theme.Tr("快捷键", "Keys")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+			ui.Text(c, theme.Tr("快捷键", "Keys")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 				TextColor(scFG).SingleLine()
 		})
 		if b := scBtn.Bounds(); b.W > 0 && b.H > 0 && (st.shortcutsFromBottom || st.isShortcutsSeen()) {

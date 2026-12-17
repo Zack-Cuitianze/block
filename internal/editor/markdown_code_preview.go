@@ -527,7 +527,7 @@ func (s *Session) renderMarkdownPreviewImage(c *ui.Context, b *model.Block, pal 
 		ui.Text(c, primary).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 			TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if secondary != "" && secondary != primary {
-			ui.Text(c, secondary).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+			ui.Text(c, secondary).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		}
 	})
@@ -612,21 +612,9 @@ func (s *Session) renderMarkdownPreviewListItem(
 					TextColor(col).SingleLine()
 			})
 		case model.BlockTodo:
-			boxSz := s.scale(theme.Space16)
-			topPad := max((lineH-boxSz)*0.5, 0)
-			bd := pal.TodoRing
-			if b.Checked {
-				bd = pal.TodoRingHover
-			}
-			cb := ui.Box(c.Key("md-todo-cb")).Size(boxSz, boxSz).
-				Margin(topPad, s.scale(theme.Space8), 0, 0).
-				Radius(theme.RadiusXS).Background(pal.TodoBG).Border(1, bd).
-				Center().Shrink(0)
-			if b.Checked {
-				cb.Children(func() {
-					icons.Draw(c, icons.Check, s.scale(theme.IconMicro), pal.TintedIconColors(pal.Accent))
-				})
-			}
+			topPad := max((lineH-s.scale(theme.CheckboxSize))*0.5, 0)
+			cb := ui.Box(c.Key("md-todo-cb")).Margin(topPad, s.scale(theme.Space8), 0, 0)
+			appUi.TodoBox(c, cb, appUi.TodoBoxOptions{Checked: b.Checked, Static: true, Scale: s.scale(1)})
 		}
 
 		body := ui.Column(c.Key("md-list-body")).Grow(1).Shrink(1).MinWidth(0)
@@ -771,7 +759,7 @@ func (s *Session) renderMarkdownPreviewNestedCode(c *ui.Context, nc mdPreviewNes
 					Padding(0, s.scale(theme.Space6)).
 					Radius(theme.RadiusXS).Background(codeCols.PillBG).
 					Children(func() {
-						ui.Text(c, nc.langLabel).FontSize(theme.FontMeta).
+						ui.Text(c, nc.langLabel).FontSize(theme.FontSmall).
 							TextColor(codeCols.PillFG).SingleLine()
 					})
 			})

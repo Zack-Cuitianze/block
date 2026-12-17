@@ -397,7 +397,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						}
 						ui.Column(c.Key("icon-sec-" + cat.ID)).FillWidth().Gap(iconPickerCellGap).Children(func() {
 							hdr := ui.Row(c.Key("icon-hdr-"+cat.ID)).FillWidth().Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4).Children(func() {
-								ui.Text(c, cat.Name.Resolve(loc)).FontSize(theme.FontMeta).TextColor(pal.MenuMuted).SingleLine()
+								ui.Text(c, cat.Name.Resolve(loc)).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine()
 							})
 							if p.State.IconPickerJumpCat == cat.ID {
 								hdr.ScrollIntoView(ui.ScrollIntoViewOptions{

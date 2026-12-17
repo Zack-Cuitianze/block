@@ -811,7 +811,7 @@ func renderStoreDetailDownloads(c *ui.Context, entry plugins.StoreAppEntry) {
 	ui.Column(c.Key("app-store-detail-downloads")).AlignItems(ui.End).Shrink(0).Children(func() {
 		ui.Text(c, formatDownloadCount(downloads)).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 			FontWeight(theme.WeightControl).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(pal.Text).SingleLine()
-		ui.Text(c, theme.Tr("次下载", "downloads")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+		ui.Text(c, theme.Tr("次下载", "downloads")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.TextSecondary).SingleLine()
 	})
 }
@@ -844,16 +844,16 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 				if ver != "" {
 					sep()
 					ui.Text(c, "v"+strings.TrimPrefix(ver, "v")).Font("monospace").FontSize(theme.FontMeta).
-						FontWeight(theme.WeightMono).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine()
+						FontWeight(theme.WeightMono).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine()
 				}
 				if catLabel != "" {
 					sep()
-					ui.Text(c, catLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+					ui.Text(c, catLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine()
 				}
 				if author != "" {
 					sep()
-					ui.Text(c, author).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+					ui.Text(c, author).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine()
 				}
 				if repo != "" {
@@ -877,7 +877,7 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 		}
 		if len(entry.FileExtensions) > 0 {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, theme.Tr("支持文件", "Supported files")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, theme.Tr("支持文件", "Supported files")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).SingleLine().Margin(0, theme.Space4, 0, 0)
 				for _, ext := range entry.FileExtensions {
 					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusSM).
@@ -892,7 +892,7 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 			return
 		}
 		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, theme.Tr("需要权限", "Permissions")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			ui.Text(c, theme.Tr("需要权限", "Permissions")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).SingleLine().Margin(0, theme.Space4, 0, 0)
 			for _, p := range sensitivePerms {
 				perm := p
@@ -926,7 +926,7 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 				bui.AnimateSurfaceColors(tag, bg, border, true)
 				bui.TooltipCard(c, tag, card)
 				tag.Children(func() {
-					ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(textCol).SingleLine()
 				})
 			}
@@ -947,7 +947,7 @@ func renderStoreDetailRepoLink(c *ui.Context, repo string) {
 	bui.AnimateSurfaceColors(link, bg, ui.Transparent, false)
 	link.Children(func() {
 		icons.DrawAnimated(c, icons.TbLink, theme.IconInline, pal.TintedIconColors(pal.Link), link.Hovered() || link.Pressed())
-		ui.Text(c, repo).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).TextColor(pal.Link).
+		ui.Text(c, repo).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Link).
 			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 	})
 	if link.Clicked() {

@@ -928,7 +928,7 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 
 func (c *Controller) renderAssistantReply(cUI *ui.Context, pal theme.Palette, fullscreen bool, convID uint64, replyIdx int, text string, copyable bool, alwaysShowCopy bool, copyText string, isStreaming bool, chrome *streamChromeState) {
 	boxKey := fmt.Sprintf("reply-%d-%d", convID, replyIdx)
-	wrap := ui.Column(cUI.Key(boxKey)).FillWidth().Gap(4)
+	wrap := ui.Column(cUI.Key(boxKey)).FillWidth().Gap(theme.Space4)
 	if !isStreaming {
 		wrap.Transition(probeSafeTransition(bui.CascadeItemTransition(replyIdx, false)))
 	}
@@ -1692,7 +1692,7 @@ func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, group ui.Elemen
 				displayText = truncateThinkPreview(paras, 3, 180)
 			}
 			ui.Text(cUI.Key("think-body"), displayText).
-				FontSize(theme.FontSmall).LineHeight(1.55).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary.Alpha(0.84)).FillWidth()
 
 			if collapsible {

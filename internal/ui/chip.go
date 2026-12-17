@@ -132,8 +132,8 @@ func warningStatusPill(c *ui.Context, label string, compact bool) {
 	}
 	badge.Children(func() {
 		ui.Text(c, label).
-			FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineMeta).
+			FontSize(theme.FontSmall).
+			FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightRegular).
 			TextColor(fg).
 			SingleLine()
@@ -144,8 +144,8 @@ func warningStatusPill(c *ui.Context, label string, compact bool) {
 func BetaBadgePlain(c *ui.Context) {
 	pal := theme.Ocean()
 	ui.Text(c, "Beta").
-		FontSize(theme.FontMeta).
-		FixedLineHeight(theme.LineMeta).
+		FontSize(theme.FontSmall).
+		FixedLineHeight(theme.LineSmall).
 		FontWeight(theme.WeightRegular).
 		TextColor(pal.TextSecondary).
 		SingleLine().
@@ -161,8 +161,8 @@ func monochromeStatusBadge(c *ui.Context, label string, compact bool) {
 	ui.Row(c).Height(h).Gap(theme.Space4).Shrink(0).AlignItems(ui.Center).Children(func() {
 		icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.TextSecondary))
 		ui.Text(c, label).
-			FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineMeta).
+			FontSize(theme.FontSmall).
+			FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightRegular).
 			TextColor(pal.TextSecondary).
 			SingleLine()
@@ -195,8 +195,8 @@ func CommunityBadge(c *ui.Context, compact bool) {
 	styleMetadataBadge(c, badge, pal, theme.RadiusPill)
 	badge.Children(func() {
 		ui.Text(c, theme.Tr("社区", "Community")).
-			FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineMeta).
+			FontSize(theme.FontSmall).
+			FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightRegular).
 			TextColor(pal.TextSecondary).
 			SingleLine()
@@ -236,8 +236,8 @@ func MetaBadge(c *ui.Context, label string) {
 	badge := ui.Row(c).Height(theme.KeycapHeight).MinWidth(0).Shrink(1).PaddingX(theme.Space6).AlignItems(ui.Center)
 	styleMetadataBadge(c, badge, pal, theme.RadiusXS).Children(func() {
 		ui.Text(c, label).
-			FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineMeta).
+			FontSize(theme.FontSmall).
+			FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightControl).
 			TextColor(pal.TextSecondary).
 			Shrink(1).
@@ -356,8 +356,8 @@ func SemanticTag(c *ui.Context, opts TagOptions) ui.Element {
 		}
 		if opts.Label != "" {
 			txt := ui.Text(c, opts.Label).
-				FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
 				FontWeight(weight).
 				TextColor(fg).
 				SingleLine()
@@ -406,8 +406,8 @@ func MetricChip(c *ui.Context, value, unit string) ui.Element {
 		if value != "" {
 			ui.Text(c, value).
 				Font("monospace").
-				FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightTitle).
 				FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
 				TextColor(pal.Text).
@@ -415,8 +415,8 @@ func MetricChip(c *ui.Context, value, unit string) ui.Element {
 		}
 		if unit != "" {
 			ui.Text(c, unit).
-				FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightRegular).
 				TextColor(pal.TextSecondary).
 				SingleLine()

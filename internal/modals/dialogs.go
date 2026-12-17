@@ -546,7 +546,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 				}
 			})
 
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				modeIdx := 0
 				if m.historyMode == "clean" {
 					modeIdx = 1
@@ -579,7 +579,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 
 		// Confirmation banner if restoring.
 		if m.historyConfirmRestore {
-			bar := ui.Row(c.Key("history-confirm-bar")).Padding(10, 20, 10, 20).
+			bar := ui.Row(c.Key("history-confirm-bar")).Padding(theme.Space10, theme.Space20, theme.Space10, theme.Space20).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).
 				Transition(internalui.CascadeItemTransition(0, false))
 			if glassShell {
@@ -618,7 +618,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		}
 		body.Children(func() {
 			// Left snapshot list.
-			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(10).Gap(4)
+			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(theme.Space10).Gap(theme.Space4)
 			if glassShell {
 				internalui.GroupCardSurface(listCol).WidthPercent(32).MaxWidth(220).MinWidth(0).Shrink(0).
 					Padding(theme.Space8).Clip()
@@ -638,7 +638,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					if s.Timestamp <= 0 {
 						ts = s.ID
 					}
-					row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(8, 10, 8, 10).Gap(2).
+					row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(theme.Space8, theme.Space10, theme.Space8, theme.Space10).Gap(theme.Space2).
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(ts).
 						Transition(internalui.CascadeItemTransition(i, false))
 					hovered := row.Hovered()
@@ -659,7 +659,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					}
 					internalui.TactileCard(row, hovered, pressed, selected, false)
 					row.Children(func() {
-						ui.Column(c).FillWidth().Gap(2).Children(func() {
+						ui.Column(c).FillWidth().Gap(theme.Space2).Children(func() {
 							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 							sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
 							if s.Summary != "" {
@@ -684,7 +684,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 
 			// Right preview/diff pane.
 			preview := internalui.Scroll(c.Key("history-preview"), &m.historyScroll).Grow(1).FillHeight().
-				Padding(14, 18, 14, 18).Gap(4)
+				Padding(14, 18, 14, 18).Gap(theme.Space4)
 			if glassShell {
 				internalui.GroupCardSurface(preview).MinWidth(0).Padding(theme.Space12).Clip()
 			}
@@ -696,7 +696,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 			m.historyMu.Unlock()
 			preview.Children(func() {
 				ui.Column(c.Key("history-stage-" + histMode)).
-					FillWidth().Gap(4).Children(func() {
+					FillWidth().Gap(theme.Space4).Children(func() {
 					if histErr != "" {
 						ui.Text(c, histErr).FontSize(theme.FontBody).TextColor(pal.Danger)
 						return
@@ -790,7 +790,7 @@ func (m *Manager) renderHistoryCleanLines(c *ui.Context, pal theme.Palette) {
 		if txt == "" {
 			txt = " "
 		}
-		row := ui.Row(c.Key(fmt.Sprintf("history-clean-row-%d", idx))).FillWidth().Padding(1, 4, 1, 4)
+		row := ui.Row(c.Key(fmt.Sprintf("history-clean-row-%d", idx))).FillWidth().Padding(1, theme.Space4, 1, theme.Space4)
 		row.Children(func() {
 			t := ui.Text(c, txt).FontSize(theme.FontBody).TextColor(pal.Text)
 			if theme.GlassShellEnabled() {
@@ -858,7 +858,7 @@ func (m *Manager) renderHistoryDiffRow(c *ui.Context, pal theme.Palette, idx int
 		fg = pal.DiffAddFG
 		prefix = "+ "
 	}
-	row := ui.Row(c.Key(fmt.Sprintf("history-diff-row-%d", idx))).FillWidth().Padding(2, 6, 2, 6).Radius(theme.RadiusXS).Background(bg).Gap(8)
+	row := ui.Row(c.Key(fmt.Sprintf("history-diff-row-%d", idx))).FillWidth().Padding(theme.Space2, theme.Space6, theme.Space2, theme.Space6).Radius(theme.RadiusXS).Background(bg).Gap(theme.Space8)
 	row.Children(func() {
 		text := ui.Text(c, prefix+dl.Text).FontSize(theme.FontBody).TextColor(fg)
 		if theme.GlassShellEnabled() {
@@ -1052,7 +1052,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 	glassShell := theme.GlassShellEnabled()
 
 	internalui.ModalCard(c, "export-modal", title, &open, 520, 480, func() {
-		body := ui.Column(c).FillWidth().Padding(22).Gap(theme.Space16)
+		body := ui.Column(c).FillWidth().Padding(theme.ModalPad).Gap(theme.Space16)
 		if glassShell {
 			body.MinWidth(0).Padding(theme.ModalPad).Gap(theme.GlassGroupGap)
 		}
@@ -1087,7 +1087,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 			}
 			formatGroup.Children(func() {
 				ui.Text(c, theme.Tr("导出格式", "Format")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-				ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
 					for _, item := range formats {
 						style := internalui.ButtonSecondary
 						selected := m.exportFormat == item.fmt
@@ -1132,7 +1132,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				})
 
 				// Output path.
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Column(c).FillWidth().Gap(theme.Space6).Children(func() {
 					ui.Text(c, theme.Tr("输出路径", "Output path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 					frame, in := internalui.TextInput(c, &m.exportOutPath, internalui.TextInputOptions{
 						ID:          "export-out-path",
@@ -1154,7 +1154,7 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 			}
 
 			// Footer status + action.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Children(func() {
 				if m.exportErr != "" {
 					ui.Text(c, m.exportErr).FontSize(theme.FontBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
 				} else if m.exportStatus != "" {

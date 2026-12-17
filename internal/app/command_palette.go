@@ -322,10 +322,10 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 									}
 								}
 								blockui.HighlightedFadeText(c.Key("cp-title"), item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
-									LineHeight(theme.LineBody / theme.FontBody)
+									FixedLineHeight(theme.LineBody)
 								if item.Subtitle != "" {
 									blockui.HighlightedFadeText(c.Key("cp-sub"), item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
-										LineHeight(theme.LineSmall / theme.FontSmall)
+										FixedLineHeight(theme.LineSmall)
 								}
 							})
 							if item.Shortcut != "" {
@@ -389,7 +389,7 @@ func renderPaletteHint(c *ui.Context, pal theme.Palette, keys []string, label st
 		for _, k := range keys {
 			blockui.Keycap(c, k)
 		}
-		ui.Text(c, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+		ui.Text(c, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 	})
 }
 

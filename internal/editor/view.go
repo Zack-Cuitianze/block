@@ -1045,7 +1045,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 		}
 	})
 	if s.dragActive && s.dragBlockID == id {
-		row.Opacity(0.55)
+		row.Opacity(theme.DraggingOpacity)
 	}
 
 	overlayBlocking := s.hasAnyOverlayOpen() || s.hoveredAnnotID != "" || s.imgResizeBlock != 0 || s.isTableExtending()
@@ -2913,9 +2913,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 							if editing {
 								dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
 							}
-							ui.Text(c, lbl).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+							ui.Text(c, lbl).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 							if hint != "" {
-								ui.Text(c, hint).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+								ui.Text(c, hint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 							}
 						})
 					}
@@ -2923,7 +2923,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						ui.Box(c).Height(buttonH).Padding(0, theme.Space6).Radius(theme.RadiusPill).
 							Background(pal.Hover).Center().Shrink(0).Children(func() {
 							ui.Text(c, fmt.Sprintf("+%d", len(codePeers)-maxChips)).
-								FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+								FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 						})
 					}
 				}
@@ -3009,7 +3009,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 					appUi.TactileCard(langBtn, langHovered, langPressed, langActive, false)
 					langBtn.Children(func() {
-						label := ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontMeta).LineHeight(1.5).
+						label := ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightRegular).TextColor(langFG).SingleLine()
 						if glassShell {
 							label.MinWidth(0).Shrink(1).Ellipsis("…")
@@ -3433,8 +3433,8 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 					dot.Border(theme.Space2, col.Alpha(0.28+0.35*pulse))
 				}
 				ui.Text(c, peer.DisplayName()).
-					FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-				ui.Text(c, status).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+					FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+				ui.Text(c, status).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			})
 			if btn.Clicked() {
 				s.JumpToCollabPeer(peer.ClientID)
@@ -3444,7 +3444,7 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 			ui.Box(c).Height(theme.HeightMicro).Padding(0, theme.Space6).Radius(theme.RadiusPill).
 				Background(pal.Hover).Center().Children(func() {
 				ui.Text(c, fmt.Sprintf("+%d", len(peers)-maxShow)).
-					FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 			})
 		}
 	})
@@ -3623,7 +3623,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 }
 
 func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) {
-	el := ui.Box(c).Padding(6, 12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent)
+	el := ui.Box(c).Padding(theme.Space6, theme.Space12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent)
 	if len(peers) > 0 {
 		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			paintCollabCardFrame(p, r, theme.RadiusSM, peers, pal, now, true)

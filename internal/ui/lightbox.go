@@ -722,11 +722,10 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							setFitZoom()
 						}
 					})
-					divCol := pal.Hairline
+					div := VDivider(c, theme.ToolbarDividerHeight).MarginX(theme.Space2)
 					if darkChrome {
-						divCol = pal.LightboxChromeBorder()
+						div.Background(pal.LightboxChromeBorder())
 					}
-					ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(divCol)
 				}
 
 				isImageItem := !item.IsVideo && (item.IsImage || item.IsAnimation)
@@ -1974,7 +1973,7 @@ func renderLightboxFileCard(
 				}
 				footer.Children(func() {
 					ui.Text(c, theme.Tr("预览已截断，仅展示部分内容", "Preview truncated; showing partial content")).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine().Shrink(1).MinWidth(0)
 
 					if cb.OnReveal != nil && !item.Unavailable {

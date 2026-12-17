@@ -110,10 +110,10 @@ func (c *Controller) renderModelManagerTrigger(cUI *ui.Context, pal theme.Palett
 		} else if hovered || pressed {
 			lblCol = pal.Text
 		}
-		ui.Text(cUI, btnLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+		ui.Text(cUI, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			FontWeight(lblWeight).TextColor(lblCol).SingleLine()
 		if totalCnt > 0 {
-			ui.Text(cUI, strconv.Itoa(enabledCnt)).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			ui.Text(cUI, strconv.Itoa(enabledCnt)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 		}
 	})

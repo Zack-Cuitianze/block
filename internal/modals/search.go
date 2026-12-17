@@ -34,7 +34,6 @@ const (
 	searchWindowHeight   float32 = 640
 	searchWindowMinWidth float32 = 540
 	searchWindowMinH     float32 = 380
-	searchModalRadius    float32 = 12
 	searchHeaderHeight   float32 = 36
 	searchIdleMaxRecent          = 12
 	searchSnippetLead            = 8 // 命中前最多留几个字，保证命中处在窄列里看得见
@@ -1291,7 +1290,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search notes"))
 			internalui.FloatingSurface(card, internalui.FloatingModal)
 			if !theme.GlassShellEnabled() {
-				card.Radius(searchModalRadius)
+				card.Radius(theme.RadiusXL)
 			}
 			internalui.Probe(card, "search-modal")
 

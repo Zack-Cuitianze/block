@@ -650,12 +650,12 @@ func renderStoreUnreviewed(c *ui.Context) {
 func renderStoreAuthor(c *ui.Context, author string, bg ui.Color) {
 	pal := theme.Ocean()
 	if theme.GlassShellEnabled() {
-		label := ui.Text(c, author).MinWidth(0).Shrink(1).FontSize(theme.FontMeta).
+		label := ui.Text(c, author).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).
 			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 		bui.Tooltip(c, label, author)
 		return
 	}
-	fullWidth, _ := c.MeasureText(0, ui.Span{Text: author, Size: theme.FontMeta})
+	fullWidth, _ := c.MeasureText(0, ui.Span{Text: author, Size: theme.FontSmall})
 	wrapper := ui.Box(c).MinWidth(0).MaxWidth(fullWidth).Shrink(1).Clip()
 	wrapper.DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 		if bounds.W >= fullWidth {
@@ -665,7 +665,7 @@ func renderStoreAuthor(c *ui.Context, author string, bg ui.Color) {
 		fade := ui.Rect{X: bounds.X + bounds.W - width, Y: bounds.Y, W: width, H: bounds.H}
 		p.FillGradient(fade, ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: 90}, 0)
 	}).Children(func() {
-		ui.Text(c, author).Width(fullWidth).Shrink(0).FontSize(theme.FontMeta).
+		ui.Text(c, author).Width(fullWidth).Shrink(0).FontSize(theme.FontSmall).
 			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
 	})
 	bui.Tooltip(c, wrapper, author)

@@ -1623,16 +1623,16 @@ func (s *Session) renderCollabRemoteOverlays(c *ui.Context) {
 					}
 					appUi.Elevate(btn, theme.ElevationPopover)
 					btn.Children(func() {
-						ui.Text(c, arrow).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
+						ui.Text(c, arrow).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
 						dot := ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(col).Shrink(0)
 						if editing {
 							pulse := collabPulseFactor(now)
 							dot.Border(theme.Space2, col.Alpha(0.25+0.35*pulse))
 						}
 						ui.Text(c, item.peer.DisplayName()).
-							FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+							FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 						ui.Text(c, item.summary).
-							FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+							FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 					})
 					if btn.Clicked() {
 						s.JumpToCollabPeer(item.peer.ClientID)

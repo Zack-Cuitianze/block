@@ -254,20 +254,11 @@ func renderTitlebarCollabButton(c *ui.Context, p TitlebarProps) {
 		showPeerDot := !showCount && !showPausedDot && (len(p.CollabPeers) > 1 || !p.CollabActive)
 		if showCount {
 			btn.Children(func() {
-				chipBG := pal.Accent
-				chipFG := pal.AccentText
+				badge := bui.CountBadgeOptions{Floating: true, Rim: titlebarBadgeRim(c, pal)}
 				if p.CollabPaused {
-					chipBG = pal.Warning
+					badge.Color = pal.Warning
 				}
-				chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
-					Center().Radius(theme.RadiusPill).Background(chipBG).IgnoreInput(true)
-				if theme.GlassShellEnabled() {
-					chip.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
-				}
-				chip.Children(func() {
-					ui.Text(c, strconv.Itoa(p.CollabTotalCount)).FontSize(theme.FontMicro).LineHeight(1).
-						FontWeight(theme.WeightControl).TextColor(chipFG).SingleLine()
-				})
+				bui.CountBadge(c, strconv.Itoa(p.CollabTotalCount), badge)
 			})
 		} else if showPausedDot || showPeerDot {
 			dotColor := pal.Accent
@@ -600,7 +591,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 			icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, ready)
 			bui.FadeText(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 			if ready && f.noteCount > 0 {
-				ui.Text(c, fmt.Sprintf(theme.Tr("%d 篇", "%d"), f.noteCount)).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				ui.Text(c, fmt.Sprintf(theme.Tr("%d 篇", "%d"), f.noteCount)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 			}
 			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
 				openSettings()
@@ -1226,7 +1217,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 								}
 								ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 									if subtitle != "" {
-										bui.FadeText(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										bui.FadeText(c, subtitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(subCol).Shrink(1).MinWidth(0)
 									}
 									for _, tag := range deviceTags {
@@ -1286,7 +1277,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 							wc.mgr.SetGuestPolicy(p.GuestID, nextPolicy)
 						}
 					} else {
-						ui.Text(c, roleLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine()
+						ui.Text(c, roleLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
 					}
 
 					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
@@ -1371,7 +1362,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							TextColor(pal.Text).Grow(1).MinWidth(0)
 						bui.SemanticTag(c, bui.TagOptions{Label: theme.Tr("文件夹", "Folder"), Compact: true})
-						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, meta).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
 					if jumpBtn.Clicked() {
@@ -1436,7 +1427,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 						ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
 						bui.FadeText(c, itemName).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							TextColor(pal.Text).Grow(1).MinWidth(0)
-						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, meta).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
 					if jumpBtn.Clicked() {

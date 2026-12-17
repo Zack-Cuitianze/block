@@ -235,13 +235,13 @@ func (m *Manager) renderFeedbackThread(c *ui.Context) {
 	for i, msg := range msgs {
 		t := msg.Time().Local()
 		if i == 0 || t.Sub(prev) > 15*time.Minute {
-			ui.Text(c.Key("feedback-time-"+msg.ID), feedbackTimeLabel(t)).FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).AlignSelf(ui.Center).SingleLine()
+			ui.Text(c.Key("feedback-time-"+msg.ID), feedbackTimeLabel(t)).FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).AlignSelf(ui.Center).SingleLine()
 		}
 		prev = t
 		if msg.Recalled {
 			ui.Text(c.Key("feedback-msg-"+msg.ID), theme.Tr("作者撤回了一条消息", "The author recalled a message")).
-				FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).
 				AlignSelf(ui.Center).SingleLine()
 			continue
 		}
@@ -353,7 +353,7 @@ func feedbackFileChip(c *ui.Context, key string, f feedback.MessageFile) {
 	}
 	chip.Children(func() {
 		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-		ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).
+		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).
 			SingleLine().Ellipsis("…").TruncateMiddle().Shrink(1).MinWidth(0)
 	})
 }
@@ -686,7 +686,7 @@ func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment
 			chip.Children(func() {
 				icons.Draw(c, feedbackAttachmentIcon(a.Kind, a.Name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-					ui.Text(c, a.Name).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Text).
+					ui.Text(c, a.Name).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).
 						SingleLine().Ellipsis("…").TruncateMiddle()
 					color := pal.TextSecondary
 					if over {

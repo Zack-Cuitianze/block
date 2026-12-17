@@ -487,13 +487,13 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		})
 		bui.Probe(card, probeID)
 		card.Children(func() {
-			ui.Text(cUI, headerTitle).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Padding(8, 12, 4, 12)
+			ui.Text(cUI, headerTitle).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Padding(theme.Space8, theme.Space12, theme.Space4, theme.Space12)
 			if len(items) == 0 {
 				msg := emptyMsg
 				if loading {
 					msg = theme.Tr("正在加载…", "Loading…")
 				}
-				ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Padding(10, 12)
+				ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Padding(theme.Space10, theme.Space12)
 				return
 			}
 
@@ -802,7 +802,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					Radius(dropRadius).Background(ais.TintedSelectedBG).Children(func() {
 					icons.Draw(cUI, icons.Image, theme.IconMicro, pal.DuoIconColors(pal.Accent))
 					ui.Text(cUI, theme.Tr("松开以添加图片或文件", "Drop images or files to attach")).
-						FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 				})
 			}
 			if len(atts) > 0 {
@@ -848,7 +848,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			m := chatMetricsFor(fullscreen)
 			composerKey := fmt.Sprintf("ai-composer-%d", epoch)
 			inputEl := ui.TextAreaBase(cUI.Key(composerKey), &draft).
-				FillWidth().Lines(1, 6).Padding(0).FontSize(m.font).LineHeight(20.0 / 14.0).TextColor(pal.Text).
+				FillWidth().Lines(1, 6).Padding(0).FontSize(m.font).LineHeight(theme.LineBody / theme.AIChatFont).TextColor(pal.Text).
 				CaretColor(pal.Accent).CaretWidth(2).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Bind(&c.composerHandle).
 				Label(theme.Tr("AI 输入框", "AI composer"))
@@ -1034,7 +1034,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				inputEl.TextRanges(ranges...)
 			}
 
-			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8)
+			actionsRow := ui.Row(cUI.Key("ai-composer-actions")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 			bui.Probe(actionsRow, "ai-composer-actions")
 			actionsRow.Children(func() {
 				deckAnchor = c.renderDeckTrigger(cUI, pal)
@@ -1186,7 +1186,7 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	}
 	chip.Children(func() {
 		icons.Draw(cUI, chipIcon, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-		bui.FadeText(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
+		bui.FadeText(cUI, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 		if sel.IsMindMap && sel.MindMapDescendantCount > 0 {
 			ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
 				bui.MetaBadge(cUI, fmt.Sprintf(theme.Tr("+%d 子节点", "+%d children"), sel.MindMapDescendantCount))

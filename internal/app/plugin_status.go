@@ -66,7 +66,7 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 		used := float32(0)
 		limit := 0
 		for i, it := range items {
-			w, _ := c.MeasureText(0, ui.Span{Text: it.Text, Size: theme.FontMeta})
+			w, _ := c.MeasureText(0, ui.Span{Text: it.Text, Size: theme.FontSmall})
 			w += 2*theme.Space6 + theme.Space2
 			if it.Icon != nil {
 				w += theme.IconInline + theme.Space4
@@ -110,7 +110,7 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 					if item.Icon != nil {
 						pluginui.DrawDuoSpec(c.Key("status-icon"), *item.Icon, theme.IconInline, pal.DuoIconColors(fg))
 					}
-					ui.Text(c.Key("status-text"), item.Text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(fg).SingleLine()
+					ui.Text(c.Key("status-text"), item.Text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).SingleLine()
 				})
 				bui.Probe(el, key)
 				if item.Command != "" && el.Clicked() {

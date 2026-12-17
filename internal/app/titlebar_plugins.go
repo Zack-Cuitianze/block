@@ -396,12 +396,7 @@ func renderPageMoreExtensionsSection(
 								if isDotBadge(badge) {
 									ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Accent)
 								} else {
-									ui.Box(c).Height(16).MinWidth(16).PaddingX(theme.Space4).Shrink(0).
-										Center().Radius(theme.RadiusPill).Background(pal.Accent).
-										Children(func() {
-											ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
-												FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
-										})
+									blockui.CountBadge(c, badge, blockui.CountBadgeOptions{})
 								}
 							}
 							if b.Active {

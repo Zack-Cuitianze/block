@@ -515,7 +515,7 @@ func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRo
 				label = theme.Tr("无标题", "Untitled")
 			}
 			if idx > 0 {
-				ui.Text(c, "›").FontSize(theme.FontMeta).TextColor(pal.TextSecondary.Alpha(0.55)).SingleLine().Shrink(0)
+				ui.Text(c, "›").FontSize(theme.FontSmall).TextColor(pal.TextSecondary.Alpha(0.55)).SingleLine().Shrink(0)
 			}
 			if idx < len(path)-1 {
 				btn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-crumb-%s-%d", id, node.ID))).
@@ -525,14 +525,14 @@ func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRo
 					btn.Background(pal.Hover)
 				}
 				btn.Children(func() {
-					ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+					ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 						TextColor(pal.TextSecondary).SingleLine()
 				})
 				if btn.Clicked() {
 					st.outlinePending = &outlineAction{kind: outlineActZoomTo, nodeID: node.ID}
 				}
 			} else {
-				ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 					TextColor(pal.Text).Padding(theme.Space2, theme.Space4).SingleLine().Shrink(0)
 			}
 		}
@@ -870,7 +870,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					if hasKids {
 						// Starts 2px right of the parent's guide line so the two never touch.
 						foldBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID))).
-							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, 2).Center().Radius(theme.RadiusXS).
+							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, theme.Space2).Center().Radius(theme.RadiusXS).
 							Cursor(ui.CursorPointer).Shrink(0).KeepFocus().
 							Label(theme.Tr("折叠或展开分支", "Toggle branch fold"))
 						showFold := node.Folded || rowHovered || focused || foldBtn.Hovered()
@@ -1271,44 +1271,15 @@ func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, 
 	}
 }
 
-// renderOutlineCheckbox mirrors Block editor's native Ocean Paper todo checkbox
-// (16x16, RadiusSM, TodoBG/TodoRing + tactile spring Accent check glyph).
 func (st *BlockState) renderOutlineCheckbox(c *ui.Context, id string, node *Node, cb Callbacks) {
-	pal := theme.Ocean()
-	checked := node.Task != nil && *node.Task
 	cbBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-cb-%s-%d", id, node.ID))).
-		Size(16, 16).Center().Radius(theme.RadiusSM).
 		Cursor(ui.CursorPointer).Disabled(cb.ReadOnly).KeepFocus().
 		Label(theme.Tr("待办复选框", "Todo checkbox"))
-	hov := cbBtn.Hovered() && !cb.ReadOnly
-	prs := cbBtn.Pressed() && !cb.ReadOnly
-	bg := pal.TodoBG
-	bd := pal.TodoRing
-	if checked || hov {
-		bd = pal.TodoRingHover
-	}
-	if checked && hov {
-		bg = pal.Selected
-	}
-	bui.AnimateSurfaceColors(cbBtn, bg, bd, true)
-	bui.TactileButton(cbBtn, hov, prs, cb.ReadOnly)
-	targetChk := float32(0)
-	if checked {
-		targetChk = 1
-	}
-	chkP := cbBtn.AnimateTo("olTodoChk", targetChk, bui.SpringTactile)
-	cbBtn.Children(func() {
-		if chkP > 0.01 {
-			chkScale := 0.55 + 0.45*chkP
-			chkAlpha := min(max(chkP, 0), 1)
-			mark := ui.Box(c).Center().Opacity(chkAlpha)
-			if float32(math.Abs(float64(chkScale-1))) > 0.001 {
-				mark.Scale(chkScale, chkScale)
-			}
-			mark.Children(func() {
-				icons.DrawAnimated(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent), hov || prs || checked)
-			})
-		}
+	bui.TodoBox(c, cbBtn, bui.TodoBoxOptions{
+		Checked:  node.Task != nil && *node.Task,
+		Hovered:  cbBtn.Hovered(),
+		Pressed:  cbBtn.Pressed(),
+		ReadOnly: cb.ReadOnly,
 	})
 	if cbBtn.Clicked() && !cb.ReadOnly {
 		st.opFlipTaskDone(node, cb)
@@ -1423,7 +1394,7 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 		icons.DrawAnimated(c, glyph, theme.IconMicro, pal.DuoIconColors(fg), hov || prs)
 		if showLabel {
 			bui.FadeText(c, outlineLinkBadgeLabel(target, status)).
-				FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 				TextColor(fg).Shrink(1).MinWidth(0)
 		}
 	})

@@ -108,6 +108,75 @@ func CheckboxMark(c *ui.Context, checked, hovered, pressed, radio bool) ui.Eleme
 	return box
 }
 
+// TodoBoxOptions describes the state of a TodoBox.
+type TodoBoxOptions struct {
+	Checked bool
+	Hovered bool
+	Pressed bool
+	// ReadOnly keeps an interactive box still under the pointer.
+	ReadOnly bool
+	// Static draws the box without springs, for previews.
+	Static bool
+	// Scale follows the editor zoom; 0 means 1.
+	Scale float32
+	// Overlay adds extra children, such as probe layers.
+	Overlay func()
+}
+
+// TodoBox styles el as the task-list box shared by note body, mind map outline
+// and every Markdown preview: 16px, RadiusSM, quiet ring and an accent tick.
+// The caller owns the key, margins and clicks. Settings and dialogs use Checkbox.
+func TodoBox(c *ui.Context, el ui.Element, opts TodoBoxOptions) ui.Element {
+	pal := theme.Ocean()
+	scale := opts.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	size := theme.CheckboxSize * scale
+	hovered, pressed := opts.Hovered && !opts.ReadOnly, opts.Pressed && !opts.ReadOnly
+	el.Size(size, size).Shrink(0).Center().Radius(theme.RadiusSM * scale)
+
+	bg, bd := pal.TodoBG, pal.TodoRing
+	if opts.Checked || hovered {
+		bd = pal.TodoRingHover
+	}
+	if opts.Checked && hovered {
+		bg = pal.Selected
+	}
+	tick := float32(0)
+	if opts.Checked {
+		tick = 1
+	}
+	if opts.Static {
+		el.Background(bg).Border(1, bd)
+	} else {
+		AnimateSurfaceColors(el, bg, bd, true)
+		TactileButton(el, hovered, pressed, opts.ReadOnly)
+		tick = el.AnimateTo("todoChk", tick, SpringTactile)
+	}
+	el.Children(func() {
+		if opts.Overlay != nil {
+			opts.Overlay()
+		}
+		if tick <= 0.01 {
+			return
+		}
+		mark := ui.Box(c).Center().Opacity(min(tick, 1))
+		if s := 0.55 + 0.45*tick; math.Abs(float64(s-1)) > 0.001 {
+			mark.Scale(s, s)
+		}
+		mark.Children(func() {
+			colors := pal.MinimalIconColors(pal.Accent)
+			if opts.Static {
+				icons.Draw(c, icons.Check, theme.IconMicro*scale, colors)
+				return
+			}
+			icons.DrawAnimated(c, icons.Check, theme.IconMicro*scale, colors, hovered || pressed || opts.Checked)
+		})
+	})
+	return el
+}
+
 // ProgressBar renders a determinate progress track of the given height.
 // percent is 0–100; the fill eases toward it so chunked updates read as one
 // continuous movement. Failed draws the fill in the danger color.

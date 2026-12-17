@@ -402,7 +402,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 
 			bui.Scroll(cUI.Key("ai-history-scroll"), &c.historyScroll).
 				FillWidth().MaxHeight(max(innerH, 48)).Children(func() {
-				ui.Column(cUI).FillWidth().Gap(2).Children(func() {
+				ui.Column(cUI).FillWidth().Gap(theme.Space2).Children(func() {
 					const rowGap float32 = 2
 					pitch := rowH + rowGap
 					total := len(convs)
@@ -677,7 +677,7 @@ func modelGroupHeaderHeight(first bool) float32 {
 }
 
 func modelGroupHeaderHeightWithTrailing(first bool, trailingH float32) float32 {
-	h := max(theme.LineMeta, trailingH) + theme.Space4
+	h := max(theme.LineSmall, trailingH) + theme.Space4
 	if first {
 		return h + theme.Space2
 	}
@@ -701,7 +701,7 @@ func renderModelGroupHeaderWithTrailing(cUI *ui.Context, pal theme.Palette, key,
 		ui.Row(cUI).FillWidth().MinWidth(0).Padding(top, padX, theme.Space4, padX).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 			ui.Box(cUI).Width(5).Height(5).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 			ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				bui.FadeText(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
+				bui.FadeText(cUI, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightTitle).
 					TextColor(pal.Accent).Shrink(1).MinWidth(0)
 			})
 			if trailing != nil {
@@ -1183,7 +1183,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								for _, kind := range visible {
 									renderBackendTab(kind, tabSz, tabIco)
 								}
-								ui.Box(cUI).Size(sepW, 14).Shrink(0).Margin(0, 3).Background(sepCol)
+								bui.VDivider(cUI, theme.ToolbarDividerHeight).MarginX(theme.Space4)
 							}
 
 							isLoading := mStatus == "loading"
@@ -2238,9 +2238,9 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 		MaxHeight: 540,
 		Centered:  true,
 	}, func() {
-		ui.Column(cUI).FillWidth().MinWidth(0).Padding(18, 20).Gap(14).Children(func() {
+		ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
 			// Header
-			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 				ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
 				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:      "ai-add-provider-close",
@@ -2298,9 +2298,9 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 
 			// Stacked full-width fields
 			selManaged := managedProviderPreset(selPreset) != nil
-			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
+			ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 				if !selManaged {
-					ui.Column(cUI.Key("ai-add-provider-name-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Column(cUI.Key("ai-add-provider-name-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						nm := draftName
 						nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
@@ -2316,7 +2316,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 						}
 					})
 
-					ui.Column(cUI.Key("ai-add-provider-url-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Column(cUI.Key("ai-add-provider-url-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						u := draftURL
 						uFrame, uIn := bui.TextInput(cUI, &u, bui.TextInputOptions{
@@ -2335,9 +2335,9 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					})
 				}
 
-				ui.Column(cUI.Key("ai-add-provider-apikey-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
+				ui.Column(cUI.Key("ai-add-provider-apikey-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 					ui.Text(cUI, theme.Tr("API 密钥", "API key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 						k := draftKey
 						kFrame, kIn := bui.TextInput(cUI, &k, bui.TextInputOptions{
 							ID:          "ai-add-provider-apikey",
@@ -2377,7 +2377,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 			}
 
 			// Footer actions
-			ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(cUI.Key("ai-add-provider-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				tLbl := theme.Tr("连接测试", "Test")
 				tIcon := icons.Zap
 				tStyle := bui.ButtonSecondary
@@ -2403,7 +2403,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					c.runAddDraftConnectionTestAsync()
 				}
 
-				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 					cancelBtn := bui.BtnCancel(cUI, "ai-add-provider-cancel", bui.PresetOptions{})
 					if cancelBtn.Clicked() {
 						modalOpen = false
@@ -2569,10 +2569,10 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 		MaxHeight: 580,
 		Centered:  true,
 	}, func() {
-		ui.Column(cUI).FillWidth().MinWidth(0).Padding(18, 20).Gap(14).Children(func() {
+		ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
 			// Step 1: T3 Code style Agent Catalog picker -> clicking any row advances to Step 2 configuration.
 			if step == 1 {
-				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 					ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
 					closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 						ID:      "ai-add-agent-close",
@@ -2646,7 +2646,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 								badge = theme.Tr("未安装", "Not installed")
 							}
 
-							btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(14).Gap(10).
+							btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(theme.Space12).Gap(theme.Space10).
 								AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl)
 							hov := btn.Hovered()
 							prs := btn.Pressed()
@@ -2659,7 +2659,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 							bui.Probe(btn, rowID)
 							btn.Children(func() {
-								ui.Row(cUI).Gap(10).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
+								ui.Row(cUI).Gap(theme.Space10).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
 									ui.Box(cUI).Size(28, 28).Shrink(0).Center().Radius(theme.RadiusSM).
 										Background(ais.CapsuleBG).Children(func() {
 										icons.Brand(cUI, k, 16, pal.Text)
@@ -2668,7 +2668,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 										Grow(1).MinWidth(0)
 								})
 
-								ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+								ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 									trailingMetaBadge(cUI, badge)
 									ui.Box(cUI).Shrink(0).Center().Children(func() {
 										icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
@@ -2699,8 +2699,8 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					})
 				})
 
-				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-					ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+					ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 						rescanIc := icons.Refresh
 						rescanBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 							ID:       "ai-add-agent-rescan",
@@ -2741,8 +2741,8 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			}
 
 			// Step 2: environment check + display name
-			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
+				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 					backBtn := bui.IconButton(cUI, icons.ChevronLeft, bui.IconButtonOptions{
 						ID:      "ai-add-agent-back",
 						Label:   theme.Tr("返回选择", "Back"),
@@ -2770,7 +2770,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 			autoBin, hasAutoBin := resolveAutoCLIBinary(string(selKind))
 			installCmd, loginCmd := AgentDriverGuide(selKind)
-			ui.Column(cUI).FillWidth().MinWidth(0).Padding(10, 12).Gap(8).Radius(theme.RadiusMD).
+			ui.Column(cUI).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
 				Background(ais.RailBG).Children(func() {
 				statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
 				var actionCmd, tag, binPath string
@@ -2845,7 +2845,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				})
 
 				if actionCmd != "" {
-					cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+					cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 						Padding(6, 10)
 					if theme.GlassShellEnabled() {
 						g := pal.Glass(false)
@@ -2873,8 +2873,8 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				}
 			})
 
-			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
-				ui.Column(cUI.Key("ai-add-agent-name-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
+			ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+				ui.Column(cUI.Key("ai-add-agent-name-col")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 					ui.Text(cUI, theme.Tr("显示名称", "Display name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
 					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
@@ -2893,13 +2893,13 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			})
 
 			if errMsg != "" {
-				ui.Box(cUI.Key("ai-add-agent-err")).FillWidth().MinWidth(0).Padding(8, 12).Radius(theme.RadiusMD).
+				ui.Box(cUI.Key("ai-add-agent-err")).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
 					Background(pal.DangerSurface).Children(func() {
 					ui.Text(cUI, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
 
-			ui.Row(cUI.Key("ai-add-agent-footer")).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(cUI.Key("ai-add-agent-footer")).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				reLbl := theme.Tr("重新检测", "Verify")
 				if probing {
 					reLbl = theme.Tr("检测中…", "Checking…")
@@ -2917,7 +2917,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					c.runAddAgentProbeAsync()
 				}
 
-				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 					backIc := icons.ArrowLeft
 					backBtn := bui.ActionButton(cUI, "ai-add-agent-step1-btn", theme.Tr("上一步", "Back"), &backIc, bui.ButtonSecondary, false)
 					if backBtn.Clicked() {
@@ -3683,7 +3683,7 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 		ui.Row(cUI.Key("ai-skin-indicator-left")).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			ui.Box(cUI.Key("ai-skin-indicator-dot")).Size(7, 7).Radius(theme.RadiusPill).
 				Background(accent.Alpha(opacity))
-			ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+			ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 				TextColor(pal.Text.Alpha(opacity)).SingleLine()
 		})
 	})

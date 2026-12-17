@@ -567,7 +567,7 @@ func (s *setup) renderAction(c *ui.Context, snap snapshot) {
 			label = s.tr.updating
 		}
 		ui.Box(c).Size(1, theme.Space10).Shrink(0)
-		ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.TextSecondary).SingleLine()
 		ui.Box(c).Size(1, theme.Space4).Shrink(0)
 	case stageDone:
@@ -582,7 +582,7 @@ func (s *setup) renderAction(c *ui.Context, snap snapshot) {
 			s.closeWindow()
 		}
 	case stageError:
-		text := ui.Text(c, snap.errText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+		text := ui.Text(c, snap.errText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(pal.Danger).Ellipsis("…")
 		if theme.GlassShellEnabled() {
 			text.FillWidth().MinWidth(0).MaxLines(2).TextAlign(ui.Center)

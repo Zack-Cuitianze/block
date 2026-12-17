@@ -770,7 +770,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	internalui.WindowTitleBarRow(ctx).DragWindow().Children(func() {
 		// Left: macOS clearance + divider + export-back
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
-			Padding(0, 8, 0, leftLead).Gap(10).Children(func() {
+			Padding(0, 8, 0, leftLead).Gap(theme.Space10).Children(func() {
 			if showTrafficLights {
 				internalui.VDivider(ctx, theme.Space16)
 			}
@@ -785,7 +785,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		})
 
 		// Center: icon + Title + 导出预览
-		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(8).Center().Gap(8).Clip().DragWindow().Children(func() {
+		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(theme.Space8).Center().Gap(theme.Space8).Clip().DragWindow().Children(func() {
 			icons.Draw(ctx, icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
 			internalui.FadeText(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if !compact {
@@ -807,7 +807,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			rightPr = tb.Right + 8
 		}
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
-			Justify(ui.End).Padding(0, rightPr, 0, 8).Children(func() {
+			Justify(ui.End).Padding(0, rightPr, 0, theme.Space8).Children(func() {
 			if !compact && dimBadge != "" {
 				ui.Row(ctx).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 					internalui.SemanticTag(ctx, internalui.TagOptions{
@@ -908,14 +908,14 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
 			caption := theme.Tr("导出预览", "Export preview")
 			titleW, _ := ctx.MeasureText(0, ui.Span{Text: title, Size: theme.FontSmall, Weight: theme.WeightControl})
-			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontMeta, Weight: theme.WeightControl})
+			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontSmall, Weight: theme.WeightControl})
 			captionW := captionTextW + 2*theme.Space6
 			dimW := float32(0)
 			if dimBadge != "" {
-				badgeTextW, _ := ctx.MeasureText(0, ui.Span{Text: dimBadge, Size: theme.FontMeta, Weight: theme.WeightMono})
+				badgeTextW, _ := ctx.MeasureText(0, ui.Span{Text: dimBadge, Size: theme.FontSmall, Weight: theme.WeightMono})
 				dimW = badgeTextW + 2*theme.Space6 + 2*theme.Space12 + theme.Space8
 				if dimDetail != "" {
-					detailW, _ := ctx.MeasureText(0, ui.Span{Text: dimDetail, Size: theme.FontMeta})
+					detailW, _ := ctx.MeasureText(0, ui.Span{Text: dimDetail, Size: theme.FontSmall})
 					dimW += theme.Space6 + detailW
 				}
 			}
@@ -967,7 +967,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 						})
 						if dimDetail != "" {
 							ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
-								FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+								FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 								MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 						}
 					})
@@ -1013,7 +1013,7 @@ func (c *Controller) renderSidebar(
 			if glassShell {
 				colGap = theme.GlassGroupGap
 			}
-			ui.Column(ctx).FillWidth().Padding(16).Gap(colGap).Children(func() {
+			ui.Column(ctx).FillWidth().Padding(theme.Space16).Gap(colGap).Children(func() {
 				// 1. Format selector
 				renderOptionSection(ctx, pal, theme.Tr("导出格式", "Format"), func() {
 					c.renderFormatBar(ctx, pal, format)
@@ -1035,7 +1035,7 @@ func (c *Controller) renderSidebar(
 
 				// 3. Paper Theme (Light/Dark + 2x3 swatch grid)
 				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper theme"), func() {
-					ui.Column(ctx).FillWidth().Gap(8).Children(func() {
+					ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 						darkIdx := 0
 						if style.IsDark() {
 							darkIdx = 1
@@ -1054,7 +1054,7 @@ func (c *Controller) renderSidebar(
 				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page elements"), func() {
 					elems := ui.Column(ctx).FillWidth()
 					if !glassShell {
-						elems.Padding(2, 12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
+						elems.Padding(theme.Space2, theme.Space12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
 					}
 					elems.Children(func() {
 						stVal := showTitle
@@ -1088,7 +1088,7 @@ func (c *Controller) renderSidebar(
 									c.ToggleAIDeco()
 								}
 								if !aiReady {
-									ui.Box(ctx.Key("export-ai-unready")).FillWidth().Padding(0, 0, 8, 0).Children(func() {
+									ui.Box(ctx.Key("export-ai-unready")).FillWidth().Padding(0, 0, theme.Space8, 0).Children(func() {
 										ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
 											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 									})
@@ -1103,7 +1103,7 @@ func (c *Controller) renderSidebar(
 		})
 
 		// Pinned Footer
-		footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(14, 16).Gap(10).
+		footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(theme.Space12, theme.Space16).Gap(theme.Space10).
 			BorderWidth(1, 0, 0, 0)
 		if glassShell {
 			footer.BorderWidth(0.5, 0, 0, 0).BorderColor(pal.Glass(false).SlabBorder)
@@ -1182,7 +1182,7 @@ func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, conte
 		})
 		return
 	}
-	ui.Column(ctx).FillWidth().Gap(8).Children(func() {
+	ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 		ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 		content()
 	})
@@ -1244,9 +1244,9 @@ func (c *Controller) renderFormatBar(ctx *ui.Context, pal theme.Palette, current
 
 func (c *Controller) renderStyleGrid(ctx *ui.Context, pal theme.Palette, current model.ExportTheme) {
 	items := ThemeGroup(current.IsDark())
-	ui.Column(ctx).FillWidth().Gap(8).Children(func() {
+	ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 		for row := 0; row < len(items); row += 2 {
-			ui.Row(ctx).FillWidth().Gap(8).Children(func() {
+			ui.Row(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 				for col := 0; col < 2 && row+col < len(items); col++ {
 					st := items[row+col]
 					if c.renderSwatchCard(ctx, pal, st, st == current) {
@@ -1361,7 +1361,7 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	next := text
 	focused := false
-	ui.Box(ctx).FillWidth().Padding(0, 0, 10, 0).Children(func() {
+	ui.Box(ctx).FillWidth().Padding(0, 0, theme.Space10, 0).Children(func() {
 		frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 			ID:          "export-watermark-text",
 			Placeholder: "cooool.top",
@@ -1383,8 +1383,8 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 	next := hint
 	regen := false
 	focused := false
-	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
-		ui.Row(ctx).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(ctx).FillWidth().Padding(0, 0, theme.Space10, 0).Gap(theme.Space8).Children(func() {
+		ui.Row(ctx).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 				ID:          "export-ai-hint",
 				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),

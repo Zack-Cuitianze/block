@@ -1568,7 +1568,7 @@ func (h *PageHistoryView) Render(
 	root.Children(func() {
 		glassShell := theme.GlassShellEnabled()
 		blockui.WindowTitleBarRow(c).Children(func() {
-			left := ui.Row(c).FillHeight().Shrink(0).Padding(0, 12, 0, leftLead).AlignItems(ui.Center).Gap(8).DragWindow()
+			left := ui.Row(c).FillHeight().Shrink(0).Padding(0, theme.Space12, 0, leftLead).AlignItems(ui.Center).Gap(theme.Space8).DragWindow()
 			if !glassShell {
 				left.BorderWidth(0, 1, 0, 0).BorderColor(pal.SidebarBorder)
 			}
@@ -1582,8 +1582,8 @@ func (h *PageHistoryView) Render(
 				}
 			})
 
-			center := ui.Row(c).Grow(1).MinWidth(16).FillHeight().PaddingX(12).AlignItems(ui.Center).
-				Justify(ui.SpaceBetween).Gap(10).Clip().DragWindow()
+			center := ui.Row(c).Grow(1).MinWidth(16).FillHeight().PaddingX(theme.Space12).AlignItems(ui.Center).
+				Justify(ui.SpaceBetween).Gap(theme.Space10).Clip().DragWindow()
 			blockui.Probe(center, "history-titlebar-drag")
 			center.Children(func() {
 				noteName := noteDisplayTitle(h.NotePath, false)
@@ -1602,7 +1602,7 @@ func (h *PageHistoryView) Render(
 				}
 			})
 
-			right := ui.Row(c).FillHeight().Shrink(0).Padding(0, trailingPad, 0, 0).AlignItems(ui.Center).Gap(8)
+			right := ui.Row(c).FillHeight().Shrink(0).Padding(0, trailingPad, 0, 0).AlignItems(ui.Center).Gap(theme.Space8)
 			right.Children(func() {
 				modeIdx := 0
 				if h.Mode == "clean" {
@@ -1656,13 +1656,13 @@ func (h *PageHistoryView) Render(
 			leftWrap := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(pal.Paper)
 			leftWrap.Children(func() {
 				if h.ExternalConflict {
-					bannerMarginX := float32(28)
+					bannerMarginX := theme.Space24
 					if narrowHist {
-						bannerMarginX = 16
+						bannerMarginX = theme.Space16
 					}
-					ui.Row(c).FillWidth().MinWidth(0).Margin(12, bannerMarginX, 0, bannerMarginX).Padding(10, 12, 10, 14).
+					ui.Row(c).FillWidth().MinWidth(0).Margin(theme.Space12, bannerMarginX, 0, bannerMarginX).Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
 						Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
 						ui.Text(c, theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						refIc := icons.Refresh
@@ -1702,16 +1702,16 @@ func (h *PageHistoryView) Render(
 					return
 				}
 
-				previewCol := blockui.Scroll(c.Key("history-diff-scroll"), &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
+				previewCol := blockui.Scroll(c.Key("history-diff-scroll"), &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space24, previewPadX, 2*theme.Space20, previewPadX).Background(pal.Paper)
 				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()
 				previewCol.Children(func() {
 					c.Key("history-stage:" + h.Mode)
-					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(8).MarginX(0)
+					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(theme.Space8).MarginX(0)
 					inner.Children(func() {
 						if len(h.Entries) == 0 {
-							ui.Column(c).FillWidth().PaddingY(48).Center().Gap(10).Children(func() {
+							ui.Column(c).FillWidth().PaddingY(2*theme.Space24).Center().Gap(theme.Space10).Children(func() {
 								icons.Duo(c, icons.History, 36, true)
 								ui.Text(c, theme.Tr("当前笔记还没有历史版本快照（保存修改后自动生成）", "No history snapshots recorded for this note yet.")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
@@ -1719,7 +1719,7 @@ func (h *PageHistoryView) Render(
 							return
 						}
 						if errMsg != "" {
-							ui.Column(c).FillWidth().Padding(16).Radius(theme.RadiusMD).Background(pal.DangerSurface).Gap(8).Children(func() {
+							ui.Column(c).FillWidth().Padding(theme.Space16).Radius(theme.RadiusMD).Background(pal.DangerSurface).Gap(theme.Space8).Children(func() {
 								ui.Text(c, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 								retryBtn := blockui.BtnRetry(c, "history-retry", blockui.PresetOptions{})
 								if retryBtn.Clicked() && onRetry != nil {
@@ -1729,7 +1729,7 @@ func (h *PageHistoryView) Render(
 							return
 						}
 						if isLoading && len(diffLines) == 0 {
-							ui.Column(c).FillWidth().PaddingY(40).Center().Children(func() {
+							ui.Column(c).FillWidth().PaddingY(2*theme.Space20).Center().Children(func() {
 								ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
 									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
@@ -1784,9 +1784,9 @@ func (h *PageHistoryView) Render(
 								bg = pal.DiffDelBG
 								fg = pal.DiffDelFG
 							}
-							row := ui.Row(c).FillWidth().MinWidth(0).Padding(3, 10, 3, 10).Radius(theme.RadiusXS).Background(bg)
+							row := ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space4, theme.Space10, theme.Space4, theme.Space10).Radius(theme.RadiusXS).Background(bg)
 							row.Children(func() {
-								ui.Text(c, prefix+dl.Text).Font(codeFont).FontSize(theme.FontBody).LineHeight(1.5).TextColor(fg).Grow(1).MinWidth(0)
+								ui.Text(c, prefix+dl.Text).Font(codeFont).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).Grow(1).MinWidth(0)
 							})
 							if rb := row.Bounds(); rb.H > 0 {
 								measured := rb.H + diffRowGap
@@ -1820,13 +1820,13 @@ func (h *PageHistoryView) Render(
 				Transition(blockui.DockedPanelTransition(true))
 			blockui.Probe(side, "history-timeline")
 			side.Children(func() {
-				ui.Row(c).FillWidth().Height(38).PaddingX(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+				ui.Row(c).FillWidth().Height(38).PaddingX(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 					BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries))).
 						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 				})
-				blockui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(8).Children(func() {
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
+				blockui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(theme.Space8).Children(func() {
+					ui.Column(c).FillWidth().Gap(theme.Space4).Children(func() {
 						for ix, entry := range h.Entries {
 							entry := entry
 							sel := entry.ID == h.SelectedID
@@ -1836,7 +1836,7 @@ func (h *PageHistoryView) Render(
 							if strings.TrimSpace(lbl) == "" {
 								lbl = fmt.Sprintf("%d B", entry.Size)
 							}
-							btn := ui.ButtonBase(c).FillWidth().Padding(8, 10, 8, 10).Radius(theme.RadiusMD).
+							btn := ui.ButtonBase(c).FillWidth().Padding(theme.Space8, theme.Space10, theme.Space8, theme.Space10).Radius(theme.RadiusMD).
 								Cursor(ui.CursorPointer).Label(lbl).
 								Transition(blockui.CascadeItemTransition(ix, true))
 							if sel && h.revealSelected {
@@ -1847,7 +1847,7 @@ func (h *PageHistoryView) Render(
 							rowPress := btn.Pressed()
 							blockui.ChoiceRowSurface(btn, sel, rowHover, rowPress, false)
 							btn.Children(func() {
-								col := ui.Column(c).FillWidth().Gap(3)
+								col := ui.Column(c).FillWidth().Gap(theme.Space4)
 								col.Children(func() {
 									ts := formatSnapshotTime(entry.Timestamp, "01-02 15:04:05")
 									ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
@@ -1868,7 +1868,7 @@ func (h *PageHistoryView) Render(
 	// 3. Restore confirmation modal overlay.
 	title := fmt.Sprintf(theme.Tr("恢复到「%s」？", `Restore to "%s"?`), h.selectedTimestamp())
 	blockui.ModalCard(c, "history-confirm-modal", title, &h.ConfirmOpen, 400, 0, func() {
-		ui.Column(c).FillWidth().Padding(20).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(theme.Space20).Gap(theme.Space12).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 				btn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{ID: "history-restore-close", Label: theme.Tr("关闭", "Close")})
@@ -1877,7 +1877,7 @@ func (h *PageHistoryView) Render(
 				}
 			})
 			ui.Text(c, theme.Tr("当前内容会保留在历史中。", "Current content will be retained in history.")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
+			ui.Row(c).FillWidth().Justify(ui.End).Gap(theme.Space8).Children(func() {
 				cancelBtn := blockui.BtnCancel(c, "history-cancel-restore", blockui.PresetOptions{})
 				if cancelBtn.Clicked() {
 					h.ConfirmOpen = false

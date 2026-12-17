@@ -2814,7 +2814,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 			}
 
-			hintSpan := ui.Span{Text: hintText, Size: theme.FontMeta, Weight: theme.WeightControl, Color: hintColor}
+			hintSpan := ui.Span{Text: hintText, Size: theme.FontSmall, Weight: theme.WeightControl, Color: hintColor}
 			hw, hh := p.MeasureText(0, hintSpan)
 
 			contentW := max(tw, hw)

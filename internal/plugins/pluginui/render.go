@@ -308,7 +308,7 @@ func renderPageCardsWithScope(
 							badge.Background(pal.Selected)
 						}
 						badge.Children(func() {
-							ui.Text(c, cd.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							ui.Text(c, cd.Badge).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 						})
 					}
@@ -942,7 +942,7 @@ func renderItem(
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).
 							Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
 							Radius(theme.RadiusLG).Background(bg).Border(1, border).Children(func() {
-							bui.FadeText(c, m.Label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							bui.FadeText(c, m.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(labelCol)
 							ui.Text(c, m.Value).Font("monospace").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 								FontWeight(theme.WeightControl).TextColor(valCol).SingleLine().Ellipsis("…")
@@ -1473,7 +1473,7 @@ func renderLogTimeline(
 									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
 										Background(pal.Card).Border(1, spanBadgeBorder).
 										AlignItems(ui.Center).Shrink(0).Children(func() {
-										ui.Text(c, e.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										ui.Text(c, e.Badge).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 									})
 								}
@@ -1502,7 +1502,7 @@ func renderLogTimeline(
 									for _, det := range e.Details {
 										ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
 											Background(pal.Card).AlignItems(ui.Center).Shrink(0).Children(func() {
-											ui.Text(c, det).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											ui.Text(c, det).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												TextColor(pal.TextSecondary).SingleLine()
 										})
 									}
@@ -1544,12 +1544,12 @@ func renderLogTimeline(
 								if toneLower == "danger" || toneLower == "error" {
 									statusColor = pal.Danger
 								}
-								ui.Text(c, e.Status).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								ui.Text(c, e.Status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									TextColor(statusColor).Shrink(0).SingleLine()
 							}
 						})
 						if strings.TrimSpace(e.SubText) != "" {
-							bui.FadeText(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							bui.FadeText(c, e.SubText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(pal.TextSecondary).MinWidth(0)
 						}
 						if len(e.Tags) > 0 {
@@ -1557,7 +1557,7 @@ func renderLogTimeline(
 								for _, tag := range e.Tags {
 									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
 										Background(pal.Shell).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-										bui.FadeText(c, tag).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										bui.FadeText(c, tag).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(pal.Text).Shrink(1).MinWidth(0)
 									})
 								}
@@ -1644,7 +1644,7 @@ func renderLogThumbZoomOverlay(
 		if docked {
 			cardW, cardH := drawW+pad*2, drawH+pad*2
 			if hasCaption {
-				cardH += theme.Space6 + theme.LineMeta
+				cardH += theme.Space6 + theme.LineSmall
 			}
 			vp := ui.Rect{X: hostVP.X, Y: 0, W: hostVP.W, H: vpH}
 			spec := bui.PlaceBelow(thumbRect).WithViewport(vp).WithGap(theme.Space6)
@@ -1669,12 +1669,12 @@ func renderLogThumbZoomOverlay(
 			if hasCaption {
 				ui.Row(c).Width(drawW).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					if strings.TrimSpace(fileName) != "" {
-						ui.Text(c, fileName).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, fileName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 					}
 					if sw > 0 && sh > 0 {
 						dims := fmt.Sprintf("%d×%d", int(math.Round(float64(sw))), int(math.Round(float64(sh))))
-						ui.Text(c, dims).Font("monospace").FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, dims).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 					}
 				})
@@ -1981,7 +1981,7 @@ func renderLogEntries(
 						bui.FadeText(c, e.Title).FontSize(titleSize).FixedLineHeight(titleLine).
 							TextColor(pal.Text).MinWidth(0).Shrink(1)
 						if strings.TrimSpace(e.SubText) != "" {
-							bui.FadeText(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							bui.FadeText(c, e.SubText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								TextColor(pal.TextSecondary).MinWidth(0).Shrink(2)
 						}
 					})
@@ -2000,7 +2000,7 @@ func renderLogEntries(
 									switch {
 									case isCopied:
 										icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Success))
-										ui.Text(c, theme.Tr("已复制", "Copied")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										ui.Text(c, theme.Tr("已复制", "Copied")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											FontWeight(theme.WeightControl).TextColor(pal.Success).SingleLine()
 									case strings.TrimSpace(e.Status) != "":
 										if spec.HasBox && showDot {
@@ -2010,7 +2010,7 @@ func renderLogEntries(
 										if toneLower == "danger" || toneLower == "error" {
 											statusCol = pal.Danger
 										}
-										ui.Text(c, e.Status).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										ui.Text(c, e.Status).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(statusCol).SingleLine().Ellipsis("…")
 									case canCopy && rowHovered:
 										icons.Draw(c, icons.Copy, theme.IconMicro, pal.MinimalIconColors(pal.TextSecondary))
@@ -2196,8 +2196,8 @@ func renderPreviewCards(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginP
 						Padding(theme.Space12, theme.Space16).Gap(theme.Space8).
 						Radius(theme.RadiusMD).Background(cardBG).Border(1, pcol.CardBorder).Children(func() {
 						if strings.TrimSpace(card.Badge) != "" {
-							ui.Text(c, card.Badge).Font("monospace").FontSize(theme.FontMeta).
-								FixedLineHeight(theme.LineMeta).TextColor(pcol.MutedFG).SingleLine()
+							ui.Text(c, card.Badge).Font("monospace").FontSize(theme.FontSmall).
+								FixedLineHeight(theme.LineSmall).TextColor(pcol.MutedFG).SingleLine()
 						}
 						bui.FadeText(c, card.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 							FontWeight(theme.WeightControl).TextColor(pcol.AccentFG)
@@ -2230,7 +2230,7 @@ func renderPreviewDiff(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPr
 		if strings.TrimSpace(pv.After) != "" {
 			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
 				Radius(theme.RadiusMD).Background(pcol.AfterBG).Border(1, pal.Hairline).Children(func() {
-				ui.Text(c, theme.Tr("处理后", "After")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, theme.Tr("处理后", "After")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.Accent)
 				for _, ln := range splitPreviewLines(pv.After, 6) {
 					ui.Text(c, ln).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)

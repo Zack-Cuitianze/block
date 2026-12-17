@@ -338,7 +338,7 @@ func renderStoreChangelogCard(
 				ui.Column(c.Key("store-cl-sec-" + ver + "-" + grp.id)).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).AlignItems(ui.Center).
 						Radius(theme.RadiusSM).Background(grp.bg).Shrink(0).Children(func() {
-						ui.Text(c, grp.title).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, grp.title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightControl).TextColor(grp.fg).SingleLine()
 					})
 					renderStoreChangelogBullets(c, ver+"-"+grp.id, grp.items, pal)

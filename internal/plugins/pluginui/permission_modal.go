@@ -572,7 +572,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 									bui.MetaBadge(ctx, fromVer)
 								})
 								ui.Text(ctx, "→").
-									FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							}
 							ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
@@ -636,7 +636,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					catTitle := plugins.PermissionCategoryLabel(cat, locale)
 					ui.Column(ctx.Key("perm-cat-" + string(cat))).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 						ui.Text(ctx, catTitle).
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).
 							MinWidth(0).SingleLine()
 
@@ -672,15 +672,15 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 									if examples := plugins.PermissionImpactExamples(p, locale); len(examples) > 0 {
 										ui.Column(ctx).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
 											ui.Text(ctx, theme.Tr("可能的效果：", "What it could do:")).
-												FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+												FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 												FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).MinWidth(0)
 											for _, ex := range examples {
 												ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
-													ui.Row(ctx).Height(theme.LineMeta).AlignItems(ui.Center).Shrink(0).Children(func() {
+													ui.Row(ctx).Height(theme.LineSmall).AlignItems(ui.Center).Shrink(0).Children(func() {
 														ui.Box(ctx).Size(theme.Space4, theme.Space4).
 															Radius(theme.RadiusPill).Background(pal.Placeholder)
 													})
-													ui.Text(ctx, ex).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+													ui.Text(ctx, ex).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 														TextColor(pal.TextSecondary).MinWidth(0).Grow(1).Shrink(1)
 												})
 											}
@@ -688,7 +688,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 									}
 									if p == plugins.PermNetwork && customReason != "" {
 										ui.Text(ctx, theme.Tr("Block 不在进程层拦截联网，此项为插件自述。", "Self-declared by the plugin; Block does not sandbox outbound network access.")).
-											FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 											TextColor(pal.TextSecondary).MinWidth(0)
 									}
 								})
@@ -702,7 +702,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						"部分系统能力首次使用时，操作系统还会弹出原生确认框。",
 						"Some system capabilities will also ask for an OS confirmation on first use.",
 					)).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).MinWidth(0)
 				}
 
@@ -716,7 +716,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						sep = ", "
 					}
 					ui.Text(ctx, theme.Tr("已有权限：", "Already granted: ")+strings.Join(labels, sep)).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).MinWidth(0)
 				}
 			})

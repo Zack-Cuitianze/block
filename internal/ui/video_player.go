@@ -1108,7 +1108,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 									Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG().Alpha(0.16)).
 									Shrink(0).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, st.OSDBadge).
-										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 										FontWeight(theme.WeightControl).
 										TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
 								})
@@ -1452,7 +1452,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				}
 				tray.Children(func() {
 					ui.Text(c, theme.Tr("倍速", "Speed")).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(trayMuted).Margin(0, theme.Space6, 0, 0).SingleLine()
 					for _, rate := range videoPlaybackRates {
 						r := rate
@@ -1489,7 +1489,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						}
 						optBtn.Children(func() {
 							ApplyUIFontFeatures(ui.Text(c, lbl).
-								FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).
 								TextColor(fg).SingleLine(), "tnum")
 						})

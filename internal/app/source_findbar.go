@@ -119,7 +119,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					countColor = pal.Danger
 				}
 				ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontMeta).TextColor(countColor).SingleLine(), "tnum")
+					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontSmall).TextColor(countColor).SingleLine(), "tnum")
 				})
 
 				blockui.VDivider(c, theme.IconChrome).Margin(0, theme.Space2)

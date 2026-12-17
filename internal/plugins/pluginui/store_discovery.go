@@ -114,7 +114,7 @@ func renderStoreNewCard(c *ui.Context, ctrl *Controller, card storeCard, locale,
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				stamp := storeEntryDate(entry, storeSortUpdated)
 				meta := ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, storeAuthorLabel(card)).MinWidth(0).Shrink(1).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					ui.Text(c, storeAuthorLabel(card)).MinWidth(0).Shrink(1).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 					if age := storeUpdateAge(c.Now(), stamp); age != "" {
 						bui.SemanticTag(c, bui.TagOptions{Label: age, Compact: true})

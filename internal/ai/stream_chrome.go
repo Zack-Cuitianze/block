@@ -197,7 +197,7 @@ func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockVie
 		}
 		head.Children(func() {
 			icons.Draw(cUI, icons.TbCode, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-			bui.FadeText(cUI, lang).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+			bui.FadeText(cUI, lang).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 				TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 
 			copyLabel := theme.Tr("复制", "Copy")

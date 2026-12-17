@@ -601,7 +601,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				}
 			}
 			if !p.InSettings && p.PluginToolbarPosition == model.PluginToolbarLeftRail {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 					renderPluginTitlebarButtons(c, p, true, false, availW)
 				})
 			}
@@ -626,7 +626,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				}) {
 					return
 				}
-				crumb := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Center).Gap(4).PaddingX(6).DragWindow()
+				crumb := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space6).DragWindow()
 				crumb.Children(func() {
 					ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
@@ -640,14 +640,14 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 					ui.Box(c).Grow(1).MinWidth(tabDragSpacerW).FillHeight().DragWindow()
 					return
 				}
-				drag := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Center).Gap(5).PaddingX(6).DragWindow()
+				drag := ui.Row(c).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space6).DragWindow()
 				drag.Children(func() {
 					if p.NotebookPath != "" {
 						nbTitle := noteDisplayTitle(p.NotebookPath, true)
 						renderTitlebarNotebookIcon(c, p, nbTitle, drag)
-						blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+						blockui.FadeText(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 					} else {
-						ui.Text(c, "Block").FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						ui.Text(c, "Block").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					}
 				})
 				return

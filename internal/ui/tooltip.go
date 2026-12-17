@@ -147,8 +147,8 @@ func renderTooltipMetaBadge(c *ui.Context, pal theme.Palette, label string, tone
 		Radius(rad).Background(bg).Shrink(0).AlignItems(ui.Center)
 	pill.Children(func() {
 		txt := ui.Text(c, label).
-			FontSize(MenuPx(theme.FontMeta)).
-			FixedLineHeight(MenuPx(theme.LineMeta)).
+			FontSize(MenuPx(theme.FontSmall)).
+			FixedLineHeight(MenuPx(theme.LineSmall)).
 			TextColor(fg).
 			SingleLine()
 		if mono {
@@ -374,7 +374,7 @@ func renderTooltipCardBody(c *ui.Context, tip ui.Element, anchor ui.Element, pal
 				noteMargin := MenuPx(theme.Space2)
 				ui.Box(c.Key("tip-note-div")).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
 				ui.Text(c.Key("tip-note"), note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
-					FixedLineHeight(MenuPx(theme.LineMeta)).TextColor(pal.TooltipSecondaryFG())
+					FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipSecondaryFG())
 			}
 		})
 	})
