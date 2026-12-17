@@ -9,7 +9,6 @@ import (
 	"block/internal/theme"
 	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/video"
 )
 
 const (
@@ -54,8 +53,8 @@ type introStream struct {
 // watchIntroStream moves on to the next source when one fails or stalls, and
 // reports false once none is left.
 func (w *Workspace) watchIntroStream(c *ui.Context, p *introPlayback) bool {
-	s, player := p.stream, p.player
-	if s == nil || s.cancel != nil {
+	s, player := &p.stream, p.player
+	if s.cancel != nil {
 		return true
 	}
 	if player.Err() == nil {
@@ -91,7 +90,7 @@ func (w *Workspace) watchIntroStream(c *ui.Context, p *introPlayback) bool {
 }
 
 func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
-	s := p.stream
+	s := &p.stream
 	for s.next < len(s.sources) {
 		source := s.sources[s.next]
 		s.next++
@@ -113,7 +112,7 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 				s.cancel = nil
 				if (url == "" || !p.switchTo(url)) && !w.openNextIntroSource(p) {
 					w.closeIntroPlayer()
-					w.introPlaybackFailed()
+					w.introPlaybackFailed(p.kind)
 				}
 				w.RequestRedraw()
 			})
@@ -121,23 +120,6 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 		return true
 	}
 	return false
-}
-
-// switchTo replaces the player in place, keeping the viewer's position and
-// sound settings, so the stage never flashes the app underneath.
-func (p *introPlayback) switchTo(url string) bool {
-	player, err := video.OpenURL(url)
-	if err != nil {
-		return false
-	}
-	old := p.player
-	player.SetMuted(old.Muted()).SetVolume(old.Volume()).SetRate(old.Rate()).SetLoop(old.Loop())
-	old.Pause()
-	old.Close()
-	player.Play()
-	p.player = player
-	p.stream.waiting, p.stream.resume = time.Time{}, p.stream.at > 0
-	return true
 }
 
 // introMirrorURL asks the site for a mirror address. The site admits only
@@ -170,19 +152,5 @@ func (w *Workspace) playIntroFilm() {
 		return
 	}
 	m.failed = false
-	sources := introSources(theme.Language())
-	player, err := video.OpenURL(sources[0].url)
-	if err != nil {
-		w.introPlaybackFailed()
-		return
-	}
-	w.showIntroPlayer(player, mindMapFilm)
-	w.introPlayer.stream = &introStream{sources: sources, next: 1}
-}
-
-func (w *Workspace) introPlaybackFailed() {
-	if m := w.mindMapIntro; m != nil {
-		m.failed = true
-	}
-	w.notify(theme.Tr("无法播放思维导图短片，请检查网络后重试", "Unable to play the mind map film. Check your connection and try again."), "error")
+	w.playIntroStream(mindMapFilm, introSources(theme.Language()), false)
 }

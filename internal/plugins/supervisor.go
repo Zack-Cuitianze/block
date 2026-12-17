@@ -426,6 +426,7 @@ func (s *Supervisor) Hydrate() {
 		if listErr == nil {
 			installed = sm.preinstallThemes(installed, s.cfg.LegacyPalette, s.contrib, prefs)
 			installed = sm.preinstallShell(installed)
+			installed = sm.preinstallCollaboration(installed)
 		}
 		wasmEng, err := wasmrt.NewEngine(filepath.Join(sm.CacheRoot, "wasm-cache"))
 		if err != nil {

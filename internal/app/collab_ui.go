@@ -404,13 +404,26 @@ func (w *Workspace) renderCollabOverlay(c *ui.Context, path string, isNote, canS
 		} else if otherCount > 0 {
 			estHeight += bui.MenuPx(44) + bui.MenuPx(float32(min(otherCount, 4))*30)
 		}
-		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{ID: "collab-panel", Spec: spec, Width: bui.MenuPx(collabPanelWidth), EstHeight: estHeight, Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss}, func(card ui.Element, layout bui.FloatingMenuLayout) {
+		// Keep the film in view when the QR code or guest list grows. Only
+		// the controls below it scroll, including when replay starts at the bottom.
+		introHeight := float32(0)
+		if wc.hasIntro() {
+			introHeight = bui.MenuPx(collabIntroHeight + theme.Space10)
+		}
+		if activeFolder != nil || wc.notes[cleanPath] != nil {
+			estHeight += bui.MenuPx(theme.HeightLarge)
+		}
+		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+			ID: "collab-panel", Spec: spec, Width: bui.MenuPx(collabPanelWidth), EstHeight: estHeight + introHeight,
+			Role: ui.RoleDialog, NoPadding: true, OnClose: dismiss,
+		}, func(card ui.Element, layout bui.FloatingMenuLayout) {
 			card.Label(theme.Tr("协同工作", "Collaboration")).Children(func() {
-				if layout.MaxHeight < estHeight {
-					bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight).Children(func() { wc.renderPanel(c, cleanPath, dismiss) })
-				} else {
-					wc.renderPanel(c, cleanPath, dismiss)
+				if introHeight > 0 {
+					wc.renderIntro(c)
 				}
+				bui.Scroll(c.Key("collab-panel-scroll")).Column().FillWidth().MaxHeight(layout.MaxHeight - introHeight).Children(func() {
+					wc.renderPanel(c, cleanPath, dismiss)
+				})
 			})
 		})
 	})
@@ -845,20 +858,22 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			wc.w.OpenSettings(wc.w.modals.CollabTab)
 		}
 		hostActiveCard := n != nil && !guest
-		ui.Column(c).FillWidth().Padding(theme.Space12, theme.Space12).Gap(theme.Space10).Children(func() {
+		ui.Column(c).FillWidth().Padding(theme.Space12).Gap(theme.Space10).Children(func() {
 			ui.Row(c).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				ic := pal.DuoIconColors(pal.TextSecondary)
-				if ready {
-					ic = pal.LitDuoIconColors(pal.Accent)
+				if n != nil {
+					ic := pal.DuoIconColors(pal.TextSecondary)
+					if ready {
+						ic = pal.LitDuoIconColors(pal.Accent)
+					}
+					icons.DrawAnimated(c, icons.Collab, theme.IconRow, ic, ready)
 				}
-				icons.DrawAnimated(c, icons.Collab, theme.IconRow, ic, ready)
-				bui.FadeText(c, heading).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
-				if hostActiveCard {
+				bui.FadeText(c, heading).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
+				if !guest {
 					if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{ID: "collab-settings", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("协同设置", "Settings"), Tooltip: theme.Tr("协同设置", "Settings"), ChromeHover: true}).Clicked() {
 						openNoteSettings()
 					}
 				}
-				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
+				if !wc.hasIntro() && bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "collab-dismiss", Size: theme.IconButtonBox, IconSize: theme.IconInline, Label: theme.Tr("收起协同", "Close"), ChromeHover: true}).Margin(0, -theme.Space4, 0, 0).Clicked() {
 					dismiss()
 				}
 			})
@@ -867,7 +882,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				if activeProblem != "" {
 					fg = pal.Danger
 				}
-				ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap()
+				ui.Text(c, desc).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg).FillWidth().Wrap().Margin(-theme.Space6, 0, 0, 0)
 			}
 			roleIdx := 0
 			if readOnlyDefault {
@@ -940,28 +955,23 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 			} else {
 				if !guest {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-						ui.Text(c, theme.Tr("默认权限", "Access")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-						ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-							if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
-								{Label: theme.Tr("允许编辑", "Can edit")},
-								{Label: theme.Tr("只读", "View only")},
-							}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
-								nextRole := collab.RoleEdit
-								if roleIdx == 1 {
-									nextRole = collab.RoleView
-								}
-								wc.mgr.SetDefaultRole(nextRole)
-								if n != nil {
-									n.client.SetDefaultRole(nextRole)
-								}
-							}
-						})
-					})
+					if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
+						{Label: theme.Tr("允许编辑", "Can edit")},
+						{Label: theme.Tr("只读", "View only")},
+					}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightControl}) {
+						nextRole := collab.RoleEdit
+						if roleIdx == 1 {
+							nextRole = collab.RoleView
+						}
+						wc.mgr.SetDefaultRole(nextRole)
+						if n != nil {
+							n.client.SetDefaultRole(nextRole)
+						}
+					}
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if n == nil || retry || busy {
-						label := theme.Tr("开启协同并复制链接", "Share and Copy Link")
+						label := theme.Tr("复制链接", "Copy Link")
 						icon := icons.TbLink
 						style := bui.ButtonPrimary
 						switch {
@@ -971,7 +981,19 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 							label = theme.Tr("立即重试", "Retry")
 							icon = icons.Refresh
 						}
-						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "collab-invite", Label: label, Leading: &icon, Style: style, Loading: busy, Height: theme.ModalButtonHeight, Pill: true, Grow: 1, Truncate: true})
+						action := label
+						if n == nil {
+							action = theme.Tr("开启协同并复制链接", "Start sharing and copy link")
+							if public {
+								label = theme.Tr("开启公网协同并复制链接", "Share online and copy link")
+								action = label
+							}
+						}
+						button := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+							ID: "collab-invite", Label: label, AccessibilityLabel: action,
+							Leading: &icon, Style: style, Loading: busy, Height: theme.HeightControl + theme.Space2,
+							Pill: true, Grow: 1, Truncate: true,
+						})
 						if button.Clicked() && !busy {
 							if n == nil {
 								wc.start(path)
@@ -1055,37 +1077,32 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 		wc.renderActiveNotesList(c, listFolders, listPaths, path == "" && activeFolder == nil, dismiss)
 	}
 
-	// Compact Version B cards already place Settings in the header and Stop at the bottom.
-	showLegacyFooter := activeFolder == nil && (n == nil || guest)
-	if showLegacyFooter {
-		bui.MenuDivider(c, pal.Hairline, 0)
-		footer := ui.Row(c).FillWidth().Gap(theme.Space8).AlignItems(ui.Center)
-		if guest {
-			footer.Padding(theme.Space10, theme.Space16)
-		} else {
-			footer.Padding(theme.Space4, theme.Space12, theme.Space4, theme.Space16)
-		}
-		footer.Children(func() {
-			ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).Wrap()
-			if !guest {
-				icon := icons.LinkOpen
-				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:          "collab-settings",
-					Label:       theme.Tr("协同设置", "Settings"),
-					Leading:     &icon,
-					Style:       bui.ButtonLink,
-					Height:      theme.HeightCompact,
-					PaddingX:    theme.Space4,
-					CompactText: true,
-				}).Clicked() {
-					dismiss()
-					wc.returnOpen = true
-					wc.returnTo = path
-					wc.w.OpenSettings(wc.w.modals.CollabTab)
-				}
+	bui.MenuDivider(c, pal.Hairline, 0)
+	ui.Row(c.Key("collab-footer")).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).
+		Padding(theme.Space4, theme.Space12).MinHeight(theme.HeightLarge).Children(func() {
+		if path == "" && activeFolder == nil {
+			if bui.IconButton(c, icons.Sliders, bui.IconButtonOptions{
+				ID: "collab-settings", Tooltip: theme.Tr("协同设置", "Settings"), Variant: bui.IconPlain,
+			}).Clicked() {
+				dismiss()
+				wc.returnOpen = true
+				wc.returnTo = path
+				wc.w.OpenSettings(wc.w.modals.CollabTab)
 			}
-		})
-	}
+		}
+		if path != "" && activeFolder == nil && (n == nil || snap.Phase == collab.PhaseConnected) {
+			ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Success)
+		}
+		ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).Wrap()
+		if !wc.hasIntro() {
+			if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				ID: "collab-intro-replay", Label: theme.Tr("回看演示", "Watch demo"),
+				Style: bui.ButtonLink, Height: theme.HeightCompact, PaddingX: theme.Space4, CompactText: true,
+			}).Clicked() {
+				wc.playIntro()
+			}
+		}
+	})
 }
 
 func formatGuestLastSeen(t time.Time) string {

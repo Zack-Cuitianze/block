@@ -7,27 +7,13 @@ import (
 
 	"block/internal/files"
 	"block/internal/plugins"
-	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
-
-const collabNoticeID = "collaboration-in-store"
 
 // A release opts in with one stable ID. Leave the ID unchanged across builds,
 // languages and channels, or return an empty ID for a silent release.
 func (w *Workspace) releaseNotice() (string, plugins.ToastRequest) {
-	entry := plugins.CollaborationEntry()
-	if w.Plugins().IsInstalled(entry.ID) {
-		// Retire the announcement even if the user later removes the plugin.
-		return collabNoticeID, plugins.ToastRequest{}
-	}
-	return collabNoticeID, plugins.ToastRequest{
-		Message: theme.Tr("一起编辑同一篇笔记", "Edit a note together"),
-		Body:    theme.Tr("安装「协同工作」，就能邀请同一局域网的伙伴实时编辑。", "Install Collaboration to edit a note with others on your local network."),
-		Tone:    "info", Icon: &entry.Icon,
-		Action:   &plugins.ToastAction{ID: "open-collaboration", Label: theme.Tr("在应用商店查看", "View in App Store")},
-		OnAction: func() { w.OpenPluginStoreSource(entry.ID) },
-	}
+	return "", plugins.ToastRequest{}
 }
 
 // Claim before drawing, never on dismissal. Atomic creation arbitrates between

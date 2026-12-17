@@ -51,7 +51,7 @@
 
 | 边界 | 当前行为与源码入口 |
 | --- | --- |
-| 实时协作 `block-collab` | 从商店安装并启用内置包后，从笔记顶栏或侧栏发起协作。默认局域网，也可自建中继。`collaboration.go` 校验内置来源、启用状态并排除开发包。同名 JS 包无法激活。入口见 `internal/app/workspace.go`、`collab_ui.go`、`collab_sync.go`，传输和加密见 `internal/collab/` |
+| 实时协作 `block-collab` | 内置包默认启用，由用户在笔记顶栏或侧栏主动发起协作。打开面板或观看按需在线播放的演示不会开始共享。默认局域网，也可自建中继。`collaboration.go` 校验内置来源、启用状态并排除开发包。同名 JS 包无法激活。入口见 `internal/app/workspace.go`、`collab_ui.go`、`collab_sync.go`，传输和加密见 `internal/collab/` |
 | 内置分发和默认外壳 | `preinstalled.go` 和 `preinstalled/index.json` 管理 `block-ocean` 首装、升级和旧偏好迁移。`shell_packages.go` 在 Windows/Linux 注册 `block-solid-shell` 和 `block-glass-shell`，符合条件时一次性预装实心包，尊重已选主题。`internal/theme/glass.go` 决定平台默认值。商店仓和内嵌副本分开更新 |
 | 已下架或失效的示例 | `block-titlebar` 的 `titlebar_manager`、`host.titlebar.get_items`、`host.titlebar.set_hidden` 已不在公开协议中。自己的按钮用 `titlebar_buttons` 和 `host.titlebar.set_button`。`block-mindmap` 的 Python `entry.command` 已退役，直接用内置 `mindmap` 代码块。`block-lang-gomod` 的 `gomod`、`gosum` 和 `block-lang-plist` 的 `plist` 已内置，见 `builtin_langs.go`。`block-dot-matrix` 仅见下架名单，纸纹查 `block-canvas-dots` |
 | 新控件、命令来源、事件或权限 | 清单与校验见 `manifest.go`、`contrib.go`，控件见 `pluginui/`，回调和调度见 `runtime.go`、`supervisor.go`。新宿主调用还需在对应 `host_*.go`、`internal/app/plugin_host_*.go` 接线，并更新 `apiref*.go`。菜单或快捷键实际调用见 `internal/app/workspace.go` 的 `RunCommandAsync` |

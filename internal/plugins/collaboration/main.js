@@ -11,7 +11,7 @@ serve((method, params) => {
   return { page: {
     title: tr('协同工作', 'Collaboration'),
     cards: [{ id: 'sharing', title: tr('共享笔记', 'Share a note'), items: [{ kind: 'kv', rows: [
-      { label: tr('发起邀请', 'Invite'), value: tr('打开笔记，选择右上角的「工具 → 协同工作」', 'Open a note and choose Tools → Collaboration') },
+      { label: tr('发起邀请', 'Invite'), value: tr('打开笔记，点击右上角的协同工作图标', 'Open a note and click Collaboration in the top right') },
       { label: tr('结束共享', 'Stop sharing'), value: tr('右键点击笔记，选择「结束协同」', 'Right-click the note and choose End Sharing') },
     ] }] }],
   } };

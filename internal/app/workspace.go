@@ -8757,6 +8757,10 @@ func (w *Workspace) Render(c *ui.Context) {
 // renderFullWindowStage owns the window frame and overlays. A page only
 // renders its content, including for a plugin backed by a native WebView.
 func (w *Workspace) renderFullWindowStage(c *ui.Context, stage windowCornerStage, id string, render func()) {
+	// This stage replaces the workspace, including any inline video.
+	if w.collab != nil && w.collab.panelOpen {
+		w.collab.closePanel()
+	}
 	w.mu.Lock()
 	w.wasFullWindowStage = true
 	w.mu.Unlock()

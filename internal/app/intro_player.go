@@ -1,9 +1,12 @@
 package app
 
 import (
+	"time"
+
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 )
 
 type introKind string
@@ -20,21 +23,66 @@ type introPlayback struct {
 	controls bui.VideoControlState
 	theater  bui.VideoTheaterState
 	kind     introKind
-	stream   *introStream // nil for a film built into the app
+	stream   introStream
+	inline   bool // return to the collaboration panel when leaving the theater
 }
 
-func (w *Workspace) showIntroPlayer(player *ui.VideoPlayer, kind introKind) {
-	w.introPlayer = &introPlayback{
-		player: player, kind: kind,
-		theater: bui.VideoTheaterState{Active: true},
+// Only a play or replay action may create a player or connect to a film source.
+func (w *Workspace) playIntroStream(kind introKind, sources []introSource, inline bool) {
+	if w.introPlayer != nil {
+		return
 	}
-	player.SetMuted(false).SetLoop(false).Play()
-	w.RequestRedraw()
+	for i, source := range sources {
+		if source.ticket {
+			continue
+		}
+		player, err := video.OpenURL(source.url)
+		if err != nil {
+			continue
+		}
+		w.introPlayer = &introPlayback{
+			player: player, kind: kind, inline: inline,
+			theater: bui.VideoTheaterState{Active: !inline},
+			stream:  introStream{sources: sources, next: i + 1},
+		}
+		player.SetMuted(false).SetLoop(false).Play()
+		w.RequestRedraw()
+		return
+	}
+	w.introPlaybackFailed(kind)
+}
+
+// switchTo replaces the player in place, keeping the viewer's position and
+// sound settings, so the stage never flashes the app underneath.
+func (p *introPlayback) switchTo(url string) bool {
+	player, err := video.OpenURL(url)
+	if err != nil {
+		return false
+	}
+	old := p.player
+	player.SetMuted(old.Muted()).SetVolume(old.Volume()).SetRate(old.Rate()).SetLoop(old.Loop())
+	old.Pause()
+	old.Close()
+	player.Play()
+	p.player = player
+	p.stream.waiting, p.stream.resume = time.Time{}, p.stream.at > 0
+	return true
+}
+
+func (w *Workspace) introPlaybackFailed(kind introKind) {
+	if kind == collabFilm {
+		w.notify(theme.Tr("无法播放协同工作演示，请检查网络后重试", "Unable to play the collaboration demo. Check your connection and try again."), "error")
+		return
+	}
+	if m := w.mindMapIntro; m != nil {
+		m.failed = true
+	}
+	w.notify(theme.Tr("无法播放思维导图短片，请检查网络后重试", "Unable to play the mind map film. Check your connection and try again."), "error")
 }
 
 func (w *Workspace) closeIntroPlayer() {
 	if p := w.introPlayer; p != nil {
-		if p.stream != nil && p.stream.cancel != nil {
+		if p.stream.cancel != nil {
 			p.stream.cancel()
 		}
 		p.theater.Exit()
@@ -50,20 +98,20 @@ func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
 		return false
 	}
 	switch {
-	case !p.theater.Active:
+	case !p.inline && !p.theater.Active:
 		w.closeIntroPlayer()
-	case p.stream != nil && !w.watchIntroStream(c, p):
+	case !w.watchIntroStream(c, p):
 		w.closeIntroPlayer()
-		w.introPlaybackFailed()
-	case p.stream == nil && p.player.Err() != nil:
-		w.closeIntroPlayer()
-		w.collabIntroFailed()
+		w.introPlaybackFailed(p.kind)
 	case p.player.Ended() && !p.player.Loop():
 		if p.kind == collabFilm {
 			w.closeIntroPlayer()
 		} else {
 			w.StopMindMapIntro()
 		}
+	case !p.theater.Active:
+		// The ordinary workspace frame draws the player in the popover.
+		return false
 	default:
 		bui.ClearWebViewHoles()
 		ui.Box(c.Key("workspace-root")).Fill().Background(theme.Ocean().LightboxStageBG())

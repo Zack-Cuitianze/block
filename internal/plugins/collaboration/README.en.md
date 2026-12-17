@@ -6,8 +6,10 @@
 
 ## Edit a note together
 
-Open a saved Markdown note, choose Tools → Collaboration → Share and Copy Link, and send the link to a guest. Guests can join from a browser.
+Collaboration is enabled by default. Open a saved Markdown note, click Collaboration in the top right, choose access and click Copy Link. Send the link to a guest to join from a browser.
+
+You can skip the demo and choose Watch demo later. The video only streams when you press play.
 
 Sharing stays on your local network by default. To work across networks, enable internet access and enter your relay address in Settings → Installed → Collaboration.
 
-Installing never shares notes automatically. Keep Block online while sharing. Disabling or removing the plugin ends active sessions and invalidates links you issued.
+Opening the panel or watching the demo never shares your note. Keep Block online while sharing. Disabling or removing the plugin ends active sessions and invalidates links you issued.

@@ -121,7 +121,6 @@ func drawIntroMap(p *ui.Painter, r ui.Rect, t, growth float32, label string) {
 	drawIntroFooter(p, r, label, "0:40", fade)
 }
 
-// Both offers use the same compact play cue, duration and dismiss target.
 func drawIntroFooter(p *ui.Painter, r ui.Rect, label, duration string, fade float32) {
 	pal := theme.Ocean()
 	y := r.Y + r.H - (theme.HeightControl/2 + theme.Space2)

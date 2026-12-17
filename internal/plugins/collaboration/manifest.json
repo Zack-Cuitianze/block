@@ -2,7 +2,7 @@
   "app": "blockmd",
   "schema_version": 1,
   "id": "block-collab",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": {"zh": "协同工作", "en": "Collaboration"},
   "author": "Block",
   "category": "tools",

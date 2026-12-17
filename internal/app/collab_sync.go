@@ -40,6 +40,7 @@ type workspaceCollab struct {
 	folders           map[string]*collabFolder
 	remote, awareness sync.Map
 	panelOpen         bool
+	introOffer        bool
 	activeFolderPanel string
 	lastActiveTab     string
 	keepPanelOnSwitch bool
@@ -192,6 +193,7 @@ func (wc *workspaceCollab) closePanel() {
 	if !wc.panelOpen && wc.problem == "" && wc.code.link == "" {
 		return
 	}
+	wc.dismissIntro()
 	wc.panelOpen = false
 	wc.activeFolderPanel = ""
 	wc.keepPanelOnSwitch = false
@@ -228,6 +230,9 @@ func (w *Workspace) toggleCollab(path string) {
 		return
 	}
 	wc.openPanel(path)
+	// Only an explicit titlebar / Tools action claims the first-use cover.
+	// Invitations, sidebar actions and restoring settings must not consume it.
+	wc.introOffer = claimReleaseNotice(w.dataDir, "collab-intro-v1")
 }
 
 func (w *Workspace) startCollabForNote(path string) {
@@ -1488,6 +1493,7 @@ func (wc *workspaceCollab) applyAccess(d *collabSettings) {
 func (w *Workspace) ShutdownCollab() {
 	if w != nil && w.collab != nil {
 		wc := w.collab
+		wc.dismissIntro()
 		if wc.settings != nil && wc.settings.cancel != nil {
 			wc.settings.cancel()
 		}
