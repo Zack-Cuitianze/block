@@ -1,21 +1,15 @@
 package modals
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
+	"time"
 
-	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	onboardingPages      = 2
-	onboardingPanelWidth = float32(352)
-)
+const onboardingPanelWidth = float32(352)
 
 // OnboardingActions are the workspace operations the first-run guide needs.
 type OnboardingActions struct {
@@ -32,29 +26,9 @@ func NeedsOnboarding(st model.AppState) bool {
 	return st.Onboarding > 0 && st.Folder == "" && len(st.Notebooks) == 0
 }
 
-func onboardingNewFolder() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return filepath.Join(home, "Documents", theme.Tr("Block 笔记", "Block Notes"))
-}
-
-func onboardingShortPath(path string) string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
-			return filepath.Join("~", rest)
-		}
-	}
-	return path
-}
-
-// RenderOnboarding draws the two-page first-run guide: look on page one,
-// notes folder on page two, with a live window preview beside both.
 func (m *Manager) RenderOnboarding(c *ui.Context, act OnboardingActions) {
 	pal := theme.Ocean()
 	st := m.currentState()
-	page := min(max(st.Onboarding, 1), onboardingPages)
 	winW, _ := c.Size()
 	showPreview := winW >= onboardingPanelWidth+360
 
@@ -67,40 +41,14 @@ func (m *Manager) RenderOnboarding(c *ui.Context, act OnboardingActions) {
 			panel.Grow(1).MinWidth(0)
 		}
 		panel.Children(func() {
-			m.onboardingProgress(c, page)
-			if page == 1 {
-				m.onboardingLook(c, st)
-			} else {
-				m.onboardingFolder(c, act)
-			}
+			m.onboardingLook(c, st)
 			ui.Box(c).Grow(1)
-			m.onboardingFooter(c, page, act)
+			m.onboardingFooter(c, act)
 		})
 		if showPreview {
 			folder := theme.Tr("我的笔记", "My Notes")
-			if m.onboardNew {
-				folder = theme.Tr("Block 笔记", "Block Notes")
-			} else if m.onboardFolder != "" {
-				folder = filepath.Base(m.onboardFolder)
-			}
 			act.Preview(c, st, folder, winW-onboardingPanelWidth)
 		}
-	})
-}
-
-func (m *Manager) onboardingProgress(c *ui.Context, page int) {
-	pal := theme.Ocean()
-	ui.Row(c.Key("onboarding-progress")).FillWidth().AlignItems(ui.Center).Gap(theme.Space12).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
-			for i := range onboardingPages {
-				col := pal.Accent
-				if i >= page {
-					col = pal.Selected.Over(pal.Paper)
-				}
-				ui.Box(c).Grow(1).Basis(0).Height(theme.Space4).Radius(theme.RadiusPill).Background(col)
-			}
-		})
-		ui.Text(c, []string{"1/2", "2/2"}[page-1]).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 	})
 }
 
@@ -229,87 +177,57 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 	})
 }
 
-func (m *Manager) onboardingFolder(c *ui.Context, act OnboardingActions) {
-	pal := theme.Ocean()
-	ui.Column(c).FillWidth().Gap(theme.Space8).Children(func() {
-		onboardingHeading(c, theme.Tr("笔记放在哪里", "Where to keep your notes"))
-		ui.Text(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder.")).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
-	})
-	option := func(id, label, note string, glyph icons.Icon, selected bool) bool {
-		btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(60).PaddingX(theme.Space16).Gap(theme.Space12).
-			AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusMenuG).Cursor(ui.CursorPointer).Label(label)
-		hovered, pressed := btn.Hovered(), btn.Pressed()
-		bui.ChoiceRowSurface(btn, selected, hovered, pressed, false)
-		bui.Probe(btn, id)
-		btn.Children(func() {
-			icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered || selected)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-				ui.Text(c, label).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-				ui.Text(c, note).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-			})
-		})
-		return btn.Clicked()
+func (m *Manager) onboardingFooter(c *ui.Context, act OnboardingActions) {
+	if m.onboardErr {
+		ui.Text(c, theme.Tr("无法打开这个文件夹，请重新选择。", "Could not open this folder. Please choose another.")).FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
 	}
-	ui.Column(c.Key("onboarding-folders")).FillWidth().Gap(theme.Space8).Children(func() {
-		if dir := onboardingNewFolder(); dir != "" {
-			if option("onboarding-folder-new", theme.Tr("新建笔记文件夹", "Create a notes folder"), onboardingShortPath(dir), icons.FolderPlus, m.onboardNew) {
-				m.onboardNew, m.onboardErr = true, false
-				m.requestRedraw()
-			}
+	finish := func() {
+		m.mutateState(func(s *model.AppState) { s.Onboarding = 0 })
+		m.onboardDone = true
+		m.requestRedraw()
+	}
+	ui.Row(c.Key("onboarding-footer")).FillWidth().Gap(theme.Space8).Children(func() {
+		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "onboarding-left", Label: theme.Tr("跳过", "Skip"), Style: bui.ButtonSecondary, Height: theme.HeightLarge, PaddingX: theme.Space16}).Clicked() {
+			finish()
 		}
-		note := theme.Tr("支持 Obsidian 和 Typora 的文件夹", "Works with Obsidian and Typora folders")
-		picked := !m.onboardNew && m.onboardFolder != ""
-		if picked {
-			note = onboardingShortPath(m.onboardFolder)
-		}
-		if option("onboarding-folder-open", theme.Tr("打开已有文件夹", "Open an existing folder"), note, icons.FolderOpen, picked) && act.ChooseFolder != nil {
+		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "onboarding-next", Label: theme.Tr("选择笔记文件夹", "Choose notes folder"), Style: bui.ButtonPrimary, Height: theme.HeightLarge, Grow: 1}).Clicked() && act.ChooseFolder != nil {
 			act.ChooseFolder(func(path string) {
-				m.onboardFolder, m.onboardNew, m.onboardErr = path, false, false
-				m.requestRedraw()
+				if path == "" || !NeedsOnboarding(m.currentState()) {
+					return
+				}
+				if act.OpenNotebook == nil || act.OpenNotebook(path) != nil {
+					m.onboardErr = true
+					m.requestRedraw()
+					return
+				}
+				finish()
 			})
-		}
-		if m.onboardErr {
-			ui.Text(c, theme.Tr("无法使用这个文件夹，请换一个。", "Could not use this folder. Please pick another.")).
-				FontSize(theme.FontSmall).TextColor(pal.Danger).Margin(theme.Space4, 0, 0, 0)
 		}
 	})
 }
 
-func (m *Manager) onboardingFooter(c *ui.Context, page int, act OnboardingActions) {
-	ui.Row(c.Key("onboarding-footer")).FillWidth().Gap(theme.Space8).Children(func() {
-		leftLabel, nextLabel := theme.Tr("跳过", "Skip"), theme.Tr("下一步", "Next")
-		blocked := false
-		if page > 1 {
-			leftLabel, nextLabel = theme.Tr("上一步", "Back"), theme.Tr("开始写", "Start writing")
-			blocked = !m.onboardNew && m.onboardFolder == ""
-		}
-		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID: "onboarding-left", Label: leftLabel, Style: bui.ButtonSecondary, Height: theme.HeightLarge, PaddingX: theme.Space16,
-		}).Clicked() {
-			m.mutateState(func(s *model.AppState) { s.Onboarding = page - 1 })
-		}
-		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID: "onboarding-next", Label: nextLabel, Style: bui.ButtonPrimary, Height: theme.HeightLarge, Grow: 1, Disabled: blocked,
-		}).Clicked() && !blocked {
-			if page < onboardingPages {
-				m.mutateState(func(s *model.AppState) { s.Onboarding = page + 1 })
-				return
-			}
-			dir := m.onboardFolder
-			if m.onboardNew {
-				dir = onboardingNewFolder()
-				if os.MkdirAll(dir, 0o755) != nil {
-					dir = ""
-				}
-			}
-			if dir == "" || act.OpenNotebook == nil || act.OpenNotebook(dir) != nil {
-				m.onboardErr = true
-				m.requestRedraw()
-				return
-			}
-			m.onboardFolder, m.onboardNew = "", false
-			m.mutateState(func(s *model.AppState) { s.Onboarding = 0 })
-		}
+// Start on the first workspace frame so opening a large folder never eats the transition.
+func (m *Manager) renderOnboardingCompletion(c *ui.Context) {
+	if !m.onboardDone {
+		return
+	}
+	if m.onboardStart.IsZero() {
+		m.onboardStart = c.Now()
+	}
+	elapsed := c.Now().Sub(m.onboardStart)
+	if elapsed >= 900*time.Millisecond || c.Preferences().ReduceMotion {
+		m.onboardDone = false
+		m.onboardStart = time.Time{}
+		return
+	}
+	c.AnimationFrame()
+	ease := func(t float32) float32 { t = min(max(t, 0), 1); return t * t * (3 - 2*t) }
+	ms := float32(elapsed) / float32(time.Millisecond)
+	enter, exit := ease(ms/300), ease((ms-540)/360)
+	scale := 0.82 + 0.18*enter + 0.09*exit
+	pal := theme.Ocean()
+	ui.Column(c.Key("onboarding-complete")).Absolute().Left(0).Right(0).Top(0).Bottom(0).ZIndex(100).Center().Gap(theme.Space12).Background(pal.Paper).Opacity(1 - exit).Children(func() {
+		ui.Image(c.Key("onboarding-logo"), aboutLogo()).Size(80, 80).TransformOrigin(0.5, 0.5).Scale(scale, scale).Opacity(enter)
+		ui.Text(c, theme.Tr("设置完成", "All set")).FontSize(theme.FontSettingsTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Opacity(ease((ms - 100) / 250))
 	})
 }

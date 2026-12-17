@@ -377,13 +377,13 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	switch scene {
 	case "workspace", "mindmap":
 		// Already in active workspace with sample note open.
-	case "onboarding", "onboarding-solid", "onboarding-folder":
+	case "onboarding", "onboarding-solid", "onboarding-complete":
 		var clicks []string
 		switch scene {
 		case "onboarding-solid":
 			clicks = []string{"onboarding-theme-solid", "onboarding-full-width"}
-		case "onboarding-folder":
-			clicks = []string{"onboarding-next", "onboarding-folder-new"}
+		case "onboarding-complete":
+			clicks = []string{"onboarding-left"}
 		}
 		for _, id := range clicks {
 			if err := clickTarget(tt, id); err != nil {

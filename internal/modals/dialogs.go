@@ -39,6 +39,7 @@ func (m *Manager) HasActiveModal() bool {
 
 // RenderModals draws whichever modal dialog(s) are currently open.
 func (m *Manager) RenderModals(c *ui.Context) {
+	m.renderOnboardingCompletion(c)
 	m.pumpFeedback()
 	if m.quickOpen.open {
 		m.renderQuickOpen(c)
