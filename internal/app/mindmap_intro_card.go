@@ -38,12 +38,7 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 		m.appeared = now
 	}
 	m.markShown()
-	loading := m.cancel != nil
-	card, reveal := bui.CornerDockPreview(c, "mindmap-intro-card", width, theme.HeightControl+132, loading)
-	if loading && card.FocusWithin() && c.Shortcut(0, ui.KeyEscape) {
-		m.cancelDownload()
-		c.Invalidate()
-	}
+	card, reveal := bui.CornerDockPreview(c, "mindmap-intro-card", width, theme.HeightControl+132)
 	growth := float32(1)
 	if !c.Preferences().ReduceMotion {
 		growth = min(1, max(0, float32(now.Sub(m.appeared))/float32(650*time.Millisecond)))
@@ -52,10 +47,8 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 		}
 	}
 	label := theme.Tr("在笔记里画思维导图", "Mind maps in notes")
-	if loading {
-		label = theme.Tr("正在下载短片…", "Downloading…")
-	} else if m.failed {
-		label = theme.Tr("重试加载短片", "Retry download")
+	if m.failed {
+		label = theme.Tr("重新播放短片", "Try again")
 	}
 	card.Children(func() {
 		play := ui.ButtonBase(c.Key("mindmap-intro-play")).Fill().Cursor(ui.CursorPointer).
@@ -67,25 +60,17 @@ func (w *Workspace) renderIntroCard(c *ui.Context) {
 		// The pointer starts at the top right. Keep the close target out of its
 		// path while the card grows to the left and down.
 		if reveal > 0.94 {
-			closeLabel := theme.Tr("不再提醒", "Dismiss")
-			if loading {
-				closeLabel = theme.Tr("取消下载", "Cancel download")
-			}
 			closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
-				ID: "mindmap-intro-dismiss", Variant: bui.IconPlain, Label: closeLabel,
+				ID: "mindmap-intro-dismiss", Variant: bui.IconPlain, Label: theme.Tr("不再提醒", "Dismiss"),
 			}).Absolute().Right(theme.Space6).Bottom(theme.Space6)
 			bui.Probe(closeBtn, "mindmap-intro-dismiss")
 			if closeBtn.Clicked() {
-				if loading {
-					m.cancelDownload()
-				} else {
-					w.StopMindMapIntro()
-				}
+				w.StopMindMapIntro()
 				c.Invalidate()
 				return
 			}
 		}
-		if play.Clicked() && !loading {
+		if play.Clicked() {
 			w.playIntroFilm()
 			c.Invalidate()
 		}

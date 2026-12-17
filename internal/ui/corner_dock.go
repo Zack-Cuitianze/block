@@ -90,11 +90,11 @@ func FindBarHeight(replacing bool) float32 {
 
 // CornerDockPreview expands a compact top-right affordance on deliberate
 // hover or keyboard focus. Its content stays inert until a button is pressed.
-func CornerDockPreview(c *ui.Context, key string, width, height float32, pinned bool) (ui.Element, float32) {
+func CornerDockPreview(c *ui.Context, key string, width, height float32) (ui.Element, float32) {
 	card := ui.Box(c.Key(key)).Shrink(0)
 	FloatingSurface(card, FloatingPopover)
 	hovered := ui.Local(card, "preview-hover", func() time.Time { return time.Time{} })
-	expand := pinned || card.FocusWithin()
+	expand := card.FocusWithin()
 	if _, _, inside := card.PointerPosition(); inside {
 		if hovered.IsZero() {
 			*hovered = c.Now()

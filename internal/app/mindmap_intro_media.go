@@ -2,180 +2,187 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"block/internal/model"
+	"block/internal/theme"
 	"block/internal/updater"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 )
-
-type introSource uint8
 
 const (
-	introSite introSource = iota
-	introMirror
-	introRepository
+	introStallLimit = 6 * time.Second
+	introFinalLimit = 20 * time.Second
 )
 
-type introFilm struct {
-	file   string
-	bytes  int64
-	digest string
+// introSource is one address the system player can stream the film from.
+type introSource struct {
+	url string
+	// The mainland mirror hands out a short-lived address on request.
+	ticket bool
 }
 
-func localizedIntroFilm(lang model.LanguageMode, compatibility bool) introFilm {
-	if !compatibility {
-		if lang == model.LangEn {
-			return introFilm{"mindmap-v2-en.mp4", 29484132, "d24577067e661205c4abe8e0a5be19c38382f800640bdc97dd86d5e713387e0e"}
-		}
-		return introFilm{"mindmap-v2-zh.mp4", 29503819, "c5b8de5f67a5a60752dbb9b00bb08b64d0c815ed3ead01c47e4af65db0c8bcd4"}
-	}
+// introSources lists the 4K film first, then H.264 editions that start faster
+// and play without HEVC support. The last one does not depend on the site.
+func introSources(lang model.LanguageMode) []introSource {
+	suffix := "-zh.mp4"
 	if lang == model.LangEn {
-		return introFilm{"mindmap-v1-en.mp4", 9719528, "e7c8394f2b7e59802beb9f35a0dcd8261bf7c1bd36d781c3009363c9e7e45bba"}
+		suffix = "-en.mp4"
 	}
-	return introFilm{"mindmap-v1-zh.mp4", 9735783, "d28b14f2db9016b3407e092d0d77cd85e970f57e752f36d1606128518baa0c42"}
+	const site = "https://block.cooool.top/assets/block-"
+	return []introSource{
+		{url: site + "mindmap-v2" + suffix},
+		{url: site + "mindmap-v1" + suffix},
+		{url: site + "mindmap-v1" + suffix, ticket: true},
+		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/mindmap-v1" + suffix},
+	}
 }
 
-func (f introFilm) valid(path string) bool {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != f.bytes {
-		return false
+// introStream follows a film played straight from the network. Nothing is
+// saved to disk: the system player buffers only what it is about to show.
+type introStream struct {
+	sources []introSource
+	next    int
+	waiting time.Time     // when the picture stopped moving
+	at      time.Duration // last position that played
+	resume  bool
+	cancel  context.CancelFunc // set while the mirror address is requested
+}
+
+// watchIntroStream moves on to the next source when one fails or stalls, and
+// reports false once none is left.
+func (w *Workspace) watchIntroStream(c *ui.Context, p *introPlayback) bool {
+	s, player := p.stream, p.player
+	if s == nil || s.cancel != nil {
+		return true
 	}
-	in, err := os.Open(path)
+	if player.Err() == nil {
+		if player.Ready() && s.resume {
+			s.resume = false
+			player.Seek(s.at)
+		}
+		if player.Ready() && !player.Buffering() {
+			s.at, s.waiting = player.Position(), time.Time{}
+			return true
+		}
+		if !player.Playing() {
+			s.waiting = time.Time{}
+			return true
+		}
+		now := c.Now()
+		if s.waiting.IsZero() {
+			s.waiting = now
+		}
+		limit := introStallLimit
+		if s.next >= len(s.sources) {
+			if player.Ready() {
+				return true // Nothing left to try. Let it catch up.
+			}
+			limit = introFinalLimit
+		}
+		if now.Sub(s.waiting) < limit {
+			c.After(250 * time.Millisecond)
+			return true
+		}
+	}
+	return w.openNextIntroSource(p)
+}
+
+func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
+	s := p.stream
+	for s.next < len(s.sources) {
+		source := s.sources[s.next]
+		s.next++
+		if !source.ticket {
+			if p.switchTo(source.url) {
+				return true
+			}
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		s.cancel = cancel
+		go func() {
+			url := introMirrorURL(ctx, source.url)
+			w.RunOnMain(func() {
+				cancel()
+				if w.introPlayer != p {
+					return
+				}
+				s.cancel = nil
+				if (url == "" || !p.switchTo(url)) && !w.openNextIntroSource(p) {
+					w.closeIntroPlayer()
+					w.introPlaybackFailed()
+				}
+				w.RequestRedraw()
+			})
+		}()
+		return true
+	}
+	return false
+}
+
+// switchTo replaces the player in place, keeping the viewer's position and
+// sound settings, so the stage never flashes the app underneath.
+func (p *introPlayback) switchTo(url string) bool {
+	player, err := video.OpenURL(url)
 	if err != nil {
 		return false
 	}
-	defer in.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(in, f.bytes+1))
-	return err == nil && n == f.bytes && fmt.Sprintf("%x", h.Sum(nil)) == f.digest
+	old := p.player
+	player.SetMuted(old.Muted()).SetVolume(old.Volume()).SetRate(old.Rate()).SetLoop(old.Loop())
+	old.Pause()
+	old.Close()
+	player.Play()
+	p.player = player
+	p.stream.waiting, p.stream.resume = time.Time{}, p.stream.at > 0
+	return true
 }
 
-// Keep partial downloads across quits. Only a complete pinned file can enter
-// the native player, irrespective of which server sent the last byte.
-func (f introFilm) prepare(ctx context.Context, dir string, compatibility bool) string {
-	path := filepath.Join(dir, f.file)
-	if f.valid(path) {
-		return path
-	}
-	if ctx.Err() != nil || os.MkdirAll(dir, 0o700) != nil {
-		return ""
-	}
-	part := path + ".part"
-	sources := []introSource{introSite, introRepository}
-	// Only the H.264 edition fits the COS mirror's single-file budget.
-	if compatibility {
-		sources = []introSource{introSite, introMirror, introRepository}
-	}
-	for _, source := range sources {
-		if ctx.Err() != nil {
-			return ""
-		}
-		if f.valid(part) || f.fetch(ctx, part, source) == nil && f.valid(part) {
-			if ctx.Err() == nil && os.Rename(part, path) == nil {
-				return path
-			}
-			return ""
-		}
-		if info, err := os.Lstat(part); err == nil && info.Size() >= f.bytes {
-			_ = os.Remove(part)
-		}
-	}
-	return ""
-}
-
-func (f introFilm) fetch(ctx context.Context, part string, source introSource) error {
-	var offset int64
-	if info, err := os.Lstat(part); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("invalid intro cache")
-		}
-		if info.Size() < f.bytes {
-			offset = info.Size()
-		}
-	}
-	asset := "block-" + f.file
-	url := "https://block.cooool.top/assets/" + asset
-	if source == introRepository {
-		// The mirror ticket also needs the site. If that hostname is unreachable,
-		// this last path is independent of it. assets/remote is never embedded.
-		url = "https://api.github.com/repos/" + updater.PublicRepo + "/contents/assets/remote/" + f.file + "?ref=main"
-	}
+// introMirrorURL asks the site for a mirror address. The site admits only
+// mainland requests with available budget, so an empty result is normal.
+func introMirrorURL(ctx context.Context, url string) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return ""
 	}
-	req.Header.Set("Accept-Encoding", "identity")
-	if offset > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
-	}
-	timeout := 2 * time.Minute
-	switch source {
-	case introSite:
-		timeout = 90 * time.Second
-	case introRepository:
-		req.Header.Set("Accept", "application/vnd.github.raw+json")
-	case introMirror:
-		// The site admits only mainland requests with available COS budget.
-		req.Header.Set("X-Block-Fallback", "cos")
-	}
-	// Limit dead routes without penalizing downloads that are already moving.
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = (&net.Dialer{Timeout: 6 * time.Second}).DialContext
-	tr.TLSHandshakeTimeout = 6 * time.Second
-	tr.ResponseHeaderTimeout = 8 * time.Second
-	defer tr.CloseIdleConnections()
-	client := http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		u := next.URL
-		if source != introMirror || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
-			u.Host != "block-store-1257312034.cos.ap-guangzhou.myqcloud.com" ||
-			u.Path != "/api/store/desktop/stable/intro/"+asset {
-			return http.ErrUseLastResponse
-		}
-		next.Header.Del("X-Block-Fallback")
-		return nil
-	}}
+	req.Header.Set("X-Block-Fallback", "cos")
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return ""
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK:
-		offset = 0
-	case http.StatusPartialContent:
-		if res.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", offset, f.bytes-1, f.bytes) {
-			return errors.New("incorrect intro range")
-		}
-	default:
-		return fmt.Errorf("intro HTTP %d", res.StatusCode)
+	dst, err := res.Location()
+	if err != nil || dst.Scheme != "https" || dst.User != nil ||
+		dst.Host != "block-store-1257312034.cos.ap-guangzhou.myqcloud.com" {
+		return ""
 	}
-	remaining := f.bytes - offset
-	if res.ContentLength >= 0 && res.ContentLength != remaining {
-		return errors.New("incorrect intro size")
+	return dst.String()
+}
+
+// playIntroFilm is only reached from the play button. Showing the card never
+// opens a connection or prepares a player.
+func (w *Workspace) playIntroFilm() {
+	m := w.mindMapIntro
+	if m == nil || w.introPlayer != nil {
+		return
 	}
-	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	if offset > 0 {
-		flags = os.O_WRONLY | os.O_APPEND
-	}
-	out, err := os.OpenFile(part, flags, 0o600)
+	m.failed = false
+	sources := introSources(theme.Language())
+	player, err := video.OpenURL(sources[0].url)
 	if err != nil {
-		return err
+		w.introPlaybackFailed()
+		return
 	}
-	n, err := io.Copy(out, io.LimitReader(res.Body, remaining+1))
-	closeErr := out.Close()
-	if err != nil {
-		return err
+	w.showIntroPlayer(player, mindMapFilm)
+	w.introPlayer.stream = &introStream{sources: sources, next: 1}
+}
+
+func (w *Workspace) introPlaybackFailed() {
+	if m := w.mindMapIntro; m != nil {
+		m.failed = true
 	}
-	if n != remaining {
-		return errors.New("incomplete intro download")
-	}
-	return closeErr
+	w.notify(theme.Tr("无法播放思维导图短片，请检查网络后重试", "Unable to play the mind map film. Check your connection and try again."), "error")
 }

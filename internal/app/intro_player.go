@@ -20,6 +20,7 @@ type introPlayback struct {
 	controls bui.VideoControlState
 	theater  bui.VideoTheaterState
 	kind     introKind
+	stream   *introStream // nil for a film built into the app
 }
 
 func (w *Workspace) showIntroPlayer(player *ui.VideoPlayer, kind introKind) {
@@ -32,8 +33,10 @@ func (w *Workspace) showIntroPlayer(player *ui.VideoPlayer, kind introKind) {
 }
 
 func (w *Workspace) closeIntroPlayer() {
-	w.mindMapIntro.cancelDownload()
 	if p := w.introPlayer; p != nil {
+		if p.stream != nil && p.stream.cancel != nil {
+			p.stream.cancel()
+		}
 		p.theater.Exit()
 		p.player.Pause()
 		p.player.Close()
@@ -42,10 +45,6 @@ func (w *Workspace) closeIntroPlayer() {
 }
 
 func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
-	if m := w.mindMapIntro; m != nil && m.cancel != nil && m.lang != theme.Language() {
-		// Never start another download on a language switch.
-		m.cancelDownload()
-	}
 	p := w.introPlayer
 	if p == nil {
 		return false
@@ -53,13 +52,12 @@ func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
 	switch {
 	case !p.theater.Active:
 		w.closeIntroPlayer()
-	case p.player.Err() != nil:
+	case p.stream != nil && !w.watchIntroStream(c, p):
 		w.closeIntroPlayer()
-		if p.kind == collabFilm {
-			w.collabIntroFailed()
-		} else {
-			w.introPlaybackFailed()
-		}
+		w.introPlaybackFailed()
+	case p.stream == nil && p.player.Err() != nil:
+		w.closeIntroPlayer()
+		w.collabIntroFailed()
 	case p.player.Ended() && !p.player.Loop():
 		if p.kind == collabFilm {
 			w.closeIntroPlayer()

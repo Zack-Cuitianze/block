@@ -30,7 +30,6 @@ func (w *Workspace) playCollabIntro() {
 	if w.introPlayer != nil {
 		return
 	}
-	w.mindMapIntro.cancelDownload()
 	raw, err := collabMedia.ReadFile("intro/collab-zh.mp4")
 	if err == nil {
 		if player, err := video.OpenData(raw); err == nil {
@@ -56,7 +55,7 @@ func (h *pluginHostUI) renderCollabIntro(c *ui.Context, t pluginToast, limit flo
 	width := min(limit, 276)
 	const actions = theme.HeightCompact + theme.Space4
 	const footer = theme.HeightControl + 2*theme.Space2
-	card, reveal := bui.CornerDockPreview(c, "collab-intro-card", width, width*9/16+footer+actions, false)
+	card, reveal := bui.CornerDockPreview(c, "collab-intro-card", width, width*9/16+footer+actions)
 	card.Children(func() {
 		label := theme.Tr("播放局域网协同演示", "Watch in Chinese")
 		play := ui.ButtonBase(c.Key("collab-intro-play")).Absolute().Left(0).Right(0).Top(0).Bottom(actions * reveal).Cursor(ui.CursorPointer).
