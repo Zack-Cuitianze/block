@@ -21,12 +21,13 @@ var collabPosterEn []byte
 
 const collabIntroHeight = (collabPanelWidth - 2*theme.Space10) * 9 / 16
 
-// Both sources must use the same 1080p edit, including its UI and narration.
-func collabIntroMedia() (file string, poster []byte) {
+// Keep the SHA-256 of each 1080p file in assets/remote with its poster.
+// The last-resort download must match that edit before it reaches the decoder.
+func collabIntroMedia() (file string, poster []byte, digest string) {
 	if theme.IsEn() {
-		return "collab-v1-en.mp4", collabPosterEn
+		return "collab-v1-en.mp4", collabPosterEn, "86871dd41844683c7b94b92408e55c95331970c756df2412cd9092c8f3caf035"
 	}
-	return "collab-v1-zh.mp4", collabPosterZh
+	return "collab-v1-zh.mp4", collabPosterZh, "478ff9e5ba11ae1d974271a66545187808dbd7ff32d3d28db29fdf1dca1fa2f8"
 }
 
 func (w *Workspace) playCollabIntro() {
@@ -35,10 +36,11 @@ func (w *Workspace) playCollabIntro() {
 
 func (w *Workspace) startCollabIntro(inline bool) {
 	const site = "https://block.cooool.top/assets/block-"
-	file, _ := collabIntroMedia()
+	file, _, digest := collabIntroMedia()
 	w.playIntroStream(collabFilm, []introSource{
 		{url: site + file},
 		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + file},
+		{url: "https://api.github.com/repos/" + updater.PublicRepo + "/contents/assets/remote/" + file, contentSHA256: digest},
 	}, inline)
 }
 
@@ -61,7 +63,7 @@ func (wc *workspaceCollab) playIntro() {
 
 func (wc *workspaceCollab) renderIntro(c *ui.Context) {
 	wrap := ui.Box(c.Key("collab-intro-card")).FillWidth().Shrink(0).Padding(theme.Space10, theme.Space10, 0, theme.Space10)
-	file, poster := collabIntroMedia()
+	file, poster, _ := collabIntroMedia()
 	cover := *ui.Local(wrap, "collab-cover-"+file, func() ui.ImageSource {
 		img, _ := ui.DecodeImage(poster)
 		return img

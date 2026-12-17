@@ -33,7 +33,7 @@ func (w *Workspace) playIntroStream(kind introKind, sources []introSource, inlin
 		return
 	}
 	for i, source := range sources {
-		if source.ticket {
+		if !source.direct() {
 			continue
 		}
 		player, err := video.OpenURL(source.url)
@@ -54,8 +54,17 @@ func (w *Workspace) playIntroStream(kind introKind, sources []introSource, inlin
 
 // switchTo replaces the player in place, keeping the viewer's position and
 // sound settings, so the stage never flashes the app underneath.
-func (p *introPlayback) switchTo(url string) bool {
-	player, err := video.OpenURL(url)
+func (p *introPlayback) switchTo(url string, data []byte) bool {
+	var player *ui.VideoPlayer
+	var err error
+	switch {
+	case len(data) > 0:
+		player, err = video.OpenData(data)
+	case url != "":
+		player, err = video.OpenURL(url)
+	default:
+		return false
+	}
 	if err != nil {
 		return false
 	}

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"time"
 
@@ -16,11 +19,18 @@ const (
 	introFinalLimit = 20 * time.Second
 )
 
-// introSource is one address the system player can stream the film from.
+// A direct URL can be passed straight to the native player. Other sources
+// need an HTTP request with a custom header first.
 type introSource struct {
 	url string
 	// The mainland mirror hands out a short-lived address on request.
 	ticket bool
+	// GitHub Contents returns the film itself with the raw media header.
+	contentSHA256 string
+}
+
+func (s introSource) direct() bool {
+	return !s.ticket && s.contentSHA256 == ""
 }
 
 // introSources lists the 4K film first, then H.264 editions that start faster
@@ -39,15 +49,14 @@ func introSources(lang model.LanguageMode) []introSource {
 	}
 }
 
-// introStream follows a film played straight from the network. Nothing is
-// saved to disk: the system player buffers only what it is about to show.
+// Nothing is written to disk. Only the last resort holds a full film in memory.
 type introStream struct {
 	sources []introSource
 	next    int
 	waiting time.Time     // when the picture stopped moving
 	at      time.Duration // last position that played
 	resume  bool
-	cancel  context.CancelFunc // set while the mirror address is requested
+	cancel  context.CancelFunc // set while a fallback request is in flight
 }
 
 // watchIntroStream moves on to the next source when one fails or stalls, and
@@ -94,23 +103,38 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 	for s.next < len(s.sources) {
 		source := s.sources[s.next]
 		s.next++
-		if !source.ticket {
-			if p.switchTo(source.url) {
+		if source.direct() {
+			if p.switchTo(source.url, nil) {
 				return true
 			}
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		timeout := 8 * time.Second
+		if source.contentSHA256 != "" {
+			timeout = 45 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		s.cancel = cancel
 		go func() {
-			url := introMirrorURL(ctx, source.url)
+			defer cancel()
+			var url string
+			var data []byte
+			if source.ticket {
+				url = introMirrorURL(ctx, source.url)
+			} else {
+				data = introContents(ctx, source)
+			}
 			w.RunOnMain(func() {
-				cancel()
 				if w.introPlayer != p {
 					return
 				}
 				s.cancel = nil
-				if (url == "" || !p.switchTo(url)) && !w.openNextIntroSource(p) {
+				// A slow stream can recover during the fetch. Don't rewind it.
+				if p.player.Err() == nil && p.player.Ready() && !p.player.Buffering() {
+					s.waiting = time.Time{}
+					return
+				}
+				if !p.switchTo(url, data) && !w.openNextIntroSource(p) {
 					w.closeIntroPlayer()
 					w.introPlaybackFailed(p.kind)
 				}
@@ -120,6 +144,32 @@ func (w *Workspace) openNextIntroSource(p *introPlayback) bool {
 		return true
 	}
 	return false
+}
+
+func introContents(ctx context.Context, source introSource) []byte {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.url, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Accept", "application/vnd.github.raw+json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	const maxBytes = 25 << 20
+	if res.StatusCode != http.StatusOK || res.ContentLength > maxBytes {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxBytes {
+		return nil
+	}
+	digest := sha256.Sum256(data)
+	if hex.EncodeToString(digest[:]) != source.contentSHA256 {
+		return nil
+	}
+	return data
 }
 
 // introMirrorURL asks the site for a mirror address. The site admits only
