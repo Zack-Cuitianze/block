@@ -8821,11 +8821,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	if w.needsOnboarding() {
 		w.renderFullWindowStage(c, windowStageOnboarding, "stage-onboarding", func() {
-			w.modals.RenderOnboarding(c, modals.OnboardingActions{
-				Preview:      w.renderGuideWindow,
-				ChooseFolder: w.chooseFolder,
-				OpenNotebook: w.SetNotebook,
-			})
+			w.modals.RenderOnboarding(c, w.renderGuideWindow)
 		})
 		return
 	}

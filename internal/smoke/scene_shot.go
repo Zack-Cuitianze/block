@@ -383,7 +383,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		case "onboarding-solid":
 			clicks = []string{"onboarding-theme-solid", "onboarding-full-width"}
 		case "onboarding-complete":
-			clicks = []string{"onboarding-left"}
+			clicks = []string{"onboarding-next"}
 		}
 		for _, id := range clicks {
 			if err := clickTarget(tt, id); err != nil {

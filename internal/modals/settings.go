@@ -204,7 +204,6 @@ type Manager struct {
 	themePickError         bool
 	onboardStart           time.Time
 	onboardDone            bool
-	onboardErr             bool
 	searchIgnoreDir        string
 	searchIgnoreDirs       []searchIgnoreEntry
 	searchIgnoreLoaded     string

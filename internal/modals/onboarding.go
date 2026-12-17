@@ -11,22 +11,13 @@ import (
 
 const onboardingPanelWidth = float32(352)
 
-// OnboardingActions are the workspace operations the first-run guide needs.
-type OnboardingActions struct {
-	Preview func(*ui.Context, model.AppState, string, float32)
-	// ChooseFolder opens the native folder picker and reports the pick on the main thread.
-	ChooseFolder func(picked func(path string))
-	// OpenNotebook switches to the folder, creating nothing itself.
-	OpenNotebook func(path string) error
-}
-
 // NeedsOnboarding reports whether the first-run guide still owns the window.
 // It never covers a profile that already has a notebook.
 func NeedsOnboarding(st model.AppState) bool {
 	return st.Onboarding > 0 && st.Folder == "" && len(st.Notebooks) == 0
 }
 
-func (m *Manager) RenderOnboarding(c *ui.Context, act OnboardingActions) {
+func (m *Manager) RenderOnboarding(c *ui.Context, preview func(*ui.Context, model.AppState, string, float32)) {
 	pal := theme.Ocean()
 	st := m.currentState()
 	winW, _ := c.Size()
@@ -43,11 +34,11 @@ func (m *Manager) RenderOnboarding(c *ui.Context, act OnboardingActions) {
 		panel.Children(func() {
 			m.onboardingLook(c, st)
 			ui.Box(c).Grow(1)
-			m.onboardingFooter(c, act)
+			m.onboardingFooter(c)
 		})
 		if showPreview {
 			folder := theme.Tr("我的笔记", "My Notes")
-			act.Preview(c, st, folder, winW-onboardingPanelWidth)
+			preview(c, st, folder, winW-onboardingPanelWidth)
 		}
 	})
 }
@@ -177,36 +168,17 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 	})
 }
 
-func (m *Manager) onboardingFooter(c *ui.Context, act OnboardingActions) {
-	if m.onboardErr {
-		ui.Text(c, theme.Tr("无法打开这个文件夹，请重新选择。", "Could not open this folder. Please choose another.")).FontSize(theme.FontSmall).TextColor(theme.Ocean().Danger)
-	}
-	finish := func() {
-		m.mutateState(func(s *model.AppState) { s.Onboarding = 0 })
-		m.onboardDone = true
-		m.requestRedraw()
-	}
-	ui.Row(c.Key("onboarding-footer")).FillWidth().Gap(theme.Space8).Children(func() {
-		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "onboarding-left", Label: theme.Tr("跳过", "Skip"), Style: bui.ButtonSecondary, Height: theme.HeightLarge, PaddingX: theme.Space16}).Clicked() {
-			finish()
-		}
-		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "onboarding-next", Label: theme.Tr("选择笔记文件夹", "Choose notes folder"), Style: bui.ButtonPrimary, Height: theme.HeightLarge, Grow: 1}).Clicked() && act.ChooseFolder != nil {
-			act.ChooseFolder(func(path string) {
-				if path == "" || !NeedsOnboarding(m.currentState()) {
-					return
-				}
-				if act.OpenNotebook == nil || act.OpenNotebook(path) != nil {
-					m.onboardErr = true
-					m.requestRedraw()
-					return
-				}
-				finish()
-			})
+func (m *Manager) onboardingFooter(c *ui.Context) {
+	ui.Row(c.Key("onboarding-footer")).FillWidth().Children(func() {
+		if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "onboarding-next", Label: theme.Tr("完成", "Done"), Style: bui.ButtonPrimary, Height: theme.HeightLarge, Grow: 1}).Clicked() {
+			m.mutateState(func(s *model.AppState) { s.Onboarding = 0 })
+			m.onboardDone = true
+			m.requestRedraw()
 		}
 	})
 }
 
-// Start on the first workspace frame so opening a large folder never eats the transition.
+// The clock starts on the first workspace frame so building it never eats the transition.
 func (m *Manager) renderOnboardingCompletion(c *ui.Context) {
 	if !m.onboardDone {
 		return
