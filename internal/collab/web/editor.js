@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { simpleDiffString } from 'lib0/diff'
 import { base, unbase } from './crypto.js'
+import { tr } from './i18n.js'
 import { bindTouch, bindBarScroll } from './touch.js'
 
 // Only the transport uses Yjs positions. The native editor works in UTF-16
@@ -36,7 +37,7 @@ export function presence(doc, changed) {
           const isEditing = Boolean(p.editing) && (!p._receivedAt || now - p._receivedAt <= 3400)
           rows.push({
             clientID,
-            name: String(p.name || '访客').slice(0, 32),
+            name: String(p.name || tr('访客', 'Guest')).slice(0, 32),
             colorHex: /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#547dd0',
             anchor: head == null ? 0 : (absolute(p.selRelPos) ?? head),
             target: typeof p.target === 'string' ? p.target : '',
@@ -162,12 +163,12 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         previews.changed()
         updateButtons()
         const canvas = document.querySelector('#mygo canvas')
-        canvas.setAttribute('aria-label', '笔记正文')
+        canvas.setAttribute('aria-label', tr('笔记正文', 'Note content'))
         bindTouch(canvas)
         for (const bar of [document.querySelector('header'), dock]) {
           bindBarScroll(bar, canvas, (dy, precise) => receive?.('scroll', dy, precise))
         }
-        document.querySelector('#mygo textarea')?.setAttribute('aria-label', '笔记输入')
+        document.querySelector('#mygo textarea')?.setAttribute('aria-label', tr('笔记输入', 'Note input'))
         ready()
       },
       change(md) {
@@ -207,7 +208,10 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
           setTimeout(() => URL.revokeObjectURL(link.href), 60000)
         } catch {
           const hint = document.getElementById('hint')
-          hint.textContent = '此附件暂时无法下载'
+          hint.textContent = tr(
+            '此附件暂时无法下载',
+            'This attachment isn’t available to download right now.',
+          )
           setTimeout(() => {
             hint.textContent = ''
           }, 3000)

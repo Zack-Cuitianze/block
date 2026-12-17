@@ -5,10 +5,14 @@ import (
 	"crypto/sha256"
 	"embed"
 	"fmt"
+	"html/template"
 	"io"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
+
+	"golang.org/x/text/language"
 )
 
 // The production, development and relay builds compile the editor and copy
@@ -20,6 +24,46 @@ import (
 var webFiles embed.FS
 
 const webClientVersion = "3"
+
+// The same invite may be opened by guests with different preferences. Never
+// change the desktop theme or put the visitor's language in the shared link.
+type webLanguage string
+
+func (l webLanguage) Tr(zh, en string) string {
+	if l == "zh-CN" {
+		return zh
+	}
+	return en
+}
+
+func guestLanguage(r *http.Request) webLanguage {
+	tags, _, _ := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
+	for _, tag := range tags {
+		base, _, _ := tag.Raw()
+		switch base.String() {
+		case "zh":
+			return "zh-CN"
+		case "en":
+			return "en"
+		}
+	}
+	return "en"
+}
+
+// Both pages are static. Prepare them once, only if someone opens an invite.
+// This also localizes the first paint and the message for disabled JavaScript.
+var webPages = sync.OnceValue(func() map[webLanguage]string {
+	index := template.Must(template.ParseFS(webFiles, "web/index.html"))
+	pages := make(map[webLanguage]string, 2)
+	for _, lang := range []webLanguage{"zh-CN", "en"} {
+		var page strings.Builder
+		if err := index.Execute(&page, lang); err != nil {
+			panic(err)
+		}
+		pages[lang] = page.String()
+	}
+	return pages
+})
 
 var webEditorAvailable = func() bool {
 	for _, name := range []string{"web/wasm_exec.js.gz", "web/editor.wasm.gz"} {
@@ -62,15 +106,13 @@ func (rs *RelayServer) webAsset(kind, name string) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !rs.allowPeer(r) {
-			http.Error(w, "仅限局域网", http.StatusForbidden)
+			http.Error(w, guestLanguage(r).Tr("仅限局域网", "Local network access only"), http.StatusForbidden)
 			return
 		}
-		f, err := webFiles.Open(path)
-		if err != nil || !webEditorAvailable {
-			http.Error(w, "请更新发起人的 Block 或协同服务。", http.StatusServiceUnavailable)
+		if !webEditorAvailable {
+			http.Error(w, guestLanguage(r).Tr("请更新发起人的 Block 或协同服务。", "Ask the host to update Block or the collaboration server."), http.StatusServiceUnavailable)
 			return
 		}
-		defer f.Close()
 		h := w.Header()
 		h.Set("Content-Type", kind)
 		h.Set("Cache-Control", "no-store")
@@ -78,6 +120,23 @@ func (rs *RelayServer) webAsset(kind, name string) http.HandlerFunc {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		if name == "index.html" {
+			lang := guestLanguage(r)
+			page := webPages()[lang]
+			h.Set("Content-Length", fmt.Sprint(len(page)))
+			h.Set("Content-Language", string(lang))
+			h.Set("Vary", "Accept-Language")
+			if r.Method != http.MethodHead {
+				_, _ = io.WriteString(w, page)
+			}
+			return
+		}
+		f, err := webFiles.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
 		if tag != "" {
 			// Revalidate the large, note-independent editor without caching documents.
 			h.Set("Cache-Control", "private, no-cache")

@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { baseURL, deriveGuestIdentity, encode, random, roomCrypto } from './crypto.js'
 import { editor, loadEditor, presence } from './editor.js'
+import { tr, folderOpenError } from './i18n.js'
 import { PreviewStore } from './previews.js'
 
 const byId = (id) => document.getElementById(id)
@@ -8,11 +9,16 @@ const params = new URLSearchParams(location.hash.slice(1))
 const rootRoom = params.get('room')
 const rootKey = params.get('key')
 const initialRole = rootKey?.startsWith('ro1.') || params.get('role') === 'view' ? 'view' : 'edit'
-const rootName = params.get('name') || '协同笔记'
 const isFolderMode = params.get('scope') === 'folder'
+const rootName =
+  params.get('name') || (isFolderMode ? tr('共享文件夹', 'Shared folder') : tr('协同笔记', 'Shared note'))
 const root = new URL('../', location.href)
 const wsURL = new URL('ws', root)
 wsURL.protocol = root.protocol === 'https:' ? 'wss:' : 'ws:'
+
+function guestName(id) {
+  return tr('访客 ', 'Guest ') + id.slice(-4).toUpperCase()
+}
 
 function loadDeviceIdentity() {
   const secretKey = 'block.collab.deviceSecret'
@@ -38,30 +44,29 @@ function loadDeviceIdentity() {
     savedColor = ['#547dd0', '#bd5d36', '#8360be', '#16806a'][random(1)[0] % 4]
   }
   const { guestId, guestToken } = deriveGuestIdentity(secret)
-  const fallbackName = '访客 ' + guestId.slice(-4).toUpperCase()
   return {
     guestId,
     guestToken,
-    nickname: savedNick || fallbackName,
-    fallbackName,
+    nickname: savedNick,
     colorHex: savedColor,
     saveNickname(next) {
-      const cleaned = String(next || '').trim().slice(0, 24)
-      this.nickname = cleaned || this.fallbackName
+      const cleaned = String(next || '')
+        .trim()
+        .slice(0, 24)
+      this.nickname = cleaned
       try {
         if (cleaned) localStorage.setItem(nickKey, cleaned)
         else localStorage.removeItem(nickKey)
       } catch {
         /* ignore storage restrictions */
       }
-      return this.nickname
     },
   }
 }
 
 function detectDeviceHint() {
   const ua = navigator.userAgent || ''
-  let browser = '浏览器'
+  let browser = '浏览器' // Wire label translated by the host (DeviceTags).
   if (/Edg\//i.test(ua)) browser = 'Edge'
   else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome'
   else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari'
@@ -81,7 +86,12 @@ const peerId = `web-${baseURL(random(9))}`
 const identity = {
   peerId,
   guestId: device.guestId,
-  name: device.nickname,
+  get name() {
+    return device.nickname || guestName(device.guestId)
+  },
+  get autoName() {
+    return !device.nickname
+  },
   colorHex: device.colorHex,
 }
 
@@ -151,6 +161,15 @@ function showHint(msg) {
   }
 }
 
+// The relay sends a Chinese reason even when both parties use English.
+function showRoleChange() {
+  showHint(
+    writable
+      ? tr('发起人已允许编辑', 'The host gave you editing access.')
+      : tr('发起人已切换为只读查看', 'The host switched you to read-only access.'),
+  )
+}
+
 function message(status, description = '', retry = false) {
   byId('status').textContent = status
   byId('dot').style.color = online || folderOnline ? 'var(--color-link)' : ''
@@ -162,15 +181,26 @@ function message(status, description = '', retry = false) {
 function connectedStatus() {
   if (isFolderMode && !online) {
     if (!folderOnline) return
-    if (!folderManifest) return message('连接中…', '正在加载文件夹目录…')
+    if (!folderManifest)
+      return message(tr('连接中…', 'Connecting…'), tr('正在加载文件夹目录…', 'Loading folder contents…'))
     const files = (folderManifest.entries || []).filter((e) => !e.isDir)
-    if (files.length === 0) return message('文件夹为空', '此文件夹内暂无 Markdown 笔记。')
-    return message('加载中…', '正在打开笔记…')
+    if (files.length === 0)
+      return message(
+        tr('文件夹为空', 'Empty folder'),
+        tr('此文件夹内暂无 Markdown 笔记。', 'This folder has no Markdown notes.'),
+      )
+    return message(tr('加载中…', 'Loading…'), tr('正在打开笔记…', 'Opening note…'))
   }
   if (!online) return
-  if (!editorReady) return message('打开中…', '正在打开笔记…')
-  const count = `${peers.size} 人在线`
-  message(!writable ? `只读，${count}` : pending.size ? '同步中…' : count)
+  if (!editorReady) return message(tr('打开中…', 'Opening…'), tr('正在打开笔记…', 'Opening note…'))
+  const count = tr(`${peers.size} 人在线`, `${peers.size} online`)
+  message(
+    !writable
+      ? tr(`只读，${count}`, `Read-only, ${count}`)
+      : pending.size
+        ? tr('同步中…', 'Syncing…')
+        : count,
+  )
 }
 
 function send(type, fields = {}) {
@@ -185,6 +215,14 @@ function sendFolder(type, fields = {}) {
 
 function sendUpdate(id, bytes) {
   send('sync_update', { seq: id, cipherPayload: crypt.seal('sync', epoch, bytes) })
+}
+
+function readPresence(cipher, frame) {
+  const cursor = JSON.parse(decoder.decode(cipher.open('aware', frame.cipherPayload)))
+  if (!cursor.peerId || cursor.peerId === peerId || cursor.peerId !== frame.peerId) return null
+  // A custom name may look exactly like a generated guest name.
+  if (cursor.autoName === true && typeof cursor.guestId === 'string') cursor.name = guestName(cursor.guestId)
+  return cursor
 }
 
 function scheduleCursor() {
@@ -219,7 +257,9 @@ function scheduleFolderPresence() {
       activity: cur.activity || '',
       updatedAtMs: Date.now(),
     }
-    sendFolder('awareness', { cipherPayload: folderCrypt.seal('aware', folderEpoch, encode(JSON.stringify(payload))) })
+    sendFolder('awareness', {
+      cipherPayload: folderCrypt.seal('aware', folderEpoch, encode(JSON.stringify(payload))),
+    })
   }, 100)
 }
 
@@ -241,30 +281,43 @@ function renderPeerChips() {
   for (const p of activePeers) {
     seenIds.add(p.peerId)
     const isEditing = Boolean(p.editing) && (!p._receivedAt || now - p._receivedAt <= 3400)
-    const summary = peerSummaries[p.peerId] || (isEditing ? '正在编写' : p.role === 'view' ? '只读查看' : '查看中')
+    const name = p.name || tr('协作者', 'Collaborator')
+    const summary =
+      peerSummaries[p.peerId] ||
+      (isEditing
+        ? tr('正在编写', 'Editing')
+        : p.role === 'view'
+          ? tr('只读查看', 'Read-only')
+          : tr('查看中', 'Viewing'))
     items.push({
       peerId: p.peerId,
-      name: String(p.name || '协作者').slice(0, 14),
+      name: String(name).slice(0, 14),
       colorHex: /^#[0-9a-f]{6}$/i.test(p.colorHex) ? p.colorHex : '#3b82f6',
       editing: isEditing,
       summary,
       onClick: () => setEditable?.jumpPeer?.(p.peerId),
-      title: `点击定位到 ${p.name || '协作者'} 的位置`,
+      title: tr(`点击定位到 ${name} 的位置`, `Jump to ${name}’s cursor`),
     })
   }
   if (isFolderMode && items.length < 2) {
     for (const [fid, fp] of folderPeerPresence) {
       if (seenIds.has(fid) || !fp.activeRelPath || fp.activeRelPath === activeRelPath) continue
       const isEditing = Boolean(fp.editing) && (!fp._receivedAt || now - fp._receivedAt <= 3400)
-      const base = fp.activeRelPath.split('/').pop()?.replace(/\.(md|markdown|mdx)$/i, '') || fp.activeRelPath
+      const base =
+        fp.activeRelPath
+          .split('/')
+          .pop()
+          ?.replace(/\.(md|markdown|mdx)$/i, '') || fp.activeRelPath
       items.push({
         peerId: fid,
-        name: String(fp.name || '协作者').slice(0, 12),
+        name: String(fp.name || tr('协作者', 'Collaborator')).slice(0, 12),
         colorHex: /^#[0-9a-f]{6}$/i.test(fp.colorHex) ? fp.colorHex : '#3b82f6',
         editing: isEditing,
-        summary: isEditing ? `正在「${base}」编写` : `查看「${base}」`,
+        summary: isEditing
+          ? tr(`正在「${base}」编写`, `Editing “${base}”`)
+          : tr(`查看「${base}」`, `Viewing “${base}”`),
         onClick: () => openFolderNote(fp.activeRelPath),
-        title: `点击切换到「${base}」`,
+        title: tr(`点击切换到「${base}」`, `Switch to “${base}”`),
       })
       if (items.length >= 2) break
     }
@@ -321,10 +374,18 @@ function pause(reason, terminal = false) {
   }
   finished = terminal
   setEditable?.(false)
-  if (pending.size) reason += ' 有改动尚未同步，请先保留此页面。'
+  if (pending.size)
+    reason += tr(
+      ' 有改动尚未同步，请先保留此页面。',
+      ' Some changes haven’t synced yet. Keep this page open.',
+    )
   if (terminal && !pending.size) byId('editor').hidden = true
   if (terminal) byId('native').hidden = true
-  message(terminal ? '无法继续协同' : '协同暂停', reason, !terminal)
+  message(
+    terminal ? tr('无法继续协同', 'Session unavailable') : tr('协同暂停', 'Sharing paused'),
+    reason,
+    !terminal,
+  )
   if (!terminal) {
     nextRetry = setTimeout(
       isFolderMode ? connectFolder : connect,
@@ -334,18 +395,37 @@ function pause(reason, terminal = false) {
 }
 
 function fail(code) {
-  if (code === 'host_stopped') return pause('发起人暂时离线，恢复后会自动连接。')
-  if (code === 'protocol_incompatible') return pause('请让发起人更新 Block 和协同服务。', true)
+  if (code === 'host_stopped')
+    return pause(
+      tr(
+        '发起人暂时离线，恢复后会自动连接。',
+        'The host is offline. Block will reconnect automatically when the host is back.',
+      ),
+    )
+  if (code === 'protocol_incompatible')
+    return pause(
+      tr('请让发起人更新 Block 和协同服务。', 'Ask the host to update Block and the collaboration server.'),
+      true,
+    )
   if (code === 'read_only_rejected') {
     writable = false
     pending.clear()
     setEditable?.(false)
-    showHint('当前为只读权限，无法修改内容')
+    showHint(tr('当前为只读权限，无法修改内容', 'You have read-only access to this note.'))
     connectedStatus()
     return
   }
-  if (code === 'guest_denied') return pause('发起人已暂停你的访问权限。', true)
-  pause('邀请已失效，请向发起人索取新链接。', true)
+  if (code === 'passcode_rotated' || code === 'epoch_mismatch')
+    return pause(
+      tr('发起人已重置访问密码，请索取新链接。', 'The host reset the passcode. Ask for a new link.'),
+      true,
+    )
+  if (code === 'guest_denied')
+    return pause(tr('发起人已暂停你的访问权限。', 'The host paused your access.'), true)
+  pause(
+    tr('邀请已失效，请向发起人索取新链接。', 'This invitation has expired. Ask the host for a new link.'),
+    true,
+  )
 }
 
 function apply(payload) {
@@ -438,16 +518,14 @@ function receive(frame) {
       } else {
         pending.clear()
       }
-      if (changed) {
-        showHint(frame.roleChanged?.reason || (writable ? '发起人已允许编辑' : '发起人已切换为只读查看'))
-      }
+      if (changed) showRoleChange()
       connectedStatus()
       scheduleCursor()
       break
     }
     case 'awareness': {
-      const cursor = JSON.parse(decoder.decode(crypt.open('aware', frame.cipherPayload)))
-      if (!cursor.peerId || cursor.peerId === peerId || cursor.peerId !== frame.peerId) break
+      const cursor = readPresence(crypt, frame)
+      if (!cursor) break
       if (awareness.receive(cursor)) {
         peers.add(cursor.peerId)
         scheduleCursor()
@@ -462,13 +540,20 @@ function receive(frame) {
 
 function armDeadline() {
   clearTimeout(deadline)
-  deadline = setTimeout(() => pause('连接超时，正在重新连接。'), online ? 26000 : 12000)
+  deadline = setTimeout(
+    () => pause(tr('连接超时，正在重新连接。', 'The connection timed out. Reconnecting…')),
+    online ? 26000 : 12000,
+  )
 }
 
 function connect(silent = false) {
   if (!launch || finished || socket || !room || !key) return
   clearTimeout(nextRetry)
-  if (!silent) message('连接中…', '正在连接发起人的 Block…')
+  if (!silent)
+    message(
+      tr('连接中…', 'Connecting…'),
+      tr('正在连接发起人的 Block…', 'Connecting to the host’s Block app…'),
+    )
   const ws = (socket = new WebSocket(wsURL))
   armDeadline()
   ws.onopen = () => {
@@ -495,12 +580,22 @@ function connect(silent = false) {
       if (socket === ws) armDeadline()
     } catch (error) {
       console.warn('Block could not apply a collaboration message', error.name)
-      pause('无法同步这篇笔记，请重新打开完整邀请链接。', true)
+      pause(
+        tr(
+          '无法同步这篇笔记，请重新打开完整邀请链接。',
+          'Couldn’t sync this note. Reopen the full invitation link.',
+        ),
+        true,
+      )
     }
   }
   ws.onclose = (event) => {
     if (socket !== ws) return
-    if (event.code === 4101) return pause('发起人已结束协同，原链接已失效。', true)
+    if (event.code === 4101)
+      return pause(
+        tr('发起人已结束协同，原链接已失效。', 'The host ended the session. This link no longer works.'),
+        true,
+      )
     if (event.code === 4102) return fail('host_stopped')
     if (isFolderMode && activeRelPath && folderOnline) {
       socket = null
@@ -508,7 +603,9 @@ function connect(silent = false) {
       openFolderNote(activeRelPath)
       return
     }
-    pause('暂时连不上发起人，网络恢复后会自动重试。')
+    pause(
+      tr('暂时连不上发起人，网络恢复后会自动重试。', 'Can’t reach the host. Block will retry automatically.'),
+    )
   }
 }
 
@@ -529,7 +626,8 @@ function updateFolderBreadcrumb() {
   if (!crumb || !textEl) return
   crumb.hidden = false
   const folderTitle = folderManifest?.rootName || rootName
-  textEl.textContent = activeTitle && activeTitle !== folderTitle ? `${folderTitle} / ${activeTitle}` : folderTitle
+  textEl.textContent =
+    activeTitle && activeTitle !== folderTitle ? `${folderTitle} / ${activeTitle}` : folderTitle
   byId('title').textContent = activeTitle || folderTitle
   document.title = `${activeTitle || folderTitle} - Block`
 }
@@ -572,12 +670,13 @@ function renderFolderTree() {
   if (rootTitleEl) rootTitleEl.textContent = folderManifest.rootName || rootName
   const entries = folderManifest.entries || []
   const fileCount = entries.filter((e) => !e.isDir).length
-  if (countEl) countEl.textContent = `${fileCount} 篇笔记`
+  if (countEl)
+    countEl.textContent = tr(`${fileCount} 篇笔记`, fileCount === 1 ? '1 note' : `${fileCount} notes`)
   tree.innerHTML = ''
   if (fileCount === 0) {
     const empty = document.createElement('div')
     empty.className = 'px-3 py-6 text-center text-xs text-muted'
-    empty.textContent = '此文件夹内暂无 Markdown 笔记'
+    empty.textContent = tr('此文件夹内暂无 Markdown 笔记', 'No Markdown notes in this folder')
     tree.appendChild(empty)
     return
   }
@@ -654,7 +753,10 @@ function updateFolderPresenceDots() {
       dot.className = 'size-2 rounded-full shrink-0' + (isEditing ? ' animate-pulse ring-2' : '')
       dot.style.background = col
       if (isEditing) dot.style.boxShadow = `0 0 0 2px ${col}44`
-      dot.title = `${p.name || '协作者'}，${isEditing ? '正在编写' : '正在查看'}`
+      const name = p.name || tr('协作者', 'Collaborator')
+      dot.title = isEditing
+        ? tr(`${name}，正在编写`, `${name} is editing`)
+        : tr(`${name}，正在查看`, `${name} is viewing`)
       slot.appendChild(dot)
     }
   }
@@ -673,12 +775,12 @@ function openFolderNote(relPath) {
   })
   clearTimeout(switchNoticeTimer)
   if (!editorReady) {
-    if (!online) message('打开中…', '正在加载笔记内容…')
+    if (!online) message(tr('打开中…', 'Opening…'), tr('正在加载笔记内容…', 'Loading note…'))
   } else {
     switchNoticeTimer = setTimeout(() => {
       if (pendingRelPath === relPath && !online) {
         byId('notice').hidden = false
-        byId('message').textContent = '正在加载笔记内容…'
+        byId('message').textContent = tr('正在加载笔记内容…', 'Loading note…')
       }
     }, 280)
   }
@@ -687,7 +789,10 @@ function openFolderNote(relPath) {
 function switchToChildNote(resp) {
   if (resp.error) {
     clearTimeout(switchNoticeTimer)
-    showHint(resp.error)
+    updateFolderActiveHighlight()
+    const error = folderOpenError(resp.error)
+    if (online) showHint(error)
+    else message(tr('无法打开笔记', 'Can’t open note'), error)
     return
   }
   if (!resp.roomId || !resp.key) return
@@ -719,16 +824,25 @@ function applyFolderManifest(cipherPayload) {
   const next = JSON.parse(decoder.decode(plain))
   folderManifest = next
   renderFolderTree()
-  updateFolderBreadcrumb()
   const files = (next.entries || []).filter((e) => !e.isDir)
   if (files.length === 0) {
+    activeRelPath = pendingRelPath = activeTitle = ''
     closeNoteSocket()
+    setEditable?.(false)
     byId('editor').hidden = true
+    updateFolderBreadcrumb()
+    scheduleFolderPresence()
     connectedStatus()
     return
   }
+  updateFolderBreadcrumb()
   if (activeRelPath && !files.some((f) => f.relPath === activeRelPath)) {
-    showHint('当前笔记已从文件夹中移除，已切换至其他笔记')
+    showHint(
+      tr(
+        '当前笔记已从文件夹中移除，已切换至其他笔记',
+        'This note was removed from the folder. Switched to another note.',
+      ),
+    )
     activeRelPath = ''
   }
   if (!activeRelPath && !pendingRelPath) {
@@ -738,9 +852,12 @@ function applyFolderManifest(cipherPayload) {
 
 function armFolderDeadline() {
   clearTimeout(folderDeadline)
-  folderDeadline = setTimeout(() => {
-    if (!finished) pause('连接超时，正在重新连接。')
-  }, folderOnline ? 26000 : 12000)
+  folderDeadline = setTimeout(
+    () => {
+      if (!finished) pause(tr('连接超时，正在重新连接。', 'The connection timed out. Reconnecting…'))
+    },
+    folderOnline ? 26000 : 12000,
+  )
 }
 
 function receiveFolderFrame(frame) {
@@ -774,15 +891,15 @@ function receiveFolderFrame(frame) {
       if (!frame.cipherPayload) break
       const plain = folderCrypt.open(`fready:${peerId}`, frame.cipherPayload)
       const resp = JSON.parse(decoder.decode(plain))
-      if (pendingRelPath && resp.relPath && resp.relPath !== pendingRelPath) break
+      if (!pendingRelPath || (resp.relPath && resp.relPath !== pendingRelPath)) break
       pendingRelPath = ''
       switchToChildNote(resp)
       break
     }
     case 'awareness': {
       if (!frame.cipherPayload) break
-      const cursor = JSON.parse(decoder.decode(folderCrypt.open('aware', frame.cipherPayload)))
-      if (!cursor.peerId || cursor.peerId === peerId || cursor.peerId !== frame.peerId) break
+      const cursor = readPresence(folderCrypt, frame)
+      if (!cursor) break
       folderPeerPresence.set(cursor.peerId, { ...cursor, _receivedAt: Date.now() })
       if (cursor.editing) armPresenceDecay()
       updateFolderPresenceDots()
@@ -805,7 +922,7 @@ function receiveFolderFrame(frame) {
         } else {
           pending.clear()
         }
-        showHint(frame.roleChanged?.reason || (writable ? '发起人已允许编辑' : '发起人已切换为只读查看'))
+        showRoleChange()
         connectedStatus()
         scheduleCursor()
       }
@@ -817,7 +934,7 @@ function receiveFolderFrame(frame) {
 function connectFolder() {
   if (!launch || finished || folderSocket) return
   clearTimeout(folderRetry)
-  message('连接中…', '正在连接共享文件夹…')
+  message(tr('连接中…', 'Connecting…'), tr('正在连接共享文件夹…', 'Connecting to the shared folder…'))
   const ws = (folderSocket = new WebSocket(wsURL))
   armFolderDeadline()
   ws.onopen = () => {
@@ -844,22 +961,40 @@ function connectFolder() {
       if (folderSocket === ws) armFolderDeadline()
     } catch (error) {
       console.warn('Block could not apply folder message', error.name)
-      pause('无法同步此文件夹，请重新打开完整邀请链接。', true)
+      pause(
+        tr(
+          '无法同步此文件夹，请重新打开完整邀请链接。',
+          'Couldn’t sync this folder. Reopen the full invitation link.',
+        ),
+        true,
+      )
     }
   }
   ws.onclose = (event) => {
     if (folderSocket !== ws) return
     folderSocket = null
     folderOnline = false
-    if (event.code === 4101) return pause('发起人已结束文件夹协同，原链接已失效。', true)
+    if (event.code === 4101)
+      return pause(
+        tr(
+          '发起人已结束文件夹协同，原链接已失效。',
+          'The host stopped sharing this folder. This link no longer works.',
+        ),
+        true,
+      )
     if (event.code === 4102) return fail('host_stopped')
-    pause('暂时连不上发起人，网络恢复后会自动重试。')
+    pause(
+      tr('暂时连不上发起人，网络恢复后会自动重试。', 'Can’t reach the host. Block will retry automatically.'),
+    )
   }
 }
 
 function editorFailed() {
   if (finished) return
-  pause('编辑器加载失败，请重新打开邀请链接。', true)
+  pause(
+    tr('编辑器加载失败，请重新打开邀请链接。', 'Couldn’t load the editor. Reopen the invitation link.'),
+    true,
+  )
   if (!isFolderMode) byId('native').hidden = false
   byId('retry').hidden = false
   byId('retry').onclick = () => location.reload()
@@ -879,14 +1014,14 @@ function initGuestNameControl() {
   const openEdit = () => {
     btn.hidden = true
     input.hidden = false
-    input.value = identity.name === device.fallbackName ? '' : identity.name
+    input.value = device.nickname
     input.focus()
     input.select()
   }
   const commitEdit = (save) => {
     if (input.hidden) return
     if (save) {
-      identity.name = device.saveNickname(input.value)
+      device.saveNickname(input.value)
       label.textContent = identity.name
       scheduleCursor()
     }
@@ -939,7 +1074,14 @@ function start() {
   document.title = `${rootName} - Block`
   initGuestNameControl()
   initFolderUI()
-  if (!rootRoom || !rootKey) return pause('邀请链接不完整，请向发起人索取新链接。', true)
+  if (!rootRoom || !rootKey)
+    return pause(
+      tr(
+        '邀请链接不完整，请向发起人索取新链接。',
+        'This invitation link is incomplete. Ask the host for a new link.',
+      ),
+      true,
+    )
   if (isFolderMode) {
     folderCrypt = roomCrypto(rootRoom, rootKey, initialRole)
     byId('native').hidden = true
@@ -966,7 +1108,13 @@ function start() {
   }, 10000)
 
   window.addEventListener('offline', () => {
-    if (!finished) pause('网络已断开，恢复后会自动连接。')
+    if (!finished)
+      pause(
+        tr(
+          '网络已断开，恢复后会自动连接。',
+          'You’re offline. Block will reconnect automatically when you’re back online.',
+        ),
+      )
   })
   window.addEventListener('online', () => {
     if (isFolderMode) connectFolder()
@@ -990,7 +1138,7 @@ function start() {
   })
   window.addEventListener('pagehide', () => {
     if (!finished) {
-      pause('协同已暂停。')
+      pause(tr('协同已暂停。', 'Sharing is paused.'))
       clearTimeout(nextRetry)
       clearTimeout(folderRetry)
     }
@@ -1002,7 +1150,7 @@ function start() {
     }
   })
   window.addEventListener('hashchange', () => location.reload())
-  message('打开中…', '正在加载 Block 编辑器…')
+  message(tr('打开中…', 'Opening…'), tr('正在加载 Block 编辑器…', 'Loading the Block editor…'))
   loadEditor().then((run) => {
     launch = run
     if (isFolderMode) connectFolder()
@@ -1012,5 +1160,11 @@ function start() {
 try {
   start()
 } catch {
-  pause('邀请链接无法打开，请向发起人索取新链接。', true)
+  pause(
+    tr(
+      '邀请链接无法打开，请向发起人索取新链接。',
+      'Couldn’t open this invitation. Ask the host for a new link.',
+    ),
+    true,
+  )
 }

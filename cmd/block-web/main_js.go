@@ -54,13 +54,16 @@ func (g *guest) applyAppearance() {
 	if dark {
 		accent = g.darkAccent
 	}
-	editorkit.SetAppearance(editorkit.Appearance{Dark: dark, Lang: "zh", Accent: accent})
+	editorkit.SetAppearance(editorkit.Appearance{Dark: dark, Lang: mygo.App.Locale(), Accent: accent})
 }
 
 func main() {
 	g := &guest{page: js.Global().Get("blockPage"), anchor: -1, head: -1, history: -1, previews: make(map[int]chan []byte)}
 	js.Global().Delete("blockPage")
 	mygo.App.SetName("Block")
+	// MyGo sets the document language at startup. Keep it in sync with the
+	// server-rendered controls, including on subsequent appearance changes.
+	mygo.App.SetLanguages(js.Global().Get("document").Get("documentElement").Get("lang").String())
 	mygo.App.WhenReady(func() {
 		g.applyAppearance()
 		mygo.Theme.OnUpdated(func() { g.applyAppearance(); g.redraw() })
