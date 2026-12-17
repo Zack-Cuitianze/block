@@ -350,7 +350,7 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 	pal := theme.Ocean()
 	in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
 		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
+		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("查找", "Find")).
 		Bind(&s.findInputHandle)
 	appUi.InputEditMenu(in)
 	appUi.Probe(in, "find-input")
@@ -448,7 +448,7 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) 
 
 		in := ui.TextInputBase(c.Key("find-replace-input"), &s.findReplace).Width(inputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label("find-replace-input").
+			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("替换为", "Replace with")).
 			Bind(&s.findReplaceHandle)
 		if glassShell {
 			in.MinWidth(0).Shrink(1)
@@ -560,7 +560,7 @@ func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 	if caps.AIRewrite && !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
 		items = append(items, toolbarItemSpec{
 			Kind: tbAIRewrite, ID: "tb-ai", Group: 0, Width: btnW,
-			Icon: icons.Sparkles, Label: theme.Tr("AI 改写", "AI Rewrite"),
+			Icon: icons.Sparkles, Label: theme.Tr("AI 改写", "AI rewrite"),
 		})
 	}
 	if !s.minimal && !s.annotationsDisabled {
@@ -1537,7 +1537,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect) {
 				}
 				well, in := appUi.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
 					return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
-						TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
+						TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label(theme.Tr("链接地址", "Link address")).
 						Bind(&s.linkInputHandle)
 				})
 				well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM))
@@ -1757,7 +1757,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 				}
 				in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
 					Padding(0).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
-					Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label("annotation-note").
+					Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注", "Annotation")).
 					Bind(&s.commentHandle)
 				appUi.AutoHideScrollbars(c, in)
 				appUi.InputEditMenu(in)
@@ -3110,7 +3110,7 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 		field.Children(func() {
 			in := ui.TextAreaBase(c.Key("ann-followup-"+id), draft).Grow(1).Shrink(1).MinWidth(0).Lines(1, 4).
 				Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("追问", "Follow up"))
+				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("追问", "Follow-up"))
 			appUi.AutoHideScrollbars(c, in)
 			appUi.InputEditMenu(in)
 			appUi.Probe(in, "ann-followup-"+id)

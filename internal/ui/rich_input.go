@@ -2433,7 +2433,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			st.handleCommand("copy")
 		}
 		m.Separator()
-		if m.Item(theme.Tr("全选", "Select All")).Disabled(st.text == "").Chosen() {
+		if m.Item(theme.Tr("全选", "Select all")).Disabled(st.text == "").Chosen() {
 			st.handleCommand("selectAll")
 		}
 		if opts.OnContextMenu != nil {

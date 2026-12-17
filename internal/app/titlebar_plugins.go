@@ -413,7 +413,7 @@ func renderPageMoreExtensionsSection(
 							navItems[navIdx].OnClick()
 						}
 						if len(b.Menu) > 0 {
-							more := blockui.IconButton(c, icons.More, blockui.IconButtonOptions{ID: "plugin-tray-actions:" + slotID, Label: theme.Tr("更多操作", "More Actions"), Tooltip: theme.Tr("更多操作", "More Actions"), Size: theme.TreeMoreBtnSize, IconSize: theme.IconInline})
+							more := blockui.IconButton(c, icons.More, blockui.IconButtonOptions{ID: "plugin-tray-actions:" + slotID, Label: theme.Tr("更多操作", "More actions"), Tooltip: theme.Tr("更多操作", "More actions"), Size: theme.TreeMoreBtnSize, IconSize: theme.IconInline})
 							if more.Clicked() || sel.RightClicked() || (kbActive && c.Shortcut(0, ui.KeyRight)) {
 								m := p.MenuState
 								trigger := m.MenuTrigger
@@ -428,11 +428,11 @@ func renderPageMoreExtensionsSection(
 								if narrow {
 									pinTip = theme.Tr("取消固定（窗口加宽后常驻顶栏）", "Unpin (shown inline when wider)")
 								} else {
-									pinTip = theme.Tr("取消固定", "Unpin from Titlebar")
+									pinTip = theme.Tr("取消固定", "Unpin from titlebar")
 								}
 							} else {
-								pinA11y = fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to Titlebar"), label)
-								pinTip = theme.Tr("固定到顶栏", "Pin to Titlebar")
+								pinA11y = fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to titlebar"), label)
+								pinTip = theme.Tr("固定到顶栏", "Pin to titlebar")
 							}
 							pinBtn := blockui.IconButton(c, icons.Pin, blockui.IconButtonOptions{
 								ID:          "titlebar-plugin-pin:" + slotID,
@@ -508,9 +508,9 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 			items = append(items, blockui.MenuItemSpec{Separator: true})
 		}
 		icPin := icons.Pin
-		pinLabel := theme.Tr("固定到顶栏", "Pin to Titlebar")
+		pinLabel := theme.Tr("固定到顶栏", "Pin to titlebar")
 		if pinned[slotID] {
-			pinLabel = theme.Tr("取消固定", "Unpin from Titlebar")
+			pinLabel = theme.Tr("取消固定", "Unpin from titlebar")
 		}
 		items = append(items, blockui.MenuItemSpec{
 			ID:    "titlebar-plugin-ctx-pin",

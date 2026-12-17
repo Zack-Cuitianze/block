@@ -292,7 +292,7 @@ func pickerSlashHeaderTitle(selected model.BackendKind, cmdLoading, hasBackendCm
 	if cmdLoading && !hasBackendCmds && selected != "" && selected != model.BackendBuiltin {
 		return fmt.Sprintf(theme.Tr("指令与技能（正在读取 %s 指令…）", "Commands & Skills (loading %s commands…)"), selected.DisplayName())
 	}
-	return theme.Tr("指令与技能", "Commands & Skills")
+	return theme.Tr("指令与技能", "Commands & skills")
 }
 
 // leadingSlashCommand extracts the command name from a prompt starting with "/<cmd>".

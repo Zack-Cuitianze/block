@@ -52,18 +52,18 @@ func init() {
 func contribPermissionLabel(p Permission, en bool) (string, bool) {
 	labels := map[Permission][2]string{
 		PermUITitlebar:   {"顶栏按钮", "Titlebar"},
-		PermUISettings:   {"设置项", "Settings Items"},
-		PermUICommands:   {"命令与菜单", "Commands & Menus"},
-		PermUIPanels:     {"侧边面板", "Side Panels"},
-		PermUIStatus:     {"状态栏", "Status Bar"},
-		PermUINotify:     {"提示与弹窗", "Notices & Dialogs"},
-		PermUISidebar:    {"左侧栏扩展", "Sidebar Extensions"},
-		PermUIAppearance: {"编辑区背景", "Editor Backdrops"},
-		PermEditorRead:   {"读取选区", "Read Selection"},
-		PermEditorEdit:   {"编辑正文", "Edit Note Text"},
-		PermEventsUI:     {"界面事件", "Workspace Events"},
-		PermNotesPath:    {"文件路径", "File Paths"},
-		PermUIMenubar:    {"菜单栏图标", "Menu Bar Icon"},
+		PermUISettings:   {"设置项", "Settings items"},
+		PermUICommands:   {"命令与菜单", "Commands & menus"},
+		PermUIPanels:     {"侧边面板", "Side panels"},
+		PermUIStatus:     {"状态栏", "Status bar"},
+		PermUINotify:     {"提示与弹窗", "Notices & dialogs"},
+		PermUISidebar:    {"左侧栏扩展", "Sidebar extensions"},
+		PermUIAppearance: {"编辑区背景", "Editor backdrops"},
+		PermEditorRead:   {"读取选区", "Read selection"},
+		PermEditorEdit:   {"编辑正文", "Edit note text"},
+		PermEventsUI:     {"界面事件", "Workspace events"},
+		PermNotesPath:    {"文件路径", "File paths"},
+		PermUIMenubar:    {"菜单栏图标", "Menu bar icon"},
 	}
 	l, ok := labels[p]
 	if !ok {
@@ -1338,7 +1338,7 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 	{
 		ID:    TitlebarSlotSendAll,
 		Zh:    "统一发送批注",
-		En:    "Send All Annotations",
+		En:    "Send all annotations",
 		Group: TitlebarGroupMarkdown,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotSendAll, Kind: TitlebarControlChip, Zh: "统一发送", En: "Send all", Dot: true},
@@ -1347,11 +1347,11 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 	{
 		ID:    TitlebarSlotWrap,
 		Zh:    "自动换行",
-		En:    "Word Wrap",
+		En:    "Word wrap",
 		Group: TitlebarGroupSource,
 		Icon:  icons.Wrap,
 		Controls: []TitlebarControlDef{
-			{ID: TitlebarSlotWrap, Kind: TitlebarControlIcon, Icon: icons.Wrap, Zh: "自动换行", En: "Word Wrap"},
+			{ID: TitlebarSlotWrap, Kind: TitlebarControlIcon, Icon: icons.Wrap, Zh: "自动换行", En: "Word wrap"},
 		},
 	},
 	{
@@ -1361,20 +1361,20 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 		Group: TitlebarGroupPreview,
 		Icon:  icons.TbPlus,
 		Controls: []TitlebarControlDef{
-			{ID: "out", Kind: TitlebarControlIcon, Icon: icons.TbMinus, Zh: "缩小", En: "Zoom Out", Shortcut: "cmd--"},
+			{ID: "out", Kind: TitlebarControlIcon, Icon: icons.TbMinus, Zh: "缩小", En: "Zoom out", Shortcut: "cmd--"},
 			{ID: "pct", Kind: TitlebarControlChip, Zh: "100%", En: "100%"},
-			{ID: "in", Kind: TitlebarControlIcon, Icon: icons.TbPlus, Zh: "放大", En: "Zoom In", Shortcut: "cmd-="},
-			{ID: "fit", Kind: TitlebarControlIcon, Icon: icons.MapFit, Zh: "适应窗口", En: "Fit to Window"},
+			{ID: "in", Kind: TitlebarControlIcon, Icon: icons.TbPlus, Zh: "放大", En: "Zoom in", Shortcut: "cmd-="},
+			{ID: "fit", Kind: TitlebarControlIcon, Icon: icons.MapFit, Zh: "适应窗口", En: "Fit to window"},
 		},
 	},
 	{
 		ID:    TitlebarSlotMore,
 		Zh:    "页面操作",
-		En:    "Page Actions",
+		En:    "Page actions",
 		Group: TitlebarGroupMarkdown,
 		Icon:  icons.More,
 		Controls: []TitlebarControlDef{
-			{ID: TitlebarSlotMore, Kind: TitlebarControlIcon, Icon: icons.More, Zh: "页面操作", En: "Page Actions"},
+			{ID: TitlebarSlotMore, Kind: TitlebarControlIcon, Icon: icons.More, Zh: "页面操作", En: "Page actions"},
 		},
 	},
 }
@@ -1436,7 +1436,7 @@ var titlebarGroupDefs = []titlebarGroupDef{
 	{
 		id: TitlebarGroupSource,
 		zh: "源码模式",
-		en: "Source Mode",
+		en: "Source mode",
 		tail: []titlebarTailEntry{
 			{slot: TitlebarSlotWrap},
 			{slot: TitlebarSlotPlugins},
@@ -1448,7 +1448,7 @@ var titlebarGroupDefs = []titlebarGroupDef{
 	{
 		id: TitlebarGroupPreview,
 		zh: "图片预览",
-		en: "Image Preview",
+		en: "Image preview",
 		tail: []titlebarTailEntry{
 			{slot: TitlebarSlotZoom},
 			{slot: TitlebarSlotPlugins},

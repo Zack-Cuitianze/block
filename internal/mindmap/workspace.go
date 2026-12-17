@@ -408,7 +408,7 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	}
 	switch op {
 	case "new", "copy":
-		s := sheet{Name: fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), len(st.sheets)+1), Source: theme.Tr("# 中心主题", "# Central Topic")}
+		s := sheet{Name: fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), len(st.sheets)+1), Source: theme.Tr("# 中心主题", "# Central topic")}
 		if op == "copy" {
 			s.Name = st.sheetName(i) + theme.Tr(" 副本", " copy")
 			s.Source = st.sheets[i].Source

@@ -10,12 +10,14 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"block/internal/theme"
 )
 
 const (
-	ScopeFolder             = "folder"
-	maxFolderManifestFiles  = 500
-	folderManifestMaxDepth  = 12
+	ScopeFolder            = "folder"
+	maxFolderManifestFiles = 500
+	folderManifestMaxDepth = 12
 )
 
 // FolderEntry describes one directory or Markdown note inside a shared folder manifest.
@@ -88,11 +90,11 @@ func shouldSkipFolderEntry(name string, isDir bool) bool {
 func ScanFolderManifest(rootDir string, defaultRole RoomRole) (FolderManifest, string, error) {
 	cleanRoot := filepath.Clean(strings.TrimSpace(rootDir))
 	if cleanRoot == "" {
-		return FolderManifest{}, "", errors.New("文件夹路径不能为空")
+		return FolderManifest{}, "", errors.New(theme.Tr("文件夹路径不能为空", "Folder path is required"))
 	}
 	info, err := os.Stat(cleanRoot)
 	if err != nil || !info.IsDir() {
-		return FolderManifest{}, "", errors.New("目标不是有效的文件夹")
+		return FolderManifest{}, "", errors.New(theme.Tr("目标不是有效的文件夹", "That isn’t a valid folder"))
 	}
 
 	var filesList []FolderEntry
@@ -201,6 +203,7 @@ func ScanFolderManifest(rootDir string, defaultRole RoomRole) (FolderManifest, s
 }
 
 // SafeJoinFolderRel strictly validates relPath inside rootDir and verifies it points to a Markdown file.
+// Its errors answer a remote guest, so they stay in the wire language (see wireTextEN).
 func SafeJoinFolderRel(rootDir, relPath string) (string, error) {
 	cleanRoot := filepath.Clean(strings.TrimSpace(rootDir))
 	relPath = strings.TrimSpace(relPath)

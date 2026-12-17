@@ -951,7 +951,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 						theme.Tr("浅色描边", "Tint"),
 						theme.Tr("填色", "Solid"),
 						theme.Tr("虚线", "Dashed"),
-						theme.Tr("胶囊", "Pill"),
+						theme.Tr("胶囊", "Capsule"),
 						theme.Tr("直角填色", "Square fill"),
 						theme.Tr("圆角描边", "Round outline"),
 						theme.Tr("直角描边", "Square outline"),
@@ -1053,9 +1053,9 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
 					colorNames := []string{
-						theme.Tr("海蓝", "Ocean Blue"),
+						theme.Tr("海蓝", "Ocean blue"),
 						theme.Tr("湖青", "Teal"),
-						theme.Tr("松绿", "Pine Green"),
+						theme.Tr("松绿", "Pine green"),
 						theme.Tr("琥珀", "Amber"),
 						theme.Tr("珊瑚", "Coral"),
 						theme.Tr("紫罗兰", "Violet"),

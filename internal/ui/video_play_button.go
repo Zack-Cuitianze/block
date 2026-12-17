@@ -208,7 +208,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 		fsIcon := icons.Maximize
 		fsLabel := theme.Tr("全屏", "Fullscreen")
 		if opts.IsFullscreen {
-			fsLabel = theme.Tr("退出全屏", "Exit Fullscreen")
+			fsLabel = theme.Tr("退出全屏", "Exit fullscreen")
 		}
 		items = append(items, MenuItemSpec{
 			ID:       id + "-fullscreen",
@@ -236,7 +236,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 		fillIcon := icons.Image
 		items = append(items, MenuItemSpec{
 			ID:      id + "-fill",
-			Label:   theme.Tr("铺满画面", "Fill Frame"),
+			Label:   theme.Tr("铺满画面", "Fill frame"),
 			Icon:    &fillIcon,
 			Checked: opts.FillMode,
 			OnClick: func() {
@@ -252,7 +252,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 		prevIcon := icons.ChevronLeft
 		items = append(items, MenuItemSpec{
 			ID:       id + "-prev",
-			Label:    theme.Tr("上一个视频", "Previous Video"),
+			Label:    theme.Tr("上一个视频", "Previous video"),
 			Shortcut: "⇧P",
 			Icon:     &prevIcon,
 			OnClick: func() {
@@ -265,7 +265,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 		nextIcon := icons.ChevronRight
 		items = append(items, MenuItemSpec{
 			ID:       id + "-next",
-			Label:    theme.Tr("下一个视频", "Next Video"),
+			Label:    theme.Tr("下一个视频", "Next video"),
 			Shortcut: "⇧N",
 			Icon:     &nextIcon,
 			OnClick: func() {

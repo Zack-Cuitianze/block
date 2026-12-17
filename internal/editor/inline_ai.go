@@ -811,7 +811,7 @@ func (s *Session) handleInlineAIResult(res aiAsyncResult, now time.Time, immedia
 	}
 	clean := cleanInlineAIMarkdown(res.Draft)
 	if clean == "" {
-		s.restoreInlineAIInput(theme.Tr("AI 未返回可写入的内容。", "AI returned empty content."))
+		s.restoreInlineAIInput(theme.Tr("AI 未返回可写入的内容。", "AI returned an empty response."))
 		return false
 	}
 	if instantSettle || (immediateIfUnstreamed && !ai.StreamedAny.Load()) {

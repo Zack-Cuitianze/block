@@ -213,7 +213,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 				MaxWidth(theme.EmptyActionWidth)
 			ui.Row(c).Margin(theme.Space20, 0, 0, 0).Children(func() {
 				ic := icons.LinkOpen
-				btn := blockui.ActionButton(c, "video-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &ic, blockui.ButtonSecondary, false)
+				btn := blockui.ActionButton(c, "video-open-external", theme.Tr("用默认应用打开", "Open in default app"), &ic, blockui.ButtonSecondary, false)
 				if btn.Clicked() && onOpenExternal != nil {
 					onOpenExternal(s.Path)
 				}

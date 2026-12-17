@@ -170,7 +170,7 @@ function connectedStatus() {
   if (!online) return
   if (!editorReady) return message('打开中…', '正在打开笔记…')
   const count = `${peers.size} 人在线`
-  message(!writable ? `只读 · ${count}` : pending.size ? '同步中…' : count)
+  message(!writable ? `只读，${count}` : pending.size ? '同步中…' : count)
 }
 
 function send(type, fields = {}) {
@@ -531,7 +531,7 @@ function updateFolderBreadcrumb() {
   const folderTitle = folderManifest?.rootName || rootName
   textEl.textContent = activeTitle && activeTitle !== folderTitle ? `${folderTitle} / ${activeTitle}` : folderTitle
   byId('title').textContent = activeTitle || folderTitle
-  document.title = `${activeTitle || folderTitle} · Block`
+  document.title = `${activeTitle || folderTitle} - Block`
 }
 
 function isDirAncestorCollapsed(relPath) {
@@ -654,7 +654,7 @@ function updateFolderPresenceDots() {
       dot.className = 'size-2 rounded-full shrink-0' + (isEditing ? ' animate-pulse ring-2' : '')
       dot.style.background = col
       if (isEditing) dot.style.boxShadow = `0 0 0 2px ${col}44`
-      dot.title = `${p.name || '协作者'} · ${isEditing ? '正在编写' : '正在查看'}`
+      dot.title = `${p.name || '协作者'}，${isEditing ? '正在编写' : '正在查看'}`
       slot.appendChild(dot)
     }
   }
@@ -936,7 +936,7 @@ function initFolderUI() {
 
 function start() {
   byId('title').textContent = rootName
-  document.title = `${rootName} · Block`
+  document.title = `${rootName} - Block`
   initGuestNameControl()
   initFolderUI()
   if (!rootRoom || !rootKey) return pause('邀请链接不完整，请向发起人索取新链接。', true)

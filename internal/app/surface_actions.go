@@ -290,7 +290,7 @@ func (s *TabSurface) sourceFormatBadges() []string {
 	}
 	enc := "UTF-8"
 	if s.Source.BinaryPlist {
-		enc = theme.Tr("二进制 Plist", "Binary Plist")
+		enc = theme.Tr("二进制 Plist", "Binary plist")
 	} else if s.Source.Encoding == model.TextEncodingUTF16LE {
 		enc = "UTF-16 LE"
 	} else if s.Source.Encoding == model.TextEncodingUTF16BE {

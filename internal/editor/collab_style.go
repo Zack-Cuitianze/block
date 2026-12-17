@@ -154,7 +154,7 @@ func CollabActivityLabel(peer CollabPeerOverlay, contextHint string, now time.Ti
 		return theme.Tr("编写中", "Editing")
 	}
 	if peer.ReadOnly {
-		return theme.Tr("只读", "View")
+		return theme.Tr("只读", "Read-only")
 	}
 	return ""
 }
@@ -179,7 +179,7 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 		if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 			return summary
 		}
-		return collabAct(verb, theme.Tr("思维导图", "Mind Map"))
+		return collabAct(verb, theme.Tr("思维导图", "Mind map"))
 	case strings.HasPrefix(t, "table:"):
 		if s != nil && s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) && s.doc.Blocks[blockIdx].Table != nil {
 			tbl := s.doc.Blocks[blockIdx].Table
@@ -203,7 +203,7 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 	case strings.HasPrefix(t, "image:") && t != "image:select" && t != "image:size" && t != "image:more":
 		return theme.Tr("在灯箱查看行内图", "Viewing inline image")
 	case t == "video:view":
-		return theme.Tr("查看视频", "Viewing video")
+		return theme.Tr("查看视频", "Watching video")
 	}
 
 	if s == nil || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
@@ -245,7 +245,7 @@ func (s *Session) CollabPeerModuleSummary(peer CollabPeerOverlay, blockIdx int, 
 			if summary, ok := s.describeMindMapSummary(peer, blockIdx, editing); ok {
 				return summary
 			}
-			return collabAct(verb, theme.Tr("思维导图", "Mind Map"))
+			return collabAct(verb, theme.Tr("思维导图", "Mind map"))
 		case "mermaid":
 			return collabAct(verb, "Mermaid")
 		case "latex":

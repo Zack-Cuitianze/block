@@ -428,7 +428,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	emptyMsg := theme.Tr("没有匹配的指令或技能", "No matching commands or skills")
 	if isRef {
 		probeID = "ai-ref-picker"
-		headerTitle = theme.Tr("引用文件", "Reference File")
+		headerTitle = theme.Tr("引用文件", "Reference file")
 		emptyMsg = theme.Tr("没有匹配的文件", "No matching files")
 	} else if cmdLoading && !hasBackendCmds {
 		loading = true
@@ -511,7 +511,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				row := ui.ButtonBase(cUI.Key(fmt.Sprintf("ai-pick-%s:%d:%s", pickerRootSnap, it.kind, it.value))).FillWidth().Height(36).PaddingX(theme.Space12).Gap(theme.Space8).
 					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(it.label)
 				if it.hint != "" {
-					row.Description(it.label + " · " + it.hint)
+					row.Description(it.hint)
 				}
 				isSel := !nav.pointerMode && i == selected
 				bui.RevealOnHighlight(row, isSel)
@@ -1045,7 +1045,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 				actionButtons.Children(func() {
 					if onPickAttachments != nil {
-						attachTip := theme.Tr("添加图片或文件", "Attach image or file")
+						attachTip := theme.Tr("添加图片或文件", "Add images or files")
 						attachBtn := bui.IconButton(cUI, icons.Image, bui.IconButtonOptions{
 							ID:           "ai-attach-file",
 							Label:        attachTip,

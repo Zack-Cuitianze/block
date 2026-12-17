@@ -959,7 +959,7 @@ func buildDevScaffoldManifest(pluginID string) ([]byte, error) {
 		Category:      CategoryTools,
 		Name: LocalizedText{
 			Zh: "我的插件",
-			En: "My Plugin",
+			En: "My plugin",
 		},
 		Version: "0.1.0",
 		Author:  "Block Developer",

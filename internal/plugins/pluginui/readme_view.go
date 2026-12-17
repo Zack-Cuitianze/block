@@ -612,9 +612,9 @@ func readmeMediaDisplayName(entry readmeMediaEntry) string {
 		}
 	}
 	if entry.isVideo {
-		return theme.Tr("演示视频", "Demo Video")
+		return theme.Tr("演示视频", "Demo video")
 	}
-	return theme.Tr("应用截图", "App Screenshot")
+	return theme.Tr("应用截图", "App screenshot")
 }
 
 func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
@@ -877,7 +877,7 @@ func renderStoreDetailMeta(c *ui.Context, ctrl *Controller, entry plugins.StoreA
 		}
 		if len(entry.FileExtensions) > 0 {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, theme.Tr("支持文件", "Supported Files")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, theme.Tr("支持文件", "Supported files")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 					TextColor(pal.TextSecondary).SingleLine().Margin(0, theme.Space4, 0, 0)
 				for _, ext := range entry.FileExtensions {
 					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusSM).

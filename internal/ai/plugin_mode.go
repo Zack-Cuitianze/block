@@ -584,7 +584,7 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 					icons.Draw(cUI, icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
 				})
 
-			ui.Text(cUI, theme.Tr("创建插件", "Create Plugin")).
+			ui.Text(cUI, theme.Tr("创建插件", "Create plugin")).
 				FontSize(theme.FontHeading).
 				FixedLineHeight(theme.LineHeading).
 				FontWeight(theme.WeightTitle).

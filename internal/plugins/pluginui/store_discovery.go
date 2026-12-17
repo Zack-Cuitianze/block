@@ -72,7 +72,7 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 
 func storeAuthorLabel(card storeCard) string {
 	if card.source == storeSourceOfficial {
-		return theme.Tr("Block 官方", "Block Official")
+		return theme.Tr("Block 官方", "Block official")
 	}
 	if author := strings.TrimSpace(card.entry.Author); author != "" {
 		return author

@@ -517,11 +517,11 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 			}
 			go func() {
 				paths, err := files.OpenDialog(nil, mygo.OpenDialogOptions{
-					Title:       theme.Tr("导入思维导图", "Import Mind Map"),
+					Title:       theme.Tr("导入思维导图", "Import mind map"),
 					DefaultPath: defaultDir,
 					Filters: []mygo.FileFilter{
 						{
-							Name:       theme.Tr("思维导图文件", "Mind Map Files"),
+							Name:       theme.Tr("思维导图文件", "Mind map files"),
 							Extensions: []string{"xmind", "mm", "opml", "md", "markdown"},
 						},
 					},

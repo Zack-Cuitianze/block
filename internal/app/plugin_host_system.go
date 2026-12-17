@@ -379,7 +379,7 @@ func (h *pluginHostUI) notifyNotificationPermissionDenied() {
 		Tone: "warning",
 		Action: &plugins.ToastAction{
 			ID:    "open_notification_settings",
-			Label: theme.Tr("前往系统设置", "Open Settings"),
+			Label: theme.Tr("前往系统设置", "Open settings"),
 		},
 		OnAction: func() {
 			go func() {

@@ -33,7 +33,7 @@ func titlebarUpdateLabel(snap updater.Indicator) string {
 	case updater.StatusDownloading:
 		return fmt.Sprintf("%d%%", snap.Percent)
 	case updater.StatusReady:
-		return theme.Tr("重启更新", "Restart to Update")
+		return theme.Tr("重启更新", "Restart to update")
 	case updater.StatusInstalling:
 		return theme.Tr("正在重启…", "Restarting…")
 	}

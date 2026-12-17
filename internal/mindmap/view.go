@@ -1974,7 +1974,7 @@ func (st *BlockState) opAddChild(cb Callbacks) {
 	st.setFolded(n, false)
 	child := &Node{
 		ID:     st.allocID(),
-		Text:   theme.Tr("新节点", "New Topic"),
+		Text:   defaultTopicText(),
 		Parent: n,
 	}
 	if n.IsTopic() && st.Layout == LayoutBoth {
@@ -2021,7 +2021,7 @@ func (st *BlockState) opAddSibling(cb Callbacks) {
 	idx := n.IndexInParent()
 	sib := &Node{
 		ID:     st.allocID(),
-		Text:   theme.Tr("新节点", "New Topic"),
+		Text:   defaultTopicText(),
 		Parent: n.Parent,
 	}
 	inheritSiblingGroup(sib, n)
@@ -2052,7 +2052,7 @@ func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
 	idx := n.IndexInParent()
 	sib := &Node{
 		ID:     st.allocID(),
-		Text:   theme.Tr("新节点", "New Topic"),
+		Text:   defaultTopicText(),
 		Parent: n.Parent,
 	}
 	inheritSiblingGroup(sib, n)
@@ -2128,7 +2128,7 @@ func (st *BlockState) opAddTopicAt(wx, wy float32, cb Callbacks) {
 	forest := st.Root
 	topic := &Node{
 		ID:     st.allocID(),
-		Text:   theme.Tr("中心主题", "Central Topic"),
+		Text:   theme.Tr("中心主题", "Central topic"),
 		Parent: forest,
 		PosX:   wx,
 		PosY:   wy,
@@ -2161,7 +2161,7 @@ func (st *BlockState) opInsertParent(cb Callbacks) {
 	idx := n.IndexInParent()
 	wrapper := &Node{
 		ID:       st.allocID(),
-		Text:     theme.Tr("新节点", "New Topic"),
+		Text:     defaultTopicText(),
 		Parent:   oldParent,
 		Children: []*Node{n},
 	}
@@ -4554,7 +4554,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				exitBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:     "mm-inline-fs-exit-" + id,
-					Label:  theme.Tr("退出全屏", "Exit Fullscreen"),
+					Label:  theme.Tr("退出全屏", "Exit fullscreen"),
 					Style:  bui.ButtonSecondary,
 					Height: theme.HeightChrome,
 				})
@@ -5178,7 +5178,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				}
 
 				if fullscreen && cb.OnToggleAI != nil {
-					aiTip := theme.Tr("AI 助手", "AI Assistant")
+					aiTip := theme.Tr("AI 助手", "AI assistant")
 					aiOpts := bui.IconButtonOptions{
 						ID:          "mm-ai-" + id,
 						Label:       aiTip,
@@ -7490,7 +7490,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 		}
 		if status == LinkStatusBroken {
 			bui.SemanticTag(c, bui.TagOptions{
-				Label:   theme.Tr("点击重连", "Click to relink"),
+				Label:   theme.Tr("点击重连", "Click to reconnect"),
 				Tone:    bui.TagWarning,
 				Pill:    true,
 				Compact: true,
@@ -7797,7 +7797,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 			Padding(padY, padX, padBottom, padX).BorderWidth(0).Background(pal.CodeBG).
 			Font(codeFont).FontSize(theme.FontSmall).LineHeight(1.6).
 			TextColor(pal.CodeBlock().TextFG).
-			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central Topic\n- Branch 1")).
+			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central topic\n- Branch 1")).
 			PlaceholderColor(pal.Placeholder).
 			CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
 			Bind(&st.SourceHandle)
@@ -8182,7 +8182,7 @@ func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callb
 	}, sep)
 
 	items = append(items,
-		row("copy-png", ic(icons.Image), theme.Tr("复制 PNG 图片", "Copy PNG Image"), "", func() { st.copyPNGToClipboard(c, cb) }),
+		row("copy-png", ic(icons.Image), theme.Tr("复制 PNG 图片", "Copy PNG image"), "", func() { st.copyPNGToClipboard(c, cb) }),
 		row("copy-md", ic(icons.Copy), theme.Tr("复制 Markdown", "Copy Markdown"), "", func() { st.copyMarkdownToClipboard(c, cb) }),
 		sep,
 	)
@@ -8195,7 +8195,7 @@ func (st *BlockState) exportMenuItems(c *ui.Context, id, menuID string, cb Callb
 		format("FreeMind", "mm", FormatFreeMind),
 		format("XMind", "xmind", FormatXMind),
 		sep,
-		format(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG),
+		format(theme.Tr("PNG 图片", "PNG image"), "png", FormatPNG),
 		format("PDF", "pdf", FormatPDF),
 	)
 	if !cb.ReadOnly && st.View == ViewOutline {
@@ -8603,7 +8603,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	groups := []scGroup{
 		{
-			title: theme.Tr("建树与结构", "Tree & Structure"),
+			title: theme.Tr("建树与结构", "Tree & structure"),
 			items: []scEntry{
 				{[]string{k("Tab", "Tab / Ins")}, theme.Tr("添加子节点", "Add child")},
 				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点", "Add sibling below")},
@@ -8615,7 +8615,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			},
 		},
 		{
-			title: theme.Tr("折叠、任务与链接", "Fold, Tasks & Links"),
+			title: theme.Tr("折叠、任务与链接", "Fold, tasks & links"),
 			items: []scEntry{
 				{[]string{theme.Tr("空格", "Space"), k("⌘.", "Ctrl+.")}, theme.Tr("折叠 / 展开分支", "Fold / unfold branch")},
 				{[]string{k("⌘⇧.", "Ctrl+Shift+.")}, theme.Tr("全部折叠 / 展开", "Fold / unfold all")},
@@ -8626,14 +8626,14 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			},
 		},
 		{
-			title: theme.Tr("选中与视图", "Selection & Views"),
+			title: theme.Tr("选中与视图", "Selection & views"),
 			items: []scEntry{
 				{[]string{k("⌘⇧A", "Ctrl+Shift+A")}, theme.Tr("选中同级节点", "Select siblings")},
 				{[]string{k("⌘⌥A", "Ctrl+Alt+A")}, theme.Tr("选中当前分支", "Select subtree")},
-				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / Outline / Source")},
+				{[]string{k("⌘1/2/3", "Ctrl+1/2/3")}, theme.Tr("切换导图 / 大纲 / 源码", "Map / outline / source")},
 				{[]string{k("⌘⇧L", "Ctrl+Shift+L")}, theme.Tr("切换左右 / 平衡布局", "Toggle layout")},
 				{[]string{k("⌘⇧↵", "Ctrl+Shift+Enter")}, theme.Tr("进入 / 退出全屏", "Toggle fullscreen")},
-				{[]string{k("⌘0", "Ctrl+0")}, theme.Tr("适配画布", "Fit to view")},
+				{[]string{k("⌘0", "Ctrl+0")}, theme.Tr("适配画布", "Fit canvas")},
 			},
 		},
 		{
@@ -8682,7 +8682,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		panel.Children(func() {
 			hdr := ui.Row(c.Key("mm-sc-pop-hdr-" + id)).FillWidth().PaddingX(padX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 			hdr.Children(func() {
-				ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
+				ui.Text(c, theme.Tr("快捷键速查", "Keyboard shortcuts")).
 					FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
 				hdrRight := ui.Row(c.Key("mm-sc-pop-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				hdrRight.Children(func() {
@@ -8832,7 +8832,7 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset 
 			renderStatRow(theme.Tr("概要", "Summaries"), droppedFmt(rep.Summaries), true)
 		}
 		if rep.Boundaries > 0 {
-			renderStatRow(theme.Tr("外框", "Boundaries"), droppedFmt(rep.Boundaries), true)
+			renderStatRow(theme.Tr("外框", "Frames"), droppedFmt(rep.Boundaries), true)
 		}
 		if rep.Notes > 0 {
 			renderStatRow(theme.Tr("备注", "Notes"), droppedFmt(rep.Notes), true)
@@ -8849,7 +8849,7 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset 
 			if st.canUndoImport(cb) {
 				undoBtn := st.keepCanvasButtonFocus(c, bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:       "mm-imp-undo-" + id,
-					Label:    theme.Tr("撤销导入", "Undo Import"),
+					Label:    theme.Tr("撤销导入", "Undo import"),
 					Style:    bui.ButtonSecondary,
 					Height:   theme.HeightCompact,
 					Grow:     1,

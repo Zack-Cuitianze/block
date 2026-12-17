@@ -1046,7 +1046,7 @@ func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal th
 				actions := ui.Row(uiCtx.Key("plugin-file-viewer-placeholder-actions")).
 					FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
 				actions.Children(func() {
-					openLabel := theme.Tr("用默认应用打开", "Open in Default App")
+					openLabel := theme.Tr("用默认应用打开", "Open in default app")
 					openBtn := ui.ButtonBase(uiCtx.Key("plugin-file-viewer-open-external-btn")).
 						Height(theme.HeightControl).Padding(0, theme.Space16).
 						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).

@@ -1527,7 +1527,7 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			}
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
-					srcLabel := theme.Tr("查看源码", "View Source")
+					srcLabel := theme.Tr("查看源码", "View source")
 					srcBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
 						ID:       "html-preview-switch-source-btn",
 						Label:    srcLabel,
@@ -1541,9 +1541,9 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				}
 
 				if onOpenInBrowser != nil {
-					openLabel := theme.Tr("在浏览器中打开", "Open in Browser")
+					openLabel := theme.Tr("在浏览器中打开", "Open in browser")
 					if surf != nil && !surf.IsHTML {
-						openLabel = theme.Tr("用默认应用打开", "Open in Default App")
+						openLabel = theme.Tr("用默认应用打开", "Open in default app")
 					}
 					openBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
 						ID:       "html-preview-open-browser-btn",

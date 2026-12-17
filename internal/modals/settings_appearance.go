@@ -18,9 +18,9 @@ func (m *Manager) setAppearancePage(page string) {
 func appearancePageTitle(page string) string {
 	switch page {
 	case "fonts":
-		return theme.Tr("字体与排版", "Fonts & Typography")
+		return theme.Tr("字体与排版", "Fonts & typography")
 	case "system":
-		return theme.Tr("界面与系统", "Interface & System")
+		return theme.Tr("界面与系统", "Interface & system")
 	}
 	return theme.Tr("外观", "Appearance")
 }
@@ -234,23 +234,22 @@ func (m *Manager) appearanceThemes(c *ui.Context, width float32, choices []theme
 							ui.Row(c).Gap(theme.Space8).Children(func() {
 								for side, key := range keys {
 									dark := side == 1
-									id, label := "settings-theme-light-", theme.Tr("浅色", "Light")
+									id, mode := "settings-theme-light-", theme.Tr("浅色", "Light")
 									if dark {
-										id, label = "settings-theme-dark-", theme.Tr("深色", "Dark")
+										id, mode = "settings-theme-dark-", theme.Tr("深色", "Dark")
 									}
 									id += choice.ID
 									if choice.ID == "" {
 										id += "default"
 									}
-									label += " · " + choice.Label
 									active := choice.ID == key
-									btn := ui.ButtonBase(c.Key(id)).Size(72, 72).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(label)
+									btn := ui.ButtonBase(c.Key(id)).Size(72, 72).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(choice.Label + theme.Tr("，", ", ") + mode)
 									bui.Probe(btn, id)
 									hover := btn.Hovered() || btn.Pressed()
 									btn.Draw(func(p *ui.Painter, r ui.Rect) {
 										paintSwatch(p, r, choice.Swatch(dark), pal, active, hover, dark)
 									})
-									bui.Tooltip(c, btn, label)
+									bui.RichTooltip(c, btn, bui.TooltipSpec{Rows: []bui.TooltipRow{{Trigger: choice.Label, Badge: mode}}})
 									if btn.Clicked() && !active && m.PluginHost != nil {
 										m.themePickError = m.PluginHost.SelectTheme(dark, choice.ID) != nil
 										m.requestRedraw()

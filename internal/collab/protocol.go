@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"block/internal/theme"
 )
 
 const (
@@ -167,19 +169,19 @@ type PeerInfoPayload struct {
 }
 
 type HelloAck struct {
-	Accepted           bool     `json:"accepted"`
-	WebClient          bool     `json:"webClient"`
-	WebEditor          bool     `json:"webEditor"`
-	BlockPreviews      bool     `json:"blockPreviews"`
-	NegotiatedProtocol string   `json:"negotiatedProtocol"`
-	ServerVersion      string   `json:"serverVersion"`
-	ServerMinProtocol  string   `json:"serverMinProtocol"`
-	ServerMaxProtocol  string   `json:"serverMaxProtocol"`
-	RoomID             string   `json:"roomId"`
-	Role               RoomRole `json:"role"`
-	KeyEpoch           uint64   `json:"keyEpoch"`
-	HasSnapshot        bool     `json:"hasSnapshot"`
-	EncryptedSnapshot  []byte   `json:"encryptedSnapshot,omitempty"`
+	Accepted           bool              `json:"accepted"`
+	WebClient          bool              `json:"webClient"`
+	WebEditor          bool              `json:"webEditor"`
+	BlockPreviews      bool              `json:"blockPreviews"`
+	NegotiatedProtocol string            `json:"negotiatedProtocol"`
+	ServerVersion      string            `json:"serverVersion"`
+	ServerMinProtocol  string            `json:"serverMinProtocol"`
+	ServerMaxProtocol  string            `json:"serverMaxProtocol"`
+	RoomID             string            `json:"roomId"`
+	Role               RoomRole          `json:"role"`
+	KeyEpoch           uint64            `json:"keyEpoch"`
+	HasSnapshot        bool              `json:"hasSnapshot"`
+	EncryptedSnapshot  []byte            `json:"encryptedSnapshot,omitempty"`
 	EncryptedUpdates   [][]byte          `json:"encryptedUpdates,omitempty"`
 	EncryptedManifest  []byte            `json:"encryptedManifest,omitempty"`
 	OnlinePeerIDs      []string          `json:"onlinePeerIds,omitempty"`
@@ -288,7 +290,7 @@ func DefaultNickname() string {
 	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
 		return strings.Split(h, ".")[0]
 	}
-	return "协作者"
+	return theme.Tr("协作者", "Collaborator")
 }
 
 // CollabLink represents a browser invitation or a native Block deep link.
@@ -335,11 +337,11 @@ func BuildFolderInviteURL(serverURL, roomID, folderName, secret string, role Roo
 func ParseCollabURL(raw string) (CollabLink, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return CollabLink{}, errors.New("邀请链接不能为空")
+		return CollabLink{}, errors.New(theme.Tr("邀请链接不能为空", "Invite link is required"))
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return CollabLink{}, fmt.Errorf("邀请链接格式无效：%w", err)
+		return CollabLink{}, fmt.Errorf(theme.Tr("邀请链接格式无效：%w", "The invite link is invalid: %w"), err)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	q := u.Query()
@@ -353,7 +355,7 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		q.Set("name", frag.Get("name"))
 	case (scheme == "block" || scheme == "blockmd") && strings.EqualFold(u.Host, "collab"):
 	default:
-		return CollabLink{}, errors.New("不是有效的 Block 协同邀请链接")
+		return CollabLink{}, errors.New(theme.Tr("不是有效的 Block 协同邀请链接", "That isn’t a Block invite link"))
 	}
 	server := NormalizeHTTPBaseURL(q.Get("server"))
 	room := strings.TrimSpace(q.Get("room"))
@@ -369,7 +371,7 @@ func ParseCollabURL(raw string) (CollabLink, error) {
 		role = RoleView
 	}
 	if _, err := sanitizeRoomComponent(room); err != nil || secret == "" {
-		return CollabLink{}, errors.New("邀请链接不完整，请让发起人重新复制")
+		return CollabLink{}, errors.New(theme.Tr("邀请链接不完整，请让发起人重新复制", "The invite link is incomplete. Ask the host to copy it again"))
 	}
 	if _, err := validateServer(q.Get("server"), true); err != nil {
 		return CollabLink{}, err
@@ -396,7 +398,7 @@ func validateServer(raw string, allowLocal bool) (string, error) {
 			return NormalizeHTTPBaseURL(u.String()), nil
 		}
 	}
-	return "", errors.New("请填写以 https:// 开头的自部署服务地址")
+	return "", errors.New(theme.Tr("请填写以 https:// 开头的自部署服务地址", "Enter a self-hosted server address that starts with https://"))
 }
 
 // NormalizeHTTPBaseURL normalizes http(s)/ws(s)/host:port inputs into canonical http:// or https:// base URL.
@@ -430,11 +432,11 @@ func NormalizeHTTPBaseURL(raw string) string {
 func ToWebSocketURL(baseURL string) (string, error) {
 	norm := NormalizeHTTPBaseURL(baseURL)
 	if norm == "" {
-		return "", errors.New("服务器地址不能为空")
+		return "", errors.New(theme.Tr("服务器地址不能为空", "Server address is required"))
 	}
 	u, err := url.Parse(norm)
 	if err != nil || u.Host == "" {
-		return "", errors.New("服务器地址格式无效")
+		return "", errors.New(theme.Tr("服务器地址格式无效", "The server address is invalid"))
 	}
 	switch u.Scheme {
 	case "http":
@@ -443,7 +445,7 @@ func ToWebSocketURL(baseURL string) (string, error) {
 		u.Scheme = "wss"
 	case "ws", "wss":
 	default:
-		return "", fmt.Errorf("不支持的协议：%s", u.Scheme)
+		return "", fmt.Errorf(theme.Tr("不支持的协议：%s", "Unsupported protocol: %s"), u.Scheme)
 	}
 	basePath := strings.TrimRight(u.Path, "/")
 	if !strings.HasSuffix(basePath, "/ws") {
@@ -627,13 +629,13 @@ type DiagnosticReport struct {
 
 func (r DiagnosticReport) FormatCopyReport() string {
 	var sb strings.Builder
-	sb.WriteString("Block 实时协同连接诊断报告\n")
-	sb.WriteString(fmt.Sprintf("时间：%s\n", r.StartedAt.Format("2006-01-02 15:04:05")))
-	sb.WriteString(fmt.Sprintf("服务地址：%s\n", r.ServerURL))
+	sb.WriteString(theme.Tr("Block 实时协同连接诊断报告\n", "Block live collaboration diagnostics\n"))
+	sb.WriteString(fmt.Sprintf(theme.Tr("时间：%s\n", "Time: %s\n"), r.StartedAt.Format("2006-01-02 15:04:05")))
+	sb.WriteString(fmt.Sprintf(theme.Tr("服务地址：%s\n", "Server: %s\n"), r.ServerURL))
 	if r.RoomID != "" {
-		sb.WriteString(fmt.Sprintf("房间 ID：%s\n", r.RoomID))
+		sb.WriteString(fmt.Sprintf(theme.Tr("房间 ID：%s\n", "Room ID: %s\n"), r.RoomID))
 	}
-	sb.WriteString(fmt.Sprintf("结论：%s\n\n", r.Summary))
+	sb.WriteString(fmt.Sprintf(theme.Tr("结论：%s\n\n", "Result: %s\n\n"), r.Summary))
 	for _, st := range r.Steps {
 		icon := "○"
 		switch st.Status {
@@ -644,9 +646,9 @@ func (r DiagnosticReport) FormatCopyReport() string {
 		case "error":
 			icon = "✗"
 		}
-		sb.WriteString(fmt.Sprintf("%s 步骤 %d · %s（%d ms）：%s\n", icon, st.Step, st.Title, st.LatencyMs, st.Detail))
+		sb.WriteString(fmt.Sprintf(theme.Tr("%s 步骤 %d：%s（%d ms）：%s\n", "%s Step %d: %s (%d ms): %s\n"), icon, st.Step, st.Title, st.LatencyMs, st.Detail))
 		if st.Hint != "" {
-			sb.WriteString(fmt.Sprintf("  建议：%s\n", st.Hint))
+			sb.WriteString(fmt.Sprintf(theme.Tr("  建议：%s\n", "  Tip: %s\n"), st.Hint))
 		}
 	}
 	return sb.String()

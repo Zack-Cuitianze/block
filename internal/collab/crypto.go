@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"block/internal/theme"
 )
 
 const readOnlySecretPrefix = "ro1."
@@ -37,7 +39,7 @@ type RoomKeys struct {
 	ViewToken     []byte // 32 bytes; always present
 	EditTokenHash string // hex SHA-256 of EditToken (empty if Role == RoleView)
 	ViewTokenHash string // hex SHA-256 of ViewToken
-	SafetyCode    string // human-verifiable E2EE fingerprint e.g. "4F9A · C21E · 88B3"
+	SafetyCode    string // human-verifiable E2EE fingerprint e.g. "4F9A C21E 88B3"
 }
 
 // GenerateRoomID returns a URL-safe compact random room identifier.
@@ -73,16 +75,16 @@ func DeriveRoomKeys(roomID, secret string) (RoomKeys, error) {
 	roomID = strings.TrimSpace(roomID)
 	secret = strings.TrimSpace(secret)
 	if roomID == "" {
-		return RoomKeys{}, errors.New("房间标识不能为空")
+		return RoomKeys{}, errors.New(theme.Tr("房间标识不能为空", "Room ID is required"))
 	}
 	if secret == "" {
-		return RoomKeys{}, errors.New("访问密码或协同密钥不能为空")
+		return RoomKeys{}, errors.New(theme.Tr("访问密码或协同密钥不能为空", "Passcode or key is required"))
 	}
 
 	if strings.HasPrefix(secret, readOnlySecretPrefix) {
 		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(secret, readOnlySecretPrefix))
 		if err != nil || len(raw) != 64 {
-			return RoomKeys{}, errors.New("只读访问密钥格式无效")
+			return RoomKeys{}, errors.New(theme.Tr("只读访问密钥格式无效", "The read-only key is invalid"))
 		}
 		var keys RoomKeys
 		keys.RoomID = roomID
@@ -158,7 +160,7 @@ func computeSafetyCode(roomID string, key [32]byte) string {
 	_, _ = mac.Write([]byte("block-collab-safety-v1:" + roomID))
 	sum := mac.Sum(nil)
 	h := strings.ToUpper(hex.EncodeToString(sum[:6]))
-	return fmt.Sprintf("%s · %s · %s", h[0:4], h[4:8], h[8:12])
+	return fmt.Sprintf("%s %s %s", h[0:4], h[4:8], h[8:12])
 }
 
 // EncryptPayload encrypts plaintext using AES-256-GCM bound to epoch and AAD.
@@ -202,7 +204,7 @@ func DecryptPayload(key [32]byte, aad, packed []byte) (epoch uint64, plaintext [
 	}
 	nonceSize := gcm.NonceSize()
 	if len(packed) < 8+nonceSize+gcm.Overhead() {
-		return 0, nil, errors.New("密文数据长度无效")
+		return 0, nil, errors.New(theme.Tr("密文数据长度无效", "The encrypted data is incomplete"))
 	}
 	epoch = binary.BigEndian.Uint64(packed[:8])
 	nonce := packed[8 : 8+nonceSize]
@@ -214,7 +216,7 @@ func DecryptPayload(key [32]byte, aad, packed []byte) (epoch uint64, plaintext [
 
 	plain, err := gcm.Open(nil, nonce, ciphertext, fullAAD)
 	if err != nil {
-		return epoch, nil, errors.New("端到端解密失败：密钥不匹配或数据已损坏")
+		return epoch, nil, errors.New(theme.Tr("端到端解密失败：密钥不匹配或数据已损坏", "Couldn’t decrypt: the key doesn’t match or the data is damaged"))
 	}
 	return epoch, plain, nil
 }

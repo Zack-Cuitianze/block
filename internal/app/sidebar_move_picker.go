@@ -288,7 +288,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 	if active != "" && (curParent == active || canMovePathsToDir(roots, active)) {
 		spec := blockui.MenuItemSpec{
 			ID:     "move-dest-root:" + active,
-			Label:  theme.Tr("根目录", "Notebook Root"),
+			Label:  theme.Tr("根目录", "Notebook root"),
 			Icon:   &icNotebook,
 			Indent: movePickerChevron,
 		}

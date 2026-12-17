@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"block/internal/files"
+	"block/internal/theme"
 	"github.com/gorilla/websocket"
 )
 
@@ -39,11 +40,11 @@ type cachedClientState struct {
 type RoomClient struct {
 	mu sync.RWMutex
 
-	notePath  string
-	noteTitle string
-	dataDir   string
-	mode      ServerMode
-	serverURL string
+	notePath    string
+	noteTitle   string
+	dataDir     string
+	mode        ServerMode
+	serverURL   string
 	roomID      string
 	keys        RoomKeys
 	defaultRole RoomRole
@@ -843,7 +844,7 @@ func (rc *RoomClient) RotatePasscode(newSecret string) (RoomKeys, error) {
 	rc.mu.Lock()
 	if rc.keys.Role != RoleEdit {
 		rc.mu.Unlock()
-		return RoomKeys{}, errors.New("仅编辑权限或房主可重置访问密码")
+		return RoomKeys{}, errors.New(theme.Tr("仅编辑权限或房主可重置访问密码", "Only the host or editors can reset the passcode"))
 	}
 	newKeys, err := DeriveRoomKeys(rc.roomID, newSecret)
 	if err != nil {
@@ -931,7 +932,7 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			rc.hostOffline = true
 			rc.phase = PhaseHostOffline
 			rc.lastProbeAt = time.Now()
-			rc.lastError = "房主当前离线，可继续本地编辑，系统将每 15 秒静默探测一次"
+			rc.lastError = theme.Tr("房主当前离线，可继续本地编辑，系统将每 15 秒静默探测一次", "The host is offline. Keep editing locally; Block checks again every 15 seconds")
 			wait = HostOfflineProbe
 		} else {
 			if rc.reconnectStarted.IsZero() {
@@ -940,7 +941,7 @@ func (rc *RoomClient) connectionLoop(hostToken string) {
 			elapsed := time.Since(rc.reconnectStarted)
 			if elapsed >= MaxReconnectWindow && hostToken == "" {
 				rc.phase = PhaseReconnectStop
-				rc.lastError = "自动重连已达 3 分钟上限，请检查网络后手动重连（本地编辑与快照已安全保留）"
+				rc.lastError = theme.Tr("自动重连已达 3 分钟上限，请检查网络后手动重连（本地编辑与快照已安全保留）", "Couldn’t reconnect for 3 minutes. Check your network and reconnect manually. Your local edits are safe")
 				rc.mu.Unlock()
 				rc.notifyStateChanged()
 				select {
@@ -1057,23 +1058,23 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		case ErrCodeProtocolIncompatible:
 			rc.mu.Lock()
 			rc.phase = PhaseIncompatible
-			rc.lastError = e.Message
+			rc.lastError = e.localizedMessage()
 			rc.serverMinProto = e.ServerMinProtocol
 			rc.serverMaxProto = e.ServerMaxProtocol
 			rc.mu.Unlock()
 		case ErrCodeInvalidPasscode, ErrCodePasscodeRotated, ErrCodeShareEnded, ErrCodeRoomNotFound, ErrCodeGuestDenied:
-			rc.setPhaseError(PhaseRevoked, e.Message)
+			rc.setPhaseError(PhaseRevoked, e.localizedMessage())
 		default:
-			rc.setPhaseError(PhaseError, e.Message)
+			rc.setPhaseError(PhaseError, e.localizedMessage())
 		}
-		return errors.New(e.Message), e.Code
+		return errors.New(e.localizedMessage()), e.Code
 	}
 	if ackEnv.Type != MsgHelloAck || ackEnv.HelloAck == nil || !ackEnv.HelloAck.Accepted {
-		return errors.New("服务端拒绝协同握手"), ErrCodeBadRequest
+		return errors.New(theme.Tr("服务端拒绝协同握手", "The server refused the connection")), ErrCodeBadRequest
 	}
 	ack := ackEnv.HelloAck
 	if ack.NegotiatedProtocol != CurrentProtocolVersion || ack.RoomID != roomID || (hostToken != "" && (!ack.WebClient || !ack.WebEditor || !ack.BlockPreviews)) {
-		err := errors.New("请更新协同服务后重试")
+		err := errors.New(theme.Tr("请更新协同服务后重试", "Update the collaboration server and try again"))
 		rc.setPhaseError(PhaseIncompatible, err.Error())
 		return err, ErrCodeProtocolIncompatible
 	}
@@ -1164,7 +1165,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		rc.callbacks.OnRemoteMarkdown(notePath, rc.roomID, rc.crdt.Markdown())
 	}
 	if wasOfflinePending && rc.callbacks.OnNotification != nil {
-		rc.callbacks.OnNotification("重连成功，离线期间的编辑已自动无冲突合并", "success")
+		rc.callbacks.OnNotification(theme.Tr("重连成功，离线期间的编辑已自动无冲突合并", "Reconnected. Your offline edits were merged"), "success")
 	}
 
 	// A new guest has nothing to send back. On reconnect compare actual
@@ -1307,7 +1308,7 @@ func (rc *RoomClient) connectAndServeOnce(hostToken string) (error, WireErrorCod
 		_, raw, rErr := ws.ReadMessage()
 		if rErr != nil {
 			if websocket.IsCloseError(rErr, closeShareEnded) {
-				rc.setPhaseError(PhaseRevoked, "发起人已结束协同")
+				rc.setPhaseError(PhaseRevoked, theme.Tr("发起人已结束协同", "The host ended the session"))
 				exitCode = ErrCodeShareEnded
 			}
 			err = rErr
@@ -1562,12 +1563,12 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		rc.mu.Unlock()
 		if isGuest && prevRole != nextRole {
 			if rc.callbacks.OnNotification != nil {
-				msg := env.RoleChanged.Reason
+				msg := localizeWireText(env.RoleChanged.Reason)
 				if msg == "" {
 					if nextRole == RoleView {
-						msg = "发起人已切换为只读查看"
+						msg = theme.Tr("发起人已切换为只读查看", "The host switched you to read-only")
 					} else {
-						msg = "发起人已允许编辑"
+						msg = theme.Tr("发起人已允许编辑", "The host allowed you to edit")
 					}
 				}
 				rc.callbacks.OnNotification(msg, "info")
@@ -1577,11 +1578,11 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 		}
 
 	case MsgRevoked:
-		msg := "协同会话已终止"
+		msg := theme.Tr("协同会话已终止", "The session has ended")
 		code := ErrCodeHostStopped
 		if env.Error != nil {
 			if env.Error.Message != "" {
-				msg = env.Error.Message
+				msg = env.Error.localizedMessage()
 			}
 			if env.Error.Code != "" {
 				code = env.Error.Code
@@ -1602,15 +1603,15 @@ func (rc *RoomClient) handleIncomingEnvelope(env WireEnvelope) (WireErrorCode, b
 			if env.Error.Code == ErrCodeReadOnlyRejected {
 				rc.mu.Lock()
 				rc.keys.Role = RoleView
-				rc.lastError = env.Error.Message
+				rc.lastError = env.Error.localizedMessage()
 				rc.mu.Unlock()
 				if rc.callbacks.OnNotification != nil {
-					rc.callbacks.OnNotification(env.Error.Message, "warning")
+					rc.callbacks.OnNotification(env.Error.localizedMessage(), "warning")
 				}
 				rc.notifyStateChanged()
 				return "", false
 			}
-			rc.setPhaseError(PhaseError, env.Error.Message)
+			rc.setPhaseError(PhaseError, env.Error.localizedMessage())
 			if env.Error.Code == ErrCodeEpochMismatch || env.Error.Code == ErrCodeInvalidPasscode || env.Error.Code == ErrCodeProtocolIncompatible {
 				return env.Error.Code, true
 			}

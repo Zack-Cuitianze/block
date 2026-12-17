@@ -195,7 +195,7 @@ func importOPML(data []byte, report *ImportReport) (*Node, error) {
 			text = strings.TrimSpace(stripHTMLText(o.MubuText))
 		}
 		if text == "" {
-			text = "新节点"
+			text = defaultTopicText()
 		}
 		link := strings.TrimSpace(o.URL)
 		if link == "" {
@@ -343,7 +343,7 @@ func importFreeMind(data []byte, report *ImportReport) (*Node, error) {
 			}
 		}
 		if text == "" {
-			text = "新节点"
+			text = defaultTopicText()
 		}
 		var task *bool
 		for _, ic := range mn.Icons {
@@ -411,7 +411,7 @@ func exportFreeMind(root *Node) ([]byte, error) {
 		for _, t := range root.Children {
 			titles = append(titles, t.Text)
 		}
-		top.Text = strings.Join(titles, " · ")
+		top.Text = strings.Join(titles, " / ")
 	}
 	m := mmMap{
 		Version: "1.0.1",
@@ -550,7 +550,7 @@ func importXMindJSON(data []byte, report *ImportReport) (*Node, error) {
 	convert = func(t xmindTopic) *Node {
 		title := strings.TrimSpace(t.Title)
 		if title == "" {
-			title = "新节点"
+			title = defaultTopicText()
 		}
 		var task *bool
 		for _, m := range t.Markers {
@@ -672,7 +672,7 @@ func importXMindXML(data []byte, report *ImportReport) (*Node, error) {
 	convert = func(t xmind8Topic) *Node {
 		title := strings.TrimSpace(t.Title)
 		if title == "" {
-			title = "新节点"
+			title = defaultTopicText()
 		}
 		var task *bool
 		for _, m := range t.Markers {

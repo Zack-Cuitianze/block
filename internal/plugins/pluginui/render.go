@@ -710,11 +710,11 @@ func renderItem(
 		disabled := busyAction != "" || bindings == nil || bindings.PickDirectory == nil
 		hasFilePicker := len(item.AcceptExtensions) > 0 && bindings != nil && bindings.PickFile != nil
 		fileDisabled := busyAction != "" || !hasFilePicker
-		label := theme.Tr("选择文件夹…", "Choose Folder…")
+		label := theme.Tr("选择文件夹…", "Choose folder…")
 		if path != "" && !hasFilePicker {
 			label = theme.Tr("更改…", "Change…")
 		}
-		fileLabel := theme.Tr("选择文件…", "Choose File…")
+		fileLabel := theme.Tr("选择文件…", "Choose file…")
 		for _, ext := range item.AcceptExtensions {
 			if strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(ext), "."), "zip") {
 				fileLabel = theme.Tr("选 ZIP…", "Choose ZIP…")
@@ -2643,9 +2643,9 @@ func renderChecklistSelectAllAction(
 ) {
 	_, selectedCount := checklistSelectionSet(item, values)
 	allSelected := selectedCount == len(item.Options)
-	toggleLabel := theme.Tr("全选", "Select All")
+	toggleLabel := theme.Tr("全选", "Select all")
 	if allSelected {
-		toggleLabel = theme.Tr("全不选", "Clear All")
+		toggleLabel = theme.Tr("全不选", "Clear all")
 	}
 	actBtn := bui.SettingsTextAction(c, "plugin-chk-all-"+pluginID+"-"+item.ID, toggleLabel, nil)
 	if disabled {
@@ -2668,7 +2668,7 @@ func renderChecklistAddFolderAction(
 	bindings *InputBindings,
 	disabled bool,
 ) {
-	label := theme.Tr("添加文件夹", "Add Folder")
+	label := theme.Tr("添加文件夹", "Add folder")
 	canPick := bindings != nil && bindings.PickChecklistFolder != nil
 	addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
 		ID:       "plugin-chk-add-" + pluginID + "-" + item.ID,

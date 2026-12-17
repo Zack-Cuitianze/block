@@ -381,7 +381,7 @@ func (m *pluginMenubar) buildMenu(it plugins.ResolvedMenubarItem) *mygo.Menu {
 		pluginID := it.PluginID
 		if it.HasSettings {
 			items = append(items, &mygo.MenuItem{
-				Label: theme.Tr("插件设置…", "Plugin Settings…"),
+				Label: theme.Tr("插件设置…", "Plugin settings…"),
 				Click: func(*mygo.MenuItem, *mygo.Window) {
 					// Activating while the status menu is still tracking is
 					// ignored by macOS, so reveal Block once the menu closed.
@@ -390,7 +390,7 @@ func (m *pluginMenubar) buildMenu(it plugins.ResolvedMenubarItem) *mygo.Menu {
 			})
 		}
 		items = append(items, &mygo.MenuItem{
-			Label: theme.Tr("隐藏菜单栏图标", "Hide from Menu Bar"),
+			Label: theme.Tr("隐藏菜单栏图标", "Hide from menu bar"),
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				go m.hide(pluginID)
 			},

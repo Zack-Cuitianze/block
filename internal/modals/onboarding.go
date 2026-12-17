@@ -37,7 +37,7 @@ func (m *Manager) RenderOnboarding(c *ui.Context, preview func(*ui.Context, mode
 			m.onboardingFooter(c)
 		})
 		if showPreview {
-			folder := theme.Tr("我的笔记", "My Notes")
+			folder := theme.Tr("我的笔记", "My notes")
 			preview(c, st, folder, winW-onboardingPanelWidth)
 		}
 	})
@@ -130,7 +130,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 			})
 		}
 		fullWidth := st.FullWidth
-		fullWidthLabel := theme.Tr("全宽正文", "Full-Width Text")
+		fullWidthLabel := theme.Tr("全宽正文", "Full-width text")
 		row(fullWidthLabel, func() {
 			if bui.Switch(c, "onboarding-full-width", fullWidthLabel, &fullWidth) {
 				on := fullWidth
@@ -139,7 +139,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 			}
 		})
 		showTitle := st.ShowNoteTitleOn()
-		showTitleLabel := theme.Tr("页面顶部显示标题", "Show Note Title at Top")
+		showTitleLabel := theme.Tr("页面顶部显示标题", "Show note title at top")
 		row(showTitleLabel, func() {
 			if bui.Switch(c, "onboarding-show-title", showTitleLabel, &showTitle) {
 				on := showTitle
@@ -153,7 +153,7 @@ func (m *Manager) onboardingLook(c *ui.Context, st model.AppState) {
 				lhIdx = i
 			}
 		}
-		row(theme.Tr("行高", "Line Height"), func() {
+		row(theme.Tr("行高", "Line height"), func() {
 			if bui.SegmentedControl(c, "onboarding-lh-seg", &lhIdx, []bui.SegmentOption{
 				{ID: "onboarding-lh-tight", Label: theme.Tr("紧凑", "Compact")},
 				{ID: "onboarding-lh-normal", Label: theme.Tr("标准", "Standard")},

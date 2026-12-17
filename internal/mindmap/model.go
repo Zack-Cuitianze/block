@@ -526,7 +526,7 @@ func checkSourceSyntax(src string, includeTips bool) []SourceIssue {
 	if !hasContent {
 		issues = append(issues, SourceIssue{
 			Line:    1,
-			Message: theme.Tr("内容为空，缺少中心主题（如 # 中心主题）", "Source is empty; add a root topic like # Central Topic"),
+			Message: theme.Tr("内容为空，缺少中心主题（如 # 中心主题）", "Source is empty; add a root topic like # Central topic"),
 		})
 	} else if includeTips && !hasRootHeading && !emptyRootReported {
 		issues = append(issues, SourceIssue{
@@ -573,8 +573,13 @@ func FirstTopic(root *Node) *Node {
 
 // defaultCentralTopicText returns the localized fallback title for any unnamed
 // central topic (first or newly created).
+// defaultTopicText names a new branch, and one that an import left blank.
+func defaultTopicText() string {
+	return theme.Tr("新节点", "New node")
+}
+
 func defaultCentralTopicText() string {
-	return theme.Tr("中心主题", "Central Topic")
+	return theme.Tr("中心主题", "Central topic")
 }
 
 // ensureTopicNames guarantees every central topic has a non-empty name
@@ -779,7 +784,7 @@ func ParseMarkdown(src string) *Node {
 			task, rest := parseTaskPrefix(trimmed)
 			text, link := parseInlineLink(rest)
 			if text == "" {
-				text = "新节点"
+				text = defaultTopicText()
 			}
 			node := &Node{Text: text, Link: link, Task: task, Parent: parent}
 			parent.Children = append(parent.Children, node)

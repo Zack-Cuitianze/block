@@ -1833,7 +1833,7 @@ func (c *Controller) AddProviderEntry(presetID, name string, proto model.Protoco
 		if h := endpointHostLabel(trimmedURL); h != "" {
 			trimmedName = h
 		} else {
-			trimmedName = theme.Tr("自定义供应商", "Custom Provider")
+			trimmedName = theme.Tr("自定义供应商", "Custom provider")
 		}
 	}
 

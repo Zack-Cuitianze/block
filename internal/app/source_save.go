@@ -467,13 +467,13 @@ func (w *Workspace) offerSourceCopy(actionID, original, failure string, snapshot
 	w.notifyBanner(plugins.ToastRequest{
 		Message: fmt.Sprintf(theme.Tr("“%s”有未保存的修改", "Unsaved changes in “%s”"), filepath.Base(original)),
 		Tone:    tone, Body: failure,
-		Action: &plugins.ToastAction{ID: actionID, Label: theme.Tr("另存副本", "Save a Copy")},
+		Action: &plugins.ToastAction{ID: actionID, Label: theme.Tr("另存副本", "Save a copy")},
 		OnAction: func() {
 			source := snapshot()
 			go func() {
 				ext := filepath.Ext(original)
 				path, err := files.SaveDialog(w.Window(), mygo.SaveDialogOptions{
-					Title:             theme.Tr("另存恢复副本", "Save Recovered Copy"),
+					Title:             theme.Tr("另存恢复副本", "Save recovered copy"),
 					DefaultPath:       strings.TrimSuffix(original, ext) + theme.Tr("（恢复）", " (Recovered)") + ext,
 					CreateDirectories: true,
 				})

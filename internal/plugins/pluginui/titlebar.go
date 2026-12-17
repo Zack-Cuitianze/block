@@ -232,7 +232,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		}
 
 		if installedApp.Manifest.HasSettingsPage() {
-			opts := titlebarIconOptions("app-store-detail-open", theme.Tr("打开设置", "Open Settings"))
+			opts := titlebarIconOptions("app-store-detail-open", theme.Tr("打开设置", "Open settings"))
 			openBtn := bui.IconButton(ctx, icons.Sliders, opts)
 			if openBtn.Clicked() && onSelectTab != nil {
 				c.CloseTitlebarOverlays()
@@ -465,7 +465,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 				}
 				if bui.SwitchWithOptions(ctx, bui.SwitchOptions{
 					ID:          "plugin-hdr-enable-" + pluginID,
-					Label:       theme.Tr("启用插件", "Enable Plugin"),
+					Label:       theme.Tr("启用插件", "Enable plugin"),
 					Value:       &switchVal,
 					Size:        bui.SwitchHero,
 					Phase:       phase,
@@ -990,7 +990,7 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 				copyLabel = theme.Tr("已复制", "Copied")
 			}
 			aiCopied := !c.titlebarErrAICopiedAt.IsZero() && time.Since(c.titlebarErrAICopiedAt) < 1500*time.Millisecond
-			aiCopyLabel := theme.Tr("复制报错给 AI", "Copy Error for AI")
+			aiCopyLabel := theme.Tr("复制报错给 AI", "Copy error for AI")
 			if aiCopied {
 				aiCopyLabel = theme.Tr("已复制", "Copied")
 			}
@@ -1163,7 +1163,7 @@ func (c *Controller) buildMenubarToggleItem(id, pluginID string) (bui.MenuItemSp
 	shown := !c.sup.MenubarHidden(pluginID)
 	return bui.MenuItemSpec{
 		ID:      id,
-		Label:   theme.Tr("在菜单栏显示图标", "Show in Menu Bar"),
+		Label:   theme.Tr("在菜单栏显示图标", "Show in menu bar"),
 		Checked: shown,
 		OnClick: func() {
 			c.CloseTitlebarOverlays()
@@ -1182,7 +1182,7 @@ func (c *Controller) buildStoreDetailMoreMenuItems(
 		linkIc := icons.LinkOpen
 		items = append(items, bui.MenuItemSpec{
 			ID:    "store-detail-menu-repo",
-			Label: theme.Tr("打开项目主页", "Open Repository"),
+			Label: theme.Tr("打开项目主页", "Open repository"),
 			Icon:  &linkIc,
 			OnClick: func() {
 				c.CloseTitlebarOverlays()
@@ -1290,7 +1290,7 @@ func (c *Controller) buildPluginMoreMenuItems(
 		refIc := icons.Refresh
 		items = append(items, bui.MenuItemSpec{
 			ID:       "plugin-menu-reload-" + pluginID,
-			Label:    theme.Tr("重新加载", "Reload Plugin"),
+			Label:    theme.Tr("重新加载", "Reload plugin"),
 			Icon:     &refIc,
 			Disabled: vs.Loading || pluginBusyAny,
 			OnClick: func() {
@@ -1415,7 +1415,7 @@ func shortPluginErrorLabel(failed, hasUninstErr bool, vs plugins.PluginViewState
 
 func resolvePluginRetryLabel(failed, hasUninstErr bool, vs plugins.PluginViewState) string {
 	if hasUninstErr || vs.RetryKind == plugins.RetryKindUninstall {
-		return theme.Tr("重试卸载", "Retry Uninstall")
+		return theme.Tr("重试卸载", "Retry uninstall")
 	}
 	if failed || vs.RetryKind == plugins.RetryKindReload {
 		return theme.Tr("重新加载", "Reload")

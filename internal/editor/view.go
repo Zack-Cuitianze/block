@@ -233,7 +233,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
 						s.PasteFromClipboard(svcCanvas, svcCanvas.ReadClipboard(), false)
 					}
-					if m.Item(theme.Tr("粘贴并匹配样式", "Paste and Match Style")).Chosen() {
+					if m.Item(theme.Tr("粘贴并匹配样式", "Paste and match style")).Chosen() {
 						s.PastePlainFromClipboard(svcCanvas, svcCanvas.ReadClipboard(), false)
 					}
 					if m.Item(theme.Tr("删除", "Delete")).Disabled(!canCopy).Chosen() {
@@ -244,7 +244,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						}
 					}
 					m.Separator()
-					if m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).Chosen() {
+					if m.Item(theme.Tr("全选", "Select all")).Disabled(!canSelectAll).Chosen() {
 						s.SelectAllBlocks()
 					}
 				} else {
@@ -252,7 +252,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						s.CopySelection(svcCanvas)
 					}
 					m.Separator()
-					if m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).Chosen() {
+					if m.Item(theme.Tr("全选", "Select all")).Disabled(!canSelectAll).Chosen() {
 						s.SelectAllBlocks()
 					}
 				}
@@ -2935,7 +2935,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 							if !s.aiDisabled && s.isMarkdownNote() && s.canReplaceSelection() {
 								aiBtn := appUi.IconButton(c, icons.Sparkles, appUi.IconButtonOptions{
 									ID:         fmt.Sprintf("code-ai-%d", id),
-									Label:      theme.Tr("AI 改写", "AI Rewrite"),
+									Label:      theme.Tr("AI 改写", "AI rewrite"),
 									Size:       buttonH,
 									IconSize:   theme.IconInline,
 									Radius:     iconButtonRadius,
@@ -3079,7 +3079,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						return
 					}
 					m.Separator()
-					if canAI && m.Item(theme.Tr("AI 改写", "AI Rewrite")).Chosen() {
+					if canAI && m.Item(theme.Tr("AI 改写", "AI rewrite")).Chosen() {
 						s.OpenInlineAIOnSelection()
 					}
 					if canComment && m.Item(theme.Tr("添加批注", "Add annotation")).Chosen() {

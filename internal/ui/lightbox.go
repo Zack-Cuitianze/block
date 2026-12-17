@@ -183,7 +183,7 @@ func lightboxRevealLabel() string {
 	if theme.IsMacOS() {
 		return theme.Tr("在访达中显示", "Reveal in Finder")
 	}
-	return theme.Tr("在文件管理器中显示", "Reveal in File Manager")
+	return theme.Tr("在文件管理器中显示", "Show in File Manager")
 }
 
 // lightboxTitlebarClearance returns the height of the hidden-titlebar window
@@ -621,7 +621,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					Probe(zoomCluster, id+"-zoom")
 
 					zoomCluster.Children(func() {
-						outBtn := renderLightboxToolbarIcon(c, id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom Out"), "-", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
+						outBtn := renderLightboxToolbarIcon(c, id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom out"), "-", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
 						if outBtn.Clicked() {
 							stepZoom(1.0 / lightboxZoomStep)
 						}
@@ -651,7 +651,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						RichTooltip(c, pctBtn, TooltipSpec{
 							Placement: TooltipBelow,
 							Rows: []TooltipRow{{
-								Trigger:  theme.Tr("切换 100% / 适应窗口", "Toggle 100% / Fit"),
+								Trigger:  theme.Tr("切换 100% / 适应窗口", "Toggle 100% / fit"),
 								Shortcut: "1",
 							}},
 						})
@@ -672,7 +672,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							}
 						}
 
-						inBtn := renderLightboxToolbarIcon(c, id+"-zoom-in", icons.TbPlus, theme.Tr("放大", "Zoom In"), "=", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom >= lightboxMaxZoom-0.001)
+						inBtn := renderLightboxToolbarIcon(c, id+"-zoom-in", icons.TbPlus, theme.Tr("放大", "Zoom in"), "=", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom >= lightboxMaxZoom-0.001)
 						if inBtn.Clicked() {
 							stepZoom(lightboxZoomStep)
 						}
@@ -704,7 +704,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						RichTooltip(c, fitBtn, TooltipSpec{
 							Placement: TooltipBelow,
 							Rows: []TooltipRow{{
-								Trigger:  theme.Tr("适应窗口", "Fit to Window"),
+								Trigger:  theme.Tr("适应窗口", "Fit to window"),
 								Shortcut: "0",
 							}},
 						})
@@ -741,7 +741,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					copyIcon := icons.Copy
 					copyTip := theme.Tr("复制", "Copy")
 					if item.IsVideo && item.OpenURL != "" {
-						copyTip = theme.Tr("复制链接", "Copy Link")
+						copyTip = theme.Tr("复制链接", "Copy link")
 					}
 					if copiedActive {
 						copyIcon = icons.Check
@@ -762,7 +762,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				}
 
 				if !isImageItem && cb.OnOpenURL != nil && item.OpenURL != "" {
-					openBtn := renderLightboxToolbarIcon(c, id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("在浏览器中打开", "Open in Browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
+					openBtn := renderLightboxToolbarIcon(c, id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("在浏览器中打开", "Open in browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
 					Probe(openBtn, id+"-open-url")
 					if openBtn.Clicked() {
 						cb.OnOpenURL(st.Index)
@@ -779,10 +779,10 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 				if canWinFS && !activeVideo && !isImageItem {
 					fsGlyph := svgVidExpand
-					fsTip := theme.Tr("系统全屏", "System Fullscreen")
+					fsTip := theme.Tr("系统全屏", "System fullscreen")
 					if isWinFS {
 						fsGlyph = svgVidExitExpand
-						fsTip = theme.Tr("退出全屏", "Exit Fullscreen")
+						fsTip = theme.Tr("退出全屏", "Exit fullscreen")
 					}
 					fsBtn := renderLightboxToolbarSVG(c, id+"-fullscreen", fsGlyph, fsTip, "F", darkChrome, isWinFS)
 					Probe(fsBtn, id+"-fullscreen")
@@ -797,16 +797,16 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				helpBtn.Label(theme.Tr("快捷键", "Shortcuts"))
 				if activeVideo {
 					rows := []lightboxShortcutRow{
-						{Label: theme.Tr("播放 / 暂停", "Play / Pause"), Keys: []string{theme.Tr("空格", "Space")}},
+						{Label: theme.Tr("播放 / 暂停", "Play / pause"), Keys: []string{theme.Tr("空格", "Space")}},
 						{Label: theme.Tr("后退 / 快进 5 秒", "Seek ±5s"), Keys: []string{"←", "→"}},
 						{Label: theme.Tr("3x 倍速播放", "Hold for 3x"), Keys: []string{theme.Tr("按住 →", "Hold →"), theme.Tr("右键", "Right-click")}},
 						{Label: theme.Tr("调节音量", "Volume"), Keys: []string{"↑", "↓"}},
-						{Label: theme.Tr("静音 / 循环", "Mute / Loop"), Keys: []string{"M", "R"}},
+						{Label: theme.Tr("静音 / 循环", "Mute / loop"), Keys: []string{"M", "R"}},
 						{Label: theme.Tr("调节倍速", "Speed"), Keys: []string{"<", ">"}},
 					}
 					if canWinFS {
 						rows = append(rows, lightboxShortcutRow{
-							Label: theme.Tr("系统全屏", "Fullscreen"),
+							Label: theme.Tr("系统全屏", "System fullscreen"),
 							Keys:  []string{"F", theme.Tr("双击", "Double-click")},
 						})
 					}
@@ -820,10 +820,10 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						Label: theme.Tr("关闭预览", "Close"),
 						Keys:  []string{"Esc"},
 					})
-					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("视频快捷键", "Video Shortcuts"), rows, darkChrome)
+					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("视频快捷键", "Video shortcuts"), rows, darkChrome)
 				} else if canZoom {
 					rows := []lightboxShortcutRow{
-						{Label: theme.Tr("切换 100% / 适应窗口", "Toggle 100% / Fit"), Keys: []string{theme.Tr("点击图片", "Click")}},
+						{Label: theme.Tr("切换 100% / 适应窗口", "Toggle 100% / fit"), Keys: []string{theme.Tr("点击图片", "Click")}},
 						{Label: theme.Tr("平移大图", "Pan image"), Keys: []string{theme.Tr("拖拽", "Drag")}},
 						{Label: theme.Tr("缩放与复位", "Zoom & reset"), Keys: []string{"+", "-", "0", "1"}},
 					}
@@ -840,13 +840,13 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					}
 					if item.IsAnimation && item.Video != nil {
 						rows = append(rows, lightboxShortcutRow{
-							Label: theme.Tr("播放 / 暂停", "Play / Pause"),
+							Label: theme.Tr("播放 / 暂停", "Play / pause"),
 							Keys:  []string{theme.Tr("空格", "Space")},
 						})
 					}
 					if canWinFS {
 						rows = append(rows, lightboxShortcutRow{
-							Label: theme.Tr("系统全屏", "Fullscreen"),
+							Label: theme.Tr("系统全屏", "System fullscreen"),
 							Keys:  []string{"F"},
 						})
 					}
@@ -854,7 +854,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						Label: theme.Tr("关闭预览", "Close"),
 						Keys:  []string{"Esc"},
 					})
-					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer Shortcuts"), rows, darkChrome)
+					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer shortcuts"), rows, darkChrome)
 				} else {
 					var rows []lightboxShortcutRow
 					if multi {
@@ -865,7 +865,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					}
 					if canWinFS {
 						rows = append(rows, lightboxShortcutRow{
-							Label: theme.Tr("系统全屏", "Fullscreen"),
+							Label: theme.Tr("系统全屏", "System fullscreen"),
 							Keys:  []string{"F"},
 						})
 					}
@@ -873,11 +873,11 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						Label: theme.Tr("关闭预览", "Close"),
 						Keys:  []string{"Esc"},
 					})
-					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer Shortcuts"), rows, darkChrome)
+					renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer shortcuts"), rows, darkChrome)
 				}
 
 				if item.CanRemove && cb.OnRemove != nil {
-					remBtn := renderLightboxToolbarIcon(c, id+"-remove-"+itemKey, icons.Trash, theme.Tr("移除附件", "Remove Attachment"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, true, false)
+					remBtn := renderLightboxToolbarIcon(c, id+"-remove-"+itemKey, icons.Trash, theme.Tr("移除附件", "Remove attachment"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, true, false)
 					Probe(remBtn, id+"-remove")
 					if remBtn.Clicked() {
 						cb.OnRemove(st.Index)
@@ -1558,7 +1558,7 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 			}
 		}
 	}
-	anchor.Description(strings.Join(a11y, " · "))
+	anchor.Description(strings.Join(a11y, theme.Tr("，", ", ")))
 
 	pal := tooltipPalette(c)
 	glassMode := theme.GlassShellEnabled()
@@ -1917,7 +1917,7 @@ func renderLightboxStatusCard(
 			TextColor(pal.TextSecondary)
 		if !loading && onOpenURL != nil {
 			ic := icons.LinkOpen
-			btn := ActionButton(c, cardID+"-open-url", theme.Tr("在浏览器中打开", "Open in Browser"), &ic, ButtonSecondary, false)
+			btn := ActionButton(c, cardID+"-open-url", theme.Tr("在浏览器中打开", "Open in browser"), &ic, ButtonSecondary, false)
 			if btn.Clicked() {
 				onOpenURL()
 			}

@@ -220,7 +220,7 @@ func (s *TabSurface) pdfMenuStats() []PageMenuStat {
 		mmH := int(math.Round(float64(first.Height) * 25.4 / 72.0))
 		stats = append(stats, PageMenuStat{
 			ID:    "page-stat-pdf-size",
-			Label: theme.Tr("页面尺寸", "Page Size"),
+			Label: theme.Tr("页面尺寸", "Page size"),
 			Value: fmt.Sprintf("%d × %d mm", mmW, mmH),
 		})
 	}
@@ -785,7 +785,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			// Group 1: Page navigation
 			prevBtn := blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
 				ID:           "pdf-prev-page",
-				Tooltip:      theme.Tr("上一页", "Previous Page"),
+				Tooltip:      theme.Tr("上一页", "Previous page"),
 				Shortcut:     "PgUp",
 				TooltipAbove: true,
 				Size:         btnSize,
@@ -817,7 +817,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 			nextBtn := blockui.IconButton(c, icons.ChevronDown, blockui.IconButtonOptions{
 				ID:           "pdf-next-page",
-				Tooltip:      theme.Tr("下一页", "Next Page"),
+				Tooltip:      theme.Tr("下一页", "Next page"),
 				Shortcut:     "PgDn",
 				TooltipAbove: true,
 				Size:         btnSize,
@@ -835,7 +835,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			// Group 2: Zoom controls
 			zoomOutBtn := blockui.IconButton(c, icons.TbMinus, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-out",
-				Tooltip:      theme.Tr("缩小", "Zoom Out"),
+				Tooltip:      theme.Tr("缩小", "Zoom out"),
 				Shortcut:     modPrefix + "-",
 				TooltipAbove: true,
 				Size:         btnSize,
@@ -854,9 +854,9 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Label: fmt.Sprintf("%d%%", pct),
 				Style: blockui.ChipDefault,
 			})
-			zoomResetLabel := theme.Tr("恢复 100%", "Actual Size (100%)")
+			zoomResetLabel := theme.Tr("恢复 100%", "Actual size (100%)")
 			if st.zoomMode == pdfZoomManual && math.Abs(float64(scale-1.0)) < 0.01 {
-				zoomResetLabel = theme.Tr("适应宽度", "Fit Width")
+				zoomResetLabel = theme.Tr("适应宽度", "Fit width")
 			}
 			blockui.TooltipShortcut(c, zoomChip, zoomResetLabel, modPrefix+"0")
 			if zoomChip.Clicked() {
@@ -866,7 +866,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 			zoomInBtn := blockui.IconButton(c, icons.TbPlus, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-in",
-				Tooltip:      theme.Tr("放大", "Zoom In"),
+				Tooltip:      theme.Tr("放大", "Zoom in"),
 				Shortcut:     modPrefix + "+",
 				TooltipAbove: true,
 				Size:         btnSize,
@@ -879,9 +879,9 @@ func (s *TabSurface) renderPDFToolbarDock(
 				c.Invalidate()
 			}
 
-			fitTip := theme.Tr("适应整页", "Fit Page")
+			fitTip := theme.Tr("适应整页", "Fit page")
 			if st.zoomMode == pdfZoomFitPage {
-				fitTip = theme.Tr("适应宽度", "Fit Width")
+				fitTip = theme.Tr("适应宽度", "Fit width")
 			}
 			fitBtn := blockui.IconButton(c, icons.Maximize, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-fit",
@@ -921,7 +921,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 			if onOpenExternal != nil {
 				openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
 					ID:           "pdf-open-external",
-					Tooltip:      theme.Tr("用默认应用打开", "Open in Default App"),
+					Tooltip:      theme.Tr("用默认应用打开", "Open in default app"),
 					TooltipAbove: true,
 					Size:         btnSize,
 					IconSize:     btnIcon,
@@ -962,7 +962,7 @@ func (s *TabSurface) renderPDFErrorStage(
 		ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0).Children(func() {
 			if onOpenExternal != nil {
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton(c, "pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonPrimary, false)
+				openBtn := blockui.ActionButton(c, "pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in default app"), &icExt, blockui.ButtonPrimary, false)
 				if openBtn.Clicked() {
 					onOpenExternal(s.Path)
 				}

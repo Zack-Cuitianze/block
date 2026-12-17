@@ -179,11 +179,11 @@ func (c *Controller) RenderPanelWithOptions(cUI *ui.Context, opts PanelRenderOpt
 func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32, opts PanelRenderOptions) {
 	c.mu.RLock()
 	pluginMode := c.isCurrentPluginModeLocked()
-	title := theme.Tr("新会话", "New Chat")
+	title := theme.Tr("新会话", "New chat")
 	if conv := c.findConvLocked(c.currentID); conv != nil {
 		title = displayConversationTitle(*conv)
 	} else if pluginMode {
-		title = theme.Tr("创建插件", "Create Plugin")
+		title = theme.Tr("创建插件", "Create plugin")
 	}
 	histOpen := c.historyOpen
 	c.mu.RUnlock()
@@ -253,7 +253,7 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			}
 		} else {
 			fsIcon := icons.WindowMax
-			fsTip := theme.Tr("全屏", "Full screen")
+			fsTip := theme.Tr("全屏", "Fullscreen")
 			if fullscreen {
 				fsIcon = icons.WindowRestore
 				fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
@@ -584,7 +584,7 @@ func (c *Controller) deleteConversation(id uint64) {
 
 func (c *Controller) renderBlockedCover(cUI *ui.Context, pal theme.Palette, fullscreen bool, enabled bool) {
 	title := theme.Tr("先完成 AI Agent 配置", "Configure AI Agent")
-	cta := theme.Tr("前往设置", "Open AI Agent Settings")
+	cta := theme.Tr("前往设置", "Open AI Agent settings")
 	mascot := icons.MascotAIGreeting
 	if icons.HasIllustration(icons.MascotAIDisabled, pal) {
 		mascot = icons.MascotAIDisabled
@@ -1317,7 +1317,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
 							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
 							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking level"))
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})
@@ -1523,10 +1523,10 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		}
 
 		renderProviders := func() {
-			bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API Providers"), func() {
+			bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API providers"), func() {
 				plusIcon := icons.Plus
 				addBtn := bui.SettingsTextAction(cUI, "ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
-				addBtn.Label(theme.Tr("添加供应商", "Add Provider"))
+				addBtn.Label(theme.Tr("添加供应商", "Add provider"))
 				if addBtn.Clicked() {
 					c.openAddProviderModal()
 				}
@@ -1641,10 +1641,10 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		}
 
 		// 2. Local CLI Agents: grouped card + "+ 添加" text action.
-		bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local Agents"), func() {
+		bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local agents"), func() {
 			plusIcon := icons.Plus
 			addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
-			addAgBtn.Label(theme.Tr("添加 Agent", "Add Agent"))
+			addAgBtn.Label(theme.Tr("添加 Agent", "Add agent"))
 			if addAgBtn.Clicked() {
 				c.openAddAgentModal()
 			}
@@ -1659,7 +1659,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						addIc := icons.AiPlus
 						empBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 							ID:       "ai-empty-add-agent",
-							Label:    theme.Tr("立即添加", "Add Now"),
+							Label:    theme.Tr("立即添加", "Add now"),
 							Leading:  &addIc,
 							Style:    bui.ButtonSecondary,
 							Height:   theme.HeightCompact,
@@ -1718,8 +1718,8 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 								delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
 									ID:      "ai-agent-delete-" + suffix,
-									Label:   theme.Tr("移除 Agent", "Remove Agent"),
-									Tooltip: theme.Tr("移除 Agent", "Remove Agent"),
+									Label:   theme.Tr("移除 Agent", "Remove agent"),
+									Tooltip: theme.Tr("移除 Agent", "Remove agent"),
 									Variant: bui.IconPlain,
 									Danger:  true,
 								}).Shrink(0)
@@ -1759,11 +1759,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		})
 
 		// Programmatic priority probes for backend promotion.
-		ui.Row(cUI).Height(0).Clip().Children(func() {
+		ui.Row(cUI).Height(0).Clip().AccessHidden(true).Children(func() {
 			for _, kind := range recognized {
 				k := kind
 				pillID := "ai-priority-pill-" + backendProbeSuffix(k)
-				pb := ui.ButtonBase(cUI.Key(pillID)).Size(1, 1).Label(pillID)
+				pb := ui.ButtonBase(cUI.Key(pillID)).Size(1, 1)
 				bui.Probe(pb, pillID)
 				if pb.Clicked() {
 					_ = c.PromoteBackend(k)
@@ -1959,7 +1959,7 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 				}
 			})
 		}
-		renderAISettingsField(cUI, pal, theme.Tr("API 密钥", "API Key"), stackFields, renderAPIKeyControls)
+		renderAISettingsField(cUI, pal, theme.Tr("API 密钥", "API key"), stackFields, renderAPIKeyControls)
 
 		// Delete Provider & Test Connection
 		actions := ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space2, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
@@ -2199,7 +2199,7 @@ func (c *Controller) openAddProviderModal() {
 	c.modelMgrOpen = false
 	c.addProvModalOpen = true
 	c.addProvPreset = "openai"
-	c.addProvName = theme.Tr("OpenAI 兼容", "OpenAI Compatible")
+	c.addProvName = theme.Tr("OpenAI 兼容", "OpenAI compatible")
 	c.addProvProto = model.ProtocolOpenAI
 	c.addProvBaseURL = "https://api.openai.com/v1"
 	c.addProvAPIKey = ""
@@ -2230,7 +2230,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 	}
 
 	modalOpen := open
-	title := theme.Tr("添加供应商", "Add Provider")
+	title := theme.Tr("添加供应商", "Add provider")
 	ais := pal.AISurface()
 
 	bui.Dialog(cUI, "ai-add-provider-modal", title, &modalOpen, bui.ModalLayout{
@@ -2336,7 +2336,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 				}
 
 				ui.Column(cUI.Key("ai-add-provider-apikey-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("API 密钥", "API Key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+					ui.Text(cUI, theme.Tr("API 密钥", "API key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 						k := draftKey
 						kFrame, kIn := bui.TextInput(cUI, &k, bui.TextInputOptions{
@@ -2409,7 +2409,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 						modalOpen = false
 					}
 					subIc := icons.Check
-					submitBtn := bui.ActionButton(cUI, "ai-add-provider-submit", theme.Tr("添加并启用", "Add & Enable"), &subIc, bui.ButtonPrimary, false)
+					submitBtn := bui.ActionButton(cUI, "ai-add-provider-submit", theme.Tr("添加并启用", "Add & enable"), &subIc, bui.ButtonPrimary, false)
 					if submitBtn.Clicked() {
 						if !selManaged && strings.TrimSpace(draftURL) == "" {
 							c.mu.Lock()
@@ -2561,7 +2561,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	}
 
 	modalOpen := open
-	title := theme.Tr("添加本机 Agent", "Add Local Agent")
+	title := theme.Tr("添加本机 Agent", "Add local agent")
 	ais := pal.AISurface()
 
 	bui.Dialog(cUI, "ai-add-agent-modal", title, &modalOpen, bui.ModalLayout{
@@ -2714,9 +2714,9 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							c.probeAllBackendsAsync()
 						}
 						if len(detectedDrivers) > 0 && len(undetectedDrivers) > 0 {
-							toggleLbl := theme.Tr("查看全部支持", "Show All")
+							toggleLbl := theme.Tr("查看全部支持", "Show all")
 							if showAll {
-								toggleLbl = theme.Tr("仅看已检测", "Detected Only")
+								toggleLbl = theme.Tr("仅看已检测", "Detected only")
 							}
 							toggleBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 								ID:       "ai-add-agent-toggle-all",
@@ -2807,7 +2807,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
 						}
 						if curStatus.State == BackendStateMissing {
-							tag = theme.Tr("未安装", "Missing")
+							tag = theme.Tr("未安装", "Not installed")
 						}
 						actionCmd = installCmd
 					}
@@ -2816,7 +2816,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					binPath = autoBin
 				} else {
 					statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
-					tag = theme.Tr("未安装", "Missing")
+					tag = theme.Tr("未安装", "Not installed")
 					actionCmd = installCmd
 				}
 
@@ -2875,7 +2875,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
 				ui.Column(cUI.Key("ai-add-agent-name-col")).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("显示名称", "Display Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+					ui.Text(cUI, theme.Tr("显示名称", "Display name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
 					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
 						ID:          "ai-add-agent-name",
@@ -2926,7 +2926,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						c.addAgentErr = ""
 						c.mu.Unlock()
 					}
-					subLbl := theme.Tr("添加并启用", "Add & Enable")
+					subLbl := theme.Tr("添加并启用", "Add & enable")
 					if backends.Adapters[string(selKind)].Added {
 						subLbl = theme.Tr("保存配置", "Save")
 					}
@@ -2996,7 +2996,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	var trigAnchor ui.Element
 	bui.SettingsGroup(cUI, theme.Tr("模型设置", "Models"), nil, func() {
 
-		bui.SettingsRow(cUI, theme.Tr("默认模型", "Default Model"), func() {
+		bui.SettingsRow(cUI, theme.Tr("默认模型", "Default model"), func() {
 			glassShell := theme.GlassShellEnabled()
 			trigH := theme.HeightControl
 			trigRad := theme.RadiusMD
@@ -3485,7 +3485,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
 							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
 							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking level"))
 							thinkTip.Children(func() {
 								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 							})

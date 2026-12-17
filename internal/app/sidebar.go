@@ -715,7 +715,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						if p.ActiveNotebook == "" {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
 							choices.Children(func() {
-								if blockui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
+								if blockui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
 									p.OnChooseNotebook()
 								}
 							})
@@ -724,7 +724,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						if len(rows) == 0 {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
 							choices.Children(func() {
-								if blockui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
+								if blockui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
 									p.OnNewNote()
 								}
 							})
@@ -869,7 +869,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				}
 			}
 			footer.Children(func() {
-				nbTitle := theme.Tr("选择笔记本", "Select Notebook")
+				nbTitle := theme.Tr("选择笔记本", "Select notebook")
 				if p.ActiveNotebook != "" {
 					nbTitle = noteDisplayTitle(p.ActiveNotebook, true)
 				}
@@ -931,7 +931,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							iconBtn := ui.ButtonBase(c.Key("notebook-switcher-icon")).
 								Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
 								Radius(iconBtnRad).Cursor(ui.CursorPointer).FocusRing(false).
-								Label(theme.Tr("更换图标", "Change Icon"))
+								Label(theme.Tr("更换图标", "Change icon"))
 							iHov := iconBtn.Hovered()
 							iPrs := iconBtn.Pressed()
 							tileBG := ui.Transparent
@@ -947,7 +947,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							if !nbPickerTarget {
 								blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
 									Placement: blockui.TooltipAbove,
-									Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+									Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 								})
 							}
 							iconBtn.Children(func() {
@@ -1018,14 +1018,14 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				if glassShell {
 					c.Key("sidebar-sort-filter")
 					sortBtn := ui.ButtonBase(c).Size(theme.GlassCapsuleBtnSize, theme.GlassCapsuleBtnSize).Shrink(0).
-						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & Filter"))
+						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & filter"))
 					sortHov, sortPrs := sortBtn.Hovered(), sortBtn.Pressed()
 					blockui.GlassBareControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen, true)
 					blockui.TactileButton(sortBtn, sortHov, sortPrs, false)
 					blockui.RichTooltip(c, sortBtn, blockui.TooltipSpec{
 						Placement: blockui.TooltipAbove,
 						Rows: []blockui.TooltipRow{{
-							Trigger: theme.Tr("排序与筛选", "Sort & Filter"),
+							Trigger: theme.Tr("排序与筛选", "Sort & filter"),
 						}},
 					})
 					sortBtn.Children(func() {
@@ -1181,7 +1181,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 				Size:     theme.GlassCapsuleBtnSize,
 				IconSize: theme.IconChrome,
 				Radius:   theme.RadiusPill,
-				Tooltip:  theme.Tr("新建页面", "New Page"),
+				Tooltip:  theme.Tr("新建页面", "New page"),
 				Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 				Disabled: p.ActiveNotebook == "",
 			})
@@ -1250,7 +1250,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
+			Tooltip:     theme.Tr("排序与筛选", "Sort & filter"),
 			Active:      p.State.SortFilterOpen,
 			ActiveStyle: blockui.ActiveAccent,
 			ChromeHover: !p.FloatingCard,
@@ -1270,7 +1270,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("新建文件夹", "New Folder"),
+			Tooltip:     theme.Tr("新建文件夹", "New folder"),
 			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Disabled:    p.ActiveNotebook == "",
 			ChromeHover: !p.FloatingCard,
@@ -1285,7 +1285,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			Size:        28,
 			IconSize:    16,
 			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("新建页面", "New Page"),
+			Tooltip:     theme.Tr("新建页面", "New page"),
 			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Disabled:    p.ActiveNotebook == "",
 			ChromeHover: !p.FloatingCard,
@@ -1549,7 +1549,7 @@ func renderSidebarSelectionBar(c *ui.Context, p SidebarProps, rows []flatTreeRow
 				Size:        theme.IconButtonBox,
 				IconSize:    theme.IconAction,
 				Radius:      theme.RadiusSM,
-				Tooltip:     theme.Tr("取消选择", "Clear Selection"),
+				Tooltip:     theme.Tr("取消选择", "Clear selection"),
 				Shortcut:    "Esc",
 				ChromeHover: !p.FloatingCard,
 			})
@@ -1894,7 +1894,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			iconBtn := ui.ButtonBase(c.Key("tree-icon:"+entry.Path)).
 				Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
 				Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
-				Label(theme.Tr("更换图标", "Change Icon"))
+				Label(theme.Tr("更换图标", "Change icon"))
 			iHov := !suppressHover && iconBtn.Hovered()
 			iPrs := iconBtn.Pressed()
 			tileBG := ui.Transparent
@@ -1910,7 +1910,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			if !iconPickerTarget {
 				blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
 					Placement: blockui.TooltipAbove,
-					Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+					Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 				})
 			}
 			iconBtn.Children(func() {
@@ -2112,7 +2112,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			items := []blockui.MenuItemSpec{
 				{
 					ID:      "sort-manual",
-					Label:   theme.Tr("手动排序", "Manual Order"),
+					Label:   theme.Tr("手动排序", "Manual order"),
 					Checked: p.SortMode == model.TreeSortManual,
 					OnClick: func() {
 						p.State.ClosePopups()
@@ -2123,7 +2123,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 				{
 					ID:      "sort-name",
-					Label:   theme.Tr("按名称", "By Name"),
+					Label:   theme.Tr("按名称", "By name"),
 					Checked: p.SortMode == model.TreeSortName,
 					OnClick: func() {
 						p.State.ClosePopups()
@@ -2134,7 +2134,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 				{
 					ID:      "sort-modified",
-					Label:   theme.Tr("按修改时间", "By Modified Time"),
+					Label:   theme.Tr("按修改时间", "By modified time"),
 					Checked: p.SortMode == model.TreeSortModified,
 					OnClick: func() {
 						p.State.ClosePopups()
@@ -2146,7 +2146,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				{Separator: true},
 				{
 					ID:      "filter-non-md",
-					Label:   theme.Tr("显示其他文件", "Show Non-Markdown Files"),
+					Label:   theme.Tr("显示其他文件", "Show non-Markdown files"),
 					Checked: !p.HideNonMarkdown,
 					OnClick: func() {
 						if p.OnToggleShowNonMD != nil {
@@ -2156,7 +2156,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 				{
 					ID:      "filter-hidden-files",
-					Label:   theme.Tr("显示隐藏文件和文件夹", "Show Hidden Files & Folders"),
+					Label:   theme.Tr("显示隐藏文件和文件夹", "Show hidden files and folders"),
 					Checked: p.ShowHiddenFiles,
 					OnClick: func() {
 						if p.OnToggleShowHiddenFiles != nil {
@@ -2166,7 +2166,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 				},
 				{
 					ID:      "filter-assets",
-					Label:   theme.Tr("显示附件文件夹", "Show Assets Folder"),
+					Label:   theme.Tr("显示附件文件夹", "Show assets folder"),
 					Checked: !p.HideAssets,
 					OnClick: func() {
 						if p.OnToggleShowAssets != nil {
@@ -2241,7 +2241,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			icPlus := icons.FolderPlus
 			add := blockui.MenuItemSpec{
 				ID:    "add-notebook",
-				Label: theme.Tr("选择文件夹…", "Choose Folder…"),
+				Label: theme.Tr("选择文件夹…", "Choose folder…"),
 				Icon:  &icPlus,
 				OnClick: func() {
 					p.State.ClosePopups()
@@ -2423,7 +2423,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											iconBtn := ui.ButtonBase(c.Key("nb-switcher-icon:"+nb)).
 												Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
 												Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
-												Label(theme.Tr("更换图标", "Change Icon"))
+												Label(theme.Tr("更换图标", "Change icon"))
 											iHov := iconBtn.Hovered()
 											iPrs := iconBtn.Pressed()
 											tileBG := ui.Transparent
@@ -2439,7 +2439,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 											if !rowPickerTarget {
 												blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
 													Placement: blockui.TooltipAbove,
-													Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+													Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 												})
 											}
 											iconBtn.Children(func() {
@@ -2609,7 +2609,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					items = append(items,
 						blockui.MenuItemSpec{
 							ID:       "batch-open-new-tabs",
-							Label:    fmt.Sprintf(theme.Tr("在新标签页打开 (%d)", "Open in New Tabs (%d)"), len(filesCopy)),
+							Label:    fmt.Sprintf(theme.Tr("在新标签页打开 (%d)", "Open in new tabs (%d)"), len(filesCopy)),
 							Shortcut: blockui.FormatShortcutDisplay("cmd-enter"),
 							Icon:     &icOpen,
 							OnClick: func() {
@@ -2637,7 +2637,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					blockui.MenuItemSpec{Separator: true},
 					blockui.MenuItemSpec{
 						ID:       "batch-trash",
-						Label:    fmt.Sprintf(theme.Tr("移到废纸篓 (%d 项)", "Move %d Items to Trash"), len(rootsCopy)),
+						Label:    fmt.Sprintf(theme.Tr("移到废纸篓 (%d 项)", "Move %d items to Trash"), len(rootsCopy)),
 						Shortcut: trashShortcut,
 						Icon:     &icTrash,
 						Danger:   true,
@@ -2657,7 +2657,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					items = append(items,
 						blockui.MenuItemSpec{
 							ID:       "open-new-tab",
-							Label:    theme.Tr("新标签页", "Open in New Tab"),
+							Label:    theme.Tr("新标签页", "Open in new tab"),
 							Shortcut: openNewTabShortcut,
 							Icon:     &icOpen,
 							OnClick: func() {
@@ -2669,7 +2669,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						},
 						blockui.MenuItemSpec{
 							ID:    "open-default-app",
-							Label: theme.Tr("用默认应用打开", "Open in Default App"),
+							Label: theme.Tr("用默认应用打开", "Open in default app"),
 							Icon:  &icOpenDefault,
 							OnClick: func() {
 								p.State.ClosePopups()
@@ -2688,7 +2688,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icCollab := icons.Collab
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-collab-start",
-								Label: theme.Tr("开启协同", "Start Collaboration"),
+								Label: theme.Tr("开启协同", "Start collaboration"),
 								Icon:  &icCollab,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2700,7 +2700,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								icCopyLink := icons.LinkCopy
 								items = append(items, blockui.MenuItemSpec{
 									ID:    "tree-collab-copy",
-									Label: theme.Tr("复制协同链接", "Copy Collaboration Link"),
+									Label: theme.Tr("复制协同链接", "Copy collaboration link"),
 									Icon:  &icCopyLink,
 									OnClick: func() {
 										p.State.ClosePopups()
@@ -2710,9 +2710,9 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							}
 							if p.OnStopCollab != nil {
 								icStop := icons.LinkOff
-								stopLabel := theme.Tr("结束协同", "End Sharing")
+								stopLabel := theme.Tr("结束协同", "End sharing")
 								if p.CollabIsGuest != nil && p.CollabIsGuest(targetPath) {
-									stopLabel = theme.Tr("退出协同", "Leave Collaboration")
+									stopLabel = theme.Tr("退出协同", "Leave collaboration")
 								}
 								items = append(items, blockui.MenuItemSpec{
 									ID:    "tree-collab-stop",
@@ -2731,7 +2731,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					if p.OnNewNoteIn != nil {
 						items = append(items, blockui.MenuItemSpec{
 							ID:    "tree-new-note-in",
-							Label: theme.Tr("新建页面", "New Page"),
+							Label: theme.Tr("新建页面", "New page"),
 							Icon:  &icOpen,
 							OnClick: func() {
 								p.State.ClosePopups()
@@ -2743,7 +2743,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						icFolder := icons.FolderPlus
 						items = append(items, blockui.MenuItemSpec{
 							ID:    "tree-new-folder-in",
-							Label: theme.Tr("新建文件夹", "New Folder"),
+							Label: theme.Tr("新建文件夹", "New folder"),
 							Icon:  &icFolder,
 							OnClick: func() {
 								p.State.ClosePopups()
@@ -2757,7 +2757,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icFold := icons.FoldAll
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-collapse-subtree",
-								Label: theme.Tr("折叠全部子文件夹", "Collapse All Subfolders"),
+								Label: theme.Tr("折叠全部子文件夹", "Collapse all subfolders"),
 								Icon:  &icFold,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2768,7 +2768,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icUnfold := icons.UnfoldAll
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-expand-subtree",
-								Label: theme.Tr("展开全部子文件夹", "Expand All Subfolders"),
+								Label: theme.Tr("展开全部子文件夹", "Expand all subfolders"),
 								Icon:  &icUnfold,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2783,7 +2783,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icCopyLink := icons.LinkCopy
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-collab-folder-copy",
-								Label: theme.Tr("复制文件夹协同链接", "Copy Folder Link"),
+								Label: theme.Tr("复制文件夹协同链接", "Copy folder link"),
 								Icon:  &icCopyLink,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2795,7 +2795,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icStop := icons.LinkOff
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-collab-folder-stop",
-								Label: theme.Tr("结束文件夹协同", "End Folder Sharing"),
+								Label: theme.Tr("结束文件夹协同", "End folder sharing"),
 								Icon:  &icStop,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2808,7 +2808,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 							icCollab := icons.Collab
 							items = append(items, blockui.MenuItemSpec{
 								ID:    "tree-collab-folder-start",
-								Label: theme.Tr("开启文件夹协同", "Share Folder"),
+								Label: theme.Tr("开启文件夹协同", "Share folder"),
 								Icon:  &icCollab,
 								OnClick: func() {
 									p.State.ClosePopups()
@@ -2821,7 +2821,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 								icStop := icons.LinkOff
 								items = append(items, blockui.MenuItemSpec{
 									ID:    "tree-collab-stop-dir",
-									Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End Sharing in Folder (%d)"), count),
+									Label: fmt.Sprintf(theme.Tr("结束此文件夹内协同 (%d)", "End sharing in folder (%d)"), count),
 									Icon:  &icStop,
 									OnClick: func() {
 										p.State.ClosePopups()
@@ -2879,7 +2879,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 					iconBounds := p.State.ContextIconBounds
 					items = append(items, blockui.MenuItemSpec{
 						ID:    "change-icon",
-						Label: theme.Tr("更换图标…", "Change Icon…"),
+						Label: theme.Tr("更换图标…", "Change icon…"),
 						Icon:  &icChangeIcon,
 						OnClick: func() {
 							curTint := theme.IconTintNone
@@ -3041,7 +3041,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 	items := []blockui.MenuItemSpec{
 		{
 			ID:       "blank-new-note",
-			Label:    theme.Tr("新建页面", "New Page"),
+			Label:    theme.Tr("新建页面", "New page"),
 			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Icon:     &icNote,
 			OnClick: func() {
@@ -3053,7 +3053,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		},
 		{
 			ID:       "blank-new-folder",
-			Label:    theme.Tr("新建文件夹", "New Folder"),
+			Label:    theme.Tr("新建文件夹", "New folder"),
 			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Icon:     &icFolder,
 			OnClick: func() {
@@ -3067,7 +3067,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 	if p.State.HasClipboard() && root != "" {
 		items = append(items, blockui.MenuItemSpec{
 			ID:       "blank-paste",
-			Label:    theme.Tr("粘贴到根目录", "Paste into Root"),
+			Label:    theme.Tr("粘贴到根目录", "Paste into root"),
 			Shortcut: blockui.FormatShortcutDisplay("cmd-v"),
 			Icon:     &icCopy,
 			OnClick: func() {
@@ -3086,7 +3086,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 	if p.State.HasAnyExpandedDir() {
 		items = append(items, blockui.MenuItemSpec{
 			ID:    "blank-collapse-all",
-			Label: theme.Tr("全部折叠", "Collapse All Folders"),
+			Label: theme.Tr("全部折叠", "Collapse all folders"),
 			Icon:  &icFold,
 			OnClick: func() {
 				p.State.ClosePopups()

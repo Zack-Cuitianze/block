@@ -722,7 +722,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	root := ui.Column(c.Key("search-window")).Fill().
 		Clip().
 		TextColor(pal.Text).
-		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
+		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search notes"))
 	if glassActive {
 		root.Background(pal.Glass(true).ModalBG)
 	} else {

@@ -280,7 +280,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				c,
 				"edge-hotzone-left",
 				false,
-				theme.Tr("贴边唤出浮动侧栏", "Float Sidebar"),
+				theme.Tr("贴边唤出浮动侧栏", "Float sidebar"),
 				func() {
 					if ef.active == edgeSideLeft {
 						ef.closeSide(w, edgeSideLeft, true)
@@ -303,7 +303,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				c,
 				"edge-hotzone-right",
 				true,
-				theme.Tr("贴边唤出浮动 AI", "Float AI Panel"),
+				theme.Tr("贴边唤出浮动 AI", "Float AI panel"),
 				func() {
 					if ef.active == edgeSideRight {
 						ef.closeSide(w, edgeSideRight, true)

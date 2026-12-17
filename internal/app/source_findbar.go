@@ -39,7 +39,7 @@ func sourceQueryInput(c *ui.Context, f *codeed.FindBar, width float32) ui.Elemen
 	pal := theme.Ocean()
 	in := ui.TextInputBase(c.Key("source-find-input"), f.Query()).Width(width).Height(theme.HeightCompact).
 		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("source-find-input").FocusRing(false)
+		Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("查找", "Find")).FocusRing(false)
 	f.QueryInput(in)
 	blockui.InputEditMenu(in)
 	blockui.Probe(in, "source-find-input")
@@ -185,7 +185,7 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar, view *sourceFindVi
 		}
 		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(inputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label("source-find-replace-input").FocusRing(false)
+			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("替换为", "Replace with")).FocusRing(false)
 		if theme.GlassShellEnabled() {
 			in.Shrink(1).MinWidth(2 * theme.Space24)
 		}

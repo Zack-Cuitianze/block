@@ -721,7 +721,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	if glassShell {
 		rootBG = pal.Glass(false).ShellBG
 	}
-	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label("export-view")
+	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label(theme.Tr("导出预览", "Export preview"))
 	if glassShell {
 		root.Gap(theme.GlassShellPad)
 	}
@@ -776,7 +776,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			}
 			backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 				ID:      "export-back",
-				Label:   "export-back",
+				Label:   theme.Tr("返回", "Back"),
 				Tooltip: theme.Tr("返回", "Back"),
 			})
 			if backBtn.Clicked() {
@@ -790,7 +790,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			internalui.FadeText(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
 			if !compact {
 				internalui.SemanticTag(ctx, internalui.TagOptions{
-					Label:   theme.Tr("导出预览", "Export Preview"),
+					Label:   theme.Tr("导出预览", "Export preview"),
 					Tone:    internalui.TagAccent,
 					Pill:    true,
 					Compact: true,
@@ -856,7 +856,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	}
 	stage.Children(func() {
 		ctx.Key("export-stage")
-		scroller := internalui.ScrollBoth(ctx).Fill().Label("export-stage")
+		scroller := internalui.ScrollBoth(ctx).Fill().Label(theme.Tr("预览区", "Preview"))
 		internalui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
 			inner := ui.Column(ctx).Size(contentW, contentH).Shrink(0).Center().
@@ -906,7 +906,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 				leftLead = max(theme.GlassShellPad, tb.Left-theme.GlassShellPad+theme.Space12)
 			}
 			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
-			caption := theme.Tr("导出预览", "Export Preview")
+			caption := theme.Tr("导出预览", "Export preview")
 			titleW, _ := ctx.MeasureText(0, ui.Span{Text: title, Size: theme.FontSmall, Weight: theme.WeightControl})
 			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontMeta, Weight: theme.WeightControl})
 			captionW := captionTextW + 2*theme.Space6
@@ -929,7 +929,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 				backCap.Children(func() {
 					backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 						ID:      "export-back",
-						Label:   "export-back",
+						Label:   theme.Tr("返回", "Back"),
 						Tooltip: theme.Tr("返回", "Back"),
 						Size:    theme.GlassCapsuleBtnSize,
 						Radius:  theme.RadiusPill,
@@ -1006,7 +1006,7 @@ func (c *Controller) renderSidebar(
 	}
 	sidebar.Children(func() {
 		ctx.Key("export-options")
-		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label("export-options")
+		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label(theme.Tr("导出选项", "Export options"))
 		internalui.Probe(scrollBody, "export-options")
 		scrollBody.Children(func() {
 			colGap := float32(18)
@@ -1026,7 +1026,7 @@ func (c *Controller) renderSidebar(
 						scopeIdx = 1
 					}
 					if picked, changed := renderExportSegmented(ctx, pal, "export-scope", scopeIdx, []segChoice{
-						{ID: "export-scope-whole", Label: theme.Tr("整篇笔记", "Full Note"), Enabled: true},
+						{ID: "export-scope-whole", Label: theme.Tr("整篇笔记", "Full note"), Enabled: true},
 						{ID: "export-scope-selection", Label: theme.Tr("选中导出", "Selection"), Enabled: hasSelection},
 					}); changed {
 						c.SetUseSelection(picked == 1)
@@ -1034,7 +1034,7 @@ func (c *Controller) renderSidebar(
 				})
 
 				// 3. Paper Theme (Light/Dark + 2x3 swatch grid)
-				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper Theme"), func() {
+				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper theme"), func() {
 					ui.Column(ctx).FillWidth().Gap(8).Children(func() {
 						darkIdx := 0
 						if style.IsDark() {
@@ -1051,14 +1051,14 @@ func (c *Controller) renderSidebar(
 				})
 
 				// 4. Page Elements (Show Title + Watermark)
-				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page Elements"), func() {
+				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page elements"), func() {
 					elems := ui.Column(ctx).FillWidth()
 					if !glassShell {
 						elems.Padding(2, 12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
 					}
 					elems.Children(func() {
 						stVal := showTitle
-						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("显示标题", "Show Title"), &stVal) {
+						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("显示标题", "Show title"), &stVal) {
 							c.ToggleShowTitle()
 						}
 						if formatSupportsWatermark(format) {
@@ -1084,7 +1084,7 @@ func (c *Controller) renderSidebar(
 								c.mu.Unlock()
 								internalui.Divider(ctx)
 								aiVal := aiDeco && aiReady
-								if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
+								if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI accents"), &aiVal, !aiReady) {
 									c.ToggleAIDeco()
 								}
 								if !aiReady {
@@ -1275,7 +1275,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 	btn := ui.ButtonBase(ctx).Column().Grow(1).MinWidth(0).
 		Padding(theme.Space6).Gap(theme.Space6).
 		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-		Role(ui.RoleRadio).AccessSelected(selected).Label(id)
+		Role(ui.RoleRadio).AccessSelected(selected).Label(spec.Label)
 	if glassShell {
 		btn.Width(0).MinHeight(theme.ExportThemeTileHeight)
 	} else {
@@ -1353,7 +1353,7 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 			col = pal.TextSecondary
 		}
 		ui.Text(ctx, label).FontSize(theme.FontBody).TextColor(col).SingleLine()
-		changed = internalui.TogglePill(ctx, id, id, value, disabled)
+		changed = internalui.TogglePill(ctx, id, label, value, disabled)
 	})
 	return changed
 }
@@ -1517,7 +1517,7 @@ func revealLabel() string {
 	if theme.IsMacOS() {
 		return theme.Tr("在访达中显示", "Reveal in Finder")
 	}
-	return theme.Tr("在文件管理器中显示", "Reveal in File Manager")
+	return theme.Tr("在文件管理器中显示", "Show in File Manager")
 }
 
 func formatDimensionParts(f model.ExportFormat, st model.ExportTheme, pw, ph int) (badge, detail string) {
@@ -1533,11 +1533,11 @@ func formatDimensionParts(f model.ExportFormat, st model.ExportTheme, pw, ph int
 			ptH := int(float32(ph)/exportRasterScale + 0.5)
 			return "PDF", fmt.Sprintf("%s × %s pt", fmtInt(ptW), fmtInt(ptH))
 		}
-		return "PDF", theme.Tr("高清纸面", "HD Page")
+		return "PDF", theme.Tr("高清纸面", "HD page")
 	case model.ExportDOCX:
 		return "DOCX", ThemeLabel(st)
 	case model.ExportMarkdown:
-		return "MD", theme.Tr("纯文本", "Plain Text")
+		return "MD", theme.Tr("纯文本", "Plain text")
 	case model.ExportHTML:
 		return "HTML", ThemeLabel(st)
 	case model.ExportZIP:

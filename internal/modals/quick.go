@@ -1042,7 +1042,7 @@ func (q *QuickNoteController) AttachDesktop() {
 		rect, hasExplicit := q.resolveBounds()
 
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:             theme.Tr("速记", "Quick Note"),
+			Title:             theme.Tr("速记", "Quick note"),
 			X:                 rect.X,
 			Y:                 rect.Y,
 			Width:             rect.Width,
@@ -1131,7 +1131,7 @@ func (q *QuickNoteController) RefreshStyle() {
 	win := q.win
 	q.mu.Unlock()
 	if win != nil {
-		win.SetTitle(theme.Tr("速记", "Quick Note"))
+		win.SetTitle(theme.Tr("速记", "Quick note"))
 		win.Invalidate()
 	}
 }
@@ -1453,7 +1453,7 @@ func (q *QuickNoteController) pickImagesForSlot(slot int, blockID model.BlockID,
 	q.mu.Unlock()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:    theme.Tr("导入图片", "Import Image"),
+			Title:    theme.Tr("导入图片", "Import image"),
 			Multiple: true,
 			Filters: []mygo.FileFilter{
 				{
@@ -1923,7 +1923,7 @@ func quickNoteTitle(slot int, slotName, content string) string {
 			return clean
 		}
 	}
-	return theme.Tr("速记", "Quick Note")
+	return theme.Tr("速记", "Quick note")
 }
 
 func stripQuickFrontmatter(src string) string {
@@ -2449,11 +2449,11 @@ func (q *QuickNoteController) renderHeaderActions(c *ui.Context, savedFlash bool
 		return btn
 	}
 	ui.Row(c.Key("quick-header-right")).AlignItems(ui.Center).Gap(theme.Space2).Children(func() {
-		label := theme.Tr("存入正式笔记", "Save to Note")
+		label := theme.Tr("存入正式笔记", "Save to note")
 		tip, shortcut := label, internalui.FormatShortcutDisplay("cmd-shift-s")
 		glyph, tint := icons.TrayIn, qn.ActionIconFG
 		if savedFlash {
-			tip, shortcut = theme.Tr("已存入正式笔记", "Saved to Note"), ""
+			tip, shortcut = theme.Tr("已存入正式笔记", "Saved to note"), ""
 			glyph, tint = icons.Check, qn.SaveSuccessFG
 		}
 		saveBtn := action("quick-save", label, tip, shortcut, glyph, theme.QuickActionIconSize, tint)
@@ -2465,7 +2465,7 @@ func (q *QuickNoteController) renderHeaderActions(c *ui.Context, savedFlash bool
 			_, _ = q.SaveToNotebook()
 		}
 
-		closeBtn := action("quick-close", theme.Tr("关闭", "Close"), theme.Tr("收起小窗", "Hide Quick Note"), "Esc",
+		closeBtn := action("quick-close", theme.Tr("关闭", "Close"), theme.Tr("收起小窗", "Hide quick note"), "Esc",
 			icons.Close, theme.QuickCloseIconSize, qn.ActionIconFG)
 		internalui.Probe(closeBtn, "quick-close")
 		if closeBtn.Clicked() {

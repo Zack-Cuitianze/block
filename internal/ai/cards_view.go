@@ -93,7 +93,7 @@ func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chat
 		ui.Row(cUI).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			openIc := icons.ArrowRight
 			disabled := bridge == nil || pluginID == ""
-			btn := bui.ActionButton(cUI, fmt.Sprintf("plugin-card-open-%d", msgIdx), theme.Tr("查看插件", "View Plugin"), &openIc, bui.ButtonAccentOutline, disabled)
+			btn := bui.ActionButton(cUI, fmt.Sprintf("plugin-card-open-%d", msgIdx), theme.Tr("查看插件", "View plugin"), &openIc, bui.ButtonAccentOutline, disabled)
 			if btn.Clicked() && !disabled {
 				bridge.OpenPluginSettings(pluginID)
 			}

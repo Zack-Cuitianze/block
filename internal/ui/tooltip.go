@@ -398,7 +398,7 @@ func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Elem
 	if note != "" {
 		a11y = append(a11y, note)
 	}
-	anchor.Description(strings.Join(a11y, " · "))
+	anchor.Description(strings.Join(a11y, theme.Tr("，", ", ")))
 	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		renderTooltipCardBody(c, tip, anchor, pal, spec)

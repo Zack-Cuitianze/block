@@ -42,15 +42,15 @@ const (
 )
 
 var systemPermissions = map[Permission][4]string{
-	PermSystemNotify:   {"系统通知", "System Notifications", "发送操作系统原生系统通知。", "Send native operating system notifications."},
-	PermSystemSecrets:  {"系统凭据", "System Credentials", "在系统凭据库中读写该插件专属的凭据。", "Read and write this plugin's own credentials in the system credential store."},
-	PermSystemOpen:     {"打开系统链接", "Open Links and Reveal Files", "在用户操作时打开网页或在文件管理器中显示笔记本、下载或已授权路径中的文件。", "Open a web page or reveal a notebook, Downloads, or granted file in the file manager during a user action."},
-	PermSystemDialogs:  {"系统文件选择框", "System File Pickers", "在用户操作时弹出文件、文件夹或保存位置选择框。", "Show a native file, folder, or save-location picker during a user action."},
-	PermClipboardRead:  {"读取剪贴板", "Read Clipboard", "在用户操作且 Block 有焦点时读取剪贴板文本、富文本或图片。", "Read clipboard text, rich HTML, or images during a user action while Block has focus."},
-	PermClipboardWrite: {"写入剪贴板", "Write Clipboard", "在用户操作且 Block 有焦点时写入剪贴板文本、富文本或图片。", "Write clipboard text, rich HTML, or images during a user action while Block has focus."},
+	PermSystemNotify:   {"系统通知", "System notifications", "发送操作系统原生系统通知。", "Send native operating system notifications."},
+	PermSystemSecrets:  {"系统凭据", "System credentials", "在系统凭据库中读写该插件专属的凭据。", "Read and write this plugin's own credentials in the system credential store."},
+	PermSystemOpen:     {"打开系统链接", "Open links and reveal files", "在用户操作时打开网页或在文件管理器中显示笔记本、下载或已授权路径中的文件。", "Open a web page or reveal a notebook, Downloads, or granted file in the file manager during a user action."},
+	PermSystemDialogs:  {"系统文件选择框", "System file pickers", "在用户操作时弹出文件、文件夹或保存位置选择框。", "Show a native file, folder, or save-location picker during a user action."},
+	PermClipboardRead:  {"读取剪贴板", "Read clipboard", "在用户操作且 Block 有焦点时读取剪贴板文本、富文本或图片。", "Read clipboard text, rich HTML, or images during a user action while Block has focus."},
+	PermClipboardWrite: {"写入剪贴板", "Write clipboard", "在用户操作且 Block 有焦点时写入剪贴板文本、富文本或图片。", "Write clipboard text, rich HTML, or images during a user action while Block has focus."},
 	PermSystemTrash:    {"移到回收站", "Move to Trash", "在用户确认后将笔记本内的普通文件移到系统回收站。", "Move a regular notebook file to the system trash after the user confirms."},
-	PermSystemBadge:    {"应用图标角标", "App Icon Badge", "为 Block 应用图标显示数字角标。", "Show a numeric badge on the Block app icon."},
-	PermEventsSystem:   {"系统事件", "System Events", "在系统唤醒、网络状态变化或 Block 获得焦点时收到事件。", "Receive events when the system wakes, network status changes, or Block gains focus."},
+	PermSystemBadge:    {"应用图标角标", "App icon badge", "为 Block 应用图标显示数字角标。", "Show a numeric badge on the Block app icon."},
+	PermEventsSystem:   {"系统事件", "System events", "在系统唤醒、网络状态变化或 Block 获得焦点时收到事件。", "Receive events when the system wakes, network status changes, or Block gains focus."},
 }
 
 var systemMethods = map[string]Permission{

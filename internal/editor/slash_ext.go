@@ -409,7 +409,7 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 				well, in := appUi.InputWell(c, "search-picker-input-well", padX, padX, func() ui.Element {
 					return ui.TextInputBase(c.Key("search-picker-input"), &st.query).
 						FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
-						TextColor(pal.Text).Placeholder(placeholder).PlaceholderColor(pal.Placeholder).Label("search-picker").
+						TextColor(pal.Text).Placeholder(placeholder).PlaceholderColor(pal.Placeholder).Label(placeholder).
 						Bind(&st.inputHandle)
 				})
 				well.FillWidth().MinWidth(0).Height(inputH).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)

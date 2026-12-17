@@ -186,7 +186,7 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 			ID: "quick-open", Spec: bui.PlaceAtPoint((vpW-width)/2, top).WithGap(0), Width: width, EstHeight: height, MaxHeightCap: height,
 			NoPadding: true, Role: ui.RoleDialog, OnClose: m.CloseQuickOpen,
 		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
-			panel.Label(theme.Tr("快速打开", "Quick Open")).Modal().TabStop(false).FocusRing(false).Clip()
+			panel.Label(theme.Tr("快速打开", "Quick open")).Modal().TabStop(false).FocusRing(false).Clip()
 			move := func(delta int) {
 				if q.query != q.lastQuery {
 					q.filter()
@@ -212,7 +212,7 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 				ui.Row(c.Key("quick-open-header")).FillWidth().Height(quickOpenHeaderHeight).Shrink(0).PaddingX(theme.Space16).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
 					icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 					well, in := bui.InputWell(c, "quick-open-input-well", 0, 0, func() ui.Element {
-						return ui.TextInputBase(c.Key("quick-open-input"), &q.query).Label(theme.Tr("快速打开", "Quick Open")).Placeholder(theme.Tr("输入文件名…", "Type a filename…")).PlaceholderColor(pal.Placeholder).FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Text).CaretColor(pal.Accent).Bind(&q.input).AutoFocus()
+						return ui.TextInputBase(c.Key("quick-open-input"), &q.query).Label(theme.Tr("快速打开", "Quick open")).Placeholder(theme.Tr("输入文件名…", "Type a filename…")).PlaceholderColor(pal.Placeholder).FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).TextColor(pal.Text).CaretColor(pal.Accent).Bind(&q.input).AutoFocus()
 					})
 					well.Grow(1).MinWidth(0).Height(theme.HeightControl)
 					input = in
@@ -250,9 +250,9 @@ func (m *Manager) renderQuickOpen(c *ui.Context) {
 					}
 				})
 				bui.MenuDivider(c, pal.MenuSeparator, 0)
-				label := theme.Tr("最近打开", "Recently Opened")
+				label := theme.Tr("最近打开", "Recently opened")
 				if strings.TrimSpace(q.query) != "" {
-					label = theme.Tr("匹配文件", "Matching Files")
+					label = theme.Tr("匹配文件", "Matching files")
 				}
 				labelColor := pal.TextSecondary
 				if q.err != "" {

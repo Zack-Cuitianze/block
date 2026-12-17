@@ -713,7 +713,7 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 	iconBtn := ui.ButtonBase(c.Key("titlebar-nb-icon")).
 		Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
 		Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
-		Label(theme.Tr("更换图标", "Change Icon"))
+		Label(theme.Tr("更换图标", "Change icon"))
 	iHov := iconBtn.Hovered()
 	iPrs := iconBtn.Pressed()
 	active := p.NotebookIconPickerActive
@@ -740,7 +740,7 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 	if !active {
 		blockui.RichTooltip(c, iconBtn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change Icon")}},
+			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("更换图标", "Change icon")}},
 		})
 	}
 	iconBtn.Children(func() {
@@ -763,7 +763,7 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 	btn := ui.ButtonBase(c.Key("tab-ext-path:"+path)).
 		Size(22, 22).Shrink(0).Center().Radius(theme.RadiusPill).
 		Cursor(ui.CursorPointer).FocusRing(false).
-		Label(theme.Tr("文件位置", "File Location"))
+		Label(theme.Tr("文件位置", "File location"))
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.ExtPathTrigger)
 	}
@@ -796,7 +796,7 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 	if !open {
 		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("文件位置", "File Location")}},
+			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("文件位置", "File location")}},
 		})
 	}
 	btn.Children(func() {
@@ -1070,7 +1070,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, tab *tabMetric, limi
 	closeBtn := func(opacity float32) {
 		c.Key("tab-close:" + path)
 		cb := tailSlot(ui.ButtonBase(c)).Opacity(opacity).Radius(theme.RadiusXS).
-			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close Tab %s"), label))
+			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close tab %s"), label))
 		if theme.GlassShellEnabled() {
 			cb.Radius(theme.RadiusPill)
 		}
@@ -1223,6 +1223,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	}
 	opts := blockui.IconButtonOptions{
 		ID:          "tab-list",
+		Label:       fmt.Sprintf(theme.Tr("全部标签页（%d）", "All tabs (%d)"), len(p.Tabs)),
 		Size:        theme.ChromeBoxSize,
 		IconSize:    16,
 		Active:      m.TabListOpen,
@@ -1232,7 +1233,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 		opts.Size, opts.IconSize, opts.Radius = theme.GlassCapsuleBtnSize, theme.IconAction, theme.RadiusPill
 	}
 	if !m.TabListOpen {
-		opts.Tooltip = fmt.Sprintf(theme.Tr("全部标签页（%d）", "All Tabs (%d)"), len(p.Tabs))
+		opts.Tooltip = opts.Label
 	}
 	slot := ui.Row(c.Key("tab-list-slot")).Shrink(0).AlignItems(ui.Center)
 	if t := m.tabListT; t < 1 {

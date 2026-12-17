@@ -269,7 +269,7 @@ func looksLikeBotChallenge(body string) bool {
 func executeWebSearch(ctx context.Context, query string, maxResults int) (webSearchResponse, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return webSearchResponse{}, errors.New(theme.Tr("请提供搜索关键词", "Enter a search query"))
+		return webSearchResponse{}, errors.New(theme.Tr("请提供搜索关键词", "Enter a search keyword"))
 	}
 	if maxResults <= 0 {
 		maxResults = webDefaultMaxResults

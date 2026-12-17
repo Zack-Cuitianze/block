@@ -337,7 +337,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 		layer.Children(func() {
 			card := ui.Column(c.Key("mm-tut-card-"+id)).
 				Width(modalW).Padding(padY, padX).
-				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide"))
+				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind map shortcut guide"))
 			if theme.GlassShellEnabled() {
 				card.Gap(theme.GlassGroupGap)
 			} else {
@@ -360,7 +360,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					btnRadius = theme.RadiusPill
 				}
 				hdr.Children(func() {
-					ui.Text(c, theme.Tr("思维导图快捷键", "Mind Map Shortcuts")).
+					ui.Text(c, theme.Tr("思维导图快捷键", "Mind map shortcuts")).
 						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
 
@@ -563,12 +563,12 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							doneBtn := ui.ButtonBase(c.Key("mm-tut-done-"+id)).
 								Height(theme.HeightCompact).PaddingX(theme.Space12).Margin(0, 0, 0, theme.Space4).
 								Radius(doneRadius).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
-								Label(theme.Tr("开始使用", "Get Started"))
+								Label(theme.Tr("开始使用", "Get started"))
 							if doneBtn.Hovered() || doneBtn.Pressed() {
 								doneBtn.Background(pal.AccentHover)
 							}
 							doneBtn.Children(func() {
-								ui.Text(c, theme.Tr("开始使用", "Get Started")).
+								ui.Text(c, theme.Tr("开始使用", "Get started")).
 									FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 									TextColor(pal.Paper).SingleLine()
 							})

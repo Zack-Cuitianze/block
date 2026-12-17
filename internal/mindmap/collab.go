@@ -722,7 +722,7 @@ func mindMapPeerModeHint(p PeerNodePresence) string {
 			return theme.Tr("编辑中", "Editing")
 		}
 		if p.ReadOnly {
-			return theme.Tr("只读", "View")
+			return theme.Tr("只读", "Read-only")
 		}
 		return ""
 	}

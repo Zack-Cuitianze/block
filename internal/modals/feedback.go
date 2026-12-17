@@ -441,10 +441,10 @@ func (m *Manager) pickFeedbackFiles(media bool) {
 	if !mygo.App.IsReady() {
 		return
 	}
-	opts := mygo.OpenDialogOptions{Title: theme.Tr("添加附件", "Add Attachments"), Multiple: true}
+	opts := mygo.OpenDialogOptions{Title: theme.Tr("添加附件", "Add attachments"), Multiple: true}
 	if media {
 		opts.Filters = []mygo.FileFilter{{
-			Name:       theme.Tr("图片或视频", "Images or Videos"),
+			Name:       theme.Tr("图片或视频", "Images or videos"),
 			Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tiff", "mp4", "mov", "m4v", "webm", "mkv", "avi"},
 		}}
 	}

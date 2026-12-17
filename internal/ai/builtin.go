@@ -57,7 +57,7 @@ var providerPresets = []ProviderPreset{
 	{
 		ID:          "openai",
 		Zh:          "OpenAI 兼容",
-		En:          "OpenAI Compatible",
+		En:          "OpenAI compatible",
 		DefaultName: "OpenAI 兼容",
 		Protocol:    model.ProtocolOpenAI,
 		BaseURL:     "https://api.openai.com/v1",
@@ -68,7 +68,7 @@ var providerPresets = []ProviderPreset{
 	{
 		ID:          "anthropic",
 		Zh:          "Claude 协议",
-		En:          "Claude Protocol",
+		En:          "Claude protocol",
 		DefaultName: "Claude 协议",
 		Protocol:    model.ProtocolAnthropic,
 		BaseURL:     "https://api.anthropic.com/v1",

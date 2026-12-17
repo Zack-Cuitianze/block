@@ -168,7 +168,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		p.revealSelected = true
 	}
 
-	blockui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command Palette"), &p.open, blockui.ModalLayout{
+	blockui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command palette"), &p.open, blockui.ModalLayout{
 		Width:     commandPaletteWidth,
 		MaxHeight: maxCardH,
 		Centered:  true,
@@ -192,7 +192,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 				in = ui.TextInputBase(c.Key("command-palette-input"), &p.query).
 					Grow(1).MinWidth(0).Height(30).Padding(0).
-					Label(theme.Tr("命令面板", "Command Palette")).
+					Label(theme.Tr("命令面板", "Command palette")).
 					Placeholder(theme.Tr("输入命令名称…", "Type a command…")).
 					PlaceholderColor(pal.Placeholder).
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).

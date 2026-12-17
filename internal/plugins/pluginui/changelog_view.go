@@ -277,7 +277,7 @@ func renderStoreChangelogCard(
 						Size:     theme.HeightMicro,
 						IconSize: theme.IconMicro,
 						Radius:   theme.RadiusXS,
-						Tooltip:  theme.Tr("查看发布页", "Open Release"),
+						Tooltip:  theme.Tr("查看发布页", "Open release"),
 						Variant:  bui.IconPlain,
 					})
 					if openBtn.Clicked() {

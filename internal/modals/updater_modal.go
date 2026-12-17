@@ -169,18 +169,18 @@ func UpdaterDownloadRate(snap updater.Indicator, showEn bool) (speed, remaining 
 func updaterModalTitle(snap updater.Snapshot, showEn bool) string {
 	switch snap.Status {
 	case updater.StatusReady:
-		return updaterTr(showEn, "新版本已就绪", "Update Ready")
+		return updaterTr(showEn, "新版本已就绪", "Update ready")
 	case updater.StatusDownloading:
 		if snap.Preparing {
 			return updaterTr(showEn, "正在准备更新…", "Preparing update…")
 		}
-		return updaterTr(showEn, "正在下载更新", "Downloading Update")
+		return updaterTr(showEn, "正在下载更新", "Downloading update")
 	case updater.StatusAvailable, updater.StatusInstalling:
-		return updaterTr(showEn, "发现新版本", "Update Available")
+		return updaterTr(showEn, "发现新版本", "Update available")
 	case updater.StatusUpToDate:
-		return updaterTr(showEn, "已是最新版本", "Up to Date")
+		return updaterTr(showEn, "已是最新版本", "Up to date")
 	default:
-		return updaterTr(showEn, "检查更新", "App Updates")
+		return updaterTr(showEn, "检查更新", "App updates")
 	}
 }
 
@@ -201,17 +201,17 @@ func updaterVersionLabel(snap updater.Snapshot) string {
 func updaterSourceDisplay(snap updater.Snapshot, showEn bool) (label, modeBadge string) {
 	switch snap.SourceMode {
 	case updater.SourceMirror:
-		return updaterTr(showEn, "国内镜像", "CN Mirror"), ""
+		return updaterTr(showEn, "国内镜像", "CN mirror"), ""
 	case updater.SourceGitHub:
 		return "GitHub", ""
 	default:
 		switch snap.EffectiveChannel() {
 		case updater.ChannelMirror:
-			return updaterTr(showEn, "国内镜像", "CN Mirror"), updaterTr(showEn, "自动", "Auto")
+			return updaterTr(showEn, "国内镜像", "CN mirror"), updaterTr(showEn, "自动", "Auto")
 		case updater.ChannelGitHub:
 			return "GitHub", updaterTr(showEn, "自动", "Auto")
 		default:
-			return updaterTr(showEn, "智能自动", "Smart Auto"), ""
+			return updaterTr(showEn, "智能自动", "Smart auto"), ""
 		}
 	}
 }
@@ -338,10 +338,10 @@ func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 					if snap.Status != updater.StatusDownloading && snap.Notes.VersionCount > 1 {
 						isByVer := snap.ViewMode == updater.ViewByVersion
 						toggleIc := icons.History
-						toggleTip := updaterTr(showEn, "按版本查看", "By Version")
+						toggleTip := updaterTr(showEn, "按版本查看", "By version")
 						if isByVer {
 							toggleIc = icons.ListBullet
-							toggleTip = updaterTr(showEn, "按分类查看", "By Category")
+							toggleTip = updaterTr(showEn, "按分类查看", "By category")
 						}
 						toggleBtn := internalui.IconButton(c, toggleIc, internalui.IconButtonOptions{
 							ID:      "updater-view-toggle",
@@ -669,7 +669,7 @@ func (m *Manager) renderUpdaterFooter(
 		ui.Row(c.Key("updater-footer-downloading")).FillWidth().Justify(ui.End).Children(func() {
 			cancel := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 				ID:       "updater-abort-download",
-				Label:    updaterTr(showEn, "取消下载", "Cancel Download"),
+				Label:    updaterTr(showEn, "取消下载", "Cancel download"),
 				Style:    internalui.ButtonGhost,
 				Height:   theme.HeightLarge,
 				PaddingX: theme.Space12,
@@ -718,7 +718,7 @@ func (m *Manager) renderUpdaterFooter(
 				}
 				submitBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 					ID:       "updater-submit",
-					Label:    updaterTr(showEn, "重启并更新", "Restart & Update"),
+					Label:    updaterTr(showEn, "重启并更新", "Restart & update"),
 					Style:    internalui.ButtonPrimary,
 					Height:   theme.HeightLarge,
 					PaddingX: theme.Space12,
@@ -790,8 +790,8 @@ func (m *Manager) renderUpdaterFooter(
 				if snap.LogPath != "" && (mygo.App.IsReady() || m.updaterPreview != nil) {
 					logBtn := internalui.IconButton(c, icons.FileLog, internalui.IconButtonOptions{
 						ID:           "updater-open-log",
-						Label:        updaterTr(showEn, "查看日志", "View Log"),
-						Tooltip:      updaterTr(showEn, "查看日志", "View Log"),
+						Label:        updaterTr(showEn, "查看日志", "View log"),
+						Tooltip:      updaterTr(showEn, "查看日志", "View log"),
 						TooltipAbove: true,
 						Size:         theme.HeightLarge,
 						IconSize:     theme.IconAction,
@@ -855,7 +855,7 @@ func (m *Manager) renderUpdaterFooter(
 				return
 			}
 			checking := snap.Status == updater.StatusChecking
-			label := updaterTr(showEn, "检查更新", "Check Now")
+			label := updaterTr(showEn, "检查更新", "Check now")
 			if checking {
 				label = updaterTr(showEn, "正在检查…", "Checking…")
 			}
@@ -885,7 +885,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	if snap.PackageManaged {
 		btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 			ID:       "updater-submit",
-			Label:    updaterTr(showEn, "前往下载页", "Open Releases"),
+			Label:    updaterTr(showEn, "前往下载页", "Open releases"),
 			Style:    internalui.ButtonPrimary,
 			Height:   theme.HeightLarge,
 			PaddingX: theme.Space12,
@@ -898,7 +898,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	if snap.DownloadPath != "" && !snap.InPlace {
 		btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 			ID:       "updater-submit",
-			Label:    updaterTr(showEn, "查看安装包", "Show Installer"),
+			Label:    updaterTr(showEn, "查看安装包", "Show installer"),
 			Style:    internalui.ButtonPrimary,
 			Height:   theme.HeightLarge,
 			PaddingX: theme.Space12,
@@ -910,7 +910,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	}
 	btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 		ID:       "updater-submit",
-		Label:    updaterTr(showEn, "下载更新", "Download Update"),
+		Label:    updaterTr(showEn, "下载更新", "Download update"),
 		Style:    internalui.ButtonPrimary,
 		Height:   theme.HeightLarge,
 		PaddingX: theme.Space12,
@@ -1198,7 +1198,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				}
 				autoSubCol = uPal.BadgeDangerFG
 			case bestCh == updater.ChannelMirror:
-				autoSub = updaterTr(showEn, "优选 国内镜像", "Using CN Mirror")
+				autoSub = updaterTr(showEn, "优选 国内镜像", "Using CN mirror")
 			case bestCh == updater.ChannelGitHub:
 				autoSub = updaterTr(showEn, "优选 GitHub", "Using GitHub")
 			}
@@ -1207,7 +1207,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				FillWidth().Height(theme.UpdaterSourceAutoCardH).
 				Padding(theme.Space8, theme.Space10).Gap(theme.Space8).
 				AlignItems(ui.Start).Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-				Label(updaterTr(showEn, "智能自动", "Smart Auto"))
+				Label(updaterTr(showEn, "智能自动", "Smart auto"))
 			aHover := autoBtn.Hovered()
 			aPress := autoBtn.Pressed()
 			aBG := ui.Transparent
@@ -1240,7 +1240,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					icons.Draw(c, icons.Zap, theme.IconInline, zapColors)
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-					ui.Text(c, updaterTr(showEn, "智能自动", "Smart Auto")).
+					ui.Text(c, updaterTr(showEn, "智能自动", "Smart auto")).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
 					ui.Text(c, autoSub).
@@ -1275,7 +1275,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					id:      "updater-src-mirror",
 					mode:    updater.SourceMirror,
 					channel: updater.ChannelMirror,
-					label:   updaterTr(showEn, "国内镜像", "CN Mirror"),
+					label:   updaterTr(showEn, "国内镜像", "CN mirror"),
 					ms:      mirrorMs,
 					st:      mirrorSt,
 					errKind: mirrorKind,

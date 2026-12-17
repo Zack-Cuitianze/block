@@ -203,7 +203,7 @@ func (c *Controller) pickLocalArchiveFile() {
 		return
 	}
 	c.sup.PickFile(
-		theme.Tr("选择插件压缩包 (.zip / .tar.gz)", "Choose Plugin Archive (.zip / .tar.gz)"),
+		theme.Tr("选择插件压缩包 (.zip / .tar.gz)", "Choose plugin archive (.zip / .tar.gz)"),
 		[]string{"zip", "gz", "tgz"},
 		func(chosen string) {
 			if strings.TrimSpace(chosen) == "" {
@@ -219,7 +219,7 @@ func (c *Controller) pickLocalPluginDirectory() {
 		return
 	}
 	c.sup.PickDirectory(
-		theme.Tr("选择本地插件目录", "Choose Local Plugin Directory"),
+		theme.Tr("选择本地插件目录", "Choose local plugin directory"),
 		func(chosen string) {
 			if strings.TrimSpace(chosen) == "" {
 				return
@@ -341,7 +341,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller, hm storeHead
 	}
 	a11yLabel := theme.Tr("创建插件：复制完整 AI 提示词", "Create Plugin: copy full AI prompt")
 	if aiReady {
-		a11yLabel = theme.Tr("创建插件", "Create Plugin")
+		a11yLabel = theme.Tr("创建插件", "Create plugin")
 	}
 
 	zeroShrink := float32(0)
@@ -400,7 +400,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 		return
 	}
 	pal := theme.Ocean()
-	title := theme.Tr("从本地压缩包或目录安装", "Install from Local Archive or Folder")
+	title := theme.Tr("从本地压缩包或目录安装", "Install from local archive or folder")
 	busy := installingID != ""
 
 	bui.Dialog(c, "app-store-local-import-dialog", title, &ctrl.storeLocalImportOpen, bui.ModalLayout{
@@ -420,7 +420,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 					arcIc := icons.FileArchive
 					arcBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "app-store-pick-archive",
-						Label:    theme.Tr("选择压缩包 (.zip / .tar.gz)", "Choose Archive (.zip / .tar.gz)"),
+						Label:    theme.Tr("选择压缩包 (.zip / .tar.gz)", "Choose archive (.zip / .tar.gz)"),
 						Leading:  &arcIc,
 						Style:    bui.ButtonAccentOutline,
 						Height:   theme.HeightLarge,
@@ -436,7 +436,7 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 					dirIc := icons.Folder
 					dirBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       "app-store-pick-folder",
-						Label:    theme.Tr("选择插件目录", "Choose Folder"),
+						Label:    theme.Tr("选择插件目录", "Choose folder"),
 						Leading:  &dirIc,
 						Style:    bui.ButtonSecondary,
 						Height:   theme.HeightLarge,
@@ -483,7 +483,7 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 	if detail == "" {
 		detail = theme.Tr("插件配置无效，请检查 manifest.json。", "Invalid plugin manifest. Please inspect manifest.json.")
 	}
-	title := theme.Tr("本地插件配置有误", "Local Plugin Configuration Error")
+	title := theme.Tr("本地插件配置有误", "Local plugin configuration error")
 
 	copied := !ctrl.storeDevErrCopiedAt.IsZero() && !testing.Testing() &&
 		c.Now().Sub(ctrl.storeDevErrCopiedAt) < storeErrCopiedHold
@@ -518,7 +518,7 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 					openIc := icons.FolderReveal
 					openBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:      "app-store-dev-err-open-folder",
-						Label:   theme.Tr("打开开发文件夹", "Open Folder"),
+						Label:   theme.Tr("打开开发文件夹", "Open folder"),
 						Leading: &openIc,
 						Style:   bui.ButtonModalCancel,
 					})
@@ -528,7 +528,7 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 					}
 				}
 
-				copyLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
+				copyLbl := theme.Tr("复制报错给 AI", "Copy error for AI")
 				copyIc := icons.Sparkles
 				copyStyle := bui.ButtonPrimary
 				if copied {
@@ -574,7 +574,7 @@ func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
 	}
 	title := strings.TrimSpace(ctrl.storeClipFallbackTitle)
 	if title == "" {
-		title = theme.Tr("手动复制内容", "Copy Manually")
+		title = theme.Tr("手动复制内容", "Copy manually")
 	}
 	readonlyText := ctrl.storeClipFallbackText
 
@@ -595,7 +595,7 @@ func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
 				copyIc := icons.Copy
 				retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:      "app-store-clipboard-retry",
-					Label:   theme.Tr("重试复制", "Retry Copy"),
+					Label:   theme.Tr("重试复制", "Retry copy"),
 					Leading: &copyIc,
 					Style:   bui.ButtonPrimary,
 				})

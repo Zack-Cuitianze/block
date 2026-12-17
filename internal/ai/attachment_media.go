@@ -761,7 +761,7 @@ func conversationTitleFromMessage(msg model.ChatMessage) string {
 		}
 		return fmt.Sprintf(theme.Tr("%d 个附件", "%d attachments"), len(msg.Attachments))
 	}
-	return theme.Tr("新会话", "New Chat")
+	return theme.Tr("新会话", "New chat")
 }
 
 func isGenericImageName(name string) bool {
@@ -796,7 +796,7 @@ func displayConversationTitle(conv model.Conversation) string {
 		}
 	}
 	if title == "" {
-		return theme.Tr("新会话", "New Chat")
+		return theme.Tr("新会话", "New chat")
 	}
 	return title
 }

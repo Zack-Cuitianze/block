@@ -158,9 +158,9 @@ func (s *VideoControlState) CarryFrom(src *VideoControlState) {
 
 // renderVideoSiblingButton draws the previous or next video button that flanks a dock's play button.
 func renderVideoSiblingButton(c *ui.Context, opts VideoPlayerOptions, dark, next bool) {
-	id, glyph, tip, key, fn := "-prev", svgVidPrev, theme.Tr("上一个视频", "Previous Video"), "⇧P", opts.OnPrev
+	id, glyph, tip, key, fn := "-prev", svgVidPrev, theme.Tr("上一个视频", "Previous video"), "⇧P", opts.OnPrev
 	if next {
-		id, glyph, tip, key, fn = "-next", svgVidNext, theme.Tr("下一个视频", "Next Video"), "⇧N", opts.OnNext
+		id, glyph, tip, key, fn = "-next", svgVidNext, theme.Tr("下一个视频", "Next video"), "⇧N", opts.OnNext
 	}
 	if fn != nil && renderVideoGlyphButton(c, opts.ID+id, glyph, tip, key, false, dark).Clicked() {
 		if opts.OnInteract != nil {
@@ -1387,7 +1387,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						fsTip := theme.Tr("全屏", "Fullscreen")
 						if opts.IsFullscreen {
 							fsIcon = svgVidExitExpand
-							fsTip = theme.Tr("退出全屏", "Exit Fullscreen")
+							fsTip = theme.Tr("退出全屏", "Exit fullscreen")
 						}
 						fsBtn := renderVideoGlyphButton(c, opts.ID+"-fullscreen", fsIcon, fsTip, "F", opts.IsFullscreen, darkDock)
 						if fsBtn.Clicked() {

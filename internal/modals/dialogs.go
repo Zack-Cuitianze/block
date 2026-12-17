@@ -171,7 +171,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 					privacyIcon := icons.ShieldCheck
 					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 						ID:       "about-privacy",
-						Label:    theme.Tr("隐私政策", "Privacy Policy"),
+						Label:    theme.Tr("隐私政策", "Privacy policy"),
 						Leading:  &privacyIcon,
 						Style:    internalui.ButtonSecondary,
 						Height:   theme.HeightLarge,
@@ -184,7 +184,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 				})
 				if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 					ID:            "about-open-privacy-settings",
-					Label:         theme.Tr("前往设置管理匿名使用统计 →", "Manage Usage Stats in Settings →"),
+					Label:         theme.Tr("前往设置管理匿名使用统计 →", "Manage usage stats in settings →"),
 					Style:         internalui.ButtonGhost,
 					Height:        theme.HeightCompact,
 					PaddingX:      theme.Space8,
@@ -505,7 +505,7 @@ func (m *Manager) restoreSelectedHistory() {
 func (m *Manager) renderHistoryModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
-	title := theme.Tr("历史版本对比", "Version History")
+	title := theme.Tr("历史版本对比", "Version history")
 
 	glassShell := theme.GlassShellEnabled()
 	const headerHeight = 48
@@ -1048,7 +1048,7 @@ func (m *Manager) runExport() {
 func (m *Manager) renderExportModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
-	title := theme.Tr("导出笔记", "Export Note")
+	title := theme.Tr("导出笔记", "Export note")
 	glassShell := theme.GlassShellEnabled()
 
 	internalui.ModalCard(c, "export-modal", title, &open, 520, 480, func() {
@@ -1133,11 +1133,11 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 
 				// Output path.
 				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					ui.Text(c, theme.Tr("输出路径", "Output Path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+					ui.Text(c, theme.Tr("输出路径", "Output path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 					frame, in := internalui.TextInput(c, &m.exportOutPath, internalui.TextInputOptions{
 						ID:          "export-out-path",
 						Placeholder: "note.md",
-						Label:       theme.Tr("输出路径", "Output Path"),
+						Label:       theme.Tr("输出路径", "Output path"),
 						Height:      theme.HeightControl,
 					})
 					frame.FillWidth()

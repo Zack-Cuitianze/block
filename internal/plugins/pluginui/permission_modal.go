@@ -487,11 +487,11 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	_, installingID, _, _ := c.sup.StoreStatus()
 	busy := installingID != "" || c.sup.IsInstalling(prompt.pluginID)
 
-	modalTitle := theme.Tr("确认插件权限", "Confirm Plugin Permissions")
+	modalTitle := theme.Tr("确认插件权限", "Confirm plugin permissions")
 	if prompt.sourceChanged {
-		modalTitle = theme.Tr("确认替换插件", "Confirm Plugin Replacement")
+		modalTitle = theme.Tr("确认替换插件", "Confirm plugin replacement")
 	} else if prompt.isUpdate {
-		modalTitle = theme.Tr("更新请求了新权限", "Update Requests New Permissions")
+		modalTitle = theme.Tr("更新请求了新权限", "Update requests new permissions")
 	}
 	pluginName := prompt.name.Resolve(locale)
 	if pluginName == "" {
@@ -743,11 +743,11 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 				ctx.Invalidate()
 			}
 
-			confirmLabel := theme.Tr("允许并安装", "Allow & Install")
+			confirmLabel := theme.Tr("允许并安装", "Allow & install")
 			if prompt.sourceChanged {
-				confirmLabel = theme.Tr("允许并替换", "Allow & Replace")
+				confirmLabel = theme.Tr("允许并替换", "Allow & replace")
 			} else if prompt.isUpdate {
-				confirmLabel = theme.Tr("允许并更新", "Allow & Update")
+				confirmLabel = theme.Tr("允许并更新", "Allow & update")
 			}
 			confirmBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 				ID:       fmt.Sprintf("plugin-permission-confirm-%d", prompt.id),

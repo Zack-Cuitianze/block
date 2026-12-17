@@ -85,7 +85,7 @@ func collabRowMeta(s collab.ClientSnapshot) string {
 	switch s.Phase {
 	case collab.PhaseConnected:
 		if s.Role == collab.RoleView {
-			return theme.Tr("只读", "View")
+			return theme.Tr("只读", "Read-only")
 		}
 		if len(s.Peers) > 1 {
 			return fmt.Sprintf(theme.Tr("%d 人", "%d"), len(s.Peers))
@@ -622,7 +622,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 		if readOnlyDefault {
 			roleIdx = 1
 		}
-		copyLabel := theme.Tr("复制链接", "Copy Link")
+		copyLabel := theme.Tr("复制链接", "Copy link")
 		copyIcon := icons.TbLink
 		copyStyle := bui.ButtonPrimary
 		switch {
@@ -662,7 +662,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 					}
 					if bui.SegmentedControlWithOptions(c, "collab-folder-default-role", &roleIdx, []bui.SegmentOption{
 						{Label: theme.Tr("允许编辑", "Can edit")},
-						{Label: theme.Tr("只读", "View only")},
+						{Label: theme.Tr("只读", "Read-only")},
 					}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
 						nextRole := collab.RoleEdit
 						if roleIdx == 1 {
@@ -726,7 +726,7 @@ func (wc *workspaceCollab) renderFolderPanelCard(c *ui.Context, f *collabFolder,
 	bui.MenuDivider(c.Key("collab-folder-end-div"), pal.Hairline, 0)
 	ui.Box(c.Key("collab-folder-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 		stopIcon := icons.Stop
-		endLabel := theme.Tr("结束本次协同", "End Sharing")
+		endLabel := theme.Tr("结束本次协同", "End sharing")
 		if busy {
 			endLabel = theme.Tr("取消协同", "Cancel")
 		}
@@ -785,7 +785,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 
 		heading := fmt.Sprintf(theme.Tr("一起编辑「%s」", "Share “%s”"), name)
 		if readOnlyDefault {
-			heading = fmt.Sprintf(theme.Tr("只读共享「%s」", "Share “%s” (View)"), name)
+			heading = fmt.Sprintf(theme.Tr("只读共享「%s」", "Share “%s” read-only"), name)
 		}
 		desc := theme.Tr("仅同一局域网内拿到链接的人可编辑。", "Only people on this network with the link can edit.")
 		if readOnlyDefault {
@@ -889,7 +889,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				roleIdx = 1
 			}
 			if ready && !guest && wc.codePath == path && wc.code.bitmap != nil {
-				copyLabel := theme.Tr("复制链接", "Copy Link")
+				copyLabel := theme.Tr("复制链接", "Copy link")
 				copyIcon := icons.TbLink
 				copyStyle := bui.ButtonPrimary
 				if wc.copiedPath == path {
@@ -919,7 +919,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 						}
 						if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
 							{Label: theme.Tr("允许编辑", "Can edit")},
-							{Label: theme.Tr("只读", "View only")},
+							{Label: theme.Tr("只读", "Read-only")},
 						}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightCompact}) {
 							nextRole := collab.RoleEdit
 							if roleIdx == 1 {
@@ -957,7 +957,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				if !guest {
 					if bui.SegmentedControlWithOptions(c, "collab-default-role", &roleIdx, []bui.SegmentOption{
 						{Label: theme.Tr("允许编辑", "Can edit")},
-						{Label: theme.Tr("只读", "View only")},
+						{Label: theme.Tr("只读", "Read-only")},
 					}, bui.SegmentedControlOptions{FillWidth: true, TrackHeight: theme.HeightControl}) {
 						nextRole := collab.RoleEdit
 						if roleIdx == 1 {
@@ -971,7 +971,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if n == nil || retry || busy {
-						label := theme.Tr("复制链接", "Copy Link")
+						label := theme.Tr("复制链接", "Copy link")
 						icon := icons.TbLink
 						style := bui.ButtonPrimary
 						switch {
@@ -1032,7 +1032,7 @@ func (wc *workspaceCollab) renderPanel(c *ui.Context, path string, dismiss func(
 			bui.MenuDivider(c.Key("collab-note-end-div"), pal.Hairline, 0)
 			ui.Box(c.Key("collab-note-end-wrap")).FillWidth().Padding(theme.Space8, theme.Space10).Children(func() {
 				stopIcon := icons.Stop
-				endLabel := theme.Tr("结束本次协同", "End Sharing")
+				endLabel := theme.Tr("结束本次协同", "End sharing")
 				if busy {
 					endLabel = theme.Tr("取消协同", "Cancel")
 				}
@@ -1134,7 +1134,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 		}
 	}
 	ui.Column(c).FillWidth().Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Children(func() {
-		ui.Text(c, fmt.Sprintf(theme.Tr("在线访客（%d）", "Online Guests (%d)"), len(guests))).
+		ui.Text(c, fmt.Sprintf(theme.Tr("在线访客（%d）", "Online guests (%d)"), len(guests))).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).PaddingX(theme.Space4)
 		ui.Column(c).FillWidth().Gap(theme.Space4).Children(func() {
@@ -1204,7 +1204,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					} else if isEditing {
 						subtitle = theme.Tr("正在编写", "Editing")
 					}
-					deviceHint := p.DeviceHint
+					deviceTags := collab.DeviceTags(p.DeviceHint)
 					canJump := inCurrentNote || (folderDir != "" && p.ActiveRelPath != "")
 					infoBtn := ui.ButtonBase(c.Key(key+"-jump")).Grow(1).MinWidth(0).Radius(theme.RadiusSM).
 						Padding(theme.Space2, theme.Space4).AlignItems(ui.Center).Label(displayName)
@@ -1219,7 +1219,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 						ui.Column(c).FillWidth().MinWidth(0).Gap(0).Children(func() {
 							bui.FadeText(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.Text)
-							if subtitle != "" || deviceHint != "" {
+							if subtitle != "" || len(deviceTags) > 0 {
 								subCol := pal.TextSecondary
 								if isEditing {
 									subCol = dotColor
@@ -1229,8 +1229,8 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 										bui.FadeText(c, subtitle).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 											TextColor(subCol).Shrink(1).MinWidth(0)
 									}
-									if deviceHint != "" {
-										bui.SemanticTag(c, bui.TagOptions{Label: deviceHint, Compact: true, Truncate: true}).Shrink(1).MinWidth(0)
+									for _, tag := range deviceTags {
+										bui.SemanticTag(c, bui.TagOptions{Label: tag, Compact: true, Truncate: true}).Shrink(1).MinWidth(0)
 									}
 								})
 							}
@@ -1263,7 +1263,7 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 					}
 
 					isEdit := p.Role == collab.RoleEdit
-					roleLabel := theme.Tr("只读", "View")
+					roleLabel := theme.Tr("只读", "Read-only")
 					roleStyle := bui.ButtonSecondary
 					if isEdit {
 						roleLabel = theme.Tr("可编辑", "Edit")
@@ -1309,9 +1309,9 @@ func (wc *workspaceCollab) renderOnlineGuestsSection(c *ui.Context, guests []col
 func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, paths []string, standalone bool, dismiss func()) {
 	pal := theme.Ocean()
 	totalOther := len(folderDirs) + len(paths)
-	title := fmt.Sprintf(theme.Tr("其他正在协同（%d）", "Other Active (%d)"), totalOther)
+	title := fmt.Sprintf(theme.Tr("其他正在协同（%d）", "Other active (%d)"), totalOther)
 	if standalone {
-		title = fmt.Sprintf(theme.Tr("正在协同（%d）", "Active Collaborations (%d)"), totalOther)
+		title = fmt.Sprintf(theme.Tr("正在协同（%d）", "Active collaborations (%d)"), totalOther)
 	}
 	padY := theme.Space10
 	if standalone {
@@ -1330,7 +1330,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 			if totalAll > 1 {
 				if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:          "collab-stop-all",
-					Label:       theme.Tr("全部结束", "End All"),
+					Label:       theme.Tr("全部结束", "End all"),
 					Style:       bui.ButtonLink,
 					Height:      theme.HeightCompact,
 					PaddingX:    theme.Space4,
@@ -1381,12 +1381,12 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					}
 					if itemReady {
 						copyIcon := icons.LinkCopy
-						copyTip := theme.Tr("复制文件夹链接", "Copy Folder Link")
+						copyTip := theme.Tr("复制文件夹链接", "Copy folder link")
 						if wc.copiedPath == dir {
 							if left := time.Until(wc.copiedUntil); left > 0 {
 								c.After(left)
 								copyIcon = icons.Check
-								copyTip = theme.Tr("文件夹链接已复制", "Link Copied")
+								copyTip = theme.Tr("文件夹链接已复制", "Link copied")
 							}
 						}
 						if bui.IconButton(c, copyIcon, bui.IconButtonOptions{
@@ -1400,7 +1400,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					if bui.IconButton(c, icons.LinkOff, bui.IconButtonOptions{
 						ID:      rowKey + "-stop",
 						Variant: bui.IconPlain,
-						Tooltip: theme.Tr("结束文件夹协同", "End Folder Sharing"),
+						Tooltip: theme.Tr("结束文件夹协同", "End folder sharing"),
 						Danger:  true,
 					}).Clicked() {
 						wc.stopFolder(dir)
@@ -1445,12 +1445,12 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 					}
 					if !itemGuest && itemReady {
 						copyIcon := icons.LinkCopy
-						copyTip := theme.Tr("复制邀请链接", "Copy Link")
+						copyTip := theme.Tr("复制邀请链接", "Copy link")
 						if wc.copiedPath == itemPath {
 							if left := time.Until(wc.copiedUntil); left > 0 {
 								c.After(left)
 								copyIcon = icons.Check
-								copyTip = theme.Tr("邀请链接已复制", "Link Copied")
+								copyTip = theme.Tr("邀请链接已复制", "Link copied")
 							}
 						}
 						if bui.IconButton(c, copyIcon, bui.IconButtonOptions{
@@ -1461,7 +1461,7 @@ func (wc *workspaceCollab) renderActiveNotesList(c *ui.Context, folderDirs, path
 							wc.copyInvite(itemPath, n.client)
 						}
 					}
-					endTip := theme.Tr("结束协同", "End Sharing")
+					endTip := theme.Tr("结束协同", "End sharing")
 					if itemGuest {
 						endTip = theme.Tr("退出协同", "Leave")
 					}
@@ -1550,9 +1550,9 @@ func (w *Workspace) renderCollabSettings(c *ui.Context) {
 				activeClean = filepath.Clean(cur)
 			}
 			restart := activeClean != "" && slices.Contains(hosts, activeClean)
-			label := theme.Tr("保存并返回", "Save and Return")
+			label := theme.Tr("保存并返回", "Save and return")
 			if restart {
-				label = theme.Tr("保存并复制新链接", "Save and Copy New Link")
+				label = theme.Tr("保存并复制新链接", "Save and copy new link")
 			}
 			if d.checking {
 				label = theme.Tr("正在连接…", "Connecting…")
@@ -1587,7 +1587,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 	if d.guestDrops == nil {
 		d.guestDrops = make(map[string]*bui.DropdownSelectState)
 	}
-	header := fmt.Sprintf(theme.Tr("已记住的访客（%d）", "Remembered Guests (%d)"), len(allGuests))
+	header := fmt.Sprintf(theme.Tr("已记住的访客（%d）", "Remembered guests (%d)"), len(allGuests))
 	bui.SettingsGroup(c.Key("collab-remembered-guests"), header, nil, func() {
 		bui.SettingsRowFrame(ui.Row(c)).PaddingY(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			frame, _ := bui.TextInput(c, &d.guestSearch, bui.TextInputOptions{
@@ -1647,7 +1647,7 @@ func (wc *workspaceCollab) renderRememberedGuestsSettings(c *ui.Context, d *coll
 				metaTags = append(metaTags, g.SelfName)
 			}
 			if g.DeviceHint != "" {
-				metaTags = append(metaTags, g.DeviceHint)
+				metaTags = append(metaTags, collab.DeviceTags(g.DeviceHint)...)
 			}
 			if seen := formatGuestLastSeen(g.LastSeenAt); seen != "" {
 				metaTags = append(metaTags, seen)

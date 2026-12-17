@@ -880,7 +880,7 @@ func (s *TabSurface) Render(
 					onReveal(s.Path)
 				}
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton(c, "blocked-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonSecondary, false)
+				openBtn := blockui.ActionButton(c, "blocked-open-external", theme.Tr("用默认应用打开", "Open in default app"), &icExt, blockui.ButtonSecondary, false)
 				if openBtn.Clicked() && onOpenExternal != nil {
 					onOpenExternal(s.Path)
 				}
@@ -1636,7 +1636,7 @@ func (h *PageHistoryView) Render(
 				resBtn := blockui.ActionButton(
 					c,
 					"history-restore",
-					theme.Tr("恢复此版本", "Restore Version"),
+					theme.Tr("恢复此版本", "Restore this version"),
 					&histIc,
 					blockui.ButtonPrimary,
 					!canRestore || h.ConfirmOpen,
@@ -1938,7 +1938,7 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), 
 						undoIc := icons.TbReset
 						undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 							ID:          "history-toast-undo",
-							Label:       theme.Tr("撤销恢复", "Undo Restore"),
+							Label:       theme.Tr("撤销恢复", "Undo restore"),
 							Leading:     &undoIc,
 							Style:       blockui.ButtonSecondary,
 							CompactText: true,

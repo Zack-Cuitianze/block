@@ -206,7 +206,7 @@ func (st *BlockState) ExportSelectionSnapshot() (SelectionSnapshot, bool) {
 		for i := 0; i < len(nodes) && i < 3; i++ {
 			t := compactNodeTitle(nodes[i].Text)
 			if t == "" {
-				t = theme.Tr("未命名节点", "Untitled")
+				t = theme.Tr("未命名节点", "Untitled node")
 			}
 			names = append(names, truncateRunes(t, 16))
 		}
@@ -301,7 +301,7 @@ func buildNodeBreadcrumb(n *Node) string {
 	for cur := n; cur != nil && !cur.Virtual; cur = cur.Parent {
 		t := compactNodeTitle(cur.Text)
 		if t == "" {
-			t = theme.Tr("未命名节点", "Untitled")
+			t = theme.Tr("未命名节点", "Untitled node")
 		}
 		parts = append(parts, t)
 	}

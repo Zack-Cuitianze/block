@@ -130,7 +130,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			if opts.OnToggleFullscreen != nil {
 				fsIcon, fsTip := svgVidExpand, theme.Tr("全屏", "Fullscreen")
 				if opts.IsFullscreen {
-					fsIcon, fsTip = svgVidExitExpand, theme.Tr("退出全屏", "Exit Fullscreen")
+					fsIcon, fsTip = svgVidExitExpand, theme.Tr("退出全屏", "Exit fullscreen")
 				}
 				if renderVideoGlyphButton(c, opts.ID+"-fullscreen", fsIcon, fsTip, "F", opts.IsFullscreen, theater).Clicked() {
 					interact()

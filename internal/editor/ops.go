@@ -5700,7 +5700,7 @@ func (s *Session) deleteBlock(idx int) {
 
 func allSlashItems() []blockMenuItem {
 	return []blockMenuItem{
-		{Kind: cmdAI, Label: theme.Tr("AI 写作", "AI Write"), Keywords: "ai write polish xiezuo runse 写作 润色"},
+		{Kind: cmdAI, Label: theme.Tr("AI 写作", "AI write"), Keywords: "ai write polish xiezuo runse 写作 润色"},
 		{Kind: cmdTurnH1, Label: theme.Tr("一级标题", "Heading 1"), Keywords: "h1 heading heading1 title biaoti 一级标题", Hint: "#"},
 		{Kind: cmdTurnH2, Label: theme.Tr("二级标题", "Heading 2"), Keywords: "h2 heading heading2 biaoti 二级标题", Hint: "##"},
 		{Kind: cmdTurnH3, Label: theme.Tr("三级标题", "Heading 3"), Keywords: "h3 heading heading3 biaoti 三级标题", Hint: "###"},
@@ -5715,9 +5715,9 @@ func allSlashItems() []blockMenuItem {
 		{Kind: cmdTurnQuote, Label: theme.Tr("引用", "Quote"), Keywords: "quote blockquote yinyong 引用", Hint: ">"},
 		{Kind: cmdCallout, Label: theme.Tr("标注", "Callout"), Keywords: "callout note tip warning alert biaozhu 标注 提示", Hint: "[!note]"},
 		{Separator: true},
-		{Kind: cmdCodeMindMap, Label: theme.Tr("思维导图", "Mind Map"), Keywords: "mindmap mind map siweidaotu naotu daotu 思维导图 脑图 导图", Hint: "```mindmap"},
-		{Kind: cmdCodeMermaid, Label: theme.Tr("Mermaid 图表", "Mermaid Diagram"), Keywords: "mermaid diagram flow chart tubiao liuchengtu 图表 流程图", Hint: "```mermaid"},
-		{Kind: cmdCodeMath, Label: theme.Tr("数学公式", "Math Formula"), Keywords: "math latex formula shuxue gongshi 数学公式", Hint: "$$"},
+		{Kind: cmdCodeMindMap, Label: theme.Tr("思维导图", "Mind map"), Keywords: "mindmap mind map siweidaotu naotu daotu 思维导图 脑图 导图", Hint: "```mindmap"},
+		{Kind: cmdCodeMermaid, Label: theme.Tr("Mermaid 图表", "Mermaid diagram"), Keywords: "mermaid diagram flow chart tubiao liuchengtu 图表 流程图", Hint: "```mermaid"},
+		{Kind: cmdCodeMath, Label: theme.Tr("数学公式", "Math formula"), Keywords: "math latex formula shuxue gongshi 数学公式", Hint: "$$"},
 	}
 }
 
@@ -5755,10 +5755,10 @@ func appendCommonHandleItems(items []blockMenuItem, idx, count int, hasFrontmatt
 		minMoveIdx = 1
 	}
 	if idx > minMoveIdx {
-		items = append(items, blockMenuItem{Kind: cmdMoveUp, Label: theme.Tr("上移", "Move Up")})
+		items = append(items, blockMenuItem{Kind: cmdMoveUp, Label: theme.Tr("上移", "Move up")})
 	}
 	if idx+1 < count {
-		items = append(items, blockMenuItem{Kind: cmdMoveDown, Label: theme.Tr("下移", "Move Down")})
+		items = append(items, blockMenuItem{Kind: cmdMoveDown, Label: theme.Tr("下移", "Move down")})
 	}
 	items = append(items, blockMenuItem{Separator: true})
 	items = append(items, blockMenuItem{Kind: cmdDelete, Label: theme.Tr("删除", "Delete"), Hint: formatShortcutDisplay("⌫", "Del"), Danger: true})
@@ -5813,9 +5813,9 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			canon := codepreview.CanonicalLanguage(b.Language)
 			if canon == "mindmap" {
 				items := []blockMenuItem{
-					{Kind: cmdMindMapToggleLayout, Label: theme.Tr("切换布局（右展/平衡）", "Toggle Layout")},
+					{Kind: cmdMindMapToggleLayout, Label: theme.Tr("切换布局（右展/平衡）", "Toggle layout")},
 					{Kind: cmdMindMapFullscreen, Label: theme.Tr("全屏查看", "Fullscreen")},
-					{Kind: cmdMindMapExport, Label: theme.Tr("导出思维导图", "Export Mind Map")},
+					{Kind: cmdMindMapExport, Label: theme.Tr("导出思维导图", "Export mind map")},
 					{Separator: true},
 				}
 				return appendCommonHandleItems(items, idx, count, hasFrontmatter)
@@ -7784,7 +7784,7 @@ func languageDisplayLabel(lang string) string {
 	}
 	c := codepreview.CanonicalLanguage(lang)
 	if c == "plaintext" {
-		return theme.Tr("纯文本", "Plain Text")
+		return theme.Tr("纯文本", "Plain text")
 	}
 	for _, opt := range codeLanguages {
 		if opt.Tag == c {

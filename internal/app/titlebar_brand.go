@@ -252,15 +252,15 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 		case p.HasUpdate:
 			updateLabel = nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
 		case p.UpdateChecking:
-			updateLabel = theme.Tr("正在检查更新…", "Checking for Updates…")
+			updateLabel = theme.Tr("正在检查更新…", "Checking for updates…")
 		default:
-			updateLabel = theme.Tr("检查更新…", "Check for Updates…")
+			updateLabel = theme.Tr("检查更新…", "Check for updates…")
 		}
 	}
 	items := []blockui.MenuItemSpec{
 		item("brand-update", updateLabel, p.UpdateHint, &icUpdate, false, p.OnOpenUpdater),
-		item("brand-website", theme.Tr("打开官网", "Open Website"), "", &icSite, true, func() { c.OpenURL(brandWebsiteURL) }),
-		item("brand-plugin-store", theme.Tr("插件商店", "Plugin Store"), "", &icStore, false, p.OnOpenPluginStore),
+		item("brand-website", theme.Tr("打开官网", "Open website"), "", &icSite, true, func() { c.OpenURL(brandWebsiteURL) }),
+		item("brand-plugin-store", theme.Tr("插件商店", "Plugin store"), "", &icStore, false, p.OnOpenPluginStore),
 		{Separator: true},
 		item("brand-about", theme.Tr("关于 Block", "About Block"), "", &icAbout, false, p.OnOpenAbout),
 	}

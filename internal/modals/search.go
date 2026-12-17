@@ -1288,7 +1288,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				Height(cardH).
 				MaxWidthPercent(100).MaxHeightPercent(100).
 				Clip().
-				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
+				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search notes"))
 			internalui.FloatingSurface(card, internalui.FloatingModal)
 			if !theme.GlassShellEnabled() {
 				card.Radius(searchModalRadius)

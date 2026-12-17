@@ -292,7 +292,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		FixedHeight:  true,
 	}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
 		card = panel
-		panel.Label(theme.Tr("选择图标", "Choose Icon"))
+		panel.Label(theme.Tr("选择图标", "Choose icon"))
 		bodyH := max(min(popH, layout.MaxHeight)-headerH-iconPickerFooterH-2, 80)
 		panel.Children(func() {
 			// 1. Header: category quick-jump rail.

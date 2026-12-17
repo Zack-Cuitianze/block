@@ -2239,7 +2239,7 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, owner
 	raw := s.ctxMenuLockedRaw
 	seq := s.ctxMenuSeq
 	m.Separator()
-	if m.Item(theme.Tr("打开路径", "Open Path")).ID(fmt.Sprintf("inline-path-open:%d", seq)).Chosen() {
+	if m.Item(theme.Tr("打开路径", "Open path")).ID(fmt.Sprintf("inline-path-open:%d", seq)).Chosen() {
 		s.clearInlinePathContextMenuLock()
 		s.openInlinePathLink(svc, raw)
 	}

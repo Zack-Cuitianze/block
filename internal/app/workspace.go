@@ -854,7 +854,7 @@ func (w *Workspace) pickImagesForSession(sess *editor.Session, blockID model.Blo
 	win := w.Window()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:    theme.Tr("上传图片", "Upload Image"),
+			Title:    theme.Tr("上传图片", "Upload image"),
 			Multiple: true,
 			Filters: []mygo.FileFilter{
 				{
@@ -886,7 +886,7 @@ func (w *Workspace) pickAIAttachments() {
 	win := w.Window()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:    theme.Tr("添加附件", "Add Attachments"),
+			Title:    theme.Tr("添加附件", "Add attachments"),
 			Multiple: true,
 		})
 		if err != nil || len(paths) == 0 {
@@ -4539,7 +4539,7 @@ func (w *Workspace) chooseFolder(picked func(path string)) {
 	win := w.Window()
 	go func() {
 		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
-			Title:     theme.Tr("选择笔记本文件夹", "Choose Notebook Folder"),
+			Title:     theme.Tr("选择笔记本文件夹", "Choose notebook folder"),
 			Directory: true,
 		})
 		if err == nil && len(paths) > 0 && paths[0] != "" {
@@ -9380,7 +9380,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				CollabBadge:      w.collabBadgeForPath,
 				OnToggleCollab:   toggleCollab,
 				OnCollabPinLocked: func() {
-					w.notify(theme.Tr("协同进行中，暂不可收回顶栏", "Collaboration stays in the titlebar while active"), "info")
+					w.notify(theme.Tr("协同进行中，暂不可收回顶栏", "Stays in titlebar while collaborating"), "info")
 				},
 				OnToggleAI: func() {
 					w.ToggleAIPanel()
@@ -10066,7 +10066,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					c,
 					"edge-hotzone-left",
 					false,
-					theme.Tr("收起侧栏", "Collapse Sidebar"),
+					theme.Tr("收起侧栏", "Collapse sidebar"),
 					func() {
 						w.ToggleSidebar(vpW)
 					},
@@ -10868,7 +10868,7 @@ func (w *Workspace) togglePinnedPluginButton(slotID string) bool {
 	})
 	if err != nil {
 		files.LogWarnf("pinned plugin buttons save failed: %v", err)
-		msg := theme.Tr("保存固定设置失败", "Failed to save pinned buttons")
+		msg := theme.Tr("保存固定设置失败", "Failed to save pinned tools")
 		w.notify(msg, "error")
 		w.RequestRedraw()
 		return false
@@ -10933,7 +10933,7 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 // whether an update check is currently in flight, and concise labels for tooltip & menu.
 func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
 	if snap.Status == updater.StatusChecking {
-		return false, true, "", theme.Tr("正在检查更新…", "Checking for Updates…"), ""
+		return false, true, "", theme.Tr("正在检查更新…", "Checking for updates…"), ""
 	}
 	if !snap.HasActionableUpdate() {
 		return false, false, "", "", ""
@@ -10944,15 +10944,15 @@ func brandUpdateHint(snap updater.Indicator) (hasUpdate, checking bool, tip, men
 	}
 	switch snap.Status {
 	case updater.StatusDownloading:
-		return false, false, "", theme.Tr("正在下载更新", "Downloading Update"), fmt.Sprintf("%d%%", snap.Percent)
+		return false, false, "", theme.Tr("正在下载更新", "Downloading update"), fmt.Sprintf("%d%%", snap.Percent)
 	case updater.StatusInstalling:
-		return false, false, "", theme.Tr("正在重启安装…", "Restarting to Install…"), ""
+		return false, false, "", theme.Tr("正在重启安装…", "Restarting to install…"), ""
 	case updater.StatusReady:
-		return false, false, "", theme.Tr("新版本已就绪", "Update Ready"), ver
+		return false, false, "", theme.Tr("新版本已就绪", "Update ready"), ver
 	case updater.StatusAvailable:
 		return true, false,
 			fmt.Sprintf(theme.Tr("发现新版本 %s", "Update %s available"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
-			theme.Tr("发现新版本", "Update Available"),
+			theme.Tr("发现新版本", "Update available"),
 			ver
 	default:
 		return false, false, "", "", ""
@@ -11000,7 +11000,7 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 			blockui.EmptyHeading(c, theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
 			blockui.EmptyLead(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
 			renderWorkspaceEmptyActions(c, func() {
-				if blockui.EmptyActionGlyphRow(c, "empty-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen, "").Clicked() {
+				if blockui.EmptyActionGlyphRow(c, "empty-choose-folder", theme.Tr("选择文件夹…", "Choose folder…"), icons.FolderOpen, "").Clicked() {
 					w.ChooseNotebookDialog()
 				}
 				recent := make([]string, 0, 3)
@@ -11033,13 +11033,13 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 		icons.Mascot(c, icons.MascotEmptyFolder, mascotSize)
 		blockui.EmptyHeading(c, theme.Tr("这个笔记本还没有笔记", "This notebook has no notes yet"))
 		renderWorkspaceEmptyActions(c, func() {
-			if blockui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).Clicked() {
+			if blockui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).Clicked() {
 				_, _ = w.CreateNewNote()
 			}
-			if blockui.EmptyActionGlyphRow(c, "empty-new-folder", theme.Tr("新建文件夹", "New Folder"), icons.FolderPlus, "").Clicked() {
+			if blockui.EmptyActionGlyphRow(c, "empty-new-folder", theme.Tr("新建文件夹", "New folder"), icons.FolderPlus, "").Clicked() {
 				_, _ = w.CreateNewFolder()
 			}
-			if blockui.EmptyActionGlyphRow(c, "empty-switch-notebook", theme.Tr("切换到其他笔记本", "Switch Notebook"), icons.FolderOpen, "").Clicked() {
+			if blockui.EmptyActionGlyphRow(c, "empty-switch-notebook", theme.Tr("切换到其他笔记本", "Switch notebook"), icons.FolderOpen, "").Clicked() {
 				w.ChooseNotebookDialog()
 			}
 		})
@@ -11064,7 +11064,7 @@ func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
 
 // Themes choose order only. Block owns labels, shortcuts and dispatch.
 func (w *Workspace) renderStartActions(c *ui.Context, st model.AppState, paneW float32, actions [3]string) {
-	write, search := theme.Tr("开始写作", "Start Writing"), theme.Tr("搜索笔记", "Search Notes")
+	write, search := theme.Tr("开始写作", "Start writing"), theme.Tr("搜索笔记", "Search notes")
 	if paneW < NoteFloor {
 		write, search = theme.Tr("写作", "Write"), theme.Tr("搜索", "Search")
 	}
@@ -11099,11 +11099,11 @@ func (w *Workspace) renderStartActions(c *ui.Context, st model.AppState, paneW f
 					w.ToggleAIPanel()
 				}
 			case "new-folder":
-				if action("start-new-folder", theme.Tr("新建文件夹", "New Folder"), icons.FolderPlus, "") {
+				if action("start-new-folder", theme.Tr("新建文件夹", "New folder"), icons.FolderPlus, "") {
 					_, _ = w.CreateNewFolder()
 				}
 			case "open-folder":
-				if action("start-open-folder", theme.Tr("切换笔记本", "Switch Notebook"), icons.FolderOpen, "") {
+				if action("start-open-folder", theme.Tr("切换笔记本", "Switch notebook"), icons.FolderOpen, "") {
 					w.ChooseNotebookDialog()
 				}
 			}

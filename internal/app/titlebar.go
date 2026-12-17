@@ -661,7 +661,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 					ID:          "tab-new",
 					Size:        theme.ChromeBoxSize,
 					IconSize:    16,
-					Tooltip:     theme.Tr("新建标签页", "New Tab"),
+					Tooltip:     theme.Tr("新建标签页", "New tab"),
 					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
 					ChromeHover: true,
 				})
@@ -689,8 +689,8 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				if !p.SidebarWide {
 					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 						ID:          "settings-back",
-						Label:       theme.Tr("关闭设置", "Close Settings"),
-						Tooltip:     theme.Tr("关闭设置", "Close Settings"),
+						Label:       theme.Tr("关闭设置", "Close settings"),
+						Tooltip:     theme.Tr("关闭设置", "Close settings"),
 						ChromeHover: true,
 					})
 					if closeBtn.Clicked() && p.OnCloseSettings != nil {
@@ -777,7 +777,7 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) ui.Element {
 					Size:        theme.GlassCapsuleBtnSize,
 					IconSize:    theme.IconChrome,
 					Radius:      theme.RadiusPill,
-					Tooltip:     theme.Tr("新建页面", "New Page"),
+					Tooltip:     theme.Tr("新建页面", "New page"),
 					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 					Disabled:    p.NewNoteDisabled,
 					ChromeHover: true,
@@ -1061,7 +1061,7 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 						Size:        theme.GlassCapsuleBtnSize,
 						IconSize:    theme.IconAction,
 						Radius:      theme.RadiusPill,
-						Tooltip:     theme.Tr("新建标签页", "New Tab"),
+						Tooltip:     theme.Tr("新建标签页", "New tab"),
 						Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
 						ChromeHover: true,
 					})
@@ -1106,8 +1106,8 @@ func renderGlassTitlebarRow(c *ui.Context, p TitlebarProps) {
 							ID:          "settings-back",
 							Size:        theme.GlassCapsuleBtnSize,
 							Radius:      theme.RadiusPill,
-							Label:       theme.Tr("关闭设置", "Close Settings"),
-							Tooltip:     theme.Tr("关闭设置", "Close Settings"),
+							Label:       theme.Tr("关闭设置", "Close settings"),
+							Tooltip:     theme.Tr("关闭设置", "Close settings"),
 							ChromeHover: true,
 						})
 						if closeBtn.Clicked() && p.OnCloseSettings != nil {
@@ -1253,7 +1253,7 @@ func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bo
 	}
 	opts := blockui.IconButtonOptions{
 		ID:          "media-open-external",
-		Tooltip:     theme.Tr("用默认应用打开", "Open in Default App"),
+		Tooltip:     theme.Tr("用默认应用打开", "Open in default app"),
 		ChromeHover: true,
 	}
 	if theme.GlassShellEnabled() {
@@ -1275,7 +1275,7 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) b
 	}
 	opts := blockui.IconButtonOptions{
 		ID:          "html-browser",
-		Tooltip:     theme.Tr("在浏览器中打开", "Open in Browser"),
+		Tooltip:     theme.Tr("在浏览器中打开", "Open in browser"),
 		ChromeHover: true,
 	}
 	if theme.GlassShellEnabled() {
@@ -1426,7 +1426,7 @@ func revealFileLabel() string {
 	if theme.IsMacOS() {
 		return theme.Tr("在访达中显示", "Reveal in Finder")
 	}
-	return theme.Tr("在文件管理器中显示", "Reveal in File Manager")
+	return theme.Tr("在文件管理器中显示", "Show in File Manager")
 }
 
 func resolveTitlebarSurface(p TitlebarProps) TitlebarSurfaceKind {
@@ -1704,7 +1704,7 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 		{
 			ID:    "ext-path-copy",
 			Icon:  &copyIcon,
-			Label: theme.Tr("复制路径", "Copy Path"),
+			Label: theme.Tr("复制路径", "Copy path"),
 			OnClick: func() {
 				c.Services().WriteClipboard(absPath)
 				if p.OnCopyPath != nil {
@@ -1885,10 +1885,10 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		var items []blockui.MenuItemSpec
 		if narrow && p.AnnotHasAny {
 			enabled := p.AnnotDrafts > 0 && !p.AnnotGenerating && p.OnSendAnnotations != nil
-			sendLabel := theme.Tr("统一发送批注", "Send All Annotations")
+			sendLabel := theme.Tr("统一发送批注", "Send all annotations")
 			sendHint := ""
 			if p.AnnotGenerating {
-				sendLabel = theme.Tr("批注生成中…", "Generating Annotations…")
+				sendLabel = theme.Tr("批注生成中…", "Generating annotations…")
 			} else if p.AnnotDrafts > 0 {
 				sendHint = strconv.Itoa(p.AnnotDrafts)
 			}
@@ -1910,14 +1910,14 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			)
 		}
 		items = append(items,
-			item("page-history", theme.Tr("页面历史…", "Page History…"), "", &icHist, p.OnOpenHistory),
-			item("page-export-image", theme.Tr("生成图片…", "Export as Image…"), blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutExport, "cmd-shift-e")), &icImg, p.OnOpenExport),
-			item("page-copy-md", theme.Tr("复制笔记", "Copy Note"), "", &icCopy, p.OnCopyMarkdown),
+			item("page-history", theme.Tr("页面历史…", "Page history…"), "", &icHist, p.OnOpenHistory),
+			item("page-export-image", theme.Tr("生成图片…", "Export as image…"), blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutExport, "cmd-shift-e")), &icImg, p.OnOpenExport),
+			item("page-copy-md", theme.Tr("复制笔记", "Copy note"), "", &icCopy, p.OnCopyMarkdown),
 		)
 		if p.OnToggleNoteSource != nil {
-			srcLabel := theme.Tr("查看源码", "View Source")
+			srcLabel := theme.Tr("查看源码", "View source")
 			if p.NoteSourceView {
-				srcLabel = theme.Tr("返回编辑", "Back to Editor")
+				srcLabel = theme.Tr("返回编辑", "Back to editor")
 			}
 			items = append(items, item("page-view-source", srcLabel, "", &icCode, p.OnToggleNoteSource))
 		}
@@ -1939,19 +1939,19 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			return
 		}
 		items = append(items,
-			item("page-zoom-in", theme.Tr("放大", "Zoom In"), blockui.FormatShortcutDisplay("cmd-="), &icZoomIn, func() {
+			item("page-zoom-in", theme.Tr("放大", "Zoom in"), blockui.FormatShortcutDisplay("cmd-="), &icZoomIn, func() {
 				if p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.2)
 				}
 			}),
-			item("page-zoom-out", theme.Tr("缩小", "Zoom Out"), blockui.FormatShortcutDisplay("cmd--"), &icZoomOut, func() {
+			item("page-zoom-out", theme.Tr("缩小", "Zoom out"), blockui.FormatShortcutDisplay("cmd--"), &icZoomOut, func() {
 				if p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.0 / 1.2)
 				}
 			}),
 			blockui.MenuItemSpec{
 				ID:       "page-zoom-actual",
-				Label:    theme.Tr("实际大小", "Actual Size"),
+				Label:    theme.Tr("实际大小", "Actual size"),
 				Hint:     "100%",
 				Shortcut: blockui.FormatShortcutDisplay("cmd-0"),
 				Icon:     &icZoomReset,
@@ -1964,7 +1964,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			},
 			blockui.MenuItemSpec{
 				ID:      "page-zoom-fit",
-				Label:   theme.Tr("适应窗口", "Fit to Window"),
+				Label:   theme.Tr("适应窗口", "Fit to window"),
 				Hint:    nonEmptyOr(p.PreviewZoomPct, "100%"),
 				Checked: p.PreviewZoomFit,
 				OnClick: func() {
@@ -1985,7 +1985,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if narrow && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
 			items = append(items, blockui.MenuItemSpec{
 				ID:      "page-source-wrap",
-				Label:   theme.Tr("自动换行", "Word Wrap"),
+				Label:   theme.Tr("自动换行", "Word wrap"),
 				Icon:    &icWrap,
 				Checked: p.SourceWrap,
 				OnClick: func() {
@@ -1997,11 +1997,11 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			})
 		}
 		if p.HasCopyableText {
-			copyLabel := theme.Tr("复制全部内容", "Copy Content")
+			copyLabel := theme.Tr("复制全部内容", "Copy content")
 			if surface == SurfaceSVG {
-				copyLabel = theme.Tr("复制 SVG 源码", "Copy SVG Source")
+				copyLabel = theme.Tr("复制 SVG 源码", "Copy SVG source")
 			} else if surface == SurfaceHTML {
-				copyLabel = theme.Tr("复制 HTML 源码", "Copy HTML Source")
+				copyLabel = theme.Tr("复制 HTML 源码", "Copy HTML source")
 			}
 			items = append(items, item("page-copy-content", copyLabel, "", &icCopy, p.OnCopyContent))
 		}
@@ -2009,11 +2009,11 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			items = append(items, item("page-format-json", theme.Tr("格式化 JSON", "Format JSON"), "", &icFormat, p.OnFormatJSON))
 		}
 		if (surface == SurfaceHTML || surface == SurfaceSVG) && narrow {
-			items = append(items, item("page-open-browser", theme.Tr("在浏览器中打开", "Open in Browser"), "", &icOpen, p.OnOpenInBrowser))
+			items = append(items, item("page-open-browser", theme.Tr("在浏览器中打开", "Open in browser"), "", &icOpen, p.OnOpenInBrowser))
 		}
 	case SurfaceImagePreview:
 		appendZoomItems()
-		items = append(items, item("page-copy-image", theme.Tr("复制图片", "Copy Image"), "", &icCopy, p.OnCopyImage))
+		items = append(items, item("page-copy-image", theme.Tr("复制图片", "Copy image"), "", &icCopy, p.OnCopyImage))
 	case SurfaceMediaPreview:
 		if p.PreviewZoomPct != "" && p.OnPreviewZoomStep != nil {
 			appendZoomItems()
@@ -2023,7 +2023,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	items = appendPluginPageItems(items)
 	items = appendSep(items)
 	if surface != SurfaceHTML && !(surface == SurfaceMediaPreview && !narrow) {
-		items = append(items, item("page-open-external", theme.Tr("用默认应用打开", "Open in Default App"), "", &icOpen, p.OnOpenExternal))
+		items = append(items, item("page-open-external", theme.Tr("用默认应用打开", "Open in default app"), "", &icOpen, p.OnOpenExternal))
 	}
 	items = append(items,
 		item("page-reveal", revealFileLabel(), "", &icReveal, func() {
@@ -2113,7 +2113,7 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 		},
 		{
 			ID:       "tab-menu-close-others",
-			Label:    theme.Tr("关闭其他", "Close Others"),
+			Label:    theme.Tr("关闭其他", "Close others"),
 			Icon:     &icOthers,
 			Disabled: !hasOthers,
 			OnClick: func() {
@@ -2125,7 +2125,7 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 		},
 		{
 			ID:       "tab-menu-close-right",
-			Label:    theme.Tr("关闭右侧", "Close to the Right"),
+			Label:    theme.Tr("关闭右侧", "Close to the right"),
 			Icon:     &icRight,
 			Disabled: !hasRight,
 			OnClick: func() {
@@ -2138,7 +2138,7 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 		{Separator: true},
 		{
 			ID:     "tab-menu-close-all",
-			Label:  theme.Tr("关闭全部", "Close All"),
+			Label:  theme.Tr("关闭全部", "Close all"),
 			Icon:   &icAll,
 			Danger: true,
 			OnClick: func() {
@@ -2162,15 +2162,15 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 	var tip string
 	if p.InSettings {
 		if sidebarOpen {
-			tip = theme.Tr("收起导航", "Collapse Navigation")
+			tip = theme.Tr("收起导航", "Collapse navigation")
 		} else {
-			tip = theme.Tr("展开导航", "Expand Navigation")
+			tip = theme.Tr("展开导航", "Expand navigation")
 		}
 	} else {
 		if sidebarOpen {
-			tip = theme.Tr("收起侧栏", "Collapse Sidebar")
+			tip = theme.Tr("收起侧栏", "Collapse sidebar")
 		} else {
-			tip = theme.Tr("展开侧栏", "Expand Sidebar")
+			tip = theme.Tr("展开侧栏", "Expand sidebar")
 		}
 	}
 

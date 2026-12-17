@@ -163,7 +163,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 			Size:        filterSize,
 			IconSize:    theme.IconRow,
 			Radius:      filterRadius,
-			Tooltip:     theme.Tr("来源与排序", "Source & Sort"),
+			Tooltip:     theme.Tr("来源与排序", "Source & sort"),
 			Active:      ctrl.storeFilterOpen,
 			ActiveStyle: bui.ActiveAccent,
 			AlwaysDuo:   filtered,
@@ -290,7 +290,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 				ui.Text(c, storeErr).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
 
 				zeroShrink := float32(0)
-				copyLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
+				copyLbl := theme.Tr("复制报错给 AI", "Copy error for AI")
 				copyIc := icons.Sparkles
 				copyStyle := bui.ButtonSecondary
 				if errCopied {
@@ -309,7 +309,7 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 					Shrink:      &zeroShrink,
 				})
 				if copyBtn.Clicked() {
-					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("应用商店安装/加载错误", "App Store Install Error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
+					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("应用商店安装/加载错误", "App Store install error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
 						if !testing.Testing() {
 							ctrl.storeErrorCopiedAt = c.Now()
 							c.After(storeErrCopiedHold)
@@ -618,7 +618,7 @@ func renderStoreSource(c *ui.Context, author, source string, fadeBG ui.Color) {
 	pal := theme.Ocean()
 	if source == storeSourceOfficial {
 		bui.SemanticTag(c, bui.TagOptions{
-			Label:   theme.Tr("Block 官方", "Block Official"),
+			Label:   theme.Tr("Block 官方", "Block official"),
 			Tone:    bui.TagAccent,
 			Pill:    true,
 			Compact: true,

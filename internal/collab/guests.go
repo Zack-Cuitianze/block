@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"block/internal/theme"
 )
 
 // GuestPolicy configures how a remembered guest is authorized across shares.
@@ -49,10 +51,15 @@ func (g GuestRecord) DisplayName() string {
 	if s := strings.TrimSpace(g.SelfName); s != "" {
 		return s
 	}
-	if len(g.GuestID) >= 4 {
-		return "访客 " + strings.ToUpper(g.GuestID[len(g.GuestID)-4:])
+	return defaultGuestName(g.GuestID)
+}
+
+func defaultGuestName(guestID string) string {
+	name := theme.Tr("访客", "Guest")
+	if len(guestID) >= 4 {
+		name += " " + strings.ToUpper(guestID[len(guestID)-4:])
 	}
-	return "访客"
+	return name
 }
 
 func NormalizeGuestPolicy(p GuestPolicy) GuestPolicy {
@@ -221,10 +228,7 @@ func (m *Manager) DisplayNameForGuest(guestID, fallback string) string {
 	if s := strings.TrimSpace(fallback); s != "" {
 		return s
 	}
-	if len(guestID) >= 4 {
-		return "访客 " + strings.ToUpper(guestID[len(guestID)-4:])
-	}
-	return "访客"
+	return defaultGuestName(guestID)
 }
 
 // RememberGuest records or refreshes a visitor seen on a hosted room.

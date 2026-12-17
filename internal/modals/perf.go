@@ -882,7 +882,7 @@ func readProcessStats() (cpu float64, rss uint64) {
 func (m *Manager) renderPerformanceModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
-	title := theme.Tr("性能与占用", "Performance & Usage")
+	title := theme.Tr("性能与占用", "Performance & usage")
 
 	cats := m.PerformanceCategories()
 	m.perfMu.Lock()
@@ -948,7 +948,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 				ref := internalui.IconButton(c, icons.Refresh, internalui.IconButtonOptions{
 					ID:      "perf-refresh",
-					Label:   theme.Tr("刷新磁盘统计", "Refresh Disk Usage"),
+					Label:   theme.Tr("刷新磁盘统计", "Refresh disk usage"),
 					Tooltip: theme.Tr("刷新", "Refresh"),
 				})
 				if ref.Clicked() {

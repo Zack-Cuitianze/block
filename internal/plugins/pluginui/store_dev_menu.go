@@ -23,7 +23,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics)
 		}
 	}
 
-	lbl := theme.Tr("导入与开发", "Import & Develop")
+	lbl := theme.Tr("导入与开发", "Import & develop")
 	btn := bui.IconButton(c, icons.Code, bui.IconButtonOptions{
 		ID:          "app-store-dev",
 		Label:       lbl,
@@ -111,7 +111,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
 		items = append(items, bui.MenuItemSpec{
 			ID:       "app-store-dev-browse",
-			Label:    theme.Tr("本地文件/目录安装…", "Install Local File/Folder…"),
+			Label:    theme.Tr("本地文件/目录安装…", "Install local file/folder…"),
 			Icon:     &folderIc,
 			Disabled: busy,
 			OnClick: func() {
@@ -123,7 +123,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	items = append(items,
 		bui.MenuItemSpec{
 			ID:       "app-store-dev-link",
-			Label:    theme.Tr("从链接安装…", "Install from Link…"),
+			Label:    theme.Tr("从链接安装…", "Install from link…"),
 			Icon:     &downloadIc,
 			Disabled: busy,
 			OnClick: func() {
@@ -135,7 +135,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		bui.MenuItemSpec{Separator: true},
 		bui.MenuItemSpec{
 			ID:    "app-store-dev-docs",
-			Label: theme.Tr("查看插件文档", "Plugin Documentation"),
+			Label: theme.Tr("查看插件文档", "Plugin documentation"),
 			Icon:  &docsIc,
 			OnClick: func() {
 				ctrl.storeDevMenuOpen = false
@@ -200,7 +200,7 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 		return
 	}
 	pal := theme.Ocean()
-	title := theme.Tr("从链接安装", "Install from Link")
+	title := theme.Tr("从链接安装", "Install from link")
 	spec := ctrl.manualSpecValue()
 
 	bui.Dialog(c, "app-store-link-dialog", title, &ctrl.storeLinkDialogOpen, bui.ModalLayout{
@@ -214,7 +214,7 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 			well, in := bui.InputWell(c, "app-store-manual-input-well", theme.Space12, theme.Space12, func() ui.Element {
 				return ui.TextInputBase(c.Key("app-store-manual-input"), &spec).
 					Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).
-					Label(theme.Tr("插件来源", "Plugin Source")).
+					Label(theme.Tr("插件来源", "Plugin source")).
 					FontSize(theme.FontBody).
 					FixedLineHeight(theme.LineBody).
 					TextColor(pal.Text).CaretColor(pal.Accent).

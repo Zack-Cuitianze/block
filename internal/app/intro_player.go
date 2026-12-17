@@ -115,7 +115,7 @@ func (w *Workspace) renderIntroPlayer(c *ui.Context) bool {
 	default:
 		bui.ClearWebViewHoles()
 		ui.Box(c.Key("workspace-root")).Fill().Background(theme.Ocean().LightboxStageBG())
-		opts := bui.VideoPlayerOptions{ID: string(p.kind), Label: theme.Tr("思维导图", "Mind Maps")}
+		opts := bui.VideoPlayerOptions{ID: string(p.kind), Label: theme.Tr("思维导图", "Mind maps")}
 		if p.kind == collabFilm {
 			opts.Label = theme.Tr("协同工作", "Collaboration")
 		}
