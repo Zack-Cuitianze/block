@@ -10,13 +10,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Only the poster ships with the app. Neither opening the panel nor skipping
+// Only the posters ship with the app. Neither opening the panel nor skipping
 // the demo touches the network.
 //
 //go:embed intro/collab-cover.jpg
-var collabPoster []byte
+var collabPosterZh []byte
+
+//go:embed intro/collab-cover-en.jpg
+var collabPosterEn []byte
 
 const collabIntroHeight = (collabPanelWidth - 2*theme.Space10) * 9 / 16
+
+// Both sources must use the same 1080p edit, including its UI and narration.
+func collabIntroMedia() (file string, poster []byte) {
+	if theme.IsEn() {
+		return "collab-v1-en.mp4", collabPosterEn
+	}
+	return "collab-v1-zh.mp4", collabPosterZh
+}
 
 func (w *Workspace) playCollabIntro() {
 	w.startCollabIntro(false)
@@ -24,11 +35,10 @@ func (w *Workspace) playCollabIntro() {
 
 func (w *Workspace) startCollabIntro(inline bool) {
 	const site = "https://block.cooool.top/assets/block-"
-	const hd = "collab-v1-zh.mp4" // H.264 edition, also used by earlier clients.
+	file, _ := collabIntroMedia()
 	w.playIntroStream(collabFilm, []introSource{
-		{url: site + "collab-v2-zh.mp4"},
-		{url: site + hd},
-		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + hd},
+		{url: site + file},
+		{url: "https://raw.githubusercontent.com/" + updater.PublicRepo + "/main/assets/remote/" + file},
 	}, inline)
 }
 
@@ -51,8 +61,9 @@ func (wc *workspaceCollab) playIntro() {
 
 func (wc *workspaceCollab) renderIntro(c *ui.Context) {
 	wrap := ui.Box(c.Key("collab-intro-card")).FillWidth().Shrink(0).Padding(theme.Space10, theme.Space10, 0, theme.Space10)
-	cover := *ui.Local(wrap, "collab-cover", func() ui.ImageSource {
-		img, _ := ui.DecodeImage(collabPoster)
+	file, poster := collabIntroMedia()
+	cover := *ui.Local(wrap, "collab-cover-"+file, func() ui.ImageSource {
+		img, _ := ui.DecodeImage(poster)
 		return img
 	})
 	var player *ui.VideoPlayer
@@ -63,7 +74,7 @@ func (wc *workspaceCollab) renderIntro(c *ui.Context) {
 	}
 	wrap.Children(func() {
 		bui.RenderCompactVideo(c, player, controls, bui.CompactVideoOptions{
-			ID: string(collabFilm), Label: theme.Tr("播放协同工作教程，时长 36 秒", "Play the collaboration tutorial in Chinese, 36 seconds"),
+			ID: string(collabFilm), Label: theme.Tr("播放协同工作教程，时长 36 秒", "Play the collaboration tutorial, 36 seconds"),
 			Height: collabIntroHeight, Poster: cover, Duration: 36 * time.Second,
 			OnPlay: wc.playIntro,
 			OnDismiss: func() {
