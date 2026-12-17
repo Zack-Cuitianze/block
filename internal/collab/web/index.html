@@ -136,9 +136,9 @@
         </div>
         <nav id="folder-tree" class="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label='{{.Tr "共享文件夹目录" "Shared folder navigation"}}'></nav>
       </aside>
-      <main class="relative flex-1 min-h-0">
+      <main class="relative flex flex-col flex-1 min-w-0 min-h-0">
         <h1 id="title" class="sr-only"></h1>
-        <div id="notice" class="absolute inset-x-0 top-0 z-10 p-5 bg-paper text-center" aria-live="polite">
+        <div id="notice" class="shrink-0 p-5 bg-paper text-center" aria-live="polite">
           <p id="message" class="text-muted leading-relaxed">{{.Tr "正在打开笔记…" "Opening note…"}}</p>
           <button
             id="retry"
@@ -154,7 +154,16 @@
           role="status"
           class="absolute inset-x-4 bottom-4 z-10 mx-auto w-fit rounded-xl bg-ink px-4 py-2 text-sm text-paper empty:hidden"
         ></div>
-        <div id="editor" hidden class="absolute inset-0"><div id="mygo" class="absolute inset-0"></div></div>
+        <div id="editor" hidden class="relative flex-1 min-h-0"><div id="mygo" class="absolute inset-0"></div></div>
+        <textarea
+          id="draft"
+          hidden
+          readonly
+          autocomplete="off"
+          spellcheck="false"
+          aria-label='{{.Tr "未同步的 Markdown 原文" "Unsynced Markdown"}}'
+          class="w-full flex-1 min-h-0 resize-none bg-paper text-ink px-5 pb-5 leading-relaxed"
+        ></textarea>
       </main>
     </div>
     <div

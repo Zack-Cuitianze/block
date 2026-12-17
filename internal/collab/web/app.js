@@ -374,13 +374,21 @@ function pause(reason, terminal = false) {
   }
   finished = terminal
   setEditable?.(false)
-  if (pending.size)
-    reason += tr(
-      ' 有改动尚未同步，请先保留此页面。',
-      ' Some changes haven’t synced yet. Keep this page open.',
-    )
-  if (terminal && !pending.size) byId('editor').hidden = true
-  if (terminal) byId('native').hidden = true
+  if (pending.size) {
+    reason += terminal
+      ? tr('关闭页面前，请先复制尚未同步的改动。', ' Copy your unsynced changes before closing this page.')
+      : tr(' 有改动尚未同步，请先保留此页面。', ' Some changes haven’t synced yet. Keep this page open.')
+  }
+  if (terminal) {
+    byId('native').hidden = true
+    byId('editor').hidden = true
+    if (pending.size) {
+      // Keep the local Markdown selectable even without clipboard permission.
+      const draft = byId('draft')
+      draft.value = text.toString()
+      draft.hidden = false
+    }
+  }
   message(
     terminal ? tr('无法继续协同', 'Session unavailable') : tr('协同暂停', 'Sharing paused'),
     reason,
@@ -825,6 +833,11 @@ function applyFolderManifest(cipherPayload) {
   folderManifest = next
   renderFolderTree()
   const files = (next.entries || []).filter((e) => !e.isDir)
+  const removed = activeRelPath && !files.some((f) => f.relPath === activeRelPath)
+  // Opening a different child replaces the local document and its pending edits.
+  if (removed && pending.size) {
+    return pause(tr('当前笔记已移出共享文件夹。', 'This note was removed from the shared folder.'), true)
+  }
   if (files.length === 0) {
     activeRelPath = pendingRelPath = activeTitle = ''
     closeNoteSocket()
@@ -836,7 +849,7 @@ function applyFolderManifest(cipherPayload) {
     return
   }
   updateFolderBreadcrumb()
-  if (activeRelPath && !files.some((f) => f.relPath === activeRelPath)) {
+  if (removed) {
     showHint(
       tr(
         '当前笔记已从文件夹中移除，已切换至其他笔记',
