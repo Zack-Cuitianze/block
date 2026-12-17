@@ -346,6 +346,8 @@ func loadStateLocked(path string) (model.AppState, error) {
 			// Only a profile with no saved state gets the first-run guide.
 			st := defaultState()
 			st.Onboarding = 1
+			// Saved profiles keep their own pins: an absent list there means "none".
+			st.PinnedTitlebarTools = []string{"feedback", "ai"}
 			return st, nil
 		}
 		return defaultState(), err

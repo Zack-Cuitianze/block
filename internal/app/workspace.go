@@ -11474,7 +11474,7 @@ func (w *Workspace) renderGuideWindow(c *ui.Context, st model.AppState, folder s
 		w.guideNote = editor.NewSession(path, w.codec.Parse(src), w.codec, nil)
 	}
 	w.guideNote.SetInlineTitleEnabled(st.ShowNoteTitleOn())
-	tb := TitlebarProps{SidebarWide: true, SidebarWidth: side, NotebookPath: folder, Tabs: []string{path}, ActiveTab: path, MenuState: NewTabMenuState(), RevealOpacity: 1}
+	tb := TitlebarProps{SidebarWide: true, SidebarWidth: side, NotebookPath: folder, Tabs: []string{path}, ActiveTab: path, MenuState: NewTabMenuState(), RevealOpacity: 1, PinnedTools: st.PinnedTitlebarTools, AIEnabled: w.ai.Enabled()}
 	ui.Column(c.Key("onboarding-preview")).Grow(1).MinWidth(0).FillHeight().Center().Clip().Background(pal.SettingsBG).IgnoreInput(true).Children(func() {
 		ui.Box(c.Key("onboarding-preview-desktop")).Absolute().ZIndex(-1).Left(0).Top(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
 			paintGuideDesktop(p, r, pal.Dark)

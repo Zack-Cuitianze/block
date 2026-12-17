@@ -9,9 +9,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// titlebarPopupOpen reports a menu or panel occupying the top-right corner.
+// Corner docks paint above those, so the intro offer steps aside meanwhile.
+func (w *Workspace) titlebarPopupOpen() bool {
+	m := w.tabMenu
+	return m != nil && (m.anyOpen() || m.drawerExpanded && m.drawerProgress > 0) || w.collab != nil && w.collab.panelOpen
+}
+
 func (w *Workspace) registerMindMapIntro(c *ui.Context) {
 	m := w.mindMapIntro
-	if !m.offer {
+	if !m.offer || w.titlebarPopupOpen() {
 		return
 	}
 	bui.RegisterCornerDockItem(c, bui.CornerDockEditor, bui.CornerDockItem{
