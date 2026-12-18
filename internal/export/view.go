@@ -26,7 +26,6 @@ const (
 	previewPadX            = float32(32)
 	previewPadTop          = float32(36)
 	previewPadBottom       = float32(36)
-	minFitScale            = float32(0.45)
 	exportPageWidth        = float32(816)
 	exportRasterScale      = float32(markdown.ExportScale)
 	watermarkDebounceDelay = 220 * time.Millisecond
@@ -725,16 +724,10 @@ func (c *Controller) Render(ctx *ui.Context) {
 	glassShell := theme.GlassShellEnabled()
 	stageW := max(0, vpW-sideW)
 	stageH := max(0, vpH-theme.TitleBarHeight)
-	minScale := minFitScale
-	borderPad := float32(0)
 	if glassShell {
 		stageW = max(0, stageW-theme.GlassShellPad)
 		stageH = vpH
-		borderPad = 2
-		minScale = 0
 	}
-	room := max(180, stageW-borderPad-previewPadX*2)
-	scale := computeFitScale(room, pw, minScale)
 
 	ctx.Key("export-view")
 	rootBG := pal.Shell
@@ -756,18 +749,20 @@ func (c *Controller) Render(ctx *ui.Context) {
 			row.Gap(theme.GlassShellPad)
 		}
 		row.Children(func() {
-			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, metrics)
+			c.renderStage(ctx, pal, bm, pw, ph, stageW, stageH, previewErr, title, metrics)
 			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
 		})
 	})
 }
 
-func computeFitScale(room float32, pw int, minScale float32) float32 {
-	logicalW := exportPageWidth
-	if pw > 0 {
-		logicalW = float32(pw) / exportRasterScale
+// Long PNGs are downsampled to fit the output pixel budget. Use their
+// aspect ratio for layout, but keep the same paper width as shorter notes.
+func previewPaperSize(innerW float32, pw, ph int) (float32, float32) {
+	if pw <= 0 || ph <= 0 {
+		return 0, 0
 	}
-	return min(max(room/logicalW, minScale), 1)
+	w := min(exportPageWidth, max(0, innerW-2*previewPadX))
+	return w, w * float32(ph) / float32(pw)
 }
 
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, metrics exportMetrics, vpW float32) {
@@ -832,7 +827,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	})
 }
 
-func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
 	glassShell := theme.GlassShellEnabled()
 	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
@@ -847,8 +842,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	}
 	innerW := max(0, viewportW-borderPad)
 	innerH := max(0, viewportH-borderPad)
-	drawW := float32(pw) / exportRasterScale * scale
-	drawH := float32(ph) / exportRasterScale * scale
+	drawW, drawH := previewPaperSize(innerW, pw, ph)
 	contentW := max(innerW, drawW+previewPadX*2)
 	contentH := max(innerH, drawH+padTop+previewPadBottom)
 
