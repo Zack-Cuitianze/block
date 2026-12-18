@@ -4829,7 +4829,8 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	dragging := s.imgResizeBlock == id
 
 	_, _, _, imgSelected := s.blockSelectionSpanRange(idx)
-	borderHighlighted := dragging || imgSelected || (isFocused && !s.canvasSelectingElsewhere(idx))
+	isFocused = isFocused && !s.canvasSelectingElsewhere(idx)
+	borderHighlighted := isFocused || dragging || imgSelected
 	borderW := s.scale(theme.ImageSelectBorderWidth)
 	picBorder := pal.Hairline
 	if borderHighlighted {
