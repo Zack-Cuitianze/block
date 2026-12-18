@@ -94,6 +94,9 @@ type Controller struct {
 
 	previewDocRev uint64
 
+	previewDay       int64
+	previewLanguage  model.LanguageMode
+	recentPNG        *recentPNG
 	previewFontEpoch uint64
 	exportDataRev    uint64
 	cachedExports    map[payloadKey]cachedExportPayload
@@ -280,7 +283,6 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.previewScroll = ui.ScrollState{}
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
-	c.invalidateExportLocked()
 	c.notice = ""
 	c.savedPath = ""
 	c.copied = false
@@ -295,6 +297,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	}
 	style := c.style
 	c.ensureAIDecoLocked()
+	c.beginExportLocked()
 	c.queuePreviewLocked()
 	c.mu.Unlock()
 	theme.EnsureExportFontsForFamilies(markdown.ThemeWebFontFamilies(style))
@@ -308,11 +311,11 @@ func (c *Controller) Close() {
 		return
 	}
 	c.flushWatermarkPendingLocked()
+	c.keepRecentPNGLocked()
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
 	c.preview = nil
 	c.exportDataRev++
-	c.clearExportsLocked()
 	c.pngSave = pngSaveState{}
 	if c.sizeCancel != nil {
 		c.sizeCancel()

@@ -100,7 +100,8 @@ func (c *Controller) exportBytes(req exportRequest, format model.ExportFormat) (
 
 func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, format model.ExportFormat) ([]byte, error) {
 	// Media permissions and file identity can change while the export panel is open.
-	cacheable := format == model.ExportMarkdown || !hasExportMedia(req.doc)
+	// A PNG copied from another format can have different page elements.
+	cacheable := format == model.ExportMarkdown || !hasExportMedia(req.doc) && (format != model.ExportPNG || req.format == model.ExportPNG)
 	key := payloadKey{format, format == model.ExportPNG && req.smallPNG}
 	startEpoch := theme.FontEpoch()
 	if cacheable {
@@ -156,10 +157,29 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 }
 
 func hasExportMedia(doc *model.Doc) bool {
-	if doc != nil {
-		for i := range doc.Blocks {
-			if doc.Blocks[i].Kind == model.BlockImage {
+	if doc == nil {
+		return false
+	}
+	hasImage := func(spans []model.Span) bool {
+		for _, span := range spans {
+			if span.ImageSrc != "" {
 				return true
+			}
+		}
+		return false
+	}
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		if b.Kind == model.BlockImage || b.ImageSrc != "" || hasImage(b.Spans) {
+			return true
+		}
+		if b.Table != nil {
+			for _, row := range b.Table.Rows {
+				for _, cell := range row {
+					if hasImage(cell.Spans) {
+						return true
+					}
+				}
 			}
 		}
 	}
