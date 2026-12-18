@@ -1832,7 +1832,7 @@ func (h *PageHistoryView) Render(
 							sel := entry.ID == h.SelectedID
 							rowID := fmt.Sprintf("history-snap-%d", ix)
 							c.Key(rowID)
-							lbl := entry.Summary
+							lbl := entry.SummaryLabel(theme.Language())
 							if strings.TrimSpace(lbl) == "" {
 								lbl = fmt.Sprintf("%d B", entry.Size)
 							}

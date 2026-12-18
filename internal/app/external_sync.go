@@ -1382,9 +1382,9 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 		beforeSnap, afterSnap := beforeText, note.diskText
 		go func(p, before, after string) {
 			if before != "" {
-				_, _ = files.RecordHistorySnapshot(p, before, theme.Tr("外部修改前", "Before external change"))
+				_, _ = files.RecordHistorySnapshot(p, before, model.HistoryBeforeExternalChange)
 			}
-			_, _ = files.RecordHistorySnapshot(p, after, theme.Tr("外部修改", "External change"))
+			_, _ = files.RecordHistorySnapshot(p, after, model.HistoryExternalChange)
 		}(path, beforeSnap, afterSnap)
 	}
 

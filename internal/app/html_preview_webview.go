@@ -609,7 +609,7 @@ video{max-width:100%%;max-height:100%%;width:100%%;height:100%%;object-fit:conta
 #err{display:none;padding:16px 24px;border-radius:10px;background:%s;border:1px solid %s;font-size:14px}
 </style></head><body>
 <video id="v" controls playsinline preload="metadata" poster="%s" src="%s"></video>
-<div id="err">当前视频格式不支持预览</div>
+<div id="err">%s</div>
 <script>
 var v=document.getElementById('v'),err=document.getElementById('err');
 v.addEventListener('error',function(){v.style.display='none';err.style.display='block';});
@@ -630,7 +630,8 @@ window.addEventListener('keydown',function(e){
   else if(e.key==='m'||e.key==='M'){e.preventDefault();v.muted=!v.muted;}
   else if(e.key==='f'||e.key==='F'){e.preventDefault();if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}}
 });
-</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(posterSrc), html.EscapeString(videoSrc))
+</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(posterSrc), html.EscapeString(videoSrc),
+			html.EscapeString(theme.Tr("当前视频格式不支持预览", "Preview isn’t available for this video format.")))
 
 	case previewKindAudio:
 		return fmt.Sprintf(`<!doctype html>

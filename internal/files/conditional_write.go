@@ -68,7 +68,13 @@ func conditionalSHA256Hex(data []byte) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-var errNotRegularFile = errors.New(theme.Tr("目标不是常规文件", "Target is not a regular file"))
+type notRegularFileError struct{}
+
+func (notRegularFileError) Error() string {
+	return theme.Tr("目标不是常规文件", "Target is not a regular file")
+}
+
+var errNotRegularFile = notRegularFileError{}
 
 func readAllInDir(dir *os.Root, name string) ([]byte, error) {
 	info, err := dir.Lstat(name)

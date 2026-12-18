@@ -404,7 +404,7 @@ func (st *BlockState) DescribeTarget(target string) (TargetSummary, bool) {
 		if target == "" {
 			return TargetSummary{
 				SheetIdx:   0,
-				SheetName:  st.sheetName(0),
+				SheetName:  sheetLabels(st.sheets)[0],
 				SheetCount: len(st.sheets),
 				Mode:       "canvas",
 			}, true
@@ -416,7 +416,7 @@ func (st *BlockState) DescribeTarget(target string) (TargetSummary, bool) {
 	}
 	sum := TargetSummary{
 		SheetIdx:   sheetIdx,
-		SheetName:  st.sheetName(sheetIdx),
+		SheetName:  sheetLabels(st.sheets)[sheetIdx],
 		SheetCount: len(st.sheets),
 		Mode:       parsed.mode,
 	}
@@ -445,10 +445,7 @@ func DescribeTarget(source, target string) (TargetSummary, bool) {
 	sheetIdx, parsed, ok := parseMindMapTargetWithSheet(target)
 	if !ok {
 		if target == "" {
-			name := sheets[0].Name
-			if name == "" {
-				name = defaultSheetLabel(0)
-			}
+			name := sheetLabels(sheets)[0]
 			return TargetSummary{
 				SheetIdx:   0,
 				SheetName:  name,
@@ -461,10 +458,7 @@ func DescribeTarget(source, target string) (TargetSummary, bool) {
 	if sheetIdx >= len(sheets) {
 		sheetIdx = len(sheets) - 1
 	}
-	name := sheets[sheetIdx].Name
-	if name == "" {
-		name = defaultSheetLabel(sheetIdx)
-	}
+	name := sheetLabels(sheets)[sheetIdx]
 	sum := TargetSummary{
 		SheetIdx:   sheetIdx,
 		SheetName:  name,

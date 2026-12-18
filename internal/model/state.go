@@ -474,6 +474,47 @@ type HistorySnapshot struct {
 	Summary       string `json:"summary,omitempty"`
 }
 
+// Keep new summaries readable by older clients, independent of the UI language.
+const (
+	HistoryCurrentVersion         = "Current version"
+	HistorySaved                  = "Saved"
+	HistoryPluginSave             = "Plugin save"
+	HistoryPluginRenameLinkUpdate = "Plugin rename link update"
+	HistoryAutoSave               = "Auto-save"
+	HistoryBeforeRestore          = "Before restore"
+	HistoryBeforeExternalChange   = "Before external change"
+	HistoryExternalChange         = "External change"
+)
+
+// SummaryLabel also recognizes snapshots written with localized labels, including
+// older AI actions. Never rewrite unknown summaries or the stored metadata.
+func (s HistorySnapshot) SummaryLabel(lang LanguageMode) string {
+	for _, label := range [...]struct{ zh, en string }{
+		{"当前版本", HistoryCurrentVersion},
+		{"保存", HistorySaved},
+		{"插件保存", HistoryPluginSave},
+		{"插件重命名更新链接", HistoryPluginRenameLinkUpdate},
+		{"自动保存", HistoryAutoSave},
+		{"恢复前快照", HistoryBeforeRestore},
+		{"外部修改前", HistoryBeforeExternalChange},
+		{"外部修改", HistoryExternalChange},
+		{"AI 修改前", "Before AI edit"},
+		{"AI 修改", "AI edit"},
+		{"撤回 AI 修改前", "Before undoing AI edit"},
+		{"撤回 AI 修改", "Undo AI edit"},
+		{"强制还原前", "Before force restore"},
+		{"强制还原 AI 修改", "Force restore AI edit"},
+	} {
+		if s.Summary == label.zh || s.Summary == label.en {
+			if lang == LangEn {
+				return label.en
+			}
+			return label.zh
+		}
+	}
+	return s.Summary
+}
+
 type DiffLineKind uint8
 
 const (

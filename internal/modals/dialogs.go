@@ -663,7 +663,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 							sub := bui.FormatBytesIEC(uint64(max(s.Size, 0)))
 							if s.Summary != "" {
-								sub = s.Summary
+								sub = s.SummaryLabel(theme.Language())
 							}
 							detail := ui.Text(c, sub).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 							if glassShell {

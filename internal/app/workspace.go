@@ -2264,7 +2264,7 @@ func (w *Workspace) OpenPageHistory() bool {
 	snaps, err := files.ListHistorySnapshots(active)
 	if err == nil && len(snaps) == 0 {
 		// Ensure at least one baseline snapshot exists when opening history on an existing note.
-		_, _ = files.RecordHistorySnapshot(active, curText, theme.Tr("当前版本", "Current version"))
+		_, _ = files.RecordHistorySnapshot(active, curText, model.HistoryCurrentVersion)
 		snaps, _ = files.ListHistorySnapshots(active)
 	}
 
@@ -2491,7 +2491,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 }
 
 func (w *Workspace) finishMarkdownWrite(clean, content string, fingerprint int64, previous *TabSurface) {
-	_, _ = files.RecordHistorySnapshot(clean, content, theme.Tr("保存", "Saved"))
+	_, _ = files.RecordHistorySnapshot(clean, content, model.HistorySaved)
 
 	if files.PreferSourceEditor(content) || previous != nil && previous.IsEditableSource() {
 		if info, statErr := os.Lstat(clean); statErr == nil && info.Mode().IsRegular() {
@@ -2616,7 +2616,7 @@ func (w *Workspace) applyPluginNoteWrite(absPath, content string, write func() (
 		changed, err = apply()
 	}
 	if changed {
-		_, _ = files.RecordHistorySnapshot(absPath, content, theme.Tr("插件保存", "Plugin save"))
+		_, _ = files.RecordHistorySnapshot(absPath, content, model.HistoryPluginSave)
 		w.RescanNotebook()
 		w.RequestRedraw()
 	}
@@ -2781,7 +2781,7 @@ func (w *Workspace) applyPluginNoteRename(req plugins.NoteRenameRequest) (plugin
 		res.RewrittenAbsPaths = make([]string, 0, len(allRewritten))
 		for absP, content := range allRewritten {
 			res.RewrittenAbsPaths = append(res.RewrittenAbsPaths, absP)
-			_, _ = files.RecordHistorySnapshot(absP, content, theme.Tr("插件重命名更新链接", "Plugin rename link update"))
+			_, _ = files.RecordHistorySnapshot(absP, content, model.HistoryPluginRenameLinkUpdate)
 		}
 		slices.Sort(res.RewrittenAbsPaths)
 	}
@@ -7532,7 +7532,7 @@ func (w *Workspace) runSessionSaves(generation uint64, batch []pendingSessionSav
 		lastSnap := w.lastSnapAt[item.path]
 		w.mu.RUnlock()
 		if now.Sub(lastSnap) >= 5*time.Second {
-			_, _ = files.RecordHistorySnapshot(item.path, item.md, theme.Tr("自动保存", "Auto-save"))
+			_, _ = files.RecordHistorySnapshot(item.path, item.md, model.HistoryAutoSave)
 			w.mu.Lock()
 			w.lastSnapAt[item.path] = now
 			w.mu.Unlock()
@@ -7887,7 +7887,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 	files.ClearRecovery(path)
 	now := time.Now()
 	if now.Sub(lastSnap) >= 5*time.Second {
-		_, _ = files.RecordHistorySnapshot(path, md, theme.Tr("自动保存", "Auto-save"))
+		_, _ = files.RecordHistorySnapshot(path, md, model.HistoryAutoSave)
 		w.mu.Lock()
 		w.lastSnapAt[path] = now
 		w.mu.Unlock()
@@ -7930,7 +7930,7 @@ func (w *Workspace) flushSingleSessionNoRecovery(path string, expectedRev uint64
 	}
 	now := time.Now()
 	if now.Sub(lastSnap) >= 5*time.Second {
-		_, _ = files.RecordHistorySnapshot(path, md, theme.Tr("自动保存", "Auto-save"))
+		_, _ = files.RecordHistorySnapshot(path, md, model.HistoryAutoSave)
 		w.mu.Lock()
 		w.lastSnapAt[path] = now
 		w.mu.Unlock()
@@ -8874,7 +8874,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						err = errors.New(theme.Tr("文件已变化，请重新对比", "The file changed. Compare it again before restoring"))
 					}
 					if err == nil {
-						_, err = files.RecordHistorySnapshot(notePath, preRestore, theme.Tr("恢复前快照", "Before restore"))
+						_, err = files.RecordHistorySnapshot(notePath, preRestore, model.HistoryBeforeRestore)
 					}
 					if err == nil {
 						err = w.writeNoteLocked(notePath, restoredText)

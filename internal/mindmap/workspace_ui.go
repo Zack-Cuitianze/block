@@ -95,6 +95,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		maxTabW = 96
 	}
 	maxTabW = min(maxTabW, max(72, room-48))
+	labels := sheetLabels(st.sheets)
 	tabWidths := make([]float32, len(st.sheets))
 	tabShowMore := make([]bool, len(st.sheets))
 	var totalStripW float32
@@ -103,7 +104,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 		hasMore := !cb.ReadOnly && (i == st.active ||
 			(st.menuSheetIdx == i && (st.popup == "sheet" || st.popup == "rename" || st.popup == "delete")))
 		tabShowMore[i] = hasMore
-		textW := fallbackLineWidth(st.sheetName(i), theme.FontSmall)
+		textW := fallbackLineWidth(labels[i], theme.FontSmall)
 		peerExtra := float32(0)
 		if nPeers := len(st.allSheetPeers[i]); nPeers > 0 {
 			if nPeers == 1 {
@@ -175,7 +176,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 			}
 			pulse := mindMapPulseFactor(now)
 			for i := range st.sheets {
-				name := st.sheetName(i)
+				name := labels[i]
 				key := fmt.Sprintf("mm-sheet-%s-%d", id, i)
 				active := i == st.active
 				sPeers := st.allSheetPeers[i]
@@ -351,7 +352,7 @@ func (st *BlockState) renderTabs(c *ui.Context, id string, w, reserveRight, bott
 						st.menuSheetIdx = i
 						st.anchor = row.Bounds()
 						st.popup = "rename"
-						st.draft = st.sheetName(i)
+						st.draft = labels[i]
 						st.focusField = true
 						c.Invalidate()
 					} else if btn.Clicked() {
@@ -752,10 +753,11 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 
 	// --- Overflow sheets switcher popup ---
 	if mode == "sheets" {
+		labels := sheetLabels(st.sheets)
 		var items []bui.MenuItemSpec
 		for i := range st.sheets {
 			idx := i
-			name := st.sheetName(idx)
+			name := labels[idx]
 			icon := icons.Diagram
 			if idx == st.active {
 				icon = icons.Check
@@ -793,7 +795,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 		if i < 0 || i >= len(st.sheets) {
 			i = st.active
 		}
-		sheetTitle := st.sheetName(i)
+		sheetTitle := sheetLabels(st.sheets)[i]
 		var items []bui.MenuItemSpec
 		add := func(op, label string, glyph icons.Icon, off bool) {
 			items = append(items, bui.MenuItemSpec{
@@ -802,7 +804,7 @@ func (st *BlockState) showTools(c *ui.Context, id string, cb Callbacks) {
 					switch op {
 					case "rename":
 						st.popup = "rename"
-						st.draft = st.sheetName(i)
+						st.draft = sheetTitle
 						st.focusField = true
 					case "confirm":
 						st.popup = "delete"

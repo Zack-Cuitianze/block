@@ -228,8 +228,30 @@ func (st *BlockState) sheetName(i int) string {
 	if s := st.sheets[i].Name; s != "" {
 		return s
 	}
-	return fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), i+1)
+	return defaultSheetLabel(i)
 }
+
+// Sheet names are also Markdown metadata and viewport keys. Only localize
+// unambiguous numbered defaults for display, never for serialization.
+func sheetLabels(sheets []sheet) []string {
+	labels := make([]string, len(sheets))
+	names := make(map[string]bool, len(sheets))
+	for _, s := range sheets {
+		names[s.Name] = true
+	}
+	for i, s := range sheets {
+		labels[i] = s.Name
+		if s.Name == "" {
+			labels[i] = defaultSheetLabel(i)
+		} else if prefix, n, ok := strings.Cut(s.Name, " "); ok && (prefix == "画布" || prefix == "Sheet") && n == strconv.Itoa(i+1) {
+			if label := defaultSheetLabel(i); !names[label] {
+				labels[i] = label
+			}
+		}
+	}
+	return labels
+}
+
 func captureSelectionPaths(root *Node, primary int, multi map[int]bool) []string {
 	if root == nil || (primary == 0 && len(multi) == 0) {
 		return nil
@@ -379,7 +401,7 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	}
 	if op == "rename" {
 		trimmed := strings.TrimSpace(st.draft)
-		if trimmed == "" || trimmed == st.sheetName(i) {
+		if trimmed == "" || trimmed == st.sheetName(i) || trimmed == sheetLabels(st.sheets)[i] {
 			return
 		}
 	}
@@ -390,12 +412,13 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	for j := range st.sheets {
 		st.sheets[j].Name = st.sheetName(j)
 	}
+	labels := sheetLabels(st.sheets)
 	unique := func(name string, skip int) string {
 		base := name
 		for suffix := 2; ; suffix++ {
 			found := false
 			for j, s := range st.sheets {
-				if j != skip && s.Name == name {
+				if j != skip && (s.Name == name || labels[j] == name) {
 					found = true
 					break
 				}
@@ -408,9 +431,9 @@ func (st *BlockState) sheetAction(op string, i int, cb Callbacks) {
 	}
 	switch op {
 	case "new", "copy":
-		s := sheet{Name: fmt.Sprintf(theme.Tr("画布 %d", "Sheet %d"), len(st.sheets)+1), Source: theme.Tr("# 中心主题", "# Central topic")}
+		s := sheet{Name: defaultSheetLabel(len(st.sheets)), Source: theme.Tr("# 中心主题", "# Central topic")}
 		if op == "copy" {
-			s.Name = st.sheetName(i) + theme.Tr(" 副本", " copy")
+			s.Name = labels[i] + theme.Tr(" 副本", " copy")
 			s.Source = st.sheets[i].Source
 		}
 		s.Name = unique(s.Name, -1)
