@@ -2468,7 +2468,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			compA, _ := st.composeBaseBounds(n)
 			visCaret = compA + st.composeCaret
 		}
-		if st.blinkPos != visCaret || st.blinkEpoch.IsZero() {
+		if opts.FocusPending || st.blinkPos != visCaret || st.blinkEpoch.IsZero() {
 			st.blinkPos = visCaret
 			st.blinkEpoch = now
 		}

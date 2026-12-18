@@ -4160,10 +4160,13 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				s.selSyncPending = false
 			}
 			carryX, carry := s.takeCarryColumn(syncSel)
-			multiSel := s.hasMultiBlockSelection() || s.hasMultiCellTableSelection()
+			// A press outside the active input updates the canvas selection
+			// before focus moves on release. Don't paint the old range as well.
+			canvasSelecting := s.mouseMode == mouseSelText && s.mouseOriginBlock < 0
+			useFrameSelection := canvasSelecting || s.hasMultiBlockSelection() || s.hasMultiCellTableSelection()
 			var cellBands []bui.RichBand
 			var cellSelRange [2]int
-			if multiSel && hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
+			if useFrameSelection && hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
 				relLo := max(selLo-cellBase, 0)
 				relHi := min(selHi-cellBase, cellLen)
 				if relHi > relLo {
@@ -4223,7 +4226,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				CaretColor:        pal.Accent,
 				LinkColor:         pal.Link,
 				HideCaret:         s.caretHidden,
-				SuppressSelection: multiSel,
+				SuppressSelection: useFrameSelection,
 				SuppressNavKeys:   s.hasMenuPopupOpen(),
 				SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
 					return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
@@ -4380,6 +4383,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					return false
 				},
 			})
+			in.Opacity(1)
 			if in.Focused() {
 				s.frameTabChildFocused = true
 			}
