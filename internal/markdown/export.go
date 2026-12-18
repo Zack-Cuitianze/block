@@ -192,6 +192,7 @@ func ExportDocument(doc *model.Doc, notePath string, format model.ExportFormat, 
 	if format == "" {
 		format = model.ExportMarkdown
 	}
+	prefs.Format = format
 	switch format {
 	case model.ExportMarkdown:
 		return []byte(exportMarkdown(doc, notePath, prefs)), nil

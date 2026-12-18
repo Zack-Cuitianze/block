@@ -33,6 +33,7 @@ const (
 )
 
 type persistedPrefs struct {
+	MonoLayout      model.MonoLayout   `json:"mono_layout,omitempty"`
 	Format          model.ExportFormat `json:"format"`
 	Style           model.ExportTheme  `json:"style"`
 	LightStyle      model.ExportTheme  `json:"light_style"`
@@ -58,6 +59,7 @@ type Controller struct {
 	useSelection bool
 
 	format        model.ExportFormat
+	monoLayout    model.MonoLayout
 	style         model.ExportTheme
 	lightStyle    model.ExportTheme
 	darkStyle     model.ExportTheme
@@ -159,6 +161,7 @@ func (c *Controller) loadPreferencesLocked() {
 	if p.AIDeco != nil {
 		c.aiDeco = *p.AIDeco
 	}
+	c.monoLayout = p.MonoLayout.Normalized()
 	c.lightStyle = NormalizeTheme(p.LightStyle)
 	if c.lightStyle.IsDark() {
 		c.lightStyle = DefaultThemeFor(false)
@@ -191,6 +194,7 @@ func (c *Controller) savePreferencesLocked() {
 	watermark := c.watermark
 	aiDeco := c.aiDeco
 	p := persistedPrefs{
+		MonoLayout:      c.monoLayout,
 		Format:          c.format,
 		Style:           c.style,
 		LightStyle:      c.lightStyle,
@@ -377,8 +381,20 @@ func (c *Controller) SetStyle(s model.ExportTheme) {
 	s = NormalizeTheme(s)
 	c.mu.Lock()
 	if c.style == s {
-		c.mu.Unlock()
-		return
+		if s != model.ExportThemeMono || c.format != model.ExportPNG {
+			c.mu.Unlock()
+			return
+		}
+		switch c.monoLayout.Normalized() {
+		case model.MonoA:
+			c.monoLayout = model.MonoB
+		case model.MonoB:
+			c.monoLayout = model.MonoC
+		case model.MonoC:
+			c.monoLayout = model.MonoA
+		}
+	} else if s == model.ExportThemeMono && c.format == model.ExportPNG {
+		c.monoLayout = model.MonoA
 	}
 	c.style = s
 	if s.IsDark() {
@@ -630,6 +646,7 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 		aiData = cloneAIDeco(c.aiDecoData)
 	}
 	return model.ExportPreferences{
+		MonoLayout:    c.monoLayout.Normalized(),
 		Format:        c.format,
 		Style:         c.style,
 		LightStyle:    c.lightStyle,
@@ -1241,6 +1258,19 @@ func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
 	spec := ThemeSpec(st)
+	cycleMono := false
+	if st == model.ExportThemeMono {
+		c.mu.Lock()
+		if c.format == model.ExportPNG {
+			layout := model.MonoA
+			if selected {
+				cycleMono = true
+				layout = c.monoLayout.Normalized()
+			}
+			spec.Label += " " + string(layout)
+		}
+		c.mu.Unlock()
+	}
 	glassShell := theme.GlassShellEnabled()
 	id := "export-style-" + string(st)
 	ctx.Key(id)
@@ -1309,6 +1339,9 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
 		}
 	})
+	if cycleMono {
+		bui.Tooltip(ctx, btn, theme.Tr("再次点击切换版式 A → B → C", "Click again to cycle layouts A → B → C"))
+	}
 	bui.Probe(btn, id)
 	return btn.Clicked()
 }

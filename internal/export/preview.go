@@ -29,7 +29,7 @@ type previewCacheEntry struct {
 func (c *Controller) previewKeyLocked() string {
 	p := c.renderPrefsLocked()
 	aiOn := formatSupportsAIDeco(c.format) && c.aiDeco && c.aiDecoData != nil
-	return fmt.Sprintf("%s|%v|%v|%q|%v|%v|%v|%d|%d|%d", c.style, *p.ShowTitle, *p.Watermark, p.WatermarkText,
+	return fmt.Sprintf("%s|%s|%v|%v|%q|%v|%v|%v|%d|%d|%d", c.style, p.MonoLayout, *p.ShowTitle, *p.Watermark, p.WatermarkText,
 		c.useSelection, c.format == model.ExportPNG, aiOn, c.aiDecoRev, c.previewFontEpoch, c.previewDocRev)
 }
 

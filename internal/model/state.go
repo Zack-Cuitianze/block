@@ -141,7 +141,23 @@ type ExportAIDeco struct {
 	Keypoints []string       `json:"keypoints,omitempty"`
 }
 
+type MonoLayout string
+
+const (
+	MonoA MonoLayout = "A"
+	MonoB MonoLayout = "B"
+	MonoC MonoLayout = "C"
+)
+
+func (m MonoLayout) Normalized() MonoLayout {
+	if m == MonoB || m == MonoC {
+		return m
+	}
+	return MonoA
+}
+
 type ExportPreferences struct {
+	MonoLayout    MonoLayout    `json:"mono_layout,omitempty"`
 	Format        ExportFormat  `json:"format,omitempty"`
 	Theme         string        `json:"theme,omitempty"` // legacy alias ("light", "dark", "current") or ExportTheme name
 	Style         ExportTheme   `json:"style,omitempty"`

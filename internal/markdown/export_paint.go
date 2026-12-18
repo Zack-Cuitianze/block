@@ -1211,12 +1211,22 @@ func paintQuoteBlock(p *ui.Painter, b paintedBlock, radius float32) {
 func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bool) {
 	lineH := pal.BodySize * pal.Leading
 	cy := b.y + lineH*0.5
+	markerY := b.y
+	if pal.monoLayout != "" && b.layout != nil {
+		if lines := b.layout.Lines(); len(lines) > 0 {
+			cy = b.textY + lines[0].Rect.Y + lines[0].Rect.H/2
+		}
+		if b.markerLay != nil {
+			_, h := b.markerLay.Size()
+			markerY = cy - h/2
+		}
+	}
 
 	switch b.kind {
 	case model.BlockTodo:
 		if !legacy && b.todoKind == TodoText {
 			if b.markerLay != nil {
-				p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
+				p.TextLayout(b.markerLay, b.x, markerY, b.markerCol)
 			}
 		} else if !legacy && b.todoKind == TodoRing {
 			r := float32(5.5)
@@ -1267,12 +1277,12 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 			}
 			p.TextLayout(b.markerLay, b.x+(d-mw)*0.5, cy-mh*0.5, b.markerCol)
 		} else if b.markerLay != nil {
-			p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
+			p.TextLayout(b.markerLay, b.x, markerY, b.markerCol)
 		}
 
 	default: // BlockBullet
 		if b.markerLay != nil {
-			p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
+			p.TextLayout(b.markerLay, b.x, markerY, b.markerCol)
 		} else if legacy {
 			p.Fill(ui.Rect{X: b.x + 2, Y: cy - 3.2, W: 6.4, H: 6.4}, b.accentCol, 3.2)
 		} else {

@@ -48,6 +48,7 @@ func (c *CardSpec) top() float32 { return orF(c.InsetTop, c.Inset) }
 
 // PaperThemeSpec defines the palette, page geometry and design vocabulary of a paper export theme.
 type PaperThemeSpec struct {
+	monoLayout model.MonoLayout // PNG only, empty for other formats
 	Theme         model.ExportTheme
 	Dark          bool
 	Canvas        ui.Color

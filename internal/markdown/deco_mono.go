@@ -59,54 +59,57 @@ func monoScene(sc *exportScene) {
 	}
 	sc.deco = data
 
-	muted := rgbHex(0x9a968c)
 	sec := rgbHex(0x7a776f)
 	ink := rgbHex(0x111111)
 
-	// 1. Running header: "{title} · 笔记" on left, italic "Chapter I" on right.
-	noteSuffix := theme.Tr("笔记", "Notes")
-	hdrLeftText := noteSuffix
-	if t := strings.TrimSpace(sc.titleText); t != "" {
-		hdrLeftText = t + " · " + noteSuffix
-	}
-	hdrFont := ui.Font{Family: fontSerif, Size: 11, LineHeight: 1.2}
-	data.hdrLeft = ui.ShapeRichTextWith([]ui.Span{{
-		Text:          hdrLeftText,
-		Font:          fontSerif,
-		Size:          11,
-		LetterSpacing: 11 * 0.24,
-		Color:         muted,
-	}}, hdrFont, ui.TextShape{Width: sc.contentWidth * 0.72})
-
-	chapFont := ui.Font{Family: fontSerif, Size: 13, Italic: true, LineHeight: 1.2}
-	data.hdrRight = ui.ShapeRichTextWith([]ui.Span{{
-		Text:          "Chapter I",
-		Font:          fontSerif,
-		Size:          13,
-		Italic:        true,
-		LetterSpacing: 13 * 0.08,
-		Color:         muted,
-	}}, chapFont, ui.TextShape{Width: sc.contentWidth * 0.28})
-
-	data.hdrY = 38
-	data.hdrRuleY = 62
-
-	// Ensure -notitle content starts cleanly below the running header.
-	if !sc.showTitle {
-		minTop := float32(84)
-		var firstY float32
-		if sc.noTitleBar.present {
-			firstY = sc.noTitleBar.y
-		} else if len(sc.blocks) > 0 {
-			firstY = sc.blocks[0].y
+	if sc.pal.monoLayout == "" {
+		muted := rgbHex(0x9a968c)
+		// Running header for document exports.
+		noteSuffix := theme.Tr("笔记", "Notes")
+		hdrLeftText := noteSuffix
+		if t := strings.TrimSpace(sc.titleText); t != "" {
+			hdrLeftText = t + " · " + noteSuffix
 		}
-		if firstY > 0 && firstY < minTop {
-			shift := minTop - firstY
+		hdrFont := ui.Font{Family: fontSerif, Size: 11, LineHeight: 1.2}
+		data.hdrLeft = ui.ShapeRichTextWith([]ui.Span{{
+			Text:          hdrLeftText,
+			Font:          fontSerif,
+			Size:          11,
+			LetterSpacing: 11 * 0.24,
+			Color:         muted,
+		}}, hdrFont, ui.TextShape{Width: sc.contentWidth * 0.72})
+
+		chapFont := ui.Font{Family: fontSerif, Size: 13, Italic: true, LineHeight: 1.2}
+		data.hdrRight = ui.ShapeRichTextWith([]ui.Span{{
+			Text:          "Chapter I",
+			Font:          fontSerif,
+			Size:          13,
+			Italic:        true,
+			LetterSpacing: 13 * 0.08,
+			Color:         muted,
+		}}, chapFont, ui.TextShape{Width: sc.contentWidth * 0.28})
+
+		data.hdrY = 38
+		data.hdrRuleY = 62
+
+		// Ensure -notitle content starts cleanly below the running header.
+		if !sc.showTitle {
+			minTop := float32(84)
+			var firstY float32
 			if sc.noTitleBar.present {
-				sc.noTitleBar.y += shift
+				firstY = sc.noTitleBar.y
+			} else if len(sc.blocks) > 0 {
+				firstY = sc.blocks[0].y
 			}
-			shiftBlocksFrom(sc, 0, shift)
+			if firstY > 0 && firstY < minTop {
+				shift := minTop - firstY
+				if sc.noTitleBar.present {
+					sc.noTitleBar.y += shift
+				}
+				shiftBlocksFrom(sc, 0, shift)
+			}
 		}
+
 	}
 
 	// 2. Short rule + Chinese uppercase date below title.
@@ -154,41 +157,45 @@ func monoScene(sc *exportScene) {
 		}
 	}
 
-	// 4. H2 Roman numeral prefix: "§ I", "§ II", ...
-	for i := range sc.blocks {
-		b := &sc.blocks[i]
-		if !b.kind.IsHeading() || b.headLevel != 2 || b.headOrd <= 0 {
-			continue
-		}
-		pref := "§ " + strings.ToUpper(romanOrdinal(b.headOrd))
-		pf := ui.Font{Family: fontSerif, Size: 17, Weight: 500, LineHeight: 1.3}
-		pLay := ui.ShapeRichTextWith([]ui.Span{{
-			Text:   pref,
-			Font:   fontSerif,
-			Size:   17,
-			Weight: 500,
-			Color:  muted,
-		}}, pf, ui.TextShape{Width: 90})
-		pw, _ := pLay.Size()
-		offX := pw + 10
-		avail := maxFloat32(b.w-offX, 80)
+	if sc.pal.monoLayout == "" {
+		muted := rgbHex(0x9a968c)
+		// Roman numerals for document exports.
+		for i := range sc.blocks {
+			b := &sc.blocks[i]
+			if !b.kind.IsHeading() || b.headLevel != 2 || b.headOrd <= 0 {
+				continue
+			}
+			pref := "§ " + strings.ToUpper(romanOrdinal(b.headOrd))
+			pf := ui.Font{Family: fontSerif, Size: 17, Weight: 500, LineHeight: 1.3}
+			pLay := ui.ShapeRichTextWith([]ui.Span{{
+				Text:   pref,
+				Font:   fontSerif,
+				Size:   17,
+				Weight: 500,
+				Color:  muted,
+			}}, pf, ui.TextShape{Width: 90})
+			pw, _ := pLay.Size()
+			offX := pw + 10
+			avail := maxFloat32(b.w-offX, 80)
 
-		sz := sc.pal.HeadSizes[1]
-		hf := ui.Font{Family: sc.pal.HeadingFamily, Size: sz, Weight: 600, LineHeight: 1.35}
-		hSpans := toUISpansWith(b.rawSpans, sc.pal, sc.legacy, spanStyleOpts{
-			family: sc.pal.HeadingFamily, size: sz, weight: 600, defaultFG: b.textColor,
-		})
-		tLay := ui.ShapeRichTextWith(hSpans, hf, ui.TextShape{Width: avail})
-		_, newH := tLay.Size()
-		if delta := newH - b.h; delta != 0 {
-			b.h = newH
-			shiftBlocksFrom(sc, i+1, delta)
+			sz := sc.pal.HeadSizes[1]
+			hf := ui.Font{Family: sc.pal.HeadingFamily, Size: sz, Weight: 600, LineHeight: 1.35}
+			hSpans := toUISpansWith(b.rawSpans, sc.pal, sc.legacy, spanStyleOpts{
+				family: sc.pal.HeadingFamily, size: sz, weight: 600, defaultFG: b.textColor,
+			})
+			tLay := ui.ShapeRichTextWith(hSpans, hf, ui.TextShape{Width: avail})
+			_, newH := tLay.Size()
+			if delta := newH - b.h; delta != 0 {
+				b.h = newH
+				shiftBlocksFrom(sc, i+1, delta)
+			}
+			data.h2Map[i] = monoH2Prefix{
+				prefixLay: pLay,
+				textLay:   tLay,
+				textOffX:  offX,
+			}
 		}
-		data.h2Map[i] = monoH2Prefix{
-			prefixLay: pLay,
-			textLay:   tLay,
-			textOffX:  offX,
-		}
+
 	}
 
 	// 5. Large opening quote mark for BlockQuote.
@@ -325,7 +332,11 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		return
 	}
 	// Running header
-	if inBand(data.hdrY, data.hdrRuleY+4, from, to, 12) {
+	if sc.pal.monoLayout != "" {
+		if inBand(44, 60, from, to, 12) {
+			paintMonoHeader(p, sc.marginLeft, 52, sc.contentWidth, sc.pal)
+		}
+	} else if inBand(data.hdrY, data.hdrRuleY+4, from, to, 12) {
 		if data.hdrLeft != nil {
 			p.TextLayout(data.hdrLeft, sc.marginLeft, data.hdrY, rgbHex(0x9a968c))
 		}
@@ -354,6 +365,13 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 func monoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 	data, ok := sc.deco.(*monoDecoData)
 	if !ok || data == nil {
+		return false
+	}
+	if sc.pal.monoLayout != "" && b.kind.IsHeading() {
+		paintMonoHeading(p, b, sc.pal)
+		return false
+	}
+	if data.dropCap == nil && len(data.h2Map) == 0 && b.kind != model.BlockQuote {
 		return false
 	}
 	// Find block index by matching position & kind.

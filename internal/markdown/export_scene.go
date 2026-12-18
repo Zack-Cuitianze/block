@@ -401,6 +401,16 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) exportScene {
 	theme.EnsureBuiltinCodeFonts()
 	pal, legacy := resolveExportPaper(prefs)
+	if !legacy && prefs.Format == model.ExportPNG && pal.Theme == model.ExportThemeMono {
+		pal.monoLayout = prefs.MonoLayout.Normalized()
+		pal.Style.NoTitleBar = NoTitleBarStyle{}
+		pal.Style.Sub.Prefix = ""
+		pal.Style.List.Number = NumberArabic
+		pal.Style.Footer.Color = rgbHex(0x6b685f)
+		pal.HeadSizes[1] = 24
+		pal.Style.Heading.Weight = 700
+		pal.Style.Heading.TopGap = 26
+	}
 	if !legacy {
 		theme.EnsureExportFontsForFamilies(ThemeWebFontFamilies(pal.Theme))
 	}
@@ -537,6 +547,9 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 	default:
 		_, padRight, padBottom, padLeft := pal.Margins()
 		padTop := effectivePadTop(pal, legacy, showTitle)
+		if pal.monoLayout != "" {
+			padTop = pal.PadTop
+		}
 		if pal.Card != nil {
 			padTop += pal.Card.top()
 		}
@@ -1276,6 +1289,9 @@ func appendSceneBlocks(
 			sc.blocks = append(sc.blocks, pb)
 
 		case b.Kind.IsHeading():
+			if pal.monoLayout != "" && strings.TrimSpace(b.PlainText()) == "" {
+				continue
+			}
 			lvl := b.Kind.HeadingLevel()
 			switch lvl {
 			case 2:
@@ -1554,7 +1570,11 @@ func buildPaintedHeading(
 	}
 
 	font := ui.Font{Family: headFam, Size: sz, Weight: weight, LineHeight: 1.35}
-	lay := ui.ShapeRichTextWith(spans, font, ui.TextShape{Width: textAvail})
+	shape := ui.TextShape{Width: textAvail}
+	if pal.monoLayout != "" {
+		layoutMonoHeading(&pb, &shape, pal, lvl, h2Idx)
+	}
+	lay := ui.ShapeRichTextWith(spans, font, shape)
 	_, th := lay.Size()
 	pb.layout = lay
 
