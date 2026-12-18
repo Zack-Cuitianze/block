@@ -96,12 +96,15 @@ type Controller struct {
 
 	previewFontEpoch uint64
 	exportDataRev    uint64
-	cachedExports    map[model.ExportFormat]cachedExportPayload
+	cachedExports    map[payloadKey]cachedExportPayload
 	wordCount        int
 	sizeKey          exportSizeKey
 	sizeRunning      bool
 	sizeCancel       context.CancelFunc
 	sizeLabel        string
+	pngSave          pngSaveState
+	saving           bool
+	pngCursor        int
 
 	notice        string
 	savedPath     string
@@ -277,8 +280,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.previewScroll = ui.ScrollState{}
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.notice = ""
 	c.savedPath = ""
 	c.copied = false
@@ -311,6 +313,7 @@ func (c *Controller) Close() {
 	c.preview = nil
 	c.exportDataRev++
 	c.cachedExports = nil
+	c.pngSave = pngSaveState{}
 	if c.sizeCancel != nil {
 		c.sizeCancel()
 	}
@@ -344,6 +347,7 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	wmChanged := c.watermark && formatSupportsWatermark(f) != formatSupportsWatermark(c.format)
 	imageLayoutChanged := f == model.ExportPNG || c.format == model.ExportPNG
 	c.format = f
+	c.pngSave = pngSaveState{}
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -385,8 +389,7 @@ func (c *Controller) setPaper(s model.ExportTheme, layout model.MonoLayout) {
 	} else {
 		c.lightStyle = s
 	}
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -412,8 +415,7 @@ func (c *Controller) setDarkGroup(dark bool) {
 		next = DefaultThemeFor(dark)
 	}
 	c.style = next
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -443,8 +445,7 @@ func (c *Controller) SetUseSelection(sel bool) {
 	c.useSelection = sel
 	c.wordCount = markdown.ExportWordCount(c.activeDocLocked())
 	c.flushWatermarkPendingLocked()
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -466,8 +467,7 @@ func (c *Controller) ShowTitle() bool {
 func (c *Controller) ToggleShowTitle() {
 	c.mu.Lock()
 	c.showTitle = !c.showTitle
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -486,8 +486,7 @@ func (c *Controller) Watermark() bool {
 func (c *Controller) ToggleWatermark() {
 	c.mu.Lock()
 	c.watermark = !c.watermark
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -510,8 +509,7 @@ func (c *Controller) SetWatermarkText(text string) {
 		return
 	}
 	c.watermarkText = text
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -585,8 +583,7 @@ func (c *Controller) ToggleAIDeco() {
 		return
 	}
 	c.aiDeco = !c.aiDeco
-	c.exportDataRev++
-	clear(c.cachedExports)
+	c.invalidateExportLocked()
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
@@ -658,14 +655,25 @@ func (c *Controller) Render(ctx *ui.Context) {
 		clear(c.cachedExports)
 		c.queuePreviewLocked()
 	}
-	c.mu.Unlock()
-
-	// Keyboard shortcuts: Esc close, Cmd+C copy, Cmd+S save (disabled while editing text inputs).
-	c.mu.Lock()
+	// Leave keyboard navigation and Escape to the size menu while it is open.
+	c.syncSizeKeyLocked()
+	resumeSave := c.pngSave.pending && c.sizeLabel != ""
+	if resumeSave {
+		c.pngSave.pending = false
+		if c.pngSave.large {
+			c.pngSave.menu = true
+			c.pngCursor = 0
+			resumeSave = false
+		}
+	}
+	menuOpen := c.pngSave.menu
 	inputFocused := c.inputFocused
 	c.inputFocused = false
 	c.mu.Unlock()
-	if !inputFocused {
+	if resumeSave {
+		c.triggerSave()
+	}
+	if !inputFocused && !menuOpen {
 		switch {
 		case ctx.Shortcut(0, ui.KeyEscape):
 			c.Close()
@@ -693,7 +701,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	notice := c.notice
 	savedPath := c.savedPath
 	copied := c.copied
-	busy := c.actionRunning
+	busy := c.actionRunning || c.pngSave.pending
 	metrics := c.metricsLocked()
 	c.mu.Unlock()
 
@@ -1109,14 +1117,7 @@ func (c *Controller) renderSidebar(
 			}
 
 			ui.Column(ctx.Key("export-footer-actions")).FillWidth().Gap(theme.Space8).Children(func() {
-				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Children(func() {
-					saveLbl := saveButtonLabel(format)
-					saveBtn := renderFooterButton(ctx, pal, "export-save", saveLbl, icons.Download, true, busy)
-					if saveBtn.Clicked() {
-						c.triggerSave()
-					}
-				})
-
+				c.renderSaveButton(ctx, pal, format, busy)
 				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					copyIcon := icons.Copy
 					copyLbl := theme.Tr("复制", "Copy")
@@ -1545,17 +1546,39 @@ type exportSizeKey struct {
 
 type exportMetrics struct{ words, reading, size string }
 
-func (c *Controller) metricsLocked() exportMetrics {
-	key := exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}
+func (c *Controller) currentSizeKeyLocked() exportSizeKey {
+	return exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}
+}
+
+// Explicit changes to the document or export options cancel any pending save.
+// A background font or decoration refresh only restarts sizing.
+func (c *Controller) invalidateExportLocked() {
+	c.exportDataRev++
+	clear(c.cachedExports)
+	c.pngSave = pngSaveState{}
+}
+
+func (c *Controller) syncSizeKeyLocked() {
+	key := c.currentSizeKeyLocked()
 	if key != c.sizeKey {
 		if c.sizeCancel != nil {
 			c.sizeCancel()
 		}
 		c.sizeKey, c.sizeLabel = key, ""
+		c.pngSave = pngSaveState{pending: c.pngSave.pending}
 	}
-	if c.sizeLabel == "" && !c.sizeRunning && !c.previewRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil {
+}
+
+func (c *Controller) metricsLocked() exportMetrics {
+	c.syncSizeKeyLocked()
+	key := c.sizeKey
+	if c.sizeLabel == "" && !c.sizeRunning && (!c.previewRunning || c.format == model.ExportPNG) && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil {
 		c.sizeRunning = true
-		time.AfterFunc(350*time.Millisecond, func() { c.measureExportSize(key) })
+		if c.format == model.ExportPNG {
+			go c.measureExportSize(key)
+		} else {
+			time.AfterFunc(350*time.Millisecond, func() { c.measureExportSize(key) })
+		}
 	}
 	words := fmt.Sprintf(theme.Tr("%s 字", "%s words"), fmtInt(c.wordCount))
 	if c.wordCount == 1 {
@@ -1563,6 +1586,9 @@ func (c *Controller) metricsLocked() exportMetrics {
 	}
 	minutes := (c.wordCount + 239) / 240
 	size := c.sizeLabel
+	if c.pngSave.small {
+		size = c.pngSave.smallLabel
+	}
 	if size == "" {
 		size = theme.Tr("计算中…", "Sizing…")
 	}
@@ -1573,26 +1599,52 @@ func (c *Controller) metricsLocked() exportMetrics {
 // let the next redraw schedule the latest options after rapid edits.
 func (c *Controller) measureExportSize(key exportSizeKey) {
 	c.mu.Lock()
-	current := func() bool { return c.open && key == (exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}) }
-	if current() && !c.actionRunning {
-		req := c.requestLocked()
-		ctx, cancel := context.WithCancel(context.Background())
-		c.sizeCancel = cancel
-		c.mu.Unlock()
-		data, err := c.exportBytesContext(ctx, req, req.format)
-		cancel()
-		c.mu.Lock()
+	defer func() {
+		c.sizeRunning = false
 		c.sizeCancel = nil
-		if current() && key == c.sizeKey && err != context.Canceled {
-			c.sizeLabel = "—"
-			if err == nil {
-				c.sizeLabel = bui.FormatBytesIEC(uint64(len(data)))
-			}
-		}
+		c.mu.Unlock()
+		c.notifyRedraw()
+	}()
+	current := func() bool { return c.open && key == c.sizeKey && key == c.currentSizeKeyLocked() }
+	if !current() || c.actionRunning {
+		return
 	}
-	c.sizeRunning = false
+	req := c.requestLocked()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.sizeCancel = cancel
+	c.mu.Unlock()
+	data, err := c.exportBytesContext(ctx, req, req.format)
+	c.mu.Lock()
+	if !current() || ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		c.sizeLabel = "—"
+		return
+	}
+	n := len(data)
+	c.sizeLabel = exportSizeLabel(req.format, n)
+	if req.format != model.ExportPNG || n <= largePNGBytes {
+		return
+	}
+
+	// Publish the original immediately. Its encoded bytes can already be
+	// saved while the smaller alternative is rendered in the background.
+	c.pngSave.large = true
 	c.mu.Unlock()
 	c.notifyRedraw()
+	req.smallPNG = true
+	small, err := c.exportBytesContext(ctx, req, req.format)
+	c.mu.Lock()
+	if !current() || ctx.Err() != nil {
+		return
+	}
+	if err != nil || len(small) >= n {
+		c.pngSave.smallFailed = true
+		return
+	}
+	c.pngSave.smallLabel = exportSizeLabel(req.format, len(small))
 }
 
 func (m exportMetrics) width(ctx *ui.Context) float32 {

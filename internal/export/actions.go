@@ -20,6 +20,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type payloadKey struct {
+	format model.ExportFormat
+	small  bool
+}
+
 type cachedExportPayload struct {
 	rev       uint64
 	fontEpoch uint64
@@ -27,6 +32,7 @@ type cachedExportPayload struct {
 }
 
 type exportRequest struct {
+	smallPNG      bool
 	doc           *model.Doc
 	notePath      string
 	format        model.ExportFormat
@@ -37,6 +43,7 @@ type exportRequest struct {
 // requestLocked captures the current options and the immutable document snapshot.
 func (c *Controller) requestLocked() exportRequest {
 	return exportRequest{
+		smallPNG:      c.format == model.ExportPNG && c.sizeKey == c.currentSizeKeyLocked() && c.pngSave.small,
 		doc:           c.activeDocLocked(),
 		notePath:      c.notePath,
 		format:        c.format,
@@ -52,10 +59,11 @@ func (c *Controller) exportBytes(req exportRequest, format model.ExportFormat) (
 func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, format model.ExportFormat) ([]byte, error) {
 	// Media permissions and file identity can change while the export panel is open.
 	cacheable := format == model.ExportMarkdown || !hasExportMedia(req.doc)
+	key := payloadKey{format, format == model.ExportPNG && req.smallPNG}
 	startEpoch := theme.FontEpoch()
 	if cacheable {
 		c.mu.Lock()
-		entry, ok := c.cachedExports[format]
+		entry, ok := c.cachedExports[key]
 		current := c.exportDataRev == req.exportDataRev &&
 			entry.rev == req.exportDataRev &&
 			entry.fontEpoch == startEpoch
@@ -73,7 +81,9 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	}
 	var raw []byte
 	var err error
-	if format == model.ExportPNG {
+	if key.small {
+		raw, err = markdown.ExportSmallPNGContext(ctx, req.doc, req.notePath, prefs)
+	} else if format == model.ExportPNG {
 		raw, err = markdown.ExportPNGContext(ctx, req.doc, req.notePath, prefs)
 	} else {
 		raw, err = markdown.ExportDocument(req.doc, req.notePath, format, prefs)
@@ -86,9 +96,9 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	c.mu.Lock()
 	if cacheable && c.open && c.exportDataRev == req.exportDataRev && endEpoch == startEpoch {
 		if c.cachedExports == nil {
-			c.cachedExports = make(map[model.ExportFormat]cachedExportPayload)
+			c.cachedExports = make(map[payloadKey]cachedExportPayload)
 		}
-		c.cachedExports[format] = cachedExportPayload{
+		c.cachedExports[key] = cachedExportPayload{
 			rev:       req.exportDataRev,
 			fontEpoch: startEpoch,
 			data:      raw,
@@ -214,8 +224,16 @@ func (c *Controller) saveRequest(req exportRequest, outPath string) error {
 			c.savedPath = ""
 		} else {
 			c.savedPath = outPath
-			c.exportDir = filepath.Dir(outPath)
-			c.savePreferencesLocked()
+			if req.format == model.ExportPNG && c.saving {
+				const confirmation = 1500 * time.Millisecond
+				c.pngSave.savedSize = exportSizeLabel(req.format, len(data))
+				c.pngSave.savedUntil = time.Now().Add(confirmation)
+				time.AfterFunc(confirmation, c.notifyRedraw)
+			}
+			if dir := filepath.Dir(outPath); dir != c.exportDir {
+				c.exportDir = dir
+				c.savePreferencesLocked()
+			}
 			c.notice = fmt.Sprintf("%s %s", theme.Tr("已保存", "Saved"), filepath.Base(outPath))
 		}
 	}
@@ -225,12 +243,12 @@ func (c *Controller) saveRequest(req exportRequest, outPath string) error {
 }
 
 func (c *Controller) isCurrentRequestLocked(req exportRequest) bool {
-	return c.open && c.exportDataRev == req.exportDataRev && c.format == req.format
+	return c.open && c.exportDataRev == req.exportDataRev && c.format == req.format && (req.format != model.ExportPNG || c.pngSave.small == req.smallPNG)
 }
 
 func (c *Controller) triggerCopy() {
 	c.mu.Lock()
-	if !c.open || c.actionRunning {
+	if !c.open || c.actionRunning || c.pngSave.pending {
 		c.mu.Unlock()
 		return
 	}
@@ -256,7 +274,7 @@ func (c *Controller) triggerCopy() {
 
 func (c *Controller) triggerSave() {
 	c.mu.Lock()
-	if !c.open || c.actionRunning {
+	if !c.open || c.actionRunning || c.pngSave.pending {
 		c.mu.Unlock()
 		return
 	}
@@ -278,6 +296,19 @@ func (c *Controller) triggerSave() {
 		c.mu.Unlock()
 		return
 	}
+	// If sizing is still in flight, use its result before writing. A large
+	// PNG opens the choice menu instead of silently saving the original.
+	c.syncSizeKeyLocked()
+	c.pngSave.menu = false
+	c.pngSave.savedSize = ""
+	c.notice, c.savedPath = "", ""
+	if c.format == model.ExportPNG && c.sizeLabel == "" && req.doc != nil {
+		c.pngSave.pending = true
+		c.mu.Unlock()
+		c.notifyRedraw()
+		return
+	}
+	c.saving = true
 	c.actionRunning = true
 	c.mu.Unlock()
 	c.notifyRedraw()
@@ -295,13 +326,6 @@ func (c *Controller) triggerSave() {
 			c.notifyRedraw()
 			return
 		}
-		c.mu.Lock()
-		if c.isCurrentRequestLocked(req) {
-			c.notice = theme.Tr("正在保存…", "Saving…")
-			c.savedPath = ""
-		}
-		c.mu.Unlock()
-		c.notifyRedraw()
 		if err := c.saveRequest(req, chosen); err != nil {
 			_ = os.Remove(chosen)
 		} else {
@@ -324,6 +348,7 @@ func downloadsDir(fallback string) string {
 func (c *Controller) finishAction() {
 	c.mu.Lock()
 	c.actionRunning = false
+	c.saving = false
 	c.mu.Unlock()
 	c.notifyRedraw()
 }
@@ -345,7 +370,7 @@ func (c *Controller) Print() error {
 
 func (c *Controller) triggerPrint() {
 	c.mu.Lock()
-	if !c.open || c.actionRunning {
+	if !c.open || c.actionRunning || c.pngSave.pending {
 		c.mu.Unlock()
 		return
 	}

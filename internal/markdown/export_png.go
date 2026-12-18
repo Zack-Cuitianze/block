@@ -56,14 +56,50 @@ func exportPNG(doc *model.Doc, notePath string, prefs model.ExportPreferences) (
 }
 
 func ExportPNGContext(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
+	return encodePNG(ctx, doc, notePath, prefs, false)
+}
+
+// ExportSmallPNGContext redraws the same layout at half density. Never decode
+// the full-resolution PNG into a document-sized bitmap just to downsample it.
+func ExportSmallPNGContext(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
+	return encodePNG(ctx, doc, notePath, prefs, true)
+}
+
+func encodePNG(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences, small bool) ([]byte, error) {
 	prefs.Format = model.ExportPNG
 	r, err := NewExportRaster(ctx, doc, notePath, prefs)
 	if err != nil {
 		return nil, err
 	}
 	r.Scale = r.PNGScale()
+	if small {
+		r.Scale = (r.Scale + 1) / 2
+	}
 	// Keep the working set comparable to a normal 4x band, regardless of density.
 	r.BandHeight = max(1, 816*512*exportScale*exportScale/(r.Width*r.Scale*r.Scale))
+	// Paint the next strip while filtering and compressing the current one.
+	// The unbuffered handoff bounds memory and preserves row order.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	bands := make(chan *image.RGBA)
+	finished := make(chan error, 1)
+	go func() {
+		defer close(bands)
+		for top := 0; top < r.Height; top += r.BandHeight {
+			band, err := r.Band(ctx, top)
+			if err != nil {
+				finished <- err
+				return
+			}
+			select {
+			case bands <- band:
+			case <-ctx.Done():
+				finished <- ctx.Err()
+				return
+			}
+		}
+		finished <- nil
+	}()
 	var out pngStream
 	out.WriteString("\x89PNG\r\n\x1a\n")
 	var header [13]byte
@@ -79,11 +115,7 @@ func ExportPNGContext(ctx context.Context, doc *model.Doc, notePath string, pref
 	row := make([]byte, 1+width*4)
 	row[0] = 1 // PNG Sub filter
 	straight := &image.NRGBA{Pix: row[1:], Stride: width * 4, Rect: image.Rect(0, 0, width, 1)}
-	for top := 0; top < r.Height; top += r.BandHeight {
-		band, err := r.Band(ctx, top)
-		if err != nil {
-			return nil, err
-		}
+	for band := range bands {
 		opaque := band.Opaque()
 		for y := 0; y < band.Rect.Dy(); y++ {
 			if err := ctx.Err(); err != nil {
@@ -101,6 +133,9 @@ func ExportPNGContext(ctx context.Context, doc *model.Doc, notePath string, pref
 				return nil, err
 			}
 		}
+	}
+	if err := <-finished; err != nil {
+		return nil, err
 	}
 	if err := z.Close(); err != nil {
 		return nil, err
