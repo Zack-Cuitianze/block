@@ -19,30 +19,7 @@ const (
 
 var glassAtLaunch atomic.Bool
 
-var solidShellProfile atomic.Bool
-
-// SolidShellDefault selects the desktop layout before plugin startup and
-// whenever a skin only supplies colors, fonts or other surface overrides.
-// New profiles float on glass on every platform; only a Windows or Linux
-// profile that started on the solid layout keeps it.
-func SolidShellDefault() bool { return solidShellProfile.Load() }
-
-// SetSolidShellDefault is set once at startup, before the first frame.
-func SetSolidShellDefault(v bool) { solidShellProfile.Store(v) }
-
-// DefaultThemeLabel names the built-in look by what it is: glass, unless this
-// profile keeps the older solid default.
-func DefaultThemeLabel() string {
-	if SolidShellDefault() {
-		return Tr("默认", "Default")
-	}
-	return Tr("玻璃", "Glass")
-}
-
-// SolidShellPlatform reports where the solid layout used to be the default.
-func SolidShellPlatform() bool {
-	return runtime.GOOS == "windows" || runtime.GOOS == "linux"
-}
+func DefaultThemeLabel() string { return Tr("玻璃", "Glass") }
 
 // WindowGlassSupported reports whether the OS draws a window material at all.
 func WindowGlassSupported() bool {

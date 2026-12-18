@@ -58,7 +58,7 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	var options []theme.SkinChoice
 	for _, a := range s.installed {
 		m := a.Manifest
-		if !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
+		if m.ID == glassShellID || !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
 			continue
 		}
 		for _, t := range m.Contributes.Themes {
@@ -104,6 +104,10 @@ func resolveThemes(installed []InstalledApp, next *displayPreferences, strict bo
 		pair = *next.Themes
 	}
 	for i, key := range []*string{&pair.Light, &pair.Dark} {
+		// The retired glass package is identical to the built-in theme.
+		if *key == glassShellID+"/lustre-glass" {
+			*key = ""
+		}
 		if i == 1 && *key == pair.Light {
 			pair.skins[1] = pair.skins[0]
 			continue

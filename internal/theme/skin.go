@@ -408,14 +408,7 @@ func ActiveShellStyle() string {
 
 // GlassShellEnabled respects explicit shell styles on every platform.
 func GlassShellEnabled() bool {
-	switch ActiveShellStyle() {
-	case "glass":
-		return true
-	case "solid":
-		return false
-	default:
-		return !SolidShellDefault()
-	}
+	return ActiveShellStyle() != "solid"
 }
 
 // SkinControlsColors lets a plugin color scheme take priority without making
@@ -550,7 +543,7 @@ type SkinSwatch struct {
 }
 
 func (c SkinChoice) Swatch(dark bool) SkinSwatch {
-	glass := !SolidShellDefault()
+	glass := true
 	if c.Skin != nil && c.Skin.ShellStyle != "" {
 		glass = c.Skin.ShellStyle == "glass"
 	}

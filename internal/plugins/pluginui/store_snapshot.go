@@ -108,11 +108,6 @@ func (c *Controller) storeView(locale string) *storeViewSnapshot {
 	list := make([]scored, 0, len(base.items))
 	for _, it := range base.items {
 		entry := it.entry
-		// Vellum already has its own Settings entry on these platforms.
-		// Keep it searchable, and expose updates and reinstalls normally.
-		if query == "" && plugins.IsDefaultShell(entry.ID) && it.isInstalled && !storeEntryHasUpdate(entry, it.installed) {
-			continue
-		}
 		if c.storeSource != "" && c.storeSource != it.source {
 			continue
 		}

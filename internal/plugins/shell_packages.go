@@ -52,37 +52,10 @@ func init() {
 		case "glass":
 			glassShellID = entry.ID
 		}
-		// macOS lists Vellum from the store and has no separate glass package.
-		if !theme.SolidShellPlatform() {
-			continue
-		}
-		RegisterBuiltinCatalogApp(entry, shellPackages, dir)
 	}
 }
 
-// IsDefaultShell reports whether the catalog item ships preinstalled.
-func IsDefaultShell(id string) bool {
-	return theme.SolidShellPlatform() && id != "" && id == solidShellID
-}
-
-const (
-	shellMarker      = ".shell-initialized"
-	glassShellMarker = ".shell-glass-default"
-)
-
-// solidShellProfile reports a Windows or Linux profile created while the
-// solid layout was the default. It keeps that layout; everyone else starts
-// on glass and picks Vellum explicitly.
-func solidShellProfile(dataRoot string) bool {
-	if !theme.SolidShellPlatform() {
-		return false
-	}
-	if _, err := os.Lstat(filepath.Join(dataRoot, shellMarker)); err != nil {
-		return false
-	}
-	_, err := os.Lstat(filepath.Join(dataRoot, glassShellMarker))
-	return errors.Is(err, os.ErrNotExist)
-}
+const shellMarker = ".shell-initialized"
 
 // Only offer the default once per profile. Keep the marker outside the
 // cache and package directories so clearing the cache or uninstalling a
@@ -114,15 +87,10 @@ func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp 
 	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
 		return installed
 	}
-	// Record the glass default first: a crash in between leaves a fresh profile.
-	if err := os.Mkdir(filepath.Join(s.DataRoot, glassShellMarker), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		files.LogErrorf("record default appearance: %v", err)
-		return installed
-	}
 	install := true
 	for _, app := range installed {
 		m := app.Manifest
-		if m.ID == solidShellID || m.ID == glassShellID || (app.Enabled && m.Contributes != nil && len(m.Contributes.Themes) > 0) {
+		if m.ID == solidShellID || (m.ID != glassShellID && app.Enabled && m.Contributes != nil && len(m.Contributes.Themes) > 0) {
 			install = false
 			break
 		}

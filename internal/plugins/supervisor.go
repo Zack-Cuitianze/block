@@ -350,7 +350,6 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 		Hidden:    map[string]bool{},
 		Themes:    &themePair{},
 	})
-	theme.SetSolidShellDefault(solidShellProfile(sm.DataRoot))
 	if cfg.DeferredInit {
 		ApplyCachedStartupSkin(cfg.AppDataDir)
 		return s
