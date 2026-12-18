@@ -139,7 +139,7 @@ func renderTerminalHTMLCodeBlock(b *model.Block) string {
 func terminalHTMLEnd(c *htmlDecoCtx) string {
 	fileName := terminalHTMLFileName(c)
 	words := countDocStats(c.Blocks).words
-	info := fmt.Sprintf("%d 字 · utf-8", words)
+	info := exportWordCountLabel(words) + "  utf-8"
 	if c.Watermark {
 		if wm := c.Vars.expand("{watermark}"); wm != "" {
 			info = fmt.Sprintf("%s · %s", escapeHTMLText(wm), info)

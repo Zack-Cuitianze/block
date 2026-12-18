@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"block/internal/model"
+	"block/internal/theme"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -250,5 +251,5 @@ func inkSealChar(sc *exportScene) string {
 			return date[2:4]
 		}
 	}
-	return "印"
+	return theme.Tr("印", "B")
 }

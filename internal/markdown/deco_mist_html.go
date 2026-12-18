@@ -59,7 +59,7 @@ func mistHTMLTop(c *htmlDecoCtx) string {
 	}
 	stats := countDocStats(c.Blocks)
 	if stats.words > 0 {
-		labels = append(labels, fmt.Sprintf("%d 字", stats.words))
+		labels = append(labels, exportWordCountLabel(stats.words))
 	}
 	dateStr := c.Vars.expand("{date}")
 	if len(labels) == 0 && dateStr == "" {

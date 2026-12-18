@@ -468,7 +468,7 @@ func terminalOverDeco(p *ui.Painter, sc *exportScene, from, to float32) {
 			_, ph := pLay.Size()
 			p.TextLayout(pLay, cr.X+cr.W-pctW, barY+(data.statusBarH-ph)*0.5, pathCol)
 
-			infoTxt := fmt.Sprintf("%d 字 · utf-8", data.wordCount)
+			infoTxt := exportWordCountLabel(data.wordCount) + "  utf-8"
 			if data.showWatermark && data.watermarkText != "" {
 				infoTxt = fmt.Sprintf("%s · %s", data.watermarkText, infoTxt)
 			}

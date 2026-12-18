@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"block/internal/model"
+	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func PaintMonoThumb(p *ui.Painter, r ui.Rect, layout model.MonoLayout, radius fl
 			p.Fill(r, rgbHex(0xfaf8f3), radius)
 			p.Line(x, y+8, x+w, y+8, 2, ink)
 			p.Line(x, y+11, x+w, y+11, 1, ink)
-			paintThumbText(p, "书页", fontSerif, 15, 700, x, y+15, ink)
+			paintThumbText(p, theme.Tr("书页", "Page"), fontSerif, 15, 700, x, y+15, ink)
 			p.Line(x, y+39, x+w*.86, y+39, 1.5, muted)
 			p.Line(x, y+45, x+w*.58, y+45, 1, muted)
 		case model.MonoB:
@@ -30,13 +31,13 @@ func PaintMonoThumb(p *ui.Painter, r ui.Rect, layout model.MonoLayout, radius fl
 			paintInkDiamond(p, cx, y+12, 4, ink)
 			paintInkDiamond(p, cx-9, y+12, 2, ink)
 			paintInkDiamond(p, cx+9, y+12, 2, ink)
-			paintThumbCentered(p, "菱花", fontSerif, 15, 600, r.X, y+19, r.W, ink)
+			paintThumbCentered(p, theme.Tr("菱花", "Gem"), fontSerif, 15, 600, r.X, y+19, r.W, ink)
 			p.Line(cx-12, y+44, cx+12, y+44, 1, muted)
 		case model.MonoC:
 			white := rgbHex(0xffffff)
 			p.Fill(r, white, radius)
 			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: 34}, ink, 0)
-			paintThumbText(p, "刊头", fontSans, 16, 800, x, y+7, white)
+			paintThumbText(p, theme.Tr("刊头", "Press"), fontSans, 16, 800, x, y+7, white)
 			p.Fill(ui.Rect{X: x, Y: y + 41, W: 8, H: 8}, ink, 0)
 			p.Line(x+13, y+45, x+w*.87, y+45, 2, muted)
 		}

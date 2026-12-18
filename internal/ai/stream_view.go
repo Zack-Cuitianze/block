@@ -1636,6 +1636,32 @@ func thinkParagraphs(raw string) []string {
 	return paras
 }
 
+func processStepTitle(st model.ProcessStep) string {
+	if st.Kind == model.ToolKindThink {
+		if st.Title != "" && isGenericThinkTitle(st.Title) {
+			return theme.Tr("思考过程", "Thinking")
+		}
+		return st.Title
+	}
+	name := st.ToolName
+	if name == "" {
+		// Older MCP steps have no ToolName.
+		switch st.Title {
+		case "查找 MCP 工具", "Find MCP tools":
+			name = "searchMCPTools"
+		case "调用 MCP 工具", "Run MCP tool":
+			name = "callMCPTool"
+		default:
+			return st.Title
+		}
+	}
+	zh, en := processToolTitles(name)
+	if st.Title == zh || st.Title == en {
+		return theme.Tr(zh, en)
+	}
+	return st.Title
+}
+
 func isGenericThinkTitle(title string) bool {
 	switch strings.ToLower(strings.TrimSpace(title)) {
 	case "", "思考过程", "思考", "正在思考", "正在思考…", "thinking", "thinking...", "thinking…", "thought", "reasoning":
@@ -1667,7 +1693,7 @@ func truncateThinkPreview(paras []string, maxLines, maxRunes int) string {
 
 func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, group ui.Element, turnKey string, idx int, st model.ProcessStep) {
 	paras := thinkParagraphs(st.Detail)
-	title := strings.TrimSpace(st.Title)
+	title := strings.TrimSpace(processStepTitle(st))
 	showTitle := title != "" && (!isGenericThinkTitle(title) || len(paras) == 0)
 	if !showTitle && len(paras) == 0 {
 		return
@@ -1811,10 +1837,11 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 	stepFailed := (outcome == "failed" && !st.Done) || inferredFail
 	stepStopped := outcome == "stopped" && !st.Done
 
+	title := processStepTitle(st)
 	chipID := fmt.Sprintf("ai-process-tool-chip-%d", curToolIdx)
 	row := ui.ButtonBase(cUI.Key(chipID + "-" + turnKey)).
 		FillWidth().MinHeight(theme.HeightCompact).PaddingX(theme.Space6).Gap(theme.Space8).
-		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title)
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(title)
 	// Scrolling a group into view must not replay the entry animation.
 	if !virtual {
 		row.Transition(probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)))
@@ -1862,7 +1889,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.Text).Grow(1).MinWidth(0)
 		} else {
-			stepTitle := bui.LiveFadeText(cUI.Key("step-title"), st.Title).
+			stepTitle := bui.LiveFadeText(cUI.Key("step-title"), title).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightControl).TextColor(titleCol).Shrink(0)
 			if detail == "" {
@@ -1956,7 +1983,7 @@ func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, tu
 			}
 			statusTool, statusTail := strings.TrimSpace(st.ToolName), ""
 			if statusTool == "" && rawDetail == "" {
-				statusTail = strings.TrimSpace(st.Title)
+				statusTail = strings.TrimSpace(title)
 			}
 
 			ui.Row(cUI.Key("step-detail-status")).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
@@ -2046,7 +2073,7 @@ func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, li
 			} else {
 				icons.DrawStroke(cUI, processStepIcon(live), theme.IconInline, pal.TextSecondary)
 			}
-			bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
+			bui.ShimmerText(cUI, processStepTitle(live), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
 				Shrink(1).MinWidth(0).Clip()
 			detail := processRowDetail(row, live)
 			if detail != "" {

@@ -2167,19 +2167,68 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 	return waitingQuestion, false
 }
 
+// Titles are persisted in chat history. Match only built-in labels so custom
+// tool titles, generated text and step details remain in their original language.
+func processToolTitles(name string) (zh, en string) {
+	switch name {
+	case "get_plugin_guide":
+		return "查阅插件参考", "Read plugin guide"
+	case "install_dev_plugin":
+		return "构建并安装插件", "Build & install plugin"
+	case "get_plugin_status":
+		return "自检插件状态", "Check plugin status"
+	case "reload_plugin":
+		return "重新加载插件", "Reload plugin"
+	case "open_plugin_settings":
+		return "打开插件设置", "Open plugin settings"
+	case "run_plugin_command":
+		return "请求执行插件命令", "Request plugin command"
+	case "list_dev_plugins", "list_installed_plugins":
+		return "查看本地插件", "List local plugins"
+	case "readLocalFile":
+		return "读取本机文件", "Read local file"
+	case "runShell":
+		return "执行本机命令", "Run local command"
+	case "loadSkill":
+		return "加载工作区技能", "Load skill"
+	case "listPages", "listNotebookFiles":
+		return "扫描笔记本目录", "List notebook files"
+	case "searchNotes":
+		return "搜索笔记", "Search notes"
+	case "readPage", "readNote":
+		return "读取笔记", "Read note"
+	case "askUserQuestion", "askQuestion":
+		return "向用户确认", "Ask user"
+	case "executeBatchPlan":
+		return "生成变更计划", "Prepare batch plan"
+	case "webSearch":
+		return "联网搜索", "Web search"
+	case "webFetch":
+		return "读取网页", "Read web page"
+	case "searchMCPTools":
+		return "查找 MCP 工具", "Find MCP tools"
+	case "callMCPTool":
+		return "调用 MCP 工具", "Run MCP tool"
+	case "bash":
+		return "执行命令", "Run command"
+	case "fileChange":
+		return "修改文件", "Edit file"
+	}
+	return name, name
+}
+
 func processStepForTool(name, rawArgs string) model.ProcessStep {
 	if short, ok := trimBlockMCPToolPrefix(name); ok {
 		name = short
 	}
 	var args map[string]any
 	_ = json.Unmarshal([]byte(rawArgs), &args)
+	title := theme.Tr(processToolTitles(name))
 	switch name {
 	case "searchMCPTools", "callMCPTool":
-		title := theme.Tr("查找 MCP 工具", "Find MCP tools")
 		detail, _ := args["query"].(string)
 		kind := model.ToolKindRead
 		if name == "callMCPTool" {
-			title = theme.Tr("调用 MCP 工具", "Run MCP tool")
 			detail, _ = args["name"].(string)
 			kind = model.ToolKindRun
 		}
@@ -2189,7 +2238,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("查阅插件参考", "Read plugin guide"),
+			Title:    title,
 			Detail:   topic,
 			ToolName: name,
 			Done:     true,
@@ -2199,7 +2248,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindWrite,
-			Title:    theme.Tr("构建并安装插件", "Build & install plugin"),
+			Title:    title,
 			Detail:   id,
 			ToolName: name,
 			Done:     true,
@@ -2209,7 +2258,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("自检插件状态", "Check plugin status"),
+			Title:    title,
 			Detail:   id,
 			ToolName: name,
 			Done:     true,
@@ -2219,7 +2268,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("重新加载插件", "Reload plugin"),
+			Title:    title,
 			Detail:   id,
 			ToolName: name,
 			Done:     true,
@@ -2229,7 +2278,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("打开插件设置", "Open plugin settings"),
+			Title:    title,
 			Detail:   id,
 			ToolName: name,
 			Done:     true,
@@ -2237,14 +2286,14 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 	case "run_plugin_command":
 		return model.ProcessStep{
 			ID: fmt.Sprintf("tool-%d", time.Now().UnixNano()), Kind: model.ToolKindRun,
-			Title: theme.Tr("请求执行插件命令", "Request plugin command"), Detail: fmt.Sprintf("%v / %v", args["id"], args["command_id"]),
+			Title: title, Detail: fmt.Sprintf("%v / %v", args["id"], args["command_id"]),
 			ToolName: name, Done: true,
 		}
 	case "list_dev_plugins", "list_installed_plugins":
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("查看本地插件", "List local plugins"),
+			Title:    title,
 			ToolName: name,
 			Done:     true,
 		}
@@ -2253,7 +2302,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("读取本机文件", "Read local file"),
+			Title:    title,
 			Detail:   p,
 			ToolName: name,
 			Done:     true,
@@ -2263,7 +2312,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("执行本机命令", "Run local command"),
+			Title:    title,
 			Detail:   cmd,
 			ToolName: name,
 			Done:     true,
@@ -2273,7 +2322,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("加载工作区技能", "Load skill"),
+			Title:    title,
 			Detail:   sk,
 			ToolName: name,
 			Done:     true,
@@ -2282,7 +2331,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("扫描笔记本目录", "List notebook files"),
+			Title:    title,
 			ToolName: name,
 			Done:     true,
 		}
@@ -2291,7 +2340,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("搜索笔记", "Search notes"),
+			Title:    title,
 			Detail:   q,
 			ToolName: name,
 			Done:     true,
@@ -2305,7 +2354,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("读取笔记", "Read note"),
+			Title:    title,
 			Detail:   p + ".md",
 			ToolName: name,
 			FileRef:  p,
@@ -2315,7 +2364,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("向用户确认", "Ask user"),
+			Title:    title,
 			ToolName: name,
 			Done:     true,
 		}
@@ -2327,7 +2376,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindWrite,
-			Title:    theme.Tr("生成变更计划", "Prepare batch plan"),
+			Title:    title,
 			Detail:   sum,
 			ToolName: name,
 			Done:     true,
@@ -2337,7 +2386,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRun,
-			Title:    theme.Tr("联网搜索", "Web search"),
+			Title:    title,
 			Detail:   q,
 			ToolName: name,
 			Done:     true,
@@ -2347,7 +2396,7 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 		return model.ProcessStep{
 			ID:       fmt.Sprintf("tool-%d", time.Now().UnixNano()),
 			Kind:     model.ToolKindRead,
-			Title:    theme.Tr("读取网页", "Read web page"),
+			Title:    title,
 			Detail:   u,
 			ToolName: name,
 			Done:     true,

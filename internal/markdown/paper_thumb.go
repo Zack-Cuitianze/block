@@ -12,6 +12,7 @@ import (
 
 type themeThumbCacheKey struct {
 	theme model.ExportTheme
+	lang  model.LanguageMode
 	w     int
 	h     int
 	epoch uint64
@@ -33,6 +34,7 @@ const themeThumbScale = float32(2)
 func makeThemeThumbKey(t model.ExportTheme, w, h float32, epoch uint64) themeThumbCacheKey {
 	return themeThumbCacheKey{
 		theme: t,
+		lang:  theme.Language(),
 		w:     int(math.Round(float64(w * themeThumbScale))),
 		h:     int(math.Round(float64(h * themeThumbScale))),
 		epoch: epoch,
@@ -174,22 +176,22 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.Transform(ui.Rotation(-2), cx, cy, func() {
 				p.Shadow(card, 2, 0, 2, 4, 0, rgbaHex(0x5a3c0a, 0.18))
 				p.Fill(card, spec.InnerCanvas, 2)
-				paintThumbText(p, "手写便签", fontKai, 13, 400, card.X+8, card.Y+8, spec.Title)
+				paintThumbText(p, theme.Tr("手写便签", "Memo"), fontKai, 13, 400, card.X+8, card.Y+8, spec.Title)
 				paintWaveLine(p, card.X+8, card.Y+28, minFloat32(54, card.W-16), 2, 9, 1.4, spec.Accent)
 			})
 			paintWashiStrip(p, cx+2, card.Y, 32, 9, 3, rgbaHex(0xf0b45a, 0.65))
 
 		case model.ExportThemeRiso:
 			p.Fill(ui.Rect{X: r.X + 12, Y: r.Y + 15, W: minFloat32(76, r.W-24), H: 24}, rgbaHex(0xff5aa8, 0.36), 0)
-			paintThumbText(p, "孔版", fontSans, 17, 900, r.X+17, r.Y+14, rgbaHex(0xff5aa8, 0.65))
-			paintThumbText(p, "孔版", fontSans, 17, 900, r.X+15, r.Y+12, spec.Accent)
+			paintThumbText(p, theme.Tr("孔版", "Riso"), fontSans, 17, 900, r.X+17, r.Y+14, rgbaHex(0xff5aa8, 0.65))
+			paintThumbText(p, theme.Tr("孔版", "Riso"), fontSans, 17, 900, r.X+15, r.Y+12, spec.Accent)
 			paintThumbText(p, "01", fontMono, 9, 600, r.X+r.W-22, r.Y+r.H-15, spec.Accent)
 			// Mini corner registration dots.
 			p.FillPath((&ui.Path{}).Circle(r.X+7, r.Y+7, 2), spec.Accent)
 			p.FillPath((&ui.Path{}).Circle(r.X+r.W-7, r.Y+7, 2), spec.Accent2)
 
 		case model.ExportThemePress:
-			paintThumbCentered(p, "报 刊", fontSerif, 14, 900, r.X, r.Y+6, r.W, spec.Title)
+			paintThumbCentered(p, theme.Tr("报 刊", "Press"), fontSerif, 14, 900, r.X, r.Y+6, r.W, spec.Title)
 			ry := r.Y + 25
 			p.Fill(ui.Rect{X: r.X + 10, Y: ry, W: r.W - 20, H: 2}, spec.Title, 0)
 			p.Line(r.X+10, ry+4, r.X+r.W-10, ry+4, 0.7, spec.Title)
@@ -208,8 +210,8 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 		case model.ExportThemePoster:
 			f := ui.Font{Family: fontSans, Size: 24, Weight: 900, LineHeight: 1.05}
 			lay := ui.ShapeRichTextWith([]ui.Span{
-				{Text: "大", Font: fontSans, Size: 24, Weight: 900, Color: spec.Title},
-				{Text: "字", Font: fontSans, Size: 24, Weight: 900, Color: spec.Canvas, Background: spec.Accent, PaddingX: 3, PaddingY: 1},
+				{Text: theme.Tr("大", "A"), Font: fontSans, Size: 24, Weight: 900, Color: spec.Title},
+				{Text: theme.Tr("字", "a"), Font: fontSans, Size: 24, Weight: 900, Color: spec.Canvas, Background: spec.Accent, PaddingX: 3, PaddingY: 1},
 			}, f, ui.TextShape{Width: r.W - 16})
 			p.TextLayout(lay, r.X+10, r.Y+8, spec.Title)
 			// Mini barcode at bottom-left.
@@ -223,7 +225,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 
 		case model.ExportThemeBrief:
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 3}, spec.Accent, 0)
-			paintThumbText(p, "简报", fontSerif, 14, 700, r.X+10, r.Y+9, spec.Title)
+			paintThumbText(p, theme.Tr("简报", "Brief"), fontSerif, 14, 700, r.X+10, r.Y+9, spec.Title)
 			p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + 30, W: r.W - 20, H: 1.5}, spec.Title, 0)
 			for i := 0; i < 3; i++ {
 				cx := r.X + 10 + float32(i)*(r.W-20)/3
@@ -255,7 +257,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			// 双线金框
 			p.Stroke(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, rgbaHex(0xc8a66a, 0.6), 0, 0.8)
 			p.Stroke(ui.Rect{X: r.X + 7, Y: r.Y + 7, W: r.W - 14, H: r.H - 14}, rgbaHex(0xc8a66a, 0.3), 0, 0.5)
-			paintThumbCentered(p, "墨 金", fontSerif, 13, 400, r.X+8, r.Y+18, r.W-16, spec.Title)
+			paintThumbCentered(p, theme.Tr("墨 金", "Ink"), fontSerif, 13, 400, r.X+8, r.Y+18, r.W-16, spec.Title)
 			// 标题下金色细线+菱形
 			cx := r.X + r.W*0.5
 			p.Line(cx-18, r.Y+38, cx-4, r.Y+38, 0.8, spec.Accent)
@@ -265,7 +267,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			// 右上朱红小印章
 			sr := ui.Rect{X: r.X + r.W - 22, Y: r.Y + 12, W: 11, H: 11}
 			p.Stroke(sr, rgbHex(0xc04632), 1.5, 1)
-			paintThumbCentered(p, "墨", fontSerif, 7, 700, sr.X, sr.Y+1.5, sr.W, rgbHex(0xd0533e))
+			paintThumbCentered(p, theme.Tr("墨", "I"), fontSerif, 7, 700, sr.X, sr.Y+1.5, sr.W, rgbHex(0xd0533e))
 
 		case model.ExportThemeKraft:
 			grid := rgbaHex(0xd6b05c, 0.12)
@@ -281,7 +283,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			rx := r.X + r.W - 20
 			rib := (&ui.Path{}).MoveTo(rx, r.Y+5).LineTo(rx+8, r.Y+5).LineTo(rx+8, r.Y+24).LineTo(rx+4, r.Y+20).LineTo(rx, r.Y+24).Close()
 			p.FillPath(rib, rgbHex(0x8e2f24))
-			paintThumbText(p, "黑卡", fontKai, 14, 400, r.X+12, r.Y+18, spec.Title)
+			paintThumbText(p, theme.Tr("黑卡", "Card"), fontKai, 14, 400, r.X+12, r.Y+18, spec.Title)
 			// 红色火漆印
 			scx, scy := r.X+r.W-26, r.Y+36
 			p.FillPath((&ui.Path{}).Circle(scx, scy, 8), rgbHex(0x9e2b1f))
@@ -310,7 +312,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.Line(r.X+5, r.Y+5, r.X+5, r.Y+11, 1.2, spec.Accent2)
 			f := ui.Font{Family: fontSans, Size: 15, Weight: 800, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{
-				{Text: "夜 ", Font: fontSans, Size: 15, Weight: 800, Color: spec.Title, Shadow: ui.NewTextShadow(0, 0, 6, spec.Accent.Alpha(0.5))},
+				{Text: theme.Tr("夜 ", "✦ "), Font: fontSans, Size: 15, Weight: 800, Color: spec.Title, Shadow: ui.NewTextShadow(0, 0, 6, spec.Accent.Alpha(0.5))},
 				{Text: "NEON", Font: fontSans, Size: 15, Weight: 800, Color: spec.Accent, Shadow: ui.NewTextShadow(0, 0, 8, spec.Accent.Alpha(0.8))},
 			}, f, ui.TextShape{Width: r.W - 20})
 			p.TextLayout(lay, r.X+10, r.Y+14, spec.Title)
@@ -325,7 +327,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			// Mini REC dot at top-right
 			p.Fill(ui.Rect{X: r.X + r.W - 14, Y: r.Y + 15, W: 4, H: 4}, spec.Accent, 2)
 			paintThumbText(p, "SC.01", fontMono, 7.5, 500, r.X+10, r.Y+14, spec.Accent)
-			paintThumbText(p, "暗房", fontSerif, 14, 600, r.X+10, r.Y+25, spec.Title)
+			paintThumbText(p, theme.Tr("暗房", "Film"), fontSerif, 14, 600, r.X+10, r.Y+25, spec.Title)
 
 		case model.ExportThemeNight:
 			p.FillRadialGradient(r, ui.RadialGradient{
@@ -343,7 +345,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.Shadow(card, 8, 0, 3, 8, 0, rgbaHex(0x000000, 0.4))
 			p.Fill(card, spec.InnerCanvas, 8)
 			paintCrescentMoon(p, r.X+r.W-14, r.Y+6, 0.55, 0.9, spec.Accent)
-			paintThumbText(p, "夜读", fontSerif, 12.5, 600, card.X+9, card.Y+5, spec.Title)
+			paintThumbText(p, theme.Tr("夜读", "Night"), fontSerif, 12.5, 600, card.X+9, card.Y+5, spec.Title)
 			f := ui.Font{Family: fontSerif, Size: 8.5, Italic: true, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{{
 				Text: "quiet page", Font: fontSerif, Size: 8.5, Italic: true,
@@ -381,7 +383,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 
 		default: // Mono
 			p.Line(r.X+10, r.Y+8, r.X+10, r.Y+r.H-8, 0.8, spec.Title)
-			paintThumbText(p, "书页 Aa", fontSerif, 14, 600, r.X+16, r.Y+9, spec.Title)
+			paintThumbText(p, theme.Tr("书页 Aa", "Page Aa"), fontSerif, 14, 600, r.X+16, r.Y+9, spec.Title)
 			p.Line(r.X+16, r.Y+30, r.X+r.W-12, r.Y+30, 0.6, spec.Title)
 			paintThumbCentered(p, "— 12 —", fontSerif, 8.5, 400, r.X+12, r.Y+r.H-16, r.W-20, spec.Secondary)
 		}

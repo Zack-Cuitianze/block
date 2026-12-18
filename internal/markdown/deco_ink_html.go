@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"block/internal/model"
+	"block/internal/theme"
 )
 
 func init() {
@@ -119,5 +120,5 @@ func inkHTMLSealChar(c *htmlDecoCtx) string {
 	if len(date) >= 4 {
 		return date[2:4]
 	}
-	return "印"
+	return theme.Tr("印", "B")
 }

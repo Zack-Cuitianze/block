@@ -51,7 +51,7 @@ func mistScene(sc *exportScene) {
 			labels = append(labels, file)
 		}
 		if sc.vars.stats.words > 0 {
-			labels = append(labels, fmt.Sprintf("%d 字", sc.vars.stats.words))
+			labels = append(labels, exportWordCountLabel(sc.vars.stats.words))
 		}
 
 		pillFont := ui.Font{Family: fontSans, Size: 12, Weight: 500, LineHeight: 1.2}

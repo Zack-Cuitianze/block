@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"block/internal/model"
+	"block/internal/theme"
 )
 
 // applyBlockStyles gives each paper theme its own treatment of the blocks the
@@ -34,7 +35,7 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		in.StrikeColor, in.UnderColor, in.UnderThick = grey, ink, 0.5
 		in.CodeBG, in.CodeFG, in.CodeRadius = rgbaHex(0x111111, 0.06), ink, -1
 		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbHex(0x1c1b19), BorderW: 0.5, Radius: 0.01,
-			Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i} · ", CaptionFamily: fontSerif, CaptionItalic: true, CaptionColor: grey, CaptionCenter: true}
+			Caption: true, CaptionAlways: true, CaptionPrefix: theme.Tr("图 {i} · ", "Fig. {i}  "), CaptionFamily: fontSerif, CaptionItalic: true, CaptionColor: grey, CaptionCenter: true}
 
 	case model.ExportThemeJournal:
 		brown := rgbHex(0x6b5b44)
@@ -98,7 +99,7 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		in.StrikeColor, in.UnderColor = red, ink
 		in.CodeBG, in.CodeRadius = rgbaHex(0xffffff, 0.35), -1
 		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbHex(0x23201b), BorderW: 0.5, Radius: 0.01,
-			Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i} · ", CaptionFamily: fontSerif, CaptionColor: rgbHex(0x5a5244)}
+			Caption: true, CaptionAlways: true, CaptionPrefix: theme.Tr("图 {i} · ", "Fig. {i}  "), CaptionFamily: fontSerif, CaptionColor: rgbHex(0x5a5244)}
 
 	case model.ExportThemePoster:
 		ink, orange, paper := rgbHex(0x141414), rgbHex(0xe2471b), rgbHex(0xf2efe9)
@@ -286,5 +287,24 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0x133118), bright, 2
 		st.Image = ImageStyle{Frame: ImageFrameNone, Radius: 0.01,
 			Caption: true, CaptionPrefix: "> ", CaptionFamily: fontMonoCJK, CaptionColor: dim}
+	}
+	if theme.IsEn() && st.Callout.Custom && st.Callout.Labels[0] != "" {
+		switch s.Theme {
+		case model.ExportThemeTerminal, model.ExportThemeNeon:
+			// These themes already use English Markdown alerts.
+		case model.ExportThemeMono:
+			st.Callout.Labels = [5]string{"○ Note", "◐ Tip", "● Important", "Warning", "Caution"}
+			st.Callout.LabelW = 100
+		case model.ExportThemeKraft:
+			st.Callout.Labels = [5]string{"❋ Note", "❋ Tip", "✦ Important", "▲ Warning", "✕ Caution"}
+		case model.ExportThemeRiso, model.ExportThemePoster:
+			st.Callout.Labels = [5]string{"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"}
+		default:
+			st.Callout.Labels = [5]string{"Note", "Tip", "Important", "Warning", "Caution"}
+			if s.Theme == model.ExportThemeInk {
+				st.Callout.LabelW = 88
+				st.Callout.LabelTrack = 0.08
+			}
+		}
 	}
 }

@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"block/internal/model"
+	"block/internal/theme"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -115,7 +116,7 @@ func journalTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteSticky, Width: 330, Angle: 1.6, Family: fontKai, Size: 19, Leading: 1.7, PadX: 22, PadY: 18},
 			Code:    CodeStyle{BorderW: 1.5, Dashed: true, Label: rgbHex(0x6f8aa6)},
 			Divider: DividerStyle{Kind: DividerText, Text: "✿  ✿  ✿", Color: rgbHex(0xe0a95a)},
-			Footer:  FooterStyle{Left: "{watermark}", Right: "{dateCN}", Rule: FooterDashed, RuleColor: rgbHex(0xd8c9a4), Family: fontKai, Size: 14, Color: muted},
+			Footer:  FooterStyle{Left: "{watermark}", Right: theme.Tr("{dateCN}", "{dateEN}"), Rule: FooterDashed, RuleColor: rgbHex(0xd8c9a4), Family: fontKai, Size: 14, Color: muted},
 		},
 	})
 }
@@ -206,7 +207,7 @@ func pressTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuotePull, Family: fontSerif, Weight: 900, Size: 24, Leading: 1.5, Accent: ink, PadY: 20},
 			Code:    CodeStyle{BorderW: 0.5, Size: 12, Leading: 1.6},
 			Divider: DividerStyle{Kind: DividerText, Text: "＊　＊　＊", Color: red},
-			Footer:  FooterStyle{Left: "{watermarkPress}", Center: "第 1 版 · 共 1 版", Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontSerif, Size: 12, Track: 0.1, Color: rgbHex(0x5a5244)},
+			Footer:  FooterStyle{Left: "{watermarkPress}", Center: theme.Tr("第 1 版 · 共 1 版", "Page 1 of 1"), Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontSerif, Size: 12, Track: 0.1, Color: rgbHex(0x5a5244)},
 			Justify: true,
 		},
 	})
@@ -327,7 +328,7 @@ func briefTheme() PaperThemeSpec {
 		Radius:    4,
 		Style: PaperStyle{
 			Ornaments:  []Ornament{{Kind: OrnamentTopBar, H: 6, Color: navy}},
-			Meta:       MetaStyle{Left: "笔记 · 简报", Right: "{date}", Family: fontSans, Size: 12, Track: 0.12, Color: navy, RightColor: grey, Gap: 20},
+			Meta:       MetaStyle{Left: theme.Tr("笔记 · 简报", "Brief"), Right: "{date}", Family: fontSans, Size: 12, Track: 0.12, Color: navy, RightColor: grey, Gap: 20},
 			Title:      TitleStyle{Weight: 700, Leading: 1.3, Facts: true, Gap: 28},
 			NoTitleBar: NoTitleBarStyle{Kind: NoTitleBarTickRule, Color: navy, Color2: rule},
 			Lead:       LeadStyle{Color: rgbHex(0x2c3440), Weight: 500},
@@ -339,7 +340,7 @@ func briefTheme() PaperThemeSpec {
 			List:    ListStyle{BulletSize: 6, BulletColor: navy, NumberColor: navy, TodoBorder: grey, TodoCheck: navy, TodoFill: true},
 			Quote:   QuoteStyle{Kind: QuoteBar, BarW: 3, PadX: 18, PadY: 4},
 			Code:    CodeStyle{BorderW: 1, Size: 13.5},
-			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i}　", CaptionSize: 13, CaptionColor: grey, CaptionPrefixBold: true, CaptionPrefixColor: rgbHex(0x1f2733)},
+			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: theme.Tr("图 {i}　", "Fig. {i}  "), CaptionSize: 13, CaptionColor: grey, CaptionPrefixBold: true, CaptionPrefixColor: rgbHex(0x1f2733)},
 			Divider: DividerStyle{Color: rule},
 			Footer:  FooterStyle{Left: "{watermark}", Right: "{date}", Rule: FooterLine, RuleColor: rule, Family: fontSans, Size: 12, Color: grey},
 		},

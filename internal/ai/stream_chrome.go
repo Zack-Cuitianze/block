@@ -429,7 +429,7 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 		if !wantTags || len(toolTags) >= 4 {
 			continue
 		}
-		title := strings.TrimSpace(st.Title)
+		title := strings.TrimSpace(processStepTitle(st))
 		detail := ""
 		if title == "" {
 			detail = plainInline(st.Detail, nil, false)

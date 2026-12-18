@@ -41,7 +41,7 @@ func newTemplateVars(notePath, title, watermark string, now time.Time) templateV
 	filmWM := customWM
 	if customWM == "" {
 		wm = watermarkLabel
-		pressWM = watermarkLabel + " 编辑部 出品"
+		pressWM = watermarkLabel + theme.Tr(" 编辑部 出品", " Press")
 		filmWM = watermarkLabel + " FILM"
 	}
 	return templateVars{r: strings.NewReplacer(
@@ -120,7 +120,7 @@ func formatListOrdinal(ord int, kind NumberKind) string {
 	case NumberPadded:
 		return fmt.Sprintf("%02d", ord)
 	case NumberCJK:
-		return chineseOrdinal(ord) + "、"
+		return theme.Tr(chineseOrdinal(ord)+"、", fmt.Sprintf("%d.", ord))
 	case NumberRoman:
 		return romanOrdinal(ord) + "."
 	case NumberBare:
@@ -188,6 +188,13 @@ func (s PaperThemeSpec) resolveCallout(kind model.CalloutKind, legacy bool) (ton
 	}
 	label = orS(cs.Labels[i], title)
 	return tone, label
+}
+
+func exportWordCountLabel(n int) string {
+	if theme.IsEn() && n == 1 {
+		return "1 word"
+	}
+	return fmt.Sprintf(theme.Tr("%d 字", "%d words"), n)
 }
 
 func colorLuma(c ui.Color) float32 {
