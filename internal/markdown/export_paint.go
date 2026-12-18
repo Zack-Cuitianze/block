@@ -142,11 +142,14 @@ func fillDotPremul(img *image.RGBA, cx, cy, r float32, col color.NRGBA) {
 }
 
 // ExportRaster retains the measured scene, never a document-sized pixel buffer.
-// Band coordinates are logical pixels. Preview and PNG use identical 4x bands.
+// Band coordinates are logical pixels. The overview stays at 4x while PNG
+// can use smaller bands at a higher density for wide maps.
 type ExportRaster struct {
 	scene                     exportScene
 	tiles                     []substrateTile
 	Width, Height, BandHeight int
+	Scale                     int
+	Maps                      []ExportMap
 }
 
 func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) (*ExportRaster, error) {
@@ -161,8 +164,13 @@ func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs
 		return nil, errors.New("document dimensions outside PNG limits")
 	}
 	w, h := int(sc.width), int(math.Ceil(float64(sc.height)))
-	// Keep each band near 26 MiB even when a caller requests a wider page.
-	return &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: min(512, 816*512/w)}, nil
+	r := &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: 512, Scale: exportScale}
+	for _, b := range sc.blocks {
+		if img := b.img; img != nil && img.paintMap != nil && img.dst.W > 0 {
+			r.Maps = append(r.Maps, ExportMap{Frame: img.dst, Native: img.src, Paint: img.paintMap})
+		}
+	}
+	return r, nil
 }
 
 func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
@@ -174,18 +182,18 @@ func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
 	}
 	// Render beyond each cut so text, shadows and strokes have the same
 	// neighbours as in a single image. Only emit the non-overlapping rows.
-	const bleed = 32
+	bleed := (128 + r.Scale - 1) / r.Scale
 	bottom := min(top+r.BandHeight, r.Height)
 	start, end := max(top-bleed, 0), min(bottom+bleed, r.Height)
-	img := paintExportRaster(ctx, r.scene, start, end-start, exportScale, r.tiles)
+	img := paintExportRaster(ctx, r.scene, start, end-start, float32(r.Scale), r.tiles)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if img == nil || img.Rect.Dx() != r.Width*exportScale || img.Rect.Dy() != (end-start)*exportScale {
-		return nil, errors.New("incomplete 4x raster band")
+	if img == nil || img.Rect.Dx() != r.Width*r.Scale || img.Rect.Dy() != (end-start)*r.Scale {
+		return nil, errors.New("incomplete raster band")
 	}
-	off := (top - start) * exportScale * img.Stride
-	h := (bottom - top) * exportScale
+	off := (top - start) * r.Scale * img.Stride
+	h := (bottom - top) * r.Scale
 	return &image.RGBA{Pix: img.Pix[off : off+h*img.Stride], Stride: img.Stride, Rect: image.Rect(0, 0, img.Rect.Dx(), h)}, nil
 }
 
@@ -237,6 +245,11 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 					// Leave room for shadows, strokes and rotated cards.
 					if b.y+b.h+64 < from || b.y-64 > to {
 						continue
+					}
+					if b.img != nil && b.img.paintMap != nil {
+						img := *b.img
+						img.viewport = ui.Rect{Y: from, W: sc.width, H: to - from}
+						b.img = &img
 					}
 					for level := 0; level < b.quoteLevels; level++ {
 						x := b.quoteLeft + float32(level)*16

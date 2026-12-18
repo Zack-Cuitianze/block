@@ -25,7 +25,7 @@ type MindMapRenderFunc func(code, layout string, pal theme.Palette) (rgba *image
 var (
 	mindMapRendererMu sync.RWMutex
 	mindMapRenderer   MindMapRenderFunc
-	prepareMap        func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect))
+	prepareMap        func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect, ui.Rect))
 )
 
 // RegisterMindMapRenderer installs the visual MindMap rasterizer used by
@@ -36,7 +36,7 @@ func RegisterMindMapRenderer(fn MindMapRenderFunc) {
 	mindMapRendererMu.Unlock()
 }
 
-func RegisterMindMapPainter(fn func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect))) {
+func RegisterMindMapPainter(fn func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect, ui.Rect))) {
 	mindMapRendererMu.Lock()
 	prepareMap = fn
 	mindMapRendererMu.Unlock()
@@ -119,7 +119,7 @@ func buildPaintedMindMap(b *model.Block, bx, by, avail float32, pal PaperThemeSp
 	mindMapRendererMu.RUnlock()
 	var pageW, pageH, bw, bh int
 	var bm *ui.Bitmap
-	var paint func(*ui.Painter, ui.Rect)
+	var paint func(*ui.Painter, ui.Rect, ui.Rect)
 	if prepare != nil {
 		pageW, pageH, paint = prepare(b.Code, b.MindMapLayout, mindMapPaletteForPaper(pal))
 		if paint == nil || pageW <= 0 || pageH <= 0 {

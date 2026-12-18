@@ -143,7 +143,7 @@ func ExportPDF(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error)
 
 // PrepareMarkdownMap measures once and paints the original nodes directly into
 // each export band. No intermediate bitmap or whole-map texture is required.
-func PrepareMarkdownMap(code, layout string, pal theme.Palette) (int, int, func(*ui.Painter, ui.Rect)) {
+func PrepareMarkdownMap(code, layout string, pal theme.Palette) (int, int, func(*ui.Painter, ui.Rect, ui.Rect)) {
 	root := ParseMarkdown(code)
 	if root == nil {
 		return 0, 0, nil
@@ -153,8 +153,43 @@ func PrepareMarkdownMap(code, layout string, pal theme.Palette) (int, int, func(
 		mode = DefaultConfig().DefaultLayout
 	}
 	bounds, w, h := measureExportMap(root, sheetLayout(root, mode))
-	return w, h, func(p *ui.Painter, dst ui.Rect) {
-		PaintScene(p, root, dst, Camera{X: bounds.MinX - rasterPadDIP, Y: bounds.MinY - rasterPadDIP, Scale: dst.W / float32(w)}, PaintOptions{Palette: pal, FillBackground: true, Background: pal.Paper, ForceLabels: true, ExportMode: true})
+	return w, h, func(p *ui.Painter, dst, viewport ui.Rect) {
+		visible := dst
+		if viewport.W > 0 && viewport.H > 0 {
+			visible.X = max(dst.X, viewport.X)
+			visible.Y = max(dst.Y, viewport.Y)
+			visible.W = min(dst.X+dst.W, viewport.X+viewport.W) - visible.X
+			visible.H = min(dst.Y+dst.H, viewport.Y+viewport.H) - visible.Y
+		}
+		if visible.W <= 0 || visible.H <= 0 || dst.W <= 0 {
+			return
+		}
+		// Keep text at native size during layout, including when fitting a
+		// huge diagram would otherwise trigger the overview's minimum font.
+		s := dst.W / float32(w)
+		cam := Camera{X: bounds.MinX - rasterPadDIP, Y: bounds.MinY - rasterPadDIP, Scale: 1}
+		clip := ui.Rect{X: (visible.X - dst.X) / s, Y: (visible.Y - dst.Y) / s, W: visible.W / s, H: visible.H / s}
+		p.Transform(ui.Scaling(s, s).Then(ui.Translation(dst.X, dst.Y)), 0, 0, func() {
+			PaintScene(p, root, ui.Rect{W: float32(w), H: float32(h)}, cam, PaintOptions{Palette: pal, FillBackground: true, Background: pal.Paper, ForceLabels: true, ExportMode: true, exportClip: clip})
+		})
+	}
+}
+
+func paintExportSegments(p *ui.Painter, pts [][2]float32, width float32, col ui.Color, clip ui.Rect) {
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		if min(a[1], b[1]) > clip.Y+clip.H+width || max(a[1], b[1]) < clip.Y-width || min(a[0], b[0]) > clip.X+clip.W+width || max(a[0], b[0]) < clip.X-width {
+			continue
+		}
+		dx, dy := float64(b[0]-a[0]), float64(b[1]-a[1])
+		length := float32(math.Hypot(dx, dy))
+		if length == 0 {
+			continue
+		}
+		r := width / 2
+		p.Transform(ui.Rotation(float32(math.Atan2(dy, dx)*180/math.Pi)), a[0], a[1], func() {
+			p.Fill(ui.Rect{X: a[0] - r, Y: a[1] - r, W: length + width, H: width}, col, r)
+		})
 	}
 }
 

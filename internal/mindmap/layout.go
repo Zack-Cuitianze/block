@@ -24,15 +24,15 @@ const (
 	layoutRootLineH   float32 = 21
 	layoutBranchLineH float32 = 18
 
-	layoutTaskBox        float32 = 13
-	layoutTaskGap        float32 = 5
-	layoutLinkBadge      float32 = 16
-	layoutLinkGap        float32 = 5
-	layoutFoldStem       float32 = 8
-	layoutFoldPillH      float32 = 18
-	layoutFoldPillMinW   float32 = 24
-	layoutFoldPillPadX   float32 = 6
-	layoutActionBtnR     float32 = 7.5
+	layoutTaskBox      float32 = 13
+	layoutTaskGap      float32 = 5
+	layoutLinkBadge    float32 = 16
+	layoutLinkGap      float32 = 5
+	layoutFoldStem     float32 = 8
+	layoutFoldPillH    float32 = 18
+	layoutFoldPillMinW float32 = 24
+	layoutFoldPillPadX float32 = 6
+	layoutActionBtnR   float32 = 7.5
 )
 
 // Bounds holds the world-space bounding box of a laid-out mind map.
@@ -1910,6 +1910,8 @@ type PaintOptions struct {
 	ForceLabels bool
 	ReadOnly    bool
 	ExportMode  bool
+	// Cull offscreen nodes without changing the coordinate origin between export strips.
+	exportClip ui.Rect
 
 	// LinkStatusFn classifies a node's link target for visual badge styling.
 	LinkStatusFn func(target string) LinkStatus
@@ -1989,6 +1991,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 	visMaxX := cam.X + r.W/scale + margin
 	visMinY := cam.Y - margin
 	visMaxY := cam.Y + r.H/scale + margin
+	if clip := opt.exportClip; clip.W > 0 && clip.H > 0 {
+		visMinX += clip.X / scale
+		visMinY += clip.Y / scale
+		visMaxX = cam.X + (clip.X+clip.W)/scale + margin
+		visMaxY = cam.Y + (clip.Y+clip.H)/scale + margin
+	}
 
 	wxToScreen := func(wx float32) float32 { return r.X + (wx-cam.X)*scale }
 	wyToScreen := func(wy float32) float32 { return r.Y + (wy-cam.Y)*scale }
@@ -2064,7 +2072,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				if m != nil && m.born.After(start) {
 					start = m.born
 				}
-				paintColumnLink(p, n, cam, r, look, col, motionPhase(now, start, branchDuration))
+				paintColumnLink(p, n, cam, r, look, col, motionPhase(now, start, branchDuration), opt.exportClip)
 			} else if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
 				par := n.Parent
 				d := n.Dir
@@ -2096,7 +2104,15 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						sw = 2.2
 					}
 					width := max(sw*scale, 1)
-					drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, false, wyToScreen(visMinY), wyToScreen(visMaxY), look, n.branchInset)
+					if opt.exportClip.W > 0 && col.A == 255 {
+						// Long paths compete with glyphs for the headless mask atlas.
+						// Use the same curve samples with analytic rounded segments.
+						var buf [33][2]float32
+						pts := look.points(&buf, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, n.branchInset)
+						paintExportSegments(p, pts, max(.75, look.weight(width)), col, opt.exportClip)
+					} else {
+						drawBranch(p, wxToScreen(px), wyToScreen(py), wxToScreen(nx), wyToScreen(ny), scale, n.Depth == 1, t, width, col, false, wyToScreen(visMinY), wyToScreen(visMaxY), look, n.branchInset)
+					}
 				}
 			}
 

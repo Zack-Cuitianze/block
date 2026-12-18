@@ -199,8 +199,15 @@ type paintedTableCell struct {
 	bgColor   ui.Color
 }
 
+// ExportMap keeps the original layout for detail viewing at any zoom.
+type ExportMap struct {
+	Frame, Native ui.Rect
+	Paint         func(*ui.Painter, ui.Rect, ui.Rect)
+}
+
 type paintedImage struct {
-	paintMap func(*ui.Painter, ui.Rect)
+	viewport ui.Rect
+	paintMap func(*ui.Painter, ui.Rect, ui.Rect)
 	bitmap   *ui.Bitmap
 	src      ui.Rect
 	dst      ui.Rect
@@ -208,7 +215,7 @@ type paintedImage struct {
 
 func (img *paintedImage) paint(p *ui.Painter, dst ui.Rect) {
 	if img.paintMap != nil {
-		img.paintMap(p, dst)
+		img.paintMap(p, dst, img.viewport)
 		return
 	}
 	p.ImageRegion(img.bitmap, img.src, dst, ui.ImageOptions{})

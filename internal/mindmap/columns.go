@@ -148,7 +148,7 @@ func columnTip(n *Node) (x0, y0, x1, y1 float32) {
 	return x, railY(parent), x, y
 }
 
-func paintColumnLink(p *ui.Painter, n *Node, cam Camera, r ui.Rect, look mapLook, col ui.Color, progress float32) {
+func paintColumnLink(p *ui.Painter, n *Node, cam Camera, r ui.Rect, look mapLook, col ui.Color, progress float32, exportClip ui.Rect) {
 	if progress <= 0 {
 		return
 	}
@@ -191,6 +191,27 @@ func paintColumnLink(p *ui.Painter, n *Node, cam Camera, r ui.Rect, look mapLook
 		rad = -rad
 	}
 	d := abs32(rad)
+	if exportClip.W > 0 && col.A == 255 {
+		// Keep the two bends of a long stem independent of the mask atlas.
+		var buf [20][2]float32
+		pts := buf[:0]
+		bend := func(ax, ay, bx, by, cx, cy float32) {
+			for i := 1; i <= 8; i++ {
+				t := float32(i) / 8
+				u := 1 - t
+				pts = append(pts, [2]float32{u*u*ax + 2*u*t*bx + t*t*cx, u*u*ay + 2*u*t*by + t*t*cy})
+			}
+		}
+		if n == last {
+			pts = append(pts, [2]float32{sx, sy}, [2]float32{x + d, sy})
+			bend(x+d, sy, x, sy, x, sy+rad)
+		}
+		pts = append(pts, [2]float32{x, y - rad})
+		bend(x, y-rad, x, y, x+d, y)
+		pts = append(pts, [2]float32{ex, y})
+		paintExportSegments(p, pts, max(1, look.weight(1.6*z)), col, exportClip)
+		return
+	}
 	var path ui.Path
 	if n == last {
 		path.MoveTo(sx, sy).LineTo(x+d, sy).QuadTo(x, sy, x, sy+rad).LineTo(x, y-rad)

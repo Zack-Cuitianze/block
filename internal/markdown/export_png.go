@@ -8,8 +8,10 @@ import (
 	"hash/crc32"
 	"image"
 	"image/draw"
+	"math"
 
 	"block/internal/model"
+	"block/internal/theme"
 )
 
 // A single PNG has one zlib stream, even when the renderer produces many
@@ -32,6 +34,17 @@ func (s *pngStream) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+// PNGScale targets a 16 px branch label in the most compressed diagram.
+// Stay within a 32K row while retaining at least the standard page density.
+func (r *ExportRaster) PNGScale() int {
+	scale := int(exportScale)
+	for _, m := range r.Maps {
+		needed := math.Ceil(16 * float64(m.Native.W) / (float64(theme.FontSmall) * float64(m.Frame.W)))
+		scale = max(scale, int(needed))
+	}
+	return max(exportScale, min(scale, 32768/r.Width, math.MaxInt32/r.Height))
+}
+
 func exportPNG(doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
 	return ExportPNGContext(context.Background(), doc, notePath, prefs)
 }
@@ -42,12 +55,15 @@ func ExportPNGContext(ctx context.Context, doc *model.Doc, notePath string, pref
 	if err != nil {
 		return nil, err
 	}
+	r.Scale = r.PNGScale()
+	// Keep the working set comparable to a normal 4x band, regardless of density.
+	r.BandHeight = max(1, 816*512*exportScale*exportScale/(r.Width*r.Scale*r.Scale))
 	var out pngStream
 	out.WriteString("\x89PNG\r\n\x1a\n")
 	var header [13]byte
-	width := r.Width * exportScale
+	width := r.Width * r.Scale
 	binary.BigEndian.PutUint32(header[:4], uint32(width))
-	binary.BigEndian.PutUint32(header[4:8], uint32(r.Height*exportScale))
+	binary.BigEndian.PutUint32(header[4:8], uint32(r.Height*r.Scale))
 	header[8], header[9] = 8, 6 // 8-bit RGBA, non-interlaced
 	out.chunk("IHDR", header[:])
 	z, err := zlib.NewWriterLevel(&out, zlib.BestSpeed)
