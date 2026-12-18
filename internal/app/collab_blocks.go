@@ -51,7 +51,7 @@ func (wc *workspaceCollab) fetchCatalog(n *collabNote, reconnected bool) {
 				return
 			}
 			n.catalogJSON = string(raw)
-			n.session.SetRemoteBlocks(cat, n.client.FetchPreview)
+			n.session.UpdateRemoteCatalog(cat)
 			n.guestDecorators = editor.BlockDecorators(cat.Decorations)
 			wc.w.RequestRedraw()
 		})

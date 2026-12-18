@@ -311,7 +311,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					}
 					nBlocks := len(s.doc.Blocks)
 					virtThreshold := virtualizeBlockThreshold
-					if s.notePreview || s.embedded {
+					if s.blockViews.remote != nil {
+						// Even ten image blocks can span many screens. Only mount
+						// the viewport, its overscan and active selection endpoints.
+						virtThreshold = 0
+					} else if s.notePreview || s.embedded {
 						virtThreshold = 20
 					} else if s.minimal {
 						virtThreshold = 30
@@ -324,6 +328,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					s.virtReady = true
 
 					scrolling = s.IsScrollingForHover(c.Now())
+					s.blockViews.scrolling = s.blockViews.remote != nil && scrolling
 					var frameMeta []frameBlockMeta
 					if !canVirt || len(s.folded) > 0 || s.currentDragVirtKey() != 0 {
 						frameMeta = s.prepareFrameBlocks()
@@ -4623,6 +4628,9 @@ func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float
 	s.imageMu.Lock()
 	aspect := s.imageAspect[b.ImageSrc]
 	s.imageMu.Unlock()
+	if aspect <= 0 && s.blockViews.remote != nil {
+		aspect = 9.0 / 16
+	}
 	if aspect <= 0 {
 		return defaultH
 	}
@@ -4696,6 +4704,9 @@ func (s *Session) retryImageLoad(src string) {
 	if src == "" {
 		return
 	}
+	if s.blockViews.remote != nil {
+		delete(s.blockViews.entries, remoteImageKey(src))
+	}
 	s.imageMu.Lock()
 	delete(s.imageFailed, src)
 	s.imageMu.Unlock()
@@ -4710,13 +4721,13 @@ func themedImageSource(src ui.ImageSource, dark bool) ui.ImageSource {
 }
 
 func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
-	if s.blockViews.remote != nil && !isDataImageURI(src) {
-		return s.remoteImage(src)
-	}
 	if strings.TrimSpace(src) == "" {
 		return nil, false
 	}
 	isData := isDataImageURI(src)
+	if s.blockViews.remote != nil && (!isData || s.blockViews.decode != nil) {
+		return s.remoteImage(src)
+	}
 	isRemote := !isData && isRemoteImageSource(src)
 	dir := s.mediaDir()
 	projectRoot := ""
@@ -4856,6 +4867,11 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			if !hasImage {
 				imgLoading = s.isImageLoading(b.ImageSrc)
 				isRemoteImg = isRemoteImageSource(b.ImageSrc)
+				if s.blockViews.remote != nil && (!isDataImageURI(b.ImageSrc) || s.blockViews.decode != nil) {
+					// A guest can only retry a host asset, never replace it from disk.
+					isRemoteImg = true
+					imgLoading = s.remoteImagePending(b.ImageSrc)
+				}
 			}
 		}
 	}
@@ -4979,7 +4995,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							icons.DrawAnimated(c, icons.Image, 20, icCol, phActive)
 						}
 						lbl := b.ImageAlt
-						if lbl == "" {
+						if lbl == "" && s.blockViews.remote == nil {
 							lbl = b.ImageSrc
 						}
 						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""

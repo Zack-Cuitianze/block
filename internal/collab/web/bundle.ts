@@ -3,7 +3,12 @@ import { gzipSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
 
 process.chdir(import.meta.dir)
-const build = await Bun.build({ entrypoints: ['./app.js'], target: 'browser', format: 'iife', minify: true })
+const build = await Bun.build({
+  entrypoints: ['./app.js', './preview-worker.js'],
+  target: 'browser',
+  format: 'iife',
+  minify: true,
+})
 if (!build.success) throw new AggregateError(build.logs)
 const css = Bun.spawnSync(['bun', 'run', 'tailwindcss', '-i', 'style.css', '--minify'], {
   env: { ...process.env, NO_COLOR: '1' },
@@ -29,6 +34,9 @@ async function notices(name: string) {
 }
 const pkg = await Bun.file('package.json').json()
 for (const name of [...Object.keys(pkg.dependencies), 'tailwindcss']) await notices(name)
-const js = `/*! ${[...licenses].join('\n\n').replaceAll('*/', '* /')} */\n${await build.outputs[0].text()}`
-await Bun.write('client.js.gz', gzipSync(js, { level: 9 }))
+for (const output of build.outputs) {
+  const name = output.path.endsWith('preview-worker.js') ? 'preview-worker' : 'client'
+  const js = `/*! ${[...licenses].join('\n\n').replaceAll('*/', '* /')} */\n${await output.text()}`
+  await Bun.write(`${name}.js.gz`, gzipSync(js, { level: 9 }))
+}
 await Bun.write('client.css.gz', gzipSync(css.stdout, { level: 9 }))

@@ -170,8 +170,12 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
       },
       history() {},
       async preview(id, key) {
-        const raw = await previews.load(key)
-        receive?.('preview', id, raw)
+        const data = await previews.load(key)
+        receive?.('preview', id, data?.raw ?? data, data?.image, data?.size)
+      },
+      async bitmap(id, bytes, pixels) {
+        const result = await previews.bitmap(id, bytes, pixels)
+        receive?.('bitmap', id, result.rgba, result.width, result.height)
       },
       async attachment(key) {
         try {
@@ -220,6 +224,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
     currentAwareness = nextAwareness
     currentText.observe(onTextObserve)
     if (receive) {
+      receive('resetPreviews')
       receive('document', currentText.toString())
       receive('access', writable)
       currentAwareness.attach((...args) => receive?.(...args))

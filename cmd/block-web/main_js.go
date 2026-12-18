@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"image"
 	"path/filepath"
 	"syscall/js"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"block/internal/blockview"
 	"block/internal/editor"
 	"block/internal/markdown"
+	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
@@ -38,13 +40,14 @@ type guest struct {
 	next                    *string
 	lightAccent, darkAccent string
 	catalog                 *blockview.Catalog
+	resetPreviews           bool
 	peers                   []editor.CollabPeerOverlay
 	selfID                  string
 	jumpPeerID              string
 	lastSummaries           string
 	actions                 []string
 	scroll                  []ui.InputEvent
-	previews                map[int]chan []byte
+	previews                map[int]chan []js.Value
 	serial                  int
 }
 
@@ -58,7 +61,7 @@ func (g *guest) applyAppearance() {
 }
 
 func main() {
-	g := &guest{page: js.Global().Get("blockPage"), anchor: -1, head: -1, history: -1, previews: make(map[int]chan []byte)}
+	g := &guest{page: js.Global().Get("blockPage"), anchor: -1, head: -1, history: -1, previews: make(map[int]chan []js.Value)}
 	js.Global().Delete("blockPage")
 	mygo.App.SetName("Block")
 	// MyGo sets the document language at startup. Keep it in sync with the
@@ -78,7 +81,7 @@ func main() {
 		s.SetCanvasTopPad(0)
 		s.SetInlineTitleEnabled(true)
 		s.OnOpenLocalLink = func(src string) { g.page.Call("attachment", blockview.AssetKey(src)) }
-		s.SetRemoteBlocks(blockview.Catalog{}, g.fetch)
+		s.SetRemoteViews(g.fetch, g.bitmap)
 		s.SetCollabReadOnly(true)
 		s.SetOutlineForceNarrow(true)
 		g.rev = g.kit.Revision()
@@ -126,21 +129,18 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		if len(args) > 1 {
 			g.jumpPeerID = args[1].String()
 		}
+	case "resetPreviews":
+		g.resetPreviews = true
 	case "catalog":
 		var cat blockview.Catalog
 		if json.Unmarshal([]byte(args[1].String()), &cat) == nil {
 			g.catalog = &cat
 		}
-	case "preview":
+	case "preview", "bitmap":
 		id := args[1].Int()
 		if ch := g.previews[id]; ch != nil {
 			delete(g.previews, id)
-			var data []byte
-			if payload := args[2]; payload.Truthy() && payload.Length() <= 10<<20 {
-				data = make([]byte, payload.Length())
-				js.CopyBytesToGo(data, payload)
-			}
-			ch <- data
+			ch <- args[2:]
 		}
 		return nil
 	case "scroll":
@@ -156,13 +156,13 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 
 // Called by the editor's background image and plugin loaders, never by a
 // JavaScript event handler. The host resolves the digest against this note.
-func (g *guest) fetch(ctx context.Context, key string) []byte {
+func (g *guest) request(ctx context.Context, method string, args ...any) []js.Value {
 	g.serial++
 	id := g.serial
-	ch := make(chan []byte, 1)
+	ch := make(chan []js.Value, 1)
 	g.previews[id] = ch
 	defer delete(g.previews, id)
-	g.page.Call("preview", id, key)
+	g.page.Call(method, append([]any{id}, args...)...)
 	select {
 	case data := <-ch:
 		return data
@@ -171,8 +171,60 @@ func (g *guest) fetch(ctx context.Context, key string) []byte {
 	}
 }
 
+func (g *guest) fetch(ctx context.Context, key string, limit int) *blockview.View {
+	args := g.request(ctx, "preview", key)
+	if len(args) != 3 || !args[0].Truthy() || args[0].Length() > limit || (args[2].Truthy() && args[2].Int() > limit) {
+		return nil
+	}
+	raw := make([]byte, args[0].Length())
+	js.CopyBytesToGo(raw, args[0])
+	var v blockview.View
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
+	}
+	if data := args[1]; data.Truthy() {
+		if data.Length() > limit || len(v.Image) != 0 {
+			return nil
+		}
+		v.Image = make([]byte, data.Length())
+		js.CopyBytesToGo(v.Image, data)
+	}
+	return &v
+}
+
+func (g *guest) bitmap(ctx context.Context, raw []byte) ui.ImageSource {
+	cfg, _, err := media.ImageConfig(raw)
+	if err != nil {
+		return nil
+	}
+	data := js.Global().Get("Uint8Array").New(len(raw))
+	js.CopyBytesToJS(data, raw)
+	args := g.request(ctx, "bitmap", data, cfg.Width*cfg.Height)
+	if len(args) == 0 {
+		return nil
+	}
+	if !args[0].Truthy() {
+		// Older browsers without OffscreenCanvas still display the image.
+		if bmp, err := ui.DecodeBitmap(raw); err == nil {
+			return bmp
+		}
+		return nil
+	}
+	w, h := args[1].Int(), args[2].Int()
+	if !media.ImageSizeOK(w, h) || w*h != cfg.Width*cfg.Height || args[0].Length() != 4*w*h {
+		return nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	js.CopyBytesToGo(img.Pix, args[0])
+	return ui.NewBitmap(img)
+}
+
 func (g *guest) render(c *ui.Context) {
 	s := g.kit.Editor()
+	if g.resetPreviews {
+		s.SetRemoteViews(g.fetch, g.bitmap)
+		g.resetPreviews = false
+	}
 	if md := g.next; md != nil {
 		g.next = nil
 		if *md != g.source {
@@ -187,7 +239,7 @@ func (g *guest) render(c *ui.Context) {
 		if g.catalog.Zoom > 0 {
 			theme.SetZoom(g.catalog.Zoom)
 		}
-		s.SetRemoteBlocks(*g.catalog, g.fetch)
+		s.UpdateRemoteCatalog(*g.catalog)
 		s.SetBlockDecorators(editor.BlockDecorators(g.catalog.Decorations))
 		g.catalog = nil
 	}

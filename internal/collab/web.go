@@ -79,6 +79,7 @@ var webEditorAvailable = func() bool {
 func (rs *RelayServer) registerWebClient(mux *http.ServeMux) {
 	mux.HandleFunc("GET /collab/{$}", rs.webAsset("text/html; charset=utf-8", "index.html"))
 	mux.HandleFunc("GET /collab/client.js", rs.webAsset("text/javascript; charset=utf-8", "client.js.gz"))
+	mux.HandleFunc("GET /collab/preview-worker.js", rs.webAsset("text/javascript; charset=utf-8", "preview-worker.js.gz"))
 	mux.HandleFunc("GET /collab/client.css", rs.webAsset("text/css; charset=utf-8", "client.css.gz"))
 	mux.HandleFunc("GET /collab/wasm_exec.js", rs.webAsset("text/javascript; charset=utf-8", "wasm_exec.js.gz"))
 	mux.HandleFunc("GET /collab/editor.wasm", rs.webAsset("application/wasm", "editor.wasm.gz"))
@@ -119,7 +120,7 @@ func (rs *RelayServer) webAsset(kind, name string) http.HandlerFunc {
 		h.Set("X-Block-Web-Client", webClientVersion)
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if name == "index.html" {
 			lang := guestLanguage(r)
 			page := webPages()[lang]

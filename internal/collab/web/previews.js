@@ -10,8 +10,30 @@ export class PreviewStore {
   waiting = new Map()
   queue = []
   inflight = new Map()
-  resume() {
+  decoding = new Map()
+  resume(room, key, role) {
     this.online = true
+    try {
+      const worker = new Worker('./preview-worker.js')
+      this.worker = worker
+      worker.onmessage = ({ data }) => {
+        if (worker !== this.worker) return
+        if (data.id != null) {
+          this.decoding.get(data.id)?.(data)
+          this.decoding.delete(data.id)
+        } else {
+          this.accept(data.seq, data.image ? data : data.raw)
+        }
+      }
+      worker.onerror = () => {
+        if (this.worker !== worker) return
+        this.stopWorker()
+        for (const entry of this.waiting.values()) entry.fallback?.()
+      }
+      worker.postMessage({ room, key, role })
+    } catch {
+      this.stopWorker()
+    }
     this.refreshCatalog(true)
     this.poll = setInterval(() => this.refreshCatalog(false), 20000)
   }
@@ -29,8 +51,36 @@ export class PreviewStore {
       this.changed?.()
     }
   }
+  open(seq, kind, payload, crypt) {
+    const entry = this.waiting.get(seq)
+    if (!entry || entry.fallback) return
+    entry.fallback = () => {
+      try {
+        this.accept(seq, crypt.open(kind, payload))
+      } catch {
+        this.accept(seq, null)
+      }
+    }
+    if (!this.worker) return entry.fallback()
+    this.worker.postMessage({ seq, kind, payload, preview: entry.key !== 'catalog' })
+  }
+  bitmap(id, bytes, pixels) {
+    if (!this.worker) return Promise.resolve({})
+    return new Promise((resolve) => {
+      this.decoding.set(id, resolve)
+      this.worker.postMessage({ id, bytes, pixels }, [bytes.buffer])
+    })
+  }
+  stopWorker() {
+    this.worker?.terminate()
+    this.worker = null
+    for (const done of this.decoding.values()) done({})
+    this.decoding.clear()
+  }
   pause() {
     this.online = false
+    this.catalog = {}
+    this.stopWorker()
     clearInterval(this.poll)
     for (const entry of this.inflight.values()) {
       clearTimeout(entry.timer)
@@ -66,6 +116,7 @@ export class PreviewStore {
     const entry = this.waiting.get(seq)
     if (!entry) return
     this.waiting.delete(seq)
+    entry.fallback = null
     clearTimeout(entry.timer)
     if (this.online && entry.key !== 'catalog' && !entry.retried && payload?.length === 2) {
       entry.retried = true

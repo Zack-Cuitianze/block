@@ -399,6 +399,9 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 		}
 		return est
 	case model.BlockImage:
+		if s.blockViews.remote != nil {
+			return s.imagePlaceholderHeight(b, b.ImageWidth) + s.scale(editorRowGap)
+		}
 		return s.scale(240)
 	case model.BlockTable:
 		if b.Table != nil && len(b.Table.Rows) > 0 {

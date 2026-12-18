@@ -92,7 +92,16 @@ func PluginView(raw []byte, code string) *View {
 		return nil
 	}
 	var v View
-	if json.Unmarshal(raw, &v) != nil || len(v.Title) > 512 || len(v.Rows) > 256 {
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
+	}
+	return ValidatePluginView(&v, code)
+}
+
+// ValidatePluginView applies the same restrictions to views unpacked by
+// the browser worker and to views received as a single JSON message.
+func ValidatePluginView(v *View, code string) *View {
+	if v == nil || len(v.Title) > 512 || len(v.Rows) > 256 {
 		return nil
 	}
 	v.File = nil
@@ -120,7 +129,7 @@ func PluginView(raw []byte, code string) *View {
 			return nil
 		}
 	}
-	return &v
+	return v
 }
 
 // Limit SVG to portable static shapes and text. Never interpret HTML, styles,

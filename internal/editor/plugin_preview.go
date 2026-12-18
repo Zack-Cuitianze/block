@@ -18,13 +18,17 @@ import (
 type blockPreviewState struct {
 	renderers map[string]blockview.Renderer
 	layouts   map[string]string
-	remote    func(context.Context, string) []byte
+	remote    func(context.Context, string, int) *blockview.View
+	decode    func(context.Context, []byte) ui.ImageSource
+	scrolling bool
 	entries   map[string]*previewEntry
 	access    uint64
 }
 
 type previewEntry struct {
 	lastUsed uint64
+	frame    uint64
+	shown    bool
 	retryAt  time.Time
 	done     chan struct{}
 	view     *blockview.View
@@ -38,13 +42,44 @@ func (s *Session) SetBlockRenderers(renderers map[string]blockview.Renderer) {
 }
 
 func (s *Session) SetRemoteBlocks(cat blockview.Catalog, fetch func(context.Context, string) []byte) {
+	s.SetRemoteViews(func(ctx context.Context, key string, limit int) *blockview.View {
+		raw := fetch(ctx, key)
+		var v blockview.View
+		if len(raw) > limit || json.Unmarshal(raw, &v) != nil {
+			return nil
+		}
+		return &v
+	}, nil)
+	s.UpdateRemoteCatalog(cat)
+}
+
+// SetRemoteViews starts a new invitation. A browser can unpack and decode
+// authenticated previews in a worker instead of blocking the WASM event loop.
+func (s *Session) SetRemoteViews(fetch func(context.Context, string, int) *blockview.View, decode func(context.Context, []byte) ui.ImageSource) {
+	s.blockViews = blockPreviewState{remote: fetch, decode: decode}
+}
+
+// A catalog can arrive after the first previews. Renderer IDs already key
+// their own results, so keep the current note's images and in-flight loads.
+func (s *Session) UpdateRemoteCatalog(cat blockview.Catalog) {
+	fetch := s.blockViews.remote
 	renderers := map[string]blockview.Renderer{}
 	for lang, id := range cat.Languages {
 		renderers[lang] = blockview.Renderer{ID: id, Render: func(ctx context.Context, code string) *blockview.View {
-			return blockview.PluginView(fetch(ctx, blockview.CodeKey(lang, code)), code)
+			return blockview.ValidatePluginView(fetch(ctx, blockview.CodeKey(lang, code), 2<<20), code)
 		}}
 	}
-	s.blockViews = blockPreviewState{remote: fetch, renderers: renderers, layouts: cat.Layouts}
+	s.blockViews.renderers, s.blockViews.layouts = renderers, cat.Layouts
+	// A reconnect can make previously unavailable assets accessible again.
+	for key, e := range s.blockViews.entries {
+		select {
+		case <-e.done:
+			if e.view == nil {
+				delete(s.blockViews.entries, key)
+			}
+		default:
+		}
+	}
 }
 
 func (s *Session) sharedLayout(code string) mindmap.LayoutMode {
@@ -63,10 +98,16 @@ func (s *Session) lookupPreview(key string, load func(context.Context) *blockvie
 	s.blockViews.access++
 	entries := s.blockViews.entries
 	if e := entries[key]; e != nil {
-		e.lastUsed = s.blockViews.access
+		e.lastUsed, e.frame = s.blockViews.access, s.imageFrameGen
 		select {
 		case <-e.done:
 			if e.view != nil {
+				// Keep the mounted placeholder stable during a gesture. Never hide
+				// a preview that's already on screen when scrolling starts.
+				if !e.shown && s.blockViews.scrolling {
+					return nil
+				}
+				e.shown = true
 				return e
 			}
 			if e.retryAt.IsZero() || time.Now().Before(e.retryAt) {
@@ -85,18 +126,10 @@ func (s *Session) lookupPreview(key string, load func(context.Context) *blockvie
 	default:
 		return nil
 	}
-	if len(entries) >= 64 {
-		var oldest string
-		for id, e := range entries {
-			if oldest == "" || e.lastUsed < entries[oldest].lastUsed {
-				oldest = id
-			}
-		}
-		delete(entries, oldest)
-	}
-	entry := &previewEntry{done: make(chan struct{}), lastUsed: s.blockViews.access}
+	s.trimPreviews()
+	entry := &previewEntry{done: make(chan struct{}), lastUsed: s.blockViews.access, frame: s.imageFrameGen}
 	entries[key] = entry
-	remote := s.blockViews.remote != nil
+	remote, decode := s.blockViews.remote != nil, s.blockViews.decode
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
@@ -105,7 +138,11 @@ func (s *Session) lookupPreview(key string, load func(context.Context) *blockvie
 			if v.SVG != "" && blockview.StaticSVG(v.SVG) {
 				entry.image, _ = parseLocalSVG([]byte(v.SVG))
 			} else if len(v.Image) > 0 {
-				entry.image, _ = decodeEditorImage(v.Image, "", v.Mime)
+				if decode != nil && v.Mime != "image/svg+xml" {
+					entry.image = decode(ctx, v.Image)
+				} else {
+					entry.image, _ = decodeEditorImage(v.Image, "", v.Mime)
+				}
 			}
 			v.Image = nil
 			v.SVG = ""
@@ -123,6 +160,37 @@ func (s *Session) lookupPreview(key string, load func(context.Context) *blockvie
 	return nil
 }
 
+// A count limit alone can retain gigabytes of decoded pixels in WASM.
+// Keep in-flight work and both sides of a frame transition pinned.
+func (s *Session) trimPreviews() {
+	entries := s.blockViews.entries
+	limit := maxSessionImagePixels
+	if s.blockViews.decode != nil {
+		limit = 32 << 20
+	}
+	for {
+		var oldest string
+		pixels := 0
+		for id, e := range entries {
+			select {
+			case <-e.done:
+				if e.image != nil {
+					w, h := ui.ImageSize(e.image)
+					pixels += int(w * h)
+				}
+				if e.frame+1 < s.imageFrameGen && (oldest == "" || e.lastUsed < entries[oldest].lastUsed) {
+					oldest = id
+				}
+			default:
+			}
+		}
+		if oldest == "" || (len(entries) < maxSessionCachedImages && pixels < limit) {
+			return
+		}
+		delete(entries, oldest)
+	}
+}
+
 func (s *Session) pluginPreview(lang, code string) *previewEntry {
 	r := s.blockViews.renderers[lang]
 	if r.Render == nil || len(code) > blockview.MaxCode || code == "" {
@@ -131,19 +199,52 @@ func (s *Session) pluginPreview(lang, code string) *previewEntry {
 	return s.lookupPreview(r.ID+blockview.CodeKey(lang, code), func(ctx context.Context) *blockview.View { return r.Render(ctx, code) })
 }
 
+func remoteImageKey(src string) string {
+	if isDataImageURI(src) {
+		return src // already in memory, avoid rehashing a large inline URL every frame
+	}
+	return blockview.AssetKey(src)
+}
+
+// Pending includes previews queued for a slot or waiting for scroll to settle.
+func (s *Session) remoteImagePending(src string) bool {
+	if e := s.blockViews.entries[remoteImageKey(src)]; e != nil {
+		select {
+		case <-e.done:
+			return e.view != nil
+		default:
+		}
+	}
+	return true
+}
+
 func (s *Session) remoteImage(src string) (ui.ImageSource, bool) {
 	fetch := s.blockViews.remote
-	key := blockview.AssetKey(src)
+	key := remoteImageKey(src)
 	e := s.lookupPreview(key, func(ctx context.Context) *blockview.View {
-		var v blockview.View
-		if json.Unmarshal(fetch(ctx, key), &v) != nil {
-			return nil
+		if isDataImageURI(src) {
+			raw, mime, err := decodeDataURIImageBytes(src)
+			if err != nil {
+				return nil
+			}
+			return &blockview.View{Image: raw, Mime: mime}
 		}
-		v.Rows = nil
-		return &v
+		v := fetch(ctx, key, 10<<20)
+		if v != nil {
+			v.Rows, v.File, v.Nodes = nil, nil, nil
+		}
+		return v
 	})
 	if e == nil {
 		return nil, false
+	}
+	if w, h := ui.ImageSize(e.image); w > 0 && h > 0 {
+		s.imageMu.Lock()
+		if s.imageAspect == nil {
+			s.imageAspect = make(map[string]float32)
+		}
+		s.imageAspect[src] = h / w
+		s.imageMu.Unlock()
 	}
 	return e.image, e.image != nil
 }
@@ -182,7 +283,7 @@ func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e 
 					continue
 				}
 				checked := line[m[4]] != ' '
-				taskWrap := ui.Row(c.Key(id + "-wrap")).FillWidth().AlignItems(ui.Center).Padding(theme.Space2, theme.Space4)
+				taskWrap := ui.Row(c.Key(id+"-wrap")).FillWidth().AlignItems(ui.Center).Padding(theme.Space2, theme.Space4)
 				if len(rowPeers) > 0 {
 					taskWrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
 						paintCollabPreviewRow(p, r, rowPeers, pal, now)

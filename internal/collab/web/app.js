@@ -477,7 +477,7 @@ function joined(ack) {
   }
   setEditable(writable)
   online = true
-  previews.resume()
+  previews.resume(room, key, role)
   retries = 0
   if (writable) for (const [id, bytes] of pending) sendUpdate(id, bytes)
   connectedStatus()
@@ -498,11 +498,7 @@ function receive(frame) {
       break
     case 'preview': {
       if (frame.keyEpoch !== epoch || !previews.waiting.has(frame.seq)) break
-      try {
-        previews.accept(frame.seq, crypt.open(`preview:${peerId}:${frame.seq}`, frame.cipherPayload))
-      } catch {
-        previews.accept(frame.seq, null)
-      }
+      previews.open(frame.seq, `preview:${peerId}:${frame.seq}`, frame.cipherPayload, crypt)
       break
     }
     case 'sync_ack':

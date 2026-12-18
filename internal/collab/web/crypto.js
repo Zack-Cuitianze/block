@@ -7,8 +7,14 @@ import { hmac } from '@noble/hashes/hmac.js'
 const utf8 = new TextEncoder()
 export const encode = (text) => utf8.encode(text)
 export const random = (n) => crypto.getRandomValues(new Uint8Array(n))
-export const unbase = (text) =>
-  Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
+export function unbase(text) {
+  const normalized = text.replaceAll('-', '+').replaceAll('_', '/')
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(normalized)
+  const binary = atob(normalized)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
 export function base(bytes) {
   let s = ''
   for (let i = 0; i < bytes.length; i += 16384) s += String.fromCharCode(...bytes.subarray(i, i + 16384))
