@@ -2132,7 +2132,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 						return s.DeleteSelection()
 					}
 					if key == ui.KeyBackspace && selLo == selHi {
-						if s.tryUndoAutoConvertBackspace(idx, curText, caret) {
+						if s.tryUndoInlineAutoConvertBackspace(idx, curText, caret) {
 							return true
 						}
 						if s.handleBackspaceOnBlock(idx, curText, caret) {
@@ -3222,13 +3222,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						if s.hasMultiBlockSelection() {
 							return s.DeleteSelection()
 						}
-						if k.Key == ui.KeyBackspace {
-							if s.tryUndoCodeAutoConvertBackspace(idx, k.Text()) {
-								return true
-							}
-							if k.Text() == "" {
-								return s.handleBackspaceOnBlock(idx, "", 0)
-							}
+						if k.Key == ui.KeyBackspace && k.Text() == "" {
+							return s.handleBackspaceOnBlock(idx, "", 0)
 						}
 					}
 					return false

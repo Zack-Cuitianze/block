@@ -4445,19 +4445,12 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		}
 	}
 
-	// Snapshot right after raw typing so Backspace immediately after any auto-conversion restores raw syntax.
-	rawBeforeConvert := b.Clone()
-	rawCaret := clampInt(caretHint, 0, len([]rune(newText)))
-
 	// Only trigger auto-conversions when text was actually inserted (including shorter selection replacements),
 	// never on pure deletions (so Backspace/Delete never re-triggers formatting).
 	if insLen > 0 {
 		// Check immediate divider rule (---, －－－, ——; *** and ___ wait for space/Enter so ***bi*** works).
 		if b.Kind == model.BlockParagraph && isImmediateDivider(newText) {
 			s.insertDividerWithParagraph(idx, true)
-			if idx+1 < len(s.doc.Blocks) {
-				s.recordMultiBlockAutoConvert(idx, 2, rawBeforeConvert, rawCaret, &s.doc.Blocks[idx+1], 0)
-			}
 			return
 		}
 
@@ -4466,11 +4459,6 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 			s.focusedBlock = clampInt(nextIdx, 0, len(s.doc.Blocks)-1)
 			s.selAnchor = Position{Block: s.focusedBlock, Offset: nextCaret}
 			s.selHead = s.selAnchor
-			if nextIdx == idx+1 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].Kind == model.BlockDivider && idx+1 < len(s.doc.Blocks) {
-				s.recordMultiBlockAutoConvert(idx, 2, rawBeforeConvert, rawCaret, &s.doc.Blocks[idx+1], nextCaret)
-			} else if nextIdx == idx && idx < len(s.doc.Blocks) {
-				s.recordBlockAutoConvert(idx, rawBeforeConvert, rawCaret, &s.doc.Blocks[idx], nextCaret, false)
-			}
 			if s.needsDetachedSelectionFocus() {
 				s.multiSelFocusPending = true
 				s.focusPending = false
@@ -4483,7 +4471,9 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 			return
 		}
 
-		// Check inline rules: :emoji:, smart typography, and inline Markdown constructs.
+		// Block rules consume their markers. Only inline formatting can be reverted by Backspace.
+		beforeSpans := cloneSpansSlice(b.Spans)
+		rawCaret := clampInt(caretHint, 0, len([]rune(newText)))
 		curCaret := rawCaret
 		converted := false
 		finalEdge := bui.RichCodeEdgeNone
@@ -4503,7 +4493,6 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		}
 		if res := applyInlineInputRules(b.Spans, curCaret, insLen, b.Kind == model.BlockParagraph); res.toImage {
 			s.convertParagraphToImageBlock(idx, res.imageAlt, res.imageSrc, res.imageTitle)
-			s.recordBlockAutoConvert(idx, rawBeforeConvert, rawCaret, &s.doc.Blocks[idx], 0, false)
 			return
 		} else if res.changed {
 			b.Spans = res.spans
@@ -4521,7 +4510,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 			s.selAnchor = Position{Block: idx, Offset: curCaret}
 			s.selHead = s.selAnchor
 			s.postEditCodeEdge = finalEdge
-			s.recordBlockAutoConvert(idx, rawBeforeConvert, rawCaret, b, curCaret, isMathConvert)
+			s.recordInlineAutoConvert(b.ID, tableCellKey{}, beforeSpans, rawCaret, b.Spans, curCaret, isMathConvert)
 			if nextClearMask != 0 || nextClearBG {
 				s.nextInsertGuard = &nextInsertStyleGuard{
 					blockID:   b.ID,
@@ -4763,7 +4752,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 	}
 	// Support both character-by-character typing (trailing space at caret) and
 	// multi-rune whole-string commits (e.g. IME commit or tester Type("# Title")).
-	// Single-rune non-space typing (e.g. typing "A" after undoing "# " with Backspace) never re-triggers block prefixes.
+	// Single-rune non-space typing never re-triggers block prefixes.
 	ruleEnd := caretRune
 	last := r[ruleEnd-1]
 	if last != ' ' && last != '\u3000' {
@@ -5056,7 +5045,6 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 
 	// Enter on fence / divider / callout / table / standalone image at end of paragraph.
 	if caretRune == len(r) && !hasInlineImageSpan(b.Spans) {
-		rawBeforeEnter := b.Clone()
 		if (b.Kind == model.BlockParagraph || b.Kind == model.BlockQuote) && b.Callout == "" {
 			if kind, ok := matchCalloutPrefix(b.PlainText()); ok {
 				pushUndoOnce()
@@ -5071,7 +5059,6 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 				s.focusPending = true
 				s.selSyncPending = true
 				s.markDirty()
-				s.recordBlockAutoConvert(idx, rawBeforeEnter, caretRune, b, 0, false)
 				return true
 			}
 		}
@@ -5079,13 +5066,11 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 			if alt, src, title, ok := matchStandaloneImageLine(b.PlainText()); ok {
 				pushUndoOnce()
 				s.convertParagraphToImageBlock(idx, alt, src, title)
-				s.recordBlockAutoConvert(idx, rawBeforeEnter, caretRune, &s.doc.Blocks[idx], 0, false)
 				return true
 			}
 			if headerCells, ok := s.matchTableHeaderCells(b.Spans); ok {
 				pushUndoOnce()
 				s.convertParagraphToTableBlock(idx, headerCells)
-				s.recordBlockAutoConvert(idx, rawBeforeEnter, caretRune, &s.doc.Blocks[idx], 0, false)
 				return true
 			}
 			if lang, ok := matchCodeFencePrefix(b.PlainText()); ok {
@@ -5104,15 +5089,11 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 				s.focusPending = true
 				s.selSyncPending = true
 				s.markDirty()
-				s.recordBlockAutoConvert(idx, rawBeforeEnter, caretRune, b, 0, false)
 				return true
 			}
 			if isDividerLine(b.PlainText()) {
 				pushUndoOnce()
 				s.insertDividerWithParagraph(idx, true)
-				if idx+1 < len(s.doc.Blocks) {
-					s.recordMultiBlockAutoConvert(idx, 2, rawBeforeEnter, caretRune, &s.doc.Blocks[idx+1], 0)
-				}
 				return true
 			}
 		}

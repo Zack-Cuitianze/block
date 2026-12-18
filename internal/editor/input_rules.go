@@ -12,14 +12,11 @@ import (
 )
 
 type autoConvertRecord struct {
-	blockID       model.BlockID // block ID to match on Backspace (for divider, the trailing empty paragraph ID)
-	targetIdx     int           // starting block index in s.doc.Blocks to replace when restoring
-	replaceCount  int           // number of blocks to replace on restore (1 normally, 2 for divider + paragraph)
+	blockID       model.BlockID
 	isCell        bool
 	cellKey       tableCellKey
 	docRev        uint64
-	beforeBlk     model.Block
-	beforeCell    []model.Span
+	beforeSpans   []model.Span
 	beforePos     int
 	afterPos      int
 	afterText     string
@@ -58,46 +55,13 @@ func (s *Session) clearAutoConvertState() {
 	s.rightStyleBias = nil
 }
 
-func (s *Session) recordBlockAutoConvert(idx int, blkBefore model.Block, beforePos int, blkAfter *model.Block, afterPos int, isMath bool) {
-	if blkAfter == nil {
-		return
-	}
+func (s *Session) recordInlineAutoConvert(id model.BlockID, key tableCellKey, beforeSpans []model.Span, beforePos int, afterSpans []model.Span, afterPos int, isMath bool) {
 	s.lastAutoConvert = &autoConvertRecord{
-		blockID:       blkAfter.ID,
-		targetIdx:     idx,
-		replaceCount:  1,
-		docRev:        s.docRev,
-		beforeBlk:     blkBefore.Clone(),
-		beforePos:     beforePos,
-		afterPos:      afterPos,
-		afterText:     blkAfter.PlainText(),
-		isMathConvert: isMath,
-	}
-}
-
-func (s *Session) recordMultiBlockAutoConvert(idx, replaceCount int, blkBefore model.Block, beforePos int, afterFocusBlk *model.Block, afterPos int) {
-	if afterFocusBlk == nil {
-		return
-	}
-	s.lastAutoConvert = &autoConvertRecord{
-		blockID:      afterFocusBlk.ID,
-		targetIdx:    idx,
-		replaceCount: max(replaceCount, 1),
-		docRev:       s.docRev,
-		beforeBlk:    blkBefore.Clone(),
-		beforePos:    beforePos,
-		afterPos:     afterPos,
-		afterText:    afterFocusBlk.PlainText(),
-	}
-}
-
-func (s *Session) recordCellAutoConvert(key tableCellKey, beforeSpans []model.Span, beforePos int, afterSpans []model.Span, afterPos int, isMath bool) {
-	s.lastAutoConvert = &autoConvertRecord{
-		blockID:       key.BlockID,
-		isCell:        true,
+		blockID:       id,
+		isCell:        key.BlockID != 0,
 		cellKey:       key,
 		docRev:        s.docRev,
-		beforeCell:    cloneSpansSlice(beforeSpans),
+		beforeSpans:   beforeSpans,
 		beforePos:     beforePos,
 		afterPos:      afterPos,
 		afterText:     model.PlainTextOfSpans(afterSpans),
@@ -105,44 +69,7 @@ func (s *Session) recordCellAutoConvert(key tableCellKey, beforeSpans []model.Sp
 	}
 }
 
-func (s *Session) restoreBlockAutoConvert(rec *autoConvertRecord) bool {
-	if rec == nil || rec.isCell || s.doc == nil {
-		return false
-	}
-	startIdx := rec.targetIdx
-	repCount := max(rec.replaceCount, 1)
-	if startIdx < 0 || startIdx+repCount > len(s.doc.Blocks) {
-		return false
-	}
-	s.pushUndo()
-	restored := rec.beforeBlk.Clone()
-	restored.Dirty = true
-	restored.CleanSource = ""
-	for i := startIdx; i < startIdx+repCount; i++ {
-		oldID := s.doc.Blocks[i].ID
-		delete(s.richInputs, oldID)
-		for k := range s.tableInputs {
-			if k.BlockID == oldID {
-				delete(s.tableInputs, k)
-			}
-		}
-	}
-	s.spliceBlocks(startIdx, startIdx+repCount, []model.Block{restored})
-	s.clearAutoConvertState()
-	s.focusedBlock = startIdx
-	s.selAnchor = Position{Block: startIdx, Offset: rec.beforePos}
-	s.selHead = s.selAnchor
-	s.multiSelFocusPending = false
-	s.selSyncPending = true
-	s.focusPending = true
-	if st, ok := s.richInputs[restored.ID]; ok && st != nil {
-		st.Sync(restored.PlainText(), rec.beforePos, rec.beforePos)
-	}
-	s.markDirty()
-	return true
-}
-
-func (s *Session) tryUndoAutoConvertBackspace(idx int, curText string, caret int) bool {
+func (s *Session) tryUndoInlineAutoConvertBackspace(idx int, curText string, caret int) bool {
 	rec := s.lastAutoConvert
 	if rec == nil || rec.isCell || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
@@ -151,51 +78,28 @@ func (s *Session) tryUndoAutoConvertBackspace(idx int, curText string, caret int
 	if b.ID != rec.blockID || rec.docRev != s.docRev || caret != rec.afterPos || curText != rec.afterText {
 		return false
 	}
-	return s.restoreBlockAutoConvert(rec)
-}
-
-func (s *Session) tryUndoAtomicAutoConvertBackspace() bool {
-	rec := s.lastAutoConvert
-	if rec == nil || rec.isCell || s.doc == nil || s.focusedBlock < 0 || s.focusedBlock >= len(s.doc.Blocks) {
-		return false
+	s.pushUndo()
+	b.Spans = rec.beforeSpans
+	b.Dirty = true
+	b.CleanSource = ""
+	s.clearAutoConvertState()
+	s.selAnchor = Position{Block: idx, Offset: rec.beforePos}
+	s.selHead = s.selAnchor
+	s.selSyncPending = true
+	if st := s.richInputs[b.ID]; st != nil {
+		st.Sync(b.PlainText(), rec.beforePos, rec.beforePos)
 	}
-	b := &s.doc.Blocks[s.focusedBlock]
-	if b.ID != rec.blockID || rec.docRev != s.docRev {
-		return false
-	}
-	return s.restoreBlockAutoConvert(rec)
-}
-
-func (s *Session) tryUndoCodeAutoConvertBackspace(idx int, curText string) bool {
-	rec := s.lastAutoConvert
-	if rec == nil || rec.isCell || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
-		return false
-	}
-	b := &s.doc.Blocks[idx]
-	if b.Kind != model.BlockCode || b.ID != rec.blockID || rec.docRev != s.docRev || curText != rec.afterText {
-		return false
-	}
-	return s.restoreBlockAutoConvert(rec)
+	s.markDirty()
+	return true
 }
 
 func (s *Session) tryUndoCellAutoConvertBackspace(blockIdx, rIdx, cIdx int, curText string, caret int) bool {
 	rec := s.lastAutoConvert
-	if rec == nil || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
+	if rec == nil || !rec.isCell || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
 		return false
 	}
 	b := &s.doc.Blocks[blockIdx]
 	if b.Kind != model.BlockTable || b.Table == nil || rIdx < 0 || rIdx >= len(b.Table.Rows) || cIdx < 0 || cIdx >= len(b.Table.Rows[rIdx]) {
-		return false
-	}
-	// Block-level table auto-convert (`| A | B |` + Enter -> BlockTable): immediate Backspace
-	// from the initial empty body cell (1, 0) restores the original paragraph syntax.
-	if !rec.isCell {
-		if b.ID == rec.blockID && rec.docRev == s.docRev && rIdx == 1 && cIdx == 0 && caret == 0 && curText == "" {
-			s.tableActiveBlock = 0
-			s.tableActiveRow = 0
-			s.tableActiveCol = 0
-			return s.restoreBlockAutoConvert(rec)
-		}
 		return false
 	}
 	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
@@ -204,7 +108,7 @@ func (s *Session) tryUndoCellAutoConvertBackspace(blockIdx, rIdx, cIdx int, curT
 	}
 	s.pushUndo()
 	cell := &b.Table.Rows[rIdx][cIdx]
-	cell.Spans = cloneSpansSlice(rec.beforeCell)
+	cell.Spans = rec.beforeSpans
 	b.Dirty = true
 	b.CleanSource = ""
 	s.clearAutoConvertState()
@@ -240,10 +144,11 @@ func (s *Session) tryRollbackCurrencyMathOnBlock(idx int, oldText, newText strin
 		return 0, false
 	}
 	inserted := string(newR[insStart : insStart+insLen])
-	beforeR := []rune(rec.beforeBlk.PlainText())
+	beforePlain := model.PlainTextOfSpans(rec.beforeSpans)
+	beforeR := []rune(beforePlain)
 	pos := clampInt(rec.beforePos, 0, len(beforeR))
 	restoredText := string(beforeR[:pos]) + inserted + string(beforeR[pos:])
-	b.Spans = spliceSpansByTextEdit(cloneSpansSlice(rec.beforeBlk.Spans), rec.beforeBlk.PlainText(), restoredText)
+	b.Spans = spliceSpansByTextEdit(rec.beforeSpans, beforePlain, restoredText)
 	b.Dirty = true
 	b.CleanSource = ""
 	s.clearAutoConvertState()
@@ -266,11 +171,11 @@ func (s *Session) tryRollbackCurrencyMathOnCell(blockIdx, rIdx, cIdx int, key ta
 		return 0, false
 	}
 	inserted := string(newR[insStart : insStart+insLen])
-	beforePlain := model.PlainTextOfSpans(rec.beforeCell)
+	beforePlain := model.PlainTextOfSpans(rec.beforeSpans)
 	beforeR := []rune(beforePlain)
 	pos := clampInt(rec.beforePos, 0, len(beforeR))
 	restoredText := string(beforeR[:pos]) + inserted + string(beforeR[pos:])
-	cell.Spans = spliceSpansByTextEdit(cloneSpansSlice(rec.beforeCell), beforePlain, restoredText)
+	cell.Spans = spliceSpansByTextEdit(rec.beforeSpans, beforePlain, restoredText)
 	b.Dirty = true
 	b.CleanSource = ""
 	s.clearAutoConvertState()
@@ -3002,7 +2907,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	s.markTableCellDirty(key, b.Table, oldDraft)
 
 	if converted {
-		s.recordCellAutoConvert(key, beforeConvertSpans, beforeConvertCaret, cell.Spans, finalCaret, isMathConvert)
+		s.recordInlineAutoConvert(b.ID, key, beforeConvertSpans, beforeConvertCaret, cell.Spans, finalCaret, isMathConvert)
 		if nextClearMask != 0 || nextClearBG {
 			s.nextInsertGuard = &nextInsertStyleGuard{
 				blockID:   b.ID,
