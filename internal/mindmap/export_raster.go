@@ -168,9 +168,12 @@ func PrepareMarkdownMap(code, layout string, pal theme.Palette) (int, int, func(
 		// huge diagram would otherwise trigger the overview's minimum font.
 		s := dst.W / float32(w)
 		cam := Camera{X: bounds.MinX - rasterPadDIP, Y: bounds.MinY - rasterPadDIP, Scale: 1}
+		// Fill the clipped frame in page coordinates. Scaling the entire
+		// background with the nodes forces per-pixel transform and clip work.
+		p.Fill(dst, pal.Paper, 0)
 		clip := ui.Rect{X: (visible.X - dst.X) / s, Y: (visible.Y - dst.Y) / s, W: visible.W / s, H: visible.H / s}
 		p.Transform(ui.Scaling(s, s).Then(ui.Translation(dst.X, dst.Y)), 0, 0, func() {
-			PaintScene(p, root, ui.Rect{W: float32(w), H: float32(h)}, cam, PaintOptions{Palette: pal, FillBackground: true, Background: pal.Paper, ForceLabels: true, ExportMode: true, exportClip: clip})
+			PaintScene(p, root, ui.Rect{W: float32(w), H: float32(h)}, cam, PaintOptions{Palette: pal, ForceLabels: true, ExportMode: true, exportClip: clip})
 		})
 	}
 }

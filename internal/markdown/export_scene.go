@@ -401,6 +401,8 @@ func toUISpansWith(spans []model.Span, pal PaperThemeSpec, legacy bool, o spanSt
 }
 
 func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) exportScene {
+	exportTextMu.Lock()
+	defer exportTextMu.Unlock()
 	sc := buildExportSceneLayout(ctx, doc, notePath, prefs)
 	sc.ai = prefs.AIDecoData
 	if d, ok := themeDecos[sc.pal.Theme]; ok && !sc.legacy && d.Scene != nil && ctx.Err() == nil {

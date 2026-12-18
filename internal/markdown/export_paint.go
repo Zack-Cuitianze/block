@@ -25,6 +25,11 @@ type substrateTile struct {
 	srcH float32
 }
 
+// On macOS the text shaper shares Core Text run delegates across headless
+// views. Serialize text layout and drawing commands for preview and export.
+// Rasterizing those commands and filtering the resulting pixels stay parallel.
+var exportTextMu sync.Mutex
+
 var (
 	substrateTileCacheMu sync.RWMutex
 	substrateTileCache   = make(map[model.ExportTheme][]substrateTile)
@@ -193,13 +198,22 @@ func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
 func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *image.RGBA {
 	width, height := int(sc.width), h
 	transform := ui.Translation(0, -float32(top))
-	return ui.Render(func(c *ui.Context) {
+	// The headless renderer measures at 1x before switching to output density.
+	// Build and rasterize the scene only for the requested frame.
+	ready := false
+	t := ui.NewTester(func(c *ui.Context) {
+		if !ready {
+			return
+		}
 		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, _ ui.Rect) {
+			exportTextMu.Lock()
+			defer exportTextMu.Unlock()
 			if ctx.Err() != nil {
 				return
 			}
 			page := ui.Rect{W: sc.width, H: sc.height}
 			from, to := float32(top), float32(top+h)
+			p.Fill(ui.Rect{W: sc.width, H: float32(h)}, sc.pal.Canvas, 0)
 			p.Transform(transform, 0, 0, func() {
 				paintSubstrate(p, page, from, to, sc.pal, sc.legacy, tiles)
 				paintCardsAndSections(p, sc, from, to)
@@ -261,15 +275,17 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 				}
 			})
 		})
-	}, width, height, scale)
+	}, width, height)
+	ready = true
+	t.SetScale(scale)
+	return t.Image()
 }
 
 func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSpec, legacy bool, tiles []substrateTile) {
-	pageSlice := ui.Rect{X: r.X, Y: from, W: r.W, H: maxFloat32(to-from, 0)}
-	p.Fill(pageSlice, pal.Canvas, 0)
 	if legacy {
 		return
 	}
+	pageSlice := ui.Rect{X: r.X, Y: from, W: r.W, H: maxFloat32(to-from, 0)}
 	tileIdx := 0
 	for _, layer := range pal.Style.Substrate {
 		switch layer.Kind {
