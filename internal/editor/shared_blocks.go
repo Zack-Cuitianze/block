@@ -73,15 +73,31 @@ func (s *Session) publishSharedLayouts() {
 }
 
 func eachAsset(b model.Block, fn func(string)) {
+	visitAssetRefs(&b, func(ref *string) { fn(*ref) })
+}
+
+// Walk only real media and link fields, never identical text in prose or code.
+func visitAssetRefs(b *model.Block, fn func(*string)) {
 	if b.ImageSrc != "" {
-		fn(b.ImageSrc)
+		fn(&b.ImageSrc)
 	}
-	for _, sp := range b.Spans {
-		if sp.ImageSrc != "" {
-			fn(sp.ImageSrc)
+	visit := func(spans []model.Span) {
+		for i := range spans {
+			sp := &spans[i]
+			if sp.ImageSrc != "" {
+				fn(&sp.ImageSrc)
+			}
+			if sp.Link != "" && !strings.Contains(sp.Link, ":") {
+				fn(&sp.Link)
+			}
 		}
-		if sp.Link != "" && !strings.Contains(sp.Link, ":") {
-			fn(sp.Link)
+	}
+	visit(b.Spans)
+	if b.Table != nil {
+		for _, row := range b.Table.Rows {
+			for _, cell := range row {
+				visit(cell.Spans)
+			}
 		}
 	}
 }

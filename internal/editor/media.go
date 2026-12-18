@@ -433,6 +433,10 @@ func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlin
 		return true
 	}
 
+	if s.pasteCopiedMedia(svc) {
+		return true
+	}
+
 	// 1. Local file list (images, videos, PDFs, archives, documents copied from Finder / file manager).
 	// Checked BEFORE plain text because macOS Finder also places the bare filename into text/plain
 	// and the file's icon into image/png!

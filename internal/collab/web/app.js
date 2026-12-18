@@ -473,6 +473,7 @@ function joined(ack) {
         renderPeerChips()
       },
       peerId,
+      showHint,
     )
   }
   setEditable(writable)

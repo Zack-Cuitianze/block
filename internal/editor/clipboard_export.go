@@ -1,17 +1,14 @@
 package editor
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
-	"image/png"
 	"strings"
 
 	"block/internal/media"
 	"block/internal/model"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,8 +17,7 @@ const (
 	blockTableCellsHTMLSuffix = " -->"
 )
 
-// writeSelectionToClipboard serializes the current non-empty selection into multi-format
-// clipboard data (plain text Markdown, text/markdown, semantic HTML, and PNG for single local images).
+// Keep explicit source copies separate from rendered selections.
 func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return false
@@ -38,8 +34,7 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 
 		// Single-block partial/full selection inside editable code or raw HTML stays clean plain text.
 		if (blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML) && !s.isPreviewOnlyCodeBlock(a.Block) {
-			svc.WriteClipboard(md)
-			return true
+			return s.writeClipboardContent(svc, md, "", "", nil, nil)
 		}
 
 		// Single-cell table or single rich-text inline selection: emit inline HTML without wrapping <p>.
@@ -48,14 +43,12 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 			if !whole || singleCellActive {
 				if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
 					spans := sliceSpansForClipboard(blk.Table.Rows[row][col].Spans, relLo, relHi)
-					s.writeInlineSpansClipboard(svc, md, spans)
-					return true
+					return s.writeInlineSpansClipboard(svc, md, spans)
 				}
 			}
 			if !whole {
 				if grid := extractTableMultiCellGrid(blk.Table, a.Offset, b.Offset); len(grid) > 0 {
-					s.writeTableCellsClipboard(svc, serializeTableMultiCellPlain(blk.Table, a.Offset, b.Offset), md, grid)
-					return true
+					return s.writeTableCellsClipboard(svc, serializeTableMultiCellPlain(blk.Table, a.Offset, b.Offset), md, grid)
 				}
 			}
 		} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider && !s.isPreviewOnlyCodeBlock(a.Block) {
@@ -63,15 +56,12 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 			if whole && hasInlineImageSpan(spans) {
 				cp := blk.Clone()
 				cp.ID = model.NewBlockID()
-				s.writeRichClipboard(svc, md, &model.Doc{Blocks: []model.Block{cp}, TrailingLine: "\n"}, true)
-				return true
+				return s.writeRichClipboard(svc, md, &model.Doc{Blocks: []model.Block{cp}, TrailingLine: "\n"})
 			}
-			s.writeInlineSpansClipboard(svc, md, spans)
-			return true
+			return s.writeInlineSpansClipboard(svc, md, spans)
 		}
 	}
-	s.writeRichClipboard(svc, md, s.SelectedDoc(), true)
-	return true
+	return s.writeRichClipboard(svc, md, s.SelectedDoc())
 }
 
 func hasInlineImageSpan(spans []model.Span) bool {
@@ -83,89 +73,64 @@ func hasInlineImageSpan(spans []model.Span) bool {
 	return false
 }
 
-// writeInlineSpansClipboard keeps text/plain free of Markdown markers (like Notion / Feishu text
-// selections) while text/markdown and HTML carry formatting for rich targets and Block itself.
-func (s *Session) writeInlineSpansClipboard(svc ui.Services, md string, spans []model.Span) {
+// A single-cell or inline selection has no enclosing paragraph in rich targets.
+func (s *Session) writeInlineSpansClipboard(svc ui.Services, md string, spans []model.Span) bool {
+	var sb strings.Builder
+	var assets clipboardAssets
+	s.writeClipboardSpansHTML(&sb, spans, &assets)
 	plain := model.PlainTextOfSpans(spans)
-	if plain == "" {
+	if len(assets) != 0 {
+		plain = clipboardSpanText(spans)
+	} else if plain == "" {
 		plain = md
 	}
-	reps := make([]transfer.Representation, 0, 3)
-	reps = append(reps,
-		transfer.Bytes(transfer.Text, []byte(plain)),
-		transfer.Bytes(transfer.Markdown, []byte(md)),
-	)
-	if len(spans) > 0 {
-		var sb strings.Builder
-		imageBudget := media.MaxImageBytes
-		s.writeClipboardSpansHTML(&sb, spans, &imageBudget)
-		if frag := sb.String(); frag != "" {
-			reps = append(reps, transfer.Bytes(transfer.HTML, []byte(frag)))
-		}
-	}
-	svc.WriteClipboardData(transfer.New(transfer.NewItem(reps...)))
+	return s.writeClipboardContent(svc, plain, md, sb.String(), assets, nil)
 }
 
-// writeRichClipboard writes Markdown plain text, explicit text/markdown, semantic HTML,
-// and (for a single local raster image block) PNG image bytes to the system clipboard.
-func (s *Session) writeRichClipboard(svc ui.Services, md string, doc *model.Doc, includeHTML bool) {
-	if md == "" {
-		return
+func (s *Session) writeRichClipboard(svc ui.Services, md string, doc *model.Doc) bool {
+	if md == "" || doc == nil {
+		return false
 	}
-	reps := make([]transfer.Representation, 0, 4)
-	reps = append(reps,
-		transfer.Bytes(transfer.Text, []byte(md)),
-		transfer.Bytes(transfer.Markdown, []byte(md)),
-	)
-	if includeHTML && doc != nil && len(doc.Blocks) > 0 {
-		if frag := s.clipboardHTMLForDoc(doc); frag != "" {
-			reps = append(reps, transfer.Bytes(transfer.HTML, []byte(frag)))
-		}
+	var assets clipboardAssets
+	frag := s.clipboardHTMLForDoc(doc, &assets)
+	plain := md
+	if len(assets) != 0 {
+		plain = clipboardDocText(doc)
 	}
-	if doc != nil && len(doc.Blocks) == 1 && doc.Blocks[0].Kind == model.BlockImage {
-		if pngRaw := s.readLocalImageAsPNG(doc.Blocks[0].ImageSrc); len(pngRaw) > 0 {
-			reps = append(reps, transfer.Bytes(transfer.PNG, pngRaw))
-		}
-	}
-	svc.WriteClipboardData(transfer.New(transfer.NewItem(reps...)))
+	return s.writeClipboardContent(svc, plain, md, frag, assets, nil)
 }
 
-// writeTableCellsClipboard writes unformatted tab/newline text/plain (spreadsheet friendly),
-// tab/newline Markdown, and an HTML table fragment for partial multi-cell, row, or column table copies.
-func (s *Session) writeTableCellsClipboard(svc ui.Services, plain, md string, rows [][]model.TableCell) {
+// Preserve spreadsheet-friendly text for a row, column or rectangular selection.
+func (s *Session) writeTableCellsClipboard(svc ui.Services, plain, md string, rows [][]model.TableCell) bool {
 	if md == "" && len(rows) == 0 {
-		return
+		return false
 	}
-	if strings.Trim(plain, "\t\n") == "" {
-		plain = md
-	}
-	reps := make([]transfer.Representation, 0, 3)
-	reps = append(reps,
-		transfer.Bytes(transfer.Text, []byte(plain)),
-		transfer.Bytes(transfer.Markdown, []byte(md)),
-	)
-	if len(rows) > 0 {
-		var sb strings.Builder
-		imageBudget := media.MaxImageBytes
-		sb.WriteString("<table><tbody>")
-		for _, row := range rows {
-			sb.WriteString("<tr>")
-			for _, cell := range row {
-				sb.WriteString("<td>")
-				s.writeClipboardSpansHTML(&sb, cell.Spans, &imageBudget)
-				sb.WriteString("</td>")
-			}
-			sb.WriteString("</tr>")
+	var sb strings.Builder
+	var assets clipboardAssets
+	sb.WriteString("<table><tbody>")
+	for _, row := range rows {
+		sb.WriteString("<tr>")
+		for _, cell := range row {
+			sb.WriteString("<td>")
+			s.writeClipboardSpansHTML(&sb, cell.Spans, &assets)
+			sb.WriteString("</td>")
 		}
-		sb.WriteString("</tbody></table>")
+		sb.WriteString("</tr>")
+	}
+	sb.WriteString("</tbody></table>")
+	if len(assets) != 0 {
+		plain = clipboardRowsText(rows)
+	} else {
+		if strings.Trim(plain, "\t\n") == "" {
+			plain = md
+		}
 		if rawJSON, err := json.Marshal(rows); err == nil {
 			sb.WriteString(blockTableCellsHTMLPrefix)
 			sb.WriteString(base64.StdEncoding.EncodeToString(rawJSON))
 			sb.WriteString(blockTableCellsHTMLSuffix)
 		}
-		reps = append(reps, transfer.Bytes(transfer.HTML, []byte(sb.String())))
 	}
-	svc.WriteClipboardData(transfer.New(transfer.NewItem(reps...)))
+	return s.writeClipboardContent(svc, plain, md, sb.String(), assets, rows)
 }
 
 func decodeBlockTableCellsHTML(htmlRaw string) ([][]model.TableCell, bool) {
@@ -350,40 +315,11 @@ func (s *Session) pasteTableCellsGrid(srcRows [][]model.TableCell) bool {
 	return true
 }
 
-func (s *Session) readClipboardImage(src string, limit int64) ([]byte, error) {
-	f, _, err := media.OpenLocal(s.mediaDir(), src, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return media.ReadFile(f, limit)
-}
-
-func (s *Session) readLocalImageAsPNG(src string) []byte {
-	raw, err := s.readClipboardImage(src, media.MaxImageBytes)
-	if err != nil {
-		return nil
-	}
-	img, _, format, err := media.DecodeRaster(raw)
-	if err != nil {
-		return nil
-	}
-	if format == "png" {
-		return raw
-	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil || out.Len() > media.MaxImageBytes {
-		return nil
-	}
-	return out.Bytes()
-}
-
-func (s *Session) clipboardHTMLForDoc(doc *model.Doc) string {
+func (s *Session) clipboardHTMLForDoc(doc *model.Doc, assets *clipboardAssets) string {
 	if doc == nil || len(doc.Blocks) == 0 {
 		return ""
 	}
 	var sb strings.Builder
-	imageBudget := media.MaxImageBytes
 	// Group consecutive list items into <ul> / <ol> containers for clean pasting into Word/Feishu/Notion.
 	for i := 0; i < len(doc.Blocks); {
 		b := &doc.Blocks[i]
@@ -406,20 +342,20 @@ func (s *Session) clipboardHTMLForDoc(doc *model.Doc) string {
 						sb.WriteString(`<input type="checkbox" disabled> `)
 					}
 				}
-				s.writeClipboardSpansHTML(&sb, doc.Blocks[i].Spans, &imageBudget)
+				s.writeClipboardSpansHTML(&sb, doc.Blocks[i].Spans, assets)
 				sb.WriteString("</li>")
 				i++
 			}
 			sb.WriteString("</" + tag + ">")
 			continue
 		}
-		s.writeClipboardBlockHTML(&sb, b, &imageBudget)
+		s.writeClipboardBlockHTML(&sb, b, assets)
 		i++
 	}
 	return sb.String()
 }
 
-func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, imageBudget *int) {
+func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, assets *clipboardAssets) {
 	if b == nil {
 		return
 	}
@@ -427,12 +363,12 @@ func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, i
 	case b.Kind.IsHeading():
 		lvl := b.Kind.HeadingLevel()
 		fmt.Fprintf(sb, "<h%d>", lvl)
-		s.writeClipboardSpansHTML(sb, b.Spans, imageBudget)
+		s.writeClipboardSpansHTML(sb, b.Spans, assets)
 		fmt.Fprintf(sb, "</h%d>", lvl)
 
 	case b.Kind == model.BlockQuote || b.Kind == model.BlockCallout:
 		sb.WriteString("<blockquote><p>")
-		s.writeClipboardSpansHTML(sb, b.Spans, imageBudget)
+		s.writeClipboardSpansHTML(sb, b.Spans, assets)
 		sb.WriteString("</p></blockquote>")
 
 	case b.Kind == model.BlockCode:
@@ -449,7 +385,7 @@ func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, i
 		sb.WriteString("<hr>")
 
 	case b.Kind == model.BlockImage:
-		tag := s.clipboardImageTagHTMLWithWidth(b.ImageSrc, b.ImageAlt, b.ImageTitle, b.ImageWidth, imageBudget)
+		tag := s.clipboardImageTagHTMLWithWidth(b.ImageSrc, b.ImageAlt, b.ImageTitle, b.ImageWidth, assets)
 		if b.ImageAlign != "" && b.ImageAlign != model.ImageAlignLeft {
 			fmt.Fprintf(sb, `<p align="%s">%s</p>`, html.EscapeString(string(b.ImageAlign)), tag)
 		} else {
@@ -463,7 +399,7 @@ func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, i
 		if !tbl.NoHeaderRow {
 			sb.WriteString("<thead><tr>")
 			for cIdx, cell := range tbl.Rows[0] {
-				s.writeClipboardTableCellHTML(sb, "th", cell, tbl, cIdx, imageBudget)
+				s.writeClipboardTableCellHTML(sb, "th", cell, tbl, cIdx, assets)
 			}
 			sb.WriteString("</tr></thead>")
 			startBody = 1
@@ -477,7 +413,7 @@ func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, i
 					if tbl.IsHeaderCell(rIdx, cIdx) {
 						tag = "th"
 					}
-					s.writeClipboardTableCellHTML(sb, tag, cell, tbl, cIdx, imageBudget)
+					s.writeClipboardTableCellHTML(sb, tag, cell, tbl, cIdx, assets)
 				}
 				sb.WriteString("</tr>")
 			}
@@ -487,19 +423,20 @@ func (s *Session) writeClipboardBlockHTML(sb *strings.Builder, b *model.Block, i
 
 	default:
 		sb.WriteString("<p>")
-		s.writeClipboardSpansHTML(sb, b.Spans, imageBudget)
+		s.writeClipboardSpansHTML(sb, b.Spans, assets)
 		sb.WriteString("</p>")
 	}
 }
 
-func (s *Session) clipboardImageTagHTML(src, alt, title string, imageBudget *int) string {
-	return s.clipboardImageTagHTMLWithWidth(src, alt, title, 0, imageBudget)
+func (s *Session) clipboardImageTagHTML(src, alt, title string, assets *clipboardAssets) string {
+	return s.clipboardImageTagHTMLWithWidth(src, alt, title, 0, assets)
 }
 
-func (s *Session) clipboardImageTagHTMLWithWidth(src, alt, title string, width float32, imageBudget *int) string {
+func (s *Session) clipboardImageTagHTMLWithWidth(src, alt, title string, width float32, assets *clipboardAssets) string {
+	alt = clipboardLabel(alt, src)
 	escAlt := strings.NewReplacer("\r", "&#13;", "\n", "&#10;").Replace(html.EscapeString(alt))
 	titleAttr := ""
-	if title != "" {
+	if title = clipboardLabel(title, src); title != "" {
 		escTitle := strings.NewReplacer("\r", "&#13;", "\n", "&#10;").Replace(html.EscapeString(title))
 		titleAttr = fmt.Sprintf(` title="%s"`, escTitle)
 	}
@@ -507,70 +444,14 @@ func (s *Session) clipboardImageTagHTMLWithWidth(src, alt, title string, width f
 	if width > 0 {
 		widthAttr = fmt.Sprintf(` width="%g%%"`, width)
 	}
-	if raw, err := s.readClipboardImage(src, int64(*imageBudget)); err == nil {
-		if _, _, format, err := media.DecodeRaster(raw); err == nil {
-			*imageBudget -= len(raw)
-			return fmt.Sprintf(`<img src="data:%s;base64,%s" alt="%s"%s%s>`, media.ImageMIME(format), base64.StdEncoding.EncodeToString(raw), escAlt, titleAttr, widthAttr)
-		}
+	ref := assets.add(src, false)
+	if IsSupportedVideoPath(src) {
+		return fmt.Sprintf(`<video src="%s" controls%s%s></video>`, ref, titleAttr, widthAttr)
 	}
-	if isSafeClipboardRasterDataURI(src, imageBudget) {
-		return fmt.Sprintf(`<img src="%s" alt="%s"%s%s>`, html.EscapeString(strings.TrimSpace(src)), escAlt, titleAttr, widthAttr)
-	}
-	if isSafeClipboardRef(src) {
-		return fmt.Sprintf(`<img src="%s" alt="%s"%s%s>`, html.EscapeString(src), escAlt, titleAttr, widthAttr)
-	}
-	return escAlt
+	return fmt.Sprintf(`<img src="%s" alt="%s"%s%s>`, ref, escAlt, titleAttr, widthAttr)
 }
 
-func isSafeClipboardRasterDataURI(src string, imageBudget *int) bool {
-	s := strings.TrimSpace(src)
-	comma := strings.IndexByte(s, ',')
-	if comma <= 0 {
-		return false
-	}
-	header := strings.ToLower(strings.TrimSpace(s[:comma]))
-	switch header {
-	case "data:image/png;base64", "data:image/jpeg;base64", "data:image/jpg;base64", "data:image/webp;base64", "data:image/gif;base64":
-	default:
-		return false
-	}
-	payload := strings.TrimSpace(s[comma+1:])
-	if payload == "" || base64.StdEncoding.DecodedLen(len(payload)) > *imageBudget {
-		return false
-	}
-	raw, err := base64.StdEncoding.DecodeString(payload)
-	if err != nil || len(raw) == 0 || len(raw) > *imageBudget {
-		return false
-	}
-	if _, _, _, err := media.DecodeRaster(raw); err != nil {
-		return false
-	}
-	*imageBudget -= len(raw)
-	return true
-}
-
-func isSafeClipboardRef(raw string) bool {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return false
-	}
-	if media.WebLink(s) != "" {
-		return true
-	}
-	// Allow safe relative URLs/paths without a dangerous scheme prefix.
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == ':' {
-			return false
-		}
-		if c == '/' || c == '?' || c == '#' {
-			return true
-		}
-	}
-	return true
-}
-
-func (s *Session) writeClipboardTableCellHTML(sb *strings.Builder, tag string, cell model.TableCell, tbl *model.TableData, cIdx int, imageBudget *int) {
+func (s *Session) writeClipboardTableCellHTML(sb *strings.Builder, tag string, cell model.TableCell, tbl *model.TableData, cIdx int, assets *clipboardAssets) {
 	align := cell.Align
 	if align == model.ColAlignNone && cIdx < len(tbl.Aligns) {
 		align = tbl.Aligns[cIdx]
@@ -583,21 +464,24 @@ func (s *Session) writeClipboardTableCellHTML(sb *strings.Builder, tag string, c
 	default:
 		fmt.Fprintf(sb, "<%s>", tag)
 	}
-	s.writeClipboardSpansHTML(sb, cell.Spans, imageBudget)
+	s.writeClipboardSpansHTML(sb, cell.Spans, assets)
 	fmt.Fprintf(sb, "</%s>", tag)
 }
 
-func (s *Session) writeClipboardSpansHTML(sb *strings.Builder, spans []model.Span, imageBudget *int) {
+func (s *Session) writeClipboardSpansHTML(sb *strings.Builder, spans []model.Span, assets *clipboardAssets) {
 	for i := 0; i < len(spans); {
-		href := ""
-		if isSafeClipboardRef(spans[i].Link) {
-			href = spans[i].Link
-		}
-		if href != "" {
+		link := spans[i].Link
+		attachment := clipboardAttachment(link)
+		if attachment || media.WebLink(link) != "" || strings.HasPrefix(link, "#") {
 			linkTitle := spans[i].LinkTitle
 			j := i + 1
-			for j < len(spans) && spans[j].Link == href && spans[j].LinkTitle == linkTitle {
+			for j < len(spans) && spans[j].Link == link && spans[j].LinkTitle == linkTitle {
 				j++
+			}
+			href := link
+			if attachment {
+				href = assets.add(link, true)
+				linkTitle = clipboardLabel(linkTitle, link)
 			}
 			if linkTitle != "" {
 				escTitle := strings.NewReplacer("\r", "&#13;", "\n", "&#10;").Replace(html.EscapeString(linkTitle))
@@ -606,25 +490,29 @@ func (s *Session) writeClipboardSpansHTML(sb *strings.Builder, spans []model.Spa
 				fmt.Fprintf(sb, `<a href="%s">`, html.EscapeString(href))
 			}
 			for k := i; k < j; k++ {
-				s.writeClipboardSpanInnerHTML(sb, spans[k], imageBudget)
+				sp := spans[k]
+				if attachment {
+					sp.Text = clipboardLabel(sp.Text, link)
+				}
+				s.writeClipboardSpanInnerHTML(sb, sp, assets)
 			}
 			sb.WriteString("</a>")
 			i = j
 			continue
 		}
-		s.writeClipboardSpanInnerHTML(sb, spans[i], imageBudget)
+		s.writeClipboardSpanInnerHTML(sb, spans[i], assets)
 		i++
 	}
 }
 
-func (s *Session) writeClipboardSpanInnerHTML(sb *strings.Builder, sp model.Span, imageBudget *int) {
+func (s *Session) writeClipboardSpanInnerHTML(sb *strings.Builder, sp model.Span, assets *clipboardAssets) {
 	var body string
 	if sp.ImageSrc != "" {
 		alt := sp.Text
 		if sp.ImageAltEmpty {
 			alt = ""
 		}
-		body = s.clipboardImageTagHTML(sp.ImageSrc, alt, sp.ImageTitle, imageBudget)
+		body = s.clipboardImageTagHTML(sp.ImageSrc, alt, sp.ImageTitle, assets)
 	} else {
 		body = strings.ReplaceAll(html.EscapeString(sp.Text), "\n", "<br>")
 	}

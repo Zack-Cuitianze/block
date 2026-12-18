@@ -626,7 +626,7 @@ func (s *Session) tableCopyMarkdown(svc ui.Services, idx int) {
 	}
 	single := []model.Block{cp}
 	if md := strings.TrimSuffix(s.serializeBlocks(single), "\n"); md != "" {
-		s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"}, true)
+		s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"})
 	}
 }
 
@@ -658,8 +658,7 @@ func (s *Session) tableCopyMenuSelection(svc ui.Services, idx int, kind string, 
 		if md == "" {
 			return false
 		}
-		s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"}, true)
-		return true
+		return s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"})
 	case "row":
 		if targetRow < 0 || targetRow >= len(tbl.Rows) || len(tbl.Rows[targetRow]) == 0 {
 			return false
@@ -676,8 +675,7 @@ func (s *Session) tableCopyMenuSelection(svc ui.Services, idx int, kind string, 
 				Tint:  cell.Tint,
 			}
 		}
-		s.writeTableCellsClipboard(svc, strings.Join(plainParts, "\t"), strings.Join(parts, "\t"), [][]model.TableCell{rowCopy})
-		return true
+		return s.writeTableCellsClipboard(svc, strings.Join(plainParts, "\t"), strings.Join(parts, "\t"), [][]model.TableCell{rowCopy})
 	case "col":
 		maxCols := tableMaxCols(tbl)
 		if maxCols == 0 || targetCol < 0 || targetCol >= maxCols {
@@ -702,44 +700,45 @@ func (s *Session) tableCopyMenuSelection(svc ui.Services, idx int, kind string, 
 				rows = append(rows, []model.TableCell{{}})
 			}
 		}
-		s.writeTableCellsClipboard(svc, strings.Join(plainParts, "\n"), strings.Join(parts, "\n"), rows)
-		return true
+		return s.writeTableCellsClipboard(svc, strings.Join(plainParts, "\n"), strings.Join(parts, "\n"), rows)
 	}
 	return false
 }
 
 func (s *Session) tableCutMenuSelection(svc ui.Services, idx int, kind string, targetRow, targetCol int) bool {
-	if !s.tableCopyMenuSelection(svc, idx, kind, targetRow, targetCol) {
-		return false
-	}
-	if s.readOnly {
-		return true
-	}
+	return s.cutAfterCopy(func() bool {
+		return s.tableCopyMenuSelection(svc, idx, kind, targetRow, targetCol)
+	}, func() {
+		s.removeTableMenuSelection(idx, kind, targetRow, targetCol)
+	})
+}
+
+func (s *Session) removeTableMenuSelection(idx int, kind string, targetRow, targetCol int) {
 	b := &s.doc.Blocks[idx]
 	tbl := b.Table
 	id := b.ID
 	switch kind {
 	case "table":
 		s.deleteBlock(idx)
-		return true
+		return
 	case "row":
 		if targetRow < 0 || targetRow >= len(tbl.Rows) {
-			return false
+			return
 		}
 		if len(tbl.Rows) > 1 {
 			s.tableDeleteRow(id, targetRow)
 		} else {
 			s.tableClearRow(id, targetRow)
 		}
-		return true
+		return
 	case "col":
 		maxCols := tableMaxCols(tbl)
 		if maxCols == 0 || targetCol < 0 || targetCol >= maxCols {
-			return false
+			return
 		}
 		if maxCols > 1 {
 			s.tableDeleteCol(id, targetCol)
-			return true
+			return
 		}
 		anyNonEmpty := false
 		for r := range tbl.Rows {
@@ -760,9 +759,7 @@ func (s *Session) tableCutMenuSelection(svc ui.Services, idx int, kind string, t
 			s.syncTableActiveBounds(idx)
 			s.markDirty()
 		}
-		return true
 	}
-	return false
 }
 
 func (s *Session) tablePasteMenuSelection(svc ui.Services, idx int, kind string, targetRow, targetCol int) bool {

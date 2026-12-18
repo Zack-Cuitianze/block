@@ -280,6 +280,9 @@ type Session struct {
 	placeholder     string
 	OnOpenURL       func(url string)
 	OnOpenLocalLink func(src string) // optional host resolver for local Markdown attachments
+	// The web surface supplies the browser's synchronous copy event.
+	OnCopySelection func(token, plain, markdown, fragment string, assets []ClipboardAsset, cutting bool) bool
+	clipboard       clipboardState
 	SlashExtensions func() []SlashExtension
 
 	// Selection floating toolbar & format popovers
@@ -734,6 +737,7 @@ func (s *Session) SetNotePath(p string) {
 		files.MoveNoteViewState(old, p)
 	}
 	s.notePath = p
+	s.clipboard = clipboardState{}
 	s.releaseEmbeds()
 	if !s.inlineTitleEditing {
 		s.inlineTitleDraft = inlineTitleDisplayName(p)
@@ -997,6 +1001,7 @@ func (s *Session) Close() {
 	if s == nil {
 		return
 	}
+	s.clipboard = clipboardState{}
 	s.ClearCollabState()
 	s.flushPersistedViewState()
 	s.cancelInlineAI()
@@ -1023,6 +1028,7 @@ func (s *Session) ParkInactive() {
 	if s == nil {
 		return
 	}
+	s.clipboard.pending, s.clipboard.paste = "", nil
 	s.settleVirtDebt()
 	s.flushPersistedViewState()
 	s.closeTransientOverlays()

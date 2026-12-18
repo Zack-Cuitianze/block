@@ -1,5 +1,5 @@
-// The native editor caches decoded images and block views. This queue only
-// coalesces outstanding transport requests, never persists note contents.
+// Keep a bounded set of original files for synchronous LAN clipboard events.
+// Nothing is persisted, and changing invitations clears the entire cache.
 export class PreviewStore {
   constructor(send) {
     this.send = send
@@ -11,6 +11,20 @@ export class PreviewStore {
   queue = []
   inflight = new Map()
   decoding = new Map()
+  originals = new Map()
+  originalBytes = 0
+  generation = 0
+  retain(key, payload) {
+    const size = payload?.size ?? payload?.length
+    if (!size || size <= 2 || size > 10 << 20) return
+    while (this.originalBytes + size > 64 << 20) {
+      const [first, data] = this.originals.entries().next().value
+      this.originalBytes -= data.size ?? data.length
+      this.originals.delete(first)
+    }
+    this.originals.set(key, payload)
+    this.originalBytes += size
+  }
   resume(room, key, role) {
     this.online = true
     try {
@@ -78,8 +92,11 @@ export class PreviewStore {
     this.decoding.clear()
   }
   pause() {
+    this.generation++
     this.online = false
     this.catalog = {}
+    this.originals.clear()
+    this.originalBytes = 0
     this.stopWorker()
     clearInterval(this.poll)
     for (const entry of this.inflight.values()) {
@@ -90,11 +107,20 @@ export class PreviewStore {
     this.waiting.clear()
     this.queue.length = 0
   }
-  load(key) {
+  load(key, asset = false) {
     if (!this.online) return Promise.resolve(null)
+    const cached = this.originals.get(key)
+    if (cached) {
+      this.originals.delete(key)
+      this.originals.set(key, cached)
+      return Promise.resolve(cached)
+    }
     const found = this.inflight.get(key)
-    if (found) return found.promise
-    const entry = { key }
+    if (found) {
+      if (asset) found.asset = true
+      return found.promise
+    }
+    const entry = { key, asset }
     entry.promise = new Promise((resolve) => {
       entry.resolve = resolve
     })
@@ -126,6 +152,7 @@ export class PreviewStore {
       }, 350)
     } else {
       this.inflight.delete(entry.key)
+      if (entry.asset) this.retain(entry.key, payload)
       entry.resolve(payload)
     }
     this.pump()

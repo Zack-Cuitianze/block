@@ -1,26 +1,16 @@
 package editor
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	"image/png"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
-
-var docPNGMagicHeader = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
 type docMediaEntry struct {
 	blockID  model.BlockID
@@ -176,85 +166,12 @@ func (s *Session) mediaExpandedState(src string) (thisExpanded bool, anyLightbox
 	return false, true
 }
 
-func writeRasterImageToClipboard(svc ui.Services, raw []byte) bool {
-	if len(raw) == 0 {
+func (s *Session) copyLocalMedia(svc ui.Services, src string) bool {
+	if s == nil || src == "" {
 		return false
 	}
-	if bytes.HasPrefix(raw, docPNGMagicHeader) {
-		svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, raw))))
-		return true
-	}
-	if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, img); err == nil {
-			svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, buf.Bytes()))))
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Session) copyLocalMedia(svc ui.Services, src string, isVideo bool) bool {
-	if s == nil {
-		return false
-	}
-	if !isVideo {
-		if raw, _, ok := peekRemoteImageRaw(src); ok && len(raw) > 0 {
-			fallbackURL := media.WebLink(src)
-			go func(b []byte, href string) {
-				if writeRasterImageToClipboard(svc, b) {
-					return
-				}
-				if href != "" {
-					svc.WriteClipboard(href)
-				}
-			}(raw, fallbackURL)
-			return true
-		}
-		if isDataImageURI(src) {
-			if raw, _, err := decodeDataURIImageBytes(src); err == nil && len(raw) > 0 {
-				go func(b []byte) {
-					if !writeRasterImageToClipboard(svc, b) {
-						svc.WriteClipboard(src)
-					}
-				}(raw)
-				return true
-			}
-		}
-		if path, ok := media.LocalTarget(s.mediaDir(), src); ok {
-			go func(p string) {
-				if raw, err := os.ReadFile(p); err == nil && writeRasterImageToClipboard(svc, raw) {
-					return
-				}
-				svc.WriteClipboard(p)
-			}(path)
-			return true
-		}
-		if rootDir, rel, ok := resolveProjectScopedMedia(s.mediaDir(), s.projectRootDir(), src); ok {
-			if path, ok := media.LocalTarget(rootDir, rel); ok {
-				go func(p string) {
-					if raw, err := os.ReadFile(p); err == nil && writeRasterImageToClipboard(svc, raw) {
-						return
-					}
-					svc.WriteClipboard(p)
-				}(path)
-				return true
-			}
-		}
-	}
-	if href := media.WebLink(src); href != "" {
-		svc.WriteClipboard(href)
-		return true
-	}
-	if path, ok := media.LocalTarget(s.mediaDir(), src); ok {
-		svc.WriteClipboard(path)
-		return true
-	}
-	if src != "" {
-		svc.WriteClipboard(src)
-		return true
-	}
-	return false
+	blocks := []model.Block{{Kind: model.BlockImage, ImageSrc: src, Dirty: true}}
+	return s.writeRichClipboard(svc, s.serializeBlocks(blocks), &model.Doc{Blocks: blocks})
 }
 
 func (s *Session) renderMediaLightbox(c *ui.Context) {
@@ -412,7 +329,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 			if idx < 0 || idx >= len(entries) {
 				return false
 			}
-			return s.copyLocalMedia(c.Services(), entries[idx].src, entries[idx].isVideo)
+			return s.copyLocalMedia(c.Services(), entries[idx].src)
 		},
 		OnOpenURL: func(idx int) {
 			if idx < 0 || idx >= len(entries) {

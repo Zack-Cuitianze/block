@@ -16,6 +16,7 @@ export function unbase(text) {
   return bytes
 }
 export function base(bytes) {
+  if (bytes.toBase64) return bytes.toBase64()
   let s = ''
   for (let i = 0; i < bytes.length; i += 16384) s += String.fromCharCode(...bytes.subarray(i, i + 16384))
   return btoa(s)

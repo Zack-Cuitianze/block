@@ -46,6 +46,7 @@ type guest struct {
 	jumpPeerID              string
 	lastSummaries           string
 	actions                 []string
+	pastes                  []string
 	scroll                  []ui.InputEvent
 	previews                map[int]chan []js.Value
 	serial                  int
@@ -82,6 +83,10 @@ func main() {
 		s.SetInlineTitleEnabled(true)
 		s.OnOpenLocalLink = func(src string) { g.page.Call("attachment", blockview.AssetKey(src)) }
 		s.SetRemoteViews(g.fetch, g.bitmap)
+		s.OnCopySelection = func(token, plain, md, fragment string, assets []editor.ClipboardAsset, cutting bool) bool {
+			items, err := json.Marshal(assets)
+			return err == nil && g.page.Call("copySelection", token, plain, md, fragment, string(items), cutting).Bool()
+		}
 		s.SetCollabReadOnly(true)
 		s.SetOutlineForceNarrow(true)
 		g.rev = g.kit.Revision()
@@ -107,7 +112,7 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 	case "access":
 		g.writable = args[1].Bool()
 		if !g.writable {
-			g.actions = nil
+			g.actions, g.pastes = nil, nil
 		}
 	case "peers":
 		var peers []editor.CollabPeerOverlay
@@ -145,6 +150,10 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		return nil
 	case "scroll":
 		g.scroll = append(g.scroll, ui.InputEvent{Kind: ui.InputScroll, DY: float32(args[1].Float()), Precise: args[2].Bool()})
+	case "pasteSelection":
+		if g.writable {
+			g.pastes = append(g.pastes, args[1].String())
+		}
 	case "action":
 		if g.writable {
 			g.actions = append(g.actions, args[1].String())
@@ -172,7 +181,7 @@ func (g *guest) request(ctx context.Context, method string, args ...any) []js.Va
 }
 
 func (g *guest) fetch(ctx context.Context, key string, limit int) *blockview.View {
-	args := g.request(ctx, "preview", key)
+	args := g.request(ctx, "preview", key, limit > 2<<20)
 	if len(args) != 3 || !args[0].Truthy() || args[0].Length() > limit || (args[2].Truthy() && args[2].Int() > limit) {
 		return nil
 	}
@@ -277,6 +286,12 @@ func (g *guest) render(c *ui.Context) {
 		s.EnsureEditorFocus()
 	}
 	g.actions = nil
+	for _, token := range g.pastes {
+		if s.PasteCopiedSelection(c, token) {
+			s.EnsureEditorFocus()
+		}
+	}
+	g.pastes = nil
 	w, h := c.Size()
 	s.SetCompactGutter(w < 600)
 	g.kit.Render(c, w, h)

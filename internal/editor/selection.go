@@ -311,8 +311,7 @@ func (s *Session) DeleteSelection() bool {
 	return s.ReplaceSelectionWithText("")
 }
 
-// copyFocusedAtomicBlock copies the currently focused atomic block (image, divider, or preview-only code)
-// as multi-format Markdown/HTML/(PNG for local images) to the clipboard via persistent ui.Services.
+// copyFocusedAtomicBlock uses the same representations as a block selection.
 func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
 	if !s.hasFocusedAtomicBlock() {
 		return false
@@ -325,33 +324,40 @@ func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
 	single := []model.Block{cp}
 	normalizeCopiedBlocks(single)
 	if md := strings.TrimSuffix(s.serializeBlocks(single), "\n"); md != "" {
-		s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"}, true)
-		return true
+		return s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"})
 	}
 	return false
 }
 
-// CopySelection copies the current selection (or focused atomic block) as Markdown/HTML to clipboard.
+// A failed or deferred media write is still a handled command. Passing it
+// down to the text input would copy its backing string and cut it immediately.
 func (s *Session) CopySelection(svc ui.Services) bool {
+	if !s.hasNonEmptySelection() && !s.hasFocusedAtomicBlock() {
+		return false
+	}
+	s.copySelection(svc)
+	return true
+}
+
+func (s *Session) copySelection(svc ui.Services) bool {
 	if s.hasNonEmptySelection() {
 		return s.writeSelectionToClipboard(svc)
 	}
 	return s.copyFocusedAtomicBlock(svc)
 }
 
-// CutSelection copies the selected Markdown/HTML to clipboard and deletes the selection when editable.
 func (s *Session) CutSelection(svc ui.Services) bool {
-	if !s.CopySelection(svc) {
+	if !s.hasNonEmptySelection() && !s.hasFocusedAtomicBlock() {
 		return false
 	}
-	if s.readOnly {
-		return true
-	}
-	if !s.hasNonEmptySelection() {
-		s.deleteBlock(s.focusedBlock)
-		return true
-	}
-	return s.DeleteSelection()
+	s.cutAfterCopy(func() bool { return s.copySelection(svc) }, func() {
+		if s.hasNonEmptySelection() {
+			s.DeleteSelection()
+		} else {
+			s.deleteBlock(s.focusedBlock)
+		}
+	})
+	return true
 }
 
 // detachedCaretRect returns the IME caret rectangle in editor-root local coordinates

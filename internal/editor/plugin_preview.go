@@ -56,6 +56,7 @@ func (s *Session) SetRemoteBlocks(cat blockview.Catalog, fetch func(context.Cont
 // SetRemoteViews starts a new invitation. A browser can unpack and decode
 // authenticated previews in a worker instead of blocking the WASM event loop.
 func (s *Session) SetRemoteViews(fetch func(context.Context, string, int) *blockview.View, decode func(context.Context, []byte) ui.ImageSource) {
+	s.clipboard = clipboardState{}
 	s.blockViews = blockPreviewState{remote: fetch, decode: decode}
 }
 

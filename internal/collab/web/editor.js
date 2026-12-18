@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { simpleDiffString } from 'lib0/diff'
 import { base, unbase } from './crypto.js'
+import { bindClipboard } from './clipboard.js'
 import { tr } from './i18n.js'
 import { bindTouch, bindBarScroll } from './touch.js'
 
@@ -123,7 +124,8 @@ export async function loadEditor() {
   }
 }
 
-export function editor(text, awareness, previews, launch, ready, failed, onSummaries, selfPeerId = '') {
+export function editor(text, awareness, previews, launch, ready, failed, onSummaries, selfPeerId, showHint) {
+  let copySelection
   let currentText = text
   let currentAwareness = awareness
   let receive,
@@ -149,7 +151,9 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         canvas.setAttribute('aria-label', tr('笔记正文', 'Note content'))
         bindTouch(canvas)
         bindBarScroll(document.querySelector('header'), canvas, (dy, precise) => receive?.('scroll', dy, precise))
-        document.querySelector('#mygo textarea')?.setAttribute('aria-label', tr('笔记输入', 'Note input'))
+        const input = document.querySelector('#mygo textarea')
+        input.setAttribute('aria-label', tr('笔记输入', 'Note input'))
+        copySelection = bindClipboard(input, previews, showHint, (id) => receive?.('pasteSelection', id))
         ready()
       },
       change(md) {
@@ -169,8 +173,9 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         }
       },
       history() {},
-      async preview(id, key) {
-        const data = await previews.load(key)
+      copySelection: (...args) => copySelection(...args),
+      async preview(id, key, asset) {
+        const data = await previews.load(key, asset)
         receive?.('preview', id, data?.raw ?? data, data?.image, data?.size)
       },
       async bitmap(id, bytes, pixels) {
@@ -179,7 +184,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
       },
       async attachment(key) {
         try {
-          const data = await previews.load(key)
+          const data = await previews.load(key, true)
           if (!data) throw Error()
           const { file, title } = JSON.parse(new TextDecoder().decode(data))
           if (!file || !title) throw Error()
