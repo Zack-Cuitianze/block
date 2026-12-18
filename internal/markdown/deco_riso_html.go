@@ -29,7 +29,7 @@ func risoHTMLCSS(c *htmlDecoCtx) string {
 .paper>.dk-riso-under~*:not(.dk-riso-burst){position:relative;z-index:1}
 .dk-riso-ht-tr{position:absolute;right:-80px;top:-78px;width:192px;height:192px;pointer-events:none}
 .dk-riso-ht-ml{position:absolute;left:-50px;top:58%;transform:translateY(-50%);width:116px;height:116px;pointer-events:none}
-.doc-title{text-shadow:2.5px 2.5px 0 rgba(255,90,168,0.55)}
+.doc-title{text-shadow:3px 3px 0 rgba(255,90,168,0.85)}
 .dk-riso-burst{position:absolute;right:40px;top:38px;width:72px;height:72px;pointer-events:none;z-index:4}
 @media (max-width:520px){.dk-riso-burst{display:none}}
 .dk-riso-img figure{margin-bottom:26px !important}

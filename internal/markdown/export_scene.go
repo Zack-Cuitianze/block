@@ -975,7 +975,10 @@ func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz floa
 	ts := pal.Style.Title
 	var baseShadow ui.TextShadow
 	glow := orC(ts.Glow, pal.Style.TextGlow)
-	if !legacy && glow.A > 0 {
+	if !legacy && pal.Mark == TitleMarkOffset {
+		// Offset the second ink without painting the blue glyphs twice.
+		baseShadow = ui.NewTextShadow(3, 3, 0, pal.Accent2.Alpha(0.85))
+	} else if !legacy && glow.A > 0 {
 		baseShadow = ui.NewTextShadow(0, 0, 10, glow)
 	}
 	makeSpan := func(txt string) ui.Span {
