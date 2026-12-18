@@ -324,7 +324,7 @@ type AppState struct {
 	ShowNoteTitle              *bool                          `json:"show_note_title,omitempty"`
 	FullWidth                  bool                           `json:"full_width,omitempty"`
 	HistoryViewMode            string                         `json:"history_view_mode,omitempty"`
-	SettingsInstalledCollapsed bool                           `json:"settings_installed_collapsed,omitempty"`
+	SettingsPluginListExpanded bool                           `json:"settings_plugin_list_expanded,omitempty"`
 	VideoVolume                *float32                       `json:"video_volume,omitempty"`
 	VideoMuted                 bool                           `json:"video_muted,omitempty"`
 	VideoRate                  float32                        `json:"video_rate,omitempty"`

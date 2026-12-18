@@ -211,11 +211,10 @@ type Manager struct {
 	folderRuleError        string
 	regexRuleError         string
 	advancedRulesOpen      bool
-	settingsScroll             ui.ScrollState
-	settingsSidebarScroll      ui.ScrollState
-	settingsInstalledCollapsed bool
-	storeScroll                ui.ScrollState
-	activeSettingsScroll       *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
+	settingsScroll         ui.ScrollState
+	settingsSidebarScroll  ui.ScrollState
+	storeScroll            ui.ScrollState
+	activeSettingsScroll   *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
 	storeDetailScroll      ui.ScrollState
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
@@ -905,59 +904,48 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 							}
 
 							ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Grow(1).MinHeight(theme.Space12)
-							ui.Column(c.Key("settings-extensions-card")).FillWidth().Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space4).
-								Gap(theme.Space2).Radius(theme.RadiusLG).Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
+							// The store entry and the installed list sit straight on the slab, like the rows above.
+							ui.Column(c.Key("settings-extensions")).FillWidth().Gap(theme.Space2).Children(func() {
 								for j, ent := range storeEntries {
 									renderPluginNavButton(ent, j)
 								}
-								bui.Divider(c.Key("settings-store-divider")).Margin(theme.Space2, theme.Space4, theme.Space2, theme.Space4)
-								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
-									Padding(0, theme.Space2, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-									toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).Grow(1).MinWidth(0).Height(theme.SettingsSectionTitleH).
-										PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Start).
-										Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(theme.Tr("已安装", "Installed"))
-									toggleHov := toggleBtn.Hovered()
-									toggleFG := pal.TextSecondary
-									if toggleHov {
-										toggleFG = pal.Text
+								installedOpen := m.currentState().SettingsPluginListExpanded
+								toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).FillWidth().Height(theme.SettingsSectionTitleH).
+									Margin(theme.Space8, 0, 0, 0).PaddingX(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.Start).
+									Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(theme.Tr("已安装", "Installed"))
+								toggleHov := toggleBtn.Hovered()
+								togglePress := toggleBtn.Pressed()
+								styleNavRow(toggleBtn, false, toggleHov, togglePress)
+								toggleFG := pal.TextSecondary
+								if toggleHov || togglePress {
+									toggleFG = pal.Text
+								}
+								toggleBtn.Children(func() {
+									chevIcon := icons.ChevronRight
+									if installedOpen {
+										chevIcon = icons.ChevronDown
 									}
-									installedCollapsed := m.currentState().SettingsInstalledCollapsed
-									m.settingsInstalledCollapsed = installedCollapsed
-									toggleBtn.Children(func() {
-										chevIcon := icons.ChevronDown
-										if installedCollapsed {
-											chevIcon = icons.ChevronRight
-										}
+									// The chevron takes the icon column, so the label lines up with the row labels.
+									ui.Row(c.Key("chevron")).Width(theme.IconRow).Height(theme.IconRow).Shrink(0).
+										AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 										icons.Draw(c, chevIcon, theme.IconMicro, pal.DuoIconColors(toggleFG))
-										ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontSmall).
-											FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
-										ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
-											FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
-											TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 									})
-									if toggleBtn.Clicked() {
-										next := !installedCollapsed
-										m.settingsInstalledCollapsed = next
-										m.mutateState(func(s *model.AppState) {
-											s.SettingsInstalledCollapsed = next
-										})
-									}
-									addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
-										ID:       "settings-installed-add",
-										Label:    theme.Tr("安装插件", "Install plugins"),
-										Tooltip:  theme.Tr("安装插件", "Install plugins"),
-										Variant:  bui.IconPlain,
-										IconSize: theme.IconAction,
-									})
-									if addBtn.Clicked() {
-										if isDrawer && onDismissDrawer != nil {
-											onDismissDrawer()
-										}
-										m.selectSettingsTab(TabAppStore)
-									}
+									ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontSmall).
+										FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
+									ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
+										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
+										TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 								})
-								if !m.settingsInstalledCollapsed {
-									for j, ent := range pluginEntries {
+								bui.Probe(toggleBtn, "settings-installed-toggle")
+								if toggleBtn.Clicked() {
+									next := !installedOpen
+									m.mutateState(func(s *model.AppState) {
+										s.SettingsPluginListExpanded = next
+									})
+								}
+								for j, ent := range pluginEntries {
+									// Collapsed, the open plugin's row stays so the sidebar still shows where you are.
+									if installedOpen || tab == ent.TabID {
 										renderPluginNavButton(ent, len(storeEntries)+j)
 									}
 								}
