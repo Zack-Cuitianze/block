@@ -189,16 +189,7 @@ func risoDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	paintRisoRegMark(p, padX, sc.height-padY, 10, pink, from, to)
 	paintRisoRegMark(p, sc.width-padX, sc.height-padY, 10, blue, from, to)
 
-	// 2. Overprint misregistered title (pink ghost offset + crisp blue top layer).
-	if sc.title.present && sc.title.layout != nil {
-		t := sc.title
-		if inBand(t.textY, t.textY+t.h, from, to, 16) {
-			p.TextLayout(t.layout, t.textX+2.5, t.textY+2.5, rgbaHex(0xff5aa8, 0.55))
-			p.TextLayout(t.layout, t.textX, t.textY, t.color)
-		}
-	}
-
-	// 3. Starburst sticker next to title (using real note metadata).
+	// 2. Starburst sticker next to title (using real note metadata).
 	if st, ok := sc.deco.(*risoDecoState); ok && st.showBurst && st.burstLay != nil {
 		if inBand(st.burstCY-st.burstR, st.burstCY+st.burstR, from, to, 12) {
 			paintRisoStarburst(p, st.burstCX, st.burstCY, st.burstR, st.burstLay, blue)

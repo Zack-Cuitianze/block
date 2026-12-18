@@ -147,7 +147,7 @@ func risoTheme() PaperThemeSpec {
 		Radius:    0,
 		Style: PaperStyle{
 			Substrate:  []SubstrateLayer{{Kind: SubstrateGrain, Color: rgbaHex(0x281e14, 0.06), Gap: 3, Size: 0.6}},
-			Title:      TitleStyle{Weight: 900, Leading: 1.15, RuleColor: rgbaHex(0xff5aa8, 0.36), Gap: 44},
+			Title:      TitleStyle{Weight: 700, Leading: 1.15, RuleColor: rgbaHex(0xff5aa8, 0.36), Gap: 44},
 			NoTitleBar: NoTitleBarStyle{Kind: NoTitleBarOverprint, Color: blue, Color2: rgbaHex(0xff5aa8, 0.85)},
 			Lead:       LeadStyle{Color: blue, Weight: 700},
 			Heading:    HeadingStyle{Prefix: HeadPrefixTag, Weight: 800, Color: blue, Accent: blue, TagFG: rgbHex(0xffffff), RuleColor: blue, PrefixFont: fontMono, TopGap: 20},
