@@ -2,6 +2,7 @@ import { base, encode, unbase } from './crypto.js'
 import { tr } from './i18n.js'
 
 const imageType = /^image\/(png|jpeg|gif|webp|bmp)$/
+const selectionBudget = 64 << 20
 const fileTypes = new Map(Object.entries({
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg',
   wav: 'audio/wav', m4a: 'audio/mp4', pdf: 'application/pdf',
@@ -94,8 +95,8 @@ function imageDocument({ url }) {
 }
 
 export function bindClipboard(input, previews, showHint, command) {
-  let active, handled, token, imageMarker, generation = 0
-  let selectedKey, staged, stagedSource, lightbox, preparing = false
+  let active, handled, token, imageMarker, batch, generation = 0
+  let selectedKey, staged, stagedSource, lightbox, warmup, preparing = false
   const secureWrite = navigator.clipboard?.write && window.ClipboardItem
 
   function endPreparation() {
@@ -116,19 +117,34 @@ export function bindClipboard(input, previews, showHint, command) {
     return staged
   }
   function clearImage() {
+    clearTimeout(warmup)
+    warmup = null
     staged?.close()
     staged = stagedSource = selectedKey = null
   }
   previews.paused = () => {
     endPreparation()
     clearImage()
-    token = imageMarker = null
+    token = imageMarker = batch = null
     lightbox = false
   }
-  async function selectImage(key, expanded) {
+  async function selectImage(key, expanded, keys) {
     lightbox = expanded
     if (key && key === selectedKey) return
     clearImage()
+    // Wait for the drag to settle. Warm only the bounded original cache,
+    // with two requests at a time and no additional bitmap decodes.
+    if (keys) {
+      const timer = warmup = setTimeout(async () => {
+        const pending = [...new Set(keys.split(','))]
+        let budget = selectionBudget
+        while (warmup === timer && !preparing && previews.online && pending.length && budget > 0) {
+          const group = await Promise.all(pending.splice(0, 2).map(k => previews.load(k, true)))
+          for (const data of group) budget -= data?.size ?? data?.length ?? 0
+        }
+      }, 100)
+      return
+    }
     if (secureWrite || !key) return
     selectedKey = key
     const room = previews.generation
@@ -148,7 +164,7 @@ export function bindClipboard(input, previews, showHint, command) {
     event.preventDefault()
     data.clearData()
     token = result.token
-    imageMarker = null
+    imageMarker = batch = null
     const image = result.image
     if (image && event.isTrusted) {
       const seq = generation, room = previews.generation
@@ -185,6 +201,17 @@ export function bindClipboard(input, previews, showHint, command) {
       for (const { file } of result.files) {
         try { data.items.add(file) } catch { break }
       }
+    }
+    // Chromium on LAN HTTP keeps custom copy data but drops the File items.
+    // A running desktop Block can turn this exact batch into native files.
+    // Keep the self-contained HTML for browsers without the desktop app.
+    if (event.isTrusted && result.batch) {
+      try {
+        data.setData('application/x-block-collab-images', token)
+        batch = result.files.map(({ file }, i) => ({
+          name: `image-${i + 1}-${token.slice(0, 12)}.${file.type.slice(6)}`, size: file.size,
+        }))
+      } catch { /* custom formats are optional */ }
     }
     // Must come last. Otherwise Chromium replaces even real selected text
     // with the name of the last file while committing the copy event.
@@ -233,8 +260,13 @@ export function bindClipboard(input, previews, showHint, command) {
     // A same-editor paste can recover layout and table selections without
     // decoding megabytes of data URLs in the WASM event handler.
     if (!token || !event.clipboardData) return
-    const html = event.clipboardData.getData('text/html')
-    if (!html.includes(`data-block-copy="${token}"`) && !(imageMarker && html.includes(imageMarker))) return
+    const data = event.clipboardData
+    // Chromium exposes only Files for a native file paste. Recover this
+    // invitation's widths and alignment only for our complete ordered batch.
+    const ownFiles = batch && data.files.length === batch.length &&
+      batch.every(({ name, size }, i) => data.files[i].name === name && data.files[i].size === size)
+    const html = ownFiles ? '' : data.getData('text/html')
+    if (!ownFiles && !html.includes(`data-block-copy="${token}"`) && !(imageMarker && html.includes(imageMarker))) return
     event.stopImmediatePropagation()
     event.preventDefault()
     command('pasteSelection', token)
@@ -271,7 +303,7 @@ export function bindClipboard(input, previews, showHint, command) {
       const items = JSON.parse(json), sources = []
       // Count occurrences, including duplicates. A failed or oversized batch
       // must never result in a partial clipboard or a destructive cut.
-      let budget = (64 << 20) - fragment.length
+      let budget = selectionBudget - fragment.length
       const append = (value) => {
         const size = value?.size ?? value?.length
         if (!size || size <= 2 || (budget -= size) < 0) throw Error()
@@ -284,7 +316,11 @@ export function bindClipboard(input, previews, showHint, command) {
         // they contain just one image and no visible text.
         const single = !plain && files.length === 1 && imageType.test(files[0].file.type) &&
           /^(?:<p(?: align="[^"]*")?>)?<img [^>]*>(?:<\/p>)?$/.test(fragment)
-        return { files, html: `<div data-block-copy="${id}">${html}</div>`, plain, token: id,
+        const batch = !plain && files.length > 1 && files.length <= 64 &&
+          files.every(({ file }) => imageType.test(file.type)) &&
+          !fragment.replace(/<p(?: align="[^"]*")?>|<\/p>|<img src="block-asset:\d+"[^>]*>/g, '').trim()
+        const count = batch ? ` data-block-images="${files.length}"` : ''
+        return { files, html: `<div data-block-copy="${id}"${count}>${html}</div>`, plain, token: id, batch,
           image: single ? files[0] : null, source: sources[0] }
       }
       while (sources.length < items.length) {

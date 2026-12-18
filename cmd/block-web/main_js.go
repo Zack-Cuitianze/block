@@ -326,8 +326,8 @@ func (g *guest) render(c *ui.Context) {
 	loc := s.CollabLocalState()
 	if loc.U16Anchor != g.anchor || loc.U16Head != g.head || loc.Target != g.target || loc.Editing != g.editing || loc.Activity != g.activity {
 		g.anchor, g.head, g.target, g.editing, g.activity = loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity
-		// Prepare just the selected raster for the synchronous LAN copy event.
-		// The asset key stays local to this page, outside collaboration presence.
+		// Prepare only selected pictures for the synchronous LAN copy event.
+		// Asset keys stay local to this page, outside collaboration presence.
 		var imageKey string
 		if loc.Target == "image:select" || loc.Activity == "lightbox" {
 			src := strings.TrimSpace(s.ClipboardImageSource())
@@ -337,7 +337,7 @@ func (g *guest) render(c *ui.Context) {
 				imageKey = blockview.AssetKey(src)
 			}
 		}
-		g.page.Call("selectImage", imageKey, loc.Activity == "lightbox")
+		g.page.Call("selectImage", imageKey, loc.Activity == "lightbox", strings.Join(s.ClipboardImageKeys(), ","))
 		g.page.Call("cursor", loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity)
 	}
 	if raw, err := json.Marshal(s.CollabPeerSummaries(time.Now())); err == nil {

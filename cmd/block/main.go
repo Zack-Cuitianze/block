@@ -974,6 +974,9 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		if !isIsolatedRun {
+			editor.EnableCollabClipboard()
+		}
 		prevDark := theme.IsDark()
 		theme.SetThemeMode(ws.State().Theme, mygo.Theme.IsDark())
 		if sup := ws.Plugins(); sup != nil && prevDark != theme.IsDark() {

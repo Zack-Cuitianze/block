@@ -42,6 +42,7 @@ type clipboardSnapshot struct {
 	token, md, plain string
 	rows             [][]model.TableCell
 	dir              string
+	batch            clipboardBatch
 	files            map[string]string // original reference -> validated local file
 }
 
@@ -56,6 +57,29 @@ type ClipboardAsset struct {
 }
 
 type clipboardAssets []ClipboardAsset
+
+// ClipboardImageKeys lets a LAN guest start fetching off-screen originals
+// when a group of pictures is selected, without serializing the document.
+func (s *Session) ClipboardImageKeys() []string {
+	if !s.hasMultiBlockSelection() || s.IsLightboxOpen() {
+		return nil
+	}
+	a, b := s.orderedSelection()
+	if b.Block-a.Block >= maxImportedFiles {
+		return nil
+	}
+	var keys []string
+	for i := a.Block; i <= b.Block; i++ {
+		blk := &s.doc.Blocks[i]
+		if blk.Kind != model.BlockImage {
+			return nil
+		}
+		if !isDataImageURI(blk.ImageSrc) {
+			keys = append(keys, blockview.AssetKey(blk.ImageSrc))
+		}
+	}
+	return keys
+}
 
 func (a *clipboardAssets) add(src string, link bool) string {
 	item := ClipboardAsset{src: src, link: link}
@@ -225,13 +249,15 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 	source := clipboardSource{dir: s.mediaDir(), root: s.projectRootDir(), fetch: s.blockViews.remote}
 	write := func(data transfer.Data) bool {
 		if len(data.Items()) == 0 {
+			snap.batch.discard()
 			if s.onNotify != nil {
 				s.onNotify(theme.Tr("未能读取全部文件，未复制选区", "Could not read all selected files. Nothing was copied."), "warning")
 			}
 			return false
 		}
 		if mygo.App.IsReady() {
-			if err := mygo.Clipboard.Write(data); err != nil {
+			if err := snap.batch.publish(data); err != nil {
+				snap.batch.discard()
 				if s.onNotify != nil {
 					s.onNotify(theme.Tr("写入剪贴板失败，已保留原内容", "Could not write to the clipboard. The original content is unchanged."), "warning")
 				}
@@ -256,6 +282,7 @@ func (s *Session) writeClipboardContent(svc ui.Services, plain, md, fragment str
 			data := source.build(snap, fragment, assets)
 			host.RunOnMain(func() {
 				if s.clipboard.pending != snap.token {
+					go snap.batch.discard()
 					return
 				}
 				paste := s.clipboard.paste
@@ -385,7 +412,7 @@ func (c clipboardSource) build(snap *clipboardSnapshot, fragment string, assets 
 	snap.dir, snap.files = c.dir, make(map[string]string)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	var paths []string
+	multi := plain == "" && len(assets) > 1 && len(assets) <= maxImportedFiles && !strings.Contains(fragment, "<table")
 	var embedded []transfer.Representation
 	var pngBytes []byte
 	// Leave space for HTML and base64 expansion under the native 64 MiB limit.
@@ -396,8 +423,16 @@ func (c clipboardSource) build(snap *clipboardSnapshot, fragment string, assets 
 		if mime == "" {
 			return transfer.Data{}
 		}
-		if path != "" {
-			paths = append(paths, path)
+		// Native file lists need a separate file for each occurrence. Use
+		// existing files directly, staging just missing and repeated rasters.
+		// Only verified originals belong to snap.files for internal paste.
+		if multi && !item.link && (path == "" || snap.files[item.src] != "") &&
+			strings.HasPrefix(mime, "image/") && mime != "image/svg+xml" {
+			if !snap.batch.add(token, raw, mime) {
+				return transfer.Data{}
+			}
+		} else if path != "" {
+			snap.batch.paths = append(snap.batch.paths, path)
 			snap.files[item.src] = path
 		}
 		if len(raw) > 0 && len(raw) <= budget {
@@ -424,6 +459,7 @@ func (c clipboardSource) build(snap *clipboardSnapshot, fragment string, assets 
 			}
 		}
 	}
+	paths := snap.batch.paths
 	reps := []transfer.Representation{transfer.Bytes(clipboardSelection, []byte(token))}
 	if plain != "" {
 		reps = append(reps, transfer.Bytes(transfer.Text, []byte(plain)))
@@ -438,27 +474,12 @@ func (c clipboardSource) build(snap *clipboardSnapshot, fragment string, assets 
 		return transfer.Data{}
 	}
 	if len(paths) == len(assets) {
-		files, err := transfer.FileData(paths...)
-		if err != nil {
-			return transfer.Data{}
-		}
-		items := files.Items()
-		for i, item := range items {
-			list, _ := item.Read(transfer.FileList)
-			entry := []transfer.Representation{transfer.Bytes(transfer.FileList, list)}
-			if i == 0 {
-				if plain == "" {
-					entry = append(entry, reps...)
-				} else {
-					entry = append(reps, entry...)
-				}
-			}
-			items[i] = transfer.NewItem(entry...)
-		}
-		return transfer.New(items...)
+		return clipboardFiles(paths, reps, plain == "")
 	}
-	// Guest and inline selections have no local paths. On platforms with
-	// multiple pasteboard items, offer each original in its own format too.
+	// Rich selections that cannot be represented as a complete file list
+	// still offer each embedded original on multi-item pasteboards.
+	snap.batch.discard()
+	snap.batch = clipboardBatch{}
 	if len(embedded) == len(assets) {
 		items := []transfer.Item{transfer.NewItem(append(reps, embedded[0])...)}
 		for _, file := range embedded[1:] {
