@@ -413,6 +413,7 @@ func (m *Manager) OpenSettings(tab string) {
 		m.settingsTab = "appearance"
 	}
 	st := m.currentState()
+	m.installedAppsExpanded = st.InstalledAppsExpanded
 	if strings.TrimSpace(st.AssetsFolder) != "" {
 		m.assetsDraft = st.AssetsFolder
 	} else {
@@ -528,7 +529,6 @@ func (m *Manager) CloseSettings() {
 	}
 	previous := m.ActiveSettingsTab()
 	m.settingsOpen = false
-	m.installedAppsExpanded = false
 	m.syncStoreVisible()
 	m.notifySettingsTabChanged(previous, "")
 	m.recordingShortcut = ""
@@ -858,7 +858,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 
 					if len(apps) > 0 {
+						wasExpanded := m.installedAppsExpanded
 						settingsInstalledToggle(c, &m.installedAppsExpanded, len(apps), styleNavRow)
+						if m.installedAppsExpanded != wasExpanded {
+							expanded := m.installedAppsExpanded
+							m.mutateState(func(st *model.AppState) {
+								st.InstalledAppsExpanded = expanded
+							})
+						}
 						for i, app := range apps {
 							// Keep the selected page visible when its group is collapsed.
 							if m.installedAppsExpanded || app.TabID == tab {

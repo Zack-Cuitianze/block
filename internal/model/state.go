@@ -267,6 +267,7 @@ type AppState struct {
 	IgnoredSearchFolders     []string                       `json:"ignored_search_folders,omitempty"`
 	SidebarWidth             *float32                       `json:"sidebar_width,omitempty"`
 	SidebarCollapsed         bool                           `json:"sidebar_collapsed,omitempty"`
+	InstalledAppsExpanded    bool                           `json:"installed_apps_expanded,omitempty"`
 	AIPanelWidth             *float32                       `json:"ai_panel_width,omitempty"`
 	AIPanelOpen              bool                           `json:"ai_panel_open,omitempty"`
 	AIFullscreen             bool                           `json:"ai_fullscreen,omitempty"`
