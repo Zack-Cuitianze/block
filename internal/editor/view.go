@@ -89,7 +89,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 
 	s.jumpAlpha = s.jumpHighlight(c)
 	s.annotFlashAlpha = s.annotationFlashAlpha(c)
-	s.commentBtnPressed = false
+	s.popTriggerPressed = ""
 
 	s.handleGlobalShortcuts(c, readOnly)
 
@@ -1569,6 +1569,9 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				})
 				bui.Probe(iconBtn, "callout-icon")
 				s.recordOverlayBtn(iconID, iconBtn)
+				if open {
+					s.notePopTrigger("callout", iconBtn)
+				}
 				if iconBtn.Clicked() {
 					toggleMenu()
 				}
@@ -3017,6 +3020,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					})
 					bui.Probe(langBtn, langID)
 					s.recordOverlayBtn(langID, langBtn)
+					if langActive {
+						s.notePopTrigger("code-lang", langBtn)
+					}
 					if langBtn.Clicked() && !readOnly {
 						if s.codeLangMenuBlock == id {
 							s.codeLangMenuBlock = 0
@@ -5278,9 +5284,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					Active: s.toolbarPop == "comment",
 				})
 				s.recordOverlayBtn("img-tb-comment", commentBtn)
-				if commentBtn.Pressed() {
-					s.commentBtnPressed = true
-				}
+				s.notePopTrigger("comment", commentBtn)
 				if commentBtn.Clicked() {
 					s.FocusBlock(idx)
 					s.toggleToolbarPop("comment")
@@ -5294,6 +5298,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					Active: s.toolbarPop == "reactions",
 				})
 				s.recordOverlayBtn("img-tb-reaction", reactBtn)
+				s.notePopTrigger("reactions", reactBtn)
 				if reactBtn.Clicked() {
 					s.FocusBlock(idx)
 					s.toggleToolbarPop("reactions")

@@ -166,6 +166,7 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 	}
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.BrandTrigger)
+		bui.TrackPopoverTrigger(titlebarTriggerBrand, btn)
 	}
 	if b := btn.Bounds(); p.MenuState != nil && b.W > 0 {
 		p.MenuState.BrandMenuAnchor = b
@@ -348,8 +349,6 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 				})
 			})
 		})
-		if card.PressedOutside() {
-			p.MenuState.Close()
-		}
+		p.MenuState.closeOnOutsidePress(card)
 	})
 }

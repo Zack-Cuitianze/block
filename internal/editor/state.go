@@ -291,7 +291,10 @@ type Session struct {
 	commentDraft        string
 	commentHandle       ui.Handle
 	commentFocusPending bool
-	commentBtnPressed   bool
+	// popTriggerPressed names the toolbar popover whose trigger the pointer
+	// is pressing this frame, so the popover's outside-press dismissal does
+	// not close it just before the trigger's click toggles it open again.
+	popTriggerPressed string
 
 	// Inline AI
 	dataDir                 string

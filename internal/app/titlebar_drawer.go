@@ -121,6 +121,7 @@ func renderToolDrawerButton(c *ui.Context, p TitlebarProps, showCollab, showFeed
 	}
 	btn := bui.IconButton(c, icons.ToolDrawer, opts)
 	btn.Bind(&m.ToolDrawerTrigger)
+	bui.TrackPopoverTrigger(titlebarTriggerTools, btn)
 	if b := btn.Bounds(); b.W > 0 {
 		m.ToolDrawerAnchor = b
 	}
@@ -323,8 +324,8 @@ func renderToolDrawer(c *ui.Context, p TitlebarProps, availW float32) {
 			}
 			body.Children(renderBody)
 		})
-		if m.ToolDrawerOpen && card.PressedOutside() {
-			m.Close()
+		if m.ToolDrawerOpen {
+			m.closeOnOutsidePress(card)
 		}
 	})
 }

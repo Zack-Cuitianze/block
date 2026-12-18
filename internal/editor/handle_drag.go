@@ -654,6 +654,9 @@ func (s *Session) resolvedMoveTarget(from int) int {
 }
 
 func (s *Session) handleBlockGripGesture(c *ui.Context, grip ui.Element, idx int, id model.BlockID) {
+	if m := s.blockMenu; m != nil && m.Mode == menuHandle && m.BlockIdx == idx {
+		s.notePopTrigger("block-menu", grip)
+	}
 	dx, dy, held := grip.Dragged()
 	if grip.PressCanceled() {
 		if s.dragBlockID == id {
@@ -729,6 +732,10 @@ func (s *Session) handleBlockGripGesture(c *ui.Context, grip ui.Element, idx int
 		s.firstLineDeleteArmed = false
 		if idx >= 0 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].Kind == model.BlockTable {
 			s.toggleTableWholeMenu(idx, id)
+			return
+		}
+		if m := s.blockMenu; m != nil && m.Mode == menuHandle && m.BlockIdx == idx {
+			s.blockMenu = nil
 			return
 		}
 		s.FocusBlock(idx)

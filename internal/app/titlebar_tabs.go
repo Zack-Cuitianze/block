@@ -766,6 +766,7 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 		Label(theme.Tr("文件位置", "File location"))
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.ExtPathTrigger)
+		bui.TrackPopoverTrigger(titlebarTriggerExtPath, btn)
 	}
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
@@ -1245,6 +1246,7 @@ func renderTabListButton(c *ui.Context, p TitlebarProps) {
 	var btn ui.Element
 	slot.Children(func() { btn = bui.IconButton(c, icons.ChevronDown, opts) })
 	btn.Bind(&m.TabListTrigger)
+	bui.TrackPopoverTrigger(titlebarTriggerTabList, btn)
 	b := btn.Bounds()
 	if m.TabListOpen && b.W > 0 {
 		m.TabListAnchor = b
@@ -1342,9 +1344,7 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 				})
 			})
 		})
-		if card.PressedOutside() {
-			m.Close()
-		}
+		m.closeOnOutsidePress(card)
 	})
 }
 

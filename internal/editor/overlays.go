@@ -1144,9 +1144,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 						})
 						bui.Probe(btn, it.ID)
 						s.recordOverlayBtn(it.ID, btn)
-						if it.ID == "tb-comment" && btn.Pressed() {
-							s.commentBtnPressed = true
-						}
+						s.notePopTrigger(toolbarItemPop(it.Kind), btn)
 						if btn.Clicked() {
 							s.runToolbarItem(it.Kind, false)
 						}
@@ -1168,9 +1166,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 							Active:       active,
 						})
 						s.recordOverlayBtn(it.ID, btn)
-						if it.ID == "tb-comment" && btn.Pressed() {
-							s.commentBtnPressed = true
-						}
+						s.notePopTrigger(toolbarItemPop(it.Kind), btn)
 						if btn.Clicked() {
 							s.runToolbarItem(it.Kind, false)
 						}
@@ -1199,6 +1195,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 						Size: btnSize, IconSize: iconAction, Radius: iconButtonRadius, Active: moreActive,
 					})
 					s.recordOverlayBtn("tb-more", moreBtn)
+					s.notePopTrigger("more", moreBtn)
 					if moreBtn.Clicked() {
 						s.toggleToolbarPop("more")
 					}
@@ -1284,9 +1281,7 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, overflow []to
 				})
 			})
 		})
-		if panel.PressedOutside() {
-			s.toolbarPop = ""
-		}
+		s.dismissToolbarPopOnOutsidePress("more", panel)
 	})
 }
 
@@ -1311,6 +1306,47 @@ func (s *Session) toggleToolbarPop(name string) {
 		s.flushAnnotationEdit()
 		s.commentDraft = ""
 		s.commentFocusPending = true
+	}
+}
+
+// toolbarItemPop names the popover a toolbar item toggles, or "" for none.
+func toolbarItemPop(kind toolbarItemKind) string {
+	switch kind {
+	case tbPalette:
+		return "palette"
+	case tbLink:
+		return "link"
+	case tbComment:
+		return "comment"
+	case tbReaction:
+		return "reactions"
+	}
+	return ""
+}
+
+// notePopTrigger remembers that the pointer went down on btn, which toggles
+// popover name, this frame. Build the trigger before the popover.
+func (s *Session) notePopTrigger(name string, btn ui.Element) {
+	if name != "" && btn.PressedInside() {
+		s.popTriggerPressed = name
+	}
+}
+
+// pressedOutsidePop reports el.PressedOutside(), except when the press is on
+// popover name's own trigger: that press ends in a click which toggles the
+// popover closed, and dismissing it first would let the click reopen it.
+func (s *Session) pressedOutsidePop(name string, el ui.Element) bool {
+	if s.popTriggerPressed == name {
+		return false
+	}
+	return el.PressedOutside()
+}
+
+// dismissToolbarPopOnOutsidePress closes toolbar popover name when the
+// pointer goes down outside el, except on its trigger.
+func (s *Session) dismissToolbarPopOnOutsidePress(name string, el ui.Element) {
+	if s.pressedOutsidePop(name, el) && s.toolbarPop == name {
+		s.toolbarPop = ""
 	}
 }
 
@@ -1494,9 +1530,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect) {
 				})
 			})
 		})
-		if panel.PressedOutside() {
-			s.toolbarPop = ""
-		}
+		s.dismissToolbarPopOnOutsidePress("palette", panel)
 	})
 }
 
@@ -1586,9 +1620,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect) {
 				}
 			})
 		})
-		if card.PressedOutside() {
-			s.toolbarPop = ""
-		}
+		s.dismissToolbarPopOnOutsidePress("link", card)
 	})
 }
 
@@ -1668,9 +1700,7 @@ func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect) {
 				}
 			})
 		})
-		if bar.PressedOutside() {
-			s.toolbarPop = ""
-		}
+		s.dismissToolbarPopOnOutsidePress("reactions", bar)
 	})
 }
 
@@ -1798,9 +1828,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 				}
 			})
 		})
-		if card.PressedOutside() && !s.commentBtnPressed {
-			s.toolbarPop = ""
-		}
+		s.dismissToolbarPopOnOutsidePress("comment", card)
 	})
 }
 
@@ -1980,7 +2008,7 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 				})
 			})
 
-			if shell.PressedOutside() {
+			if s.pressedOutsidePop("callout", shell) {
 				s.calloutMenuBlock = 0
 			}
 		})
@@ -2207,7 +2235,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 				})
 			})
 
-			if shell.PressedOutside() {
+			if s.pressedOutsidePop("block-menu", shell) {
 				s.blockMenu = nil
 			}
 		})
@@ -2380,7 +2408,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 						})
 					})
 			})
-			if shell.PressedOutside() {
+			if s.pressedOutsidePop("code-lang", shell) {
 				s.codeLangMenuBlock = 0
 			}
 		})
@@ -2514,6 +2542,9 @@ func (s *Session) renderReactionPill(c *ui.Context, id string, ann *model.Annota
 		ui.Text(c, "1").FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(rc.FG)
 	})
 	bui.Probe(pill, id)
+	if s.reactionPickerAnnotID == ann.ID {
+		s.notePopTrigger("annot-reaction", pill)
+	}
 	if pill.Clicked() {
 		s.reactionPickerAnnotID = ""
 		s.toggleReactionByID(ann.ID, emoji)
@@ -3567,7 +3598,7 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 					}
 				})
 			})
-			if picker.PressedOutside() || picker.OverlayShortcut(0, ui.KeyEscape) {
+			if s.pressedOutsidePop("annot-reaction", picker) || picker.OverlayShortcut(0, ui.KeyEscape) {
 				s.reactionPickerAnnotID = ""
 				c.Invalidate()
 			}

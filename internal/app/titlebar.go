@@ -181,6 +181,23 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 	return had
 }
 
+// Titlebar buttons toggling a menu, for TrackPopoverTrigger.
+const (
+	titlebarTriggerBrand    = "titlebar-brand"
+	titlebarTriggerTools    = "titlebar-tools"
+	titlebarTriggerPageMore = "titlebar-page-more"
+	titlebarTriggerExtPath  = "titlebar-ext-path"
+	titlebarTriggerTabList  = "titlebar-tab-list"
+)
+
+// closeOnOutsidePress closes the open titlebar menu when the pointer goes down
+// outside card, except on a titlebar menu button, whose click toggles it.
+func (s *TabMenuState) closeOnOutsidePress(card ui.Element) {
+	if bui.PressedOutsideTrigger(card, titlebarTriggerBrand, titlebarTriggerTools, titlebarTriggerPageMore, titlebarTriggerExtPath, titlebarTriggerTabList) {
+		s.Close()
+	}
+}
+
 func (s *TabMenuState) anyOpen() bool {
 	return s.TabMenuOpen || s.ToolDrawerOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
 }
@@ -1626,9 +1643,7 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 						renderPageMoreExtensionsSection(c, p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
 					}
 				})
-				if card.PressedOutside() {
-					p.MenuState.Close()
-				}
+				p.MenuState.closeOnOutsidePress(card)
 			})
 			return
 		}
@@ -1664,9 +1679,7 @@ func renderTitlebarMenus(c *ui.Context, props TitlebarProps, availW float32) {
 						})
 					})
 				})
-				if card.PressedOutside() {
-					p.MenuState.Close()
-				}
+				p.MenuState.closeOnOutsidePress(card)
 			})
 			return
 		}
@@ -1760,9 +1773,7 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 				}
 			})
 		})
-		if card.PressedOutside() {
-			p.MenuState.Close()
-		}
+		p.MenuState.closeOnOutsidePress(card)
 	})
 }
 

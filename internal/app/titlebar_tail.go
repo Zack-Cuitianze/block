@@ -467,6 +467,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 				}
 				if p.MenuState != nil {
 					btn.Bind(&p.MenuState.PageMoreTrigger)
+					bui.TrackPopoverTrigger(titlebarTriggerPageMore, btn)
 				}
 				moreDropOver := false
 				if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" && !dragged.FromTray {

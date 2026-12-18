@@ -2080,6 +2080,7 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 		bui.AnimateSurfaceColors(btn, bg, borderCol, true)
 	}
 	bui.TactileCard(btn, hovered, pressed, open, false)
+	bui.TrackPopoverTrigger("settings-font-"+role, btn)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if m.fontTriggerRects == nil {
 			m.fontTriggerRects = make(map[string]ui.Rect)
@@ -2637,7 +2638,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			})
 		})
 
-		if panel.PressedOutside() {
+		if bui.PressedOutsideTrigger(panel, "settings-font-"+m.fontPickerOpen) {
 			m.fontPickerOpen = ""
 		}
 	})

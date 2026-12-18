@@ -987,6 +987,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					})
 				})
 				bui.Probe(sw, "notebook-switcher")
+				bui.TrackPopoverTrigger(sidebarTriggerSwitcher, sw)
 				if b := sw.Bounds(); b.W > 0 {
 					p.State.SwitcherBounds = b
 					if nbPickerTarget {
@@ -1032,6 +1033,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						icons.DrawAnimated(c, icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), sortHov || sortPrs || p.State.SortFilterOpen)
 					})
 					bui.Probe(sortBtn, "sidebar-sort-filter")
+					bui.TrackPopoverTrigger(sidebarTriggerSortFilter, sortBtn)
 					if b := sortBtn.Bounds(); b.W > 0 {
 						p.State.SortFilterBounds = b
 					}
@@ -1259,6 +1261,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 		if b := sortBtn.Bounds(); b.W > 0 {
 			p.State.SortFilterBounds = b
 		}
+		bui.TrackPopoverTrigger(sidebarTriggerSortFilter, sortBtn)
 		if sortBtn.Clicked() {
 			next := !p.State.SortFilterOpen
 			p.State.ClosePopups()
@@ -2091,6 +2094,12 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	return btn, dragOverHere
 }
 
+// Sidebar buttons toggling a popup, for TrackPopoverTrigger.
+const (
+	sidebarTriggerSwitcher   = "sidebar-notebook-switcher"
+	sidebarTriggerSortFilter = "sidebar-sort-filter"
+)
+
 func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 	s := props.State
 	if !s.SwitcherOpen && !s.SortFilterOpen && !s.ContextOpen && !s.IconPickerOpen {
@@ -2205,7 +2214,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 						bui.MenuRow(c, it, i == p.State.MenuCursor)
 					}
 				})
-				if card.PressedOutside() {
+				if bui.PressedOutsideTrigger(card, sidebarTriggerSortFilter) {
 					p.State.ClosePopups()
 				}
 			})
@@ -2562,7 +2571,7 @@ func renderSidebarPopups(c *ui.Context, props SidebarProps) {
 			if p.State.IconPickerOpen {
 				pickerCard = renderSidebarIconPickerCard(c, p, scrim, vpW, vpH)
 			}
-			if card.PressedOutside() && (!pickerCard.Valid() || pickerCard.PressedOutside()) {
+			if bui.PressedOutsideTrigger(card, sidebarTriggerSwitcher) && (!pickerCard.Valid() || pickerCard.PressedOutside()) {
 				p.State.ClosePopups()
 			} else if scrim.OverlayShortcut(0, ui.KeyEscape) {
 				if p.State.IconPickerOpen {
