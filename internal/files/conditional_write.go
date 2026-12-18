@@ -855,7 +855,7 @@ func migrateOneLegacyReplacedDir(ctx context.Context, parentRoot *os.Root, base,
 			replacedStashMu.Unlock()
 			continue
 		}
-		renErr := renameFileAcrossRoots(legacyRoot, name, dstRoot, dstName)
+		renErr := archiveReplacedFile(legacyRoot, name, dstRoot, dstName)
 		if renErr == nil {
 			_ = dstRoot.Close()
 			_ = replacedRoot.Close()
@@ -864,7 +864,7 @@ func migrateOneLegacyReplacedDir(ctx context.Context, parentRoot *os.Root, base,
 			movedCount++
 			continue
 		}
-		if isCrossDeviceErr(renErr) {
+		if runtime.GOOS != "windows" && isCrossDeviceErr(renErr) {
 			copied := copyCrossDevicePreservingMtime(legacyRoot, name, dstRoot, dstName, info.ModTime())
 			_ = dstRoot.Close()
 			_ = replacedRoot.Close()
@@ -898,6 +898,14 @@ func copyCrossDevicePreservingMtime(srcDir *os.Root, srcName string, dstRoot *os
 		return false
 	}
 	defer src.Close()
+	return copyArchiveSnapshot(src, dstRoot, dstName, mtime)
+}
+
+func copyArchiveSnapshot(src *os.File, dstRoot *os.Root, dstName string, mtime time.Time) bool {
+	info, err := src.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
 	var (
 		tmpName string
 		tmpFile *os.File
@@ -917,10 +925,10 @@ func copyCrossDevicePreservingMtime(srcDir *os.Root, srcName string, dstRoot *os
 	if tmpFile == nil {
 		return false
 	}
-	_, cErr := io.Copy(tmpFile, src)
+	n, cErr := io.Copy(tmpFile, src)
 	sErr := tmpFile.Sync()
 	clErr := tmpFile.Close()
-	if cErr != nil || sErr != nil || clErr != nil {
+	if cErr != nil || n != info.Size() || sErr != nil || clErr != nil {
 		_ = dstRoot.Remove(tmpName)
 		return false
 	}
@@ -938,9 +946,11 @@ func copyCrossDevicePreservingMtime(srcDir *os.Root, srcName string, dstRoot *os
 	return true
 }
 
-// stashReplacedInode moves a swapped-out or replaced old inode from dir/tmpPath
-// into <AppDataDir()>/replaced/<notebookID>/ using same-volume handle rename so any
-// external editor still holding an open fd keeps nlink >= 1 and exact inode identity.
+// Preserve inode identity by default. Windows overrides this for cloud-backed
+// notebooks, where a rename out of the sync root can block on a modal prompt.
+var archiveReplacedFile = renameFileAcrossRoots
+
+// stashReplacedInode archives the previous version under AppDataDir()/replaced/.
 func stashReplacedInode(dir *os.Root, rootHint, tmpPath, relOrBaseName string) bool {
 	return stashReplacedInodeWithHandoff(dir, rootHint, tmpPath, relOrBaseName, 0, time.Time{}, nil)
 }
@@ -994,12 +1004,12 @@ func stashReplacedInodeWithHandoff(dir *os.Root, rootHint, tmpPath, relOrBaseNam
 		} else if !errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		err := renameFileAcrossRoots(dir, tmpPath, dstRoot, candName)
+		err := archiveReplacedFile(dir, tmpPath, dstRoot, candName)
 		if err == nil {
 			chosenName = candName
 			break
 		}
-		if isCrossDeviceErr(err) {
+		if runtime.GOOS != "windows" && isCrossDeviceErr(err) {
 			// Cross-volume (EXDEV): remove tmpPath ONLY after confirming no active writer/user holds it.
 			// Users forbid creating hidden stash folders inside notebooks, so we accept removing the
 			// temporary file rather than leaving an internal stash directory inside an external volume.
@@ -1363,7 +1373,7 @@ func WriteNoteConditionalAt(root *os.Root, name, content string, expectedSHA256 
 	// 2. Atomically move base aside to a unique private name so we inspect the exact inode.
 	// 3. Publish tmpPath via dir.Link(tmpPath, base) (fails atomically with EEXIST if any
 	//    external writer created base in the interim — zero silent clobbering!).
-	// 4. Stash the verified old inode into <AppDataDir()>/replaced/ so open FDs keep nlink >= 1.
+	// 4. Archive the verified old version under <AppDataDir()>/replaced/.
 	if !probeHardLinkInDir(dir, tmpPath) {
 		return false, errConflict
 	}
