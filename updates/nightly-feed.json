@@ -1,10 +1,1019 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-18T17:56:18.542Z",
-  "latest_version": "1.0.1482",
-  "latest_tag": "v1.0.1482",
+  "updated_at": "2026-12-18T18:40:12.438Z",
+  "latest_version": "1.0.1483",
+  "latest_tag": "v1.0.1483",
   "releases": [
+    {
+      "version": "1.0.1483",
+      "tag": "v1.0.1483",
+      "published_at": "2026-12-18T18:40:11Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1483",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "检查更新：跨多个版本时可连续合成小补丁，校验通过后只需重启一次。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Updates: Combine verified patches across skipped versions and restart just once."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64.dmg",
+          "size": 32108487,
+          "sha256": "4ddb9e3aeb145f130c64700f95c8717cf3166a5ee7834f009d94c06f7eec1990"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64.dmg",
+          "size": 35208022,
+          "sha256": "f742a1fe95af3a4771c1904b38f081615cc10754c2146577ae51d1e0d3b1945a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-setup.exe",
+          "size": 31162984,
+          "sha256": "6de15c7c8591507ea066c28e8dc8b3dc9df0971dfbf8180e644f6076857cf352"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64.deb",
+          "size": 31011228,
+          "sha256": "dc866746695776fae421b472c92e647d951e43f8d7cdfe4aa92b6fe0e2e1088e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64.AppImage",
+          "size": 47254008,
+          "sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0"
+        }
+      ],
+      "deltas": [
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1482",
+          "from_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "size": 20557081,
+          "sha256": "1fcebfc9ef730fdf72147704326b69c1da4b52f214523912b7f9f944a4074d11"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1481",
+          "from_sha256": "fe4a6f265841f464a508bba14be18c9cdde815aeabde32e95c52d0d850dda11a",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "size": 31000541,
+          "sha256": "4373f21fd8fc6efe6c891fdd10fed8dea392e0df614b41945a5cb2785bc70c89"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1474",
+          "from_sha256": "8ce1933f42c7cc14b0604206ba898cccb5c0bf23465cea193ac0c398c1ced79f",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "size": 31000849,
+          "sha256": "02960462e6fa769356ce2903c5d9d4ba0765cdaf086e3d3520915610357c78d8"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1391",
+          "from_sha256": "f697b1d0f4fca5f95a574908c0c70ae44271bef5988c039a1b200ac205587935",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "size": 31356117,
+          "sha256": "612d48fd93b38eda92fd3c11d6cfd22d372e16955128b6340b8a3f4babc05e42"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1153",
+          "from_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "size": 31556445,
+          "sha256": "9651aba1c1d5c0fec038f23f325fef2eba3521b34214214124bc9b5309bc7479"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1088",
+          "from_sha256": "d240fa4758d096c8feeef5deaa43f64373f0041dd289828712e9c3b6b8b97ed3",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "size": 32404725,
+          "sha256": "3347dfac804a8e7a9065f8f30c811df878542b56b19ecb7eb9562b501a485f57"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1085",
+          "from_sha256": "c814bf9fd0ce381ed462805a1add58b24ed1f2c002c090b06527f754b8907d19",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "size": 32410437,
+          "sha256": "729b4812f00d5b6586aa4837bc5caf584deaf297abfb30f4d5c0130efee57793"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1072",
+          "from_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "size": 33401349,
+          "sha256": "3acbe9e624882db7f20cbcfba1af41ac7351c1dbe7cf5d2ad9775f272bd3cb91"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "0.0.0",
+          "from_sha256": "346c73f829b4afdb09458b33f041fabc6d676574a179b3b7dfaf72d8f4eea646",
+          "to_sha256": "4bd4591e03f87a1373987007f614d596a3b52c358e35ae3b106af29b0142c9c0",
+          "format": "bpatch-chunks-v1",
+          "name": "block-linux-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-linux-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "size": 46930474,
+          "sha256": "c56f09cea1edde201db6e0bad8a1ef8fb17b8d8a5692c18803d42aca0fc56a95"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1482",
+          "from_sha256": "714aa14b4ac45baf49ea3260cbcdfbc3a7b3e8b3a64ddef6f5d16e90d32cabbf",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "size": 1446753,
+          "sha256": "0b7b6b799fed88071bcf3b6eb38f251816f6d28b2e6aa3ee478c01527a9c2651"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1481",
+          "from_sha256": "46ce7391e0bc1fe2a4451d1110f2f75f6e88f4f608101d5c81ad5d0f677d639c",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "size": 2662345,
+          "sha256": "549c1da8e8f96441d24ee511c039772b2310afddc5f3b327c4c77f5ee34358aa"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1474",
+          "from_sha256": "fcaf2505291ef3409f0547293a2dc957210069d1b3e2b275be468d075c5c4fcc",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "size": 3042069,
+          "sha256": "fda148fe23d6297e184f4b85972f6a52c6de6ccf8aa0d293907c792770236fa9"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1391",
+          "from_sha256": "52268c38d5e816203c3b38b20d131d6c7ea1fd96133fe23b692d7bfa82e2c846",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "size": 5824461,
+          "sha256": "7302483e1f94eb276786e07248099ff5d143ec75c4ca6938b04fd19c1212ceaf"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1153",
+          "from_sha256": "11decc2ddf944cec99c9db085d29f4cc2eb5b9beb41c169857fe053d9ed4c04e",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "size": 16883041,
+          "sha256": "888978523b3a53e7d9c087fd0b6362e4a800ff084ec7abf663862e3d8ee980e8"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1088",
+          "from_sha256": "16467b56a7b16e0a6b808dc23b8fe48f0c13880ceff145721789ddd2c5bb4327",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "size": 19740829,
+          "sha256": "49b51387eb3c3bc8035d472f6808068707f0f3fde67eb3c1f4b80d2977f4ff1c"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1085",
+          "from_sha256": "1d04958f05c67a95831f03e721dcf7b03aebab7b43076ae566797a6f24a7eae8",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "size": 19829289,
+          "sha256": "80f4c00a4220f5638a693d6d8bccb02c90487850b852a5e2a3be46d53d9b510f"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1072",
+          "from_sha256": "477705bfcb28355859625ea4449e0cb64a9cd2b19b183f6344778b9f0e50c30b",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "size": 23109003,
+          "sha256": "c8874eeef036590714253e2d875a530d8baee1d78783a46f6abf73640b553775"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "0.0.0",
+          "from_sha256": "6dd0f7c2c6d9271b5cb7a265aa8e37c42bb77d001923ec793f58b9fabd43eed9",
+          "to_sha256": "7efd78287142f029997446d4ea8a6620d078bde1fccb31912fe48a431c921155",
+          "format": "bpatch-chunks-v1",
+          "name": "block-macos-arm64-delta-0.0.0-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-arm64-delta-0.0.0-to-1.0.1483.bpatch",
+          "size": 39435797,
+          "sha256": "ba88aaa53293cf5195245d988dc1d814ade674dc6c2db5a56612865181b75688"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1482",
+          "from_sha256": "fc089b085ff3ba4d20cd1f18d053568fed30bd1d2efe41199b50b3b818ac8cc9",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "size": 1987481,
+          "sha256": "63913887f568125c890676d604fb22804f9cebbafdf783756fbb6898338df94f"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1481",
+          "from_sha256": "568243ae559e6336a63b6e5a0ac14d93c384c1664bd52be56010c01e4b365d9d",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "size": 3238921,
+          "sha256": "ae29ff620aa614954a4699e30e2e80081a10aa1a93f631509584a2af0e6ed5fc"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1474",
+          "from_sha256": "46a3098c77c345af50c89a18ea7baafccc9a4b5b7c3c90175ea857ae251d88c2",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "size": 3661665,
+          "sha256": "e783976bef94e6817abf940cd2faa0bcd53adbec9db9c3da5115b5a93415f210"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1391",
+          "from_sha256": "74a2e49764c468e0a55afddc4b55f80cbf2982efb1cdd7d9e37f8c0b2dbabf78",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "size": 6644285,
+          "sha256": "135a3794ccbcd71b7080428b669fa2545a29b78183698e47100808e4a86833a1"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1153",
+          "from_sha256": "0cc576f0887c21cca5b0a6136d89070f514c80378520d490b322f9732c2480d2",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1153-to-1.0.1483.bpatch",
+          "size": 18136109,
+          "sha256": "8833dcf2e0ad87b923f7b40ae01072035b7c97fab5cd6d21d6fc92c6b95d9fea"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1088",
+          "from_sha256": "b5cf3a694d264e1710afe759e49792e337b09c703394df4befe3749e37619a99",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1088-to-1.0.1483.bpatch",
+          "size": 21466029,
+          "sha256": "e3d79f51d3d2e448ed406685aecb2e7bc28f02a6958748b0f9c7ca728da76078"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1085",
+          "from_sha256": "79a54a8247086f441ffa6db95caf11fbe87ad7025fc9888d6520442cd5c863c3",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1085-to-1.0.1483.bpatch",
+          "size": 21607093,
+          "sha256": "8c6955d58f3411216de5f3303fe99d33fee9377049f4c3233d3a688604561d4e"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1072",
+          "from_sha256": "d7ba8c99bf282ddc99293fa2721496e3cfe6169ac5dd6fc15b9e594f80dbd568",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-1.0.1072-to-1.0.1483.bpatch",
+          "size": 24996679,
+          "sha256": "664751338e40e9e850535ad14cd39af88bbc488ff59e460eb74f752cc17bce3c"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "0.0.0",
+          "from_sha256": "a48c722bfac8d5c6ff049eabb4c0ed713cf70c6ed41b3196d6fcf70126c6fe66",
+          "to_sha256": "05a999574afdf4609807172e278cf08b52c28d513907ea04bad901d1d6b95e0a",
+          "format": "bpatch-chunks-v1",
+          "name": "block-macos-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-macos-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "size": 42195580,
+          "sha256": "b5794c6802b7e2b0621f884c51f446a944ad9339d2fde96b1c9f966cafdc05a7"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1482",
+          "from_sha256": "e17de03f6ee6403c77e8c6c27fa5bd5e6c72145a765caa38849a88a1d4681a66",
+          "to_sha256": "e847c88835bbe30d3a49d98d8571d22c688ecff4157e46c1d483c4ada84fcc50",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-delta-1.0.1482-to-1.0.1483.bpatch",
+          "size": 1364077,
+          "sha256": "8d95f1a40a00a7144bc0d05461df6d370b55e6953cf45070ca1145967234c169"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1481",
+          "from_sha256": "296ea336059891577edf805c79595d497ec113c05d7c75a93b9d3af3ca16af6d",
+          "to_sha256": "e847c88835bbe30d3a49d98d8571d22c688ecff4157e46c1d483c4ada84fcc50",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-delta-1.0.1481-to-1.0.1483.bpatch",
+          "size": 2579117,
+          "sha256": "c82f009a98e489251aa18e6dea707fdcb4fc36bea9e7049abe67348514bff967"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1474",
+          "from_sha256": "e227b2484355ad11a84ab2a8c0268910134765440b12954cb38be7c3b3f933ea",
+          "to_sha256": "e847c88835bbe30d3a49d98d8571d22c688ecff4157e46c1d483c4ada84fcc50",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-delta-1.0.1474-to-1.0.1483.bpatch",
+          "size": 3026801,
+          "sha256": "8fc52fc3a06e2f36f0ddba683edda1459ac96f948864ebce7ec53664fa694153"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1391",
+          "from_sha256": "d75f4c352949ca90af094b3c7acc679b21a34e7cc5b89f5f21b186c5e8a40842",
+          "to_sha256": "e847c88835bbe30d3a49d98d8571d22c688ecff4157e46c1d483c4ada84fcc50",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-delta-1.0.1391-to-1.0.1483.bpatch",
+          "size": 5995653,
+          "sha256": "4839cbf0bb604cfda620a282fe961eaedd31967b4c7854f5ac1eb7ba4aec7c45"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "0.0.0",
+          "from_sha256": "c7f7b5a42b8f3d2fd31ef39ffbe9b08eb097636816337baa7bca26177170deba",
+          "to_sha256": "e847c88835bbe30d3a49d98d8571d22c688ecff4157e46c1d483c4ada84fcc50",
+          "format": "bpatch-chunks-v1",
+          "name": "block-windows-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1483/block-windows-x64-delta-0.0.0-to-1.0.1483.bpatch",
+          "size": 39525155,
+          "sha256": "e6b5b9f122b8b116419cc197c77720b57bf761d527378d90d3a6ee917110662c"
+        }
+      ],
+      "delta_history": [
+        {
+          "name": "block-macos-arm64-delta-1.0.1480-to-1.0.1482.bpatch",
+          "size": 2717561,
+          "sha256": "63a8be8b8f70438068c2dc8d56ae7eec772030c3b9e754b3f6be0f53c5c69dad"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1480-to-1.0.1482.bpatch",
+          "size": 3366969,
+          "sha256": "84bf8d63159b3c67493e762896483d3b7fb0d6c215d71fb0bf39fc8ea8153eb4"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1480-to-1.0.1482.bpatch",
+          "size": 2693977,
+          "sha256": "a1dbc375b069381efd4f6bf91644398af1f9fce860e0b3807b53e17c972440cf"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1477-to-1.0.1481.bpatch",
+          "size": 2165933,
+          "sha256": "422d61f61cd411528f128a8b01a35e408edbbc3d89fd95fbdaaa803ab005db91"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1477-to-1.0.1481.bpatch",
+          "size": 2622641,
+          "sha256": "49b2a51529a16e2158ca2c7b3a83756b944d2fadce9646237797d904193cd22d"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1477-to-1.0.1481.bpatch",
+          "size": 2025773,
+          "sha256": "85634698504300c73436a2dd705ec6ad11afc403a95f9e42b0bffc72808fda5d"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1472-to-1.0.1474.bpatch",
+          "size": 1706797,
+          "sha256": "6102fdc17a7e3e62180bbc9f1c476e9fbbc8a107876811bdb69bbc4929d51322"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1472-to-1.0.1474.bpatch",
+          "size": 2307573,
+          "sha256": "ea4fbc889335f5b2348b053caee93c8874148ac0f4e261c9ac6701f3e6480068"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1472-to-1.0.1474.bpatch",
+          "size": 1894037,
+          "sha256": "05fe06f1b3e5b41d1a03ab73f12ce2704fa5f2d2bcc850a67eddc5a49a75828e"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1467-to-1.0.1474.bpatch",
+          "size": 2654249,
+          "sha256": "88c9d8d65bc7cef391f41e66f4eb64ee681d554ff0087b1da6d0862ae911d92a"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1467-to-1.0.1474.bpatch",
+          "size": 3286805,
+          "sha256": "3245716a86c898fefc85fa045697d095581aa2714fc750ae430c526807d4452a"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1467-to-1.0.1474.bpatch",
+          "size": 2705153,
+          "sha256": "065e276825a32612ed6e11e3816cdd75b86619ca179a80e419d82082d20511a3"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1439-to-1.0.1472.bpatch",
+          "size": 2998717,
+          "sha256": "b81fe8d30d379421dc47e5d427c929a0867f3c754e4ac5022fce6bcc25e82de1"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1439-to-1.0.1472.bpatch",
+          "size": 3550445,
+          "sha256": "4370b60ec24303ed94869de6f08f3dd3d9d57d916d40cb8b1555396c34654e0e"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1439-to-1.0.1472.bpatch",
+          "size": 2952453,
+          "sha256": "674816f6c27df0597d8c0a5f3ad83d63bed558adc66c687c7afeed1fa90f3a39"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1431-to-1.0.1467.bpatch",
+          "size": 2808353,
+          "sha256": "87c9dee46430016f4111c2c9fba8bd4cba5380d2a75310cea5385377e186347b"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1431-to-1.0.1467.bpatch",
+          "size": 3467857,
+          "sha256": "1bc83d2c9de2e758737d931431ef4a1b110ded02baaa1049a4d8a4a34e4abd01"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1431-to-1.0.1467.bpatch",
+          "size": 2816517,
+          "sha256": "ac1eff3fbe33eef0689b7efe71291af88275cb52e1dba527933b78efc26745f0"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1416-to-1.0.1439.bpatch",
+          "size": 3564105,
+          "sha256": "41ca51002648cb2bc515366b486f466a68f9382ed8ff71dce0a5b28c791f46da"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1416-to-1.0.1439.bpatch",
+          "size": 4293765,
+          "sha256": "7c47ab903edd00496ca8ddf45a6448ff7edbd76d44f82a12b65695d91c86849f"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1416-to-1.0.1439.bpatch",
+          "size": 3679261,
+          "sha256": "b6f739686482e4e8e32762b03c67e5a6970d3d5eee08db64b1a2d8be27d9e118"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1399-to-1.0.1431.bpatch",
+          "size": 3619629,
+          "sha256": "ee874c3dc02a4e4797cdc66000b918a65c78f9b9e900add42dfc1cd83c5ab9ad"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1399-to-1.0.1431.bpatch",
+          "size": 4343245,
+          "sha256": "74223db32c7099269e2a8fce891f41c773ac8d86d01a7c45db01c1ab47e311df"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1399-to-1.0.1431.bpatch",
+          "size": 3740065,
+          "sha256": "e948ee15d18574a21d0c877df58c5fba42dd0421e422429ad6f80e4795d62cd8"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1398-to-1.0.1416.bpatch",
+          "size": 2218417,
+          "sha256": "a58e827ccdd5df0bb8b74f061b6eec7e587a0614cfc0f8de466366e128862d81"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1398-to-1.0.1416.bpatch",
+          "size": 2908841,
+          "sha256": "b1ac1b18fa8a6872de34a355ba4492523ccb4a2c820a6d2d67aa6544dedc7273"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1398-to-1.0.1416.bpatch",
+          "size": 2284781,
+          "sha256": "0fa00252959ca392bf6dec1a4498643f09edcb18edb1270589e8ce9ffe3c1652"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1395-to-1.0.1399.bpatch",
+          "size": 2798505,
+          "sha256": "a0fce34e6e0129ed4a18a51d5066df110dac910787a4ba0d3892e5baa536a43c"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1395-to-1.0.1399.bpatch",
+          "size": 3443265,
+          "sha256": "2e415b92cf946a3bfb21e005727cbd265416e5fe40525433c97f611b160670b1"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1395-to-1.0.1399.bpatch",
+          "size": 2917697,
+          "sha256": "32d957a672c8606317d29438fb2c622c62208d35c4f5fc521a2fa84d0694fa64"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1394-to-1.0.1395.bpatch",
+          "size": 462529,
+          "sha256": "3849ce61456b2c3f222152ae11be8dc832aa9c7b96d356f779fad8f99f671c8c"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1394-to-1.0.1395.bpatch",
+          "size": 937421,
+          "sha256": "afde2292f600a28c504496ea0462cae5054fef4805b163abca386f3be8ec759b"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1394-to-1.0.1395.bpatch",
+          "size": 530541,
+          "sha256": "8bfebe62547d044476bb3639c8a61af67a610e1e7737a236c01b7f3d8fd5bdf1"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1393-to-1.0.1395.bpatch",
+          "size": 1009989,
+          "sha256": "4d0f69dfb0cffc06aa9d76938c91bd9271fdade267e6d30fc1ebbda9a9c2ebef"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1393-to-1.0.1395.bpatch",
+          "size": 1570265,
+          "sha256": "a9fce54c9d2c923b1f546e5ff4d4f46d38f565bdd5f32788c89057a96aff2f95"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1393-to-1.0.1395.bpatch",
+          "size": 868273,
+          "sha256": "7f7def4bfbcb4c9176b5263005738256aaedba6459c94aa60ecc7fd379d7e0e4"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1389-to-1.0.1391.bpatch",
+          "size": 517489,
+          "sha256": "8bbad3e309fdf7d162c1c26932f13fd12720ad2fd5c9ab2d41a5f4f30bcc18e6"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1389-to-1.0.1391.bpatch",
+          "size": 1095493,
+          "sha256": "c2edf571f4cb86a1d413432ca28809250bec17986670d2937755c020143a234b"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1389-to-1.0.1391.bpatch",
+          "size": 826833,
+          "sha256": "5989e7e371bd647b426a91efb9a979b43233a5ab210629eb327ec92dcde9d305"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1378-to-1.0.1391.bpatch",
+          "size": 2450349,
+          "sha256": "e778de72cd7be8c367901d3d703c796fee8c41572cd432b1a0d3ade7d04e73fe"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1378-to-1.0.1391.bpatch",
+          "size": 3058721,
+          "sha256": "f3eb95c80db65e5931f9206c670d46fa380574e82e4debc2d4177750e1a964d6"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1378-to-1.0.1391.bpatch",
+          "size": 2436273,
+          "sha256": "e4a16e3ad9a75630d3b1ffd5eba02259747893a8522f2e8b6ed3c26e6bdfe032"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1376-to-1.0.1389.bpatch",
+          "size": 2442201,
+          "sha256": "241fc07021d4fbed18672e7a5ad3928c59e9c14662377d774617815d95ca675e"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1376-to-1.0.1389.bpatch",
+          "size": 3080453,
+          "sha256": "98a7cf9ba2db51462a3c238ea54b3013783b8722a78760c497517c5384d45327"
+        },
+        {
+          "name": "block-windows-x64-delta-1.0.1376-to-1.0.1389.bpatch",
+          "size": 2454849,
+          "sha256": "bdb2c6c39e92ab9bb472ad42221995a1430d661b74d8dcff2d6e0d444ec78c2d"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1374-to-1.0.1376.bpatch",
+          "size": 490917,
+          "sha256": "180e8e4b2ac2a0ef6275d29637c0c2fa4db5fb596f795f8835a6fb6d60ec97e1"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1374-to-1.0.1378.bpatch",
+          "size": 1843093,
+          "sha256": "5151118e2eb683cfb68601c3493b5246892ff180446e64b60fae3e5d802b4a57"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1369-to-1.0.1376.bpatch",
+          "size": 1052557,
+          "sha256": "a3a13a74548f19ba717dab3881c2682c6416a53e9c949ea4d66b0db440848741"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1369-to-1.0.1376.bpatch",
+          "size": 1680125,
+          "sha256": "9f99c997f7a7c19c3a6f82b421af9b1b3138c1ea01cbaac92f27e0aaa5233feb"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1361-to-1.0.1374.bpatch",
+          "size": 2341069,
+          "sha256": "22ce3798b3b5c4bc88e4cd699bb6d7116681ebbdac53d436faec51d6abbe9422"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1361-to-1.0.1374.bpatch",
+          "size": 2974637,
+          "sha256": "962518d7c8a79017c0bebdc4df6c29e40921c899dda64548107e06f492def371"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1358-to-1.0.1369.bpatch",
+          "size": 2419229,
+          "sha256": "ad2262380184df77214e41a61b81bcf185af86cf3e1886b2af7b0d810bc8b8cb"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1358-to-1.0.1369.bpatch",
+          "size": 3139117,
+          "sha256": "aadd86755afef21eb80033df58d38c0aedba23fb53038b1c6a24cbe92a8f65af"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1356-to-1.0.1361.bpatch",
+          "size": 2025017,
+          "sha256": "4aebe43d4789c4b9e00ee1d9aa8c8159d544e1b6ff34705a8e2bda654fae9545"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1356-to-1.0.1361.bpatch",
+          "size": 2597361,
+          "sha256": "ff175e0b0ccd131384d9e6de7e28bd06f33ab02852f042eeacad5cfe9d06aafc"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1347-to-1.0.1358.bpatch",
+          "size": 2386525,
+          "sha256": "8f6578f0872482c1eebbca954e0fa2fb4c40b3dff1cc02a926b6deb6fdd9e0a4"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1347-to-1.0.1358.bpatch",
+          "size": 2986081,
+          "sha256": "3810ebd7f809117cf8819fff5a6e1421087fb892d902f8ef2c3fcf2d31315b65"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1313-to-1.0.1356.bpatch",
+          "size": 2489749,
+          "sha256": "62f5bcc6ccde987c2cd98c6f83c43f61717cbd9558153cb8d6ca1abae91a146c"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1313-to-1.0.1356.bpatch",
+          "size": 3184417,
+          "sha256": "1634e7b191234ff493adfc65d1e2a01d3990524857979f9c1fcb21dd3da1b51b"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1298-to-1.0.1347.bpatch",
+          "size": 2699941,
+          "sha256": "0b4a23caa56eb6b420346a17510f1e55547d7c194055d992c98f7f75dbfe1856"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1298-to-1.0.1347.bpatch",
+          "size": 3173973,
+          "sha256": "6f4ee7661597d21a92c4fd2ad33d0faf505d806f5e14e2a1254fc30e36b31ecc"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1296-to-1.0.1313.bpatch",
+          "size": 2418865,
+          "sha256": "ed3bc5682b07a12652ab1480e745406c6abfb3dda81c7b6611f8082b802d9236"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1296-to-1.0.1313.bpatch",
+          "size": 2852393,
+          "sha256": "141ff59cea3e7a686e95b007e449ed94117710c9aee484f5dd3825cafed0dd3d"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1294-to-1.0.1298.bpatch",
+          "size": 2003061,
+          "sha256": "1a346b1f5d46f797bab435649c7efa311c974008f525309c7e995c0dac1a1dae"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1294-to-1.0.1298.bpatch",
+          "size": 2528469,
+          "sha256": "fbc57b5eaa3873b3948c43fe02668b2f44c8c54e30d08679bf5881b03dfbf7f9"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1291-to-1.0.1296.bpatch",
+          "size": 1981605,
+          "sha256": "0e112b6993a29348c15df9f451356624f85775d70a1e5e4253b819b1b1b55a46"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1291-to-1.0.1296.bpatch",
+          "size": 2495621,
+          "sha256": "81c81a6cd69c8a2e95c1782bf440d7af6b93f8658dc963e2e970240c6f537892"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1288-to-1.0.1294.bpatch",
+          "size": 2316101,
+          "sha256": "42dd2f87b6356fed3ba8ab4c19029c77e69efe33e261c13b806b0c222370c9da"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1288-to-1.0.1294.bpatch",
+          "size": 2927317,
+          "sha256": "5e41dc4f7ce5b65cf27cf5b10659d922d3c73ec7b8cc5d5e1ace2c4028cb96dd"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1278-to-1.0.1291.bpatch",
+          "size": 4029549,
+          "sha256": "1526c97a4d49d4afd22d49156b1a3515cb276b45a41a307d1664f2d03ef37bde"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1278-to-1.0.1291.bpatch",
+          "size": 4816165,
+          "sha256": "f78acc727bfc000cbed53a97dfba11ce30b71f161a6a782bef14d8218fe47f6a"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1263-to-1.0.1288.bpatch",
+          "size": 4591477,
+          "sha256": "5d9575d3fe233b36abf49a6c1f55235d017d4314d3a8258f29e8a671e4307c64"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1263-to-1.0.1288.bpatch",
+          "size": 5357213,
+          "sha256": "f0ea41f1d6f869c6fdc9f11f37905700d2c666115ecda56cc4d37945ad69177c"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1235-to-1.0.1278.bpatch",
+          "size": 3854885,
+          "sha256": "43062560bdca2e7fb4cdc71c553ab615b30e5c5858d06bcfb20a559545cdfccf"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1235-to-1.0.1278.bpatch",
+          "size": 4619901,
+          "sha256": "0c1ae08f195afda12fd6c288cef9267dde029d0153c82077a249bf9fa0c9b2f6"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1139-to-1.0.1153.bpatch",
+          "size": 11852781,
+          "sha256": "9a361baff1d16f7a6a04c172350a0c313210257d764a072b0381908999c9fbe9"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1142-to-1.0.1153.bpatch",
+          "size": 11681353,
+          "sha256": "ff0114ff25a9dd683c05bdfd988182b039ca505652fd291d800eb89a224a095f"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1139-to-1.0.1153.bpatch",
+          "size": 12441153,
+          "sha256": "518d99d2a87fbfd8dcf3ef3f2b0aac5c92eefb237721b87d7dd8317a4dd4e834"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1142-to-1.0.1153.bpatch",
+          "size": 12202977,
+          "sha256": "08f4cd885a69ebf8afe1e890e89078cb8e20d407de0842ca8d9e2faac677ebd5"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "size": 2972329,
+          "sha256": "9e260cfe5b172b14a5136836b515373ec49fb45574f719747572471a5c3eee06"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1084-to-1.0.1085.bpatch",
+          "size": 4060235,
+          "sha256": "d64fc90be5bdf44ea40a66cca9316be479307f4c9675db4ae863d3d8613cc45d"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1086-to-1.0.1088.bpatch",
+          "size": 1443737,
+          "sha256": "a67d294c0685ff92216f3068b58c0a41afcf9291428f4728a723e30efb8d7466"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1087-to-1.0.1088.bpatch",
+          "size": 1389613,
+          "sha256": "7705e77a97f1fb3d170c7fb67b246426b0112af290618b82efd26fa40c3845af"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "size": 3322801,
+          "sha256": "1bb56146cbe5d049a5ce3fcafe55e9b5165b946b43697513d911375f39f0fa2f"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1084-to-1.0.1085.bpatch",
+          "size": 4248547,
+          "sha256": "6d615d2fbe96f89ba52c34674de4ce455cd5e107f80ef13f19ce5959ddf4640b"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1086-to-1.0.1088.bpatch",
+          "size": 1612929,
+          "sha256": "35eeed8cef74b407653b1c874b8ea805fd439d06c3dfa4ad4a85b8c53aca1564"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1087-to-1.0.1088.bpatch",
+          "size": 1604805,
+          "sha256": "d8ad6f1ed4ecc96681785a17e9094ddad9c25e3161da91f4f1018b897e8f8ec9"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1083-to-1.0.1085.bpatch",
+          "size": 4554155,
+          "sha256": "be9a0ffb200a19ef00fce8238172d2faf0664f75d30e6ff23ae7c297a0428900"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1083-to-1.0.1085.bpatch",
+          "size": 4711827,
+          "sha256": "494b54a92151ee58e3caaa0783c74e8a5edd5985b23a384f7017d6d4e0e2b7ca"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1082-to-1.0.1085.bpatch",
+          "size": 4519335,
+          "sha256": "88f4bbf6f6445783fe05258cc4510d7a576fca1ea710138621fae70b3613239d"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1082-to-1.0.1085.bpatch",
+          "size": 4691319,
+          "sha256": "b83f6355886de158c031fc3e91da74a35fb6055db6732e12f5a467e1a9b601fa"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "size": 2986193,
+          "sha256": "7597ff5580dd35ac3d45f6ba92a252cb751c864e6e0fcd3ec4252a4b11667ca6"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "size": 3328333,
+          "sha256": "deb44a2bac1f434fa4c55e7bd1115c0a88077cef86bbf319bef8f38eabbc58f6"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1081-to-1.0.1084.bpatch",
+          "size": 2088365,
+          "sha256": "7df216fcc7d8dd4b99ebe32b0e543aaebd7c9724456d07ffcdbb62973cf5922f"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1081-to-1.0.1084.bpatch",
+          "size": 2288881,
+          "sha256": "026671396830e912b03f56a65bc527022188b517ee793a6aebe62bf6d4a924d8"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1080-to-1.0.1082.bpatch",
+          "size": 1860037,
+          "sha256": "0ef5895929e77b99472569486d8fbd6695fe38402103f9850278b393d3e06563"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1080-to-1.0.1083.bpatch",
+          "size": 2044785,
+          "sha256": "759d6fd5697ddb846f8af84729a58dd74f18bebc30e6e07315b1d2979f33f825"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1079-to-1.0.1082.bpatch",
+          "size": 2054161,
+          "sha256": "d7e0f0fd2ddfbc03fcf0c5965f94593a890c9a05022dd4f7ad1d528b533377ad"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1079-to-1.0.1082.bpatch",
+          "size": 2253453,
+          "sha256": "de7eb5cf96d22b6a42658e37d5e318bd5c2197824e175dfc3810a0b823eb40d2"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1078-to-1.0.1079.bpatch",
+          "size": 1074965,
+          "sha256": "598c4380f0047c7b86e62546da8ab9d7d13c1eeb35a21809d233f11be8b78c89"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1078-to-1.0.1079.bpatch",
+          "size": 1212101,
+          "sha256": "a8119911936dcffcf19360eadd42df58f7940092448066981037264aeaef7738"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1077-to-1.0.1079.bpatch",
+          "size": 1296849,
+          "sha256": "9a0ebc873cf5bc5b3bd008f3205ebbcc74df2590c56d2496c2d7e0ff0cbe7e09"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1077-to-1.0.1079.bpatch",
+          "size": 1436121,
+          "sha256": "c57133c8e20a638954fcc641b944f15ba2652c9dc56ddd7e45ba5f939a3d5e7a"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1076-to-1.0.1079.bpatch",
+          "size": 2031333,
+          "sha256": "2a78d6c41eb6dd0c87128d82d94a868408ee65cd98f82e1a30f7a5118e9c3131"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1076-to-1.0.1079.bpatch",
+          "size": 2216709,
+          "sha256": "c4d1f5834d4bea3d8afb28bae824a734e60a88a38deac3216778220a58aaf41d"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1075-to-1.0.1078.bpatch",
+          "size": 2053381,
+          "sha256": "d355a817eaf2463a55353c6c0fc033b689efabd7f1bc90043278888ed7f90896"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1075-to-1.0.1078.bpatch",
+          "size": 2238561,
+          "sha256": "753a40944e54bc1804b54245b4db3e4554303ec901cb22534dbdab325366bd4b"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1074-to-1.0.1077.bpatch",
+          "size": 2193009,
+          "sha256": "73f83248de4b75cc0c901b01b90cd5d9808c7841a03e8b18039fb88a1ae892ee"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1074-to-1.0.1077.bpatch",
+          "size": 2383157,
+          "sha256": "f73dfaa0dce658e18892d4b0c118a351cb5e5990f8599ee152c7ae6f8634e140"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1073-to-1.0.1076.bpatch",
+          "size": 2790097,
+          "sha256": "b2947cb5eb7a674ed0ab4c9a33250f99989b66180fde0e6625297196c7327208"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1073-to-1.0.1076.bpatch",
+          "size": 3083073,
+          "sha256": "9bc643ea669b76b4d6637d892008ddb3fb3a9513caa82f3f9358a5124cd391f5"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "size": 3055393,
+          "sha256": "bee415603adee547f572f278fc1e7be0284198dee37da41cfe5bc27debbba049"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 1927405,
+          "sha256": "ccd9d79118c1a8da482a0bf011313b22e647426df183ae9f923f531e810cdb41"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 1866581,
+          "sha256": "897004590a555dbbdb147ca7014658c143472a7632e53a0557cbe77245fb4ba0"
+        },
+        {
+          "name": "block-macos-arm64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 1831965,
+          "sha256": "1ad395ecbd03f20bdf039174f17fb39b1e4b7670d9e260685a990ceab37e1eac"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "size": 3384705,
+          "sha256": "b32a9ada113766461f5ea4e452ae82805a22680946cda69e7b1665f78c126e39"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 2112253,
+          "sha256": "5934895e4df94178cb3214156370044e72a571b2412b8f7067136322a9c40bd4"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 2035077,
+          "sha256": "dde7e3e934468ca43385cf69ed6902ffcb9908bde39eee2eb6a6b22a3224d994"
+        },
+        {
+          "name": "block-macos-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 1982069,
+          "sha256": "cf185004008bb069e25815a541097b6b6d740c537ec03fae0d562d7a7b5220a8"
+        }
+      ]
+    },
     {
       "version": "1.0.1482",
       "tag": "v1.0.1482",
@@ -30,304 +1039,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64.dmg",
-          "size": 32091519,
-          "sha256": "c14c9e8842ebb6a3b70cdb43fcbb5addef3b514d68dac66b6d83cc71af3523ed"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64.dmg",
-          "size": 35229326,
-          "sha256": "d37c54977a365d1dd682ac07f02b69b46c22faa7b27c6368fdaa713e233b75f3"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-windows-x64-setup.exe",
-          "size": 31151166,
-          "sha256": "795f58891dfe817c603fc4d68f1ad1279537015a7345a1549e4446b9e7c76289"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64.deb",
-          "size": 30999732,
-          "sha256": "2e8afbe86c8600ad90eb5fc4f07d0bebc4958b85fe4b8f82489cf3340c70ffce"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64.AppImage",
-          "size": 47249912,
-          "sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832"
-        }
-      ],
-      "deltas": [
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1481",
-          "from_sha256": "fe4a6f265841f464a508bba14be18c9cdde815aeabde32e95c52d0d850dda11a",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "size": 31112085,
-          "sha256": "11886c28efb07405a21cb1349ec5848aa3bd0dea3ab4f31a86c4213645f50029"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1480",
-          "from_sha256": "92606b5679d04a8a8c31498ae6e123b7f6ce663ed0b896235a8db224ad7f22e6",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "size": 31112505,
-          "sha256": "6f70ca3562f866cdeb35aa6d156c9d1fdd9b79aab076b30fc48b6677db6ba08d"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1153",
-          "from_sha256": "022b92cf829eb4047fe34b977ece59b8bc3fc2b29df6af931b5ddae9436009ae",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "size": 31558077,
-          "sha256": "36f0a7d9d2bc491c686d9bb3c23d920d4f3f002cb01b41c7e87df9534f73de9b"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1088",
-          "from_sha256": "d240fa4758d096c8feeef5deaa43f64373f0041dd289828712e9c3b6b8b97ed3",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "size": 32411945,
-          "sha256": "5137dc36a32814e550fcf56ba727a9040448da66611665cc969f012134aa4f32"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1085",
-          "from_sha256": "c814bf9fd0ce381ed462805a1add58b24ed1f2c002c090b06527f754b8907d19",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "size": 32403721,
-          "sha256": "32794a1dad2e56cee83f982edae053ad7bcb0c840812da387e1727d61fa93286"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "1.0.1072",
-          "from_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-xz-v1",
-          "name": "block-linux-x64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "size": 33397981,
-          "sha256": "d59f3c3ae04f8ea42ca3a2c117bd0df9acb89881252896f1b0cc610f615f6cb5"
-        },
-        {
-          "asset": "block-linux-x64.AppImage",
-          "from_version": "0.0.0",
-          "from_sha256": "d594f7ce0afde5ff3971625cd393a17767167e5cc517c9c5b75f0ee2eb483d91",
-          "to_sha256": "f0f152aa7d8eac5022a57d5c687c8b23e4daa1adf6597608f3a0ad528f96f832",
-          "format": "bpatch-chunks-v1",
-          "name": "block-linux-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-linux-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "size": 46932994,
-          "sha256": "c2c03e273cccf4c79f93c6d50c9172be960ca1b13a97a0f28d2c92e00ccd1f14"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1481",
-          "from_sha256": "46ce7391e0bc1fe2a4451d1110f2f75f6e88f4f608101d5c81ad5d0f677d639c",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "size": 2546477,
-          "sha256": "cea0972d128b8455609ba0b4765ca978aaa4dd383e8b02a343d3a1aa70eba38b"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1480",
-          "from_sha256": "e83dcd194cbc570eddbbdf9a4dc7c3da3716eb906c9d67571b6097e2b773c33f",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "size": 2717561,
-          "sha256": "63a8be8b8f70438068c2dc8d56ae7eec772030c3b9e754b3f6be0f53c5c69dad"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1153",
-          "from_sha256": "11decc2ddf944cec99c9db085d29f4cc2eb5b9beb41c169857fe053d9ed4c04e",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "size": 16856557,
-          "sha256": "fed8a2531db11886baa781b613e46685a9beccc4d155fd0fe7f9558a7c618e36"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1088",
-          "from_sha256": "16467b56a7b16e0a6b808dc23b8fe48f0c13880ceff145721789ddd2c5bb4327",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "size": 19740185,
-          "sha256": "6a65e225c0ab37700d5d18b28e0e0383047c96b8b06d569964a6e18afd84325a"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1085",
-          "from_sha256": "1d04958f05c67a95831f03e721dcf7b03aebab7b43076ae566797a6f24a7eae8",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "size": 19832373,
-          "sha256": "f3f039bf353d12bcb8b5a8396fbd1feb26cc51d35c3c806546dfe3439740ce1d"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "1.0.1072",
-          "from_sha256": "477705bfcb28355859625ea4449e0cb64a9cd2b19b183f6344778b9f0e50c30b",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-arm64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "size": 23091259,
-          "sha256": "f826f8ba3e40aa1019ab86b04df986b3972a4435108fad49d21c98b75a71cab0"
-        },
-        {
-          "asset": "block-macos-arm64.dmg",
-          "from_version": "0.0.0",
-          "from_sha256": "02f28ac8e91e018372c0583a4004551867e977c0dcbb592a59753bf31e72da77",
-          "to_sha256": "cabe29497d90be33a7172947e1b00d0e155165eb64d84b7ff51bdea4cd4152a1",
-          "format": "bpatch-chunks-v1",
-          "name": "block-macos-arm64-delta-0.0.0-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-arm64-delta-0.0.0-to-1.0.1482.bpatch",
-          "size": 39428816,
-          "sha256": "84efe6dacd6a802eeb03146da73661cc113968fe1ef6328327bb9f5bcc4ad56d"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1481",
-          "from_sha256": "568243ae559e6336a63b6e5a0ac14d93c384c1664bd52be56010c01e4b365d9d",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "size": 3076541,
-          "sha256": "534212755d38fd4115c04fef179bb66436434b3e94e14790de37aa6ddb4b6134"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1480",
-          "from_sha256": "8fab9e1e6fe61b6a12771b777e9cbf66ad416471fc1c86c25c0a143912f238c6",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "size": 3366969,
-          "sha256": "84bf8d63159b3c67493e762896483d3b7fb0d6c215d71fb0bf39fc8ea8153eb4"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1153",
-          "from_sha256": "0cc576f0887c21cca5b0a6136d89070f514c80378520d490b322f9732c2480d2",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1153-to-1.0.1482.bpatch",
-          "size": 18158133,
-          "sha256": "b062c957891ec92b208b1bd28adc97b4fa3137e9bb897448f290ba15805b0f30"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1088",
-          "from_sha256": "b5cf3a694d264e1710afe759e49792e337b09c703394df4befe3749e37619a99",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1088-to-1.0.1482.bpatch",
-          "size": 21462193,
-          "sha256": "ee21d797278140dca0cb5059871492165031afe0e63eb17be0d98abe0310e8e8"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1085",
-          "from_sha256": "79a54a8247086f441ffa6db95caf11fbe87ad7025fc9888d6520442cd5c863c3",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1085-to-1.0.1482.bpatch",
-          "size": 21607945,
-          "sha256": "1b3c2d14e189e9ca58275b62dbe96aefc3ec01490d97dea25f0dee7719616284"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "1.0.1072",
-          "from_sha256": "d7ba8c99bf282ddc99293fa2721496e3cfe6169ac5dd6fc15b9e594f80dbd568",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-xz-v1",
-          "name": "block-macos-x64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-1.0.1072-to-1.0.1482.bpatch",
-          "size": 25006943,
-          "sha256": "ab6619b0ad6ceb26d49e75693075001c78d9d787477af8bda5285187de45194b"
-        },
-        {
-          "asset": "block-macos-x64.dmg",
-          "from_version": "0.0.0",
-          "from_sha256": "a7cce4628b5b8fbdcd8c17d2fb2c117afabeb887152d209ec649608bdd1ed0b5",
-          "to_sha256": "6b351b9d1654e39fad09bdb0b4c8cf719d47a832584e34b9a60662afa9b4fda7",
-          "format": "bpatch-chunks-v1",
-          "name": "block-macos-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-macos-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "size": 42199225,
-          "sha256": "d79f0f6481573c8d756b8d365e277060a96c2ff8ca163a780d56aef9a05e3e80"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1481",
-          "from_sha256": "296ea336059891577edf805c79595d497ec113c05d7c75a93b9d3af3ca16af6d",
-          "to_sha256": "e17de03f6ee6403c77e8c6c27fa5bd5e6c72145a765caa38849a88a1d4681a66",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-windows-x64-delta-1.0.1481-to-1.0.1482.bpatch",
-          "size": 2411849,
-          "sha256": "0ab869c283ba4c23940020a5efeba1b10e51f6e3b482fe7026f1cc50441886e4"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "1.0.1480",
-          "from_sha256": "a4bae8210cc1527e5ad18d750bd22c25dc8e760d6f83e9b6800a09a8b5b1f27d",
-          "to_sha256": "e17de03f6ee6403c77e8c6c27fa5bd5e6c72145a765caa38849a88a1d4681a66",
-          "format": "bpatch-xz-v1",
-          "name": "block-windows-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-windows-x64-delta-1.0.1480-to-1.0.1482.bpatch",
-          "size": 2693977,
-          "sha256": "a1dbc375b069381efd4f6bf91644398af1f9fce860e0b3807b53e17c972440cf"
-        },
-        {
-          "asset": "block-windows-x64-setup.exe",
-          "from_version": "0.0.0",
-          "from_sha256": "285c9fddffffa5ef313adb2824db3fbb143465d8eebddc43dd72bd5d11327013",
-          "to_sha256": "e17de03f6ee6403c77e8c6c27fa5bd5e6c72145a765caa38849a88a1d4681a66",
-          "format": "bpatch-chunks-v1",
-          "name": "block-windows-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1482/block-windows-x64-delta-0.0.0-to-1.0.1482.bpatch",
-          "size": 39530725,
-          "sha256": "0fc5636a5a4dc266248962f78c110c2e3032a3de4f03425f19676588ac347f44"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1481",
@@ -1958,639 +2670,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1153",
-      "tag": "v1.0.1153",
-      "published_at": "2026-12-15T09:01:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1153",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "编辑器组件：提供只读 Markdown 预览接口，排版与正文保持一致。",
-          "思维导图：现在可以拖动画布底边来调整高度。",
-          "AI 审阅：新增原地思维导图 Diff 视图，并支持跨多个页面审阅变更。",
-          "思维导图：第一次冷启动时在右上角预览导图，第二次冷启动按当前界面语言预载并全屏播放短片。",
-          "思维导图：短片只铺满当前 Block 窗口，不再改变系统全屏状态或桌面。",
-          "思维导图：官网和限额镜像均不可达时，可从项目仓库续传当前语言的短片。",
-          "AI 对话：顶栏和起始页的 AI 助手改用独立的对话搭档图标。",
-          "主题：强调色色球移入下拉菜单选项中，所选色球也会显示在下拉触发器内。",
-          "外观设置：明色和暗色主题的色球更易区分，玻璃外壳增加了柔和的弧面反光；主题预览会根据外壳材质和底色自动匹配，无需选择插件。",
-          "设置：输入框的聚焦边框和光晕更加柔和。",
-          "思维导图：协作时可以看到其他人正在查看的具体画布，正在编辑的节点会高亮显示。",
-          "思维导图：新增节点级编辑锁定，同一节点同一时间只能由一人编辑。",
-          "思维导图：快捷键速查按钮首次显示在工具栏中，点击后会收进更多菜单。",
-          "思维导图：画布标签现在可以通过拖拽调整顺序。",
-          "外观设置：可通过昼夜预览选择显示模式和插件主题，字体与系统选项可独立调整。",
-          "思维导图：思维导图支持多画布、关联线、概要、外框、批量样式和任务进度，右键拖动可以平移画布。",
-          "思维导图：右键菜单已补全，支持分阶段手势，选中节点时显示双加号按钮，并可标记选区，在多画布之间切换聚焦和溢出视图。",
-          "插件商店：本版无变化。",
-          "协同：全模块协同存在感样式已升级，块内细分指标更加完整。",
-          "插件商店：预装官方插件现在提供浅色和深色主题下的动态封面，并同时包含中文和英文版本。",
-          "顶栏：安装插件后，所有插件菜单按钮默认固定，你也可以逐个取消固定。",
-          "协同工作：可在弹窗中快速切换允许编辑和只读，修改会立即生效。",
-          "协同工作：访客无需账号即可加入，可以添加备注、单独设置每位访客的权限，并将访客移出。",
-          "协同工作：可以通过右键菜单共享整个文件夹，网页端的目录树按需加载。",
-          "表格：大表格的列宽改为增量计算，在单元格中输入时不再触发整表重新排版。",
-          "AI 对话：切换会话时只保存草稿和最后活跃时间，不再反复重写全部消息。",
-          "搜索：拼音搜索只解码可能命中的短片段，降低内存占用和分配次数。",
-          "插件文档：AI 可以离线查询现有插件、调用方式和主程序依赖。",
-          "插件工坊：可以发现已安装的能力，每条命令单次确认后再执行，并在写入前校验选区。",
-          "快速打开：新增文件名搜索浮层，可用 Command+P 快捷键打开。",
-          "插件接口：补齐日历番茄钟、内联图表、多模态 OCR、附件清理、导出与本地 AI 等八类场景的参考，并说明沙盒能力边界。",
-          "插件接口：剪贴板支持富文本（HTML）、Markdown 和图片的跨平台读写。",
-          "插件接口：新增加密原语、blockmd://plugin 深度链接路由和本机 MCP 笔记工具。",
-          "插件接口：新增 host.notes.rename 安全改名。改名后全库反链自动更新，并发出 note.renamed 事件。",
-          "插件接口：host.ai.complete 支持图片和音频的多模态输入、多轮消息、实时流式输出与工具调用。",
-          "外观与字体：浅色和深色主题可以并排预览并分别选择，安装主题后保留当前外观。",
-          "协同工作：可从插件商店按需安装，并在已安装插件中管理邀请范围。",
-          "主题插件：可按需替换界面图标、昼夜插画、侧栏装饰和空白页操作，并可在插件管理中逐项开关。",
-          "侧栏：正在共享的笔记会显示标记，局域网断开时会提示共享已暂停。",
-          "网页协同：扫码或打开链接即可在浏览器中直接编辑笔记，手机和电脑无需安装 Block。",
-          "外观：新增海洋主题，包含昼夜黑猫插画与侧栏海景，三种强调色可独立切换。",
-          "实时协同：网页和手机可直接编辑思维导图、表格和清单，并自动显示发起人的插件块与笔记附件。",
-          "桌面外观：Windows 和 Linux 预装素笺主题，应用商店提供澄光玻璃主题，并修复了启动时快速退出导致的崩溃。",
-          "网页协同：网页和手机共用 Block 编辑器，可直接编辑表格、思维导图、代码和插件块。",
-          "实时协作：现已支持自建、端到端加密的实时协作。"
-        ],
-        "improvements": [
-          "更新日志：保留开发者提供的中英文说明和分类，避免重复改写。",
-          "AI 对话：名称放不下时尾部渐隐，搜索范围按钮随窗口宽度伸缩。",
-          "标签栏：未选中的标签不再为关闭按钮预留空间，标题可以显示更多内容。悬停时标题末尾渐隐，关闭按钮随之淡入。",
-          "编辑器：笔记内查找开关时，标签栏会平滑让位和恢复，不再瞬间跳动。",
-          "全局搜索：改为双栏通顶布局，搜索框收进左栏，底部栏已移除，未输入时列出最近笔记，左栏设有最小宽度。",
-          "笔记内查找：查找栏收进右上角胶囊，展开和收起时胶囊宽度与内容同步过渡，替换栏改为胶囊下方的小条。",
-          "编辑器：收紧顶栏与查找框之间的间距。",
-          "思维导图：触控板平移和捏合缩放现在共用画布布局，滚动更精细，缩放更连续。",
-          "思维导图：在空白处右键拖动响应更快，大画布只绘制当前视口范围，连线重叠明显减少。",
-          "全局搜索：按 ⌘0 可同时恢复默认缩放、位置和窗口大小。",
-          "快速笔记：按 ⌘0 可同时恢复默认缩放、位置和窗口大小。",
-          "思维导图：按住 Ctrl 或 Cmd 滚轮缩放时速度变慢，惯性滚动不再造成意外的缩放变化。",
-          "思维导图：Tab 新建节点时连线从父节点生长，展开分支、拖放和任务勾选也加入了过渡动画。增删和移动节点时相邻分支平滑让位，展开时分支依次生长，折叠时连线平滑收回。",
-          "思维导图介绍：中英文介绍短片升级为 4K 60 帧，设备不支持 HEVC 时自动回退。",
-          "思维导图：切换选中节点时，高亮会平滑滑动过渡。",
-          "全屏：灯箱、视频、AI、导出和历史记录的全屏界面现在在各主题和各平台上统一顶栏样式。",
-          "全屏：全屏窗口按钮的布局与 macOS、Windows、Linux 对齐，并修正了深色实色胶囊的凹陷样式。",
-          "AI 审阅：AI 修改审阅与思维导图现在支持三方合并和可重复执行的撤回，并修复了内容变更误报、静默写回和视口重置的问题。",
-          "思维导图：所有主题统一使用一体化画布和圆角胶囊样式的顶栏。经典外观的顶栏与画布工具条保持平整，不再显示阴影。",
-          "思维导图：视图切换栏只展开当前视图名称，其他视图仅显示图标。",
-          "思维导图：视图切换栏不再在按住 Cmd 时显示快捷键提示。",
-          "思维导图：框选样式改用中性角标与分段式轨道，激活的样式段使用选中边框色。",
-          "思维导图：启动时全屏过渡更稳定，视图切换更顺畅，大纲背景保持统一。",
-          "主题：青野绿升级为海雾青碧，并统一全局柔光聚焦环、浮层确认按钮与导图配色。",
-          "速记：空行提示在英文界面下不再显示中文逗号键帽。",
-          "菜单：全局弹出菜单的间距和定位保持一致，思维导图菜单离触发按钮更近。",
-          "思维导图：视图切换栏恢复中性紧凑样式，样式面板、标记右键菜单、多画布栏和速查锚点已恢复正常。",
-          "侧栏：玻璃底栏中的笔记本切换器不再被截断，文件树键盘导航光标已补回。",
-          "思维导图：光晕颜色与标记颜色保持一致，边框样式选项新增无边框。",
-          "编辑器：选区工具栏会按块类型更精确地决定是否显示，代码块的被动操作也做了优化。",
-          "思维导图：重复的功能入口已合并，每项功能现在只需在一处即可找到。",
-          "思维导图：快捷条已精简，底部提示也更简短。",
-          "插件商店：已移除 Poop Everywhere 插件。",
-          "设置：浅色和深色主题现在始终通过下拉菜单选择。",
-          "外观设置：语言和部分主题选项改为平铺显示，空间不足时主题列表会自动收起。",
-          "编辑器：输入后段落底色会柔和淡化，光标居中显示，技巧块把手也做了优化。",
-          "编辑器：斜杠菜单现在会完整停留在当前行内。",
-          "思维导图：切换画布时协作选区会相互隔离，大纲进度与整篇笔记导出的统计保持一致。",
-          "思维导图：大纲和源码视图可在多个画布之间切换，关联线标签采用更细致的浅色与深色填充。",
-          "更新：更新通道更名为「长青版」，更新提示改为「每一个新功能你都能马上收到」。",
-          "侧边栏：协作者在线状态提示更清晰、更统一。",
-          "协同浮层：改为紧凑的分享卡片，「结束协同」按钮独立放在底部。紧凑版的图标和样式现已正常显示。",
-          "插件商店：恢复列表标签，顶部改为四个紧凑的最近更新卡片。",
-          "插件商店：内置插件在本机安装后，会立即以本地安装数作为下载量下限。",
-          "插件商店：本地开发安装且通过验证的官方仓库插件，会显示为「Block 官方」。",
-          "插件商店：商店有新版时，会优先展示最新说明和封面。",
-          "AI 对话：模型按需加载，只绘制可见的模型行。",
-          "左侧栏：仅在实际拖拽时才准备数据，多选时滚动更流畅。",
-          "标签栏：滚动和切换标签时的临时内存分配更少，操作更流畅。",
-          "自动更新：检查更新时复用同一来源和渠道的清单缓存，每次命中仍会校验镜像签名和时效。",
-          "编辑器：文末留白缩短。",
-          "AI 对话：启动时只预热已启用的 AI 工具，手动添加的工具和设置中的完整发现保持不变。",
-          "插件商店：复用已验证的目录刷新时间，重启后按剩余周期检查目录。",
-          "表格：大表格的选区和配色按帧共享，渲染更快。",
-          "编辑器：选区浮层按视口查找锚点，跨单元格选择会提前结束。",
-          "编辑器：选中文字的格式和链接一次汇总，滚动时复用，编辑或撤销后更新。",
-          "侧边栏：插件贡献按需查询，文件图标复用注册时的解析结果。",
-          "标题栏：标题栏改为读取轻量的更新状态，不再逐帧扫描版本列表，减少内存分配。",
-          "主题：明暗主题共用玻璃阴影，侧栏和更新标记每帧有分配上限。",
-          "表格：大表格中输入和撤销时，只重新排版内容或字重发生变化的单元格。",
-          "表格：行列操作手柄仅在可能悬停或交互时生成，输入时复用网格高度。",
-          "表格：连续拖动行或列时手柄保持捕获，项目原地移动，同一次拖动的撤销记录会合并。",
-          "侧栏：风景遮罩限制在可见宽度内，不同窗口之间的曲线路径相互隔离。",
-          "更新：签名更新清单可跨启动复用，重复检查时内容相同的缓存不再重写。",
-          "编辑器：正文栏按固定上限排版，滚动到长段落时不再重复测量两次。",
-          "表格：重复值复用首次排版的宽度，纯文本测量后及时释放原生排版对象。",
-          "侧边栏：星点和鸟群的绘制路径可复用，减少每次重绘时的临时内存分配。",
-          "代码块：点击长代码块时只排版被点击的分段，滚动或切走后释放离屏高亮和布局。",
-          "代码块：选区和协作光标按可见分段定位，换行边界与选区几何统一计算。",
-          "标签栏：切换文件时的选中动画与标签滚动同步结束，快速切回后不再持续重绘。",
-          "标签栏：标签标题与同名目录的测量结果共用，切换和缩放时复用排序结果。",
-          "设置：修改字体后一次性解析字体回退顺序，避免逐段重复拼接。",
-          "表格：可见行和单元格的富文本与代码样式可复用，混排表格加入逐帧分配预算。",
-          "菜单：关闭菜单时不再构建弹层，只读取侧栏宽度和右键菜单所需的颜色。",
-          "表格：可见单元格释放选区排版，指针命中只保留一份布局；普通单元格选区的矩形可复用，滚动时绘制分配更少。",
-          "版本历史：短笔记的独立历史版本按实际可省的存储块压缩，并限制保存开销。",
-          "插件图标：窗口内复用插件图标的矢量图层，滚动时不再重复拼装路径，滚动更流畅。",
-          "图标动画：同一图标的静态和动画图层共用绘制区域，每帧需要的布局节点更少。",
-          "表格：固定列宽或已达上限的列不再逐次测量；内容缩短时按需恢复列宽，并纳入布局预算。",
-          "设置侧边栏：去掉快捷键与应用商店之间多余的间距。",
-          "协同编辑：访客加入房间时不再接收全文，积压的更新会合并，未变化的正文直接复用。",
-          "协同保存：同一版本的加密快照只写入一次，离线编辑和密码更新仍会保留。",
-          "长文档：输入时只更新当前段落的高度，大纲、折叠和列表索引直接复用。",
-          "编辑器：文字撤销按段落记录，协同更新复用历史记录，重做后不再重复插入段落。",
-          "文档合并：跳过未改动的段落，并通过滚动行与方向位减少比对占用的内存。",
-          "长文档比对：更快定位相距较远的少量改动，AI 逐行预览改为按需生成。",
-          "版本历史：复用已验证的索引和版本列表，减少重复保存和缓存残留。",
-          "版本历史：对压缩收益明显的新快照独立压缩，原文校验和旧版本读取保持不变。",
-          "搜索索引：合并并发加载，刷新不再覆盖较新的保存。",
-          "全文搜索：索引更紧凑，先按字符和读音排除不可能命中的笔记，匹配结果仍对应原文位置。",
-          "表格：撤销只记录当前单元格，光标位置得到复用，表头保持独立。",
-          "导入导出：Markdown 导出在纯文本和大表格场景下更快，导入时保留连续空行。",
-          "AI 审阅：段落签名按需生成，表格内容直接比较，并仍能识别特殊格式。",
-          "协作编辑：每位成员的选区和光标位置可复用，长段落中远端光标定位更快，同步时共用同一份正文和行映射。",
-          "主界面搜索：模糊搜索会先跳过不可能命中的路径，短关键词和评分复用工作区，结果返回更快。",
-          "主界面搜索：多词与拼音搜索沿用首轮标题结果，并跳过缺少必要关键词的正文。",
-          "主界面搜索：全文索引在解码时验证 UTF-8，同一文件内重复字符的读音和过滤结果会被复用。",
-          "编辑器：缩放时只重算特殊行和实测高度，复用虚拟滚动索引，宽屏缩放不再丢失精度。",
-          "表格：解析表格时逐行复用拆列空间，按已知宽度补齐单元格，等宽表格跳过二次遍历。",
-          "代码块：代码预览只读取首个语言标签识别语言，重复布局时不再产生临时切片。",
-          "Markdown：写出 Markdown 时按原文估算所需空间，按需跳过空行，不再生成整篇指针表。",
-          "Markdown：富文本解析复用短文本记号，跳过非分隔字节，空闲样式占用的空间更少。",
-          "源码编辑器：标准编辑命令在 macOS、Windows 和 Linux 上均可使用，其他格式也已补全。",
-          "笔记保存：保存约 9 MB 的笔记时临时内存占用更低，历史快照改为分块校验并直接写入。",
-          "搜索：拼音搜索按查询长度分配匹配窗口，并跳过正文中无关的英文字节和大小写转换，匹配更快。",
-          "自动更新：macOS 增量更新包制作更快。XZ 超出大小限制时回退到 Brotli，并清理临时差分文件。",
-          "设置：外观与主题选项集中到同一处，原有的单独预览已移除。",
-          "插件文档：插件开发入口更精简，支持双语，可按能力、权限和场景精确查询，示例也已校准。",
-          "插件文档：插件 ID 会经过校验，选区示例默认检查写入目标。",
-          "插件文档：能力索引按实际商店优先级排列，同步与路径调用的边界更清楚，并补充选区错误处理、调度、查看器优先级、跨平台限制、同步动作、复制结果以及 AI 润色回调时限。",
-          "插件文档：场景索引覆盖跨笔记任务，以及带出处的 AI 工作流。",
-          "插件工坊：可以按需求或参考插件名查找方案，并对文献重新导入、AI 引文核对和局部撤销等能力做了对照。",
-          "插件商店：新上架插件有独立展示和紧凑目录，默认按首次上架时间排序。",
-          "主题：单款主题只显示主题名，不再自动拼接配色描述。",
-          "海洋主题：精简为海盐蓝海景，设置侧栏空间不足时自动收起海景。",
-          "设置：移除插件管理入口及页面，各插件的独立设置仍可使用。",
-          "AI 对话：鼠标悬停审阅卡片时，仅高亮文件名并显示预览箭头。",
-          "AI 对话：全屏对话中点击审阅卡片打开预览或笔记后，自动切回侧栏。",
-          "AI 对话：重启后沿用上次选择的全屏或侧栏模式。",
-          "页面历史：AI 覆盖笔记前保存原文，并跳过无变化的版本。",
-          "模型选择器：换用猫耳图标，放大并对齐内置 AI 图标与模型名。",
-          "编辑器：AI 审阅改用段首操作栏，框出修改内容，并可逐段切换原文和差异。",
-          "快捷键：⌘W 直接关闭当前标签页，并保留右侧栏。",
-          "外观与字体：高对比实心模式改为透明模式，经典布局也可使用窗口透明开关，并移除素笺中重复的透明选项。",
-          "通知：重要公告只显示一次，短消息轻淡入，操作卡片可直接跳转到协同工作的安装页。",
-          "顶栏：AI 支持抽屉可以固定，右键可收回，也可以一次全部收起。菜单已精简，并与工具栏右侧对齐。",
-          "顶栏：工具抽屉从玻璃胶囊向下展开，顶部保留可操作的工具按钮。展开与收起更平滑，连续点击时可以中途反向。",
-          "顶栏：安装、创建插件和更新操作已融入玻璃胶囊。思维导图工具栏减少了重复的描边。",
-          "控件：插件与编辑器中的分段选择器和开关共用同一套样式。",
-          "设置：外观与字体设置平铺为四项，侧栏动画可直接切换，并已移除界面配色行。",
-          "快捷键：关闭时会先收起右侧面板，然后再逐个关闭文件和空窗口。",
-          "插件商店：协同更名为协同工作，推荐项为协同工作、同步、自定义图标和海洋展示。",
-          "AI 对话：首次打开和切换宽度时，只排版可见的对话及邻近消息。",
-          "编辑器：长文档在侧栏展开或收起时复用段落高度索引。",
-          "AI 对话：启动时并行读取历史与工作区，笔记和技能按需加载。",
-          "插件商店：下载排行按成功安装汇总，同一安装编号对同一插件最多计十次。",
-          "快捷键：去掉加号外框，加号与 ⌘ 的大小和间距统一。",
-          "AI 对话：全屏切换保留淡入淡出效果，不再整屏缩放。",
-          "AI 对话：长对话合并连续屏外消息占位，减少每帧的布局和绘制开销。",
-          "应用启动：AI 会话恢复与插件、外观初始化并行进行。",
-          "主题：首次启动时对主题插图只校验一次，并限制并行解码数量。",
-          "实时协作：实时协作现在可以同步导图节点、表格、图片和代码选区，网页标题也会与桌面端正文保持一致。",
-          "窗口顶栏：页面历史与媒体预览的顶栏已对齐；系统全屏时，AI 与导出预览预留的空间会自动收回。",
-          "右侧面板：AI、反馈和插件面板统一了拖拽手柄与宽度限制，宽度会按窗口实际可用空间调整。",
-          "设置：侧栏分类与插件图标已对齐，启用开关的点击范围收进顶栏。",
-          "外观与字体：明暗模式改用缩略图切换，配色和强调色并排展示，语言与窗口设置更加紧凑。",
-          "应用商店：插件详情顶栏统一为带悬停提示的轻量图标。",
-          "海洋主题：改为可卸载的预装插件，配色迁移为海盐蓝，主题可自带侧栏动画。",
-          "实时协同：局域网和自部署共享都需要发起人的 Block 保持在线，共享结束后旧链接随即失效。",
-          "顶栏：点击协同按钮即可开启共享并复制邀请链接，公网自部署改在设置中统一配置。",
-          "工具抽屉：协同和反馈默认收纳其中，支持图钉固定、右键收回和一键全部收起。",
-          "顶栏菜单：移除了与工具抽屉重复的协同入口。",
-          "海洋主题：未选择笔记时不再显示标题输入框，点击开始写作即可直接输入正文。",
-          "思维导图：精简右上角工具栏，侧键可撤销和重做，速查面板可独立滚动。",
-          "思维导图：更多菜单中去掉了与右下角重复的放大、缩小和适配画布入口。",
-          "界面图标：更新了侧栏、编辑工具、文件类型和 AI 服务的矢量图标。",
-          "界面布局：经典主题的商店和编辑区增加了留白，AI、反馈和插件面板的标题、宽度与全屏布局已统一。",
-          "工具抽屉：插件和内置工具统一在抽屉中管理，保留折叠操作，窄窗口下的标签布局更加稳定。",
-          "界面图标：统一了六种空状态插图、明暗猫标和预装素笺的窗口图标。",
-          "顶栏：协同按钮改为纯图标，共享时高亮且不可收回，点击仅打开面板；多文件管理和侧栏标签页标识也已补齐。",
-          "插件管理：插件入口和首选插件可按位置设置，菜单与状态栏统一收纳，并保护前台操作和文件显示偏好。",
-          "协同浮层：收紧了浮层尺寸、字号和按钮高度，与系统浮层比例保持一致。",
-          "自动更新：后台更新会先核验轻量版本标记，安装包和补丁统一通过受控下载渠道获取。",
-          "自动更新：国内用户可直连广州镜像更新，完整安装包与增量补丁会校验签名，并在边缘节点异常时回退。",
-          "搜索与预览：全局搜索索引、长笔记预览和大代码块预览经过虚拟化与预取，响应保持在 10 毫秒内。",
-          "编辑器：切换大文档时不再因加载帧顶栏双倍留白而跳动，也不会误关上一篇笔记的缓存；悬停的笔记和相邻笔记会提前准备，打开耗时保持在 10 毫秒内。",
-          "主界面搜索：关闭后再次打开会复用已有缓存而无需重新加载，预览不再逐帧读取磁盘。",
-          "常用面板：历史视图、商店预览、速记、表格和选择器的响应现在都在 5 毫秒内。"
-        ],
-        "fixes": [
-          "检查更新：修复部分英文条目被误当成摘要的问题，并让“新增”分类与“新功能”一致。",
-          "笔记内查找：打拼音时不再挤掉已输入的字，无结果时收起上下箭头，胶囊宽度随输入平滑变化，打开时输入框默认宽度更宽。",
-          "大纲：长标题在空间不足时正确收缩，不再溢出。",
-          "AI 对话：步骤标题在空间不足时正确收缩，不再溢出。",
-          "全局搜索：打开时不再被笔记内的查找框遮住。",
-          "编辑器：查找和替换行显示或隐藏时，通知会自动让位。",
-          "思维导图：双指拖动画布时不再带动笔记上下滚动。",
-          "思维导图：修复画布圆角处露出边缘的问题。",
-          "全局唤出：macOS 上通过 Raycast 或 ⌘H 隐藏 Block 后，全局快捷键只切换搜索浮窗，唤出速记或搜索时主窗口保持隐藏。隐藏应用时会先收起主窗口，避免系统在唤出小窗时自动恢复它。",
-          "思维导图：编辑框稳稳落在连线上，不再压住拐角；选中节点以及进入、退出编辑时，文字不再抖动。",
-          "思维导图介绍：切换语言时会清理旧的介绍短片和未完成的下载，磁盘写入失败时不再反复重试。",
-          "思维导图：本地缓存文件与两条下载线路的资源名现已明确区分。",
-          "思维导图：选中后的工具栏固定在顶栏中间，不再随主题变化。",
-          "思维导图：全屏时各视图切换都固定在左侧，退出全屏后统一显示在右上角。",
-          "思维导图：取消选中后切换视图，不再自动选中中心主题或显示工具栏。",
-          "思维导图：禁止删除唯一的中心主题，并确保所有中心主题名称非空。",
-          "编辑器：修正空行加号按钮的悬停提示文案。",
-          "设置：设置侧栏的展开与窄窗自动收起逻辑已与主界面对齐。",
-          "编辑器：拖选单个块时会显示工具栏。",
-          "插件：多行输入框修正了药丸形圆角，聚焦边框保持一致。",
-          "外观设置：修正了顶栏的面包屑导航。",
-          "速记：外部面板（如 Raycast）打开时，速记保留焦点和粘贴目标。",
-          "编辑器：修复选区高亮范围不准确的问题，右键菜单项现在能正确执行。",
-          "思维导图：选中主题时只显示一条工具栏，分支口固定为折叠状态，修复减号按钮悬停时透明的问题。",
-          "快捷键速查：修正了快捷键速查面板的滚动条样式，并精简了列表条目。",
-          "思维导图：精简了右键菜单和缩放栏，浮标工具栏的操作与右键菜单的操作现已分开。",
-          "思维导图：虚拟根节点不能再被选中，焦点离开导图时会隐藏选中浮标工具栏和快捷加号。",
-          "思维导图：画布栏仅在选中内容时显示，标签的空白占位也更紧凑。",
-          "思维导图：预设节点的选中边框现在与节点对齐。",
-          "设置：外观页面标题栏中的面包屑现在可以拖动窗口。",
-          "外观设置：主题列表的最后一行现在与上方的色样逐列对齐。",
-          "编辑器：非文本控件和没有特殊功能的高级块不再显示默认右键菜单。",
-          "思维导图：按下 Esc 时优先取消当前手势，表单中的全选操作恢复正常。",
-          "思维导图：补齐导图图标常量定义，并修正预设按钮的最小宽度。",
-          "功能位置：本版本没有面向用户的修复。",
-          "插件商店：消除了所有插件上方的空白留白。",
-          "插件商店：修正了最近更新卡片的图标尺寸。",
-          "文件关联：在 Windows 上，JSON 等代码配置文件会保留安装时注册的打开方式。",
-          "协同工作：共享文件夹中的加密子笔记现在可以正确解密。",
-          "协同工作：在共享文件夹中切换笔记时，状态栏和正文不再抖动。",
-          "自动更新：检查更新时错开备用线路，并在首个有效响应后取消重复下载。",
-          "AI 对话：输入栏图标样式统一。",
-          "编辑器：段落和表格单元格使用相同的普通文本样式，富文本排版保持一致。",
-          "表格：万格表格首次计算列宽时加入耗时和内存回退预算。",
-          "搜索索引：修复拼音搜索在缓存范围之外漏掉匹配结果的问题。",
-          "应用商店：点击查看全部后，标题移到顶栏下方，不再被遮住。",
-          "主界面搜索：达到标题上限后保留各线程结果，跨目录移动时会重扫尚未完成的目标索引。",
-          "AI 对话：后台保存与退出同时完成时，不再清掉刚切换会话的活跃时间。",
-          "协作编辑：撤销和重做回到原内容时，会重新对照远端的删除与替换，段落和表格单元格均已覆盖。",
-          "协作同步：保存协作磁盘基线时不再等待缓存，首次重连前未发送的编辑会被原子记录。",
-          "协作同步：重连和恢复快照先在独立文档中合并，整批成功后再替换，并保留本地修改。",
-          "源码编辑器：现在可以通过点击使源码编辑器获得焦点。",
-          "快速打开：修复活动项丢失、文件列表不刷新，以及出错后无法继续选择的问题。",
-          "文件列表：显示隐藏文件时，文件列表和搜索仍会过滤内部备份和插件排除的目录。",
-          "设置：侧栏调宽把手与主界面对齐，玻璃卡片不再裁剪拖拽区域。",
-          "AI 对话：切换会话时合并历史快照，草稿在后台按顺序保存，退出时等待保存完成。",
-          "AI 对话：关闭历史菜单时不再遍历全部会话，恢复笔记本时按路径去重。",
-          "编辑器：经过思维导图标题、画布和工具栏时不再卡住，桌面与网页协同统一为纵向滚动。",
-          "玻璃顶栏：修复 AI 切换全屏等过渡期间读取失效控件导致的闪退。",
-          "素笺顶栏：消除历史和导出预览底部分隔线造成的半点偏移。",
-          "侧栏：图标选择器悬停时跟随当前选中的颜色，点击图标后立即关闭菜单。",
-          "媒体预览：视频封面与播放画面共用顶栏和显示区域，加载后不再跳位。",
-          "笔记粘贴：多段引用保持为一整块，提示块、列表和待办项内的段落与嵌套层级也得以保留。",
-          "思维导图：设置页或弹窗打开时，导航快捷键不会再误改后台的导图。",
-          "插件块：窄窗口下长标签和内容会自动换行。",
-          "顶栏：红黄绿窗口按钮会随素笺与玻璃主题对齐，切换外观和缩放时留白同步调整。",
-          "顶栏：协同时保留完整按钮宽度，窄窗口下标签和插件不再被反复挤压。",
-          "插件：插件运行时现在使用本机时区，启动也不再有明显等待。"
-        ],
-        "other": [
-          "思维导图：更新了中英文短片资源。",
-          "功能位置：撤回此前对青野绿、海雾青碧、柔光聚焦环及思维导图配色的改动。",
-          "思维导图：适配主线移除悬停提示的变化。",
-          "构建：更新了用于推进稳定通道的内部发版脚本。",
-          "功能位置：协同同步与界面代码已重构，以支持更新后的存在感样式。",
-          "自动更新：每个版本的发布都会排队执行，新版本不再取消上一个版本的构建。",
-          "自动更新：已通过校验的 macOS 安装包在增量包生成超时时仍然可用于发布。",
-          "性能测试：为万格表全选后的编辑器帧设置耗时和分配预算。",
-          "性能：CI 性能检查新增单元格编辑后的重新排版耗时监测，并收紧大表格的内存分配上限。",
-          "代码块：为长代码块的首次点击和选区工具栏定位增加回退时间预算，并更新 CI 中的性能检查。",
-          "构建：性能检查脚本已针对以上改动更新。",
-          "CI：自动检查十项性能预算，覆盖真实输入、全文搜索、协作流量和本地写入。",
-          "性能：回退检查新增大文档解析与缩放、移动协作光标、标题与多词检索的覆盖。",
-          "性能：自动限制长文写回、不齐列表格解析和富文本解析的开销。",
-          "持续集成：性能检查新增保留输入历史的一万段协作合并和撤销正确性测试。",
-          "标题栏工具抽屉：移除了「全部收起」按钮。",
-          "插件文档：同步多模态 AI、安全改名、富文本剪贴板、加密原语、URI 路由与笔记 MCP 场景指南。",
-          "本地构建：并行生成文件关联与网页编辑器，快速安装仅清理本次替换的注册路径并使用本地标签。",
-          "README：三个系统的平台按钮已更新，并用手绘插画和昼夜海景串起海边游记。",
-          "应用商店：海洋主题插件已登记上架。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Editor Kit: Adds a read-only Markdown preview API that renders with the same typography as the editor body.",
-          "Mind Map: You can now drag the bottom edge of the canvas to adjust its height.",
-          "AI Review: Added an in-place mind map diff view and review of changes across multiple pages.",
-          "Mindmap: The first cold launch now previews the mindmap in the upper-right corner, and the second launch plays a short intro film in fullscreen, preloaded for the current interface language.",
-          "Mindmap: The intro film now fills only the current Block window and no longer changes the system fullscreen state or the desktop.",
-          "Mindmap: If both the official site and the rate-limited mirror are unreachable, the intro film for the current language now resumes from the project repository.",
-          "AI Chat: The assistant now uses a dedicated conversation-partner icon in the title bar and on the start page.",
-          "Themes: Accent color swatches now appear inside the dropdown menu options, and the selected swatch is shown in the dropdown trigger.",
-          "Appearance Settings: Light and dark theme swatches are easier to tell apart, and glass shells have a subtle curved highlight. Theme previews automatically match the shell material and base color without requiring a plugin to be selected.",
-          "Settings: Input fields have a softer focus border and glow.",
-          "Mind Map: Collaborators can now see which specific canvas others are viewing, and the node being worked on is highlighted.",
-          "Mind Map: Node-level editing locks are added, so only one person can edit a given node at a time.",
-          "Mind Map: The shortcut cheat-sheet button now appears on the toolbar the first time, and moves into the More menu after it is clicked.",
-          "Mind Maps: Canvas tabs can now be reordered by dragging.",
-          "Appearance Settings: Choose day or night mode and plugin themes from a live preview, and adjust fonts and system options independently.",
-          "Mind Map: Mind maps support multiple canvases, relationship lines, summaries, outer frames, batch styling, and task progress. Right-drag now pans the canvas.",
-          "Mind Map: The right-click menu is complete, with staged gestures, a double plus button on selection, marked-selection support, and focus and overflow switching across canvases.",
-          "Plugin Store: Not applicable.",
-          "Collab: Collaboration presence styling has been upgraded across all modules, and per-block metrics are now more detailed.",
-          "Plugin Store: Preinstalled official plugins now include animated cover previews in light and dark themes, in both Chinese and English.",
-          "Titlebar: All plugin menu buttons are pinned by default after installation, and you can unpin any of them.",
-          "Collaboration: You can switch between editable and read-only access from the popup, and the change takes effect immediately.",
-          "Collaboration: Guests can now join without an account, and you can add notes, set permissions for each guest, and remove guests.",
-          "Collaboration: You can share an entire folder from the right-click menu, and the web client loads folder trees on demand.",
-          "Tables: Large tables now recalculate column widths incrementally, so typing in a cell no longer triggers a full layout pass.",
-          "AI Chat: Switching conversations now saves only the draft and last-active time instead of rewriting every message.",
-          "Search: Pinyin search decodes only short windows that can match, reducing memory use and allocations.",
-          "Plugin Docs: AI can now look up existing plugins, invocation methods, and host dependencies offline.",
-          "Plugin Workshop: Discover installed capabilities, confirm each command once before it runs, and validate the selection before writing.",
-          "Quick Open: Adds a file-name search overlay, opened with Command+P.",
-          "Plugin API: Added reference scenarios for calendar pomodoro timers, inline charts, multimodal OCR, attachment cleanup, export, and local AI, and documented sandbox capability boundaries.",
-          "Plugin API: Clipboard access now reads and writes rich text (HTML), Markdown, and images across platforms.",
-          "Plugin API: Added encryption primitives, blockmd://plugin deep link routing, and a local MCP note tool.",
-          "Plugin API: Added host.notes.rename for safe renaming. Backlinks across the library update automatically, and a note.renamed event is emitted.",
-          "Plugin API: host.ai.complete now supports multimodal image and audio input, multi-turn messages, real-time streaming, and tool calls.",
-          "Appearance: Light and dark themes can now be previewed side by side and selected separately, and your current appearance is kept after installing a theme.",
-          "Collaborative Work: Install it on demand from the Plugin Store, and manage its invitation scope from the installed plugins list.",
-          "Theme Plugins: Icons, day and night illustrations, sidebar decorations, and empty-page actions can now be replaced on demand, and each item can be toggled separately in Plugin Management.",
-          "Sidebar: Notes being shared now show a marker, and a prompt appears when the LAN connection drops to pause sharing.",
-          "Web Collab: Scan a QR code or open a link to edit notes directly in a browser, with no need to install Block on phones or computers.",
-          "Appearance: The new Ocean theme adds day and night cat illustrations and a seaside sidebar scene, and the three accent colors can now be switched independently.",
-          "Collaboration: Mind maps, tables and checklists can be edited directly on the web and on phones, and the host's plugin blocks and note attachments are shown automatically.",
-          "Desktop Appearance: Windows and Linux now come with the Sujian theme preinstalled, the Store offers the Clear Glass theme, and a crash caused by quitting quickly at startup is fixed.",
-          "Web Collab: Web and phone clients now share the Block editor, so tables, mind maps, code and plugin blocks can be edited directly.",
-          "Collaboration: Self-hosted, end-to-end encrypted real-time collaboration is now available."
-        ],
-        "improvements": [
-          "Release Notes: Developer-provided descriptions and categories are preserved in both languages.",
-          "AI Chat: Names that don't fit now fade out at the end, and the search scope button scales with the window width.",
-          "Tabs: Unselected tabs no longer reserve space for the close button, so their titles have more room. On hover, the end of the title fades out and the close button fades in.",
-          "Editor: Find-in-note now animates the tab bar when the find bar opens and closes, instead of jumping instantly.",
-          "Search: The global search window now uses a two-column layout that spans the full height. The search field moves into the left column, the bottom bar is removed, and recent notes appear when the query is empty. The left column also keeps a minimum width.",
-          "Find in Note: The find bar is now a capsule in the top-right corner, and its width animates together with its contents when it opens or closes. The replace row appears as a small bar below the capsule.",
-          "Editor: The spacing between the top bar and the find bar is tighter.",
-          "Mind Map: Trackpad panning and pinch-to-zoom now share the canvas layout, with finer scrolling and continuous zooming.",
-          "Mind Map: Right-dragging from blank canvas space now starts sooner, large canvases draw only the visible viewport, and overlapping connector lines are reduced.",
-          "Global Search: Pressing ⌘0 now restores the default zoom, position, and window size together.",
-          "Quick Notes: Pressing ⌘0 now restores the default zoom, position, and window size together.",
-          "Mind Map: Ctrl or Cmd scroll zoom is now slower, and inertial scrolling no longer causes unintended zoom changes.",
-          "Mind Maps: New nodes created with Tab grow their connectors from the parent node, and expanding branches, dragging, and task checking now animate smoothly. Adding, removing, or moving nodes shifts neighboring branches aside, branches expand one after another, and connectors retract when collapsed.",
-          "Mind Map Intro: The English and Chinese intro videos are upgraded to 4K at 60 fps and fall back automatically when HEVC is not supported.",
-          "Mind Maps: The selection highlight now slides smoothly when you switch between nodes.",
-          "Fullscreen: Lightbox, video, AI, export, and history fullscreen views now share a unified title bar across themes and platforms.",
-          "Fullscreen: The window control buttons in fullscreen now align with macOS, Windows, and Linux layouts, and the dark solid capsule style is corrected.",
-          "AI Review: AI edit review and mindmap changes now support three-way merge and idempotent undo, with fixes for false change reports, silent write-back, and viewport resets.",
-          "Mind Map: All themes now use an integrated canvas with a rounded capsule-style top bar. The Classic appearance keeps a flat top bar and canvas toolbar without shadows.",
-          "Mindmap: The view switcher expands only the current view's name, while other views show icons only.",
-          "Mindmap: The view switcher no longer shows Cmd-key shortcut hints.",
-          "Mindmap: Frame selection now uses neutral corner brackets and a segmented track, and the active style segment uses the selected border color.",
-          "Mindmap: Fullscreen transitions on launch and view switching are more stable, and the outline background is now consistent.",
-          "Themes: The Qingye green accent has been upgraded to Haiwu Qingbi (sea-mist teal), with a unified soft focus ring, overlay confirm buttons, and mindmap colors across the app.",
-          "Quick Notes: The empty-line hint no longer shows the Chinese comma keycap in English.",
-          "Menus: Global popup menus share consistent spacing and positioning, and the Mind Map menu sits closer to its trigger button.",
-          "Mind Map: The view switcher bar returns to its neutral compact style, and the style panel, marker context menu, multi-canvas bar, and quick-reference anchors are restored.",
-          "Sidebar: The notebook switcher in the glass bottom bar is no longer truncated, and keyboard navigation in the file tree shows its cursor again.",
-          "Mind Map: Halos now match the marker color, and the frame style selection includes a borderless option.",
-          "Editor: The selection toolbar now appears under more precise conditions for each block type, and passive actions for code blocks have been refined.",
-          "Mind Maps: Duplicate feature entry points have been consolidated, so each function is now available from a single place.",
-          "Mind Map: The shortcut bar is simplified, and the bottom hint is shorter.",
-          "Plugin Store: The Poop Everywhere plugin has been removed.",
-          "Settings: The light and dark theme choices now always use a dropdown selector.",
-          "Appearance Settings: Language and a few theme options are now shown inline, and the theme list collapses automatically when there is not enough space.",
-          "Editor: After typing, paragraph background fades softly, the cursor is centered, and the tip block handle is refined.",
-          "Editor: The slash menu now stays fully within the current line.",
-          "Mind Map: Switching canvases now isolates collaborative selections, and the outline progress is unified with whole-note export.",
-          "Mind Map: Outline and source view now switch between multiple canvases, and relationship line labels use refined light and dark fills.",
-          "Updates: The update channel is renamed to \"Evergreen,\" and the update prompt now reads \"You'll get every new feature right away.\".",
-          "Sidebar: Collaborator presence indicators are now clearer and more consistent.",
-          "Collaboration Overlay: The overlay is now a compact share card, with the end-collaboration button placed separately at the bottom. Icons and styles display correctly in the compact layout.",
-          "Plugin Store: The list tab is restored, and the top section now shows four compact recently updated cards.",
-          "Plugin Store: Built-in plugins installed locally use their local install count as the minimum download count right away.",
-          "Plugin Store: Locally installed, verified official repository plugins are labeled as Block official.",
-          "Plugin Store: When a newer version is available, the store shows its latest description and cover first.",
-          "AI Chat: Models load on demand, and only the visible model rows are drawn.",
-          "Sidebar: Drag data is prepared only during an actual drag, so scrolling stays smooth during multi-selection.",
-          "Tabs: Scrolling and switching tabs now allocate less temporary memory, so they feel smoother.",
-          "Updates: Cached update manifests are reused per source and channel, and mirror signatures and freshness are still verified on each cache hit.",
-          "Editor: The blank space at the end of the document is shorter.",
-          "AI Chat: Only enabled AI tools are prewarmed at startup. Tools you add manually and full discovery in Settings are unchanged.",
-          "Plugin Store: The verified catalog refresh time is reused, and after a restart the catalog is checked for the remaining interval.",
-          "Tables: Selection and palette for large tables are shared per frame, so rendering is faster.",
-          "Editor: Selection overlays find their anchors by viewport, and cross-cell selection exits early.",
-          "Editor: Formatting and links in the selected text are summarized once, reused while scrolling, and refreshed after edits or undo.",
-          "Sidebar: Plugin contributions are queried on demand, and file icons reuse results parsed at registration.",
-          "Titlebar: The title bar reads a lightweight update status instead of scanning the version list on every frame, reducing allocations.",
-          "Themes: Glass shadows are shared between light and dark themes, and sidebar and update badges have a per-frame allocation budget.",
-          "Tables: Typing and undo in large tables now re-lay out only cells whose content or font weight changed.",
-          "Tables: Row and column handles are generated only when the pointer may hover or interact, and grid height is reused while typing.",
-          "Tables: Continuous row and column drags keep the handle captured, move items in place, and merge undo snapshots from the same drag.",
-          "Sidebar: The landscape scene mask is limited to the visible width, and curve paths are isolated between windows.",
-          "Updates: The signed update manifest is reused across launches, and repeated checks no longer rewrite an identical cache.",
-          "Editor: The body column is laid out with a fixed upper bound, so scrolling into long paragraphs no longer measures them twice.",
-          "Tables: Repeated values reuse their width from the first layout, and native layout objects are released after plain-text measurement.",
-          "Sidebar: Star and bird drawing paths are reused, reducing temporary memory allocations on each redraw.",
-          "Code Blocks: Clicking a long code block now lays out only the clicked segment, and off-screen highlights and layouts are released when scrolling or switching away.",
-          "Code Blocks: Selections and collaborator cursors are positioned by visible segments, with shared line-wrap boundaries and selection geometry.",
-          "Tabs: File selection animations and tab scrolling now end together, so quickly switching back no longer keeps redrawing.",
-          "Tabs: Tab titles and same-name directory measurements are shared, and sort results are reused when switching or zooming.",
-          "Settings: Font fallback order is resolved once when font settings change, removing repeated per-run concatenation.",
-          "Tables: Rich text and code styles for visible rows and cells are reused, and mixed tables now have a per-frame allocation budget.",
-          "Menus: Closing a menu no longer builds the popup, capturing only the sidebar width and colors needed by the context menu.",
-          "Tables: Selection layouts are released with visible cells, pointer hit testing keeps a single layout, and ordinary cell selection rectangles are reused to reduce drawing allocations while scrolling.",
-          "Version History: Short notes compress independent history versions by the storage blocks that can actually be saved, with limited saving overhead.",
-          "Plugin Icons: Scrolling is smoother because plugin icon vector layers are reused within the window instead of being rebuilt on every scroll.",
-          "Icon Animations: Static and animated layers of the same icon now share one drawing area, so each frame needs fewer layout nodes.",
-          "Tables: Columns with a fixed width or at their maximum width are no longer measured on every layout pass. When content gets shorter, columns are restored as needed within the layout budget.",
-          "Settings Sidebar: Removed extra spacing between Shortcuts and App Store.",
-          "Collaborative Editing: Guests joining a room no longer receive the full document text; queued updates are merged and unchanged text is reused.",
-          "Collaborative Saving: Encrypted snapshots for the same version are written only once, while offline edits and password updates are preserved.",
-          "Long Documents: Typing now updates only the height of the current paragraph, reusing outline, folding, and list indexes.",
-          "Editor: Text undo is recorded per paragraph, and collaborative updates reuse history without duplicating paragraphs after redo.",
-          "Document Merge: Unchanged paragraphs are skipped, and comparison memory is reduced with rolling lines and direction bits.",
-          "Long Document Comparison: Small changes that are far apart are located more efficiently, and AI line-by-line previews are generated on demand.",
-          "Version History: Verified indexes and version lists are reused, reducing repeated saves and leftover cache.",
-          "Version History: Newer snapshots with significant compression gains are compressed independently, while original-text verification and reading older versions are preserved.",
-          "Search Index: Concurrent loads are merged, so refreshes no longer overwrite newer saves.",
-          "Full-Text Search: The index is more compact, notes that cannot match are skipped by character and pinyin checks, and match positions still map to the original text.",
-          "Tables: Undo now records only the current cell, the cursor position is reused, and the header row stays independent.",
-          "Import & Export: Markdown export is faster for plain text and large tables, and import keeps consecutive blank lines.",
-          "AI Review: Paragraph signatures are generated on demand, table content is compared directly, and special formatting is still detected.",
-          "Collaboration: Each member's selection and cursor position are reused, remote cursors are located faster in long paragraphs, and sync shares one text and line mapping.",
-          "Search: Fuzzy search now skips paths that cannot match, and short queries and scoring reuse the workspace, so results come back faster.",
-          "Search: Multi-word and pinyin searches reuse the title results from the first pass and skip note bodies that lack the required keywords.",
-          "Search: Full-text indexing validates UTF-8 while decoding, and reuses pronunciation and filter results for repeated characters within a file.",
-          "Editor: Zooming recalculates only special lines and measured heights, reuses the virtual scroll index, and no longer loses precision on wide screens.",
-          "Markdown: Writing Markdown estimates the required space from the original text, skips blank lines as needed, and no longer builds a full pointer table.",
-          "Markdown: Rich text parsing reuses short-text tokens, skips non-delimiter bytes, and allocates less space for idle styles.",
-          "Tables: Parsing tables reuses column-splitting space row by row, pads cells to the known width, and skips a second pass for uniform-width tables.",
-          "Code Blocks: Code preview detects a block's language from the first language tag only and avoids temporary slices during repeated layout.",
-          "Source Editor: Standard editing commands now work on macOS, Windows, and Linux, and other formats are supported.",
-          "Note Saving: Saving notes of about 9 MB uses less temporary memory, because history snapshots are validated and written in chunks.",
-          "Search: Pinyin search sizes its match window to the query length and skips irrelevant ASCII bytes and case conversion in note text, so matching is faster.",
-          "Updates: Incremental update packages for macOS build faster. If an XZ package exceeds the size limit, the build falls back to Brotli, and temporary diff files are cleaned up.",
-          "Settings: Appearance and theme options are now grouped in one place, and the separate preview has been removed.",
-          "Plugin Docs: Plugin development entries are shorter and bilingual, with more precise lookups by capability, permission, and scenario, and calibrated examples.",
-          "Plugin Docs: Plugin IDs are validated, and selection examples check the write target by default.",
-          "Plugin Docs: The capability index follows the actual store priority, with clearer boundaries for sync and path calls, selection error handling, scheduling, viewer priority, cross-platform limits, sync actions, copy results, and AI polish callback timing.",
-          "Plugin Docs: The scenario index covers cross-note tasks and AI workflows that include source attribution.",
-          "Plugin Workshop: Plans can be found by need or reference plugin name, with comparisons for literature re-import, AI citation checking, and partial undo.",
-          "Plugin Store: New listings have a featured display and a compact directory, sorted by first listing date by default.",
-          "Themes: Single-theme entries now show only the theme name, without an automatically generated color description.",
-          "Ocean Theme: Trimmed to the Salt Blue seascape, which now collapses automatically when the settings sidebar lacks space.",
-          "Settings: The plugin management entry and page have been removed, and each plugin's own settings remain available.",
-          "AI Chat: Hovering over a review card now highlights only the file name and shows a preview arrow.",
-          "AI Chat: In fullscreen mode, clicking a review card to open a preview or note now switches back to the sidebar automatically.",
-          "AI Chat: The panel remembers whether you last used fullscreen or sidebar mode after a restart.",
-          "Page History: AI edits now save the original text before overwriting a note, and unchanged versions are skipped.",
-          "Model Picker: The icon is now a cat-ear design, and the built-in AI icon and model name are enlarged and aligned.",
-          "Editor: AI review now uses a paragraph action bar, outlines the changed content, and lets you switch each paragraph between the original text and the diff.",
-          "Shortcuts: ⌘W now closes the current tab directly and keeps the right sidebar open.",
-          "Appearance: High-contrast solid mode has been replaced with transparent mode, the window transparency toggle is now available in the classic layout, and a duplicate transparency option has been removed.",
-          "Notifications: Important announcements now appear only once, short messages fade in gently, and action cards open the Collaborative Work install page directly.",
-          "Titlebar: The AI support drawer can be pinned, collapsed with a right-click, or collapsed all at once. The menu is streamlined and aligned with the right side of the toolbar.",
-          "Titlebar: The tools drawer expands downward from the glass capsule, and the actionable tool buttons stay at the top. Expanding and collapsing are smoother, and rapid clicks can reverse mid-animation.",
-          "Titlebar: Install, create plugin, and update actions now blend into the glass capsule. The mind map toolbar has fewer duplicate outlines.",
-          "Controls: Segmented pickers and switches share one style across plugins and the editor.",
-          "Settings: Appearance and font settings are flattened into four items, sidebar animation can be toggled directly, and the interface color row has been removed.",
-          "Shortcuts: Closing now collapses the right panel first, then closes files and empty windows one at a time.",
-          "Plugin Store: Collaboration is renamed to Collaborative Work, and the recommendations are Collaborative Work, Sync, Custom Icons, and Ocean Showcase.",
-          "AI Chat: On first open and when the width changes, only the visible conversation and nearby messages are laid out.",
-          "Editor: Long documents reuse their paragraph height index when the sidebar expands or collapses.",
-          "AI Chat: Startup reads history and the workspace in parallel, and loads notes and skills only when needed.",
-          "Plugin Store: Download rankings now count successful installs, with each install ID counted at most ten times per plugin.",
-          "Shortcuts: Plus signs and ⌘ symbols now share the same size and spacing, and the plus sign no longer has a box around it.",
-          "AI Chat: Fullscreen transitions keep the fade effect instead of scaling the whole screen.",
-          "AI Chat: Long conversations merge off-screen message placeholders, reducing layout and drawing work on each frame.",
-          "App Startup: AI session restore now runs in parallel with plugin and appearance initialization.",
-          "Themes: On first launch, theme illustrations are checked once and parallel decoding is limited.",
-          "Collaboration: Real-time collaboration now syncs mind map nodes, tables, images, and code selections, and keeps web page titles aligned with the desktop document body.",
-          "Window Titlebar: Page history and media preview titlebars are now aligned. In system full-screen mode, the space reserved for AI and export preview is released.",
-          "Right Panel: AI, feedback, and plugin panels now share the same drag handle and width limits, and widths adjust to the window's actual available space.",
-          "Settings: Sidebar categories and plugin icons are now aligned, and the click area for toggle switches is limited to the titlebar.",
-          "Appearance & Fonts: Light and dark mode switching now uses thumbnails. Color schemes and accent colors are shown side by side, and language and window settings are more compact.",
-          "Plugin Store: Plugin detail titlebars now use lightweight icons with hover tooltips.",
-          "Ocean Theme: The theme is now a preinstalled plugin that can be uninstalled. Its color scheme has moved to Sea Salt Blue, and themes can include their own sidebar animations.",
-          "Collaboration: LAN and self-hosted sharing now require the host's Block to stay online, and old links become invalid after sharing ends.",
-          "Titlebar: Clicking the collaboration button now starts sharing and copies the invite link, and public self-hosting is configured in Settings.",
-          "Tool Drawer: Collaboration and Feedback now live in the drawer by default. You can pin items, retract them with a right-click, or collapse everything at once.",
-          "Titlebar Menu: The duplicate collaboration entry has been removed from the More menu.",
-          "Ocean Theme: The title field is hidden when no note is selected, and clicking Start Writing takes you straight into the body.",
-          "Mind Map: The top-right toolbar is simplified, the mouse side buttons undo and redo, and the cheat sheet panel scrolls independently.",
-          "Mind Map: The More menu no longer repeats the zoom in, zoom out and fit-to-canvas options already at the bottom right.",
-          "Icons: Vector icons for the sidebar, editing tools, file types and AI services have been updated.",
-          "Layout: The Classic theme's Store and editor have more breathing room, and the AI, Feedback and Plugin panels now share consistent titles, widths and fullscreen layouts.",
-          "Tool Drawer: Plugins and built-in tools are now managed together in the drawer, collapse still works, and the tab layout stays stable in narrow windows.",
-          "Icons: The six empty-state illustrations, the light and dark cat marks and the Sujian window icon are now consistent.",
-          "Titlebar: The collaboration button is now icon-only and highlights while sharing. It cannot be retracted during sharing, and clicking it only opens the panel. Multi-file management and sidebar tab markers are also complete.",
-          "Plugins: Plugin entries and preferred plugins can be set by location, menus and the status bar share one consolidated layout, and foreground actions and file display preferences are protected.",
-          "Collab Panel: The collaboration panel is more compact, with adjusted font sizes and button heights to match system overlay proportions.",
-          "Updates: Background updates now verify the lightweight version marker before downloading, and installers and patches are fetched through a single controlled download path.",
-          "Updates: Users in China can update through a direct Guangzhou mirror, and both full packages and incremental patches are signature-verified with fallback when an edge source fails.",
-          "Search & Preview: Global search indexing, long-note previews, and large code-block previews are virtualized and prefetched so they stay within 10 ms.",
-          "Editor: Switching large documents no longer jumps from a doubled top-bar gap or drops the previous note’s cache, and notes you hover or notes next to the current one are prepared ahead of time so opening stays within 10 ms.",
-          "Search: Closing and reopening search reuses the existing cache instead of reloading, and previews no longer read from disk on every frame.",
-          "Panels: History views, store previews, quick notes, tables, and pickers now respond within 5 ms."
-        ],
-        "fixes": [
-          "Updates: English list items containing Highlights stay in their category, and both Chinese headings for new features are recognized.",
-          "Find in Note: Typing with pinyin no longer pushes out text you've already entered, the up and down arrows are hidden when there are no results, and the capsule width changes smoothly as you type. The input also opens with a wider default width.",
-          "Outline: Long headings now shrink to fit instead of overflowing.",
-          "AI Chat: Step titles now shrink to fit instead of overflowing.",
-          "Global Search: The panel is no longer hidden behind the in-note find bar when opened.",
-          "Editor: Notifications now move aside automatically when the find and replace row appears or hides.",
-          "Mind Map: Two-finger dragging on the canvas no longer scrolls the note up or down.",
-          "Mind Map: Fixed the rounded corners of the canvas, which previously showed stray edges.",
-          "Global Shortcut: On macOS, after Block is hidden with Raycast or ⌘H, the global shortcut now only toggles the search window, and the main window stays hidden when Quick Notes or Search opens. Hiding the app also collapses the main window first, so the system no longer restores it when a quick window appears.",
-          "Mind Maps: The edit box now sits steadily on the connector without covering its corners, and text no longer jitters when selecting nodes or entering and leaving edit mode.",
-          "Mind Map Intro: Old intro clips and unfinished downloads are now cleared when the language changes, and failed disk writes no longer trigger repeated retries.",
-          "Mindmap: Local cache files and the resource names for the two download sources are now clearly separated.",
-          "Mindmap: The toolbar for a selected item now stays pinned at the top center and no longer changes with the theme.",
-          "Mindmap: View switching stays on the left in full screen, and after exiting full screen it appears in the top-right corner.",
-          "Mindmap: Switching views after deselecting no longer automatically selects the central topic or shows the toolbar.",
-          "Mindmap: The only central topic can no longer be deleted, and all central topics now have non-empty names.",
-          "Editor: The hover tooltip on the plus button in empty lines has been corrected.",
-          "Settings: The sidebar's expand and auto-collapse behavior in narrow windows now matches the main interface.",
-          "Editor: Dragging to select a single block now shows the toolbar.",
-          "Plugins: Multi-line input boxes have corrected pill-shaped corners and a consistent focus border.",
-          "Appearance Settings: The breadcrumb in the title bar is corrected.",
-          "Quick Notes: Focus and the paste target are preserved when external panels such as Raycast open.",
-          "Editor: Selection highlights now cover the correct range, and context menu items run correctly.",
-          "Mind Map: Selecting a topic now shows only one toolbar. Branch connectors stay collapsed, and the minus button no longer turns transparent on hover.",
-          "Hotkey Cheatsheet: The scrollbar style in the shortcut quick reference is fixed, and the list has been streamlined.",
-          "Mind Map: The context menu and zoom bar are streamlined, and floating toolbar actions are now separate from context menu actions.",
-          "Mind Map: The virtual root node can no longer be selected, and the selection floating toolbar and quick add button hide when focus leaves the map.",
-          "Mind Map: The canvas bar now appears only when something is selected, and the blank space reserved for tag placeholders is tighter.",
-          "Mind Map: Selection borders for preset nodes now align correctly with their shapes.",
-          "Settings: The breadcrumb in the Appearance titlebar can now be dragged to move the window.",
-          "Appearance Settings: The last row of the theme list now lines up column by column with the color swatches above it.",
-          "Editor: The default right-click menu no longer appears on non-text controls or on advanced blocks that have no special features.",
-          "Mind Map: Pressing Esc now cancels gestures before other actions, and select-all works correctly in forms.",
-          "Mind Map: Missing icon constants for mind maps are defined, and the minimum width of preset buttons is corrected.",
-          "Area: No user-facing fixes were included in this release.",
-          "Plugin Store: The blank space above all plugins has been removed.",
-          "Plugin Store: The recently updated card icon size is corrected.",
-          "File Associations: Code configuration files such as JSON keep the app assignment that was registered during installation on Windows.",
-          "Collaboration: Encrypted sub-notes in shared folders now decrypt correctly.",
-          "Collaboration: The status bar and note body no longer jitter when switching notes in a shared folder.",
-          "Updates: Update checks stagger fallback routes, and duplicate downloads are canceled after the first valid response.",
-          "AI Chat: The composer toolbar icons now share a consistent style.",
-          "Editor: Paragraph and table cell text now uses the same plain text style, keeping rich text layout consistent.",
-          "Tables: First-time column width calculation in very large tables has a time and memory fallback budget.",
-          "Search Index: Pinyin searches that missed matches beyond the cache are fixed.",
-          "App Store: After selecting View All, the title moves below the top bar and is no longer hidden.",
-          "Search: After reaching the title limit, search keeps the results from each thread, and moving items across folders rescans the target index that has not finished.",
-          "AI Chat: Background saving that finishes at the same time as quitting no longer clears the active time of a session you just switched to.",
-          "Collaboration: Undo and redo now re-check remote deletions and replacements when content returns to its original state, including paragraphs and table cells.",
-          "Collaboration Sync: The local collaboration baseline is saved without waiting on the cache, and edits made before the first reconnect are recorded atomically.",
-          "Collaboration Sync: Reconnect and recovery snapshots are merged in a separate document and applied only after the whole batch succeeds, keeping your local changes.",
-          "Source Editor: The source editor can be focused by clicking it.",
-          "Quick Open: Fixes the active item being lost, the file list not refreshing, and selection failing to continue after an error.",
-          "File List: When hidden files are shown, the file list and search still exclude internal backups and folders excluded by plugins.",
-          "Settings: The sidebar resize handle now lines up with the main interface, and glass cards no longer clip the drag area.",
-          "AI Chat: Switching sessions merges history snapshots, and drafts are saved in the background in order, with quitting waiting for pending saves to finish.",
-          "AI Chat: Closing the history menu no longer scans every session, and restoring a notebook removes duplicates by path.",
-          "Editor: Scrolling no longer gets stuck when passing mind map titles, canvases, and toolbars. Desktop and web collaboration now use consistent vertical scrolling.",
-          "Glass Titlebar: Fixed a crash caused by reading unavailable controls during transitions such as switching AI or entering full screen.",
-          "Paper Titlebar: Removed the half-pixel offset caused by the bottom divider lines in history and export preview.",
-          "Sidebar: The icon picker's hover state now follows the currently selected color, and the menu closes immediately after an icon is selected.",
-          "Media Preview: Video covers and playback now share the same titlebar and display area, so the layout no longer jumps after loading.",
-          "Paste: Multi-paragraph quotes now stay together as one block, and paragraphs and nesting inside callouts, lists and to-do items are preserved.",
-          "Mind Map: Navigation shortcuts no longer change the background mind map while Settings or a dialog is open.",
-          "Plugin Blocks: Long labels and content now wrap in narrow windows.",
-          "Titlebar: On macOS, the traffic light buttons now align with the Sujian and Glass themes, and spacing adjusts when you switch appearance or zoom.",
-          "Titlebar: Buttons keep their full width while collaborating, so tabs and plugins no longer get squeezed in narrow windows.",
-          "Plugins: The plugin runtime now uses the computer’s local time zone, and plugins start without a noticeable wait."
-        ],
-        "other": [
-          "Mindmap: Intro film assets were updated for English and Chinese.",
-          "Reverted: Area: Previous changes to the Qingye green, sea mist cyan, soft focus ring, and Mind Map color scheme have been undone.",
-          "Mind Map: Adjusted the view to match the upstream removal of the hover hint.",
-          "Build: Internal release script for promoting the stable channel was updated.",
-          "Area: Internal collaboration sync and UI code were refactored to support the updated presence styling.",
-          "Updates: Each release is queued, so a new build no longer cancels the previous one.",
-          "Updates: Verified macOS installers stay available when delta generation takes too long.",
-          "Performance Tests: Added frame time and allocation budgets for the editor after selecting all in a 10,000-cell table.",
-          "Performance: CI performance checks now cover cell-edit relayout cost and tighter allocation limits for large tables.",
-          "Code Blocks: Added fallback time budgets for the first click in long code blocks and for selection toolbar placement, plus updated performance checks in CI.",
-          "Build: The performance check script has been updated for these changes.",
-          "CI: Ten performance budgets are now checked automatically, covering real input, full-text search, collaboration traffic, and local writes.",
-          "Performance: The regression checks now cover parsing and zooming large documents, moving collaborator cursors, and title and multi-word search.",
-          "Performance: Automatic limits on the cost of long-document writes, unaligned table parsing, and rich text parsing.",
-          "CI: Performance checks now cover collaborative merging and undo correctness for 10,000-paragraph documents with retained input history.",
-          "Title bar tool drawer: The \"Collapse All\" button has been removed.",
-          "Plugin Docs: Synced the guides for multimodal AI, safe renaming, rich-text clipboard, encryption primitives, URI routing, and note MCP scenarios.",
-          "Local Build: File associations and the web editor are now generated in parallel, and quick install cleans up only the registration paths it replaces and uses local tags.",
-          "README: The platform buttons for all three systems are updated, and hand-drawn illustrations and day and night seascapes tie the seaside travelogue together.",
-          "Store: The Ocean theme plugin is now listed in the store."
-        ]
       },
       "assets": []
     }
