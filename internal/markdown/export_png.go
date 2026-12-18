@@ -34,16 +34,18 @@ func (s *pngStream) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-// PNGScale targets a 16 px branch label in the most compressed diagram.
+// PNGScale reserves two source pixels per display pixel for a 16 px label
+// in the most compressed diagram, preserving fine strokes at 2x zoom.
 // Stay within a 32K row while retaining at least the standard page density.
 func (r *ExportRaster) PNGScale() int {
+	const targetLabelPixels = 32
 	scale := int(exportScale)
 	for _, b := range r.scene.blocks {
 		img := b.img
 		if img == nil || img.paintMap == nil || img.dst.W <= 0 {
 			continue
 		}
-		needed := math.Ceil(16 * float64(img.src.W) / (float64(theme.FontSmall) * float64(img.dst.W)))
+		needed := math.Ceil(targetLabelPixels * float64(img.src.W) / (float64(theme.FontSmall) * float64(img.dst.W)))
 		scale = max(scale, int(needed))
 	}
 	return max(exportScale, min(scale, 32768/r.Width, math.MaxInt32/r.Height))
