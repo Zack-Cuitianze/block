@@ -119,7 +119,13 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 	// Each worker holds at most one raster and hands off only compressed
 	// bytes. Keep the working set bounded even for tall, high-density maps.
 	count := (r.Height + r.BandHeight - 1) / r.BandHeight
-	workers := min(3, runtime.GOMAXPROCS(0), count)
+	limit := 3
+	if nativePaperFrames && channels == 3 {
+		// Direct access needs only one pixel buffer per worker. Leave room
+		// for the interactive preview and the renderer's own worker pool.
+		limit = min(5, max(1, runtime.GOMAXPROCS(0)/2))
+	}
+	workers := min(limit, runtime.GOMAXPROCS(0), count)
 	bands := make([]chan pngBand, workers)
 	for i := range bands {
 		ch := make(chan pngBand)
@@ -138,9 +144,9 @@ func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channel
 				buf.Reset()
 				z.Reset(&buf)
 				part := pngBand{}
-				img, err := r.Band(ctx, index*r.BandHeight)
+				band, err := r.drawBand(ctx, index*r.BandHeight, channels == 3)
 				if err == nil {
-					part, err = compressPNGBand(ctx, img, channels, index == count-1, z, &buf)
+					part, err = compressPNGBand(ctx, band, channels, index == count-1, z, &buf)
 				}
 				part.err = err
 				select {
@@ -187,25 +193,33 @@ func appendAdler32(prefix, suffix uint32, n int) uint32 {
 	return uint32(b<<16 | a)
 }
 
-func compressPNGBand(ctx context.Context, img *image.RGBA, channels int, last bool, z *flate.Writer, buf *bytes.Buffer) (pngBand, error) {
+func compressPNGBand(ctx context.Context, band paperBand, channels int, last bool, z *flate.Writer, buf *bytes.Buffer) (pngBand, error) {
+	var img *image.RGBA
 	var straight *image.NRGBA
-	if channels == 4 && !img.Opaque() {
-		straight = image.NewNRGBA(image.Rect(0, 0, img.Rect.Dx(), 1))
+	red, blue := 0, 2
+	if band.releaseBGRA != nil {
+		defer band.releaseBGRA()
+		red, blue = 2, 0
+	} else if channels == 4 {
+		img = band.rgba()
+		if !img.Opaque() {
+			straight = image.NewNRGBA(image.Rect(0, 0, band.width, 1))
+		}
 	}
 	sum := adler32.New()
 	w := io.MultiWriter(z, sum)
 	sub := []byte{1}
-	width := channels * img.Rect.Dx()
-	for y := range img.Rect.Dy() {
+	width, stride := channels*band.width, 4*band.width
+	for y := range band.height {
 		if err := ctx.Err(); err != nil {
 			return pngBand{}, err
 		}
-		row := img.Pix[y*img.Stride : (y+1)*img.Stride]
+		row := band.pixels[y*stride : (y+1)*stride]
 		if straight != nil {
 			draw.Draw(straight, straight.Rect, img, image.Pt(0, y), draw.Src)
 			row = straight.Pix
 		}
-		filterPNGRow(row, channels)
+		filterPNGRow(row, channels, red, blue)
 		if _, err := w.Write(sub); err != nil {
 			return pngBand{}, err
 		}
@@ -222,12 +236,12 @@ func compressPNGBand(ctx context.Context, img *image.RGBA, channels int, last bo
 	if err != nil {
 		return pngBand{}, err
 	}
-	return pngBand{compressed: bytes.Clone(buf.Bytes()), checksum: sum.Sum32(), size: (width + 1) * img.Rect.Dy()}, nil
+	return pngBand{compressed: bytes.Clone(buf.Bytes()), checksum: sum.Sum32(), size: (width + 1) * band.height}, nil
 }
 
 // Subtract the preceding pixel in place. RGB output advances by three
 // bytes and never overwrites an unread pixel in the four-byte input.
-func filterPNGRow(row []byte, channels int) {
+func filterPNGRow(row []byte, channels, red, blue int) {
 	var prev uint32
 	for i, j := 0, 0; i < len(row); i, j = i+4, j+channels {
 		pixel := binary.LittleEndian.Uint32(row[i:])
@@ -235,9 +249,9 @@ func filterPNGRow(row []byte, channels int) {
 			binary.LittleEndian.PutUint32(row[j:], 0)
 			continue
 		}
-		row[j] = byte(pixel) - byte(prev)
+		row[j+red] = byte(pixel) - byte(prev)
 		row[j+1] = byte(pixel>>8) - byte(prev>>8)
-		row[j+2] = byte(pixel>>16) - byte(prev>>16)
+		row[j+blue] = byte(pixel>>16) - byte(prev>>16)
 		if channels == 4 {
 			row[j+3] = byte(pixel>>24) - byte(prev>>24)
 		}

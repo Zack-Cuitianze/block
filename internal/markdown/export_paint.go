@@ -25,9 +25,14 @@ type substrateTile struct {
 	srcH float32
 }
 
-// On macOS the text shaper shares Core Text run delegates across headless
-// views. Serialize text layout and drawing commands for preview and export.
-// Rasterizing those commands and filtering the resulting pixels stay parallel.
+// The bundled MyGo hooks isolate Core Text delegates for each renderer
+// and let us read its final BGRA frame. Keep the copy and text lock for
+// stock MyGo, where the run delegates are still process-global.
+type nativePaperFrame interface {
+	BlockExportBGRA() (pixels []byte, width, height int, release func())
+}
+
+var _, nativePaperFrames = any((*ui.Tester)(nil)).(nativePaperFrame)
 var exportTextMu sync.Mutex
 
 var (
@@ -171,31 +176,73 @@ func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs
 	return &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: 512, Scale: exportScale}, nil
 }
 
+// Borrowed pixels are BGRA until releaseBGRA is called. Owned pixels
+// are always RGBA and can outlive the renderer (e.g. a preview bitmap).
+type paperBand struct {
+	pixels        []byte
+	width, height int
+	releaseBGRA   func()
+}
+
+func (b paperBand) release() {
+	if b.releaseBGRA != nil {
+		b.releaseBGRA()
+	}
+}
+
+func (b paperBand) rgba() *image.RGBA {
+	return &image.RGBA{Pix: b.pixels, Stride: b.width * 4, Rect: image.Rect(0, 0, b.width, b.height)}
+}
+
 func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
+	b, err := r.drawBand(ctx, top, false)
+	if err != nil {
+		return nil, err
+	}
+	return b.rgba(), nil
+}
+
+func (r *ExportRaster) drawBand(ctx context.Context, top int, borrow bool) (paperBand, error) {
 	if top < 0 || top >= r.Height {
-		return nil, errors.New("invalid raster band")
+		return paperBand{}, errors.New("invalid raster band")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return paperBand{}, err
 	}
 	// Render beyond each cut so text, shadows and strokes have the same
 	// neighbours as in a single image. Only emit the non-overlapping rows.
 	bleed := (128 + r.Scale - 1) / r.Scale
 	bottom := min(top+r.BandHeight, r.Height)
 	start, end := max(top-bleed, 0), min(bottom+bleed, r.Height)
-	img := paintExportRaster(ctx, r.scene, start, end-start, float32(r.Scale), r.tiles)
+	frame := drawExportFrame(ctx, r.scene, start, end-start, float32(r.Scale), r.tiles)
+	var b paperBand
+	if native, ok := any(frame).(nativePaperFrame); ok {
+		b.pixels, b.width, b.height, b.releaseBGRA = native.BlockExportBGRA()
+	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		b.release()
+		return paperBand{}, err
 	}
-	if img == nil || img.Rect.Dx() != r.Width*r.Scale || img.Rect.Dy() != (end-start)*r.Scale {
-		return nil, errors.New("incomplete raster band")
+	if !borrow || b.releaseBGRA == nil {
+		img := frame.Image()
+		b.release()
+		b = paperBand{pixels: img.Pix, width: img.Rect.Dx(), height: img.Rect.Dy()}
 	}
-	off := (top - start) * r.Scale * img.Stride
-	h := (bottom - top) * r.Scale
-	return &image.RGBA{Pix: img.Pix[off : off+h*img.Stride], Stride: img.Stride, Rect: image.Rect(0, 0, img.Rect.Dx(), h)}, nil
+	if b.width != r.Width*r.Scale || b.height != (end-start)*r.Scale || len(b.pixels) != 4*b.width*b.height {
+		b.release()
+		return paperBand{}, errors.New("incomplete raster band")
+	}
+	off := (top - start) * r.Scale * 4 * b.width
+	b.height = (bottom - top) * r.Scale
+	b.pixels = b.pixels[off : off+4*b.width*b.height]
+	return b, nil
 }
 
 func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *image.RGBA {
+	return drawExportFrame(ctx, sc, top, h, scale, tiles).Image()
+}
+
+func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *ui.Tester {
 	width, height := int(sc.width), h
 	transform := ui.Translation(0, -float32(top))
 	// The headless renderer measures at 1x before switching to output density.
@@ -208,8 +255,10 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 			return
 		}
 		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, _ ui.Rect) {
-			exportTextMu.Lock()
-			defer exportTextMu.Unlock()
+			if !nativePaperFrames {
+				exportTextMu.Lock()
+				defer exportTextMu.Unlock()
+			}
 			if ctx.Err() != nil {
 				return
 			}
@@ -280,7 +329,7 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	ready = true
 	t.SetScale(scale)
-	return t.Image()
+	return t
 }
 
 func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSpec, legacy bool, tiles []substrateTile) {

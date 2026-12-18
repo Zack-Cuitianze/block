@@ -5,6 +5,18 @@ package ui
 
 import "time"
 
+// NewTextShadow normally links the glyph painters on first use. The export
+// sidebar can render its first shadow on a worker while another draws text.
+func init() { linkTextShadows() }
+
+// BlockExportBGRA lends the final software frame to Block's PNG encoder.
+// The caller may modify its pixels and must release them when done. The
+// bound Release method keeps the mapped memory alive until that point.
+func (t *Tester) BlockExportBGRA() (pixels []byte, width, height int, release func()) {
+	m := &t.h.img.Image
+	return m.Pix, m.W, m.H, t.h.img.Release
+}
+
 // Called during the existing top-down commit, before laidX/Y are updated.
 // No extra tree walk or global registry. Only the outer newly mounted node
 // fades, so a deep subtree has the same opacity as one label.
