@@ -8,53 +8,73 @@ import (
 	"encoding/binary"
 	"slices"
 	"strconv"
+	"time"
 
 	"block/internal/media"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 )
 
+type collabClipboardWatch struct {
+	generation uint64 // main thread only
+}
+
 // EnableCollabClipboard completes a multi-image copy from the LAN web
 // editor. Clipboard events in Chromium can write HTML but not native file
 // lists. No network listener or clipboard history is involved.
 func EnableCollabClipboard() {
 	go pruneClipboardBatches()
-	var generation uint64
+	var watch collabClipboardWatch
 	mygo.Clipboard.OnChanged(func() {
-		generation++
-		token := collabClipboardToken()
-		if token == "" {
-			return
-		}
-		markup, err := mygo.Clipboard.ReadFormat(transfer.HTML)
-		if err != nil || len(markup) > 64<<20 {
-			return
-		}
-		seq := generation
-		go func() {
-			var batch clipboardBatch
-			published := false
-			if batch.fromWeb(token, markup) {
-				data := clipboardFiles(batch.paths, nil, true)
-				mygo.RunOnMain(func() {
-					// The OS notification may be delayed. Check the actual
-					// marker again before replacing anything on the clipboard.
-					if seq == generation && len(data.Items()) == len(batch.paths) && collabClipboardToken() == token {
-						published = batch.publish(data) == nil
-					}
-				})
-			}
-			if !published {
-				batch.discard()
-			}
-		}()
+		watch.generation++
+		watch.read(watch.generation, 0)
 	})
+}
+
+func (w *collabClipboardWatch) read(seq uint64, attempt int) {
+	if seq != w.generation {
+		return
+	}
+	formats := mygo.Clipboard.Formats()
+	// On macOS the change count can advance at clearContents, before
+	// Chromium has registered its items. Completing the same write need
+	// not cause another notification. Only retry an empty format list.
+	if len(formats) == 0 && attempt < 5 {
+		time.AfterFunc((10*time.Millisecond)<<attempt, func() {
+			mygo.RunOnMain(func() { w.read(seq, attempt+1) })
+		})
+		return
+	}
+	token := collabClipboardToken(formats)
+	if token == "" {
+		return
+	}
+	markup, err := mygo.Clipboard.ReadFormat(transfer.HTML)
+	if err != nil || len(markup) > 64<<20 {
+		return
+	}
+	go func() {
+		var batch clipboardBatch
+		published := false
+		if batch.fromWeb(token, markup) {
+			data := clipboardFiles(batch.paths, nil, true)
+			mygo.RunOnMain(func() {
+				// A new native write may precede its own notification.
+				if seq == w.generation && len(data.Items()) == len(batch.paths) &&
+					collabClipboardToken(mygo.Clipboard.Formats()) == token {
+					published = batch.publish(data) == nil
+				}
+			})
+		}
+		if !published {
+			batch.discard()
+		}
+	}()
 }
 
 // Inspect formats first. Never request text, file paths, source URLs (which
 // can contain an invitation key), or HTML from an unmarked clipboard.
-func collabClipboardToken() string {
-	formats := mygo.Clipboard.Formats()
+func collabClipboardToken(formats []transfer.Format) string {
 	if !slices.Contains(formats, transfer.HTML) || slices.Contains(formats, transfer.Text) ||
 		slices.Contains(formats, transfer.PNG) || slices.Contains(formats, transfer.FileList) {
 		return ""
