@@ -36,6 +36,8 @@ type assistantTurn struct {
 	pluginMode       bool
 	deepUI           bool
 	webSearch        bool
+	customPrompt     string
+	remotes          []turnRemote
 	attachmentImages []map[string]any
 	cliPath          string
 	userIndex        int

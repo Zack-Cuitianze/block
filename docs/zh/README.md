@@ -13,6 +13,12 @@
 - **[项目主介绍（README.zh-CN.md）](../../README.zh-CN.md)** · **[English README](../../README.md)**：产品特性、下载入口与开源许可说明。
 - **[隐私政策](https://block.cooool.top/privacy/)**
 
+### 内置 AI 与本机 Agent
+
+「设置 → AI Agent → 内置 AI」中的系统提示词和 MCP 服务器仅用于内置对话。粘贴 Streamable HTTP 地址（如 `https://example.com/mcp`），如需认证可展开请求头填写 `Authorization` 或 `X-API-Key`。请求头保存在系统钥匙串中，地址保存在本机设置里。请勿把密钥放进地址。启用后全部工具可直接调用，参数会发给对应服务器，结果会发给模型供应商。
+
+模型通过 `searchMCPTools` 分页发现工具，按 `nextOffset` 续查，再用 `callMCPTool` 传入本轮的 `server` 编号、`name` 和 `arguments`。批注与插件的默认模型从 API 供应商选择。本机 Agent 独立配置 MCP 和提示词，聊天栏分别记住各自的模型。
+
 ### 插件开发
 
 [开发首页](plugins/README.md) · [插件目录](plugins/catalog.md) · [能力选择](plugins/00-architecture-and-router.md) · [组合与恢复](plugins/reference/workflows.md)

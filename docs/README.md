@@ -13,6 +13,12 @@ This directory is the single source of truth for **Block** documentation, servin
 - **[Project Overview (README.md)](../README.md)** · **[中文 README](../README.zh-CN.md)**: Features, cross-platform downloads, and Apache 2.0 license notice.
 - **[Privacy Policy](https://block.cooool.top/en/privacy/)**
 
+### Built-in AI and local agents
+
+The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.
+
+Models discover tools with `searchMCPTools`, following `nextOffset` for more pages. They pass the current turn’s `server` number, `name` and `arguments` to `callMCPTool`. Annotations and plugins use an API provider model. Configure local agents’ prompts and MCP servers in each agent. The composer remembers their model choices separately.
+
 ### Plugins
 
 [Development](plugins/README.md) · [Catalog](plugins/catalog.md) · [Capabilities](plugins/00-architecture-and-router.md) · [Workflows](plugins/reference/workflows.md)

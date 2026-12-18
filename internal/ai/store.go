@@ -282,18 +282,18 @@ type Controller struct {
 	pendingInlineInsert     []model.Attachment
 	recentlyRemovedAtts     map[string]model.Attachment
 	composerDockH           float32
-	messagesList        ui.ListState
-	messagesScroll      ui.ScrollState
-	scrollToBottom      bool
-	scrollToBottomForce bool
-	lastScrollY         float32
-	lastScrollMaxY      float32
-	pickerList          ui.ListState
-	mdOpts              markdown.Options
-	mdThemeKey          mdPaletteKey
-	mdImageScope        string // note folder and notebook mdOpts' images resolved against
-	linkProbe           aiLinkProbeCache
-	streamCache         *chatStreamCache
+	messagesList            ui.ListState
+	messagesScroll          ui.ScrollState
+	scrollToBottom          bool
+	scrollToBottomForce     bool
+	lastScrollY             float32
+	lastScrollMaxY          float32
+	pickerList              ui.ListState
+	mdOpts                  markdown.Options
+	mdThemeKey              mdPaletteKey
+	mdImageScope            string // note folder and notebook mdOpts' images resolved against
+	linkProbe               aiLinkProbeCache
+	streamCache             *chatStreamCache
 
 	pickIndex        int
 	pickerDismissed  bool
@@ -378,6 +378,11 @@ type Controller struct {
 
 	ready                 chan struct{}
 	settingsFocused       model.BackendKind
+	settingsSource        int
+	builtinOpts           builtinOptions
+	remoteErrors          map[string]error
+	remoteAuthNeeded      string
+	remoteUI              remoteSettingsUI
 	settingsExpandedProv  string
 	settingsProbedOnce    bool
 	settingsShowKey       bool
@@ -422,7 +427,6 @@ type Controller struct {
 	deepAI              bool
 	webSearch           bool
 	annotMenuOpen       bool
-	annotMenuBackend    model.BackendKind
 	annotMenuSearch     string
 	annotMenuTriggerBox ui.Rect
 	annotMenuScroll     ui.ScrollState
@@ -718,6 +722,7 @@ func (c *Controller) restoreNotebookState() model.BackendKind {
 	c.ensureValidSelectionLocked()
 	c.loadDeepAIConfigLocked()
 	c.loadWebSearchConfigLocked()
+	c.readJSONFile(builtinOptionsFile, &c.builtinOpts)
 	return c.loadOrSeedAnnotationConfigLocked()
 }
 
@@ -728,39 +733,10 @@ func (c *Controller) loadOrSeedAnnotationConfigLocked() model.BackendKind {
 			cfg.Thinking = "high"
 		}
 		c.annotCfg = cfg
-		c.annotMenuBackend = cfg.Backend
 		_, needRefresh := c.ensureValidAnnotationConfigLocked()
 		return needRefresh
 	}
-	sel := c.selectedBackendLocked()
-	mdl := c.backendModelLocked(sel)
-	prov := ""
-	if sel == model.BackendBuiltin {
-		if entry, ok := latestEnabledProviderEntry(c.providerCfg); ok {
-			prov = entry.ID
-			if mdl == "" {
-				mdl = entry.Model
-			}
-			if mdl != "" {
-				mdl = formatProviderModelRef(entry.ID, mdl)
-			}
-		} else {
-			prov = c.providerCfg.Provider
-			if prov == "" {
-				prov = "deepseek"
-			}
-		}
-	}
-	c.annotCfg = model.AnnotationConfig{
-		Backend:  sel,
-		Provider: prov,
-		Model:    mdl,
-		Thinking: c.backendThinkingLocked(sel),
-	}
-	c.annotMenuBackend = sel
-	if err := c.writeJSONFile("ai-annotations.json", c.annotCfg); err != nil {
-		files.LogWarnf("ai: write ai-annotations.json failed: %v", err)
-	}
+	c.annotCfg = model.AnnotationConfig{Thinking: c.backendThinkingLocked(model.BackendBuiltin)}
 	_, needRefresh := c.ensureValidAnnotationConfigLocked()
 	return needRefresh
 }
@@ -807,81 +783,35 @@ func (c *Controller) ensureValidAnnotationConfigLocked() (changed bool, needRefr
 		next.Thinking = "high"
 	}
 
-	targetBackend := next.Backend
-	backendChanged := false
-	if targetBackend == "" || !c.isBackendAvailableLocked(targetBackend) {
-		targetBackend = c.latestAvailableBackendLocked()
-		backendChanged = true
+	// One-shot features only execute through a provider. Migrate old CLI picks
+	// to the same API fallback they used before, without changing chat selection.
+	prov, pure := splitProviderModelRef(strings.TrimSpace(next.Model))
+	if prov == "" {
+		prov = next.Provider
 	}
-
-	if targetBackend == model.BackendBuiltin {
-		targetProv := ""
-		if !backendChanged {
-			provFromModel, _ := splitProviderModelRef(strings.TrimSpace(next.Model))
-			targetProv = strings.TrimSpace(next.Provider)
-			if provFromModel != "" {
-				targetProv = provFromModel
-			}
-		}
-		entry, ok := findEnabledProviderEntry(c.providerCfg, targetProv)
-		if backendChanged || !ok {
-			entry, ok = latestEnabledProviderEntry(c.providerCfg)
-			if !ok {
-				for _, k := range model.AllBackends {
-					if k != model.BackendBuiltin && c.isBackendAvailableLocked(k) {
-						targetBackend = k
-						backendChanged = true
-						break
-					}
-				}
-				if targetBackend == model.BackendBuiltin {
-					next.Backend = model.BackendBuiltin
-					next.Provider = ""
-					next.Model = ""
-				}
-			} else {
-				next.Backend = model.BackendBuiltin
-				next.Provider = entry.ID
-				mdl, needRef := c.pickBuiltinAnnotationModelLocked(entry)
-				next.Model = mdl
-				if needRef {
-					needRefreshKind = model.BackendBuiltin
-				}
-			}
+	if next.Backend != model.BackendBuiltin {
+		prov = normalizeProviderConfig(c.providerCfg).Provider
+		pure = ""
+		next.Thinking = c.backendThinkingLocked(model.BackendBuiltin)
+	}
+	next.Backend = model.BackendBuiltin
+	entry, ok := findEnabledProviderEntry(c.providerCfg, prov)
+	if !ok {
+		entry, ok = latestEnabledProviderEntry(c.providerCfg)
+		pure = ""
+	}
+	if !ok {
+		next.Provider, next.Model = "", ""
+	} else {
+		next.Provider = entry.ID
+		if pure != "" {
+			next.Model = formatProviderModelRef(entry.ID, pure)
 		} else {
-			next.Backend = model.BackendBuiltin
-			next.Provider = entry.ID
-			if strings.TrimSpace(next.Model) == "" {
-				mdl, needRef := c.pickBuiltinAnnotationModelLocked(entry)
-				next.Model = mdl
-				if needRef {
-					needRefreshKind = model.BackendBuiltin
-				}
-			} else {
-				_, pure := splitProviderModelRef(strings.TrimSpace(next.Model))
-				next.Model = formatProviderModelRef(entry.ID, pure)
-			}
-		}
-	}
-
-	if targetBackend != model.BackendBuiltin {
-		next.Backend = targetBackend
-		next.Provider = ""
-		if backendChanged || strings.TrimSpace(next.Model) == "" {
-			mdl := strings.TrimSpace(c.backendModelLocked(targetBackend))
-			if mdl == "" {
-				opts := c.visibleModelsLocked(targetBackend)
-				if len(opts) == 0 {
-					opts = c.backendModels[targetBackend]
-				}
-				if len(opts) > 0 {
-					mdl = opts[0].Value
-				}
-			}
-			if mdl == "" {
-				needRefreshKind = targetBackend
-			}
+			mdl, refresh := c.pickBuiltinAnnotationModelLocked(entry)
 			next.Model = mdl
+			if refresh {
+				needRefreshKind = model.BackendBuiltin
+			}
 		}
 	}
 
@@ -890,9 +820,6 @@ func (c *Controller) ensureValidAnnotationConfigLocked() (changed bool, needRefr
 		if err := c.saveAnnotationConfigLocked(next); err != nil {
 			files.LogWarnf("ai: save ai-annotations.json failed: %v", err)
 		}
-	}
-	if c.annotMenuBackend == "" || !c.isBackendAvailableLocked(c.annotMenuBackend) || changed {
-		c.annotMenuBackend = c.annotCfg.Backend
 	}
 	return changed, needRefreshKind
 }

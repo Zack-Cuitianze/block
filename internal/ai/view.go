@@ -1459,7 +1459,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	if c.providerError != nil {
 		testErr = providerCredentialsMessage(c.providerError)
 	}
-	annotCfg := c.annotCfg
 	annotOpen := c.annotMenuOpen
 	modelMgrOpen := c.modelMgrOpen
 	provModalOpen := c.addProvModalOpen
@@ -1507,257 +1506,255 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	}
 
 	root.Children(func() {
-		// 0. Master AI Agent toggle row.
-		bui.SettingsSection(cUI, func() {
-			en := cfg.Enabled
-			bui.SettingsRow(cUI, theme.Tr("启用 AI Agent", "Enable AI Agent"), func() {
-				if bui.TogglePill(cUI, "ai-enabled-switch", theme.Tr("启用 AI Agent", "Enable AI Agent"), &en, false) {
-					cfg.Enabled = en
-					_ = c.SaveProviderConfig(cfg)
-				}
-			})
-		})
-
+		local := c.renderSettingsSource(cUI, pal, &cfg)
 		if !cfg.Enabled {
 			return
 		}
-
-		renderProviders := func() {
-			bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API providers"), func() {
-				plusIcon := icons.Plus
-				addBtn := bui.SettingsTextAction(cUI, "ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
-				addBtn.Label(theme.Tr("添加供应商", "Add provider"))
-				if addBtn.Clicked() {
-					c.openAddProviderModal()
-				}
-			})
-
-			providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0)
-			if glassShell {
-				providers.Gap(theme.Space10)
-			}
-			providers.Children(func() {
-				for _, entry := range provEntries {
-					p := entry
-					isExpanded := expandedProv == p.ID
-					rowID := "ai-provider-row-" + p.ID
-					toggleID := "ai-provider-toggle-" + p.ID
-
-					card := ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0)
-					if glassShell {
-						bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
+		if !local {
+			renderProviders := func() {
+				bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API providers"), func() {
+					plusIcon := icons.Plus
+					addBtn := bui.SettingsTextAction(cUI, "ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
+					addBtn.Label(theme.Tr("添加供应商", "Add provider"))
+					if addBtn.Clicked() {
+						c.openAddProviderModal()
 					}
-					card.Children(func() {
-						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
-							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-						rowHov := row.Hovered()
+				})
 
-						toggleExpand := func() {
-							c.mu.Lock()
-							nextExp := p.ID
-							if isExpanded {
-								nextExp = ""
-							}
-							c.settingsExpandedProv = nextExp
-							c.settingsTestErr = ""
-							c.settingsTestOK = false
-							c.mu.Unlock()
-							if nextExp != "" && p.Enabled {
-								_ = c.ActivateProviderEntry(p.ID)
-							}
+				providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0)
+				if glassShell {
+					providers.Gap(theme.Space10)
+				}
+				providers.Children(func() {
+					for _, entry := range provEntries {
+						p := entry
+						isExpanded := expandedProv == p.ID
+						rowID := "ai-provider-row-" + p.ID
+						toggleID := "ai-provider-toggle-" + p.ID
+
+						card := ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0)
+						if glassShell {
+							bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
 						}
+						card.Children(func() {
+							row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
+								Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+							rowHov := row.Hovered()
 
-						row.Children(func() {
-							selBtn := ui.ButtonBase(cUI.Key(rowID)).Grow(1).MinWidth(0).Height(theme.SettingsListRowHeight).
-								Gap(theme.Space10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(p.Name)
-							bui.Probe(selBtn, rowID)
-							selBtn.Children(func() {
-								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
-									icons.DrawAnimated(cUI, p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded || rowHov)
-								})
-								bui.FadeText(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-									FontWeight(theme.WeightRegular).TextColor(pal.Text).
-									Shrink(1).MinWidth(0)
-								showHost := !p.KeyOnly && p.Host != "" && (glassShell || secW >= 380)
-								if showHost {
-									host := ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-									if glassShell {
-										host.Grow(1).Basis(0).MinWidth(0)
-									}
+							toggleExpand := func() {
+								c.mu.Lock()
+								nextExp := p.ID
+								if isExpanded {
+									nextExp = ""
 								}
-								if !glassShell || !showHost {
-									ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
+								c.settingsExpandedProv = nextExp
+								c.settingsTestErr = ""
+								c.settingsTestOK = false
+								c.mu.Unlock()
+								if nextExp != "" && p.Enabled {
+									_ = c.ActivateProviderEntry(p.ID)
 								}
-							})
-							if selBtn.Clicked() {
-								toggleExpand()
 							}
 
-							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
-								c.renderModelManagerTrigger(cUI, pal, true, p.ID, "", "ai-provider-models-"+p.ID)
-
-								chev := icons.ChevronDown
-								chevLbl := theme.Tr("展开", "Expand")
-								if isExpanded {
-									chev = icons.ChevronUp
-									chevLbl = theme.Tr("收起", "Collapse")
-								}
-								chevBtn := bui.IconButton(cUI, chev, bui.IconButtonOptions{
-									ID:       rowID + "-chev",
-									Label:    chevLbl + " " + p.Name,
-									Size:     theme.HeightChrome,
-									IconSize: theme.IconInline,
-									Radius:   theme.RadiusSM,
+							row.Children(func() {
+								selBtn := ui.ButtonBase(cUI.Key(rowID)).Grow(1).MinWidth(0).Height(theme.SettingsListRowHeight).
+									Gap(theme.Space10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(p.Name)
+								bui.Probe(selBtn, rowID)
+								selBtn.Children(func() {
+									ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded || rowHov)
+									})
+									bui.FadeText(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+										FontWeight(theme.WeightRegular).TextColor(pal.Text).
+										Shrink(1).MinWidth(0)
+									showHost := !p.KeyOnly && p.Host != "" && (glassShell || secW >= 380)
+									if showHost {
+										host := ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+										if glassShell {
+											host.Grow(1).Basis(0).MinWidth(0)
+										}
+									}
+									if !glassShell || !showHost {
+										ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
+									}
 								})
-								chevBtn.Expanded(isExpanded)
-								if chevBtn.Clicked() {
+								if selBtn.Clicked() {
 									toggleExpand()
 								}
 
-								on := p.Enabled
-								if bui.TogglePill(cUI, toggleID, p.Name, &on, false) {
-									if err := c.SetProviderEntryEnabled(p.ID, on); err != nil {
-										c.mu.Lock()
-										c.settingsExpandedProv = p.ID
-										c.settingsTestErr = err.Error()
-										c.mu.Unlock()
+								ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+									c.renderModelManagerTrigger(cUI, pal, true, p.ID, "", "ai-provider-models-"+p.ID)
+
+									chev := icons.ChevronDown
+									chevLbl := theme.Tr("展开", "Expand")
+									if isExpanded {
+										chev = icons.ChevronUp
+										chevLbl = theme.Tr("收起", "Collapse")
 									}
-								}
-							})
-						})
+									chevBtn := bui.IconButton(cUI, chev, bui.IconButtonOptions{
+										ID:       rowID + "-chev",
+										Label:    chevLbl + " " + p.Name,
+										Size:     theme.HeightChrome,
+										IconSize: theme.IconInline,
+										Radius:   theme.RadiusSM,
+									})
+									chevBtn.Expanded(isExpanded)
+									if chevBtn.Clicked() {
+										toggleExpand()
+									}
 
-						if isExpanded {
-							c.renderProviderDetailRows(cUI, pal, p, len(provEntries) > 1, testing && (testingProv == "" || testingProv == p.ID), testOK && (testingProv == "" || testingProv == p.ID), testErr, secW)
-						}
-					})
-				}
-			})
-		}
-		if glassShell {
-			ui.Column(cUI.Key("ai-provider-section")).FillWidth().MinWidth(0).Children(renderProviders)
-		} else {
-			bui.SettingsSection(cUI, renderProviders)
-		}
-
-		// 2. Local CLI Agents: grouped card + "+ 添加" text action.
-		bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local agents"), func() {
-			plusIcon := icons.Plus
-			addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
-			addAgBtn.Label(theme.Tr("添加 Agent", "Add agent"))
-			if addAgBtn.Clicked() {
-				c.openAddAgentModal()
-			}
-		}, func() {
-			ui.Column(cUI.Key("ai-agents-card")).FillWidth().MinWidth(0).Children(func() {
-				if len(cliAgents) == 0 {
-					bui.SettingsRowFrame(ui.Row(cUI.Key("ai-agents-empty"))).MinHeight(theme.SettingsListRowHeight).
-						Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(cUI, theme.Tr("尚未添加本机 Agent", "No local agents added")).
-							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
-							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-						addIc := icons.AiPlus
-						empBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-							ID:       "ai-empty-add-agent",
-							Label:    theme.Tr("立即添加", "Add now"),
-							Leading:  &addIc,
-							Style:    bui.ButtonSecondary,
-							Height:   theme.HeightCompact,
-							PaddingX: theme.Space10,
-						})
-						if empBtn.Clicked() {
-							c.openAddAgentModal()
-						}
-					})
-					return
-				}
-
-				for idx, kind := range cliAgents {
-					k := kind
-					opt := backends.Adapters[string(k)]
-					enabled := isBackendEnabled(backends, k)
-					suffix := backendProbeSuffix(k)
-					cardID := "ai-backend-card-" + suffix
-					toggleID := "ai-backend-toggle-" + suffix
-					lbl := strings.TrimSpace(opt.Name)
-					if lbl == "" {
-						lbl = backendLabel(k)
-					}
-
-					c.mu.RLock()
-					st, hasSt := c.backendStatuses[k]
-					c.mu.RUnlock()
-					verTag := formatBackendVersionTag(st, hasSt)
-					if verTag == "" && hasSt && st.State == BackendStateMissing {
-						verTag = theme.Tr("未检测到 CLI", "CLI not found")
-					}
-
-					agItem := ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0)
-					if idx > 0 && glassShell {
-						agItem.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
-					}
-					agItem.Children(func() {
-						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
-							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-						rowHov := row.Hovered()
-
-						row.Children(func() {
-							nameRow := ui.Row(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
-								Gap(theme.Space10).AlignItems(ui.Center)
-							bui.Probe(nameRow, cardID)
-							nameRow.Children(func() {
-								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
-									icons.Brand(cUI, k, theme.IconRow, pal.Text)
+									on := p.Enabled
+									if bui.TogglePill(cUI, toggleID, p.Name, &on, false) {
+										if err := c.SetProviderEntryEnabled(p.ID, on); err != nil {
+											c.mu.Lock()
+											c.settingsExpandedProv = p.ID
+											c.settingsTestErr = err.Error()
+											c.mu.Unlock()
+										}
+									}
 								})
-								bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-									FontWeight(theme.WeightRegular).TextColor(pal.Text).
-									Shrink(1).MinWidth(0)
-								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
 
-							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-								delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
-									ID:      "ai-agent-delete-" + suffix,
-									Label:   theme.Tr("移除 Agent", "Remove agent"),
-									Tooltip: theme.Tr("移除 Agent", "Remove agent"),
-									Variant: bui.IconPlain,
-									Danger:  true,
-								}).Shrink(0)
-								if !rowHov && !delAg.Hovered() {
-									delAg.Opacity(0)
-								}
-								if delAg.Clicked() {
-									if err := c.RemoveAgentEntry(k); err != nil {
-										c.mu.Lock()
-										c.settingsTestErr = err.Error()
-										c.mu.Unlock()
-									}
-								}
-
-								trailingMetaBadge(cUI, verTag)
-
-								c.renderModelManagerTrigger(cUI, pal, false, "", k, "ai-agent-models-"+suffix)
-
-								on := enabled
-								if bui.TogglePill(cUI, toggleID, lbl, &on, false) {
-									c.mu.Lock()
-									c.settingsFocused = k
-									c.mu.Unlock()
-									if err := c.SetBackendEnabled(k, on); err != nil {
-										c.mu.Lock()
-										c.settingsTestErr = err.Error()
-										c.mu.Unlock()
-									}
-								}
-							})
+							if isExpanded {
+								c.renderProviderDetailRows(cUI, pal, p, len(provEntries) > 1, testing && (testingProv == "" || testingProv == p.ID), testOK && (testingProv == "" || testingProv == p.ID), testErr, secW)
+							}
 						})
+					}
+				})
+			}
+			if glassShell {
+				ui.Column(cUI.Key("ai-provider-section")).FillWidth().MinWidth(0).Children(renderProviders)
+			} else {
+				bui.SettingsSection(cUI, renderProviders)
+			}
 
-						c.renderAgentStatusHint(cUI, pal, k, st, hasSt)
-					})
+			c.renderGeneralFeaturesSection(cUI, pal, annotOpen)
+			c.renderBuiltinOptions(cUI, pal)
+			if annotOpen {
+				c.renderAnnotationModelPopover(cUI, pal)
+			}
+		} else {
+			// Local CLI Agents
+			bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local agents"), func() {
+				plusIcon := icons.Plus
+				addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
+				addAgBtn.Label(theme.Tr("添加 Agent", "Add agent"))
+				if addAgBtn.Clicked() {
+					c.openAddAgentModal()
 				}
-			})
-		})
+			}, func() {
+				ui.Column(cUI.Key("ai-agents-card")).FillWidth().MinWidth(0).Children(func() {
+					if len(cliAgents) == 0 {
+						bui.SettingsRowFrame(ui.Row(cUI.Key("ai-agents-empty"))).MinHeight(theme.SettingsListRowHeight).
+							Justify(ui.SpaceBetween).Children(func() {
+							ui.Text(cUI, theme.Tr("尚未添加本机 Agent", "No local agents added")).
+								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
+								Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							addIc := icons.AiPlus
+							empBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+								ID:       "ai-empty-add-agent",
+								Label:    theme.Tr("立即添加", "Add now"),
+								Leading:  &addIc,
+								Style:    bui.ButtonSecondary,
+								Height:   theme.HeightCompact,
+								PaddingX: theme.Space10,
+							})
+							if empBtn.Clicked() {
+								c.openAddAgentModal()
+							}
+						})
+						return
+					}
 
+					for idx, kind := range cliAgents {
+						k := kind
+						opt := backends.Adapters[string(k)]
+						enabled := isBackendEnabled(backends, k)
+						suffix := backendProbeSuffix(k)
+						cardID := "ai-backend-card-" + suffix
+						toggleID := "ai-backend-toggle-" + suffix
+						lbl := strings.TrimSpace(opt.Name)
+						if lbl == "" {
+							lbl = backendLabel(k)
+						}
+
+						c.mu.RLock()
+						st, hasSt := c.backendStatuses[k]
+						c.mu.RUnlock()
+						verTag := formatBackendVersionTag(st, hasSt)
+						if verTag == "" && hasSt && st.State == BackendStateMissing {
+							verTag = theme.Tr("未检测到 CLI", "CLI not found")
+						}
+
+						agItem := ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0)
+						if idx > 0 && glassShell {
+							agItem.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
+						}
+						agItem.Children(func() {
+							row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
+								Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+							rowHov := row.Hovered()
+
+							row.Children(func() {
+								nameRow := ui.Row(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
+									Gap(theme.Space10).AlignItems(ui.Center)
+								bui.Probe(nameRow, cardID)
+								nameRow.Children(func() {
+									ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
+										icons.Brand(cUI, k, theme.IconRow, pal.Text)
+									})
+									bui.FadeText(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+										FontWeight(theme.WeightRegular).TextColor(pal.Text).
+										Shrink(1).MinWidth(0)
+									ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
+								})
+
+								ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+									delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
+										ID:      "ai-agent-delete-" + suffix,
+										Label:   theme.Tr("移除 Agent", "Remove agent"),
+										Tooltip: theme.Tr("移除 Agent", "Remove agent"),
+										Variant: bui.IconPlain,
+										Danger:  true,
+									}).Shrink(0)
+									if !rowHov && !delAg.Hovered() {
+										delAg.Opacity(0)
+									}
+									if delAg.Clicked() {
+										if err := c.RemoveAgentEntry(k); err != nil {
+											c.mu.Lock()
+											c.settingsTestErr = err.Error()
+											c.mu.Unlock()
+										}
+									}
+
+									trailingMetaBadge(cUI, verTag)
+
+									c.renderModelManagerTrigger(cUI, pal, false, "", k, "ai-agent-models-"+suffix)
+
+									on := enabled
+									if bui.TogglePill(cUI, toggleID, lbl, &on, false) {
+										c.mu.Lock()
+										c.settingsFocused = k
+										c.mu.Unlock()
+										if err := c.SetBackendEnabled(k, on); err != nil {
+											c.mu.Lock()
+											c.settingsTestErr = err.Error()
+											c.mu.Unlock()
+										}
+									}
+								})
+							})
+
+							c.renderAgentStatusHint(cUI, pal, k, st, hasSt)
+						})
+					}
+				})
+			})
+
+			c.renderLocalAgentScope(cUI, pal)
+		}
 		// Programmatic priority probes for backend promotion.
 		ui.Row(cUI).Height(0).Clip().AccessHidden(true).Children(func() {
 			for _, kind := range recognized {
@@ -1771,12 +1768,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 			}
 		})
 
-		// 3. General Features (`普通功能` -> `标注功能`).
-		annotAnchor := c.renderGeneralFeaturesSection(cUI, pal, annotCfg, annotOpen)
-
-		if cfg.Enabled && annotOpen {
-			c.renderAnnotationModelPopover(cUI, pal, recognized, backends, annotAnchor)
-		}
 		if cfg.Enabled && modelMgrOpen {
 			c.renderModelManagerPopover(cUI, pal)
 		}
@@ -2960,10 +2951,10 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	}
 }
 
-func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Palette, annotCfg model.AnnotationConfig, annotOpen bool) ui.Element {
+func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Palette, annotOpen bool) {
 	c.mu.Lock()
 	changed, needRefresh := c.ensureValidAnnotationConfigLocked()
-	annotCfg = c.annotCfg
+	annotCfg := c.annotCfg
 	kind := annotCfg.Backend
 	if kind == "" {
 		kind = model.BackendBuiltin
@@ -2971,11 +2962,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	lbl := c.modelLabelLocked(kind, strings.TrimSpace(annotCfg.Model))
 	tipGroup, tipModel := c.modelLabelPartsLocked(kind, strings.TrimSpace(annotCfg.Model))
 	_, effAnnotThinking := c.modelThinkingStateLocked(kind, strings.TrimSpace(annotCfg.Model), annotCfg.Thinking)
-	errTargetKind := kind
-	if annotOpen && c.annotMenuBackend != "" {
-		errTargetKind = c.annotMenuBackend
-	}
-	annotModelStatus := c.modelStatus[errTargetKind]
+	annotModelStatus := c.modelStatus[kind]
 	canRefresh := needRefresh != "" && c.providerCfg.Enabled && !c.mockResponder && (changed || c.modelStatus[needRefresh] == "")
 	c.mu.Unlock()
 	if canRefresh {
@@ -2993,10 +2980,15 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		annotErr = ""
 	}
 
-	var trigAnchor ui.Element
-	bui.SettingsGroup(cUI, theme.Tr("模型设置", "Models"), nil, func() {
-
-		bui.SettingsRow(cUI, theme.Tr("默认模型", "Default model"), func() {
+	if annotCfg.Model == "" {
+		lbl = theme.Tr("选择模型", "Select model")
+	}
+	bui.SettingsGroup(cUI, theme.Tr("默认模型", "Default model"), nil, func() {
+		bui.SettingsRow(cUI, theme.Tr("批注与插件", "Annotations and plugins"), func() {
+			if annotCfg.Provider == "" && annotCfg.Model == "" {
+				ui.Text(cUI, theme.Tr("请先启用 API 供应商", "Enable an API provider first")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+				return
+			}
 			glassShell := theme.GlassShellEnabled()
 			trigH := theme.HeightControl
 			trigRad := theme.RadiusMD
@@ -3019,7 +3011,6 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 					},
 				},
 			})
-			trigAnchor = trig
 			ais := pal.AISurface()
 			hovered := trig.Hovered()
 			pressed := trig.Pressed()
@@ -3065,16 +3056,10 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 					c.modelMgrOpen = false
 					c.annotMenuSearch = ""
 					_, _ = c.ensureValidAnnotationConfigLocked()
-					if c.annotCfg.Backend != "" {
-						c.annotMenuBackend = c.annotCfg.Backend
-					} else {
-						c.annotMenuBackend = c.latestAvailableBackendLocked()
-					}
 				}
-				targetKind := c.annotMenuBackend
 				c.mu.Unlock()
 				if nextOpen {
-					c.refreshAnnotationModelsAsync(targetKind)
+					c.refreshAnnotationModelsAsync(model.BackendBuiltin)
 				}
 			}
 		})
@@ -3083,40 +3068,22 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 			ui.Text(cUI, annotErr).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 
+		settingsHint(cUI, pal, theme.Tr("对话模型在聊天栏单独选择。", "Select chat models separately in the composer."))
 		c.renderDeepAISettingRow(cUI)
 	})
-	return trigAnchor
 }
 
-func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Palette, recognized []model.BackendKind, backends model.AIBackendsConfig, anchor ui.Element) {
+func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Palette) {
 	c.mu.RLock()
 	trigger := c.annotMenuTriggerBox
-	activeKind := c.annotMenuBackend
+	activeKind := model.BackendBuiltin
 	annotCfg := c.annotCfg
 	query := strings.TrimSpace(c.annotMenuSearch)
-	configuredOrder := c.configuredBackendsLocked()
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
-	if activeKind == "" || !slices.Contains(configuredOrder, activeKind) {
-		if slices.Contains(configuredOrder, annotCfg.Backend) {
-			activeKind = annotCfg.Backend
-		} else if len(configuredOrder) > 0 {
-			activeKind = configuredOrder[0]
-		} else {
-			activeKind = model.BackendBuiltin
-		}
-	}
 	choices := c.visibleModelsLocked(activeKind)
 	status := c.modelStatus[activeKind]
-	annotThinkModel := ""
-	if activeKind == annotCfg.Backend {
-		annotThinkModel = strings.TrimSpace(annotCfg.Model)
-	} else if len(choices) > 0 {
-		annotThinkModel = choices[0].Value
-	}
-	annotThinkLevels, effAnnotThinking := c.modelThinkingStateLocked(activeKind, annotThinkModel, annotCfg.Thinking)
+	annotThinkLevels, effAnnotThinking := c.modelThinkingStateLocked(activeKind, strings.TrimSpace(annotCfg.Model), annotCfg.Thinking)
 	c.mu.RUnlock()
-	_ = recognized
-	_ = backends
 
 	winW, winH := cUI.Size()
 	if winW <= 0 {
@@ -3129,12 +3096,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		trigger = ui.Rect{X: max(winW-220, 16), Y: max(winH-120, 80), W: 180, H: 34}
 	}
 
-	isMultiBackend := len(configuredOrder) > 1
 	popW := min(float32(316), max(winW-16, 260))
-	if isMultiBackend {
-		popW = min(float32(364), max(winW-16, 260))
-	}
-	showLeftRail := isMultiBackend && popW >= 340
 	targetH := float32(296)
 	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
@@ -3151,66 +3113,30 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	}
 
 	searchH := float32(38)
-	if showLeftRail {
-		searchH = 40
-	}
-	topRailH := float32(0)
-	if isMultiBackend && !showLeftRail {
-		topRailH = 40
-	}
 	footerH := theme.HeightCompact + theme.Space6*2 + sepW
 	if len(annotThinkLevels) == 0 {
 		footerH = 0
 	}
-	listViewportNoSearch := max(popH-footerH-topRailH, 64)
+	listViewportNoSearch := max(popH-footerH, 64)
 	showSearch := true // keeps the refresh button reachable even for short lists
 	scrollH := listViewportNoSearch
 	if showSearch {
 		scrollH = max(listViewportNoSearch-searchH, 64)
 	}
 
-	renderBackendBtn := func(bk model.BackendKind) {
-		id := "annotation-backend-" + backendProbeSuffix(bk)
-		sel := bk == activeKind
-		btnRad := theme.RadiusMD
-		if glassShell {
-			btnRad = theme.RadiusListG
+	pick := func(value string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		next := c.annotCfg
+		next.Backend, next.Model = model.BackendBuiltin, value
+		next.Provider, _ = splitProviderModelRef(value)
+		if next.Provider == "" {
+			next.Provider = normPrimary
 		}
-		btn := ui.ButtonBase(cUI.Key(id)).Size(theme.HeightControl, theme.HeightControl).Shrink(0).Center().
-			Radius(btnRad).Cursor(ui.CursorPointer).Label(backendLabel(bk))
-		bui.Tooltip(cUI, btn, backendLabel(bk))
-		hovered := btn.Hovered()
-		pressed := btn.Pressed()
-		bg := ui.Transparent
-		if sel || pressed {
-			bg = ais.SelectedBG
-		} else if hovered {
-			bg = ais.HoverBG
+		if err := c.saveAnnotationConfigLocked(next); err != nil {
+			files.LogWarnf("ai: save annotation model failed: %v", err)
 		}
-		if glassShell && sel {
-			bui.GlassListSelectedSurface(btn)
-		} else if glassShell && (hovered || pressed) {
-			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusListG)
-		} else {
-			bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-		}
-		bui.TactileButton(btn, hovered, pressed, false)
-		bui.Probe(btn, id)
-		btn.Children(func() {
-			icCol := pal.TextSecondary
-			if sel || hovered || pressed {
-				icCol = pal.Text
-			}
-			icons.Brand(cUI, bk, theme.IconAction, icCol)
-		})
-		if btn.Clicked() {
-			c.mu.Lock()
-			c.annotMenuBackend = bk
-			c.annotMenuSearch = ""
-			c.annotMenuScroll.Y = 0
-			c.mu.Unlock()
-			c.refreshAnnotationModelsAsync(bk)
-		}
+		c.annotMenuOpen = false
 	}
 
 	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
@@ -3230,23 +3156,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
 			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-				// 1. Left full-height rail (only when multiple backends are configured).
-				if showLeftRail {
-					rail := ui.Column(cUI).Width(44).Shrink(0).
-						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
-						AlignItems(ui.Center).
-						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
-					if !glassShell {
-						rail.Background(ais.RailBG)
-					}
-					rail.Children(func() {
-						for _, b := range configuredOrder {
-							renderBackendBtn(b)
-						}
-					})
-				}
-
-				// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
 				annotCol := ui.Column(cUI.Key("annot-model-col")).Grow(1).MinWidth(0)
 				type annotModelCursorKey struct{}
 				annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
@@ -3294,14 +3203,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					*annotCursor = len(filteredAnnot) - 1
 				}
 				annotCol.Children(func() {
-					if isMultiBackend && !showLeftRail {
-						ui.Row(cUI).FillWidth().MinWidth(0).Height(topRailH).PaddingX(theme.Space6).Gap(theme.Space4).
-							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-							for _, b := range configuredOrder {
-								renderBackendBtn(b)
-							}
-						})
-					}
 
 					if showSearch {
 						ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
@@ -3342,23 +3243,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 									return true
 								case ui.KeyEnter:
 									if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
-										pickVal := filteredAnnot[*annotCursor].opt.Value
-										c.mu.Lock()
-										next := c.annotCfg
-										next.Backend = activeKind
-										if activeKind == model.BackendBuiltin {
-											if prov, _ := splitProviderModelRef(pickVal); prov != "" {
-												next.Provider = prov
-											} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
-												next.Provider = np
-											}
-										} else {
-											next.Provider = ""
-										}
-										next.Model = pickVal
-										_ = c.saveAnnotationConfigLocked(next)
-										c.annotMenuOpen = false
-										c.mu.Unlock()
+										pick(filteredAnnot[*annotCursor].opt.Value)
 										return true
 									}
 								}
@@ -3389,10 +3274,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 					bui.ScrollEdgeFade(models, &c.annotMenuScroll, scrollH)
 					models.Children(func() {
 						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
-						if len(configuredOrder) == 0 {
-							bui.EmptyList(cUI, theme.Tr("暂无已配置供应商", "No configured providers"), emptyAnnotH)
-							return
-						}
 						if len(filteredAnnot) == 0 {
 							msg := theme.Tr("暂无可选模型", "No models available")
 							if status == "loading" {
@@ -3458,24 +3339,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								}
 							})
 							if row.Clicked() {
-								c.mu.Lock()
-								next := c.annotCfg
-								next.Backend = activeKind
-								if activeKind == model.BackendBuiltin {
-									if prov, _ := splitProviderModelRef(opt.Value); prov != "" {
-										next.Provider = prov
-									} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
-										next.Provider = np
-									}
-								} else {
-									next.Provider = ""
-								}
-								next.Model = opt.Value
-								if err := c.saveAnnotationConfigLocked(next); err != nil {
-									files.LogWarnf("ai: save annotation model failed: %v", err)
-								}
-								c.annotMenuOpen = false
-								c.mu.Unlock()
+								pick(opt.Value)
 							}
 						})
 					})
