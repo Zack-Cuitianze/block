@@ -462,33 +462,6 @@ func AggregateReleases(releases []ReleaseEntry, currentVersion, lastUpdatedFrom 
 		return out
 	}
 
-	if lastUpdatedFrom != "" && CompareVersion(lastUpdatedFrom, currentVersion) < 0 {
-		var recent []ReleaseEntry
-		for _, r := range normalized {
-			if CompareVersion(r.Version, lastUpdatedFrom) > 0 && CompareVersion(r.Version, currentVersion) <= 0 {
-				recent = append(recent, r)
-			}
-		}
-		if len(recent) > 0 {
-			out := AggregatedNotes{
-				FromVersion:  lastUpdatedFrom,
-				ToVersion:    recent[0].Version,
-				VersionCount: len(recent),
-				HasNewer:     false,
-				PublishedAt:  recent[0].PublishedAt,
-				Versions:     recent,
-			}
-			seenZh := newSectionSeen()
-			seenEn := newSectionSeen()
-			for _, r := range recent {
-				vLabel := "v" + r.Version
-				mergeLocalized(&out.MergedZh, &out.TaggedZh, seenZh, r.Zh, vLabel)
-				mergeLocalized(&out.MergedEn, &out.TaggedEn, seenEn, r.En, vLabel)
-			}
-			return out
-		}
-	}
-
 	picked := normalized[0]
 	for _, r := range normalized {
 		if CompareVersion(r.Version, currentVersion) == 0 {

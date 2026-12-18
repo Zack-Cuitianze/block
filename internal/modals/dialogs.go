@@ -60,12 +60,8 @@ func (m *Manager) RenderModals(c *ui.Context) {
 	if m.exportOpen {
 		m.renderExportModal(c)
 	}
-	if m.updaterOpen || !m.updaterProgressCheck.IsZero() {
-		snap := m.UpdaterSnapshot()
-		m.checkUpdaterProgress(c, snap)
-		if m.updaterOpen {
-			m.renderUpdaterModal(c, snap)
-		}
+	if m.updaterOpen {
+		m.renderUpdaterModal(c, m.UpdaterSnapshot())
 	}
 }
 

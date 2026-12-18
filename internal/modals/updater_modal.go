@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"block/internal/icons"
@@ -16,11 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const updaterProgressDelay = 3 * time.Second
-
 // OpenUpdater opens the application update dialog and triggers an initial check if idle.
 func (m *Manager) OpenUpdater() {
-	m.updaterProgressCheck = time.Time{}
 	m.updaterOpen = true
 	m.updaterPreview = nil
 	m.updaterSourceMenu = bui.DropdownSelectState{
@@ -70,27 +66,7 @@ func (m *Manager) IsUpdaterOpen() bool {
 
 func (m *Manager) startUpdaterDownload(c *ui.Context) {
 	if m.Updater != nil && m.Updater.StartDownload() {
-		m.updaterProgressCheck = c.Now().Add(updaterProgressDelay)
-		c.After(updaterProgressDelay)
-		m.CloseUpdater()
-	}
-}
-
-func (m *Manager) checkUpdaterProgress(c *ui.Context, snap updater.Snapshot) {
-	if m.updaterProgressCheck.IsZero() {
-		return
-	}
-	if snap.Status != updater.StatusDownloading {
-		m.updaterProgressCheck = time.Time{}
-		return
-	}
-	if wait := m.updaterProgressCheck.Sub(c.Now()); wait > 0 {
-		c.After(wait)
-		return
-	}
-	m.updaterProgressCheck = time.Time{}
-	if snap.SpeedMBps < 1 && !m.updaterOpen {
-		m.OpenUpdater()
+		m.requestRedraw()
 	}
 }
 
