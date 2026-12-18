@@ -8,28 +8,12 @@ import (
 	"fmt"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
 	"math"
 	"sort"
 	"strings"
 
 	"block/internal/model"
 )
-
-func exportPNG(doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
-	ctx := context.Background()
-	sc := buildExportScene(ctx, doc, notePath, prefs)
-	w, h := int(sc.width), max(int(math.Ceil(float64(sc.height))), 1)
-	rgba := paintExportRaster(ctx, sc, 0, h, exportPNGScale(w, h), buildSubstrateTiles(sc.pal, sc.legacy))
-	if rgba == nil || rgba.Bounds().Empty() {
-		return nil, errors.New("png render returned empty image")
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, rgba); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
 
 func exportPDF(doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
 	ctx := context.Background()

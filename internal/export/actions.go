@@ -1,6 +1,7 @@
 package export
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -30,7 +31,6 @@ type exportRequest struct {
 	notePath      string
 	format        model.ExportFormat
 	prefs         model.ExportPreferences
-	previewRev    uint64
 	exportDataRev uint64
 }
 
@@ -41,12 +41,15 @@ func (c *Controller) requestLocked() exportRequest {
 		notePath:      c.notePath,
 		format:        c.format,
 		prefs:         c.renderPrefsLocked(),
-		previewRev:    c.previewRev,
 		exportDataRev: c.exportDataRev,
 	}
 }
 
 func (c *Controller) exportBytes(req exportRequest, format model.ExportFormat) ([]byte, error) {
+	return c.exportBytesContext(context.Background(), req, format)
+}
+
+func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, format model.ExportFormat) ([]byte, error) {
 	// Media permissions and file identity can change while the export panel is open.
 	cacheable := format == model.ExportMarkdown || !hasExportMedia(req.doc)
 	startEpoch := theme.FontEpoch()
@@ -68,7 +71,13 @@ func (c *Controller) exportBytes(req exportRequest, format model.ExportFormat) (
 		wm := *prefs.Watermark && formatSupportsWatermark(format)
 		prefs.Watermark = &wm
 	}
-	raw, err := markdown.ExportDocument(req.doc, req.notePath, format, prefs)
+	var raw []byte
+	var err error
+	if format == model.ExportPNG {
+		raw, err = markdown.ExportPNGContext(ctx, req.doc, req.notePath, prefs)
+	} else {
+		raw, err = markdown.ExportDocument(req.doc, req.notePath, format, prefs)
+	}
 	if err != nil {
 		return nil, err
 	}

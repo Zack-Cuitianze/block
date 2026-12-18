@@ -31,7 +31,7 @@ type metaScene struct {
 }
 
 type titleScene struct {
-	mono *monoMasthead
+	mono         *monoMasthead
 	present      bool
 	x, y, w      float32
 	textX, textY float32
@@ -200,9 +200,18 @@ type paintedTableCell struct {
 }
 
 type paintedImage struct {
-	bitmap *ui.Bitmap
-	src    ui.Rect
-	dst    ui.Rect
+	paintMap func(*ui.Painter, ui.Rect)
+	bitmap   *ui.Bitmap
+	src      ui.Rect
+	dst      ui.Rect
+}
+
+func (img *paintedImage) paint(p *ui.Painter, dst ui.Rect) {
+	if img.paintMap != nil {
+		img.paintMap(p, dst)
+		return
+	}
+	p.ImageRegion(img.bitmap, img.src, dst, ui.ImageOptions{})
 }
 
 type exportScene struct {

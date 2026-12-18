@@ -25,6 +25,7 @@ type MindMapRenderFunc func(code, layout string, pal theme.Palette) (rgba *image
 var (
 	mindMapRendererMu sync.RWMutex
 	mindMapRenderer   MindMapRenderFunc
+	prepareMap        func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect))
 )
 
 // RegisterMindMapRenderer installs the visual MindMap rasterizer used by
@@ -32,6 +33,12 @@ var (
 func RegisterMindMapRenderer(fn MindMapRenderFunc) {
 	mindMapRendererMu.Lock()
 	mindMapRenderer = fn
+	mindMapRendererMu.Unlock()
+}
+
+func RegisterMindMapPainter(fn func(string, string, theme.Palette) (int, int, func(*ui.Painter, ui.Rect))) {
+	mindMapRendererMu.Lock()
+	prepareMap = fn
 	mindMapRendererMu.Unlock()
 }
 
@@ -107,25 +114,40 @@ func encodeMindMapPNG(rgba *image.RGBA) ([]byte, error) {
 }
 
 func buildPaintedMindMap(b *model.Block, bx, by, avail float32, pal PaperThemeSpec, legacy bool, pixels *int) (paintedBlock, bool) {
-	if pixels != nil && *pixels <= 0 {
-		return paintedBlock{}, false
-	}
-	_, rgba, pageW, pageH, ok := renderMindMapExportRaster(b, pal)
-	if !ok {
-		return paintedBlock{}, false
-	}
-	if pixels != nil {
-		rgba = fitRasterToPixels(rgba, *pixels)
-		if rgba == nil {
+	mindMapRendererMu.RLock()
+	prepare := prepareMap
+	mindMapRendererMu.RUnlock()
+	var pageW, pageH, bw, bh int
+	var bm *ui.Bitmap
+	var paint func(*ui.Painter, ui.Rect)
+	if prepare != nil {
+		pageW, pageH, paint = prepare(b.Code, b.MindMapLayout, mindMapPaletteForPaper(pal))
+		if paint == nil || pageW <= 0 || pageH <= 0 {
 			return paintedBlock{}, false
 		}
-		*pixels -= rgba.Bounds().Dx() * rgba.Bounds().Dy()
+		bw, bh = pageW, pageH
+	} else {
+		if pixels != nil && *pixels <= 0 {
+			return paintedBlock{}, false
+		}
+		_, rgba, w, h, ok := renderMindMapExportRaster(b, pal)
+		if !ok {
+			return paintedBlock{}, false
+		}
+		pageW, pageH = w, h
+		if pixels != nil {
+			rgba = fitRasterToPixels(rgba, *pixels)
+			if rgba == nil {
+				return paintedBlock{}, false
+			}
+			*pixels -= rgba.Bounds().Dx() * rgba.Bounds().Dy()
+		}
+		bm = ui.NewBitmap(rgba)
+		if bm == nil {
+			return paintedBlock{}, false
+		}
+		bw, bh = bm.Size()
 	}
-	bm := ui.NewBitmap(rgba)
-	if bm == nil {
-		return paintedBlock{}, false
-	}
-	bw, bh := bm.Size()
 	if bw <= 0 || bh <= 0 {
 		return paintedBlock{}, false
 	}
@@ -154,9 +176,10 @@ func buildPaintedMindMap(b *model.Block, bx, by, avail float32, pal PaperThemeSp
 		ruleCol:   borderCol,
 		borderW:   1,
 		img: &paintedImage{
-			bitmap: bm,
-			src:    ui.Rect{W: float32(bw), H: float32(bh)},
-			dst:    frame,
+			paintMap: paint,
+			bitmap:   bm,
+			src:      ui.Rect{W: float32(bw), H: float32(bh)},
+			dst:      frame,
 		},
 	}, true
 }

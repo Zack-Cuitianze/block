@@ -141,55 +141,57 @@ func fillDotPremul(img *image.RGBA, cx, cy, r float32, col color.NRGBA) {
 	}
 }
 
-// Keep the complete PNG on very long notes by reducing pixel density once the
-// normal 4x render exceeds the raster budget. PDF renders one page at a time.
-func exportPNGScale(w, h int) float32 {
-	const maxPixels = 32 * 1024 * 1024
-	const maxSide = 32768
-	return min(float32(exportScale), float32(maxSide)/float32(max(w, h)),
-		float32(math.Sqrt(float64(maxPixels)/(float64(w)*float64(h)))))
+// ExportRaster retains the measured scene, never a document-sized pixel buffer.
+// Band coordinates are logical pixels. Preview and PNG use identical 4x bands.
+type ExportRaster struct {
+	scene                     exportScene
+	tiles                     []substrateTile
+	Width, Height, BandHeight int
 }
 
-// RenderExportPreview paints the same layout at screen density and reports the 4x output size.
-func RenderExportPreview(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) (*image.RGBA, int, int, error) {
+func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) (*ExportRaster, error) {
 	if doc == nil {
-		return nil, 0, 0, errors.New("cannot preview nil document")
+		return nil, errors.New("cannot render nil document")
 	}
 	sc := buildExportScene(ctx, doc, notePath, prefs)
 	if err := ctx.Err(); err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
-	const maxSide = 8192
-	const maxPixels = 8 * 1024 * 1024
-	w := int(sc.width)
-	h := max(int(math.Ceil(float64(sc.height))), 1)
-	scale := min(float32(2), float32(maxSide)/float32(max(w, h)),
-		float32(math.Sqrt(float64(maxPixels)/(float64(w)*float64(h)))))
-	rgba := paintExportRaster(ctx, sc, 0, h, scale, buildSubstrateTiles(sc.pal, sc.legacy))
+	if !(sc.width > 0 && sc.height > 0 && float64(sc.height) <= math.MaxInt32/exportScale) {
+		return nil, errors.New("document dimensions outside PNG limits")
+	}
+	w, h := int(sc.width), int(math.Ceil(float64(sc.height)))
+	// Keep each band near 26 MiB even when a caller requests a wider page.
+	return &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: min(512, 816*512/w)}, nil
+}
+
+func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
+	if top < 0 || top >= r.Height {
+		return nil, errors.New("invalid raster band")
+	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
-	if rgba == nil || rgba.Bounds().Empty() {
-		return nil, 0, 0, errors.New("preview render returned empty image")
+	// Render beyond each cut so text, shadows and strokes have the same
+	// neighbours as in a single image. Only emit the non-overlapping rows.
+	const bleed = 32
+	bottom := min(top+r.BandHeight, r.Height)
+	start, end := max(top-bleed, 0), min(bottom+bleed, r.Height)
+	img := paintExportRaster(ctx, r.scene, start, end-start, exportScale, r.tiles)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	outputScale := float32(exportScale)
-	if prefs.Format == model.ExportPNG {
-		outputScale = exportPNGScale(w, h)
+	if img == nil || img.Rect.Dx() != r.Width*exportScale || img.Rect.Dy() != (end-start)*exportScale {
+		return nil, errors.New("incomplete 4x raster band")
 	}
-	return rgba, max(int(float32(w)*outputScale+0.5), 1), max(int(float32(h)*outputScale+0.5), 1), nil
+	off := (top - start) * exportScale * img.Stride
+	h := (bottom - top) * exportScale
+	return &image.RGBA{Pix: img.Pix[off : off+h*img.Stride], Stride: img.Stride, Rect: image.Rect(0, 0, img.Rect.Dx(), h)}, nil
 }
 
 func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *image.RGBA {
 	width, height := int(sc.width), h
 	transform := ui.Translation(0, -float32(top))
-	if scale < 1 {
-		// The headless renderer lays out its first frame at 1x. Keep even
-		// that frame within budget when the document is very tall.
-		width = max(int(float32(width)*scale+0.5), 1)
-		height = max(int(float32(height)*scale+0.5), 1)
-		transform = transform.Then(ui.Scaling(scale, scale))
-		scale = 1
-	}
 	return ui.Render(func(c *ui.Context) {
 		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, _ ui.Rect) {
 			if ctx.Err() != nil {

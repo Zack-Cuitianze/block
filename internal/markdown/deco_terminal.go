@@ -346,7 +346,7 @@ func paintTerminalImageBlock(p *ui.Painter, b *paintedBlock, hdr terminalImgHead
 		p.TextLayout(rightLay, box.X+box.W-92, box.Y+(hdr.barH-rh)*0.5, rgbHex(0x3f8a47))
 	}
 
-	p.ImageRegion(b.img.bitmap, b.img.src, dst, ui.ImageOptions{})
+	b.img.paint(p, dst)
 
 	if b.labelLay != nil {
 		p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)

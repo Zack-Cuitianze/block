@@ -141,6 +141,40 @@ func ExportPDF(root *Node, layout LayoutMode, pal theme.Palette) ([]byte, error)
 	return out.Bytes(), nil
 }
 
+// PrepareMarkdownMap measures once and paints the original nodes directly into
+// each export band. No intermediate bitmap or whole-map texture is required.
+func PrepareMarkdownMap(code, layout string, pal theme.Palette) (int, int, func(*ui.Painter, ui.Rect)) {
+	root := ParseMarkdown(code)
+	if root == nil {
+		return 0, 0, nil
+	}
+	mode := LayoutMode(layout)
+	if !mode.Valid() {
+		mode = DefaultConfig().DefaultLayout
+	}
+	bounds, w, h := measureExportMap(root, sheetLayout(root, mode))
+	return w, h, func(p *ui.Painter, dst ui.Rect) {
+		PaintScene(p, root, dst, Camera{X: bounds.MinX - rasterPadDIP, Y: bounds.MinY - rasterPadDIP, Scale: dst.W / float32(w)}, PaintOptions{Palette: pal, FillBackground: true, Background: pal.Paper, ForceLabels: true, ExportMode: true})
+	}
+}
+
+func measureExportMap(cloned *Node, layout LayoutMode) (Bounds, int, int) {
+	var mc MeasureCache
+	var bounds Bounds
+	// Measure layout using a real Painter first so node widths match rendered text metrics.
+	_ = ui.Render(func(c *ui.Context) {
+		ui.Box(c).Size(1, 1).Draw(func(p *ui.Painter, _ ui.Rect) {
+			bounds = ComputeLayout(cloned, layout, p, &mc)
+		})
+	}, 1, 1, 1)
+	if bounds.Width() <= 0 || bounds.Height() <= 0 {
+		bounds = ComputeLayout(cloned, layout, nil, &mc)
+	}
+	worldW := max(bounds.Width(), 1) + rasterPadDIP*2
+	worldH := max(bounds.Height(), 1) + rasterPadDIP*2
+	return bounds, int(math.Ceil(float64(worldW))), int(math.Ceil(float64(worldH)))
+}
+
 func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette, visit func(*Node, [4]float32)) (*image.RGBA, int, int, error) {
 	if root == nil {
 		return nil, 0, 0, errors.New("cannot render nil mindmap")
@@ -158,22 +192,7 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette, visit
 	}
 
 	cloned := root.Clone()
-	var mc MeasureCache
-	var bounds Bounds
-	// Measure layout using a real Painter first so node widths match rendered text metrics.
-	_ = ui.Render(func(c *ui.Context) {
-		ui.Box(c).Size(1, 1).Draw(func(p *ui.Painter, _ ui.Rect) {
-			bounds = ComputeLayout(cloned, layout, p, &mc)
-		})
-	}, 1, 1, 1)
-	if bounds.Width() <= 0 || bounds.Height() <= 0 {
-		bounds = ComputeLayout(cloned, layout, nil, &mc)
-	}
-
-	worldW := max(bounds.Width(), 1) + rasterPadDIP*2
-	worldH := max(bounds.Height(), 1) + rasterPadDIP*2
-	pageW := max(int(math.Ceil(float64(worldW))), 1)
-	pageH := max(int(math.Ceil(float64(worldH))), 1)
+	bounds, pageW, pageH := measureExportMap(cloned, layout)
 
 	scale := min(
 		float32(2),

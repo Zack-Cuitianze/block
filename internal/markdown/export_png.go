@@ -1,0 +1,88 @@
+package markdown
+
+import (
+	"bytes"
+	"compress/zlib"
+	"context"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/draw"
+
+	"block/internal/model"
+)
+
+// A single PNG has one zlib stream, even when the renderer produces many
+// bands. Each compressed write becomes an IDAT chunk in that same stream.
+type pngStream struct{ bytes.Buffer }
+
+func (s *pngStream) chunk(kind string, data []byte) {
+	var field [4]byte
+	binary.BigEndian.PutUint32(field[:], uint32(len(data)))
+	s.Buffer.Write(field[:])
+	start := s.Len()
+	s.WriteString(kind)
+	s.Buffer.Write(data)
+	binary.BigEndian.PutUint32(field[:], crc32.ChecksumIEEE(s.Bytes()[start:]))
+	s.Buffer.Write(field[:])
+}
+
+func (s *pngStream) Write(data []byte) (int, error) {
+	s.chunk("IDAT", data)
+	return len(data), nil
+}
+
+func exportPNG(doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
+	return ExportPNGContext(context.Background(), doc, notePath, prefs)
+}
+
+func ExportPNGContext(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) ([]byte, error) {
+	prefs.Format = model.ExportPNG
+	r, err := NewExportRaster(ctx, doc, notePath, prefs)
+	if err != nil {
+		return nil, err
+	}
+	var out pngStream
+	out.WriteString("\x89PNG\r\n\x1a\n")
+	var header [13]byte
+	width := r.Width * exportScale
+	binary.BigEndian.PutUint32(header[:4], uint32(width))
+	binary.BigEndian.PutUint32(header[4:8], uint32(r.Height*exportScale))
+	header[8], header[9] = 8, 6 // 8-bit RGBA, non-interlaced
+	out.chunk("IHDR", header[:])
+	z, err := zlib.NewWriterLevel(&out, zlib.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	row := make([]byte, 1+width*4)
+	row[0] = 1 // PNG Sub filter
+	straight := &image.NRGBA{Pix: row[1:], Stride: width * 4, Rect: image.Rect(0, 0, width, 1)}
+	for top := 0; top < r.Height; top += r.BandHeight {
+		band, err := r.Band(ctx, top)
+		if err != nil {
+			return nil, err
+		}
+		opaque := band.Opaque()
+		for y := 0; y < band.Rect.Dy(); y++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if opaque {
+				copy(row[1:], band.Pix[y*band.Stride:])
+			} else {
+				draw.Draw(straight, straight.Rect, band, image.Pt(0, y), draw.Src)
+			}
+			for i := len(row) - 1; i >= 5; i-- {
+				row[i] -= row[i-4]
+			}
+			if _, err := z.Write(row); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := z.Close(); err != nil {
+		return nil, err
+	}
+	out.chunk("IEND", nil)
+	return out.Bytes(), nil
+}

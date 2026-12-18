@@ -126,7 +126,7 @@ func filmBuildDeco(sc *exportScene) {
 	imgIdx := 0
 	for i := range sc.blocks {
 		b := &sc.blocks[i]
-		if b.kind != model.BlockImage || b.img == nil || b.img.bitmap == nil {
+		if b.kind != model.BlockImage || b.img == nil || (b.img.bitmap == nil && b.img.paintMap == nil) {
 			continue
 		}
 		imgIdx++

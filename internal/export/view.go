@@ -27,7 +27,6 @@ const (
 	previewPadTop          = float32(36)
 	previewPadBottom       = float32(36)
 	exportPageWidth        = float32(816)
-	exportRasterScale      = float32(markdown.ExportScale)
 	watermarkDebounceDelay = 220 * time.Millisecond
 )
 
@@ -86,15 +85,13 @@ type Controller struct {
 	aiErr         string
 	aiCancel      context.CancelFunc
 
-	previewBitmap  *ui.Bitmap
-	previewW       int
-	previewH       int
+	preview        *paperPreview
+	previewScroll  ui.ScrollState
 	previewErr     string
 	previewRev     uint64
 	previewCancel  context.CancelFunc
 	previewRunning bool
 
-	previewCache  []previewCacheEntry
 	previewDocRev uint64
 
 	previewFontEpoch uint64
@@ -103,6 +100,7 @@ type Controller struct {
 	wordCount        int
 	sizeKey          exportSizeKey
 	sizeRunning      bool
+	sizeCancel       context.CancelFunc
 	sizeLabel        string
 
 	notice        string
@@ -275,8 +273,8 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.useSelection = preferSelection && c.selectionDoc != nil
 	c.wordCount = markdown.ExportWordCount(c.activeDocLocked())
 	c.previewDocRev++
-	c.previewCache = nil
-	c.previewBitmap, c.previewW, c.previewH = nil, 0, 0
+	c.preview = nil
+	c.previewScroll = ui.ScrollState{}
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
 	c.exportDataRev++
@@ -310,10 +308,12 @@ func (c *Controller) Close() {
 	c.flushWatermarkPendingLocked()
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
-	c.previewBitmap = nil
-	c.previewCache = nil
+	c.preview = nil
 	c.exportDataRev++
 	c.cachedExports = nil
+	if c.sizeCancel != nil {
+		c.sizeCancel()
+	}
 	if c.previewCancel != nil {
 		c.previewCancel()
 	}
@@ -342,19 +342,7 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 		return
 	}
 	wmChanged := c.watermark && formatSupportsWatermark(f) != formatSupportsWatermark(c.format)
-	densityChanged := false
-	if f == model.ExportPNG || c.format == model.ExportPNG {
-		if c.previewBitmap == nil || c.previewW <= 0 || c.previewH <= 0 {
-			densityChanged = true
-		} else if f == model.ExportPNG {
-			const maxSide = 32768
-			const maxPixels = int64(32 * 1024 * 1024)
-			densityChanged = c.previewW > maxSide || c.previewH > maxSide || int64(c.previewW)*int64(c.previewH) > maxPixels
-		} else {
-			fullW := int(exportPageWidth * exportRasterScale)
-			densityChanged = c.previewW < fullW-1
-		}
-	}
+	imageLayoutChanged := f == model.ExportPNG || c.format == model.ExportPNG
 	c.format = f
 	c.copied = false
 	c.notice = ""
@@ -363,7 +351,7 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	if formatSupportsAIDeco(f) {
 		c.ensureAIDecoLocked()
 	}
-	if wmChanged || densityChanged || c.aiDeco {
+	if wmChanged || imageLayoutChanged || c.aiDeco {
 		c.queuePreviewLocked()
 	}
 	c.mu.Unlock()
@@ -700,9 +688,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	showTitle := c.showTitle
 	watermark := c.watermark
 	watermarkText := c.watermarkText
-	bm := c.previewBitmap
-	pw := c.previewW
-	ph := c.previewH
+	preview := c.preview
 	previewErr := c.previewErr
 	notice := c.notice
 	savedPath := c.savedPath
@@ -749,14 +735,13 @@ func (c *Controller) Render(ctx *ui.Context) {
 			row.Gap(theme.GlassShellPad)
 		}
 		row.Children(func() {
-			c.renderStage(ctx, pal, bm, pw, ph, stageW, stageH, previewErr, title, metrics)
+			c.renderStage(ctx, pal, preview, stageW, stageH, previewErr, title, metrics)
 			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
 		})
 	})
 }
 
-// Long PNGs are downsampled to fit the output pixel budget. Use their
-// aspect ratio for layout, but keep the same paper width as shorter notes.
+// Keep the same paper width for all note lengths.
 func previewPaperSize(innerW float32, pw, ph int) (float32, float32) {
 	if pw <= 0 || ph <= 0 {
 		return 0, 0
@@ -827,7 +812,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	})
 }
 
-func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *paperPreview, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
 	glassShell := theme.GlassShellEnabled()
 	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
@@ -842,7 +827,10 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	}
 	innerW := max(0, viewportW-borderPad)
 	innerH := max(0, viewportH-borderPad)
-	drawW, drawH := previewPaperSize(innerW, pw, ph)
+	var drawW, drawH float32
+	if preview != nil {
+		drawW, drawH = previewPaperSize(innerW, preview.page.Width, preview.page.Height)
+	}
 	contentW := max(innerW, drawW+previewPadX*2)
 	contentH := max(innerH, drawH+padTop+previewPadBottom)
 
@@ -856,20 +844,20 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	}
 	stage.Children(func() {
 		ctx.Key("export-stage")
-		scroller := bui.ScrollBoth(ctx).Fill().Label(theme.Tr("预览区", "Preview"))
+		scroller := bui.ScrollBoth(ctx, &c.previewScroll).Fill().Label(theme.Tr("预览区", "Preview"))
 		bui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
 			inner := ui.Column(ctx).Size(contentW, contentH).Shrink(0).Center().
 				Padding(padTop, previewPadX, previewPadBottom, previewPadX)
 			inner.Children(func() {
-				if bm != nil && pw > 0 && ph > 0 {
+				if preview != nil && drawW > 0 {
 					paperWrap := bui.Elevate(
 						ui.Box(ctx.Key("export-preview-card")).Size(drawW, drawH).Shrink(0).
 							Transition(bui.SurfaceStageTransition()),
 						theme.ElevationDialog,
 					)
 					paperWrap.Children(func() {
-						ui.Image(ctx, bm).Size(drawW, drawH)
+						c.drawPreview(ctx, preview, drawW, drawH, c.previewScroll.Y-padTop, innerH)
 					})
 				} else if previewErr != "" {
 					errBox := ui.Box(ctx.Key("export-preview-err")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
@@ -1560,6 +1548,9 @@ type exportMetrics struct{ words, reading, size string }
 func (c *Controller) metricsLocked() exportMetrics {
 	key := exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}
 	if key != c.sizeKey {
+		if c.sizeCancel != nil {
+			c.sizeCancel()
+		}
 		c.sizeKey, c.sizeLabel = key, ""
 	}
 	if c.sizeLabel == "" && !c.sizeRunning && !c.previewRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil {
@@ -1585,10 +1576,14 @@ func (c *Controller) measureExportSize(key exportSizeKey) {
 	current := func() bool { return c.open && key == (exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}) }
 	if current() && !c.actionRunning {
 		req := c.requestLocked()
+		ctx, cancel := context.WithCancel(context.Background())
+		c.sizeCancel = cancel
 		c.mu.Unlock()
-		data, err := c.exportBytes(req, req.format)
+		data, err := c.exportBytesContext(ctx, req, req.format)
+		cancel()
 		c.mu.Lock()
-		if current() && key == c.sizeKey {
+		c.sizeCancel = nil
+		if current() && key == c.sizeKey && err != context.Canceled {
 			c.sizeLabel = "—"
 			if err == nil {
 				c.sizeLabel = bui.FormatBytesIEC(uint64(len(data)))

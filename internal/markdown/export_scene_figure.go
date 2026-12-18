@@ -190,10 +190,10 @@ func paintFigure(p *ui.Painter, b paintedBlock) {
 		if b.img != nil {
 			if b.imgRadius > 0.5 {
 				p.Clip(b.img.dst, b.imgRadius, func() {
-					p.ImageRegion(b.img.bitmap, b.img.src, b.img.dst, ui.ImageOptions{})
+					b.img.paint(p, b.img.dst)
 				})
 			} else {
-				p.ImageRegion(b.img.bitmap, b.img.src, b.img.dst, ui.ImageOptions{})
+				b.img.paint(p, b.img.dst)
 			}
 		} else if b.layout != nil {
 			_, th := b.layout.Size()
