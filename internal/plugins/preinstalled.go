@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,24 +18,40 @@ import (
 //go:embed scenes/*.scene.json
 var bundledScenes embed.FS
 
-const (
-	legacyOceanPalette = "ocean"
-	legacyOceanID      = "block-ocean"
-	legacyOceanPreset  = "ocean-salt"
-)
+// Retired built-in palettes and the store theme that replaced each. The list
+// belongs to the host, so a downloaded theme cannot opt itself into a migration.
+//
+//go:embed scenes/legacy-themes.json
+var legacyThemesJSON []byte
 
-// migrateLegacyTheme gives a profile that used the retired built-in ocean
-// palette the store theme once. Offline profiles retry on the next launch.
-// The marker lives outside the package so uninstalling never reinstalls it.
+type legacyTheme struct {
+	ID     string `json:"id"`
+	Legacy string `json:"legacy_palette"`
+	Preset string `json:"preset"`
+}
+
+// migrateLegacyTheme gives a profile that used a retired built-in palette
+// its store theme once. Offline profiles retry on the next launch. The marker
+// lives outside the package so uninstalling never reinstalls it.
 func (s *Supervisor) migrateLegacyTheme(catalog *StoreIndex) {
-	if s.cfg.LegacyPalette != legacyOceanPalette || catalog == nil {
+	var themes []legacyTheme
+	if s.cfg.LegacyPalette == "" || catalog == nil || json.Unmarshal(legacyThemesJSON, &themes) != nil {
 		return
 	}
-	marker := filepath.Join(s.store.DataRoot, ".preinstalled-"+legacyOceanID)
+	var def legacyTheme
+	for _, t := range themes {
+		if t.Legacy == s.cfg.LegacyPalette {
+			def = t
+		}
+	}
+	if def.ID == "" {
+		return
+	}
+	marker := filepath.Join(s.store.DataRoot, ".preinstalled-"+def.ID)
 	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	if _, err := os.Lstat(filepath.Join(s.store.AppsRoot, legacyOceanID)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(s.store.AppsRoot, def.ID)); !errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	if pair := s.displayPrefs().Themes; pair != nil {
@@ -45,7 +62,7 @@ func (s *Supervisor) migrateLegacyTheme(catalog *StoreIndex) {
 		}
 	}
 	for _, entry := range catalog.Apps {
-		if entry.ID != legacyOceanID || !entry.Verified || !IsOfficialRepo(entry.Repo) {
+		if entry.ID != def.ID || !entry.Verified || !IsOfficialRepo(entry.Repo) {
 			continue
 		}
 		s.mu.Lock()
@@ -61,7 +78,7 @@ func (s *Supervisor) migrateLegacyTheme(catalog *StoreIndex) {
 			inst, err := s.store.InstallEntry(ctx, entry)
 			if err != nil {
 				// Stay quiet: this was not asked for, and the next launch retries.
-				files.LogErrorf("migrate ocean theme: %v", err)
+				files.LogErrorf("migrate legacy theme: %v", err)
 				s.mu.Lock()
 				delete(s.storeInstalling, entry.ID)
 				s.mu.Unlock()
@@ -69,9 +86,9 @@ func (s *Supervisor) migrateLegacyTheme(catalog *StoreIndex) {
 				return
 			}
 			s.finishInstallAsync(entry.ID, inst, nil, func(id string) {
-				key := id + "/" + legacyOceanPreset
+				key := id + "/" + def.Preset
 				if err := errors.Join(s.SelectTheme(false, key), s.SelectTheme(true, key)); err != nil {
-					files.LogErrorf("migrate ocean theme: %v", err)
+					files.LogErrorf("migrate legacy theme: %v", err)
 				}
 				if err := os.Mkdir(marker, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 					files.LogErrorf("record migrated theme: %v", err)
