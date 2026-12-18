@@ -1605,7 +1605,13 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			rt = ui.Text(c.Key("rt"), plain).PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
 				MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 		} else if len(b.Spans) == 0 || plain == "" {
-			rt = ui.Text(c.Key("rt-empty"), "").PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+			var placeholder string
+			if b.Kind.IsHeading() && !readOnly && !s.notePreview {
+				if hint := s.emptyHintFor(b, false); hint != nil {
+					placeholder = hint.Text
+				}
+			}
+			rt = ui.Text(c.Key("rt-empty"), placeholder).SingleLine().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
 				MinHeight(fontSize * lh).TextColor(pal.Placeholder).FillWidth()
 			if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
 				selFill := pal.EditorSelectionBG()
@@ -1919,7 +1925,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	showEmptyHint := wrap.FocusWithin() || s.focusPending || (idx == 0 && s.isEmptyDocument())
 	var hint *emptyHintSpec
 	// IME preedit is visible before it becomes part of the block text.
-	if showEmptyHint && !st.Composing() {
+	if (showEmptyHint || (b.Kind.IsHeading() && !s.notePreview)) && !st.Composing() {
 		hint = s.emptyHintFor(b, deleteArmed)
 	}
 	multiSel := s.hasMultiBlockSelection()
