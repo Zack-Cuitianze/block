@@ -124,26 +124,10 @@ export async function loadEditor() {
 }
 
 export function editor(text, awareness, previews, launch, ready, failed, onSummaries, selfPeerId = '') {
-  const dock = document.getElementById('dock'),
-    tools = document.getElementById('tools')
-  const undo = tools.querySelector('[data-action=undo]'),
-    redo = tools.querySelector('[data-action=redo]')
   let currentText = text
   let currentAwareness = awareness
   let receive,
-    writable = false,
-    history = 0
-  function updateButtons() {
-    dock.hidden = !writable || !receive
-    undo.disabled = !(history & 1)
-    redo.disabled = !(history & 2)
-  }
-  for (const icon of tools.querySelectorAll('svg')) icon.setAttribute('viewBox', '0 0 24 24')
-  tools.addEventListener('pointerdown', (e) => e.preventDefault())
-  tools.addEventListener('click', (e) => {
-    const b = e.target.closest('button')
-    if (writable && b && !b.disabled) receive?.('action', b.dataset.action)
-  })
+    writable = false
   fitViewport()
   const local = Symbol('native-editor')
   const onTextObserve = (event, transaction) => {
@@ -161,13 +145,10 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         fn('document', currentText.toString())
         currentAwareness.attach((...args) => receive?.(...args))
         previews.changed()
-        updateButtons()
         const canvas = document.querySelector('#mygo canvas')
         canvas.setAttribute('aria-label', tr('笔记正文', 'Note content'))
         bindTouch(canvas)
-        for (const bar of [document.querySelector('header'), dock]) {
-          bindBarScroll(bar, canvas, (dy, precise) => receive?.('scroll', dy, precise))
-        }
+        bindBarScroll(document.querySelector('header'), canvas, (dy, precise) => receive?.('scroll', dy, precise))
         document.querySelector('#mygo textarea')?.setAttribute('aria-label', tr('笔记输入', 'Note input'))
         ready()
       },
@@ -187,10 +168,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
           } catch {}
         }
       },
-      history(value) {
-        history = value
-        updateButtons()
-      },
+      history() {},
       async preview(id, key) {
         const raw = await previews.load(key)
         receive?.('preview', id, raw)
@@ -231,7 +209,6 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
   const setEditable = (enabled) => {
     writable = enabled
     receive?.('access', writable)
-    updateButtons()
   }
   setEditable.jumpPeer = (clientID) => {
     if (clientID) receive?.('jumpPeer', clientID)
@@ -247,7 +224,6 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
       receive('access', writable)
       currentAwareness.attach((...args) => receive?.(...args))
       previews.changed()
-      updateButtons()
     }
   }
   return setEditable

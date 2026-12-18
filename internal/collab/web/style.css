@@ -25,12 +25,3 @@
 #folder-sidebar:not([hidden]) {
   display: flex;
 }
-#tools button {
-  @apply grid place-items-center size-12 shrink-0 rounded-full cursor-pointer hover:bg-hair active:bg-hair disabled:opacity-35 disabled:cursor-default;
-}
-#tools svg {
-  @apply size-5 fill-none stroke-current;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.85;
-}
