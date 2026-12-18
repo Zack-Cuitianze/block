@@ -215,30 +215,6 @@ func (s *Session) ClearFormattingOnSelection() {
 	}
 }
 
-func (s *Session) toggleHighlightOnSelection() {
-	if !s.hasNonEmptySelection() || s.doc == nil {
-		return
-	}
-	saw := false
-	allYellow := true
-	s.visitSelectionSpanRanges(func(_ *model.Block, spans *[]model.Span, lo, hi, _ int) bool {
-		saw = true
-		if !spansAllMatch(*spans, lo, hi, func(sp model.Span) bool { return sp.BGColor == "yellow" }) {
-			allYellow = false
-			return false
-		}
-		return true
-	})
-	if !saw {
-		return
-	}
-	target := "yellow"
-	if allYellow {
-		target = "default"
-	}
-	s.ApplyColorOnSelection(nil, &target)
-}
-
 func (s *Session) handleInlineFormatShortcut(mods ui.Modifiers, key ui.Key) bool {
 	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || s.hasMenuPopupOpen() || s.isAnyInputComposing() {
 		return false
@@ -260,7 +236,7 @@ func (s *Session) handleInlineFormatShortcut(mods ui.Modifiers, key ui.Key) bool
 		s.ToggleMarkOnSelection(model.MarkStrike)
 		return true
 	case mods == ui.Cmd|ui.Shift && key == ui.KeyH:
-		s.toggleHighlightOnSelection()
+		s.ApplyLastFormatColorsOnSelection()
 		return true
 	case mods == ui.Cmd|ui.Shift && key == ui.KeyBackslash:
 		s.ClearFormattingOnSelection()

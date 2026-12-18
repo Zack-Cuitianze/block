@@ -3975,6 +3975,7 @@ type selectionFormat struct {
 	start, end   Position
 	marks        model.Mark
 	link, fg, bg string
+	lastColored  model.LastFormatColors
 }
 
 // Toolbar buttons share a single pass over the selection. A scroll changes
@@ -4006,6 +4007,10 @@ func (s *Session) selectedFormat() selectionFormat {
 			}
 			if format.link == "" {
 				format.link = sp.Link
+			}
+			// Keep both colors from one span so mixed selections never invent a pair.
+			if sp.FGColor != "" || sp.BGColor != "" {
+				format.lastColored = model.LastFormatColors{TextColor: sp.FGColor, BackgroundColor: sp.BGColor}
 			}
 			if sp.FGColor != "" {
 				format.fg = sp.FGColor
@@ -4091,87 +4096,20 @@ func (s *Session) applyColorOnSelection(fgColor, bgColor *string, recordLast boo
 	if pushedUndo {
 		s.markDirty()
 		if recordLast {
-			s.recordLastFormatColors(fgColor, bgColor)
+			s.recordLastFormatColors(s.selectedFormat().lastColored)
 		}
 	}
 	return pushedUndo
 }
 
-func spanColorValue(name string) string {
-	if name == "default" {
-		return ""
-	}
-	return name
-}
-
-func (s *Session) selectionMatchesColorTarget(fgColor, bgColor *string) bool {
-	saw := false
-	allMatch := true
-	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		if !spansAllMatch(*targetSpans, lo, hi, func(sp model.Span) bool {
-			if fgColor != nil && sp.FGColor != spanColorValue(*fgColor) {
-				return false
-			}
-			if bgColor != nil && sp.BGColor != spanColorValue(*bgColor) {
-				return false
-			}
-			return true
-		}) {
-			allMatch = false
-			return false
-		}
-		saw = true
-		return true
-	})
-	return saw && allMatch
-}
-
-func (s *Session) selectionHasAnyColor() bool {
-	hasColor := false
-	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		pos := 0
-		for _, sp := range *targetSpans {
-			n := len([]rune(sp.Text))
-			s0, s1 := pos, pos+n
-			pos = s1
-			if s1 <= lo || s0 >= hi {
-				continue
-			}
-			if sp.FGColor != "" || sp.BGColor != "" {
-				hasColor = true
-				return false
-			}
-		}
-		return true
-	})
-	return hasColor
-}
-
-func (s *Session) recordLastFormatColors(fgColor, bgColor *string) {
-	var next model.LastFormatColors
-	if s.lastFormatColors != nil {
-		next = *s.lastFormatColors
-	}
-	if fgColor != nil {
-		if fg := normalizeFormatColorName(*fgColor, false); fg != "" {
-			next.TextColor = fg
-		}
-	}
-	if bgColor != nil {
-		if bg := normalizeFormatColorName(*bgColor, true); bg != "" {
-			next.BackgroundColor = bg
-		}
-	}
-	if next.TextColor == "" && next.BackgroundColor == "" {
+func (s *Session) recordLastFormatColors(colors model.LastFormatColors) {
+	next := normalizeLastFormatColors(&colors)
+	if next == nil || (s.lastFormatColors != nil && *s.lastFormatColors == *next) {
 		return
 	}
-	if s.lastFormatColors != nil && *s.lastFormatColors == next {
-		return
-	}
-	cp := next
-	s.lastFormatColors = &cp
+	s.lastFormatColors = next
 	if s.OnLastFormatColorsChange != nil {
-		s.OnLastFormatColorsChange(cp)
+		s.OnLastFormatColorsChange(*next)
 	}
 }
 
@@ -4182,23 +4120,20 @@ func (s *Session) ApplyLastFormatColorsOnSelection() bool {
 	if s.readOnly || s.doc == nil || !s.hasNonEmptySelection() {
 		return false
 	}
-	var fgPtr, bgPtr *string
-	if s.lastFormatColors != nil {
-		if fg := normalizeFormatColorName(s.lastFormatColors.TextColor, false); fg != "" {
-			fgPtr = &fg
-		}
-		if bg := normalizeFormatColorName(s.lastFormatColors.BackgroundColor, true); bg != "" {
-			bgPtr = &bg
-		}
-	}
-	if (fgPtr == nil && bgPtr == nil) || s.selectionMatchesColorTarget(fgPtr, bgPtr) {
-		if !s.selectionHasAnyColor() {
+	if current := s.selectedFormat().lastColored; current != (model.LastFormatColors{}) {
+		def := "default"
+		if !s.applyColorOnSelection(&def, &def, false) {
 			return false
 		}
-		def := "default"
-		return s.applyColorOnSelection(&def, &def, false)
+		s.recordLastFormatColors(current)
+		return true
 	}
-	return s.applyColorOnSelection(fgPtr, bgPtr, false)
+	if last := s.lastFormatColors; last != nil && ((last.TextColor != "" && last.TextColor != "default") || (last.BackgroundColor != "" && last.BackgroundColor != "default")) {
+		return s.applyColorOnSelection(&last.TextColor, &last.BackgroundColor, false)
+	}
+	// Preserve the original shortcut's yellow highlight on first use.
+	yellow := "yellow"
+	return s.applyColorOnSelection(nil, &yellow, true)
 }
 
 func (s *Session) selectionColors() (fgName, bgName string) {
