@@ -34,6 +34,13 @@ func (c *Controller) previewKeyLocked() string {
 		c.useSelection, c.format == model.ExportPNG, aiOn, c.aiDecoRev, c.previewFontEpoch, c.previewDocRev)
 }
 
+func (c *Controller) currentPNGPageLocked() *markdown.ExportRaster {
+	if c.format == model.ExportPNG && c.preview != nil && c.preview.key == c.previewKeyLocked() {
+		return c.preview.page
+	}
+	return nil
+}
+
 func (c *Controller) queuePreviewLocked() {
 	c.previewRev++
 	c.previewErr = ""

@@ -2,12 +2,14 @@ package markdown
 
 import (
 	"bytes"
-	"compress/zlib"
+	"compress/flate"
 	"context"
 	"encoding/binary"
+	"hash/adler32"
 	"hash/crc32"
 	"image"
 	"image/draw"
+	"io"
 	"math"
 	"runtime"
 	"sync"
@@ -16,8 +18,7 @@ import (
 	"block/internal/theme"
 )
 
-// A single PNG has one zlib stream, even when the renderer produces many
-// bands. Each compressed write becomes an IDAT chunk in that same stream.
+// A single PNG contains one zlib stream across all IDAT chunks.
 type pngStream struct{ bytes.Buffer }
 
 func (s *pngStream) chunk(kind string, data []byte) {
@@ -29,11 +30,6 @@ func (s *pngStream) chunk(kind string, data []byte) {
 	s.Buffer.Write(data)
 	binary.BigEndian.PutUint32(field[:], crc32.ChecksumIEEE(s.Bytes()[start:]))
 	s.Buffer.Write(field[:])
-}
-
-func (s *pngStream) Write(data []byte) (int, error) {
-	s.chunk("IDAT", data)
-	return len(data), nil
 }
 
 // PNGScale reserves two source pixels per display pixel for a 16 px label
@@ -73,6 +69,12 @@ func encodePNG(ctx context.Context, doc *model.Doc, notePath string, prefs model
 	if err != nil {
 		return nil, err
 	}
+	return r.PNG(ctx, small)
+}
+
+// PNG reuses the preview's immutable layout. Set density and strip height
+// on a private copy, since the preview may be scrolling at the same time.
+func (r ExportRaster) PNG(ctx context.Context, small bool) ([]byte, error) {
 	r.Scale = r.PNGScale()
 	if small {
 		r.Scale = (r.Scale + 1) / 2
@@ -85,48 +87,64 @@ func encodePNG(ctx context.Context, doc *model.Doc, notePath string, prefs model
 	width := r.Width * r.Scale
 	binary.BigEndian.PutUint32(header[:4], uint32(width))
 	binary.BigEndian.PutUint32(header[4:8], uint32(r.Height*r.Scale))
-	header[8], header[9] = 8, 6 // 8-bit RGBA, non-interlaced
+	// The full-canvas fill precedes all source-over drawing. Opaque paper
+	// needs no alpha channel, including for antialiased text and shadows.
+	channels := 4
+	header[8], header[9] = 8, 6
+	if r.scene.pal.Canvas.A == 255 {
+		channels = 3
+		header[9] = 2
+	}
 	out.chunk("IHDR", header[:])
-	z, err := zlib.NewWriterLevel(&out, zlib.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if err := writePNGBands(ctx, r, z); err != nil {
-		return nil, err
-	}
-	if err := z.Close(); err != nil {
+	if err := writePNGBands(ctx, &r, &out, channels); err != nil {
 		return nil, err
 	}
 	out.chunk("IEND", nil)
 	return out.Bytes(), nil
 }
 
-func writePNGBands(ctx context.Context, r *ExportRaster, z *zlib.Writer) error {
-	// The scene is read-only after layout. Render and filter alternate strips
-	// on two workers, then feed the single zlib stream in page order. Each
-	// unbuffered handoff keeps only one strip per worker plus the one being written.
+type pngBand struct {
+	compressed []byte
+	checksum   uint32
+	size       int
+	err        error
+}
+
+func writePNGBands(ctx context.Context, r *ExportRaster, out *pngStream, channels int) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
-	type part struct {
-		band *image.RGBA
-		err  error
-	}
+
+	// Each worker holds at most one raster and hands off only compressed
+	// bytes. Keep the working set bounded even for tall, high-density maps.
 	count := (r.Height + r.BandHeight - 1) / r.BandHeight
-	workers := min(2, runtime.GOMAXPROCS(0), count)
-	bands := make([]chan part, workers)
+	workers := min(3, runtime.GOMAXPROCS(0), count)
+	bands := make([]chan pngBand, workers)
 	for i := range bands {
-		out := make(chan part)
-		bands[i] = out
+		ch := make(chan pngBand)
+		bands[i] = ch
 		wg.Go(func() {
-			for index := i; index < count; index += workers {
-				band, err := r.Band(ctx, index*r.BandHeight)
-				if err == nil {
-					err = filterPNGBand(ctx, band)
-				}
+			var buf bytes.Buffer
+			z, err := flate.NewWriter(&buf, flate.BestSpeed)
+			if err != nil {
 				select {
-				case out <- part{band, err}:
+				case ch <- pngBand{err: err}:
+				case <-ctx.Done():
+				}
+				return
+			}
+			for index := i; index < count; index += workers {
+				buf.Reset()
+				z.Reset(&buf)
+				part := pngBand{}
+				img, err := r.Band(ctx, index*r.BandHeight)
+				if err == nil {
+					part, err = compressPNGBand(ctx, img, channels, index == count-1, z, &buf)
+				}
+				part.err = err
+				select {
+				case ch <- part:
 				case <-ctx.Done():
 					return
 				}
@@ -136,62 +154,93 @@ func writePNGBands(ctx context.Context, r *ExportRaster, z *zlib.Writer) error {
 			}
 		})
 	}
-	sub := []byte{1} // PNG Sub filter
+
+	// DEFLATE sync flushes end on byte boundaries. The next strip starts
+	// with an empty dictionary. Only the last strip ends the stream.
+	out.chunk("IDAT", []byte{0x78, 0x01})
+	var sum uint32 = 1
 	for index := range count {
-		var result part
 		select {
-		case result = <-bands[index%workers]:
+		case part := <-bands[index%workers]:
+			if part.err != nil {
+				return part.err
+			}
+			out.chunk("IDAT", part.compressed)
+			sum = appendAdler32(sum, part.checksum, part.size)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		if result.err != nil {
-			return result.err
-		}
-		band := result.band
-		for y := 0; y < band.Rect.Dy(); y++ {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if _, err := z.Write(sub); err != nil {
-				return err
-			}
-			row := band.Pix[y*band.Stride : (y+1)*band.Stride]
-			if _, err := z.Write(row); err != nil {
-				return err
-			}
-		}
 	}
+	var footer [4]byte
+	binary.BigEndian.PutUint32(footer[:], sum)
+	out.chunk("IDAT", footer[:])
 	return nil
 }
 
-// The raster owns its tightly packed pixel buffer. Work backwards in place
-// so each Sub delta sees the original pixel to its left. A flat run of paper
-// or node color becomes zero without subtracting four channels individually.
-func filterPNGBand(ctx context.Context, band *image.RGBA) error {
-	opaque := band.Opaque()
+// Adler-32 starts at (1,0). Each byte of the suffix adds the prefix's
+// accumulated low word (minus that initial 1) to the high word.
+func appendAdler32(prefix, suffix uint32, n int) uint32 {
+	const mod = 65521
+	extra := uint64(prefix&0xffff) + mod - 1
+	a := (extra + uint64(suffix&0xffff)) % mod
+	b := (uint64(prefix>>16) + uint64(suffix>>16) + uint64(n)*extra) % mod
+	return uint32(b<<16 | a)
+}
+
+func compressPNGBand(ctx context.Context, img *image.RGBA, channels int, last bool, z *flate.Writer, buf *bytes.Buffer) (pngBand, error) {
 	var straight *image.NRGBA
-	if !opaque {
-		straight = image.NewNRGBA(image.Rect(0, 0, band.Rect.Dx(), 1))
+	if channels == 4 && !img.Opaque() {
+		straight = image.NewNRGBA(image.Rect(0, 0, img.Rect.Dx(), 1))
 	}
-	for y := 0; y < band.Rect.Dy(); y++ {
+	sum := adler32.New()
+	w := io.MultiWriter(z, sum)
+	sub := []byte{1}
+	width := channels * img.Rect.Dx()
+	for y := range img.Rect.Dy() {
 		if err := ctx.Err(); err != nil {
-			return err
+			return pngBand{}, err
 		}
-		row := band.Pix[y*band.Stride : (y+1)*band.Stride]
-		if !opaque {
-			draw.Draw(straight, straight.Rect, band, image.Pt(0, y), draw.Src)
-			copy(row, straight.Pix)
+		row := img.Pix[y*img.Stride : (y+1)*img.Stride]
+		if straight != nil {
+			draw.Draw(straight, straight.Rect, img, image.Pt(0, y), draw.Src)
+			row = straight.Pix
 		}
-		for i := len(row) - 4; i >= 4; i -= 4 {
-			if binary.LittleEndian.Uint32(row[i:]) == binary.LittleEndian.Uint32(row[i-4:]) {
-				binary.LittleEndian.PutUint32(row[i:], 0)
-				continue
-			}
-			row[i] -= row[i-4]
-			row[i+1] -= row[i-3]
-			row[i+2] -= row[i-2]
-			row[i+3] -= row[i-1]
+		filterPNGRow(row, channels)
+		if _, err := w.Write(sub); err != nil {
+			return pngBand{}, err
+		}
+		if _, err := w.Write(row[:width]); err != nil {
+			return pngBand{}, err
 		}
 	}
-	return nil
+	var err error
+	if last {
+		err = z.Close()
+	} else {
+		err = z.Flush()
+	}
+	if err != nil {
+		return pngBand{}, err
+	}
+	return pngBand{compressed: bytes.Clone(buf.Bytes()), checksum: sum.Sum32(), size: (width + 1) * img.Rect.Dy()}, nil
+}
+
+// Subtract the preceding pixel in place. RGB output advances by three
+// bytes and never overwrites an unread pixel in the four-byte input.
+func filterPNGRow(row []byte, channels int) {
+	var prev uint32
+	for i, j := 0, 0; i < len(row); i, j = i+4, j+channels {
+		pixel := binary.LittleEndian.Uint32(row[i:])
+		if pixel == prev {
+			binary.LittleEndian.PutUint32(row[j:], 0)
+			continue
+		}
+		row[j] = byte(pixel) - byte(prev)
+		row[j+1] = byte(pixel>>8) - byte(prev>>8)
+		row[j+2] = byte(pixel>>16) - byte(prev>>16)
+		if channels == 4 {
+			row[j+3] = byte(pixel>>24) - byte(prev>>24)
+		}
+		prev = pixel
+	}
 }

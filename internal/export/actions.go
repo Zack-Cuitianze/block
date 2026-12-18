@@ -104,9 +104,13 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	cacheable := format == model.ExportMarkdown || !hasExportMedia(req.doc) && (format != model.ExportPNG || req.format == model.ExportPNG)
 	key := payloadKey{format, format == model.ExportPNG && req.smallPNG}
 	startEpoch := theme.FontEpoch()
+	var page *markdown.ExportRaster
 	if cacheable {
 		c.mu.Lock()
 		entry, ok := c.cachedExports[key]
+		if format == model.ExportPNG && c.previewFontEpoch == startEpoch && c.exportDataRev == req.exportDataRev {
+			page = c.currentPNGPageLocked()
+		}
 		current := c.exportDataRev == req.exportDataRev &&
 			entry.rev == req.exportDataRev &&
 			entry.fontEpoch == startEpoch
@@ -124,7 +128,9 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 	}
 	var raw []byte
 	var err error
-	if key.small {
+	if page != nil {
+		raw, err = page.PNG(ctx, key.small)
+	} else if key.small {
 		raw, err = markdown.ExportSmallPNGContext(ctx, req.doc, req.notePath, prefs)
 	} else if format == model.ExportPNG {
 		raw, err = markdown.ExportPNGContext(ctx, req.doc, req.notePath, prefs)

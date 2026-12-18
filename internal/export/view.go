@@ -1575,7 +1575,10 @@ func (c *Controller) syncSizeKeyLocked() {
 func (c *Controller) metricsLocked() exportMetrics {
 	c.syncSizeKeyLocked()
 	key := c.sizeKey
-	if c.sizeLabel == "" && !c.sizeRunning && (!c.previewRunning || c.format == model.ExportPNG) && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil {
+	// Start the PNG as soon as its first visible strip is ready. Remaining
+	// preview strips can paint in parallel using the same measured page.
+	if c.sizeLabel == "" && !c.sizeRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil &&
+		(!c.previewRunning || c.format == model.ExportPNG && c.currentPNGPageLocked() != nil) {
 		c.sizeRunning = true
 		if c.format == model.ExportPNG {
 			go c.measureExportSize(key)
