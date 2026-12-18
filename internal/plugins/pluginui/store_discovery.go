@@ -22,7 +22,8 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 			cards = append(cards, card)
 		}
 	}
-	if len(cards) == 0 {
+	featured := storeFeaturedCards(ctrl)
+	if len(cards) == 0 && len(featured) == 0 {
 		return
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
@@ -33,9 +34,13 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 		return cards[i].entry.ID < cards[j].entry.ID
 	})
 	pal := theme.Ocean()
+	title := theme.Tr("最近更新", "Recently updated")
+	if len(featured) > 0 {
+		title = theme.Tr("精选与最近更新", "Featured and updated")
+	}
 	ui.Column(c.Key("app-store-new")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, theme.Tr("最近更新", "Recently updated")).FontSize(theme.FontHeading).
+			ui.Text(c, title).FontSize(theme.FontHeading).
 				FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID: "app-store-new-all", Label: theme.Tr("查看全部", "View all"), Style: bui.ButtonGhost,
@@ -49,6 +54,28 @@ func renderStoreNewArrivals(c *ui.Context, ctrl *Controller, view *storeViewSnap
 		})
 		grid := ui.Column(c.Key("app-store-new-grid")).FillWidth().MinWidth(0).Gap(theme.Space10)
 		width := grid.Bounds().W
+		if len(featured) > 0 {
+			shown := cards[:min(2, len(cards))]
+			wide := width <= 0 || width >= 3*theme.StoreNewCardMinWidth+2*theme.Space10
+			grid.Children(func() {
+				ui.Row(c.Key("app-store-new-row-featured")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+					renderStoreFeaturedCard(c, ctrl, featured, locale, installingID, onSelectTab)
+					if wide {
+						for _, card := range shown {
+							renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+						}
+					}
+				})
+				if !wide && len(shown) > 0 {
+					ui.Row(c.Key("app-store-new-row-recent")).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+						for _, card := range shown {
+							renderStoreNewCard(c, ctrl, card, locale, installingID, onSelectTab)
+						}
+					})
+				}
+			})
+			return
+		}
 		cols := 2
 		if width > 0 && width < 2*theme.StoreNewCardMinWidth+theme.Space10 {
 			cols = 1
