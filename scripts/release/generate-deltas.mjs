@@ -31,6 +31,13 @@ import { compareVersions, gh, REPO, ROOT, versionFromTag } from "./select-releas
 const VALID_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1", CHUNK_FORMAT]);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SHA256_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
+// These stable clients predate indexed patches. A rolling list of stable
+// releases would silently drop them as soon as newer builds are promoted.
+const EXACT_ONLY_STABLES = ["1.0.1153", "1.0.1088", "1.0.1085", "1.0.1072"];
+// Long steps keep cumulative downloads small. Count published builds, since
+// cancelled builds leave gaps in version numbers. With two recent nightlies,
+// one current stable and the chunk archive this fits 10 slots per platform.
+const NIGHTLY_BRIDGES = [5, 16];
 
 function warn(msg) {
   const safe = String(msg || "").replace(/[\r\n]+/g, " ");
@@ -130,6 +137,7 @@ export async function selectBaselineReleases({
   fromTags = [],
   maxNightly = 2,
   maxStable = 1,
+  withBridges = false,
 } = {}) {
   const assetName = DELTA_TARGET_ASSETS[target];
   if (!assetName) throw new Error(`Unsupported delta target: ${target}`);
@@ -194,7 +202,7 @@ export async function selectBaselineReleases({
         stables.push(item);
       }
     }
-    const enoughNightly = nightlies.length >= maxNightly;
+    const enoughNightly = nightlies.length >= (withBridges ? Math.max(maxNightly, ...NIGHTLY_BRIDGES) : maxNightly);
     const enoughStable = stables.length >= maxStable;
     if ((enoughNightly && enoughStable) || batch.length < 100) break;
   }
@@ -205,6 +213,27 @@ export async function selectBaselineReleases({
   const dedup = new Map();
   for (const item of [...nightlies.slice(0, maxNightly), ...stables.slice(0, maxStable)]) {
     if (!dedup.has(item.tag)) dedup.set(item.tag, item);
+  }
+  if (withBridges) {
+    for (const distance of NIGHTLY_BRIDGES) {
+      const item = nightlies[distance - 1];
+      if (item) dedup.set(item.tag, item);
+    }
+    for (const version of EXACT_ONLY_STABLES) {
+      if (compareVersions(version, toVersion) >= 0) continue;
+      const tag = "v" + version;
+      if (dedup.has(tag)) continue;
+      const known = stables.find((item) => item.tag === tag);
+      if (known) {
+        dedup.set(tag, known);
+        continue;
+      }
+      const release = await fetchReleaseByTag(repo, tag);
+      const asset = findAssetOnRelease(release, assetName);
+      if (asset && !release.draft && !release.prerelease && release.tag_name === tag) {
+        dedup.set(tag, { tag, version, prerelease: false, asset });
+      }
+    }
   }
   return Array.from(dedup.values()).sort((a, b) => compareVersions(b.version, a.version));
 }
@@ -546,9 +575,7 @@ export async function generateDeltas({
   repo = REPO,
   withChunks = false,
   maxNightly = 2,
-  // Bridge the four stable builds that understand only exact-base patches.
-  // New clients can always use the index, regardless of these limits.
-  maxStable = withChunks ? 4 : 1,
+  maxStable = 1,
   uploadToTag = "",
 } = {}) {
   const assetName = DELTA_TARGET_ASSETS[target];
@@ -583,6 +610,7 @@ export async function generateDeltas({
       fromTags,
       maxNightly,
       maxStable,
+      withBridges: withChunks,
     });
 
     // This is built from the exact target on the packaging runner. Backfills

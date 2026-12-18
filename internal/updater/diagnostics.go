@@ -278,6 +278,11 @@ var allowedUpdaterLogKV = map[string]bool{
 	"format":              true,
 	"apply_mode":          true,
 	"delta_bytes":         true,
+	"transfer_bytes":      true,
+	"downloaded_bytes":    true,
+	"reused_bytes":        true,
+	"ranges":              true,
+	"hops":                true,
 	"full_bytes":          true,
 }
 

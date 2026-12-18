@@ -71,7 +71,7 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 	gaps, err := bpatch.ReuseChunks(ctx, f, sel.BasePath, sel.ExpectedHdr, installer, size, tail)
 	if err != nil {
 		if errors.Is(err, bpatch.ErrIncompatibleInstaller) {
-			return 0, errChunksUnavailable
+			return 0, fmt.Errorf("%w: installer changed", errChunksUnavailable)
 		}
 		return 0, err
 	}
@@ -81,6 +81,7 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 		total += gap.End - gap.Start
 	}
 	if total >= size || total >= fullSize {
+		logInfo("download.delta_chunks_skipped", "asset", delta.Name, "transfer_bytes", total, "reused_bytes", size-total, "full_bytes", fullSize)
 		return 0, errChunksUnavailable
 	}
 	logInfo("download.delta_chunks", "asset", delta.Name, "transfer_bytes", total, "reused_bytes", size-total, "ranges", len(gaps))

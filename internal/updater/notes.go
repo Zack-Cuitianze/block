@@ -104,6 +104,14 @@ func (d DeltaAsset) EffectiveSHA256() string {
 	return normalizeSHA256Hex(raw)
 }
 
+// A historical patch is only usable as an intermediate step. Its canonical
+// URL and both versions are derived from the allowlisted asset name.
+type deltaLink struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 // ReleaseEntry represents one published version in updates/feed.json or GitHub Releases.
 type ReleaseEntry struct {
 	signedMirror bool           // Set only after signature verification, never restored from JSON.
@@ -118,6 +126,7 @@ type ReleaseEntry struct {
 	En           LocalizedNotes `json:"en"`
 	Assets       []ReleaseAsset `json:"assets,omitempty"`
 	Deltas       []DeltaAsset   `json:"deltas,omitempty"`
+	DeltaHistory []deltaLink    `json:"delta_history,omitempty"`
 }
 
 // IsNightly reports whether this release entry is marked as a nightly prerelease.

@@ -210,9 +210,10 @@ type deltaSelection struct {
 	Delta       DeltaAsset
 	BasePath    string
 	ExpectedHdr bpatch.Header
+	Prefix      []DeltaAsset
 }
 
-// Prefer a small exact-base patch, then reuse matching blocks from any build
+// Prefer a direct patch, then a chain of exact patches, then matching blocks
 // regardless of the installed release channel or distance to the target.
 func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersion string) ([]deltaSelection, string) {
 	if len(entry.Deltas) == 0 || asset.Size <= 0 {
@@ -306,6 +307,7 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 
 	fullAssetSHA := asset.EffectiveSHA256()
 	var best, chunks *DeltaAsset
+	finals := make(map[string]*DeltaAsset)
 	for i := range candidates {
 		d := &candidates[i]
 		// Linux AppImage delta restores the exact official full AppImage file.
@@ -316,6 +318,7 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 			chunks = d
 			continue
 		}
+		finals[d.FromVersion] = d
 		if d.FromSHA256 != baseHex {
 			continue
 		}
@@ -329,6 +332,10 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 			best = d
 		}
 	}
+	var prefix []DeltaAsset
+	if best == nil {
+		best, prefix = planDeltaChain(entry, asset, currentVersion, finals)
+	}
 	var selected []deltaSelection
 	for _, d := range []*DeltaAsset{best, chunks} {
 		if d == nil {
@@ -338,8 +345,9 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 		codec, _ := deltaFormatCodec(d.Format)
 		from, _ := decodeSHA256Hex32(d.FromSHA256)
 		to, _ := decodeSHA256Hex32(d.ToSHA256)
-		selected = append(selected, deltaSelection{Delta: *d, BasePath: basePath,
+		selected = append(selected, deltaSelection{Delta: *d, BasePath: basePath, Prefix: prefix,
 			ExpectedHdr: bpatch.Header{Codec: codec, Kind: kind, FromSHA256: from, ToSHA256: to}})
+		prefix = nil
 	}
 	if len(selected) == 0 {
 		return nil, "no_baseline_match"
@@ -392,40 +400,16 @@ func verifyDeltaDigestAgainstOfficialGitHub(ctx context.Context, entry ReleaseEn
 	return nil
 }
 
-func downloadAndApplyDelta(
-	ctx context.Context,
-	dataDir string,
-	entry ReleaseEntry,
-	asset ReleaseAsset,
-	sel *deltaSelection,
-	mode SourceMode,
-	mirrorHint, githubHint ChannelProbe,
-	onProgress DownloadProgressCallback,
-	commitGuard ...func(commit func() error) error,
-) (*VerifiedRecord, error) {
-	if sel == nil {
-		return nil, errors.New("missing delta selection")
-	}
+func downloadDeltaPatch(
+	ctx context.Context, entry ReleaseEntry, asset ReleaseAsset, sel *deltaSelection, patchPartPath string,
+	mode SourceMode, mirrorHint, githubHint ChannelProbe, onProgress DownloadProgressCallback,
+) (int64, string, error) {
 	delta := sel.Delta
 	expectedPatchSHA := delta.EffectiveSHA256()
 	cands := downloadCandidates(delta.DownloadURL, delta.COSPath, mode, mirrorHint, githubHint)
 	if len(cands) == 0 {
-		return nil, errors.New("untrusted delta download URL")
+		return 0, "", errors.New("untrusted delta download URL")
 	}
-
-	verDir := filepath.Join(updatesRoot(dataDir), entry.Version)
-	if err := os.MkdirAll(verDir, 0o700); err != nil {
-		return nil, err
-	}
-	markMacNeverIndex(updatesRoot(dataDir))
-	markMacNeverIndex(verDir)
-
-	tempDir, err := os.MkdirTemp(verDir, ".delta-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tempDir)
-	patchPartPath := filepath.Join(tempDir, delta.Name)
 
 	logInfo("download.delta_start",
 		"version", entry.Version,
@@ -443,7 +427,7 @@ func downloadAndApplyDelta(
 	for idx, cand := range cands {
 		if ctx.Err() != nil {
 			_ = os.Remove(patchPartPath)
-			return nil, ctx.Err()
+			return 0, "", ctx.Err()
 		}
 		_ = os.Remove(patchPartPath)
 		started := time.Now()
@@ -451,7 +435,7 @@ func downloadAndApplyDelta(
 		if delta.Format == bpatch.FormatChunks {
 			transferSize, err = downloadChunkPatch(ctx, cand, patchPartPath, sel, asset.Size, onProgress)
 			if errors.Is(err, errChunksUnavailable) {
-				return nil, err
+				return 0, "", err
 			}
 		} else {
 			err = downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress)
@@ -465,21 +449,94 @@ func downloadAndApplyDelta(
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			_ = os.Remove(patchPartPath)
-			return nil, ctx.Err()
+			return 0, "", ctx.Err()
 		}
 		_, sanErr := classifyNetworkError(err, 0)
 		logWarn("download.delta_source_failover", "attempt", idx+1, "asset", delta.Name, "channel", cand.Channel, "elapsed_ms", elapsedMs, "err", sanErr)
 		lastErr = err
 	}
 	if lastErr != nil {
-		return nil, lastErr
+		return 0, "", lastErr
 	}
 
 	if usedChannel == ChannelMirror && !entry.signedMirror {
 		if verifyErr := verifyDeltaDigestAgainstOfficialGitHub(ctx, entry, delta); verifyErr != nil {
-			return nil, verifyErr
+			return 0, "", verifyErr
 		}
 	}
+
+	return transferSize, usedChannel, nil
+}
+
+func downloadAndApplyDelta(
+	ctx context.Context,
+	dataDir string,
+	entry ReleaseEntry,
+	asset ReleaseAsset,
+	sel *deltaSelection,
+	mode SourceMode,
+	mirrorHint, githubHint ChannelProbe,
+	onProgress DownloadProgressCallback,
+	commitGuard ...func(commit func() error) error,
+) (*VerifiedRecord, error) {
+	if sel == nil {
+		return nil, errors.New("missing delta selection")
+	}
+	delta := sel.Delta
+	expectedPatchSHA := delta.EffectiveSHA256()
+	verDir := filepath.Join(updatesRoot(dataDir), entry.Version)
+	if err := os.MkdirAll(verDir, 0o700); err != nil {
+		return nil, err
+	}
+	markMacNeverIndex(updatesRoot(dataDir))
+	markMacNeverIndex(verDir)
+
+	tempDir, err := os.MkdirTemp(verDir, ".delta-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tempDir)
+	patchPartPath := filepath.Join(tempDir, delta.Name)
+
+	applyBase := sel.BasePath
+	var prefixBytes int64
+	for _, d := range sel.Prefix {
+		prefixBytes += d.Size
+	}
+	total := prefixBytes + delta.Size
+	progress := func(offset int64) DownloadProgressCallback {
+		if onProgress == nil || len(sel.Prefix) == 0 {
+			return onProgress
+		}
+		return func(done, _ int64, speed float64, channel string, preparing bool) {
+			onProgress(offset+done, total, speed, channel, preparing && offset+done == total)
+		}
+	}
+	if len(sel.Prefix) > 0 {
+		logInfo("download.delta_chain", "version", entry.Version, "hops", len(sel.Prefix)+1,
+			"transfer_bytes", total, "full_bytes", asset.Size)
+	}
+	var offset int64
+	for i, d := range sel.Prefix {
+		_, _, _, to, _ := parseDeltaAssetName(d.Name)
+		intermediate := ReleaseEntry{Tag: "v" + to, Version: to, Channel: entry.Channel, Prerelease: entry.Prerelease}
+		path := filepath.Join(tempDir, d.Name)
+		if _, _, err := downloadDeltaPatch(ctx, intermediate, asset, &deltaSelection{Delta: d}, path,
+			mode, mirrorHint, githubHint, progress(offset)); err != nil {
+			return nil, err
+		}
+		applyBase, err = applyIntermediate(ctx, tempDir, applyBase, path, i, sel.ExpectedHdr.Kind)
+		if err != nil {
+			return nil, err
+		}
+		offset += d.Size
+	}
+	transferSize, usedChannel, err := downloadDeltaPatch(ctx, entry, asset, sel, patchPartPath,
+		mode, mirrorHint, githubHint, progress(offset))
+	if err != nil {
+		return nil, err
+	}
+	transferSize += offset
 
 	hdr, err := bpatch.ReadHeaderFile(patchPartPath)
 	if err != nil {
@@ -521,7 +578,7 @@ func downloadAndApplyDelta(
 		markMacNeverIndex(stage)
 
 		nextBundle := filepath.Join(stage, "next.bundle")
-		gotToHex, err := bpatch.ApplyMacBundle(patchPartPath, sel.BasePath, nextBundle, &sel.ExpectedHdr)
+		gotToHex, err := bpatch.ApplyMacBundle(patchPartPath, applyBase, nextBundle, &sel.ExpectedHdr)
 		if err != nil {
 			return nil, fmt.Errorf("apply macOS delta failed: %w", err)
 		}
@@ -593,7 +650,7 @@ func downloadAndApplyDelta(
 
 	case "windows":
 		nextExeTmp := filepath.Join(tempDir, deltaWindowsStagedName)
-		gotToHex, err := bpatch.ApplyFile(patchPartPath, sel.BasePath, nextExeTmp, &sel.ExpectedHdr)
+		gotToHex, err := bpatch.ApplyFile(patchPartPath, applyBase, nextExeTmp, &sel.ExpectedHdr)
 		if err != nil {
 			return nil, fmt.Errorf("apply Windows delta failed: %w", err)
 		}
@@ -645,7 +702,7 @@ func downloadAndApplyDelta(
 
 	case "linux":
 		nextAppImageTmp := filepath.Join(tempDir, asset.Name)
-		gotToHex, err := bpatch.ApplyFile(patchPartPath, sel.BasePath, nextAppImageTmp, &sel.ExpectedHdr)
+		gotToHex, err := bpatch.ApplyFile(patchPartPath, applyBase, nextAppImageTmp, &sel.ExpectedHdr)
 		if err != nil {
 			return nil, fmt.Errorf("apply Linux AppImage delta failed: %w", err)
 		}

@@ -565,8 +565,41 @@ function selectSortedReleases(
   }
 
   return Array.from(byVersion.entries())
-    .sort(([a], [b]) => compareVersions(b, a))
-    .slice(0, MAX_FEED_RELEASES);
+    .sort(([a], [b]) => compareVersions(b, a));
+}
+
+// Work backwards from the verified patches of the head release. Every edge
+// points to a newer version, so a single pass finds the cheapest complete
+// route for every earlier build. Keep one edge per source, never an entire
+// path per source. The changelog window is unrelated to patch availability.
+function deltaHistory(sorted, latest, repo) {
+  const limits = new Map(latest.assets.map((a) => [a.name, a.size]));
+  const routes = new Map();
+  for (const d of latest.deltas) {
+    if (d.from_version === CHUNK_BASELINE) continue;
+    routes.set(d.asset + "/" + d.from_version, { bytes: d.size });
+  }
+  for (const [version, release] of sorted.slice(1)) {
+    if (release.tag_name !== "v" + version) continue;
+    for (const a of release.assets || []) {
+      const patch = parseDeltaAssetName(a.name);
+      if (!patch || patch.toVersion !== version || patch.fromVersion === CHUNK_BASELINE ||
+          compareVersions(patch.fromVersion, version) >= 0) continue;
+      const next = routes.get(patch.asset + "/" + version);
+      if (!next) continue;
+      const size = Number(a.size);
+      const sha256 = extractSha256(a);
+      if (!sha256 || !Number.isSafeInteger(size) || size < BPATCH_HEADER_SIZE ||
+          a.browser_download_url !== `https://github.com/${repo}/releases/download/v${version}/${a.name}`) continue;
+      const key = patch.asset + "/" + patch.fromVersion;
+      const bytes = next.bytes + size;
+      const old = routes.get(key);
+      // Always prefer a direct verified patch when one is available.
+      if (bytes >= (limits.get(patch.asset) || 0) || (old && (!old.link || old.bytes <= bytes))) continue;
+      routes.set(key, { bytes, link: { name: a.name, size, sha256 } });
+    }
+  }
+  return Array.from(routes.values(), (r) => r.link).filter(Boolean);
 }
 
 export function buildFeedFromReleases(
@@ -587,7 +620,7 @@ export function buildFeedFromReleases(
   });
 
   const coveredPlatforms = new Set();
-  const releases = sorted.map(([version, release], index) => {
+  const releases = sorted.slice(0, MAX_FEED_RELEASES).map(([version, release], index) => {
     const tag = String(release.tag_name || "").trim() || `v${version}`;
     const parsed = parseReleaseBody(release.body);
     const matchingFallbackHashes = !fallbackHashesTag || tag === fallbackHashesTag ? fallbackHashes : {};
@@ -643,6 +676,10 @@ export function buildFeedFromReleases(
   });
 
   const latest = releases[0] || null;
+  if (latest?.deltas?.length) {
+    const history = deltaHistory(sorted, latest, repo);
+    if (history.length) latest.delta_history = history;
+  }
   return {
     schema_version: 1,
     repo,
@@ -659,6 +696,7 @@ export function formatFeedJson(feed) {
 
 export function fetchGithubReleases(repo = REPO, { includePrerelease = false, preserveStableTop = false } = {}) {
   const byVersion = new Map();
+  const history = [];
   const trimToTop = () => {
     if (byVersion.size <= MAX_FEED_RELEASES * 2) return;
     const allVersions = Array.from(byVersion.keys()).sort((a, b) => compareVersions(b, a));
@@ -674,8 +712,12 @@ export function fetchGithubReleases(repo = REPO, { includePrerelease = false, pr
         }
       }
     }
-    for (const key of byVersion.keys()) {
-      if (!keepSet.has(key)) byVersion.delete(key);
+    for (const [key, release] of byVersion) {
+      if (keepSet.has(key)) continue;
+      const assets = (release.assets || []).filter((a) => isDeltaAsset(a.name))
+        .map(({ name, size, digest, browser_download_url }) => ({ name, size, digest, browser_download_url }));
+      if (assets.length) history.push({ tag_name: release.tag_name, prerelease: release.prerelease, assets });
+      byVersion.delete(key);
     }
   };
   for (let page = 1; ; page += 1) {
@@ -693,7 +735,7 @@ export function fetchGithubReleases(repo = REPO, { includePrerelease = false, pr
     trimToTop();
     if (batch.length < 100) break;
   }
-  return Array.from(byVersion.values());
+  return [...byVersion.values(), ...history];
 }
 
 export function fetchGithubReleaseByTag(tag, repo = REPO) {
