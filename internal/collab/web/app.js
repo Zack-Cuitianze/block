@@ -149,12 +149,12 @@ function attachDocListener(targetDoc) {
 }
 attachDocListener(doc)
 
-function showHint(msg) {
+function showHint(msg, persistent = false) {
   const el = byId('hint')
   if (!el) return
   clearTimeout(hintTimer)
   el.textContent = msg
-  if (msg) {
+  if (msg && !persistent) {
     hintTimer = setTimeout(() => {
       el.textContent = ''
     }, 3200)

@@ -95,8 +95,16 @@ function imageDocument({ url }) {
 
 export function bindClipboard(input, previews, showHint, command) {
   let active, handled, token, imageMarker, generation = 0
-  let selectedKey, staged, stagedSource, lightbox
+  let selectedKey, staged, stagedSource, lightbox, preparing = false
   const secureWrite = navigator.clipboard?.write && window.ClipboardItem
+
+  function endPreparation() {
+    if (preparing) showHint('')
+    preparing = false
+  }
+  // After leaving the page the user may have copied something elsewhere.
+  // Keep warming the cache, but never overwrite that clipboard on return.
+  window.addEventListener('blur', endPreparation)
 
   // One selected image at most. Do not decode every preview a second time
   // during scrolling. A change of selection or note invalidates the load.
@@ -112,6 +120,7 @@ export function bindClipboard(input, previews, showHint, command) {
     staged = stagedSource = selectedKey = null
   }
   previews.paused = () => {
+    endPreparation()
     clearImage()
     token = imageMarker = null
     lightbox = false
@@ -195,6 +204,7 @@ export function bindClipboard(input, previews, showHint, command) {
       if (active || !event.clipboardData) return
       event.preventDefault()
       event.stopImmediatePropagation()
+      endPreparation()
       generation++
       active = event
       handled = false
@@ -213,6 +223,13 @@ export function bindClipboard(input, previews, showHint, command) {
     }, true)
   }
   input.addEventListener('paste', (event) => {
+    // The OS still holds the previous clipboard while files are in flight.
+    // Pasting it now would replace the selected blocks with stale content.
+    if (preparing) {
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      return
+    }
     // A same-editor paste can recover layout and table selections without
     // decoding megabytes of data URLs in the WASM event handler.
     if (!token || !event.clipboardData) return
@@ -241,10 +258,13 @@ export function bindClipboard(input, previews, showHint, command) {
 
   function copySelection(id, plain, md, fragment, json, cutting) {
     handled = true
+    endPreparation()
     const seq = ++generation, room = previews.generation
     const current = () => seq === generation && room === previews.generation
     const fail = () => {
-      if (current()) showHint(tr('未能复制全部文件，已保留原内容', 'Could not copy all files. The original content is unchanged.'))
+      if (!current()) return
+      preparing = false
+      showHint(tr('未能复制全部文件，已保留原内容', 'Could not copy all files. The original content is unchanged.'))
     }
     try {
       if (!id) return write({ plain, md, html: fragment })
@@ -281,7 +301,8 @@ export function bindClipboard(input, previews, showHint, command) {
         return false
       }
       const trusted = active?.isTrusted ?? true
-      showHint(tr('正在准备所选文件…', 'Preparing selected files…'))
+      preparing = true
+      showHint(tr('正在准备所选文件…', 'Preparing selected files…'), true)
       const prepare = async () => {
         while (current() && sources.length < items.length) {
           const group = items.slice(sources.length, sources.length + 4)
@@ -289,7 +310,9 @@ export function bindClipboard(input, previews, showHint, command) {
             append(source)
         }
         if (!current() || !previews.online) return
-        if (!cutting && trusted && document.hasFocus() && write(build())) showHint('')
+        const canWrite = preparing && !cutting && trusted && document.hasFocus()
+        preparing = false
+        if (canWrite && write(build())) showHint('')
         else showHint(cutting
           ? tr('文件已就绪，请再次剪切', 'Files are ready. Cut again.')
           : tr('文件已就绪，请再次复制', 'Files are ready. Copy again.'))
