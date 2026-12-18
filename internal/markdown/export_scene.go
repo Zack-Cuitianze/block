@@ -31,6 +31,7 @@ type metaScene struct {
 }
 
 type titleScene struct {
+	mono *monoMasthead
 	present      bool
 	x, y, w      float32
 	textX, textY float32
@@ -403,6 +404,21 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 	pal, legacy := resolveExportPaper(prefs)
 	if !legacy && prefs.Format == model.ExportPNG && pal.Theme == model.ExportThemeMono {
 		pal.monoLayout = prefs.MonoLayout.Normalized()
+		pal.Style.Ornaments = nil
+		pal.PadLeft = min(pal.PadRight, float32(resolveExportWidth(prefs))*0.13)
+		pal.PadRight = pal.PadLeft
+		switch pal.monoLayout {
+		case model.MonoB:
+			pal.Style.Title.Center = true
+			pal.Style.Title.Track = 0.1
+			pal.Canvas = rgbHex(0xfffdf9)
+		case model.MonoC:
+			pal.Canvas = rgbHex(0xffffff)
+			pal.TitleFamily, pal.HeadingFamily, pal.BodyFamily = fontSans, fontSans, fontSans
+			pal.Style.Title.Weight = 800
+			pal.TitleSize = 46
+		}
+		pal.InnerCanvas = pal.Canvas
 		pal.Style.NoTitleBar = NoTitleBarStyle{}
 		pal.Style.Sub.Prefix = ""
 		pal.Style.List.Number = NumberArabic
@@ -558,7 +574,11 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 		sc.contentWidth = contentW
 
 		y := padTop
-		if showTitle {
+		if showTitle && pal.monoLayout != "" {
+			var advance float32
+			sc.title, advance = buildMonoMasthead(pal, vars, title, padLeft, y, contentW, now, prefs.AIDecoData)
+			y += advance
+		} else if showTitle {
 			if !legacy {
 				if ms, adv := buildMetaScene(pal, vars, padLeft, y, contentW); ms.present {
 					sc.meta = ms

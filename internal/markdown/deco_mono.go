@@ -113,7 +113,7 @@ func monoScene(sc *exportScene) {
 	}
 
 	// 2. Short rule + Chinese uppercase date below title.
-	if sc.showTitle && sc.title.present {
+	if sc.showTitle && sc.title.present && sc.title.mono == nil {
 		now := sc.now
 		if now.IsZero() {
 			now = time.Now()
@@ -151,7 +151,7 @@ func monoScene(sc *exportScene) {
 	}
 
 	// 3. Drop cap on the first paragraph after the title.
-	if sc.showTitle && len(sc.blocks) > 0 && sc.blocks[0].kind == model.BlockParagraph && len(sc.blocks[0].rawSpans) > 0 {
+	if sc.pal.monoLayout != model.MonoC && sc.showTitle && len(sc.blocks) > 0 && sc.blocks[0].kind == model.BlockParagraph && len(sc.blocks[0].rawSpans) > 0 {
 		if dc := buildMonoDropCap(sc, 0, ink); dc != nil {
 			data.dropCap = dc
 		}
@@ -333,7 +333,10 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 	// Running header
 	if sc.pal.monoLayout != "" {
-		if inBand(44, 60, from, to, 12) {
+		if sc.title.mono != nil && inBand(0, sc.title.bottomY, from, to, 12) {
+			paintMonoMasthead(p, sc)
+		}
+		if (!sc.title.present || sc.pal.monoLayout != model.MonoC) && inBand(44, 60, from, to, 12) {
 			paintMonoHeader(p, sc.marginLeft, 52, sc.contentWidth, sc.pal)
 		}
 	} else if inBand(data.hdrY, data.hdrRuleY+4, from, to, 12) {

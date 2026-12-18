@@ -378,24 +378,20 @@ func (c *Controller) ActiveStyle() model.ExportTheme {
 }
 
 func (c *Controller) SetStyle(s model.ExportTheme) {
+	c.setPaper(s, "")
+}
+
+func (c *Controller) setPaper(s model.ExportTheme, layout model.MonoLayout) {
 	s = NormalizeTheme(s)
 	c.mu.Lock()
-	if c.style == s {
-		if s != model.ExportThemeMono || c.format != model.ExportPNG {
-			c.mu.Unlock()
-			return
-		}
-		switch c.monoLayout.Normalized() {
-		case model.MonoA:
-			c.monoLayout = model.MonoB
-		case model.MonoB:
-			c.monoLayout = model.MonoC
-		case model.MonoC:
-			c.monoLayout = model.MonoA
-		}
-	} else if s == model.ExportThemeMono && c.format == model.ExportPNG {
-		c.monoLayout = model.MonoA
+	if s != model.ExportThemeMono || c.format != model.ExportPNG || layout == "" {
+		layout = c.monoLayout
 	}
+	if c.style == s && c.monoLayout.Normalized() == layout.Normalized() {
+		c.mu.Unlock()
+		return
+	}
+	c.monoLayout = layout.Normalized()
 	c.style = s
 	if s.IsDark() {
 		c.darkStyle = s
@@ -1035,7 +1031,7 @@ func (c *Controller) renderSidebar(
 						}); changed {
 							c.setDarkGroup(picked == 1)
 						}
-						c.renderStyleGrid(ctx, pal, style)
+						c.renderStyleGrid(ctx, pal, style, format)
 					})
 				})
 
@@ -1231,9 +1227,60 @@ func (c *Controller) renderFormatBar(ctx *ui.Context, pal theme.Palette, current
 	}
 }
 
-func (c *Controller) renderStyleGrid(ctx *ui.Context, pal theme.Palette, current model.ExportTheme) {
+func (c *Controller) renderMonoChoices(ctx *ui.Context, pal theme.Palette, active bool) {
+	c.mu.Lock()
+	current := c.monoLayout.Normalized()
+	c.mu.Unlock()
+	name := ThemeLabel(model.ExportThemeMono)
+	ui.Column(ctx.Key("export-mono")).FillWidth().Padding(theme.Space6).Gap(theme.Space4).
+		Radius(theme.RadiusLG).Background(pal.Paper).Border(theme.GlassBorderWidth, pal.BtnBorder).Children(func() {
+		ui.Row(ctx).FillWidth().AlignItems(ui.Center).PaddingX(theme.Space4).Children(func() {
+			ui.Text(ctx, name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
+			if active {
+				icons.DrawAnimated(ctx.Key("mono-check"), icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), false)
+			}
+		})
+		ui.Row(ctx).FillWidth().Gap(theme.Space4).Children(func() {
+			for _, layout := range []model.MonoLayout{model.MonoA, model.MonoB, model.MonoC} {
+				selected := active && current == layout
+				id := "export-style-mono-" + string(layout)
+				btn := ui.ButtonBase(ctx.Key(id)).Column().Width(0).Grow(1).MinWidth(0).AlignItems(ui.Center).
+					Padding(theme.Space4).Gap(theme.Space4).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+					Role(ui.RoleRadio).AccessSelected(selected).Label(name + " " + string(layout))
+				bui.ChoiceRowSurface(btn, selected, btn.Hovered(), btn.Pressed(), false)
+				btn.Children(func() {
+					ui.Box(ctx.Key("thumb")).FillWidth().Height(theme.ExportThemeThumbHeight).Draw(func(p *ui.Painter, r ui.Rect) {
+						markdown.PaintMonoThumb(p, r, layout, theme.RadiusSM)
+						border, weight := pal.Export().ChipBorder, float32(1)
+						if selected {
+							border, weight = pal.Text, 2
+						}
+						p.Stroke(ui.Rect{X: r.X + weight/2, Y: r.Y + weight/2, W: r.W - weight, H: r.H - weight}, border, theme.RadiusSM-weight/2, weight)
+					})
+					fg, bg := pal.TextSecondary, ui.Transparent
+					if selected {
+						fg, bg = pal.Paper, pal.Text
+					}
+					ui.Box(ctx).PaddingX(theme.Space8).Radius(theme.RadiusLG).Background(bg).Children(func() {
+						ui.Text(ctx, string(layout)).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg)
+					})
+				})
+				bui.Probe(btn, id)
+				if btn.Clicked() {
+					c.setPaper(model.ExportThemeMono, layout)
+				}
+			}
+		})
+	})
+}
+
+func (c *Controller) renderStyleGrid(ctx *ui.Context, pal theme.Palette, current model.ExportTheme, format model.ExportFormat) {
 	items := ThemeGroup(current.IsDark())
 	ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
+		if format == model.ExportPNG && len(items) > 0 && items[0] == model.ExportThemeMono {
+			c.renderMonoChoices(ctx, pal, current == model.ExportThemeMono)
+			items = items[1:]
+		}
 		for row := 0; row < len(items); row += 2 {
 			ui.Row(ctx).FillWidth().Gap(theme.Space8).Children(func() {
 				for col := 0; col < 2 && row+col < len(items); col++ {
@@ -1258,19 +1305,6 @@ func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
 	spec := ThemeSpec(st)
-	cycleMono := false
-	if st == model.ExportThemeMono {
-		c.mu.Lock()
-		if c.format == model.ExportPNG {
-			layout := model.MonoA
-			if selected {
-				cycleMono = true
-				layout = c.monoLayout.Normalized()
-			}
-			spec.Label += " " + string(layout)
-		}
-		c.mu.Unlock()
-	}
 	glassShell := theme.GlassShellEnabled()
 	id := "export-style-" + string(st)
 	ctx.Key(id)
@@ -1339,9 +1373,6 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
 		}
 	})
-	if cycleMono {
-		bui.Tooltip(ctx, btn, theme.Tr("再次点击切换版式 A → B → C", "Click again to cycle layouts A → B → C"))
-	}
 	bui.Probe(btn, id)
 	return btn.Clicked()
 }
