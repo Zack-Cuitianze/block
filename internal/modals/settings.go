@@ -213,6 +213,7 @@ type Manager struct {
 	advancedRulesOpen      bool
 	settingsScroll         ui.ScrollState
 	settingsSidebarScroll  ui.ScrollState
+	installedAppsExpanded  bool
 	storeScroll            ui.ScrollState
 	activeSettingsScroll   *ui.ScrollState // the page scroll drawn this frame, for the titlebar to forward wheels
 	storeDetailScroll      ui.ScrollState
@@ -527,6 +528,7 @@ func (m *Manager) CloseSettings() {
 	}
 	previous := m.ActiveSettingsTab()
 	m.settingsOpen = false
+	m.installedAppsExpanded = false
 	m.syncStoreVisible()
 	m.notifySettingsTabChanged(previous, "")
 	m.recordingShortcut = ""
@@ -724,6 +726,65 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			col.Background(pal.Sidebar)
 		}
 		col.Children(func() {
+			var stores, apps []PluginNavEntry
+			if m.PluginHost != nil {
+				for _, entry := range m.PluginHost.NavEntries() {
+					if strings.HasPrefix(entry.TabID, TabPluginPrefix) {
+						apps = append(apps, entry)
+					} else {
+						stores = append(stores, entry)
+					}
+				}
+			}
+			renderEntry := func(ent PluginNavEntry, child bool, idx int) {
+				active := tab == ent.TabID
+				id := "settings-tab-" + ent.TabID
+				padLeft := theme.Space8
+				if child {
+					padLeft = theme.Space24
+				}
+				btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, padLeft).Gap(theme.Space8).
+					AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(ent.Title).
+					Transition(bui.CascadeRowTransition(len(settingsTabs) + idx))
+				hovered, pressed := btn.Hovered(), btn.Pressed()
+				styleNavRow(btn, active, hovered, pressed)
+				btn.Children(func() {
+					disabled := child && !ent.StatusDot
+					fg, weight := pal.TextSecondary, theme.WeightRegular
+					if active || hovered || pressed {
+						fg = pal.Text
+					} else if disabled {
+						fg = pal.Placeholder
+					}
+					if active {
+						weight = theme.WeightControl
+					}
+					if ent.DrawIcon != nil {
+						icon := ui.Box(c.Key("nav-icon")).Shrink(0)
+						if disabled {
+							icon.Opacity(theme.DisabledOpacity)
+						}
+						icon.Children(func() { ent.DrawIcon(c, theme.IconRow, pal.DuoIconColors(fg), ent.Lit || active || hovered || pressed) })
+					}
+					label := ent.Title
+					if ent.Beta {
+						label += " Beta"
+					}
+					bui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(fg).Grow(1).MinWidth(0)
+					if ent.UpdateCount > 0 {
+						bui.CountBadge(c, strconv.Itoa(ent.UpdateCount), bui.CountBadgeOptions{})
+					} else if child {
+						settingsAppStatus(c, ent, sbW)
+					}
+				})
+				bui.Probe(btn, id)
+				if btn.Clicked() {
+					if isDrawer && onDismissDrawer != nil {
+						onDismissDrawer()
+					}
+					m.selectSettingsTab(ent.TabID)
+				}
+			}
 			var navHeight float32
 			sbScroll := bui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
 			bui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
@@ -733,9 +794,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					sbPadTop, sbPadLeft = 0, theme.Space8
 				}
 				nav := ui.Column(c.Key("settings-sidebar-content")).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2)
-				if scrollH := sbScroll.Bounds().H; scrollH > 0 {
-					nav.MinHeight(scrollH)
-				}
 				navHeight = nav.Bounds().H
 				nav.Children(func() {
 					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
@@ -799,74 +857,33 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						}
 					}
 
-					if m.PluginHost != nil {
-						var stores, apps []PluginNavEntry
-						for _, entry := range m.PluginHost.NavEntries() {
-							if strings.HasPrefix(entry.TabID, TabPluginPrefix) {
-								apps = append(apps, entry)
-							} else {
-								stores = append(stores, entry)
+					if len(apps) > 0 {
+						settingsInstalledToggle(c, &m.installedAppsExpanded, len(apps), styleNavRow)
+						for i, app := range apps {
+							// Keep the selected page visible when its group is collapsed.
+							if m.installedAppsExpanded || app.TabID == tab {
+								renderEntry(app, true, i)
 							}
 						}
-						selectTab := func(id string) {
-							if isDrawer && onDismissDrawer != nil {
-								onDismissDrawer()
-							}
-							m.selectSettingsTab(id)
-						}
-						ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Grow(1).MinHeight(theme.Space12)
-						ui.Row(c.Key("settings-extensions")).FillWidth().AlignItems(ui.Center).Gap(theme.Space2).Children(func() {
-							width := sbW - sbPadLeft - theme.Space8
-							previewCount := min(3, len(apps))
-							for i, ent := range stores {
-								active := tab == ent.TabID
-								id := "settings-tab-" + ent.TabID
-								btn := ui.ButtonBase(c.Key(id)).Grow(1).MinWidth(0).Height(theme.HeightControl).
-									PaddingX(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.Start).
-									Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(ent.Title).
-									Transition(bui.CascadeRowTransition(len(settingsTabs) + i))
-								if width < theme.SidebarMinWidth && previewCount > 0 {
-									btn.Padding(0, theme.Space2, 0, theme.Space8).Gap(theme.Space6)
-									if ent.UpdateCount > 0 {
-										previewCount = 1
-									}
-								}
-								styleNavRow(btn, active, btn.Hovered(), btn.Pressed())
-								btn.Children(func() {
-									lit := ent.Lit || active || btn.Hovered() || btn.Pressed()
-									fg, weight := pal.TextSecondary, theme.WeightRegular
-									if lit {
-										fg = pal.Text
-									}
-									if active {
-										weight = theme.WeightControl
-									}
-									if ent.DrawIcon != nil {
-										ent.DrawIcon(c, theme.IconRow, pal.DuoIconColors(fg), lit)
-									}
-									bui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-										FontWeight(weight).TextColor(fg).Grow(1).MinWidth(0)
-									if ent.UpdateCount > 0 {
-										bui.CountBadge(c, strconv.Itoa(ent.UpdateCount), bui.CountBadgeOptions{})
-									}
-								})
-								bui.Probe(btn, id)
-								if btn.Clicked() {
-									selectTab(ent.TabID)
-								}
-							}
-							if len(apps) > 0 {
-								renderInstalledApps(c, apps, previewCount, tab, width, selectTab, styleNavRow)
-							}
-						})
 					}
 				})
 			})
+			// Keep the store reachable even when the installed list fills the sidebar.
+			footerH := theme.Space8
+			if len(stores) > 0 {
+				footerH += float32(len(stores))*theme.HeightControl + theme.Space4
+			}
 			if !isDrawer && navHeight > 0 {
-				// Measure the full column, since the scroll viewport already excludes the artwork.
-				footerH := theme.Space8
 				available := col.Bounds().H - navHeight - footerH
 				bui.SidebarSceneWithSpace(c, pal.SidebarArt(), m.currentState().BrandDeco, footerH, available, bui.IsScrollingForHover(c, sbScroll))
+			}
+			if len(stores) > 0 {
+				ui.Column(c.Key("settings-extensions")).FillWidth().Shrink(0).
+					Padding(theme.Space4, theme.Space8, theme.Space8, footerPadLeft).Children(func() {
+					for i, store := range stores {
+						renderEntry(store, false, i)
+					}
+				})
 			}
 			if isDrawer && onDismissDrawer != nil {
 				st := m.currentState()
@@ -912,110 +929,51 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	})
 }
 
-// The popup belongs to its trigger, so closing the sidebar also discards it.
-func renderInstalledApps(c *ui.Context, apps []PluginNavEntry, previewCount int, tab string, width float32, selectTab func(string), style func(ui.Element, bool, bool, bool)) {
+func settingsInstalledToggle(c *ui.Context, expanded *bool, count int, style func(ui.Element, bool, bool, bool)) {
 	const id = "settings-installed-toggle"
 	pal := theme.Ocean()
 	label := theme.Tr("已安装", "Installed")
-	btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightControl).Shrink(0).PaddingX(theme.Space6).
-		Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
-	open := ui.Local(btn, id, func() bool { return false })
+	btn := ui.ButtonBase(c.Key(id)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
+		AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
 	if btn.Clicked() {
-		*open = !*open
+		*expanded = !*expanded
 	}
-	btn.Expanded(*open)
-	style(btn, *open || strings.HasPrefix(tab, TabPluginPrefix), btn.Hovered(), btn.Pressed())
-	tile, glyph := theme.Space20, theme.IconInline
-	if width < theme.SidebarMinWidth {
-		btn.PaddingX(theme.Space4).Gap(theme.Space2)
-		tile, glyph = theme.Space16, theme.IconMicro
-	}
+	btn.Expanded(*expanded)
+	style(btn, false, btn.Hovered(), btn.Pressed())
 	btn.Children(func() {
-		step := tile - theme.Space6
-		preview := apps[:previewCount]
-		ui.Box(c.Key("installed-icons")).Size(tile+float32(len(preview)-1)*step, tile).Shrink(0).Children(func() {
-			for i, app := range preview {
-				ui.Box(c.Key(app.TabID)).Absolute().Left(float32(i)*step).Top(0).Size(tile, tile).
-					Background(pal.Menu).Radius(theme.RadiusSM).Border(1, pal.Sidebar).
-					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					if app.DrawIcon != nil {
-						app.DrawIcon(c, glyph, pal.DuoIconColors(pal.Text), app.Lit)
-					}
-				})
-			}
-		})
-		arrow := icons.ChevronUp
-		if *open {
+		fg, arrow := pal.TextSecondary, icons.ChevronRight
+		if btn.Hovered() || btn.Pressed() {
+			fg = pal.Text
+		}
+		if *expanded {
 			arrow = icons.ChevronDown
 		}
-		icons.Draw(c, arrow, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+		icons.Draw(c, icons.SettingsInstalled, theme.IconRow, pal.DuoIconColors(fg))
+		bui.FadeText(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
+		bui.CountTag(c, strconv.Itoa(count), false)
+		icons.Draw(c, arrow, theme.IconMicro, pal.DuoIconColors(fg))
 	})
 	bui.Probe(btn, id)
-	if !*open {
-		bui.Tooltip(c, btn, label)
-		return
-	}
-	anchor := btn.Bounds()
-	if anchor.W <= 0 {
-		return
-	}
-	bui.WithMenuScale(1, func() {
-		items := make([]bui.MenuItemSpec, 0, len(apps))
-		for _, app := range apps {
-			item := bui.MenuItemSpec{
-				ID: "settings-tab-" + app.TabID, Label: app.Title, Checked: tab == app.TabID, HoverScope: id,
-				OnClick: func() { *open = false; selectTab(app.TabID) },
-				CustomIcon: func(ctx *ui.Context, size float32, colors theme.IconColors) {
-					if app.Starting {
-						ui.Spinner(ctx).FontSize(size).TextColor(pal.Accent)
-					} else if app.DrawIcon != nil {
-						icon := ui.Box(ctx).Shrink(0)
-						if !app.StatusDot {
-							icon.Opacity(theme.DisabledOpacity)
-						}
-						icon.Children(func() { app.DrawIcon(ctx, size, colors, app.Lit || tab == app.TabID) })
-					}
-				},
-			}
-			if app.Beta {
-				item.Label += " Beta"
-			}
-			switch {
-			case app.HasError:
-				item.Hint = theme.Tr("失败", "Failed")
-			case app.Delisted:
-				item.Hint = theme.Tr("已下架", "Delisted")
-			case !app.StatusDot:
-				item.Hint = cmp.Or(app.DisabledLabel, theme.Tr("未启用", "Disabled"))
-			default:
-				item.Hint = app.CountText
-			}
-			items = append(items, item)
+}
+
+func settingsAppStatus(c *ui.Context, app PluginNavEntry, sbW float32) {
+	pal := theme.Ocean()
+	switch {
+	case app.Starting:
+		ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
+	case app.HasError:
+		ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Danger).SingleLine().Shrink(0)
+	case app.Delisted || !app.StatusDot:
+		label := cmp.Or(app.DisabledLabel, theme.Tr("未启用", "Disabled"))
+		if app.Delisted {
+			label = theme.Tr("已下架", "Delisted")
 		}
-		headH := bui.MenuRowHeight() + bui.MenuPx(theme.MenuGap)
-		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
-			ID: "settings-installed-menu", Spec: bui.PlaceAbove(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight}),
-			Width:     min(max(width, theme.SidebarMinWidth), bui.MenuPx(theme.MenuMaxWidth)),
-			EstHeight: bui.EstimateMenuHeight(items) + headH, AutoFocus: true, OnClose: func() { *open = false },
-		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
-			cursor := ui.Local(panel, "cursor", func() int { return -1 })
-			prev := *cursor
-			bui.NavigateMenu(c, panel, items, cursor)
-			reveal := prev != *cursor
-			scroll := ui.Local(panel, "scroll", func() ui.ScrollState { return ui.ScrollState{} })
-			panel.Children(func() {
-				ui.Row(c).FillWidth().Height(bui.MenuRowHeight()).PaddingX(bui.MenuPx(theme.Space8)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Text(c, label).FontSize(bui.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).TextColor(pal.MenuMuted)
-					bui.CountTag(c, strconv.Itoa(len(items)), false)
-				})
-				bui.VirtualMenuList(c, bui.VirtualMenuListOptions{
-					ID: "settings-installed-list", Scroll: scroll, Count: len(items), Cursor: *cursor, RevealCursor: &reveal,
-					Height: min(bui.MenuListHeight(len(items), 0), max(1, layout.InnerMaxHeight-headH)),
-					Row:    func(i int) { bui.MenuRow(c, items[i], *cursor == i) },
-				})
-			})
-		})
-	})
+		tag := bui.SemanticTag(c, bui.TagOptions{Label: label, Tone: bui.TagWarning, Compact: true, Truncate: true}).MaxWidth(sbW / 3)
+		bui.Tooltip(c, tag, label)
+	case app.CountText != "":
+		bui.CountTag(c, app.CountText, false)
+	}
 }
 
 // RenderSettingsTitlebarLeading lets the active plugin/store tab render its own

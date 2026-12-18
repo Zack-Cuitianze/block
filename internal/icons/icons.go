@@ -235,6 +235,7 @@ const (
 	SettingsAI         Icon = "settings-ai"
 	SettingsFolder     Icon = "settings-folder"
 	SettingsShortcuts  Icon = "settings-shortcuts"
+	SettingsInstalled  Icon = "settings-installed"
 
 	// MindMap canvas toolbar and context menu icons.
 	MapHand     Icon = "map-hand"
