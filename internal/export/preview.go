@@ -167,11 +167,7 @@ func (c *Controller) drawPreview(ctx *ui.Context, v *paperPreview, w, h, scrollY
 		c.startPreviewLocked()
 	}
 	c.mu.Unlock()
-	paper := ui.Box(ctx).Size(w, h)
-	if len(v.page.Maps) > 0 {
-		c.mapHitArea(ctx, paper, v, scale)
-	}
-	paper.Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(ctx).Size(w, h).Draw(func(p *ui.Painter, r ui.Rect) {
 		for i, bm := range visible {
 			if bm == nil {
 				continue

@@ -38,8 +38,12 @@ func (s *pngStream) Write(data []byte) (int, error) {
 // Stay within a 32K row while retaining at least the standard page density.
 func (r *ExportRaster) PNGScale() int {
 	scale := int(exportScale)
-	for _, m := range r.Maps {
-		needed := math.Ceil(16 * float64(m.Native.W) / (float64(theme.FontSmall) * float64(m.Frame.W)))
+	for _, b := range r.scene.blocks {
+		img := b.img
+		if img == nil || img.paintMap == nil || img.dst.W <= 0 {
+			continue
+		}
+		needed := math.Ceil(16 * float64(img.src.W) / (float64(theme.FontSmall) * float64(img.dst.W)))
 		scale = max(scale, int(needed))
 	}
 	return max(exportScale, min(scale, 32768/r.Width, math.MaxInt32/r.Height))

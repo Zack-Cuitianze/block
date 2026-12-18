@@ -87,7 +87,6 @@ type Controller struct {
 
 	preview        *paperPreview
 	previewScroll  ui.ScrollState
-	mapDetail      *mapDetailView
 	previewErr     string
 	previewRev     uint64
 	previewCancel  context.CancelFunc
@@ -276,7 +275,6 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.previewDocRev++
 	c.preview = nil
 	c.previewScroll = ui.ScrollState{}
-	c.mapDetail = nil
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
 	c.exportDataRev++
@@ -310,7 +308,6 @@ func (c *Controller) Close() {
 	c.flushWatermarkPendingLocked()
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
-	c.mapDetail = nil
 	c.preview = nil
 	c.exportDataRev++
 	c.cachedExports = nil
@@ -671,11 +668,6 @@ func (c *Controller) Render(ctx *ui.Context) {
 	if !inputFocused {
 		switch {
 		case ctx.Shortcut(0, ui.KeyEscape):
-			if c.mapDetail != nil {
-				c.mapDetail = nil
-				c.notifyRedraw()
-				return
-			}
 			c.Close()
 			return
 		case ctx.Shortcut(ui.Cmd, ui.KeyC):
@@ -851,13 +843,6 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, preview *pa
 		}
 	}
 	stage.Children(func() {
-		if detail := c.mapDetail; detail != nil {
-			if detail.preview == preview {
-				detail.render(ctx, c, pal, innerW, innerH, padTop)
-				return
-			}
-			c.mapDetail = nil
-		}
 		ctx.Key("export-stage")
 		scroller := bui.ScrollBoth(ctx, &c.previewScroll).Fill().Label(theme.Tr("预览区", "Preview"))
 		bui.Probe(scroller, "export-stage")

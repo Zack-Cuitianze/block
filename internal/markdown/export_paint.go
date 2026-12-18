@@ -149,7 +149,6 @@ type ExportRaster struct {
 	tiles                     []substrateTile
 	Width, Height, BandHeight int
 	Scale                     int
-	Maps                      []ExportMap
 }
 
 func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) (*ExportRaster, error) {
@@ -164,13 +163,7 @@ func NewExportRaster(ctx context.Context, doc *model.Doc, notePath string, prefs
 		return nil, errors.New("document dimensions outside PNG limits")
 	}
 	w, h := int(sc.width), int(math.Ceil(float64(sc.height)))
-	r := &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: 512, Scale: exportScale}
-	for _, b := range sc.blocks {
-		if img := b.img; img != nil && img.paintMap != nil && img.dst.W > 0 {
-			r.Maps = append(r.Maps, ExportMap{Frame: img.dst, Native: img.src, Paint: img.paintMap})
-		}
-	}
-	return r, nil
+	return &ExportRaster{scene: sc, tiles: buildSubstrateTiles(sc.pal, sc.legacy), Width: w, Height: h, BandHeight: 512, Scale: exportScale}, nil
 }
 
 func (r *ExportRaster) Band(ctx context.Context, top int) (*image.RGBA, error) {
