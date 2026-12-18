@@ -14,7 +14,7 @@ export async function pluginIndex(root, locale, facts) {
   }
   const base = 'internal/plugins';
   const dirs = ['collaboration'];
-  for (const sub of ['preinstalled','shells']) {
+  for (const sub of ['shells']) {
     for (const d of await readdir(join(root,base,sub), {withFileTypes:true})) {
       if (d.isDirectory()) dirs.push(`${sub}/${d.name}`);
     }

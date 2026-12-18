@@ -128,7 +128,7 @@ type PluginViewState struct {
 
 type SupervisorConfig struct {
 	AppDataDir           string
-	LegacyPalette        string // Migrated once by a bundled theme, never reapplied on restart.
+	LegacyPalette        string // Migrated once to the store theme, never reapplied on restart.
 	HostVersion          string
 	GetNotebookRoot      func() string
 	GetNotebooks         func() []string
@@ -424,7 +424,6 @@ func (s *Supervisor) Hydrate() {
 		s.discovery = nil
 		installed, listErr, prefs := d.installed, d.err, d.prefs
 		if listErr == nil {
-			installed = sm.preinstallThemes(installed, s.cfg.LegacyPalette, s.contrib, prefs)
 			installed = sm.preinstallShell(installed)
 			installed = sm.preinstallCollaboration(installed)
 		}
@@ -504,6 +503,9 @@ func (s *Supervisor) Hydrate() {
 			}()
 		} else {
 			s.closeWarmupDone()
+		}
+		if listErr == nil {
+			s.migrateLegacyTheme(catalog)
 		}
 		if s.cfg.DeferredInit {
 			if skinChanged || hasHydrateVisibleChrome(installed, hadStartupIcons) {

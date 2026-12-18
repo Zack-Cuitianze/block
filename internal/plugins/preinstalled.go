@@ -1,135 +1,83 @@
 package plugins
 
 import (
+	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"block/internal/files"
-	"golang.org/x/mod/semver"
 )
 
-// The package directories are unmodified store releases. The index belongs to the
-// installer, so downloading a theme cannot opt it into a profile migration.
+// Early Ocean releases named this scene without shipping its tracks.
 //
-//go:embed preinstalled
-var defaultPackages embed.FS
+//go:embed scenes/*.scene.json
+var bundledScenes embed.FS
 
-type preinstalledTheme struct {
-	ID       string   `json:"id"`
-	Legacy   string   `json:"legacy_palette"`
-	Preset   string   `json:"preset"`
-	Previous string   `json:"previous_preset"`
-	Scenes   []string `json:"scenes"`
-	entry    StoreAppEntry
-}
+const (
+	legacyOceanPalette = "ocean"
+	legacyOceanID      = "block-ocean"
+	legacyOceanPreset  = "ocean-salt"
+)
 
-var defaultThemes []preinstalledTheme
-var bundledScenes = map[string]string{}
-
-func init() {
-	raw, err := defaultPackages.ReadFile("preinstalled/index.json")
-	if err != nil || json.Unmarshal(raw, &defaultThemes) != nil {
-		panic("invalid preinstalled theme index")
+// migrateLegacyTheme gives a profile that used the retired built-in ocean
+// palette the store theme once. Offline profiles retry on the next launch.
+// The marker lives outside the package so uninstalling never reinstalls it.
+func (s *Supervisor) migrateLegacyTheme(catalog *StoreIndex) {
+	if s.cfg.LegacyPalette != legacyOceanPalette || catalog == nil {
+		return
 	}
-	for i := range defaultThemes {
-		def := &defaultThemes[i]
-		dir := "preinstalled/" + def.ID
-		data, err := defaultPackages.ReadFile(dir + "/manifest.json")
-		if err != nil || json.Unmarshal(data, &def.entry) != nil || def.entry.ID != def.ID || !IsOfficialRepo(def.entry.Repo) {
-			panic("invalid preinstalled theme: " + dir)
-		}
-		def.entry.DownloadURL = "builtin://" + def.ID
-		def.entry.Verified = true
-		RegisterBuiltinCatalogApp(def.entry, defaultPackages, dir)
-		for _, name := range def.Scenes {
-			bundledScenes[name] = dir + "/themes/" + name + ".scene.json"
+	marker := filepath.Join(s.store.DataRoot, ".preinstalled-"+legacyOceanID)
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(s.store.AppsRoot, legacyOceanID)); !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if pair := s.displayPrefs().Themes; pair != nil {
+		for _, key := range []string{pair.Light, pair.Dark} {
+			if id, _, _ := strings.Cut(key, "/"); id != "" && id != solidShellID && id != glassShellID {
+				return
+			}
 		}
 	}
-}
-
-// Run before starting any plugin. Respect disabled, local, newer or explicitly
-// selected themes. Keep the marker outside the plugin's uninstallable data.
-func (s *StoreManager) preinstallThemes(apps []InstalledApp, legacy string, registry *contribRegistry, prefs *displayPreferences) []InstalledApp {
-	for _, def := range defaultThemes {
-		marker := filepath.Join(s.DataRoot, ".preinstalled-"+def.ID)
-		_, markerErr := os.Lstat(marker)
-		if markerErr != nil && !errors.Is(markerErr, os.ErrNotExist) {
+	for _, entry := range catalog.Apps {
+		if entry.ID != legacyOceanID || !entry.Verified || !IsOfficialRepo(entry.Repo) {
 			continue
 		}
-		id := def.ID
-		migrate := legacy != "" && legacy == def.Legacy && !prefs.Hidden[displayKey(id, "themes", "*")]
-		if other := prefs.Preferred["themes"]; other != "" && other != id {
-			migrate = false
+		s.mu.Lock()
+		if s.stopping || s.installingID != "" || s.storeInstalling[entry.ID] {
+			s.mu.Unlock()
+			return
 		}
-		index := -1
-		for i, a := range apps {
-			if a.Manifest.ID == id {
-				index = i
-				continue
-			}
-			if a.Enabled && registry.themeSkins[a.Manifest.ID].Enabled && a.Manifest.ID != solidShellID && a.Manifest.ID != glassShellID {
-				migrate = false
-			}
-		}
-		// After first install, refresh only older bundled copies. Respect uninstall and store updates.
-		if markerErr == nil {
-			if index < 0 || semver.Compare("v"+apps[index].Manifest.Version, "v"+def.entry.Version) >= 0 || !sourceMatchesInstalled(apps[index].InstallDir, "builtin:"+id, nil) {
-				continue
-			}
-			migrate = false
-		}
-		previous := registry.themeSkins[id]
-		if previous.ID != "" && previous.ID != def.Previous {
-			migrate = false
-		}
-		fresh := index < 0
-		if !fresh {
-			old := apps[index]
-			migrate = migrate && old.Enabled
-			if old.Dev || old.NeedsUpdate || !strings.EqualFold(old.Manifest.Repo, def.entry.Repo) || !sourceMatchesInstalled(old.InstallDir, "catalog-github:"+def.entry.Repo, &def.entry) {
-				migrate = false
-			} else if semver.Compare("v"+old.Manifest.Version, "v"+def.entry.Version) < 0 {
-				updated, err := s.installBuiltin(id, &def.entry, installPolicy{allowReplace: true, forbidEscalation: true})
-				if err != nil {
-					files.LogErrorf("upgrade preinstalled theme: %v", err)
-					continue
-				}
-				apps[index] = *updated
-			}
-		} else {
-			if _, err := os.Lstat(filepath.Join(s.AppsRoot, id)); !errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			app, err := s.installBuiltin(id, &def.entry, installPolicy{forbidEscalation: true, startDisabled: !migrate})
+		s.storeInstalling[entry.ID] = true
+		s.mu.Unlock()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			inst, err := s.store.InstallEntry(ctx, entry)
 			if err != nil {
-				files.LogErrorf("preinstall theme: %v", err)
-				continue
+				// Stay quiet: this was not asked for, and the next launch retries.
+				files.LogErrorf("migrate ocean theme: %v", err)
+				s.mu.Lock()
+				delete(s.storeInstalling, entry.ID)
+				s.mu.Unlock()
+				s.notifyChanged()
+				return
 			}
-			index = len(apps)
-			apps = append(apps, *app)
-		}
-		if markerErr == nil {
-			continue
-		}
-		if migrate {
-			if _, ok := apps[index].Manifest.Contributes.themeByID(def.Preset); ok {
-				for key, st := range registry.themeSkins {
-					if st.Enabled {
-						st.Enabled = false
-						registry.themeSkins[key] = st
-					}
+			s.finishInstallAsync(entry.ID, inst, nil, func(id string) {
+				key := id + "/" + legacyOceanPreset
+				if err := errors.Join(s.SelectTheme(false, key), s.SelectTheme(true, key)); err != nil {
+					files.LogErrorf("migrate ocean theme: %v", err)
 				}
-				registry.themeSkins[id] = ThemeSkinState{ID: def.Preset, SkinID: def.Preset, Enabled: true}
-				registry.saveLocked()
-			}
-		}
-		if err := os.Mkdir(marker, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-			files.LogErrorf("record preinstalled theme: %v", err)
-		}
+				if err := os.Mkdir(marker, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+					files.LogErrorf("record migrated theme: %v", err)
+				}
+			}, false)
+		}()
+		return
 	}
-	return apps
 }

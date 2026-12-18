@@ -30,7 +30,7 @@
 | 每日一牌、牌桌、牌册 `block-tarot` | 顶栏 `tarot-toggle` 或命令 `open_table`、`open_daily`、`open_deck`，`toggle_skin` 独立切换 `midnight-copperplate` | `host.stage.open` 打开 `tarot-stage`。`plugin.stage_action` 收 `draw_table`、`flip_table_card`、`ai_read_spread`、`draw_daily`、`ai_daily_doubt`、`open_ai_followup` 等。`host.ai.status` 查可用性，`host.ai.complete` 取结果，`host.ai.open_with_prompt` 预填讨论草稿 |
 | 浏览和修改 YAML 标签 `block-tag-manager` | 第三方 [itjun/block-tag-manager](https://github.com/itjun/block-tag-manager)。顶栏 `tags` 直连同名面板，页面菜单或命令 `show` 也可打开面板 | `host.ui.open_panel`、`host.notes.list`、`host.notes.read`、`host.notes.active`、`host.notes.open`、`host.notes.write`，订阅保存和工作区事件。写入前重读当前笔记并核对修订号 |
 | 暖纸配色 `block-warm-paper` | 设置切换 `warm-paper` 和 `warm-paper-soft` | `themes`、`host.ui.theme_skin_state`、`host.ui.set_theme_skin` 和 `host.storage.*`。沿用现有主题字段即可 |
-| 海洋插画和起始页 `block-ocean` | `ocean-salt`，配置昼夜插画、侧栏场景和起始页动作 | `themes/*.ui.json`、`*.scene.json` 和图片资源。换素材可独立开发，预装、旧配色迁移和场景回退见下表 |
+| 海洋插画和起始页 `block-ocean` | `ocean-salt`，配置昼夜插画、侧栏场景和起始页动作 | `themes/*.ui.json`、`*.scene.json` 和图片资源。换素材可独立开发，旧配色迁移和场景回退见下表 |
 | 实心外壳 `block-solid-shell` | 选择 `classic-solid`，用不透明侧栏、面板和菜单 | `themes` 的 `shell_style: "solid"`。包选择已有布局，窗口材质和布局由主程序绘制 |
 
 ## 创建插件时如何接线
@@ -52,7 +52,7 @@
 | 边界 | 当前行为与源码入口 |
 | --- | --- |
 | 实时协作 `block-collab` | 内置包默认启用，由用户在笔记顶栏或侧栏主动发起协作。打开面板或观看按需在线播放的演示不会开始共享。默认局域网，也可自建中继。`collaboration.go` 校验内置来源、启用状态并排除开发包。同名 JS 包无法激活。入口见 `internal/app/workspace.go`、`collab_ui.go`、`collab_sync.go`，传输和加密见 `internal/collab/` |
-| 内置分发和默认外壳 | `preinstalled.go` 和 `preinstalled/index.json` 管理 `block-ocean` 首装、升级和旧偏好迁移。`shell_packages.go` 在 Windows/Linux 注册 `block-solid-shell` 和 `block-glass-shell`，符合条件时一次性预装实心包，尊重已选主题。`internal/theme/glass.go` 决定平台默认值。商店仓和内嵌副本分开更新 |
+| 内置分发和默认外壳 | `block-ocean` 不随应用内置，从商店安装和更新。`preinstalled.go` 只为用过旧版海洋配色的用户从商店安装一次并选中 `ocean-salt`，离线时下次启动再试；`scenes/ocean.scene.json` 给缺少场景文件的旧包兜底。`shell_packages.go` 在 Windows/Linux 注册 `block-solid-shell` 和 `block-glass-shell`，符合条件时一次性预装实心包，尊重已选主题。`internal/theme/glass.go` 决定平台默认值。商店仓和内嵌副本分开更新 |
 | 已下架或失效的示例 | `block-titlebar` 的 `titlebar_manager`、`host.titlebar.get_items`、`host.titlebar.set_hidden` 已不在公开协议中。自己的按钮用 `titlebar_buttons` 和 `host.titlebar.set_button`。`block-mindmap` 的 Python `entry.command` 已退役，直接用内置 `mindmap` 代码块。`block-lang-gomod` 的 `gomod`、`gosum` 和 `block-lang-plist` 的 `plist` 已内置，见 `builtin_langs.go`。`block-dot-matrix` 仅见下架名单，纸纹查 `block-canvas-dots` |
 | 新控件、命令来源、事件或权限 | 清单与校验见 `manifest.go`、`contrib.go`，控件见 `pluginui/`，回调和调度见 `runtime.go`、`supervisor.go`。新宿主调用还需在对应 `host_*.go`、`internal/app/plugin_host_*.go` 接线，并更新 `apiref*.go`。菜单或快捷键实际调用见 `internal/app/workspace.go` 的 `RunCommandAsync` |
 | 语法、代码预览、整文件查看、全屏交互 | `languages` 只定义分词高亮。`block_decorators` 的 `block_kind: "code"` 用独立渲染器，保留语言和预览冲突看 `block_renderers.go`。整文件用 `file_viewers`，系统打开方式由 `fileassoc*.go` 处理。全屏用 `stages`。新原生能力或 WebView 桥接需改 `internal/app/plugin_file_viewer.go`、`plugin_stage_webview.go` 或 `host_stage.go` |
@@ -78,7 +78,7 @@
 | `block-file-icons` | blockmd-plugins/block-file-icons | `settings_page`, `storage`, `ui:sidebar` |
 | `block-glass-shell` | 内嵌 | `themes`, `settings_page` |
 | `block-image-host` | blockmd-plugins/block-image-host | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:fs`, `system:clipboard_read`, `system:clipboard_write`, `ui:menubar`, `ui:commands` |
-| `block-ocean` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
+| `block-ocean` | blockmd-plugins/block-ocean | `settings_page`, `ui:appearance` |
 | `block-solid-shell` | 内嵌 | `themes`, `settings_page`, `ui:appearance` |
 | `block-sync` | blockmd-plugins/block-sync | `settings_page`, `storage`, `notes:read`, `notes:write`, `network`, `events:note_saved`, `system:notify`, `system:secrets`, `events:system`, `system:fs`, `system:exec`, `ui:sidebar` |
 | `block-tag-manager` | itjun/block-tag-manager | `settings_page`, `notes:read`, `notes:write`, `events:note_saved`, `events:workspace` |
