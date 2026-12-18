@@ -55,7 +55,7 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 	loc := s.Locale()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var options []theme.SkinChoice
+	var vellum, options []theme.SkinChoice
 	for _, a := range s.installed {
 		m := a.Manifest
 		if m.ID == glassShellID || !offersThemes(a) || s.hidden(m.ID, "themes", "*") {
@@ -63,17 +63,25 @@ func (s *Supervisor) ThemeChoices() ([]theme.SkinChoice, [2]string) {
 		}
 		for _, t := range m.Contributes.Themes {
 			label := m.Name.Resolve(loc)
+			if m.ID == solidShellID {
+				label = solidShellSeed.Entry.Name.Resolve(loc)
+			}
 			if title := t.Title.Resolve(loc); len(m.Contributes.Themes) > 1 && title != "" && title != label {
 				label += theme.Tr("：", ": ") + title
 			}
 			if !a.Enabled {
 				label += theme.Tr("（选择并启用）", " (Enable)")
 			}
-			options = append(options, theme.SkinChoice{ID: m.ID + "/" + t.ID, Label: label, Skin: t.preview})
+			choice := theme.SkinChoice{ID: m.ID + "/" + t.ID, Label: label, Skin: t.preview}
+			if m.ID == solidShellID {
+				vellum = append(vellum, choice)
+			} else {
+				options = append(options, choice)
+			}
 		}
 	}
 	pair := s.displayPrefs().Themes
-	return options, [2]string{pair.key(false), pair.key(true)}
+	return append(vellum, options...), [2]string{pair.key(false), pair.key(true)}
 }
 
 func (s *Supervisor) SelectTheme(dark bool, key string) error {

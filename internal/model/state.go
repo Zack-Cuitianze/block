@@ -274,7 +274,6 @@ type AppState struct {
 	PluginPanelWidth         float32                        `json:"plugin_panel_width,omitempty"`
 	FeedbackPanelWidth       float32                        `json:"feedback_panel_width,omitempty"`
 	Theme                    ThemeMode                      `json:"theme,omitempty"`
-	LegacyPalette            string                         `json:"interface_theme,omitempty"` // Only used for one-time plugin migration.
 	AccentColor              AccentColor                    `json:"accent_color,omitempty"`
 	Language                 LanguageMode                   `json:"language,omitempty"`
 	FontFamily               FontChoice                     `json:"font_family,omitempty"`

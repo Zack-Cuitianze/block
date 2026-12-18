@@ -55,7 +55,9 @@ func init() {
 	}
 }
 
-const shellMarker = ".shell-initialized"
+// Older profiles recorded initialization even when another theme prevented
+// Vellum from installing. Record this once only after Vellum is present.
+const shellMarker = ".vellum-initialized"
 
 // Only offer the default once per profile. Keep the marker outside the
 // cache and package directories so clearing the cache or uninstalling a
@@ -89,8 +91,7 @@ func (s *StoreManager) preinstallShell(installed []InstalledApp) []InstalledApp 
 	}
 	install := true
 	for _, app := range installed {
-		m := app.Manifest
-		if m.ID == solidShellID || (m.ID != glassShellID && app.Enabled && m.Contributes != nil && len(m.Contributes.Themes) > 0) {
+		if app.Manifest.ID == solidShellID {
 			install = false
 			break
 		}

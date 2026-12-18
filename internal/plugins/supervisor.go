@@ -128,7 +128,6 @@ type PluginViewState struct {
 
 type SupervisorConfig struct {
 	AppDataDir           string
-	LegacyPalette        string // Migrated once to the store theme, never reapplied on restart.
 	HostVersion          string
 	GetNotebookRoot      func() string
 	GetNotebooks         func() []string
@@ -502,9 +501,6 @@ func (s *Supervisor) Hydrate() {
 			}()
 		} else {
 			s.closeWarmupDone()
-		}
-		if listErr == nil {
-			s.migrateLegacyTheme(catalog)
 		}
 		if s.cfg.DeferredInit {
 			if skinChanged || hasHydrateVisibleChrome(installed, hadStartupIcons) {
