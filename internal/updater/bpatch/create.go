@@ -42,16 +42,17 @@ type CreateOptions struct {
 }
 
 type plannedOp struct {
-	opType      uint8
-	relPath     string
-	perm        uint32
-	baseRelPath string
-	baseSHA     [32]byte
-	targetSHA   [32]byte
-	rawSize     uint64
-	rawPath     string // for OpWriteLiteral
-	bsdiff      *bsdiffStreams
-	linkTarget  string
+	opType         uint8
+	relPath        string
+	perm           uint32
+	baseRelPath    string
+	baseSHA        [32]byte
+	targetSHA      [32]byte
+	rawSize        uint64
+	rawPath        string // for OpWriteLiteral
+	chunkReference string // optional compression hint, never a required base
+	bsdiff         *bsdiffStreams
+	linkTarget     string
 }
 
 func cleanupPlan(ops []plannedOp) {
@@ -140,6 +141,9 @@ func CreateFilePatch(basePath, targetPath, outPath string, opts CreateOptions) (
 		}
 	}
 
+	if opts.Codec == CodecChunks && basePath != "-" {
+		op.chunkReference = basePath
+	}
 	ops := []plannedOp{op}
 	defer cleanupPlan(ops)
 
@@ -279,8 +283,12 @@ func CreateMacBundlePatch(baseAppDir, targetAppDir, outPath string, opts CreateO
 		}
 
 		if opts.Codec == CodecChunks {
+			var reference string
+			if baseAppDir != "-" && item.relPath == macBundleMainBinaryRel {
+				reference, _ = resolveSafeBaseRegularFile(baseAppDir, item.relPath)
+			}
 			ops = append(ops, plannedOp{opType: OpWriteLiteral, relPath: item.relPath, perm: item.perm,
-				targetSHA: targetSHA, rawSize: uint64(item.size), rawPath: item.fullPath})
+				targetSHA: targetSHA, rawSize: uint64(item.size), rawPath: item.fullPath, chunkReference: reference})
 			continue
 		}
 		baseFull, baseErr := resolveSafeBaseRegularFile(baseAppDir, item.relPath)

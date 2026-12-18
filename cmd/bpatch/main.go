@@ -1,23 +1,26 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"block/internal/updater/bpatch"
 )
 
 type diffResult struct {
-	Format      string `json:"format"`
-	Codec       uint8  `json:"codec"`
-	Kind        uint8  `json:"kind"`
-	FromSHA256  string `json:"from_sha256"`
-	ToSHA256    string `json:"to_sha256"`
-	PatchSHA256 string `json:"patch_sha256"`
-	Size        int64  `json:"size"`
+	Format        string `json:"format"`
+	Codec         uint8  `json:"codec"`
+	Kind          uint8  `json:"kind"`
+	FromSHA256    string `json:"from_sha256"`
+	ToSHA256      string `json:"to_sha256"`
+	PatchSHA256   string `json:"patch_sha256"`
+	Size          int64  `json:"size"`
+	TransferBytes int64  `json:"transfer_bytes,omitempty"`
 }
 
 type inspectResult struct {
@@ -158,7 +161,7 @@ func runDiff(args []string, isBundle bool) error {
 		return err
 	}
 
-	return printJSON(diffResult{
+	result := diffResult{
 		Format:      hdr.FormatName(),
 		Codec:       hdr.Codec,
 		Kind:        hdr.Kind,
@@ -166,7 +169,68 @@ func runDiff(args []string, isBundle bool) error {
 		ToSHA256:    hdr.ToHex(),
 		PatchSHA256: patchHex,
 		Size:        fi.Size(),
-	})
+	}
+	if codec == bpatch.CodecChunks && basePath != "-" && !opts.SkipVerify {
+		result.TransferBytes, err = verifyChunkTransfer(outPath, basePath, result, hdr, opts.InstallerSHA)
+		if err != nil {
+			return fmt.Errorf("verify indexed transfer: %w", err)
+		}
+	}
+	return printJSON(result)
+}
+
+// Replay a range download with the original client's request budget. Checking
+// that the entire archive applies cannot detect an unusable index or a patch
+// whose missing spans cost more than the installer.
+func verifyChunkTransfer(path, base string, result diffResult, hdr bpatch.Header, installer [32]byte) (int64, error) {
+	patch, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer patch.Close()
+	dst, err := os.CreateTemp("", "bpatch-transfer-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(dst.Name())
+	defer dst.Close()
+	tail := make([]byte, min(result.Size/2, 256<<10))
+	if _, err := patch.ReadAt(tail, result.Size-int64(len(tail))); err != nil {
+		return 0, err
+	}
+	n, err := bpatch.IndexSize(tail, result.Size)
+	if err != nil {
+		return 0, err
+	}
+	if n > int64(len(tail)) {
+		tail = make([]byte, n)
+		if _, err := patch.ReadAt(tail, result.Size-n); err != nil {
+			return 0, err
+		}
+	}
+	gaps, err := bpatch.ReuseChunks(context.Background(), dst, base, hdr, installer, result.Size, tail, 0)
+	if err != nil {
+		return 0, err
+	}
+	total := int64(len(tail))
+	for _, gap := range gaps {
+		if _, err := dst.Seek(gap.Start, io.SeekStart); err != nil {
+			return 0, err
+		}
+		n, err := io.CopyN(dst, io.NewSectionReader(patch, gap.Start, gap.End-gap.Start), gap.End-gap.Start)
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	_, digest, err := bpatch.HashFile(dst.Name())
+	if err != nil {
+		return 0, err
+	}
+	if digest != result.PatchSHA256 {
+		return 0, fmt.Errorf("reconstructed patch checksum mismatch")
+	}
+	return total, nil
 }
 
 func runApply(args []string, isBundle bool) error {

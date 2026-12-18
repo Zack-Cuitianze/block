@@ -480,7 +480,7 @@ function runBpatchDiff(runner, { subcommand, basePath, targetPath, outPath, inst
         rejectDiff(new Error(`bpatch output file missing: ${outPath}`));
         return;
       }
-      resolveDiff({ format, fromSha, toSha, patchSha });
+      resolveDiff({ format, fromSha, toSha, patchSha, transferBytes: Number(parsed.transfer_bytes) });
     });
   });
 }
@@ -615,10 +615,31 @@ export async function generateDeltas({
 
     // This is built from the exact target on the packaging runner. Backfills
     // for older tags must not attach today's Windows installer fingerprint.
+    if (withChunks && uploadToTag) throw new Error("Chunk patches must be packaged with their original installers");
+    const chunks = { tag: "chunks", version: CHUNK_BASELINE, chunks: true };
+    // Reuse a binary already being extracted for a long step. It is only
+    // a packing hint. After an installer change, try a compatible newer
+    // reference instead of losing compact transfers for the next 16 builds.
+    const installerGuards = new Map();
+    const installerGuard = (tag) => {
+      if (!installerGuards.has(tag)) {
+        installerGuards.set(tag, windowsInstallerChangedSince(tag, { headRef: uploadToTag || "HEAD", repo }));
+      }
+      return installerGuards.get(tag);
+    };
+    let reference;
     if (withChunks) {
-      if (uploadToTag) throw new Error("Chunk patches must be packaged with their original installers");
-      baselines.unshift({ tag: "chunks", version: CHUNK_BASELINE, chunks: true });
+      for (const item of [...baselines].reverse()) {
+        if (!item.prerelease) continue;
+        if (target === "windows-x64") {
+          const guard = await installerGuard(item.tag);
+          if (guard.changed || guard.source === "unavailable") continue;
+        }
+        reference = item;
+        break;
+      }
     }
+    if (withChunks && !reference) baselines.unshift(chunks);
     if (baselines.length === 0) {
       console.log(`[${target}] No eligible baseline releases found for v${normalizedToVersion}.`);
       writeFileSync(
@@ -637,7 +658,7 @@ export async function generateDeltas({
     );
 
     const latestStable = baselines.find((b) => !b.chunks && !b.prerelease);
-    const processBaseline = async (baseline) => {
+    const processBaseline = async (baseline, chunkHint = "-") => {
       const patchName = deltaAssetName({
         target,
         fromVersion: baseline.version,
@@ -649,10 +670,7 @@ export async function generateDeltas({
 
       try {
         if (!baseline.chunks && target === "windows-x64") {
-          const guard = await windowsInstallerChangedSince(baseline.tag, {
-            headRef: uploadToTag || "HEAD",
-            repo,
-          });
+          const guard = await installerGuard(baseline.tag);
           if (guard.source === "unavailable") {
             throw new Error(`Cannot confirm Windows installer compatibility with ${baseline.tag}`);
           }
@@ -664,7 +682,7 @@ export async function generateDeltas({
           }
         }
 
-        let baseInputPath = "-";
+        let baseInputPath = chunkHint;
         if (!baseline.chunks) {
           const downloadedPath = join(baseWorkDir, assetName);
           baseInputPath = await downloadAsset(baseline.asset, downloadedPath, { repo });
@@ -673,6 +691,13 @@ export async function generateDeltas({
             baseInputPath = mountDmg(downloadedPath, mountPoint);
           } else if (target === "windows-x64") {
             baseInputPath = extractWindowsExe(downloadedPath, join(baseWorkDir, "extract"));
+          }
+          if (baseline === reference) {
+            try {
+              await processBaseline(chunks, baseInputPath);
+            } catch (err) {
+              warn(`[${target}] Compact chunk packing failed, retrying without a reference: ${err.message}`);
+            }
           }
         }
 
@@ -686,6 +711,15 @@ export async function generateDeltas({
         const patchSize = statSync(patchPath).size;
         if (patchSize <= 0 || patchSize > 64 * 1024 * 1024 || Boolean(baseline.chunks) !== (diffResult.format === CHUNK_FORMAT)) {
           throw new Error(`Invalid format or mirror size for ${patchName} (${patchSize} bytes)`);
+        }
+        if (baseline.chunks && chunkHint !== "-") {
+          const transfer = diffResult.transferBytes;
+          if (!Number.isSafeInteger(transfer) || transfer <= 0 || transfer > patchSize) {
+            throw new Error(`Missing or invalid range verification for ${patchName}`);
+          }
+          const cost = `[${target}] Indexed transfer from ${reference.tag}: ${transfer} bytes, installer: ${fullSize} bytes`;
+          if (transfer >= fullSize || transfer === patchSize) warn(`${cost}. Older clients would fall back to a full installer.`);
+          else console.log(cost);
         }
         // The indexed archive is read via ranges. Its physical size is not
         // the transfer size. Exact-base patches must save bytes on their own.
@@ -743,6 +777,11 @@ export async function generateDeltas({
     // Let both workers unmount their DMGs before removing the shared directory.
     for (const result of workers) {
       if (result.status === "rejected") throw result.reason;
+    }
+    // A missing or incompatible reference must never suppress the universal
+    // archive. The independent retry still goes through the strict self-check.
+    if (withChunks && !produced.some((p) => p.from_version === CHUNK_BASELINE)) {
+      await processBaseline(chunks);
     }
 
     produced.sort((a, b) => compareVersions(b.from_version, a.from_version));

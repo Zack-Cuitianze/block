@@ -68,7 +68,7 @@ func downloadChunkPatch(ctx context.Context, cand LabeledURL, dest string, sel *
 		return 0, err
 	}
 	defer f.Close()
-	gaps, err := bpatch.ReuseChunks(ctx, f, sel.BasePath, sel.ExpectedHdr, installer, size, tail)
+	gaps, err := bpatch.ReuseChunks(ctx, f, sel.BasePath, sel.ExpectedHdr, installer, size, tail, fullSize)
 	if err != nil {
 		if errors.Is(err, bpatch.ErrIncompatibleInstaller) {
 			return 0, fmt.Errorf("%w: installer changed", errChunksUnavailable)

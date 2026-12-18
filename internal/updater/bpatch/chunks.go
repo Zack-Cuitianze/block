@@ -53,7 +53,7 @@ func nextChunk(b []byte) int {
 	return len(b)
 }
 
-func walkFrames(ctx context.Context, path string, visit func([]byte, [32]byte) error) error {
+func walkFrames(ctx context.Context, path string, visit func(raw, frame []byte, hash [32]byte) error) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -80,7 +80,7 @@ func walkFrames(ctx context.Context, path string, visit func([]byte, [32]byte) e
 		}
 		n := nextChunk(buf)
 		frame = enc.EncodeAll(buf[:n], frame[:0])
-		if err := visit(frame, sha256.Sum256(frame)); err != nil {
+		if err := visit(buf[:n], frame, sha256.Sum256(frame)); err != nil {
 			return err
 		}
 		if n == 0 {
@@ -108,13 +108,16 @@ func (index *chunkIndex) writeLiteral(f *os.File, w *bufio.Writer, op plannedOp)
 		return err
 	}
 	off := start
-	err = walkFrames(context.Background(), op.rawPath, func(frame []byte, hash [32]byte) error {
+	err = packChunkFrames(op, func(frame []byte, reusable bool) error {
 		if off+int64(len(frame)) > int64(MaxCompressedSize) || len(*index)+chunkRecordSize+32 > maxIndexSize {
 			return errors.New("bpatch: chunk patch exceeds size limit")
 		}
-		*index = binary.BigEndian.AppendUint32(*index, uint32(off))
-		*index = binary.BigEndian.AppendUint32(*index, uint32(len(frame)))
-		*index = append(*index, hash[:]...)
+		if reusable {
+			hash := sha256.Sum256(frame)
+			*index = binary.BigEndian.AppendUint32(*index, uint32(off))
+			*index = binary.BigEndian.AppendUint32(*index, uint32(len(frame)))
+			*index = append(*index, hash[:]...)
+		}
 		off += int64(len(frame))
 		_, err := w.Write(frame)
 		return err
@@ -194,7 +197,7 @@ type ByteRange struct{ Start, End int64 }
 // ReuseChunks fills a private staging file from matching local frames and
 // returns the gaps. Only caller-supplied installation paths are read, never
 // paths from a remote index. A changed encoder can only cause a cache miss.
-func ReuseChunks(ctx context.Context, dst *os.File, base string, h Header, installer [32]byte, size int64, tail []byte) ([]ByteRange, error) {
+func ReuseChunks(ctx context.Context, dst *os.File, base string, h Header, installer [32]byte, size int64, tail []byte, fullSize int64) ([]ByteRange, error) {
 	n, err := IndexSize(tail, size)
 	if err != nil {
 		return nil, err
@@ -240,7 +243,7 @@ func ReuseChunks(ctx context.Context, dst *os.File, base string, h Header, insta
 	}
 	var hits []ByteRange
 	for _, path := range paths {
-		err = walkFrames(ctx, path, func(frame []byte, key [32]byte) error {
+		err = walkFrames(ctx, path, func(_ []byte, frame []byte, key [32]byte) error {
 			locs := wanted[key]
 			for _, loc := range locs {
 				if int64(len(frame)) != loc.End-loc.Start {
@@ -270,10 +273,18 @@ func ReuseChunks(ctx context.Context, dst *os.File, base string, h Header, insta
 			spans = append(spans, hit)
 		}
 	}
-	const maxSpans = 15
-	if len(spans) > maxSpans {
+	// Normally use at most 16 requests. If discarding the smaller hits would
+	// force a full download, keep enough to beat it, up to 64 requests.
+	// With no fullSize, reproduce the first indexed clients' transfer plan.
+	const usualSpans, maxSpans = 15, 63
+	if len(spans) > usualSpans {
 		sort.Slice(spans, func(i, j int) bool { return spans[i].End-spans[i].Start > spans[j].End-spans[j].Start })
-		spans = spans[:maxSpans]
+		transfer, keep := size, 0
+		for keep < min(len(spans), maxSpans) && (keep < usualSpans || (fullSize > 0 && transfer >= fullSize)) {
+			transfer -= spans[keep].End - spans[keep].Start
+			keep++
+		}
+		spans = spans[:keep]
 		sort.Slice(spans, func(i, j int) bool { return spans[i].Start < spans[j].Start })
 	}
 	var gaps []ByteRange
