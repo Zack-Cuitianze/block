@@ -1635,26 +1635,6 @@ func (c *Controller) ProviderConfig() model.AIProviderConfig {
 }
 
 // SaveProviderConfig normalizes, saves, and applies the built-in AI provider config.
-// providerListQueryChanged reports whether the endpoints used to fetch model
-// lists differ. Selecting the same provider, or saving an unchanged config,
-// must not drop the cached lists.
-func providerListQueryChanged(prev, next model.AIProviderConfig) bool {
-	if prev.Enabled != next.Enabled {
-		return true
-	}
-	a := orderedProviderEntries(prev)
-	b := orderedProviderEntries(next)
-	if len(a) != len(b) {
-		return true
-	}
-	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Protocol != b[i].Protocol || a[i].BaseURL != b[i].BaseURL || a[i].APIKey != b[i].APIKey || a[i].Enabled != b[i].Enabled {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	norm := normalizeProviderConfig(cloneProviderConfig(cfg))
 	if norm.Providers == nil {
@@ -1715,15 +1695,12 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 			st.turnErrorSettings = false
 		}
 	}
-	// Expanding a provider re-saves the same endpoints. Wiping the cached
-	// list here drops the Models count to zero until the refetch returns.
-	listChanged := providerListQueryChanged(prevCfg, norm)
-	if listChanged {
-		c.invalidateModelCacheLocked(model.BackendBuiltin)
-	}
+	refreshIDs := c.reconcileProviderModelsLocked(prevCfg)
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
 	shouldPrewarm := enabledChanged && norm.Enabled && !c.mockResponder
-	shouldRefresh := listChanged && !shouldPrewarm && norm.Enabled && !c.mockResponder
+	if needAnnotRefresh == model.BackendBuiltin && c.annotCfg.Provider != "" && !containsString(refreshIDs, c.annotCfg.Provider) {
+		refreshIDs = append(refreshIDs, c.annotCfg.Provider)
+	}
 	c.mu.Unlock()
 	if closedByDisable && onOpenChanged != nil {
 		onOpenChanged(false)
@@ -1733,13 +1710,10 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	}
 	if shouldPrewarm {
 		c.PrewarmModelsAsync()
-	} else if shouldRefresh {
-		c.forceRefreshModelsAsync(model.BackendBuiltin)
-		if needAnnotRefresh != "" && needAnnotRefresh != model.BackendBuiltin {
-			c.refreshAnnotationModelsAsync(needAnnotRefresh)
+	} else if norm.Enabled && !c.mockResponder {
+		for _, id := range refreshIDs {
+			c.refreshProviderModelsAsync(id, false)
 		}
-	} else if needAnnotRefresh != "" && norm.Enabled && !c.mockResponder {
-		c.refreshAnnotationModelsAsync(needAnnotRefresh)
 	}
 	c.requestRedraw()
 	return nil

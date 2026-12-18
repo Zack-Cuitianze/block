@@ -1347,11 +1347,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		})
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 			trailingMetaBadge(cUI, thinkLbl)
-			chev := icons.ChevronDown
-			if open {
-				chev = icons.ChevronUp
-			}
-			icons.DrawAnimated(cUI, chev, 10, pal.DuoIconColors(pal.Placeholder), hovered || pressed || open)
+			modelPickerChevron(cUI, btn, 10, pal.DuoIconColors(pal.Placeholder), open, hovered || pressed)
 		})
 	})
 	if btn.Clicked() {

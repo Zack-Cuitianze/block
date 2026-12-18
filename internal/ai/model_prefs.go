@@ -3,7 +3,6 @@ package ai
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -213,7 +212,7 @@ func (c *Controller) filterProviderModelsLocked(raw []ModelOption) []ModelOption
 	return out
 }
 
-func (c *Controller) syncProviderModelsFromBuiltinLocked(opts []ModelOption) {
+func (c *Controller) syncProviderModelsFromBuiltinLocked(opts []ModelOption, gen uint64) {
 	if c.providerModels == nil {
 		c.providerModels = make(map[string][]ModelOption)
 	}
@@ -225,6 +224,14 @@ func (c *Controller) syncProviderModelsFromBuiltinLocked(opts []ModelOption) {
 	}
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	grouped := make(map[string][]ModelOption)
+	// A successful empty batch means all configured endpoints returned no models.
+	if gen != 0 && len(opts) == 0 {
+		for _, e := range orderedProviderEntries(c.providerCfg) {
+			if isProviderEntryConfigured(e) {
+				grouped[e.ID] = nil
+			}
+		}
+	}
 	for _, opt := range opts {
 		provID, pure := splitProviderModelRef(opt.Value)
 		if provID == "" {
@@ -241,74 +248,79 @@ func (c *Controller) syncProviderModelsFromBuiltinLocked(opts []ModelOption) {
 	}
 	now := time.Now()
 	for provID, list := range grouped {
+		// Batch discovery and individual refreshes share one sequence.
+		if c.providerModelGen[provID] > gen {
+			continue
+		}
+		delete(c.providerModelGen, provID)
 		c.providerModels[provID] = list
 		c.providerModelStat[provID] = "ready"
 		c.providerModelAt[provID] = now
 	}
 }
 
-func (c *Controller) mergeProviderModelsIntoBuiltinLocked(provID string, pureOpts []ModelOption) {
+// Model lists belong to endpoints. Changing the primary, display order or
+// enabled state only changes how we present the combined picker.
+func (c *Controller) reconcileProviderModelsLocked(prev model.AIProviderConfig) []string {
+	const kind = model.BackendBuiltin
+	previous := orderedProviderEntries(prev)
 	entries := orderedProviderEntries(c.providerCfg)
-	var entry *ProviderEntry
-	for i := range entries {
-		if entries[i].ID == provID {
-			entry = &entries[i]
-			break
-		}
+	old := make(map[string]ProviderEntry, len(previous))
+	for _, e := range previous {
+		old[e.ID] = e
 	}
-	if entry == nil || !entry.Enabled {
-		return
-	}
-	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
-	existing := c.backendModels[model.BackendBuiltin]
-	other := make([]ModelOption, 0, len(existing))
-	for _, opt := range existing {
-		p, _ := splitProviderModelRef(opt.Value)
-		if p == "" {
-			p = normPrimary
-		}
-		if p != provID {
-			other = append(other, opt)
-		}
-	}
-	next := make([]ModelOption, 0, len(other)+len(pureOpts))
-	next = append(next, other...)
-	for _, opt := range pureOpts {
-		val := provID + "::" + opt.Value
-		if provID == normPrimary {
-			val = opt.Value
-		}
-		next = append(next, ModelOption{
-			Value: val,
-			Label: opt.Label,
-			Group: entry.Name,
-		})
-	}
-	// Restore provider order and group headers cleanly.
-	orderRank := make(map[string]int, len(entries))
-	nameByID := make(map[string]string, len(entries))
+	changed := prev.Provider != c.providerCfg.Provider || prev.Enabled != c.providerCfg.Enabled || len(previous) != len(entries)
+	interrupted := c.modelStatus[kind] == "loading"
+	var refresh []string
 	for i, e := range entries {
-		orderRank[e.ID] = i
-		nameByID[e.ID] = e.Name
+		before, found := old[e.ID]
+		same := found && before.Protocol == e.Protocol && before.BaseURL == e.BaseURL && before.APIKey == e.APIKey
+		if same {
+			delete(old, e.ID)
+		}
+		if !changed && (!same || before.Enabled != e.Enabled || before.Name != e.Name || previous[i].ID != e.ID) {
+			changed = true
+		}
+		if (!same || !before.Enabled || interrupted && len(c.providerModels[e.ID]) == 0) && isProviderEntryConfigured(e) {
+			refresh = append(refresh, e.ID)
+		}
 	}
-	for i := range next {
-		p, _ := splitProviderModelRef(next[i].Value)
-		if p == "" {
-			p = normPrimary
-		}
-		next[i].Group = nameByID[p]
+	if !changed {
+		return nil
 	}
-	slices.SortStableFunc(next, func(a, b ModelOption) int {
-		pa, _ := splitProviderModelRef(a.Value)
-		if pa == "" {
-			pa = normPrimary
+	// Only removed or reconfigured endpoints remain. Reject replies from
+	// their old requests and from any batch using the previous primary.
+	for id := range old {
+		delete(c.providerModels, id)
+		delete(c.providerModelStat, id)
+		delete(c.providerModelAt, id)
+		delete(c.providerModelGen, id)
+	}
+	if interrupted || prev.Enabled != c.providerCfg.Enabled {
+		delete(c.modelGeneration, kind)
+		delete(c.modelStatus, kind)
+		delete(c.modelRefreshed, kind)
+	}
+	c.rebuildBuiltinModelsLocked(entries)
+	c.persistModelsCacheLocked()
+	return refresh
+}
+
+func (c *Controller) rebuildBuiltinModelsLocked(entries []ProviderEntry) {
+	primary := normalizeProviderConfig(c.providerCfg).Provider
+	var next []ModelOption
+	for _, e := range entries {
+		if !e.Enabled {
+			continue
 		}
-		pb, _ := splitProviderModelRef(b.Value)
-		if pb == "" {
-			pb = normPrimary
+		for _, opt := range c.providerModels[e.ID] {
+			if e.ID != primary {
+				opt.Value = e.ID + "::" + opt.Value
+			}
+			opt.Group = e.Name
+			next = append(next, opt)
 		}
-		return orderRank[pa] - orderRank[pb]
-	})
+	}
 	if distinctModelGroups(next) <= 1 {
 		for i := range next {
 			next[i].Group = ""
@@ -316,9 +328,6 @@ func (c *Controller) mergeProviderModelsIntoBuiltinLocked(provID string, pureOpt
 	}
 	c.backendModels[model.BackendBuiltin] = next
 	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
-	c.modelStatus[model.BackendBuiltin] = "ready"
-	c.modelRefreshed[model.BackendBuiltin] = time.Now()
-	c.persistModelsCacheLocked()
 }
 
 func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
@@ -327,7 +336,7 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 		return
 	}
 	c.mu.Lock()
-	if c.mockResponder {
+	if c.mockResponder || !c.providerCfg.Enabled {
 		c.mu.Unlock()
 		return
 	}
@@ -406,7 +415,18 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 		c.providerModels[provID] = opts
 		c.providerModelStat[provID] = "ready"
 		c.providerModelAt[provID] = time.Now()
-		c.mergeProviderModelsIntoBuiltinLocked(provID, opts)
+		if _, enabled := findEnabledProviderEntry(c.providerCfg, provID); enabled {
+			const kind = model.BackendBuiltin
+			c.rebuildBuiltinModelsLocked(orderedProviderEntries(c.providerCfg))
+			if c.modelStatus[kind] != "loading" {
+				c.modelStatus[kind] = "ready"
+				c.modelRefreshed[kind] = time.Now()
+			}
+			if c.annotCfg.Provider == provID && len(opts) > 0 {
+				c.updateAnnotationModelLocked(kind, c.backendModels[kind])
+			}
+			c.persistModelsCacheLocked()
+		}
 		c.mu.Unlock()
 		c.requestRedraw()
 	}()

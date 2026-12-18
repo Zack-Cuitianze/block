@@ -1385,6 +1385,15 @@ func settingsSelectedSurface(pal theme.Palette) ui.Color {
 	return pal.AISurface().TintedSelectedBG
 }
 
+func modelPickerChevron(cUI *ui.Context, trigger ui.Element, size float32, colors theme.IconColors, open, active bool) {
+	var angle float32
+	if open {
+		angle = 180
+	}
+	turn := trigger.AnimateTo("icon-turn", angle, bui.TreeChevronAnim)
+	icons.DrawAnimated(cUI, icons.ChevronDown, size, colors, active || open).Rotate(turn)
+}
+
 func trailingMetaBadge(cUI *ui.Context, tag string) {
 	if tag == "" {
 		return
@@ -2965,10 +2974,13 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	tipGroup, tipModel := c.modelLabelPartsLocked(kind, strings.TrimSpace(annotCfg.Model))
 	_, effAnnotThinking := c.modelThinkingStateLocked(kind, strings.TrimSpace(annotCfg.Model), annotCfg.Thinking)
 	annotModelStatus := c.modelStatus[kind]
-	canRefresh := needRefresh != "" && c.providerCfg.Enabled && !c.mockResponder && (changed || c.modelStatus[needRefresh] == "")
+	if status := c.providerModelStat[annotCfg.Provider]; status != "" {
+		annotModelStatus = status
+	}
+	canRefresh := needRefresh != "" && c.providerCfg.Enabled && !c.mockResponder && (changed || annotModelStatus == "")
 	c.mu.Unlock()
 	if canRefresh {
-		c.refreshAnnotationModelsAsync(needRefresh)
+		c.refreshProviderModelsAsync(annotCfg.Provider, false)
 	}
 	if lbl == "" {
 		lbl = backendLabel(kind)
@@ -3043,11 +3055,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 				})
 				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 					trailingMetaBadge(cUI, thinkLbl)
-					chev := icons.ChevronDown
-					if annotOpen {
-						chev = icons.ChevronUp
-					}
-					icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered || pressed || annotOpen)
+					modelPickerChevron(cUI, trig, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), annotOpen, hovered || pressed)
 				})
 			})
 			if trig.Clicked() {
@@ -3413,7 +3421,7 @@ func (c *Controller) runProviderConnectionTestAsync(provID string) {
 		}
 		c.mu.Unlock()
 		if err == nil {
-			c.forceRefreshModelsAsync(model.BackendBuiltin)
+			c.refreshProviderModelsAsync(provID, true)
 		}
 		c.requestRedraw()
 	}()

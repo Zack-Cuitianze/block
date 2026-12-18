@@ -105,7 +105,7 @@ func (c *Controller) applyModelsCacheLocked(cached map[model.BackendKind][]Model
 		c.backendModels[kind] = cloneModelOptions(opts)
 		c.rebuildVisibleModelsLocked(kind)
 		if kind == model.BackendBuiltin {
-			c.syncProviderModelsFromBuiltinLocked(c.backendModels[kind])
+			c.syncProviderModelsFromBuiltinLocked(c.backendModels[kind], 0)
 		}
 	}
 }
@@ -121,9 +121,8 @@ func (c *Controller) snapshotModelsCacheLocked() *cachedModelsPayload {
 		}
 		backends[string(kind)] = cloneModelOptions(opts)
 	}
-	if len(backends) == 0 {
-		return nil
-	}
+	// Persist an empty snapshot too when the last endpoint was removed or
+	// replaced. Otherwise the previous list would reappear on restart.
 	return &cachedModelsPayload{
 		Version:  modelsCacheVersion,
 		Backends: backends,

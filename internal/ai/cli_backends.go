@@ -965,13 +965,16 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 		c.modelStatus[kind] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
 		return true
 	}
-	c.backendModels[kind] = opts
-	c.rebuildVisibleModelsLocked(kind)
+	if kind == model.BackendBuiltin {
+		c.syncProviderModelsFromBuiltinLocked(opts, gen)
+		c.rebuildBuiltinModelsLocked(orderedProviderEntries(c.providerCfg))
+		opts = c.backendModels[kind]
+	} else {
+		c.backendModels[kind] = opts
+		c.rebuildVisibleModelsLocked(kind)
+	}
 	c.modelRefreshed[kind] = time.Now()
 	c.modelStatus[kind] = "ready"
-	if kind == model.BackendBuiltin {
-		c.syncProviderModelsFromBuiltinLocked(opts)
-	}
 	c.persistModelsCacheLocked()
 	if kind == model.BackendAgy && len(opts) > 0 {
 		if c.backendsCfg.Adapters != nil {
@@ -989,6 +992,11 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 			}
 		}
 	}
+	c.updateAnnotationModelLocked(kind, opts)
+	return true
+}
+
+func (c *Controller) updateAnnotationModelLocked(kind model.BackendKind, opts []ModelOption) {
 	if c.annotCfg.Backend == kind && len(opts) > 0 {
 		next := c.annotCfg
 		curModel := strings.TrimSpace(next.Model)
@@ -1068,7 +1076,6 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 			}
 		}
 	}
-	return true
 }
 
 func (c *Controller) refreshModelsAsync(kind model.BackendKind) {
