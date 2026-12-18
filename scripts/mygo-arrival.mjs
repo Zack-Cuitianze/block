@@ -29,6 +29,24 @@ export function withArrival(root, run) {
       chmodSync(path, 0o644);
       writeFileSync(path, source.replace(anchor, replacement));
     }
+    // Core Text's inline-object metrics in 0.9.2 are process-global.
+    // A preview must not unpin another window's objects while it typesets.
+    // Only the immutable callback addresses are shared between engines.
+    const coreText = join("..", "internal", "text", "coretext_darwin.go");
+    patch(coreText, "type coreText struct {", "type coreText struct {\n\tblockRuns delegates");
+    patch(coreText, "runDelegates.reset(objects)", `if objects > 0 {
+        e.blockRuns.create = runDelegates.create
+        e.blockRuns.attribute = runDelegates.attribute
+        e.blockRuns.callbacks = runDelegates.callbacks
+        e.blockRuns.reset(objects)
+    }
+    runDelegates := &e.blockRuns`);
+    // Span-bearing typesetters are never cached. Register the unpin first
+    // so it runs after the native typesetter's deferred release.
+    patch(coreText, "typesetter = e.newTypesetter(", `if len(spans) > 0 {
+            defer e.blockRuns.pinner.Unpin()
+        }
+        typesetter = e.newTypesetter(`);
     patch("context.go", "type state struct {", "type state struct {\n\tblockArrival int64\n\tblockRows int32\n\tblockSkip, blockEmpty, blockGrew bool");
     patch("runtime.go", "s.laidX, s.laidY = s.scrollX, s.scrollY", "rt.blockCommitArrival(e)\n\ts.laidX, s.laidY = s.scrollX, s.scrollY");
     patch("paint.go", "styled := e.styleFn != nil || r != nil", "styled := e.styleFn != nil || r != nil || e.st.blockArrival != 0");
