@@ -176,31 +176,11 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	anchorKey := modelMgrAnchorKey(isAPI, provID, kind)
 	trigger := c.modelMgrAnchors[anchorKey]
 
-	var title string
-	var apiIcon icons.Icon
-	var apiBrandColor ui.Color
 	var items []managedModelItem
 	var status string
 	if isAPI {
-		entries := orderedProviderEntries(c.providerCfg)
-		for _, e := range entries {
-			if e.ID == provID {
-				title = e.Name
-				apiIcon = e.Icon
-				apiBrandColor = e.BrandColor
-				break
-			}
-		}
-		if title == "" {
-			title = provID
-		}
 		items, status = c.managedProviderModelsLocked(provID)
 	} else {
-		if opt, ok := c.backendsCfg.Adapters[string(kind)]; ok && strings.TrimSpace(opt.Name) != "" {
-			title = strings.TrimSpace(opt.Name)
-		} else {
-			title = backendLabel(kind)
-		}
 		items, status = c.managedBackendModelsLocked(kind)
 	}
 	c.mu.RUnlock()
@@ -227,11 +207,10 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	}
 
 	headerH := float32(40)
-	searchH := float32(40)
 	listPadTop := theme.Space6
-	listPadBot := theme.Space8
+	bottomInset := theme.Space8
 	listGap := theme.Space2
-	chromeH := headerH + searchH + sepW*2
+	chromeH := headerH + sepW + bottomInset
 
 	type scoredManagedItem struct {
 		item  managedModelItem
@@ -262,9 +241,9 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	// Sized by the unfiltered list, so typing a search does not resize it.
 	estListH := float32(128)
 	if len(items) == 0 && isLoading {
-		estListH = listPadTop + listPadBot + 6*theme.HeightControl + 5*listGap
+		estListH = listPadTop + 6*theme.HeightControl + 5*listGap
 	} else if len(items) > 0 {
-		estListH = max(estimateManagedModelListHeight(groupManagedModels(items), theme.HeightControl, listGap, listPadTop, listPadBot), 120)
+		estListH = max(estimateManagedModelListHeight(groupManagedModels(items), theme.HeightControl, listGap, listPadTop, 0), 120)
 	}
 	popW := min(float32(328), max(winW-theme.Space16, 260))
 	targetH := min(max(chromeH+estListH, 200), 420)
@@ -288,22 +267,32 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			// 1. Header: provider icon + name + refresh + close.
 			ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space8, 0, theme.Space12).
-				Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+				Gap(theme.Space8).AlignItems(ui.Center).
 				BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-				ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Box(cUI).Size(theme.IconRow, theme.IconRow).Shrink(0).Center().Children(func() {
-						if isAPI {
-							icons.Draw(cUI, apiIcon, theme.IconRow, pal.MonoIconColors(apiBrandColor))
-						} else {
-							icons.Brand(cUI, kind, theme.IconRow, pal.Text)
-						}
-					})
-					bui.FadeText(cUI, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightTitle).TextColor(pal.Text).
-						Grow(1).MinWidth(0)
+				ui.Box(cUI).Size(theme.HeightMicro, theme.HeightMicro).Shrink(0).Center().Children(func() {
+					icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
 				})
+				in := ui.TextInputBase(cUI.Key("ai-model-mgr-search"), &c.modelMgrSearch).
+					Grow(1).MinWidth(0).Height(theme.HeightCompact).Padding(0).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+					CaretColor(pal.Accent).CaretWidth(2).
+					Placeholder(theme.Tr("搜索模型", "Search models")).PlaceholderColor(pal.Placeholder).
+					Bind(&c.modelMgrSearchHdl)
+				bui.InputEditMenu(in)
+				bui.Probe(in, "ai-model-mgr-search")
+				if in.Changed() {
+					c.modelMgrScroll.Y = 0
+				}
+				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+					if k.Key == ui.KeyEscape {
+						c.mu.Lock()
+						c.modelMgrOpen = false
+						c.mu.Unlock()
+						return true
+					}
+					return false
+				}))
 
 				ui.Row(cUI).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
 					refTip := theme.Tr("刷新模型", "Refresh models")
@@ -343,41 +332,13 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 				})
 			})
 
-			// 2. Search bar.
-			ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).Padding(0, theme.Space10, 0, theme.Space12).
-				Gap(theme.Space8).AlignItems(ui.Center).
-				BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-				ui.Box(cUI).Size(theme.HeightMicro, theme.HeightMicro).Shrink(0).Center().Children(func() {
-					icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
-				})
-				in := ui.TextInputBase(cUI.Key("ai-model-mgr-search"), &c.modelMgrSearch).
-					Grow(1).MinWidth(0).Height(theme.HeightCompact).Padding(0).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-					CaretColor(pal.Accent).CaretWidth(2).
-					Placeholder(theme.Tr("搜索模型", "Search models")).PlaceholderColor(pal.Placeholder).
-					Bind(&c.modelMgrSearchHdl)
-				bui.InputEditMenu(in)
-				bui.Probe(in, "ai-model-mgr-search")
-				if in.Changed() {
-					c.modelMgrScroll.Y = 0
-				}
-				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEscape {
-						c.mu.Lock()
-						c.modelMgrOpen = false
-						c.mu.Unlock()
-						return true
-					}
-					return false
-				}))
-			})
-
-			// 3. Model list in enabled/disabled sections; clicking a row toggles it.
+			// Keep the scrollbar clear of the rounded bottom corner.
 			list := bui.Scroll(cUI.Key("ai-model-mgr-list"), &c.modelMgrScroll).
-				Grow(1).MinHeight(0).FillWidth().Padding(listPadTop, theme.Space6, listPadBot, theme.Space6).Gap(listGap)
+				Grow(1).MinHeight(0).FillWidth().Margin(0, 0, bottomInset, 0).
+				Padding(listPadTop, theme.Space6, 0, theme.Space6).Gap(listGap)
 			bui.ScrollEdgeFade(list, &c.modelMgrScroll, listH)
 			list.Children(func() {
-				emptyH := max(listH-listPadTop-listPadBot-2, 48)
+				emptyH := max(listH-listPadTop-2, 48)
 				if len(items) == 0 && isLoading {
 					renderDeckModelSkeleton(cUI, pal, theme.HeightControl, theme.Space8, listGap, 6)
 					return
