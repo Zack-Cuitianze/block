@@ -199,9 +199,11 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 	width, height := int(sc.width), h
 	transform := ui.Translation(0, -float32(top))
 	// The headless renderer measures at 1x before switching to output density.
-	// Build and rasterize the scene only for the requested frame.
+	// Build the scene only at output density. Bundled builds animate newly
+	// mounted content, but this renderer has a fixed clock. Disable motion
+	// for the entire offscreen view so it never captures a transparent frame.
 	ready := false
-	t := ui.NewTester(func(c *ui.Context) {
+	t := ui.NewTesterWith(func(c *ui.Context) {
 		if !ready {
 			return
 		}
@@ -275,7 +277,7 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 				}
 			})
 		})
-	}, width, height)
+	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	ready = true
 	t.SetScale(scale)
 	return t.Image()
