@@ -369,7 +369,7 @@ func (c *Controller) startAIDecoGenLocked(key, lang, promptBody, hint string) {
 		}
 		c.saveAIDecoCacheLocked()
 		c.exportDataRev++
-		clear(c.cachedExports)
+		c.clearExportsLocked()
 		c.queuePreviewLocked()
 		c.mu.Unlock()
 		c.notifyRedraw()

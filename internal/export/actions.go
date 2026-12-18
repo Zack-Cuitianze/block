@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -29,6 +30,47 @@ type cachedExportPayload struct {
 	rev       uint64
 	fontEpoch uint64
 	data      []byte
+	staged    *os.File
+}
+
+func (p cachedExportPayload) release() {
+	if p.staged != nil {
+		p.staged.Close()
+	}
+}
+
+func (c *Controller) clearExportsLocked() {
+	for _, p := range c.cachedExports {
+		p.release()
+	}
+	clear(c.cachedExports)
+}
+
+// Stage only large, reusable PNGs. Never block sizing or a click on disk I/O.
+func (c *Controller) preparePNGFile(key payloadKey, data []byte) {
+	f := stagePNG(data)
+	if f == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.cachedExports[key]
+	if len(p.data) == 0 || &p.data[0] != &data[0] || p.staged != nil {
+		f.Close()
+		return
+	}
+	p.staged = f
+	c.cachedExports[key] = p
+}
+
+func (c *Controller) saveStagedPNG(req exportRequest, data []byte, path string) bool {
+	if req.format != model.ExportPNG || len(data) == 0 {
+		return false
+	}
+	c.mu.Lock()
+	p := c.cachedExports[payloadKey{model.ExportPNG, req.smallPNG}]
+	c.mu.Unlock()
+	return p.staged != nil && &p.data[0] == &data[0] && clonePNG(p.staged, path)
 }
 
 type exportRequest struct {
@@ -98,10 +140,15 @@ func (c *Controller) exportBytesContext(ctx context.Context, req exportRequest, 
 		if c.cachedExports == nil {
 			c.cachedExports = make(map[payloadKey]cachedExportPayload)
 		}
+		c.cachedExports[key].release()
 		c.cachedExports[key] = cachedExportPayload{
 			rev:       req.exportDataRev,
 			fontEpoch: startEpoch,
 			data:      raw,
+		}
+		if runtime.GOOS == "darwin" && c.sizeRunning && req.format == model.ExportPNG && format == model.ExportPNG &&
+			len(raw) >= 1<<20 && len(raw) <= 64<<20 {
+			go c.preparePNGFile(key, raw)
 		}
 	}
 	c.mu.Unlock()
@@ -205,7 +252,7 @@ func (c *Controller) saveRequest(req exportRequest, outPath string) error {
 		return err
 	}
 	data, err := c.exportBytes(req, req.format)
-	if err == nil {
+	if err == nil && !c.saveStagedPNG(req, data, outPath) {
 		err = files.WriteFileAtomic(outPath, data, 0o644)
 	}
 	elapsed := time.Since(start).Round(time.Millisecond)

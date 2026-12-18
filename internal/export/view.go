@@ -312,7 +312,7 @@ func (c *Controller) Close() {
 	c.wholeDoc, c.selectionDoc = nil, nil
 	c.preview = nil
 	c.exportDataRev++
-	c.cachedExports = nil
+	c.clearExportsLocked()
 	c.pngSave = pngSaveState{}
 	if c.sizeCancel != nil {
 		c.sizeCancel()
@@ -652,7 +652,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	c.services = ctx.Services()
 	if epoch := theme.FontEpoch(); epoch != c.previewFontEpoch {
 		c.previewFontEpoch = epoch
-		clear(c.cachedExports)
+		c.clearExportsLocked()
 		c.queuePreviewLocked()
 	}
 	// Leave keyboard navigation and Escape to the size menu while it is open.
@@ -1554,7 +1554,7 @@ func (c *Controller) currentSizeKeyLocked() exportSizeKey {
 // A background font or decoration refresh only restarts sizing.
 func (c *Controller) invalidateExportLocked() {
 	c.exportDataRev++
-	clear(c.cachedExports)
+	c.clearExportsLocked()
 	c.pngSave = pngSaveState{}
 }
 
