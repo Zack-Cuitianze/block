@@ -18,8 +18,8 @@ func init() {
 	markdown.RegisterMindMapPainter(mindmap.PrepareMarkdownMap)
 }
 
-// Keep only the visible strips and a small scroll buffer. A full-length 4x
-// bitmap can exceed both the GPU texture limit and the machine's memory.
+// Keep visible strips and their neighbours, plus the first two for PNG.
+// A full 4x bitmap can exceed the GPU texture limit and available memory.
 type paperPreview struct {
 	key         string
 	page        *markdown.ExportRaster
@@ -164,10 +164,12 @@ func (c *Controller) drawPreview(ctx *ui.Context, v *paperPreview, w, h, scrollY
 	startBand, endBand := first-step, last+step
 	visible := make([]*ui.Bitmap, (endBand-startBand)/step+1)
 	for y, bm := range v.bands {
-		if y < startBand || y > endBand {
-			delete(v.bands, y)
-		} else {
+		if y >= startBand && y <= endBand {
 			visible[(y-startBand)/step] = bm
+		} else if c.format != model.ExportPNG || y > step {
+			// A reopened PNG starts at the top. Keep its first two strips
+			// available for keepRecentPNGLocked even after reading to the end.
+			delete(v.bands, y)
 		}
 	}
 	if c.preview == v && v.nextBand() >= 0 {
