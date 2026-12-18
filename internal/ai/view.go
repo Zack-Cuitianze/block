@@ -1586,18 +1586,20 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 									c.renderModelManagerTrigger(cUI, pal, true, p.ID, "", "ai-provider-models-"+p.ID)
 
-									chev := icons.ChevronDown
+									chevTurn := float32(0)
 									chevLbl := theme.Tr("展开", "Expand")
 									if isExpanded {
-										chev = icons.ChevronUp
+										chevTurn = 180
 										chevLbl = theme.Tr("收起", "Collapse")
 									}
-									chevBtn := bui.IconButton(cUI, chev, bui.IconButtonOptions{
-										ID:       rowID + "-chev",
-										Label:    chevLbl + " " + p.Name,
-										Size:     theme.HeightChrome,
-										IconSize: theme.IconInline,
-										Radius:   theme.RadiusSM,
+									chevBtn := bui.IconButton(cUI, icons.ChevronDown, bui.IconButtonOptions{
+										ID:              rowID + "-chev",
+										Label:           chevLbl + " " + p.Name,
+										Size:            theme.HeightChrome,
+										IconSize:        theme.IconInline,
+										Radius:          theme.RadiusSM,
+										IconTurn:        chevTurn,
+										AnimateIconTurn: true,
 									})
 									chevBtn.Expanded(isExpanded)
 									if chevBtn.Clicked() {

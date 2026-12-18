@@ -58,6 +58,10 @@ type IconButtonOptions struct {
 	// ForceHover draws the hover state (and plays the glyph's hover animation)
 	// without the pointer, e.g. for an intro when a control first appears.
 	ForceHover bool
+	// IconTurn rotates the glyph clockwise, in degrees. AnimateIconTurn eases
+	// between angles so a disclosure chevron does not swap icons.
+	IconTurn        float32
+	AnimateIconTurn bool
 }
 
 func (o IconButtonOptions) metrics() (box, glyph, radius float32) {
@@ -123,6 +127,10 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 	}
 	hovered := (btn.Hovered() || opts.ForceHover) && !isDisabled
 	pressed := btn.Pressed() && !isDisabled
+	iconTurn := opts.IconTurn
+	if opts.AnimateIconTurn {
+		iconTurn = btn.AnimateTo("icon-turn", opts.IconTurn, TreeChevronAnim)
+	}
 
 	bgCol := ui.Transparent
 	bdCol := ui.Transparent
@@ -200,7 +208,10 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 		default:
 			ic = pal.DuoIconColors(pal.TextSecondary)
 		}
-		icons.DrawAnimated(c, glyph, glyphSize, ic, lit)
+		glyphEl := icons.DrawAnimated(c, glyph, glyphSize, ic, lit)
+		if iconTurn != 0 {
+			glyphEl.Rotate(iconTurn)
+		}
 	})
 	if opts.ID != "" {
 		Probe(btn, opts.ID)

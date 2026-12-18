@@ -1635,6 +1635,26 @@ func (c *Controller) ProviderConfig() model.AIProviderConfig {
 }
 
 // SaveProviderConfig normalizes, saves, and applies the built-in AI provider config.
+// providerListQueryChanged reports whether the endpoints used to fetch model
+// lists differ. Selecting the same provider, or saving an unchanged config,
+// must not drop the cached lists.
+func providerListQueryChanged(prev, next model.AIProviderConfig) bool {
+	if prev.Enabled != next.Enabled {
+		return true
+	}
+	a := orderedProviderEntries(prev)
+	b := orderedProviderEntries(next)
+	if len(a) != len(b) {
+		return true
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Protocol != b[i].Protocol || a[i].BaseURL != b[i].BaseURL || a[i].APIKey != b[i].APIKey || a[i].Enabled != b[i].Enabled {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	norm := normalizeProviderConfig(cloneProviderConfig(cfg))
 	if norm.Providers == nil {
@@ -1661,7 +1681,8 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 		c.requestRedraw()
 		return err
 	}
-	enabledChanged := c.providerCfg.Enabled != norm.Enabled
+	prevCfg := c.providerCfg
+	enabledChanged := prevCfg.Enabled != norm.Enabled
 	c.providerCfg = norm
 	closedByDisable := false
 	if enabledChanged && !norm.Enabled {
@@ -1694,10 +1715,15 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 			st.turnErrorSettings = false
 		}
 	}
-	c.invalidateModelCacheLocked(model.BackendBuiltin)
+	// Expanding a provider re-saves the same endpoints. Wiping the cached
+	// list here drops the Models count to zero until the refetch returns.
+	listChanged := providerListQueryChanged(prevCfg, norm)
+	if listChanged {
+		c.invalidateModelCacheLocked(model.BackendBuiltin)
+	}
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
 	shouldPrewarm := enabledChanged && norm.Enabled && !c.mockResponder
-	shouldRefresh := !shouldPrewarm && norm.Enabled && !c.mockResponder
+	shouldRefresh := listChanged && !shouldPrewarm && norm.Enabled && !c.mockResponder
 	c.mu.Unlock()
 	if closedByDisable && onOpenChanged != nil {
 		onOpenChanged(false)
@@ -1867,6 +1893,13 @@ func (c *Controller) ActivateProviderEntry(id string) error {
 	entries := orderedProviderEntries(cfg)
 	for _, e := range entries {
 		if e.ID == id {
+			if cfg.Provider == e.ID &&
+				cfg.Protocol == e.Protocol &&
+				strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/") == e.BaseURL &&
+				strings.TrimSpace(cfg.APIKey) == e.APIKey &&
+				strings.TrimSpace(cfg.Model) == e.Model {
+				return nil
+			}
 			cfg.Provider = e.ID
 			cfg.Protocol = e.Protocol
 			cfg.BaseURL = e.BaseURL
