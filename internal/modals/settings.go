@@ -800,157 +800,65 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 
 					if m.PluginHost != nil {
-						pluginNavs := m.PluginHost.NavEntries()
-						if len(pluginNavs) > 0 {
-							baseIdx := len(settingsTabs)
-							var storeEntries []PluginNavEntry
-							var pluginEntries []PluginNavEntry
-							for _, entry := range pluginNavs {
-								if strings.HasPrefix(entry.TabID, TabPluginPrefix) {
-									pluginEntries = append(pluginEntries, entry)
-								} else {
-									storeEntries = append(storeEntries, entry)
-								}
+						var stores, apps []PluginNavEntry
+						for _, entry := range m.PluginHost.NavEntries() {
+							if strings.HasPrefix(entry.TabID, TabPluginPrefix) {
+								apps = append(apps, entry)
+							} else {
+								stores = append(stores, entry)
 							}
-							renderPluginNavButton := func(ent PluginNavEntry, idx int) {
+						}
+						selectTab := func(id string) {
+							if isDrawer && onDismissDrawer != nil {
+								onDismissDrawer()
+							}
+							m.selectSettingsTab(id)
+						}
+						ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Grow(1).MinHeight(theme.Space12)
+						ui.Row(c.Key("settings-extensions")).FillWidth().AlignItems(ui.Center).Gap(theme.Space2).Children(func() {
+							width := sbW - sbPadLeft - theme.Space8
+							previewCount := min(3, len(apps))
+							for i, ent := range stores {
 								active := tab == ent.TabID
-								navID := "settings-tab-" + ent.TabID
-								btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-									AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-									Label(ent.Title).Transition(bui.CascadeRowTransition(baseIdx + idx))
-								hovered := btn.Hovered()
-								pressed := btn.Pressed()
-								styleNavRow(btn, active, hovered, pressed)
-								isPlugin := strings.HasPrefix(ent.TabID, TabPluginPrefix)
-								disabled := isPlugin && !ent.StatusDot
+								id := "settings-tab-" + ent.TabID
+								btn := ui.ButtonBase(c.Key(id)).Grow(1).MinWidth(0).Height(theme.HeightControl).
+									PaddingX(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.Start).
+									Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(ent.Title).
+									Transition(bui.CascadeRowTransition(len(settingsTabs) + i))
+								if width < theme.SidebarMinWidth && previewCount > 0 {
+									btn.Padding(0, theme.Space2, 0, theme.Space8).Gap(theme.Space6)
+									if ent.UpdateCount > 0 {
+										previewCount = 1
+									}
+								}
+								styleNavRow(btn, active, btn.Hovered(), btn.Pressed())
 								btn.Children(func() {
-									lit := ent.Lit || active || hovered || pressed
-									ic := pal.DuoIconColors(pal.TextSecondary)
-									if disabled && !active && !hovered && !pressed {
-										ic = pal.DuoIconColors(pal.Placeholder)
-										lit = false
-									} else if lit {
-										ic = pal.DuoIconColors(pal.Text)
+									lit := ent.Lit || active || btn.Hovered() || btn.Pressed()
+									fg, weight := pal.TextSecondary, theme.WeightRegular
+									if lit {
+										fg = pal.Text
+									}
+									if active {
+										weight = theme.WeightControl
 									}
 									if ent.DrawIcon != nil {
-										iconOp := float32(1)
-										if disabled {
-											iconOp = theme.DisabledOpacity
-										}
-										ui.Box(c.Key("nav-icon")).Shrink(0).Opacity(iconOp).Children(func() {
-											ent.DrawIcon(c, theme.IconRow, ic, lit)
-										})
+										ent.DrawIcon(c, theme.IconRow, pal.DuoIconColors(fg), lit)
 									}
-									col := pal.TextSecondary
-									weight := theme.WeightRegular
-									if disabled && !active && !hovered && !pressed {
-										col = pal.Placeholder
-									} else if active {
-										col = pal.Text
-										weight = theme.WeightControl
-									} else if hovered || pressed {
-										col = pal.Text
-									}
-									ui.Row(c.Key("nav-label")).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-										bui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1)
-										if ent.Beta {
-											betaCol := pal.TextSecondary
-											if disabled {
-												betaCol = pal.Placeholder
-											}
-											ui.Text(c, "Beta").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-												FontWeight(theme.WeightRegular).TextColor(betaCol).SingleLine().Shrink(0)
-										}
-									})
+									bui.FadeText(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+										FontWeight(weight).TextColor(fg).Grow(1).MinWidth(0)
 									if ent.UpdateCount > 0 {
 										bui.CountBadge(c, strconv.Itoa(ent.UpdateCount), bui.CountBadgeOptions{})
-									} else if ent.CountText != "" {
-										ui.Text(c, ent.CountText).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-									} else if isPlugin && ent.Starting {
-										ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
-									} else if isPlugin && ent.HasError {
-										ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-											TextColor(pal.Danger).SingleLine().Shrink(0)
-									} else if isPlugin && ent.Delisted {
-										ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
-											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
-											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
-												Radius(theme.RadiusPill).Background(pal.Warning)
-											ui.Text(c, theme.Tr("已下架", "Delisted")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
-										})
-									} else if disabled {
-										status := ent.DisabledLabel
-										if status == "" {
-											status = theme.Tr("未启用", "Disabled")
-										}
-										ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
-											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
-											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
-												Radius(theme.RadiusPill).Background(pal.Warning)
-											ui.Text(c, status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
-										})
 									}
 								})
-								bui.Probe(btn, navID)
+								bui.Probe(btn, id)
 								if btn.Clicked() {
-									if isDrawer && onDismissDrawer != nil {
-										onDismissDrawer()
-									}
-									m.selectSettingsTab(ent.TabID)
+									selectTab(ent.TabID)
 								}
 							}
-
-							ui.Box(c.Key("settings-extensions-spacer")).FillWidth().Grow(1).MinHeight(theme.Space12)
-							// The store entry and the installed list sit straight on the slab, like the rows above.
-							ui.Column(c.Key("settings-extensions")).FillWidth().Gap(theme.Space2).Children(func() {
-								for j, ent := range storeEntries {
-									renderPluginNavButton(ent, j)
-								}
-								installedOpen := m.currentState().SettingsPluginListExpanded
-								toggleBtn := ui.ButtonBase(c.Key("settings-installed-toggle")).FillWidth().Height(theme.SettingsSectionTitleH).
-									Margin(theme.Space8, 0, 0, 0).PaddingX(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.Start).
-									Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(theme.Tr("已安装", "Installed"))
-								toggleHov := toggleBtn.Hovered()
-								togglePress := toggleBtn.Pressed()
-								styleNavRow(toggleBtn, false, toggleHov, togglePress)
-								toggleFG := pal.TextSecondary
-								if toggleHov || togglePress {
-									toggleFG = pal.Text
-								}
-								toggleBtn.Children(func() {
-									chevIcon := icons.ChevronRight
-									if installedOpen {
-										chevIcon = icons.ChevronDown
-									}
-									// The chevron takes the icon column, so the label lines up with the row labels.
-									ui.Row(c.Key("chevron")).Width(theme.IconRow).Height(theme.IconRow).Shrink(0).
-										AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-										icons.Draw(c, chevIcon, theme.IconMicro, pal.DuoIconColors(toggleFG))
-									})
-									ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontSmall).
-										FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(toggleFG).SingleLine().Shrink(0)
-									ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
-										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
-										TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-								})
-								bui.Probe(toggleBtn, "settings-installed-toggle")
-								if toggleBtn.Clicked() {
-									next := !installedOpen
-									m.mutateState(func(s *model.AppState) {
-										s.SettingsPluginListExpanded = next
-									})
-								}
-								for j, ent := range pluginEntries {
-									// Collapsed, the open plugin's row stays so the sidebar still shows where you are.
-									if installedOpen || tab == ent.TabID {
-										renderPluginNavButton(ent, len(storeEntries)+j)
-									}
-								}
-							})
-						}
+							if len(apps) > 0 {
+								renderInstalledApps(c, apps, previewCount, tab, width, selectTab, styleNavRow)
+							}
+						})
 					}
 				})
 			})
@@ -1000,6 +908,112 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					}
 				})
 			}
+		})
+	})
+}
+
+// The popup belongs to its trigger, so closing the sidebar also discards it.
+func renderInstalledApps(c *ui.Context, apps []PluginNavEntry, previewCount int, tab string, width float32, selectTab func(string), style func(ui.Element, bool, bool, bool)) {
+	const id = "settings-installed-toggle"
+	pal := theme.Ocean()
+	label := theme.Tr("已安装", "Installed")
+	btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightControl).Shrink(0).PaddingX(theme.Space6).
+		Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
+	open := ui.Local(btn, id, func() bool { return false })
+	if btn.Clicked() {
+		*open = !*open
+	}
+	btn.Expanded(*open)
+	style(btn, *open || strings.HasPrefix(tab, TabPluginPrefix), btn.Hovered(), btn.Pressed())
+	tile, glyph := theme.Space20, theme.IconInline
+	if width < theme.SidebarMinWidth {
+		btn.PaddingX(theme.Space4).Gap(theme.Space2)
+		tile, glyph = theme.Space16, theme.IconMicro
+	}
+	btn.Children(func() {
+		step := tile - theme.Space6
+		preview := apps[:previewCount]
+		ui.Box(c.Key("installed-icons")).Size(tile+float32(len(preview)-1)*step, tile).Shrink(0).Children(func() {
+			for i, app := range preview {
+				ui.Box(c.Key(app.TabID)).Absolute().Left(float32(i)*step).Top(0).Size(tile, tile).
+					Background(pal.Menu).Radius(theme.RadiusSM).Border(1, pal.Sidebar).
+					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					if app.DrawIcon != nil {
+						app.DrawIcon(c, glyph, pal.DuoIconColors(pal.Text), app.Lit)
+					}
+				})
+			}
+		})
+		arrow := icons.ChevronUp
+		if *open {
+			arrow = icons.ChevronDown
+		}
+		icons.Draw(c, arrow, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+	})
+	bui.Probe(btn, id)
+	if !*open {
+		bui.Tooltip(c, btn, label)
+		return
+	}
+	anchor := btn.Bounds()
+	if anchor.W <= 0 {
+		return
+	}
+	bui.WithMenuScale(1, func() {
+		items := make([]bui.MenuItemSpec, 0, len(apps))
+		for _, app := range apps {
+			item := bui.MenuItemSpec{
+				ID: "settings-tab-" + app.TabID, Label: app.Title, Checked: tab == app.TabID, HoverScope: id,
+				OnClick: func() { *open = false; selectTab(app.TabID) },
+				CustomIcon: func(ctx *ui.Context, size float32, colors theme.IconColors) {
+					if app.Starting {
+						ui.Spinner(ctx).FontSize(size).TextColor(pal.Accent)
+					} else if app.DrawIcon != nil {
+						icon := ui.Box(ctx).Shrink(0)
+						if !app.StatusDot {
+							icon.Opacity(theme.DisabledOpacity)
+						}
+						icon.Children(func() { app.DrawIcon(ctx, size, colors, app.Lit || tab == app.TabID) })
+					}
+				},
+			}
+			if app.Beta {
+				item.Label += " Beta"
+			}
+			switch {
+			case app.HasError:
+				item.Hint = theme.Tr("失败", "Failed")
+			case app.Delisted:
+				item.Hint = theme.Tr("已下架", "Delisted")
+			case !app.StatusDot:
+				item.Hint = cmp.Or(app.DisabledLabel, theme.Tr("未启用", "Disabled"))
+			default:
+				item.Hint = app.CountText
+			}
+			items = append(items, item)
+		}
+		headH := bui.MenuRowHeight() + bui.MenuPx(theme.MenuGap)
+		bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
+			ID: "settings-installed-menu", Spec: bui.PlaceAbove(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight}),
+			Width:     min(max(width, theme.SidebarMinWidth), bui.MenuPx(theme.MenuMaxWidth)),
+			EstHeight: bui.EstimateMenuHeight(items) + headH, AutoFocus: true, OnClose: func() { *open = false },
+		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+			cursor := ui.Local(panel, "cursor", func() int { return -1 })
+			prev := *cursor
+			bui.NavigateMenu(c, panel, items, cursor)
+			reveal := prev != *cursor
+			scroll := ui.Local(panel, "scroll", func() ui.ScrollState { return ui.ScrollState{} })
+			panel.Children(func() {
+				ui.Row(c).FillWidth().Height(bui.MenuRowHeight()).PaddingX(bui.MenuPx(theme.Space8)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+					ui.Text(c, label).FontSize(bui.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).TextColor(pal.MenuMuted)
+					bui.CountTag(c, strconv.Itoa(len(items)), false)
+				})
+				bui.VirtualMenuList(c, bui.VirtualMenuListOptions{
+					ID: "settings-installed-list", Scroll: scroll, Count: len(items), Cursor: *cursor, RevealCursor: &reveal,
+					Height: min(bui.MenuListHeight(len(items), 0), max(1, layout.InnerMaxHeight-headH)),
+					Row:    func(i int) { bui.MenuRow(c, items[i], *cursor == i) },
+				})
+			})
 		})
 	})
 }
