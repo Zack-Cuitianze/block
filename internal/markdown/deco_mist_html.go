@@ -58,9 +58,6 @@ func mistHTMLTop(c *htmlDecoCtx) string {
 		labels = append(labels, file)
 	}
 	stats := countDocStats(c.Blocks)
-	if stats.images > 0 {
-		labels = append(labels, fmt.Sprintf("%d 张图", stats.images))
-	}
 	if stats.words > 0 {
 		labels = append(labels, fmt.Sprintf("%d 字", stats.words))
 	}

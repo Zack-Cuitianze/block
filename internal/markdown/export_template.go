@@ -336,6 +336,14 @@ type docStats struct {
 	words, images int
 }
 
+// ExportWordCount uses the same counting rules as the paper themes.
+func ExportWordCount(doc *model.Doc) int {
+	if doc == nil {
+		return 0
+	}
+	return countDocStats(doc.Blocks).words
+}
+
 func countDocStats(blocks []model.Block) docStats {
 	var st docStats
 	for i := range blocks {

@@ -50,9 +50,6 @@ func mistScene(sc *exportScene) {
 		if file != "" && file != "untitled" {
 			labels = append(labels, file)
 		}
-		if sc.vars.stats.images > 0 {
-			labels = append(labels, fmt.Sprintf("%d 张图", sc.vars.stats.images))
-		}
 		if sc.vars.stats.words > 0 {
 			labels = append(labels, fmt.Sprintf("%d 字", sc.vars.stats.words))
 		}

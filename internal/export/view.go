@@ -21,12 +21,12 @@ import (
 )
 
 const (
-	exportPrefsFilename = "export-preferences.json"
-	optionsSidebarWidth = float32(320)
-	previewPadX         = float32(32)
-	previewPadTop       = float32(36)
-	previewPadBottom    = float32(36)
-	minFitScale         = float32(0.45)
+	exportPrefsFilename    = "export-preferences.json"
+	optionsSidebarWidth    = float32(320)
+	previewPadX            = float32(32)
+	previewPadTop          = float32(36)
+	previewPadBottom       = float32(36)
+	minFitScale            = float32(0.45)
 	exportPageWidth        = float32(816)
 	exportRasterScale      = float32(markdown.ExportScale)
 	watermarkDebounceDelay = 220 * time.Millisecond
@@ -99,6 +99,10 @@ type Controller struct {
 	previewFontEpoch uint64
 	exportDataRev    uint64
 	cachedExports    map[model.ExportFormat]cachedExportPayload
+	wordCount        int
+	sizeKey          exportSizeKey
+	sizeRunning      bool
+	sizeLabel        string
 
 	notice        string
 	savedPath     string
@@ -266,6 +270,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 		c.selectionDoc = nil
 	}
 	c.useSelection = preferSelection && c.selectionDoc != nil
+	c.wordCount = markdown.ExportWordCount(c.activeDocLocked())
 	c.previewDocRev++
 	c.previewCache = nil
 	c.previewBitmap, c.previewW, c.previewH = nil, 0, 0
@@ -437,6 +442,7 @@ func (c *Controller) SetUseSelection(sel bool) {
 		return
 	}
 	c.useSelection = sel
+	c.wordCount = markdown.ExportWordCount(c.activeDocLocked())
 	c.flushWatermarkPendingLocked()
 	c.exportDataRev++
 	clear(c.cachedExports)
@@ -624,18 +630,18 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 		aiData = cloneAIDeco(c.aiDecoData)
 	}
 	return model.ExportPreferences{
-		Format:      c.format,
-		Style:       c.style,
-		LightStyle:  c.lightStyle,
-		DarkStyle:   c.darkStyle,
+		Format:        c.format,
+		Style:         c.style,
+		LightStyle:    c.lightStyle,
+		DarkStyle:     c.darkStyle,
 		ShowTitle:     &showTitle,
 		Watermark:     &watermark,
 		WatermarkText: c.watermarkText,
 		AIDeco:        &aiDeco,
-		IncludeMeta: showTitle,
-		Width:       int(exportPageWidth),
-		Title:       c.title,
-		AIDecoData:  aiData,
+		IncludeMeta:   showTitle,
+		Width:         int(exportPageWidth),
+		Title:         c.title,
+		AIDecoData:    aiData,
 	}
 }
 
@@ -690,6 +696,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	savedPath := c.savedPath
 	copied := c.copied
 	busy := c.actionRunning
+	metrics := c.metricsLocked()
 	c.mu.Unlock()
 
 	pal := theme.Ocean()
@@ -729,14 +736,14 @@ func (c *Controller) Render(ctx *ui.Context) {
 
 	root.Children(func() {
 		if !glassShell {
-			c.renderHeader(ctx, pal, title, format, style, pw, ph, vpW)
+			c.renderHeader(ctx, pal, title, metrics, vpW)
 		}
 		row := ui.Row(ctx).FillWidth().Grow(1).MinHeight(0)
 		if glassShell {
 			row.Gap(theme.GlassShellPad)
 		}
 		row.Children(func() {
-			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, format, style)
+			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, metrics)
 			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
 		})
 	})
@@ -750,7 +757,7 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 	return min(max(room/logicalW, minScale), 1)
 }
 
-func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
+func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, metrics exportMetrics, vpW float32) {
 	tb := bui.FullWindowTitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
 	showTrafficLights := bui.MacTrafficLightClear()
@@ -798,8 +805,7 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			}
 		})
 
-		// Right: read-only output size + platform caption-button clearance
-		dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
+		// Right: export metrics and platform caption-button clearance
 		rightPr := float32(12)
 		if theme.IsMacOS() {
 			rightPr = 16
@@ -808,25 +814,12 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		}
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Justify(ui.End).Padding(0, rightPr, 0, theme.Space8).Children(func() {
-			if !compact && dimBadge != "" {
-				ui.Row(ctx).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					bui.SemanticTag(ctx, bui.TagOptions{
-						Label:   dimBadge,
-						Tone:    bui.TagNeutral,
-						Mono:    true,
-						Compact: true,
-					})
-					if dimDetail != "" {
-						ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
-							FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-					}
-				})
-			}
+			metrics.render(ctx, pal)
 		})
 	})
 }
 
-func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme) {
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, metrics exportMetrics) {
 	glassShell := theme.GlassShellEnabled()
 	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
@@ -905,21 +898,13 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			} else if tb.Left > 0 {
 				leftLead = max(theme.GlassShellPad, tb.Left-theme.GlassShellPad+theme.Space12)
 			}
-			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
 			caption := theme.Tr("导出预览", "Export preview")
 			titleW, _ := ctx.MeasureText(0, ui.Span{Text: title, Size: theme.FontSmall, Weight: theme.WeightControl})
 			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontSmall, Weight: theme.WeightControl})
 			captionW := captionTextW + 2*theme.Space6
-			dimW := float32(0)
-			if dimBadge != "" {
-				badgeTextW, _ := ctx.MeasureText(0, ui.Span{Text: dimBadge, Size: theme.FontSmall, Weight: theme.WeightMono})
-				dimW = badgeTextW + 2*theme.Space6 + 2*theme.Space12 + theme.Space8
-				if dimDetail != "" {
-					detailW, _ := ctx.MeasureText(0, ui.Span{Text: dimDetail, Size: theme.FontSmall})
-					dimW += theme.Space6 + detailW
-				}
-			}
+			dimW := metrics.width(ctx) + 2*theme.Space12
 			chromeW := leftLead + theme.GlassShellPad + theme.GlassCapsuleHeight + 2*theme.Space8 + theme.IconRow + 2*theme.Space12 + 2*theme.Space6
+			showTitle := chromeW+min(titleW, theme.Space24*2)+dimW <= viewportW
 			showCaption := chromeW+titleW+captionW+dimW <= viewportW
 			ui.Row(ctx.Key("export-glass-bar")).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(theme.GlassShellPad).
 				Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow().Children(func() {
@@ -938,40 +923,27 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 						c.Close()
 					}
 				})
-				titleCap := bui.GlassCapsuleSurface(
-					ui.Row(ctx.Key("export-glass-title")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center).DragWindow(),
-				)
-				titleCap.Children(func() {
-					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					bui.FadeText(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
-					if showCaption {
-						bui.SemanticTag(ctx, bui.TagOptions{
-							Label:   caption,
-							Tone:    bui.TagAccent,
-							Pill:    true,
-							Compact: true,
-						})
-					}
-				})
-				ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().DragWindow()
-				if dimBadge != "" {
-					dimCap := bui.GlassCapsuleSurface(
-						ui.Row(ctx.Key("export-glass-dim")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
+				if showTitle {
+					titleCap := bui.GlassCapsuleSurface(
+						ui.Row(ctx.Key("export-glass-title")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center).DragWindow(),
 					)
-					dimCap.Children(func() {
-						bui.SemanticTag(ctx, bui.TagOptions{
-							Label:   dimBadge,
-							Tone:    bui.TagNeutral,
-							Mono:    true,
-							Compact: true,
-						})
-						if dimDetail != "" {
-							ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
-								FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
-								MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					titleCap.Children(func() {
+						icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+						bui.FadeText(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0)
+						if showCaption {
+							bui.SemanticTag(ctx, bui.TagOptions{
+								Label:   caption,
+								Tone:    bui.TagAccent,
+								Pill:    true,
+								Compact: true,
+							})
 						}
 					})
 				}
+				ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().DragWindow()
+				bui.GlassCapsuleSurface(
+					ui.Row(ctx.Key("export-glass-metrics")).Shrink(0).PaddingX(theme.Space12).AlignItems(ui.Center),
+				).Children(func() { metrics.render(ctx, pal) })
 			})
 		}
 	})
@@ -1347,7 +1319,7 @@ func renderSwitchRow(ctx *ui.Context, pal theme.Palette, id, label string, value
 
 func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label string, value *bool, disabled bool) bool {
 	var changed bool
-	ui.Row(ctx.Key("export-row-"+id)).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+	ui.Row(ctx.Key("export-row-" + id)).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		col := pal.Text
 		if disabled {
 			col = pal.TextSecondary
@@ -1520,31 +1492,71 @@ func revealLabel() string {
 	return theme.Tr("在文件管理器中显示", "Show in File Manager")
 }
 
-func formatDimensionParts(f model.ExportFormat, st model.ExportTheme, pw, ph int) (badge, detail string) {
-	switch f {
-	case model.ExportPNG:
-		if pw > 0 && ph > 0 {
-			return "PNG", fmt.Sprintf("%s × %s px", fmtInt(pw), fmtInt(ph))
-		}
-		return "PNG", fmt.Sprintf(theme.Tr("%g px 纸宽", "%g px page"), exportPageWidth)
-	case model.ExportPDF:
-		if pw > 0 && ph > 0 {
-			ptW := int(float32(pw)/exportRasterScale + 0.5)
-			ptH := int(float32(ph)/exportRasterScale + 0.5)
-			return "PDF", fmt.Sprintf("%s × %s pt", fmtInt(ptW), fmtInt(ptH))
-		}
-		return "PDF", theme.Tr("高清纸面", "HD page")
-	case model.ExportDOCX:
-		return "DOCX", ThemeLabel(st)
-	case model.ExportMarkdown:
-		return "MD", theme.Tr("纯文本", "Plain text")
-	case model.ExportHTML:
-		return "HTML", ThemeLabel(st)
-	case model.ExportZIP:
-		return "ZIP", ""
-	default:
-		return "", ""
+type exportSizeKey struct {
+	rev, epoch uint64
+	format     model.ExportFormat
+}
+
+type exportMetrics struct{ words, reading, size string }
+
+func (c *Controller) metricsLocked() exportMetrics {
+	key := exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}
+	if key != c.sizeKey {
+		c.sizeKey, c.sizeLabel = key, ""
 	}
+	if c.sizeLabel == "" && !c.sizeRunning && !c.previewRunning && !c.watermarkPendingSave && !c.actionRunning && c.activeDocLocked() != nil {
+		c.sizeRunning = true
+		time.AfterFunc(350*time.Millisecond, func() { c.measureExportSize(key) })
+	}
+	words := fmt.Sprintf(theme.Tr("%s 字", "%s words"), fmtInt(c.wordCount))
+	if c.wordCount == 1 {
+		words = theme.Tr("1 字", "1 word")
+	}
+	minutes := (c.wordCount + 239) / 240
+	size := c.sizeLabel
+	if size == "" {
+		size = theme.Tr("计算中…", "Sizing…")
+	}
+	return exportMetrics{words, fmt.Sprintf(theme.Tr("阅读约 %d 分钟", "~%d min read"), minutes), size}
+}
+
+// Only one background encode may run at a time. Discard stale results and
+// let the next redraw schedule the latest options after rapid edits.
+func (c *Controller) measureExportSize(key exportSizeKey) {
+	c.mu.Lock()
+	current := func() bool { return c.open && key == (exportSizeKey{c.exportDataRev, c.previewFontEpoch, c.format}) }
+	if current() && !c.actionRunning {
+		req := c.requestLocked()
+		c.mu.Unlock()
+		data, err := c.exportBytes(req, req.format)
+		c.mu.Lock()
+		if current() && key == c.sizeKey {
+			c.sizeLabel = "—"
+			if err == nil {
+				c.sizeLabel = bui.FormatBytesIEC(uint64(len(data)))
+			}
+		}
+	}
+	c.sizeRunning = false
+	c.mu.Unlock()
+	c.notifyRedraw()
+}
+
+func (m exportMetrics) width(ctx *ui.Context) float32 {
+	w := float32(4*theme.Space6 + 2*theme.Space8)
+	for _, label := range []string{m.words, m.reading, m.size} {
+		tw, _ := ctx.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl})
+		w += tw
+	}
+	return w
+}
+
+func (m exportMetrics) render(ctx *ui.Context, pal theme.Palette) {
+	ui.Row(ctx).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+		bui.SemanticTag(ctx, bui.TagOptions{Label: m.words, Tone: bui.TagNeutral, Compact: true, Pill: true})
+		ui.Text(ctx, m.reading).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		bui.SemanticTag(ctx, bui.TagOptions{Label: m.size, Tone: bui.TagNeutral, Compact: true, Pill: true})
+	})
 }
 
 func fmtInt(n int) string {
