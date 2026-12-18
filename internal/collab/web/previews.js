@@ -93,6 +93,7 @@ export class PreviewStore {
   }
   pause() {
     this.generation++
+    this.paused?.()
     this.online = false
     this.catalog = {}
     this.originals.clear()

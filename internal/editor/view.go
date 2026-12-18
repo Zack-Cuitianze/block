@@ -750,6 +750,11 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			s.closeTransientOverlays()
 		}
 	}
+	// View-only collaborators have no editable input to handle Select All.
+	// Keep selection and copy available while blocking mutations below.
+	if canGlobalClip && (!readOnly || s.IsCollabReadOnly()) && !s.hasBlockingOverlay() && c.Shortcut(ui.Cmd, ui.KeyA) {
+		s.SelectCurrentBlockOrAll()
+	}
 	if readOnly || s.externalFocus {
 		return
 	}
@@ -798,9 +803,6 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	}
 	if canGlobalClip && (c.Shortcut(ui.Cmd, ui.KeyV) || (!theme.IsMacOS() && c.Shortcut(ui.Shift, ui.KeyInsert))) {
 		s.PasteFromClipboard(svc, svc.ReadClipboard(), false)
-	}
-	if !s.hasBlockingOverlay() && canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyA) {
-		s.SelectCurrentBlockOrAll()
 	}
 	if !mindMapFocused && !inlineTitleFocused {
 		s.handleGlobalBlockShortcuts(c)

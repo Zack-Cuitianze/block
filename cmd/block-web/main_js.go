@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"image"
 	"path/filepath"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -111,6 +112,7 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		g.next = &md
 	case "access":
 		g.writable = args[1].Bool()
+		g.target = "" // Refresh the selected image after a reconnect.
 		if !g.writable {
 			g.actions, g.pastes = nil, nil
 		}
@@ -150,6 +152,11 @@ func (g *guest) receive(_ js.Value, args []js.Value) any {
 		return nil
 	case "scroll":
 		g.scroll = append(g.scroll, ui.InputEvent{Kind: ui.InputScroll, DY: float32(args[1].Float()), Precise: args[2].Bool()})
+	case "copyLightbox":
+		// Browser copy arrives as a command without an overlay keydown.
+		// Send it synchronously while the clipboard event is writable.
+		s := g.kit.Editor()
+		return s.IsLightboxOpen() && s.CopySelection(ui.Services{})
 	case "pasteSelection":
 		if g.writable {
 			g.pastes = append(g.pastes, args[1].String())
@@ -319,6 +326,18 @@ func (g *guest) render(c *ui.Context) {
 	loc := s.CollabLocalState()
 	if loc.U16Anchor != g.anchor || loc.U16Head != g.head || loc.Target != g.target || loc.Editing != g.editing || loc.Activity != g.activity {
 		g.anchor, g.head, g.target, g.editing, g.activity = loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity
+		// Prepare just the selected raster for the synchronous LAN copy event.
+		// The asset key stays local to this page, outside collaboration presence.
+		var imageKey string
+		if loc.Target == "image:select" || loc.Activity == "lightbox" {
+			src := strings.TrimSpace(s.ClipboardImageSource())
+			if strings.HasPrefix(src, "data:image/") {
+				imageKey = src
+			} else if src != "" {
+				imageKey = blockview.AssetKey(src)
+			}
+		}
+		g.page.Call("selectImage", imageKey, loc.Activity == "lightbox")
 		g.page.Call("cursor", loc.U16Anchor, loc.U16Head, loc.Target, loc.Editing, loc.Activity)
 	}
 	if raw, err := json.Marshal(s.CollabPeerSummaries(time.Now())); err == nil {

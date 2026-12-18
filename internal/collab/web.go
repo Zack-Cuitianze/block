@@ -120,7 +120,7 @@ func (rs *RelayServer) webAsset(kind, name string) http.HandlerFunc {
 		h.Set("X-Block-Web-Client", webClientVersion)
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src blob:; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if name == "index.html" {
 			lang := guestLanguage(r)
 			page := webPages()[lang]

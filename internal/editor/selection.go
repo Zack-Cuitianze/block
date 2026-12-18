@@ -329,9 +329,38 @@ func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
 	return false
 }
 
+// ClipboardImageSource returns the single selected picture for browser
+// clipboard preparation. A gallery can advance independently of the selection.
+func (s *Session) ClipboardImageSource() string {
+	if s.IsLightboxOpen() {
+		entries := s.collectDocMedia()
+		if i := s.lightbox.Index; i >= 0 && i < len(entries) {
+			return entries[i].src
+		}
+		return ""
+	}
+	idx := s.focusedBlock
+	if s.hasNonEmptySelection() {
+		if !s.hasWholeAtomicSelection() {
+			return ""
+		}
+		idx = s.selHead.Block
+	} else if !s.hasFocusedAtomicBlock() {
+		return ""
+	}
+	if b := &s.doc.Blocks[idx]; b.Kind == model.BlockImage {
+		return b.ImageSrc
+	}
+	return ""
+}
+
 // A failed or deferred media write is still a handled command. Passing it
 // down to the text input would copy its backing string and cut it immediately.
 func (s *Session) CopySelection(svc ui.Services) bool {
+	if s.IsLightboxOpen() {
+		s.copyLocalMedia(svc, s.ClipboardImageSource())
+		return true
+	}
 	if !s.hasNonEmptySelection() && !s.hasFocusedAtomicBlock() {
 		return false
 	}

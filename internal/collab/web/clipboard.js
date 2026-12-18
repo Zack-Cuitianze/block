@@ -33,39 +33,153 @@ function fileFor(item, data, index) {
   return { file: new File([bytes], name, { type }), url: `data:${type};base64,${base(bytes)}` }
 }
 
-// LAN invitations use HTTP, where navigator.clipboard can be absent. Write
-// files to the copy event along with self-contained HTML for rich editors
-// that ignore file items. Keep the editor's source markup off the clipboard.
-export function bindClipboard(input, previews, showHint, pasteSelection) {
-  let active, handled, token, generation = 0
+// A LAN page has no Clipboard API. Chromium turns File items in a copy
+// event into filenames, but its native Copy Image command writes a bitmap.
+// An image document has that command even with no selection. Only frame a
+// raster Blob, never HTML, SVG, a remote URL or an attachment.
+function imageDocument({ url }) {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-same-origin')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.tabIndex = -1
+  frame.className = 'fixed'
+  frame.width = frame.height = '1'
+  frame.style.visibility = 'hidden'
+  // Navigate only to a fixed one-pixel GIF. The guest image is decoded
+  // once as an img source, never as the document itself.
+  const pixel = unbase('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==')
+  const blob = URL.createObjectURL(new Blob([pixel], { type: 'image/gif' }))
+  const marker = `;block-copy=${blob.slice(blob.lastIndexOf('/') + 1)};`
+  let loaded = false
+  const ready = new Promise(resolve => {
+    frame.onload = async () => {
+      try {
+        const doc = frame.contentDocument
+        const img = doc?.images[0]
+        if (!img || doc.contentType !== 'image/gif') return
+        // Native copy also writes HTML. Keep it self-contained after the
+        // Blob is revoked, and keep the original bytes for rich targets.
+        doc.title = 'image'
+        img.src = url.replace(';base64,', marker + 'base64,')
+        await img.decode()
+        loaded = img.naturalWidth > 0
+      } catch {
+        // A failed decode leaves the ordinary rich clipboard available.
+      } finally {
+        resolve()
+      }
+    }
+    frame.src = blob
+    document.body.append(frame)
+  })
+  return {
+    marker, ready,
+    copy() {
+      if (!loaded || !frame.isConnected || !document.hasFocus()) return false
+      const focus = document.activeElement
+      try {
+        frame.contentWindow.focus()
+        return frame.contentDocument.execCommand('copy')
+      } catch {
+        return false
+      } finally {
+        focus?.focus({ preventScroll: true })
+      }
+    },
+    close() {
+      frame.remove()
+      URL.revokeObjectURL(blob)
+    },
+  }
+}
+
+export function bindClipboard(input, previews, showHint, command) {
+  let active, handled, token, imageMarker, generation = 0
+  let selectedKey, staged, stagedSource, lightbox
+  const secureWrite = navigator.clipboard?.write && window.ClipboardItem
+
+  // One selected image at most. Do not decode every preview a second time
+  // during scrolling. A change of selection or note invalidates the load.
+  function stage(source, image) {
+    if (staged && source === stagedSource) return staged
+    staged?.close()
+    stagedSource = source
+    staged = imageDocument(image)
+    return staged
+  }
+  function clearImage() {
+    staged?.close()
+    staged = stagedSource = selectedKey = null
+  }
+  previews.paused = () => {
+    clearImage()
+    token = imageMarker = null
+    lightbox = false
+  }
+  async function selectImage(key, expanded) {
+    lightbox = expanded
+    if (key && key === selectedKey) return
+    clearImage()
+    if (secureWrite || !key) return
+    selectedKey = key
+    const room = previews.generation
+    try {
+      const inline = key.startsWith('data:') ? key : null
+      if (inline && (inline.length > (10 << 20) || !inline.includes(';base64,'))) return
+      const source = inline || await previews.load(key, true)
+      if (!source || room !== previews.generation || selectedKey !== key) return
+      const image = fileFor({ inline, name: 'image' }, source, 0)
+      if (imageType.test(image.file.type)) stage(source, image)
+    } catch { /* Unavailable images are reported at copy time. */ }
+  }
+
   function fill(event, result) {
     const data = event.clipboardData
     if (!data) return false
     event.preventDefault()
     data.clearData()
-    if (result.html) data.setData('text/html', result.html)
-    if (result.plain) data.setData('text/plain', result.plain)
-    if (result.md) data.setData('text/markdown', result.md)
     token = result.token
+    imageMarker = null
+    const image = result.image
+    if (image && event.isTrusted) {
+      const seq = generation, room = previews.generation
+      const current = () => seq === generation && room === previews.generation && document.hasFocus()
+      if (secureWrite && image.file.type === 'image/png') {
+        queueMicrotask(async () => {
+          if (!current()) return
+          try {
+            await navigator.clipboard.write([new ClipboardItem({
+              'image/png': image.file, 'text/html': new Blob([result.html], { type: 'text/html' }),
+            })])
+          } catch { /* the synchronous HTML is still available */ }
+        })
+      } else {
+        const doc = stage(result.source, image)
+        const copy = () => {
+          if (current() && doc.copy()) {
+            imageMarker = doc.marker
+            return true
+          }
+          return false
+        }
+        // Leave the outer copy event empty on success. Writing it as well
+        // would replace the image with text after the command returns.
+        if (copy()) return true
+        doc.ready.then(() => {
+          if (doc === staged && document.activeElement === input && navigator.userActivation?.isActive) copy()
+        })
+      }
+    }
+    if (result.html) data.setData('text/html', result.html)
+    if (result.md) data.setData('text/markdown', result.md)
     if (result.files) {
       for (const { file } of result.files) {
         try { data.items.add(file) } catch { break }
       }
-      // Chromium can discard File items when committing a copy event. Offer
-      // the bitmap directly, too, if the secure clipboard API is available.
-      const png = !result.plain && result.files.length === 1 && result.files[0].file
-      if (png?.type === 'image/png' && event.isTrusted && navigator.clipboard?.write && window.ClipboardItem) {
-        const seq = generation
-        queueMicrotask(async () => {
-          if (seq !== generation || !document.hasFocus()) return
-          try {
-            await navigator.clipboard.write([new ClipboardItem({
-              'image/png': png, 'text/html': new Blob([result.html], { type: 'text/html' }),
-            })])
-          } catch { /* the synchronous HTML is still available */ }
-        })
-      }
     }
+    // Must come last. Otherwise Chromium replaces even real selected text
+    // with the name of the last file while committing the copy event.
+    if (result.files || result.plain) data.setData('text/plain', result.plain || '')
     return true
   }
 
@@ -85,6 +199,10 @@ export function bindClipboard(input, previews, showHint, pasteSelection) {
       active = event
       handled = false
       try {
+        if (lightbox) {
+          if (name === 'copy') command('copyLightbox')
+          return
+        }
         const data = new DataTransfer()
         input.dispatchEvent(new ClipboardEvent(name, { clipboardData: data, cancelable: true }))
         // Other inputs, e.g. the title, retain their standard text behavior.
@@ -97,10 +215,12 @@ export function bindClipboard(input, previews, showHint, pasteSelection) {
   input.addEventListener('paste', (event) => {
     // A same-editor paste can recover layout and table selections without
     // decoding megabytes of data URLs in the WASM event handler.
-    if (!token || !event.clipboardData?.getData('text/html').includes(`data-block-copy="${token}"`)) return
+    if (!token || !event.clipboardData) return
+    const html = event.clipboardData.getData('text/html')
+    if (!html.includes(`data-block-copy="${token}"`) && !(imageMarker && html.includes(imageMarker))) return
     event.stopImmediatePropagation()
     event.preventDefault()
-    pasteSelection(token)
+    command('pasteSelection', token)
   }, true)
 
   function write(result) {
@@ -119,7 +239,7 @@ export function bindClipboard(input, previews, showHint, pasteSelection) {
     return written
   }
 
-  return (id, plain, md, fragment, json, cutting) => {
+  function copySelection(id, plain, md, fragment, json, cutting) {
     handled = true
     const seq = ++generation, room = previews.generation
     const current = () => seq === generation && room === previews.generation
@@ -140,7 +260,12 @@ export function bindClipboard(input, previews, showHint, pasteSelection) {
       const build = () => {
         const files = items.map((item, i) => fileFor(item, sources[i], i))
         const html = fragment.replace(/(src|href)="block-asset:(\d+)"/g, (_, attr, i) => `${attr}="${files[i].url}"`)
-        return { files, html: `<div data-block-copy="${id}">${html}</div>`, plain, token: id }
+        // Keep tables, links and mixed selections as rich content even if
+        // they contain just one image and no visible text.
+        const single = !plain && files.length === 1 && imageType.test(files[0].file.type) &&
+          /^(?:<p(?: align="[^"]*")?>)?<img [^>]*>(?:<\/p>)?$/.test(fragment)
+        return { files, html: `<div data-block-copy="${id}">${html}</div>`, plain, token: id,
+          image: single ? files[0] : null, source: sources[0] }
       }
       while (sources.length < items.length) {
         const item = items[sources.length], value = item.inline || previews.originals.get(item.key)
@@ -175,4 +300,6 @@ export function bindClipboard(input, previews, showHint, pasteSelection) {
     }
     return false
   }
+  copySelection.selectImage = selectImage
+  return copySelection
 }

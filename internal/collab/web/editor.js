@@ -153,7 +153,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         bindBarScroll(document.querySelector('header'), canvas, (dy, precise) => receive?.('scroll', dy, precise))
         const input = document.querySelector('#mygo textarea')
         input.setAttribute('aria-label', tr('笔记输入', 'Note input'))
-        copySelection = bindClipboard(input, previews, showHint, (id) => receive?.('pasteSelection', id))
+        copySelection = bindClipboard(input, previews, showHint, (...args) => receive?.(...args))
         ready()
       },
       change(md) {
@@ -165,6 +165,7 @@ export function editor(text, awareness, previews, launch, ready, failed, onSumma
         }, local)
       },
       cursor: (...args) => currentAwareness.move(...args),
+      selectImage: (...args) => copySelection?.selectImage(...args),
       summaries(raw) {
         if (onSummaries) {
           try {
