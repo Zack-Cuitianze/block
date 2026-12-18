@@ -53,6 +53,16 @@ func (s *Session) isMouseActivelyDragging() bool {
 	return s.mouseMode != mouseSelNone && s.mouseDragged
 }
 
+// The canvas updates the selection on press, but the old input keeps focus
+// until release. A margin press only owns the selection once a box is drawn.
+func (s *Session) canvasOwnsSelection() bool {
+	return s.mouseOriginBlock < 0 && (s.mouseMode == mouseSelText || (s.mouseMode == mouseSelBox && s.mouseDragged))
+}
+
+func (s *Session) canvasSelectingElsewhere(idx int) bool {
+	return s.canvasOwnsSelection() && s.selHead.Block != idx
+}
+
 func (s *Session) hasMultiBlockSelection() bool {
 	if !s.hasNonEmptySelection() {
 		return false

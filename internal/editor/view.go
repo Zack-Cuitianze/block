@@ -1408,7 +1408,7 @@ func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
 	bui.DisableContextMenu(box)
 	lineColor := pal.Hairline
 	lineH := float32(1)
-	if isFocused || isSel {
+	if isSel || (isFocused && !s.canvasSelectingElsewhere(idx)) {
 		lineColor = pal.Accent
 		lineH = 2
 	}
@@ -1928,10 +1928,10 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	if (showEmptyHint || (b.Kind.IsHeading() && !s.notePreview)) && !st.Composing() {
 		hint = s.emptyHintFor(b, deleteArmed)
 	}
-	multiSel := s.hasMultiBlockSelection()
-	bands := s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment")
+	useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.toolbarPop == "comment"
+	bands := s.blockHighlightBands(idx, b, pal, useFrameSelection)
 	// Keep the writing surface independent of the placeholder, including IME preedit.
-	if showEmptyHint && c.WindowActive() && !s.minimal && !s.embedded && !s.notePreview &&
+	if showEmptyHint && !s.canvasSelectingElsewhere(idx) && c.WindowActive() && !s.minimal && !s.embedded && !s.notePreview &&
 		!isDecorated && b.QuoteDepth == 0 && !deleteArmed && !s.dragActive &&
 		!s.hasNonEmptySelection() && len(bands) == 0 && s.jump.block != b.ID &&
 		(b.Kind == model.BlockParagraph || b.Kind.IsList() || (b.Kind.IsHeading() && origPlain == "")) {
@@ -1955,10 +1955,10 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			s.selSyncPending = false
 		}
 		carryX, carry := s.takeCarryColumn(syncSel)
-		var multiSelRange [2]int
-		if multiSel {
+		var frameSelRange [2]int
+		if useFrameSelection {
 			if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
-				multiSelRange = [2]int{selLo, selHi}
+				frameSelRange = [2]int{selLo, selHi}
 			}
 		}
 
@@ -1999,7 +1999,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			CaretColor:        caretCol,
 			LinkColor:         pal.Link,
 			HideCaret:         s.caretHidden,
-			SuppressSelection: multiSel || s.toolbarPop == "comment",
+			SuppressSelection: useFrameSelection,
 			SuppressNavKeys:   s.hasMenuPopupOpen(),
 			SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
 				return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
@@ -2014,7 +2014,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			CodeBG:        pal.InlineCodeBG,
 			CodeHoverBG:   pal.InlineCodeHoverBG,
 			CodeEditBG:    pal.InlineCodeEditBG,
-			SelRange:      multiSelRange,
+			SelRange:      frameSelRange,
 			OpaqueRanges:  blockOpaqueBGRanges(b),
 			HasChipBG:     blockHasChipBG(b),
 			OnBounds: func(r ui.Rect) {
@@ -2821,7 +2821,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		Background(pal.CodeBlockBG).Padding(padTop, s.scale(12), padBottom, s.scale(12)).Gap(s.scale(8))
 	codePeers := s.collabBlockPeers(idx)
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
-	localCodeFrame := (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly)
+	localCodeFrame := (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly && !s.canvasSelectingElsewhere(idx))
 	if localCodeFrame || len(codePeers) > 0 {
 		accent := pal.Accent
 		tintFill := codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))
@@ -3110,14 +3110,15 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				s.recordBlockTextLayoutBounds(id, ta)
 				ta.DrawOver(drawCodeOverlay)
 				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
+				syncSel := s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx
 				var codeSelLo, codeSelHi int
 				hasCodeSel := false
-				if s.hasMultiBlockSelection() {
+				if s.canvasOwnsSelection() || s.hasMultiBlockSelection() || (syncSel && s.hasNonEmptySelection()) {
 					ta.SelectionColor(ui.Transparent).CaretColor(ui.Transparent)
 					if lo, hi, _, selOk := s.blockSelectionSpanRange(idx); selOk && hi > lo {
 						codeSelLo, codeSelHi, hasCodeSel = lo, hi, true
 					}
-				} else if selA, selB := ta.TextSelection(); selA != selB {
+				} else if selA, selB := ta.TextSelection(); !syncSel && selA != selB {
 					ta.CaretColor(ui.Transparent)
 					if !ta.Composing() {
 						ta.SelectionColor(ui.Transparent)
@@ -3245,7 +3246,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					s.focusPending = false
 					s.focusPreventScroll = false
 				}
-				if s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx {
+				if syncSel {
 					ta.SetTextSelection(s.selAnchor.Offset, s.selHead.Offset)
 					s.selSyncPending = false
 				}
@@ -4160,10 +4161,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				s.selSyncPending = false
 			}
 			carryX, carry := s.takeCarryColumn(syncSel)
-			// A press outside the active input updates the canvas selection
-			// before focus moves on release. Don't paint the old range as well.
-			canvasSelecting := s.mouseMode == mouseSelText && s.mouseOriginBlock < 0
-			useFrameSelection := canvasSelecting || s.hasMultiBlockSelection() || s.hasMultiCellTableSelection()
+			useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.hasMultiCellTableSelection()
 			var cellBands []bui.RichBand
 			var cellSelRange [2]int
 			if useFrameSelection && hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
@@ -4831,7 +4829,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	dragging := s.imgResizeBlock == id
 
 	_, _, _, imgSelected := s.blockSelectionSpanRange(idx)
-	borderHighlighted := isFocused || dragging || imgSelected
+	borderHighlighted := dragging || imgSelected || (isFocused && !s.canvasSelectingElsewhere(idx))
 	borderW := s.scale(theme.ImageSelectBorderWidth)
 	picBorder := pal.Hairline
 	if borderHighlighted {
