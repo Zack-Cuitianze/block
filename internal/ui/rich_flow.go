@@ -93,11 +93,15 @@ func canFlow(text string, spans []ui.Span) bool {
 // sequences, and punctuation with alternate spacing keep native shaping.
 func flowScript(text string) (simple, whole bool) {
 	simple = true
-	emoji := false
+	emoji, punctuation, latin := false, false, false
 	for _, r := range text {
 		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r >= 0x4e00 && r <= 0x9fff:
+		case r >= 0x4e00 && r <= 0x9fff:
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			latin = true
 		case r < 128 && strings.ContainsRune(" .:/-_?%#=+&", r):
+		case runtime.GOOS == "darwin" && strings.ContainsRune("，。！？：；、", r):
+			punctuation = true
 		case r >= 0x1f300 && r <= 0x1faff && (r < 0x1f3fb || r > 0x1f3ff):
 			emoji = true
 		case r <= 0x036f, r >= 0x3000 && r <= 0x9fff, r >= 0xff01 && r <= 0xffef,
@@ -107,7 +111,12 @@ func flowScript(text string) (simple, whole bool) {
 			return false, true
 		}
 	}
-	return simple, emoji && !simple
+	// In shorter mixed runs the width of CJK punctuation can vary with its
+	// paragraph context. Split such runs only with fixed kerning.
+	if simple {
+		return true, punctuation && (emoji || latin)
+	}
+	return false, emoji
 }
 
 func (f *richFlow) slice(start, end int) []ui.Span {
@@ -158,6 +167,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	if long && maxChipPadX(spans) > 0 {
 		long, noKern = false, false
 	}
+	whole = whole && !noKern
 	long = long && !noKern
 	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern {
 		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern}
