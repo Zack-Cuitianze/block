@@ -24,6 +24,7 @@ type richFlow struct {
 	epoch      uint64
 	parts      []richFlowPart
 	longLines  bool
+	noKern     bool
 	whole      bool
 	hardBreaks bool
 	next       time.Time
@@ -62,19 +63,26 @@ func canFlow(text string, spans []ui.Span) bool {
 	return len(rest) == 0
 }
 
-// Keep contextual scripts, non-BMP grapheme sequences and directional
-// controls on one full native layout. In particular, Core Text can choose
-// different line breaks for a mixture of emoji and CJK punctuation.
-func needsWholeParagraph(text string) bool {
+// Core Text removes pair kerning on long runs. For simple text the same
+// advances can be requested on short windows. Contextual scripts, emoji
+// sequences, and punctuation with alternate spacing keep native shaping.
+func flowScript(text string) (simple, whole bool) {
+	simple = true
+	emoji := false
 	for _, r := range text {
 		switch {
-		case r <= 0x036f, r >= 0x3000 && r <= 0x9fff, r >= 0xff01 && r <= 0xffef:
-		case r >= 0x2010 && r <= 0x2027, r >= 0x2030 && r <= 0x205e, r >= 0x2000 && r <= 0x200a:
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r >= 0x4e00 && r <= 0x9fff:
+		case r < 128 && strings.ContainsRune(" .:/-_?%#=+&", r):
+		case r >= 0x1f300 && r <= 0x1faff && (r < 0x1f3fb || r > 0x1f3ff):
+			emoji = true
+		case r <= 0x036f, r >= 0x3000 && r <= 0x9fff, r >= 0xff01 && r <= 0xffef,
+			r >= 0x2010 && r <= 0x2027, r >= 0x2030 && r <= 0x205e, r >= 0x2000 && r <= 0x200a:
+			simple = false
 		default:
-			return true
+			return false, true
 		}
 	}
-	return false
+	return simple, emoji && !simple
 }
 
 func (f *richFlow) slice(start, end int) []ui.Span {
@@ -107,9 +115,22 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	total := ui.UTF16Len(text)
 	hard := strings.Contains(text, "\n")
 	long := !hard && runtime.GOOS == "darwin" && total > coreTextLong
-	whole := !hard && needsWholeParagraph(text)
-	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard {
-		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard}
+	var simple, whole bool
+	if !hard {
+		simple, whole = flowScript(text)
+	}
+	noKern := long && simple && font.Features == "" && (font.Family == theme.DefaultEditorFontStack() || font.Family == "")
+	if noKern {
+		for _, sp := range spans {
+			if sp.Features != "" || sp.Font != "" && sp.Font != font.Family {
+				noKern = false
+				break
+			}
+		}
+	}
+	long = long && !noKern
+	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern {
+		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern}
 	}
 	f.next = time.Time{}
 	oldLen := len(f.text)
@@ -162,7 +183,11 @@ func (f *richFlow) extend() {
 			sample[i].Text = strings.Clone(sample[i].Text)
 		}
 	}
-	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
+	font := f.font
+	if f.noKern {
+		font.Features = "kern=0"
+	}
+	lay := ui.ShapeRichTextWith(sample, font, ui.TextShape{Width: f.width})
 	lines := lay.Lines()
 	units := remaining
 	lookEnd := end
