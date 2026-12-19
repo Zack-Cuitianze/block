@@ -2503,6 +2503,7 @@ type cachedCodePreview struct {
 	mmdNodes     []string
 	mmdLabels    map[string]string
 	mmdEdges     []codepreview.MermaidEdge
+	mmdLayout    *mermaidNodeLayout
 	mmdErr       string
 	mdPreview    *markdownCodePreviewData
 }
@@ -3395,6 +3396,9 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
 	case "mermaid":
 		entry.mmdNodes, entry.mmdLabels, entry.mmdEdges, entry.mmdErr = codepreview.ParseMermaid(src)
+		if len(entry.mmdEdges) == 0 && len(entry.mmdNodes) >= 512 {
+			entry.mmdLayout = &mermaidNodeLayout{}
+		}
 	case "markdown":
 		entry.mdPreview = buildMarkdownCodePreview(src)
 	}
@@ -3619,9 +3623,14 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 				}
 			} else {
 				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()
+				first, end, measure := s.mermaidNodeWindow(c, row, b, prev)
 				row.Children(func() {
-					for _, n := range nodes {
-						mermaidNodeBox(c, labels[n], f14, nodePeers[n], pal, now)
+					for i := first; i < end; i++ {
+						n := nodes[i]
+						el := mermaidNodeBox(c, labels[n], f14, nodePeers[n], pal, now)
+						if measure != nil {
+							measure[i] = el
+						}
 					}
 				})
 			}
@@ -3629,7 +3638,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 	})
 }
 
-func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) {
+func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) ui.Element {
 	el := ui.Box(c).Padding(theme.Space6, theme.Space12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent)
 	if len(peers) > 0 {
 		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -3640,6 +3649,7 @@ func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []Colla
 	el.Children(func() {
 		ui.Text(c, label).FontSize(fontSize).FontWeight(theme.WeightControl).TextColor(pal.Text)
 	})
+	return el
 }
 
 // syntaxColorKey is the resolved highlight color set; it doubles as a cache key.

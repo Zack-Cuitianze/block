@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -42,6 +43,136 @@ func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, syn
 			c.Invalidate()
 		}
 	})
+}
+
+// A Mermaid graph without edges is a single wrapping row, with no limit
+// on node count. Remember whole lines so an offscreen label, including a
+// wrapped or multilingual one, keeps its actual contribution to the height.
+type mermaidNodeLine struct {
+	first int
+	top   float32
+}
+
+type mermaidNodeLayout struct {
+	lines                                      []mermaidNodeLine
+	font                                       string
+	epoch                                      uint64
+	viewport, bodyW, zoom, width, height, docY float32
+	indent                                     int
+	glass                                      bool
+}
+
+// For compact labels we can break lines before mounting thousands of
+// controls. Keep native measurement for wrapping, custom fonts or any
+// line too close to the available width to decide from glyph advances.
+func (l *mermaidNodeLayout) shortLines(prev cachedCodePreview, width float32) {
+	if runtime.GOOS != "darwin" || (l.font != "" && l.font != theme.DefaultUIFontStack()) || width < 100 {
+		return
+	}
+	font := ui.Font{Family: l.font, Size: 14 * l.zoom, Weight: theme.WeightControl}
+	shape := func(label string) (float32, float32) { return ui.ShapeText(label, font, 0).Size() }
+	advances := make(bui.ShortTextAdvances)
+	lines := []mermaidNodeLine{{}}
+	var used, lineH, height, y float32
+	gap := 8 * l.zoom
+	for i, node := range prev.mmdNodes {
+		w, h, ok := advances.Measure(prev.mmdLabels[node], 0, 0, shape)
+		w += 2 * (theme.Space12 + 1)
+		h += 2 * (theme.Space6 + 1)
+		if !ok || w >= width-.1 {
+			return
+		}
+		if i > 0 {
+			used += gap
+			if used+w > width-.1 && used+w < width+.1 {
+				// Only remeasure the ambiguous line, not the whole graph.
+				used = 0
+				for _, id := range prev.mmdNodes[lines[len(lines)-1].first:i] {
+					x, _ := shape(prev.mmdLabels[id])
+					used += x + 2*(theme.Space12+1)
+					used += gap
+				}
+				w, _ = shape(prev.mmdLabels[node])
+				w += 2 * (theme.Space12 + 1)
+				if used+w > width-.001 && used+w < width+.001 {
+					return
+				}
+			}
+			if used+w > width {
+				y += lineH + gap
+				height += lineH
+				height += gap
+				lines = append(lines, mermaidNodeLine{first: i, top: y})
+				used, lineH = 0, 0
+			}
+		}
+		used += w
+		lineH = max(lineH, h)
+	}
+	l.lines, l.width, l.height = lines, width, height+lineH
+}
+
+func (s *Session) mermaidNodeWindow(c *ui.Context, row ui.Element, b *model.Block, prev cachedCodePreview) (int, int, []ui.Element) {
+	l, n := prev.mmdLayout, len(prev.mmdNodes)
+	if l == nil || s.embedded || s.notePreview || (bui.IsProbeEnabled() && !forceVirtInTests) {
+		return 0, n, nil
+	}
+	font, epoch, glass := c.Theme().Font, theme.FontEpoch(), theme.GlassShellEnabled()
+	if l.font != font || l.epoch != epoch || l.viewport != s.viewportWidth || l.bodyW != s.standardWidth() ||
+		l.zoom != s.zoom() || l.indent != b.Indent || l.glass != glass {
+		*l = mermaidNodeLayout{font: font, epoch: epoch, viewport: s.viewportWidth, bodyW: s.standardWidth(),
+			zoom: s.zoom(), indent: b.Indent, glass: glass}
+		if !s.minimal && b.Indent == 0 && s.bodyScroll.Y == 0 {
+			// Subtract both the code card and the preview padding and border.
+			width := min(l.bodyW, l.viewport-s.leftContentGutter()-s.rightContentInset()) - s.scale(2*(12+14)) - 2
+			if glass {
+				width++
+			}
+			l.shortLines(prev, width)
+		}
+	}
+	var measure []ui.Element
+	first, end := 0, n
+	if len(l.lines) == 0 {
+		measure = make([]ui.Element, n)
+	} else {
+		_, h := c.Size()
+		top := min(s.bodyScroll.Y-l.docY, max(0, l.height-h))
+		start := max(0, sort.Search(len(l.lines), func(i int) bool { return l.lines[i].top > top-96 })-1)
+		stop := sort.Search(len(l.lines), func(i int) bool { return l.lines[i].top > top+h+96 })
+		first = l.lines[start].first
+		if stop < len(l.lines) {
+			end = l.lines[stop].first
+		}
+		row.Height(l.height).Padding(l.lines[start].top, 0, 0, 0)
+	}
+	row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+		y := s.winToDocRect(r).Y
+		if measure != nil {
+			// Items are centered on their line. A taller font can move
+			// the line's top above the first label on it.
+			origin, bottom := row.LayoutBounds().Y, float32(0)
+			for i, el := range measure {
+				rect := el.LayoutBounds()
+				top := rect.Y - origin
+				if i == 0 || top >= bottom {
+					l.lines = append(l.lines, mermaidNodeLine{first: i, top: top})
+				} else {
+					line := &l.lines[len(l.lines)-1]
+					line.top = min(line.top, top)
+				}
+				bottom = max(bottom, top+rect.H)
+			}
+			l.height, l.width = r.H, r.W
+		} else if r.W < l.width-.01 || r.W > l.width+.01 {
+			l.lines = nil
+			c.Invalidate()
+		} else if s.bodyScroll.Y > 0 && (y > l.docY+80 || y < l.docY-80) {
+			c.Invalidate()
+		}
+		l.docY = y
+	})
+	return first, end, measure
 }
 
 type codeVirtChunk struct {
