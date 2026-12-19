@@ -7266,30 +7266,22 @@ func (w *Workspace) FlushPendingState() {
 }
 
 func (w *Workspace) persistTabs(tabs []string, active string) {
-	persistedTabs := make([]string, 0, len(tabs))
-	for _, t := range tabs {
-		if !isDraftTabPath(t) {
-			persistedTabs = append(persistedTabs, t)
-		}
-	}
-	persistedActive := active
-	if isDraftTabPath(persistedActive) {
-		persistedActive = ""
-		if len(persistedTabs) > 0 {
-			persistedActive = persistedTabs[len(persistedTabs)-1]
-		}
-	}
+	persistedTabs, persistedActive := persistableTabs(tabs, active)
 	w.mu.RLock()
 	folder := w.state.Folder
 	bindings := w.snapshotPersistedTabBindingsLocked(persistedTabs)
+	history := w.snapshotNotebookHistoryLocked()
 	w.mu.RUnlock()
+	files.UpdateNotebookUIState(folder, func(nb *files.NotebookUIState) {
+		nb.OpenTabs = persistedTabs
+		nb.ActiveTab = persistedActive
+		history(nb)
+	})
 	w.updateStateAsync(func(st *model.AppState) {
 		st.OpenTabs = persistedTabs
 		st.ActiveTab = persistedActive
 		st.TabBindings = bindings
 	})
-	w.persistNotebookTabs(folder, persistedTabs, persistedActive)
-	w.persistNotebookNavAndClosed()
 	w.persistRecentNotes()
 	w.emitNoteOpenedIfChanged(active)
 }

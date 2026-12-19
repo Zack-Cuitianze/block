@@ -595,6 +595,7 @@ func (w *Workspace) validateInactiveStartupTabs() {
 	w.mu.RLock()
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
+	folder := w.state.Folder
 	persistedBindings := make(map[string]model.PersistedTabBinding, len(w.state.TabBindings))
 	for k, v := range w.state.TabBindings {
 		persistedBindings[k] = v
@@ -616,28 +617,14 @@ func (w *Workspace) validateInactiveStartupTabs() {
 		}
 		if pb, hasPB := persistedBindings[clean]; hasPB && (pb.ConfineRoot != "" || pb.FileIdentity != "") {
 			if pb.ConfineRoot != "" {
-				if pb.ConfineRel == "" || pb.RootIdentity == "" || pb.FileIdentity == "" {
-					pruned = true
-					continue
-				}
-				_, fInfo, fID, rInfo, rID, err := files.ClassifyFileInRoot(
-					pb.ConfineRoot, pb.ConfineRel, nil, pb.RootIdentity, nil, pb.FileIdentity,
-				)
+				verified, err := files.VerifyFileInRoot(pb)
 				if err != nil {
 					pruned = true
 					continue
 				}
+				verified.AbsPath = clean
 				valid = append(valid, clean)
-				restoredBindings[clean] = model.VerifiedFileTarget{
-					AbsPath:         clean,
-					ConfineRoot:     pb.ConfineRoot,
-					ConfineRel:      pb.ConfineRel,
-					ConfineRootInfo: rInfo,
-					FileInfo:        fInfo,
-					RootIdentity:    rID,
-					FileIdentity:    fID,
-					EnforceIdentity: true,
-				}
+				restoredBindings[clean] = verified
 				continue
 			}
 			f, fInfo, err := files.OpenRegularNonBlockNoFollow(clean)
@@ -668,29 +655,28 @@ func (w *Workspace) validateInactiveStartupTabs() {
 		}
 	}
 
-	if len(restoredBindings) > 0 || len(validatedInfos) > 0 {
-		w.mu.Lock()
-		if len(restoredBindings) > 0 {
-			if w.tabBindings == nil {
-				w.tabBindings = make(map[string]model.VerifiedFileTarget, len(restoredBindings))
-			}
-			for k, v := range restoredBindings {
-				if b, exists := w.tabBindings[k]; !exists || b.FileInfo == nil && b.FileIdentity == v.FileIdentity {
-					w.tabBindings[k] = v
-				}
-			}
-		}
-		for k, info := range validatedInfos {
-			w.setTabFileInfoLocked(k, info)
-		}
+	w.mu.Lock()
+	if w.state.Folder != folder {
 		w.mu.Unlock()
-	}
-	if !pruned {
 		return
 	}
-	w.mu.Lock()
-	if !stringSlicesEqual(w.state.OpenTabs, tabs) {
-		// User already mutated tabs; leave their live tab list untouched.
+	// Restore identities only for tabs still open. A tab can be closed
+	// or renamed while the filesystem checks are running.
+	if len(restoredBindings) > 0 && w.tabBindings == nil {
+		w.tabBindings = make(map[string]model.VerifiedFileTarget, len(restoredBindings))
+	}
+	for _, path := range w.state.OpenTabs {
+		clean := filepath.Clean(path)
+		if v, ok := restoredBindings[clean]; ok {
+			if b, exists := w.tabBindings[clean]; !exists || b.FileInfo == nil && b.FileIdentity == v.FileIdentity {
+				w.tabBindings[clean] = v
+			}
+		} else if info := validatedInfos[clean]; info != nil {
+			w.setTabFileInfoLocked(clean, info)
+		}
+	}
+	if !pruned || w.state.ActiveTab != active || !stringSlicesEqual(w.state.OpenTabs, tabs) {
+		// User may already have switched tabs. Never prune the new selection.
 		w.mu.Unlock()
 		return
 	}

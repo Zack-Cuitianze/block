@@ -342,51 +342,46 @@ func (w *Workspace) persistSidebarUIState() {
 	})
 }
 
-func (w *Workspace) persistNotebookNavAndClosed() {
-	w.mu.RLock()
-	folder := strings.TrimSpace(w.state.Folder)
-	if folder == "" {
-		w.mu.RUnlock()
-		return
-	}
-	navEntries, navCursor := w.nav.Snapshot(maxPersistedNavEntries)
+// Keep the notebook's navigation cursor and closed tabs in the same
+// snapshot as its open tabs, including during a notebook switch.
+func (w *Workspace) snapshotNotebookHistoryLocked() func(*files.NotebookUIState) {
+	entries, cursor := w.nav.Snapshot(maxPersistedNavEntries)
 	closedEntries := w.closed.Snapshot(maxPersistedClosedTabs)
-	w.mu.RUnlock()
-
 	closed := make([]files.ClosedTabState, 0, len(closedEntries))
 	for _, c := range closedEntries {
 		if !isDraftTabPath(c.Path) {
 			closed = append(closed, files.ClosedTabState{Path: c.Path, Index: c.Index})
 		}
 	}
-	files.UpdateNotebookUIState(folder, func(nb *files.NotebookUIState) {
-		nb.NavEntries = navEntries
-		nb.NavCursor = navCursor
+	return func(nb *files.NotebookUIState) {
+		nb.NavEntries = entries
+		nb.NavCursor = cursor
 		nb.ClosedTabs = closed
-	})
+	}
 }
 
-func (w *Workspace) persistNotebookTabs(folder string, tabs []string, active string) {
-	if strings.TrimSpace(folder) == "" {
-		return
-	}
-	persistedTabs := make([]string, 0, len(tabs))
+func (w *Workspace) persistNotebookNavAndClosed() {
+	w.mu.RLock()
+	folder := w.state.Folder
+	history := w.snapshotNotebookHistoryLocked()
+	w.mu.RUnlock()
+	files.UpdateNotebookUIState(folder, history)
+}
+
+func persistableTabs(tabs []string, active string) ([]string, string) {
+	saved := make([]string, 0, len(tabs))
 	for _, t := range tabs {
 		if !isDraftTabPath(t) {
-			persistedTabs = append(persistedTabs, filepath.Clean(t))
+			saved = append(saved, t)
 		}
 	}
-	persistedActive := active
-	if isDraftTabPath(persistedActive) {
-		persistedActive = ""
-		if len(persistedTabs) > 0 {
-			persistedActive = persistedTabs[len(persistedTabs)-1]
+	if isDraftTabPath(active) {
+		active = ""
+		if len(saved) > 0 {
+			active = saved[len(saved)-1]
 		}
 	}
-	files.UpdateNotebookUIState(folder, func(nb *files.NotebookUIState) {
-		nb.OpenTabs = persistedTabs
-		nb.ActiveTab = persistedActive
-	})
+	return saved, active
 }
 
 func (w *Workspace) persistNotebookUIStateSnapshot(folder string) {
@@ -406,38 +401,17 @@ func (w *Workspace) persistNotebookUIStateSnapshot(folder string) {
 		scrollY = max(w.sidebarUI.restoreScrollY, 0)
 	}
 	recentMoves := append([]string(nil), w.sidebarUI.RecentMoveDirs...)
-	tabs := make([]string, 0, len(w.state.OpenTabs))
-	for _, t := range w.state.OpenTabs {
-		if !isDraftTabPath(t) {
-			tabs = append(tabs, filepath.Clean(t))
-		}
-	}
-	active := w.state.ActiveTab
-	if isDraftTabPath(active) {
-		active = ""
-		if len(tabs) > 0 {
-			active = tabs[len(tabs)-1]
-		}
-	}
-	navEntries, navCursor := w.nav.Snapshot(maxPersistedNavEntries)
-	closedEntries := w.closed.Snapshot(maxPersistedClosedTabs)
+	tabs, active := persistableTabs(w.state.OpenTabs, w.state.ActiveTab)
+	history := w.snapshotNotebookHistoryLocked()
 	w.mu.RUnlock()
 
-	closed := make([]files.ClosedTabState, 0, len(closedEntries))
-	for _, c := range closedEntries {
-		if !isDraftTabPath(c.Path) {
-			closed = append(closed, files.ClosedTabState{Path: c.Path, Index: c.Index})
-		}
-	}
 	files.UpdateNotebookUIState(folder, func(nb *files.NotebookUIState) {
 		nb.ExpandedDirs = expanded
 		nb.TreeScrollY = scrollY
 		nb.RecentMoveDirs = recentMoves
 		nb.OpenTabs = tabs
 		nb.ActiveTab = active
-		nb.NavEntries = navEntries
-		nb.NavCursor = navCursor
-		nb.ClosedTabs = closed
+		history(nb)
 	})
 }
 

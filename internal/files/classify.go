@@ -339,6 +339,29 @@ func ClassifyFileWithInfo(path string) (model.ClassifiedFile, os.FileInfo, strin
 // ClassifyFileInRoot opens and classifies confineRel strictly inside confineRoot via os.Root,
 // verifying both the root directory identity and the target regular file identity.
 func ClassifyFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
+	return inspectFileInRoot(confineRoot, confineRel, expectedRootInfo, expectedRootID, expectedFileInfo, expectedFileID, true)
+}
+
+// VerifyFileInRoot checks a restored tab against its original root and file
+// without reading the contents. Activation repeats the identity checks on
+// the descriptor used to classify and read the file.
+func VerifyFileInRoot(binding model.PersistedTabBinding) (model.VerifiedFileTarget, error) {
+	if binding.RootIdentity == "" || binding.FileIdentity == "" {
+		return model.VerifiedFileTarget{}, errors.New("missing persisted file identity")
+	}
+	_, info, id, rootInfo, rootID, err := inspectFileInRoot(binding.ConfineRoot, binding.ConfineRel, nil, binding.RootIdentity, nil, binding.FileIdentity, false)
+	if err != nil {
+		return model.VerifiedFileTarget{}, err
+	}
+	return model.VerifiedFileTarget{
+		AbsPath:     filepath.Join(binding.ConfineRoot, binding.ConfineRel),
+		ConfineRoot: binding.ConfineRoot, ConfineRel: binding.ConfineRel,
+		ConfineRootInfo: rootInfo, FileInfo: info,
+		RootIdentity: rootID, FileIdentity: id, EnforceIdentity: true,
+	}, nil
+}
+
+func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string, classify bool) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
 	if strings.TrimSpace(confineRoot) == "" {
 		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
 	}
@@ -388,10 +411,11 @@ func ClassifyFileInRoot(confineRoot, confineRel string, expectedRootInfo os.File
 	if expectedFileID != "" && fID != expectedFileID {
 		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
 	}
-	absPath := filepath.Clean(filepath.Join(confineRoot, cleanRel))
-	cf, err = ClassifyFileHandle(absPath, f, fInfo)
-	if err != nil {
-		return model.ClassifiedFile{}, nil, "", nil, "", err
+	if classify {
+		cf, err = ClassifyFileHandle(filepath.Join(confineRoot, cleanRel), f, fInfo)
+		if err != nil {
+			return model.ClassifiedFile{}, nil, "", nil, "", err
+		}
 	}
 	return cf, fInfo, fID, rInfo, rID, nil
 }
