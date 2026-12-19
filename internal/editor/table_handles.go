@@ -412,7 +412,7 @@ func (s *Session) tableClearRow(blockID model.BlockID, row int) {
 	}
 	anyNonEmpty := false
 	for c := range b.Table.Rows[row] {
-		if b.Table.Rows[row][c].PlainText() != "" {
+		if !b.Table.Rows[row][c].PlainTextEquals("") {
 			anyNonEmpty = true
 			break
 		}
@@ -447,9 +447,9 @@ func (s *Session) tableClearAll(blockID model.BlockID) {
 		startRow = 0
 	}
 	anyNonEmpty := false
-	for r := startRow; r < len(b.Table.Rows); r++ {
+	for r := startRow; r < len(b.Table.Rows) && !anyNonEmpty; r++ {
 		for c := range b.Table.Rows[r] {
-			if b.Table.Rows[r][c].PlainText() != "" {
+			if !b.Table.Rows[r][c].PlainTextEquals("") {
 				anyNonEmpty = true
 				break
 			}
@@ -742,7 +742,7 @@ func (s *Session) removeTableMenuSelection(idx int, kind string, targetRow, targ
 		}
 		anyNonEmpty := false
 		for r := range tbl.Rows {
-			if targetCol < len(tbl.Rows[r]) && tbl.Rows[r][targetCol].PlainText() != "" {
+			if targetCol < len(tbl.Rows[r]) && !tbl.Rows[r][targetCol].PlainTextEquals("") {
 				anyNonEmpty = true
 				break
 			}

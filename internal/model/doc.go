@@ -194,6 +194,19 @@ func PlainTextOfSpans(spans []Span) string {
 	return b.String()
 }
 
+// Compare the concatenated text without allocating a string for each
+// empty-line check or input synchronization.
+func spansEqualText(spans []Span, text string) bool {
+	for i := range spans {
+		rest, ok := strings.CutPrefix(text, spans[i].Text)
+		if !ok {
+			return false
+		}
+		text = rest
+	}
+	return text == ""
+}
+
 type TableCell struct {
 	Spans  []Span    `json:"spans"`
 	Align  ColAlign  `json:"align,omitempty"`
@@ -203,6 +216,10 @@ type TableCell struct {
 
 func (c TableCell) PlainText() string {
 	return PlainTextOfSpans(c.Spans)
+}
+
+func (c TableCell) PlainTextEquals(text string) bool {
+	return spansEqualText(c.Spans, text)
 }
 
 type TableData struct {
@@ -342,6 +359,15 @@ func (b *Block) PlainText() string {
 		return "---"
 	default:
 		return PlainTextOfSpans(b.Spans)
+	}
+}
+
+func (b *Block) PlainTextEquals(text string) bool {
+	switch b.Kind {
+	case BlockCode, BlockRawHTML, BlockTable, BlockImage, BlockDivider:
+		return b.PlainText() == text
+	default:
+		return spansEqualText(b.Spans, text)
 	}
 }
 

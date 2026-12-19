@@ -24,8 +24,8 @@ func (s *Session) SetPlaceholder(text string) {
 }
 
 func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec {
-	if b == nil || b.PlainText() != "" || b.Kind == model.BlockTable || b.Kind == model.BlockImage ||
-		b.Kind == model.BlockDivider || b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+	if b == nil || b.Kind == model.BlockTable || b.Kind == model.BlockImage ||
+		b.Kind == model.BlockDivider || b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML || !b.PlainTextEquals("") {
 		return nil
 	}
 	switch b.Kind {

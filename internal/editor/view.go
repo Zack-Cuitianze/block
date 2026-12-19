@@ -1271,7 +1271,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 									if b.Kind == model.BlockTable {
 										clickDetail = theme.Tr("选中整表边框", "to select table")
 									} else if !(idx == 0 && isFrontmatterBlock(0, b)) &&
-										(b.PlainText() != "" || b.Code != "" || b.Kind == model.BlockImage || b.Kind == model.BlockDivider) {
+										(!b.PlainTextEquals("") || b.Code != "" || b.Kind == model.BlockImage || b.Kind == model.BlockDivider) {
 										clickDetail = theme.Tr("转换块", "to turn into")
 									}
 									bui.RichTooltip(c, grip, bui.TooltipSpec{
@@ -2102,9 +2102,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 				st.SetOnDetachedReplace(s.insertDetachedTextIntoFocusedBlock)
 				s.applyBlockTextEditWithEdge(idx, newText, caret, st.CodeEdge())
 				if s.doc != nil && s.focusedBlock == idx && idx < len(s.doc.Blocks) {
-					after := s.doc.Blocks[idx].PlainText()
-					if after != newText || s.postEditCodeEdge != bui.RichCodeEdgeNone {
-						st.SyncWithCodeEdge(after, s.selAnchor.Offset, s.selHead.Offset, s.postEditCodeEdge)
+					after := &s.doc.Blocks[idx]
+					if s.postEditCodeEdge != bui.RichCodeEdgeNone || !after.PlainTextEquals(newText) {
+						st.SyncWithCodeEdge(after.PlainText(), s.selAnchor.Offset, s.selHead.Offset, s.postEditCodeEdge)
 						s.postEditCodeEdge = bui.RichCodeEdgeNone
 						s.selSyncPending = false
 					}

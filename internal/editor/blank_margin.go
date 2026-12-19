@@ -21,7 +21,7 @@ func isPlainEmptyParagraph(b *model.Block) bool {
 	if b.Indent != 0 || b.QuoteDepth != 0 || b.Callout != "" || b.Table != nil {
 		return false
 	}
-	if b.PlainText() != "" {
+	if !b.PlainTextEquals("") {
 		return false
 	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(b.CleanSource)), "<p") {
@@ -328,12 +328,12 @@ func (s *Session) handleFoldGapBackspace(idx int, b *model.Block) bool {
 	if !hasHiddenBetween || b.Kind.IsHeading() {
 		return false
 	}
-	removable := b.PlainText() == "" &&
-		b.Kind != model.BlockTable &&
+	removable := b.Kind != model.BlockTable &&
 		b.Kind != model.BlockImage &&
 		b.Kind != model.BlockDivider &&
 		b.Kind != model.BlockCode &&
 		b.Kind != model.BlockRawHTML &&
+		b.PlainTextEquals("") &&
 		!strings.HasPrefix(strings.ToLower(strings.TrimSpace(b.CleanSource)), "<p")
 	endOff := len([]rune(s.doc.Blocks[prevVis].PlainText()))
 	if s.doc.Blocks[prevVis].Kind == model.BlockDivider || s.doc.Blocks[prevVis].Kind == model.BlockImage {

@@ -4505,8 +4505,8 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		}
 	}
 
-	rlen := len([]rune(b.PlainText()))
-	pos := clampInt(caretHint, 0, rlen)
+	// All conversions which change the text returned above.
+	pos := clampInt(caretHint, 0, newLen)
 	s.selAnchor = Position{Block: idx, Offset: pos}
 	s.selHead = s.selAnchor
 }
@@ -4958,7 +4958,7 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 
 	b := &s.doc.Blocks[idx]
 	// Sync latest text before checking Enter rules.
-	if b.PlainText() != text && b.Kind != model.BlockCode && b.Kind != model.BlockRawHTML {
+	if b.Kind != model.BlockCode && b.Kind != model.BlockRawHTML && !b.PlainTextEquals(text) {
 		b.Spans = spliceSpansByTextEdit(b.Spans, b.PlainText(), text)
 		b.Dirty = true
 		b.CleanSource = ""
@@ -5188,7 +5188,7 @@ func (s *Session) handleShiftEnterOnBlock(idx int, text string, caretRune int) b
 		return false
 	}
 
-	if b.PlainText() != text {
+	if !b.PlainTextEquals(text) {
 		b.Spans = spliceSpansByTextEdit(b.Spans, b.PlainText(), text)
 		b.Dirty = true
 		b.CleanSource = ""
@@ -5294,7 +5294,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 		return false
 	}
 	cell := &b.Table.Rows[rIdx][cIdx]
-	if cell.PlainText() != text {
+	if !cell.PlainTextEquals(text) {
 		cell.Spans = spliceSpansByTextEdit(cell.Spans, cell.PlainText(), text)
 		b.Dirty = true
 		b.CleanSource = ""
@@ -5510,7 +5510,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 	}
 
 	// Sync text if changed.
-	if b.PlainText() != text {
+	if !b.PlainTextEquals(text) {
 		b.Spans = spliceSpansByTextEdit(b.Spans, b.PlainText(), text)
 	}
 	if s.handleFoldGapBackspace(idx, b) {
@@ -5520,7 +5520,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 
 	// If prev is divider or image or table, remove empty current block or focus prev.
 	if prev.Kind == model.BlockDivider || prev.Kind == model.BlockImage || prev.Kind == model.BlockTable || prev.Kind == model.BlockCode {
-		if b.PlainText() == "" {
+		if b.PlainTextEquals("") {
 			s.pushUndoSnapshot(s.captureSpliceUndo(idx, 1))
 			s.spliceTypingBlocks(idx, idx+1)
 			s.FocusBlock(idx - 1)
