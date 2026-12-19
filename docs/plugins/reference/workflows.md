@@ -141,6 +141,7 @@ function locateQuote(approved, reply) {
 
 > Check `catalog/block-sync` for local mirrors, WebDAV and Git. Sync after exit requires a separate service.
 
+- Quick Notes and newly titled notes are saved under their final names. A Quick Note can have a numeric suffix on collision. Use the path from `note.saved` without waiting for a rename event.
 - Declare `events:note_saved` and `notes:read`. On `note.saved`, read the event target. Deduplicate by notebook ID, path and `revision`. Keep the latest pending revision and checkpoint only after success. Use `events:system` and `host.scheduler.register` for catch-up with `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`.
 - `host.fs.list` and `host.fs.stat` take accessible filesystem paths, never WebDAV URLs. Use `host.http.request` for WebDAV and local Git with `exec_allowlist` for Git. Save events miss remote-only changes. `host.scheduler.register` has a 60-second minimum interval. Jobs stop on exit. Reconcile on restart.
 - Track a common baseline. Preserve a conflict copy if both sides change. Timeouts, partial listings and offline states never imply deletion. Distinguish `path` and `folder` in `note.deleted`. Pause bulk deletions for confirmation in settings.

@@ -1475,19 +1475,31 @@ func digestInDir(dir *os.Root, name string, expectedInfo os.FileInfo) (int64, st
 
 // WriteNoteConditionalFingerprint resolves an ordinary user-opened symlink
 // before using the same checked swap and rollback as other editable files.
-func WriteNoteConditionalFingerprint(path, content string, expected int64) (int64, error) {
+func WriteNoteConditionalFingerprint(path, content string, expected int64) (int64, os.FileInfo, string, error) {
 	target := path
 	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
 		target, err = filepath.EvalSymlinks(path)
 		if err != nil {
-			return 0, err
+			return 0, nil, "", err
 		}
 	}
-	fp, _, _, err := WriteStreamConditionalFingerprintChecked(target, strings.NewReader(content), expected, nil)
-	if err == nil {
-		NotifySearchIndexFileChanged(path, []byte(content))
+	fp, info, id, err := WriteStreamConditionalFingerprintChecked(target, strings.NewReader(content), expected, nil)
+	if err != nil {
+		return 0, nil, "", err
 	}
-	return fp, err
+	NotifySearchIndexFileChanged(path, []byte(content))
+	// A tab opened through a link is bound to the link, not the swapped target.
+	if target != path || info == nil {
+		info, _ = os.Lstat(path)
+		id = ""
+		if info != nil {
+			id = FileIdentityToken(info, nil)
+		}
+	}
+	if id == "" && info != nil {
+		id = PathIdentity(path)
+	}
+	return fp, info, id, nil
 }
 
 // ReadNoteInRoot reads a regular Markdown note strictly confined inside confineRoot

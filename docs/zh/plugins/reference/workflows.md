@@ -141,6 +141,7 @@ function locateQuote(approved, reply) {
 
 > 本地镜像、WebDAV 和 Git 可先查 `catalog/block-sync`。退出后持续同步需外部服务。
 
+- 速记和指定标题的新笔记直接以最终文件名保存。速记重名会自动编号。按 `note.saved` 的实际路径读取，无需等待临时笔记改名。
 - 声明 `events:note_saved`、`notes:read`。收到 `note.saved` 后读事件指定的笔记，按笔记本 ID、相对路径和 `revision` 去重。同路径保留最新待处理版本，成功后才记完成。用 `events:system` 和 `host.scheduler.register` 补偿失败，例如 `{id:"backup",interval_sec:900,require_network:true,run_on_wake:true,run_on_network_restore:true}`。
 - `host.fs.list`、`host.fs.stat` 只接收宿主可访问的文件系统路径，不能传 WebDAV URL。远端用 `host.http.request`，Git 用本机 Git 和 `exec_allowlist`。保存事件不能发现纯远端变化。`host.scheduler.register` 最短间隔 60 秒，Block 退出后停止，恢复后补扫。
 - 双向同步保留共同基线。两边都变更时保存冲突副本。远端超时、分页未完成、离线都不能推断删除。只处理已确认的删除，区分 `note.deleted` 的 `path` 和 `folder`，批量删除先暂停并在设置页确认。

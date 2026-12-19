@@ -61,6 +61,31 @@ func CreateNewNote(dir string, isEn bool) (string, error) {
 	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无法分配唯一笔记名称，请重试", "Could not allocate a unique note name; please retry"))
 }
 
+// CreateTitledNote publishes the final name directly. O_EXCL also protects
+// against another app creating the same name after validation.
+func CreateTitledNote(dir, title string) (string, error) {
+	name, err := validateItemName(title)
+	if err != nil {
+		return "", err
+	}
+	if !HasHiddenExtension(name) {
+		name += ".md"
+	}
+	path := filepath.Join(dir, name)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	NotifySearchIndexFileChanged(path, nil)
+	return path, nil
+}
+
 // CreateNewFolder exclusively creates a new folder in dir using
 // "New Folder"/"New Folder 2" (when isEn) or "新建文件夹"/"新建文件夹 2".
 func CreateNewFolder(dir string, isEn bool) (string, error) {

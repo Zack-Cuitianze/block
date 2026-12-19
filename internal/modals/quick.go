@@ -268,6 +268,7 @@ type QuickNoteController struct {
 	codec   model.MarkdownCodec
 
 	// Optional workspace persistence & notification hooks.
+	CreateNote                       func(path, content string) error
 	OnSavedNote                      func(path string)
 	OnSummonSearch                   func()
 	GetQuickShortcut                 func() string
@@ -1676,19 +1677,10 @@ func (q *QuickNoteController) SaveToNotebook() (string, error) {
 	}
 
 	title := quickNoteTitle(slot, name, raw)
-	outPath, err := createUniqueQuickNoteFile(folder, title, content)
+	outPath, err := q.createUniqueQuickNoteFile(folder, title, content)
 	if err != nil {
 		q.setNotice(err.Error(), false)
 		return "", err
-	}
-
-	if q.host != nil {
-		if err := q.host.WriteNote(outPath, content); err != nil {
-			_ = os.Remove(outPath)
-			q.setNotice(err.Error(), false)
-			return "", err
-		}
-		q.host.RequestRedraw()
 	}
 
 	q.SetText("")
@@ -1964,29 +1956,21 @@ func sanitizeQuickTitle(raw string) string {
 	return out
 }
 
-func createUniqueQuickNoteFile(folder, title, content string) (string, error) {
+func (q *QuickNoteController) createUniqueQuickNoteFile(folder, title, content string) (string, error) {
+	if q.CreateNote == nil {
+		return "", errors.New(theme.Tr("笔记本不可用", "Notebook unavailable"))
+	}
 	for n := 0; n < 200; n++ {
 		name := title + ".md"
 		if n > 0 {
 			name = fmt.Sprintf("%s %d.md", title, n+1)
 		}
 		cand := filepath.Join(folder, name)
-		f, err := os.OpenFile(cand, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err != nil {
-			if os.IsExist(err) {
+		if err := q.CreateNote(cand, content); err != nil {
+			if errors.Is(err, os.ErrExist) {
 				continue
 			}
 			return "", err
-		}
-		_, wErr := f.WriteString(content)
-		cErr := f.Close()
-		if wErr != nil {
-			_ = os.Remove(cand)
-			return "", wErr
-		}
-		if cErr != nil {
-			_ = os.Remove(cand)
-			return "", cErr
 		}
 		return cand, nil
 	}

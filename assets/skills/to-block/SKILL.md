@@ -12,7 +12,7 @@ description: 在 Block 笔记应用中查找、读取、创建、修改、导入
 1. 优先调用 Block MCP 的 `block_capabilities`。没有该工具时用下方随应用提供的入口。确认版本、工具和模式，缺少能力时不要猜测旧版参数。应用会处理在线与离线切换。连接出错、冲突或结果不明时重新读取核对，不得直接覆盖磁盘或重放追加。
 2. `list_notebooks` 后固定 `notebook_root` 为目标笔记本 ID 或绝对路径。用 `list_notes`（可传 prefix）、`search_notes`（query）定位已有页面。path 是含扩展名的相对路径，使用 /。同名多项先消歧，更新原笔记。搜索片段不是原文，skipped 大于零时无法断言不存在；truncated 时按 next_offset 继续。
 3. 修改前用 `read_note` 读取已保存内容，遵循 [格式约定](markdown.md)。默认每页传 max_bytes=8192，下一页传 offset=next_offset 和首段的 expected_revision。直到 complete 且累计 UTF-8 字节数等于 total_bytes。版本变化从头重读。长文优先用下方脚本在本地拼接校验。
-4. 已有笔记优先 `patch_note`，传 path、notebook_root、expected_revision、operation、content。append 原样追加（自行提供换行），replace 还需唯一原文 anchor。改标题、段落、节点都带足上下文；插入时把原锚点也写进 content。不要从预览重建全文。整篇创建用 `write_note`，更新还要传 expected_revision。未授权写入时只给建议。
+4. 已有笔记优先 `patch_note`，传 path、notebook_root、expected_revision、operation、content。append 原样追加（自行提供换行），replace 还需唯一原文 anchor。改标题、段落、节点都带足上下文；插入时把原锚点也写进 content。不要从预览重建全文。整篇创建用 `write_note`，更新还要传 expected_revision。速记重名可能自动编号，按实际保存路径读取，不要猜测临时文件名或覆盖同名页。未授权写入时只给建议。
 5. 只有 verified 为 true 且内容与要求一致才报告写入成功。核对目标路径、新版本、关键章节、导图节点和尾段。审核中、部分完成和失败要分开说。open_note 仅桌面运行时可用，用户要求展示才调用。
 
 ## 没有 MCP 或需要处理长文件

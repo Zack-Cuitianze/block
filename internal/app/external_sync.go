@@ -1333,7 +1333,7 @@ func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) exte
 			w.noteSource.recordedUndo = false
 		}
 		w.mu.Unlock()
-		w.syncNoteSourceBuffer()
+		w.syncNoteSourceBufferWithDoc(note.diskText, note.doc)
 		w.mu.Lock()
 		if w.noteSource.st == st {
 			w.noteSource.dirty = res.merged

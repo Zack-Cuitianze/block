@@ -6,6 +6,7 @@ import (
 
 	"block/internal/editor"
 	"block/internal/files"
+	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -127,6 +128,10 @@ func (w *Workspace) adoptLargeSource(tab string, sess *editor.Session, surface *
 }
 
 func (w *Workspace) syncNoteSourceBuffer() {
+	w.syncNoteSourceBufferWithDoc("", nil)
+}
+
+func (w *Workspace) syncNoteSourceBufferWithDoc(parsedText string, parsed *model.Doc) {
 	w.mu.RLock()
 	tab := w.noteSource.tab
 	st := w.noteSource.st
@@ -150,7 +155,10 @@ func (w *Workspace) syncNoteSourceBuffer() {
 
 	var nextDocRev uint64
 	if sess != nil {
-		doc := w.codec.Parse(nextText)
+		doc := parsed
+		if doc == nil || nextText != parsedText {
+			doc = w.codec.Parse(nextText)
+		}
 		sess.ApplySourceDoc(doc, !recordedUndo, dirty)
 		nextDocRev = sess.DocRev()
 	}

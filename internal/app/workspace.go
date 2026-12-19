@@ -1064,8 +1064,8 @@ func (w *Workspace) wireQuickNoteCallbacks() {
 		}
 		return out, nil
 	})
+	w.quick.CreateNote = w.createQuickNote
 	w.quick.OnSavedNote = func(path string) {
-		w.RescanNotebook()
 		_ = w.OpenNote(path, 0)
 	}
 	w.quick.OnSummonSearch = func() {
@@ -2423,6 +2423,42 @@ func (w *Workspace) ReadNote(absPath string) (string, error) {
 		files.LogErrorf("note read failed: path=%s err=%v", clean, err)
 	}
 	return content, err
+}
+
+// A quick note is always a new file. Never pass an occupied path through
+// the overwrite path, even when its bytes match the text being saved.
+func (w *Workspace) createQuickNote(path, content string) error {
+	w.bgSaveMu.Lock()
+	defer w.bgSaveMu.Unlock()
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := filepath.Base(path)
+	if _, err := dir.Lstat(name); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	w.mu.RLock()
+	inUse := w.sessions[path] != nil || w.surfaces[path] != nil
+	w.mu.RUnlock()
+	if inUse {
+		return os.ErrExist
+	}
+	w.markSelfWriteWindow(800 * time.Millisecond)
+	expected := ""
+	created, err := files.WriteNoteConditionalAt(dir, name, content, &expected, os.ErrExist)
+	if err != nil {
+		return err
+	}
+	if !created {
+		return os.ErrExist
+	}
+	files.NotifySearchIndexFileChanged(path, []byte(content))
+	w.finishMarkdownWrite(path, content, files.TextFingerprint(content, false), nil)
+	return nil
 }
 
 func (w *Workspace) WriteNote(absPath string, content string) error {
@@ -4817,19 +4853,11 @@ func (w *Workspace) materializeReadyDraftTabs() {
 		w.mu.RUnlock()
 		return
 	}
-	var ready []string
+	// Check for content once, in materializeDraftWithContent, after releasing
+	// the workspace lock. Even a first paste may be a very large document.
+	ready := make([]string, 0, len(w.draftTabs))
 	for p := range w.draftTabs {
-		sess := w.sessions[p]
-		if sess == nil {
-			continue
-		}
-		if w.noteSourceActiveLocked(p) {
-			if w.noteSource.dirty && strings.TrimSpace(w.noteSource.text) != "" {
-				ready = append(ready, p)
-			}
-			continue
-		}
-		if sess.Dirty() && strings.TrimSpace(sess.Markdown()) != "" {
+		if sess := w.sessions[p]; sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) {
 			ready = append(ready, p)
 		}
 	}
@@ -4875,54 +4903,11 @@ func (w *Workspace) materializeDraftWithContent(draftPath string, pendingPaste b
 	if dir == "" {
 		return ""
 	}
-	w.markSelfWriteWindow(800 * time.Millisecond)
-	created, err := files.CreateNewNote(dir, theme.IsEn())
+	created, err := w.createDraftFile(cleanDraft, sess, folder, dir, "")
 	if err != nil {
 		w.setNotice(err.Error())
-		return ""
 	}
-	cleanCreated := filepath.Clean(created)
-
-	w.mu.Lock()
-	if !w.draftTabs[cleanDraft] || w.sessions[cleanDraft] != sess {
-		w.mu.Unlock()
-		_ = os.Remove(cleanCreated)
-		return ""
-	}
-	delete(w.draftTabs, cleanDraft)
-	delete(w.sessions, cleanDraft)
-	w.sessions[cleanCreated] = sess
-	w.state.OpenTabs = rebasePathList(w.state.OpenTabs, cleanDraft, cleanCreated)
-	if w.state.ActiveTab == cleanDraft {
-		w.state.ActiveTab = cleanCreated
-	}
-	w.nav.Rebase(cleanDraft, cleanCreated)
-	if w.tabMenu.TabMenuOpen && filepath.Clean(w.tabMenu.TabMenuPath) == cleanDraft {
-		w.tabMenu.TabMenuPath = cleanCreated
-	}
-	materializedInSource := false
-	if w.noteSource.st != nil && filepath.Clean(w.noteSource.tab) == cleanDraft {
-		w.noteSource.tab = cleanCreated
-		w.noteSource.st.Label = filepath.Base(cleanCreated)
-		w.noteSourceSyncedTab = cleanCreated
-		materializedInSource = true
-	}
-	tabs := append([]string(nil), w.state.OpenTabs...)
-	active := w.state.ActiveTab
-	w.mu.Unlock()
-	if materializedInSource {
-		w.persistNoteSourceMode(cleanCreated, true)
-	}
-
-	sess.SetDiskFingerprint(files.TextFingerprint("", false))
-	sess.SetNotePath(cleanCreated)
-	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(cleanCreated, folder)
-	sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
-
-	w.RescanNotebook()
-	w.persistTabs(tabs, active)
-	w.RequestRedraw()
-	return cleanCreated
+	return created
 }
 
 // CreateNewNote creates an Untitled.md / 未命名.md note, switches to it immediately, and starts inline rename.
@@ -5143,27 +5128,31 @@ func (w *Workspace) materializeDraftTabWithTitle(draftPath, newTitle string) (st
 	if dir == "" {
 		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
 	}
-	probePath := filepath.Join(dir, filepath.Base(cleanDraft))
-	if _, err := files.ValidateRenameTarget(probePath, newTitle); err != nil {
-		return "", err
+	if strings.TrimSpace(newTitle) == "" {
+		return "", errors.New(theme.Tr("名称不能为空", "Name cannot be empty"))
 	}
-	w.markSelfWriteWindow(800 * time.Millisecond)
-	created, err := files.CreateNewNote(dir, theme.IsEn())
-	if err != nil {
-		return "", err
-	}
-	renamed, err := files.RenameItem(created, newTitle)
-	if err != nil {
-		_ = os.Remove(created)
-		return "", err
-	}
-	cleanCreated := filepath.Clean(renamed)
+	return w.createDraftFile(cleanDraft, sess, folder, dir, newTitle)
+}
 
+func (w *Workspace) createDraftFile(cleanDraft string, sess *editor.Session, folder, dir, title string) (string, error) {
+	w.markSelfWriteWindow(800 * time.Millisecond)
+	// Keep the draft and empty-file creation together. Removing a stale
+	// path later could delete an external replacement.
 	w.mu.Lock()
 	if !w.draftTabs[cleanDraft] || w.sessions[cleanDraft] != sess {
 		w.mu.Unlock()
-		_ = os.Remove(cleanCreated)
 		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+	}
+	var cleanCreated string
+	var err error
+	if title == "" {
+		cleanCreated, err = files.CreateNewNote(dir, theme.IsEn())
+	} else {
+		cleanCreated, err = files.CreateTitledNote(dir, title)
+	}
+	if err != nil {
+		w.mu.Unlock()
+		return "", err
 	}
 	delete(w.draftTabs, cleanDraft)
 	delete(w.sessions, cleanDraft)
@@ -5194,7 +5183,7 @@ func (w *Workspace) materializeDraftTabWithTitle(draftPath, newTitle string) (st
 	sess.SetNotePath(cleanCreated)
 	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(cleanCreated, folder)
 	sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
-	if sup := w.Plugins(); sup != nil && files.IsMarkdown(cleanCreated) {
+	if sup := w.Plugins(); title != "" && sup != nil && files.IsMarkdown(cleanCreated) {
 		sup.NotifyNoteSaved(cleanCreated)
 	}
 
@@ -7326,17 +7315,6 @@ const (
 	fileWatchCoalesceWindow   = 120 * time.Millisecond
 )
 
-func (w *Workspace) hasDirtyNonVirtualSession() bool {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	for p, sess := range w.sessions {
-		if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.draftTabs[p] {
-			return true
-		}
-	}
-	return false
-}
-
 type pendingSessionSave struct {
 	path      string
 	sess      *editor.Session
@@ -7355,8 +7333,7 @@ func (w *Workspace) markSelfWriteWindow(d time.Duration) {
 	w.mu.Unlock()
 }
 
-func (w *Workspace) dirtySessionsSignatureLocked() uint64 {
-	var sig uint64
+func (w *Workspace) dirtySessionsSignatureLocked() (sig uint64, dirty bool) {
 	for p, sess := range w.sessions {
 		if sess == nil || w.draftTabs[p] {
 			continue
@@ -7365,6 +7342,7 @@ func (w *Workspace) dirtySessionsSignatureLocked() uint64 {
 		if !sess.Dirty() && !srcDirty {
 			continue
 		}
+		dirty = true
 		var h uint64 = 14695981039346656037
 		for i := 0; i < len(p); i++ {
 			h ^= uint64(p[i])
@@ -7378,20 +7356,21 @@ func (w *Workspace) dirtySessionsSignatureLocked() uint64 {
 		}
 		sig += h
 	}
-	return sig
+	return sig, dirty
 }
 
 func (w *Workspace) flushOrScheduleDirtySessions() {
-	if !w.hasDirtyNonVirtualSession() {
+	w.mu.Lock()
+	sig, dirty := w.dirtySessionsSignatureLocked()
+	if !dirty {
+		w.mu.Unlock()
 		return
 	}
-	w.mu.Lock()
 	if w.win == nil || bui.IsProbeEnabled() {
 		w.mu.Unlock()
 		w.FlushDirtySessions()
 		return
 	}
-	sig := w.dirtySessionsSignatureLocked()
 	if w.autoSaveTimer != nil {
 		if sig != w.autoSaveDirtySig {
 			w.autoSaveDirtySig = sig
@@ -7962,16 +7941,7 @@ func (w *Workspace) saveSessionMarkdownOpts(path string, sess *editor.Session, t
 			path, text, sess.DiskFingerprint(), binding.FileInfo,
 		)
 	} else {
-		fingerprint, err = files.WriteNoteConditionalFingerprint(path, text, sess.DiskFingerprint())
-		if err == nil {
-			if st, stErr := os.Lstat(path); stErr == nil {
-				newInfo = st
-				newID = files.FileIdentityToken(st, nil)
-				if newID == "" {
-					newID = files.PathIdentity(path)
-				}
-			}
-		}
+		fingerprint, newInfo, newID, err = files.WriteNoteConditionalFingerprint(path, text, sess.DiskFingerprint())
 	}
 	if err == nil {
 		sess.SetDiskFingerprint(fingerprint)
@@ -11180,17 +11150,14 @@ func (w *Workspace) createTitledNote(title string) bool {
 	if folder == "" {
 		return false
 	}
-	created, err := files.CreateNewNote(w.targetCreateDir(folder), theme.IsEn())
+	w.markSelfWriteWindow(800 * time.Millisecond)
+	path, err := files.CreateTitledNote(w.targetCreateDir(folder), title)
 	if err != nil {
 		w.setNotice(err.Error())
 		return false
 	}
-	path, err := w.RenameWorkspaceItem(created, title)
-	if err != nil {
-		_ = os.Remove(created)
-		w.RescanNotebook()
-		return false
-	}
+	w.notifyPluginNoteSaved(path)
+	w.RescanNotebook()
 	if err := w.openNoteInternal(path, true, true, 0); err != nil {
 		w.setNotice(err.Error())
 	} else if sess := w.SessionFor(path); sess != nil {
