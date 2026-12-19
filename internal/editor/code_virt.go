@@ -111,6 +111,51 @@ func codeLinesStable(lines *ui.TextLines, h, lineH float32) bool {
 	return true
 }
 
+// Only colors are sent to the native input. Near the top of the document
+// there is no need to copy and merge thousands of offscreen color runs.
+// Keep tokenizing the whole source, including multiline strings and comments.
+func (s *Session) visibleCodeColors(c *ui.Context, ta ui.Element, code string, ranges []ui.TextRange, lineH float32, syncSel bool) []ui.TextRange {
+	if len(ranges) < 512 || s.embedded || s.notePreview || s.bodyScroll.Scrolling() || s.jump.pending || ta.Composing() {
+		return ranges
+	}
+	_, h := c.Size()
+	if s.bodyScroll.Y > h {
+		return ranges
+	}
+	_, caret := ta.TextAnchorCaret()
+	if syncSel {
+		caret = s.selHead.Offset
+	}
+	// A wrapped area may have its own scrollbar. Allow for its entire
+	// scroll range unless we're resetting the caret to the first line.
+	bottom := s.bodyScroll.Y + 2*h
+	if !syncSel || caret != 0 {
+		var lines ui.TextLines
+		ta.TrackLines(&lines)
+		if ta.Bounds().H <= 0 {
+			return ranges
+		}
+		bottom += max(0, lines.Height()-ta.Bounds().H)
+	}
+	// Two windows of hard lines cover wrapping and a pending scroll.
+	end := 0
+	for range int(bottom/lineH) + 2 {
+		i := strings.IndexByte(code[end:], '\n')
+		if i < 0 {
+			return ranges
+		}
+		end += i + 1
+	}
+	limit := utf8.RuneCountInString(code[:end])
+	if caret >= limit {
+		return ranges
+	}
+	for len(ranges) > 0 && ranges[len(ranges)-1].Start >= limit {
+		ranges = ranges[:len(ranges)-1]
+	}
+	return ranges
+}
+
 // Lines measures the whole wrapped string in addition to laying out the
 // editable paragraphs. On long blocks use the text area's own measurements
 // instead, keeping the same growth limit and correcting newly wrapped rows.

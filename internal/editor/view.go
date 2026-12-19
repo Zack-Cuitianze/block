@@ -3347,7 +3347,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				ranges := s.cachedCodeSyntaxFor(id, draft, canon, dark, false).ranges
 				if len(ranges) > 0 {
-					ta.TextRanges(ranges...)
+					ta.TextRanges(s.visibleCodeColors(c, ta, draft, ranges, codeMinLineH, syncSel)...)
 				}
 				sizeCodeInput(c, ta, codeInput, draft, codeMinLineH, syncSel, drawCodeOverlay)
 				isFullCodeBlockSelected := func(textLen int) bool {
