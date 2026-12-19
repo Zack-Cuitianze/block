@@ -320,6 +320,7 @@ type Session struct {
 	findOpen         bool
 	findQuery        string
 	findMatches      []findMatch
+	findPlain        []string
 	findMatchesRev   uint64
 	findMatchesQuery string
 	findCurrent      int
@@ -699,6 +700,7 @@ func (s *Session) initialSavedMarkdown() string {
 
 func (s *Session) bumpDocRev() {
 	s.selectionFormatCache = selectionFormat{}
+	s.findPlain = nil
 	s.docRev++
 	s.docRevAtomic.Store(s.docRev)
 }

@@ -6305,6 +6305,10 @@ func (s *Session) CloseFind() {
 		return
 	}
 	s.findOpen = false
+	s.findPlain = nil
+	if cap(s.findMatches) > 4096 && len(s.findMatches) < cap(s.findMatches)/4 {
+		s.findMatches = slices.Clone(s.findMatches)
+	}
 	s.findReplaceOpen = false
 	// Escape and the close button end the previous shortcut gesture.
 	s.findToggleAt = time.Time{}
@@ -6466,89 +6470,88 @@ func (s *Session) recomputeFind(jump bool) {
 	}
 }
 
+// An ASCII query has always used ASCII folding only. A Han query with
+// digits and separators needs no case conversion, even in mixed text.
+func literalFindQuery(needle string) bool {
+	for _, r := range needle {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return false
+		case r < utf8.RuneSelf, r >= 0x4e00 && r <= 0x9fff, r >= 0x3000 && r <= 0x303f:
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func findPlainSnapshot(blocks []model.Block) []string {
+	plain := make([]string, len(blocks))
+	// Batch short rich paragraphs into immutable chunks. This avoids a
+	// separate allocation per run and keeps plain paragraphs zero-copy.
+	var buf strings.Builder
+	for i := range blocks {
+		b := &blocks[i]
+		if len(blocks) < 512 || b.Kind > model.BlockCallout || len(b.Spans) <= 1 {
+			plain[i] = b.PlainText()
+			continue
+		}
+		if buf.Len() >= 32*1024 {
+			buf.Reset()
+		}
+		if buf.Cap() == 0 {
+			buf.Grow(32*1024 + 512)
+		}
+		begin := buf.Len()
+		for j := range b.Spans {
+			buf.WriteString(b.Spans[j].Text)
+		}
+		plain[i] = buf.String()[begin:]
+	}
+	return plain
+}
+
 func (s *Session) refreshFindMatches() {
 	s.findMatchesRev = s.docRev
 	s.findMatchesQuery = s.findQuery
-	s.findMatches = nil
 	if s.findQuery == "" || s.doc == nil {
+		s.findMatches = nil
 		return
 	}
 
 	needle := strings.ToLower(s.findQuery)
 	needleRunes := utf8.RuneCountInString(needle)
-	asciiNeedle := true
-	for i := 0; i < len(needle); i++ {
-		if needle[i] >= utf8.RuneSelf {
-			asciiNeedle = false
-			break
-		}
+	literal := literalFindQuery(needle)
+	asciiFold := !literal && len(needle) == needleRunes
+	// Only keep flattened text while the find bar is open. Each text
+	// mutation discards the snapshot in bumpDocRev, including undo.
+	blocks := s.doc.Blocks
+	if !s.hasVisibleFindBar() {
+		s.findPlain = nil
+	} else if len(s.findPlain) != len(blocks) {
+		s.findPlain = findPlainSnapshot(blocks)
 	}
-	if asciiNeedle {
-		firstLo := needle[0]
-		firstHi := firstLo
-		if firstLo >= 'a' && firstLo <= 'z' {
-			firstHi = firstLo - ('a' - 'A')
+	matches := s.findMatches[:0]
+	for idx := range blocks {
+		var hay string
+		if len(s.findPlain) == len(blocks) {
+			hay = s.findPlain[idx]
+		} else {
+			hay = blocks[idx].PlainText()
 		}
-		nLen := len(needle)
-		for idx := range s.doc.Blocks {
-			plain := s.doc.Blocks[idx].PlainText()
-			if len(plain) < nLen {
-				continue
-			}
-			// Zero-allocation ASCII case-insensitive scan directly over plain.
-			pos := 0
-			lastByte := 0
-			lastRune := 0
-			limit := len(plain) - nLen
-			for pos <= limit {
-				var cand int
-				if firstLo == firstHi {
-					rel := strings.IndexByte(plain[pos:limit+1], firstLo)
-					if rel < 0 {
-						break
-					}
-					cand = pos + rel
-				} else {
-					relLo := strings.IndexByte(plain[pos:limit+1], firstLo)
-					relHi := strings.IndexByte(plain[pos:limit+1], firstHi)
-					if relLo < 0 && relHi < 0 {
-						break
-					}
-					if relLo >= 0 && (relHi < 0 || relLo < relHi) {
-						cand = pos + relLo
-					} else {
-						cand = pos + relHi
-					}
-				}
-				matched := true
-				for j := 1; j < nLen; j++ {
-					hc := plain[cand+j]
-					if hc >= 'A' && hc <= 'Z' {
-						hc += 'a' - 'A'
-					}
-					if hc != needle[j] {
-						matched = false
-						break
-					}
-				}
-				if !matched {
-					pos = cand + 1
-					continue
-				}
-				lastRune += utf8.RuneCountInString(plain[lastByte:cand])
-				start := lastRune
-				end := start + needleRunes
-				s.findMatches = append(s.findMatches, findMatch{BlockIdx: idx, StartRune: start, EndRune: end})
-				lastByte = cand + nLen
-				lastRune = end
-				pos = lastByte
-			}
+		if idx == 64 && len(matches) >= 32 {
+			// Avoid repeatedly copying a growing hit list on large notes.
+			estimate := min(len(blocks)*min(2, (len(matches)+63)/64), 256*1024)
+			matches = slices.Grow(matches, max(estimate-len(matches), 0))
 		}
-		return
-	}
-
-	for idx := range s.doc.Blocks {
-		hay := strings.ToLower(s.doc.Blocks[idx].PlainText())
+		if asciiFold {
+			matches = appendASCIIFindMatches(matches, idx, hay, needle)
+			continue
+		}
+		if !literal {
+			hay = strings.ToLower(hay)
+		}
 		runeOffset := 0
 		for {
 			match := strings.Index(hay, needle)
@@ -6558,10 +6561,66 @@ func (s *Session) refreshFindMatches() {
 			// Lowercasing maps one rune to one rune, even when its byte width changes.
 			start := runeOffset + utf8.RuneCountInString(hay[:match])
 			runeOffset = start + needleRunes
-			s.findMatches = append(s.findMatches, findMatch{BlockIdx: idx, StartRune: start, EndRune: runeOffset})
+			matches = append(matches, findMatch{BlockIdx: idx, StartRune: start, EndRune: runeOffset})
 			hay = hay[match+len(needle):]
 		}
 	}
+	s.findMatches = matches
+}
+
+func appendASCIIFindMatches(matches []findMatch, idx int, plain, needle string) []findMatch {
+	firstLo := needle[0]
+	firstHi := firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		firstHi = firstLo - ('a' - 'A')
+	}
+	// Keep each case's next occurrence. Repeated lowercase letters must
+	// not rescan the whole remaining string for an absent uppercase one.
+	limit := len(plain) - len(needle)
+	next := func(pos int, c byte) int {
+		if rel := strings.IndexByte(plain[pos:limit+1], c); rel >= 0 {
+			return pos + rel
+		}
+		return limit + 1
+	}
+	lo, hi := -1, -1
+	if firstLo == firstHi {
+		hi = limit + 1
+	}
+	lastByte, lastRune := 0, 0
+	for pos := 0; pos <= limit; {
+		if lo < pos {
+			lo = next(pos, firstLo)
+		}
+		if hi < pos {
+			hi = next(pos, firstHi)
+		}
+		cand := min(lo, hi)
+		if cand > limit {
+			break
+		}
+		matched := true
+		for j := 1; j < len(needle); j++ {
+			hc := plain[cand+j]
+			if hc >= 'A' && hc <= 'Z' {
+				hc += 'a' - 'A'
+			}
+			if hc != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			pos = cand + 1
+			continue
+		}
+		start := lastRune + utf8.RuneCountInString(plain[lastByte:cand])
+		lastRune = start + len(needle)
+		matches = append(matches, findMatch{BlockIdx: idx, StartRune: start, EndRune: lastRune})
+		lastByte = cand + len(needle)
+		pos = lastByte
+	}
+	return matches
 }
 
 // Matches are ordered by block and end offset. The first possible overlap
