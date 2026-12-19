@@ -1700,10 +1700,10 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 					CodeHoverBG:  pal.InlineCodeHoverBG,
 					CodeEditBG:   pal.InlineCodeEditBG,
 					SelRange:     selRange,
-					OpaqueRanges: blockOpaqueBGRanges(b),
+					OpaqueRanges: runs.opaque,
 					LinkColor:    pal.Link,
 					CaretPos:     -1,
-					HasChipBG:    blockHasChipBG(b),
+					HasChipBG:    runs.hasChipBG,
 					PointerWin:   ptrWin,
 					HasPointer:   hasPtr,
 					CmdActive:    cmdActive,
@@ -1991,8 +1991,21 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 
 		svcBlock := c.Services()
 		focusBlockID := b.ID
-		blockLinks := blockLinkRanges(b)
-		if c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
+		var richSpans []ui.Span
+		var decor spanDecorations
+		if s.findOpen && len(b.Spans) > 128 && !decoratedOverride {
+			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
+			richSpans, decor = runs.pure, runs.spanDecorations
+		} else {
+			decor = collectDecorations(b.Spans, fontSize, pal.Dark)
+			if decoratedOverride {
+				decor.links, decor.code = nil, nil
+			} else {
+				richSpans = s.buildPureDisplaySpans(b, fontSize, weight)
+			}
+		}
+		blockLinks := decor.links[:len(decor.links):len(decor.links)]
+		if !decoratedOverride && c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 			if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 				if pPlain, lay, origin, ok := s.richBlockTextLayout(idx, b); ok {
 					if pr, hit := s.hoveredInlinePathRange(b.Spans, pPlain, lay, origin, ptrWin, true); hit {
@@ -2000,18 +2013,6 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 					}
 				}
 			}
-		}
-
-		var richSpans []ui.Span
-		var richCodeRanges []bui.RichCodeRange
-		if decoratedOverride {
-			blockLinks = nil
-		} else if s.findOpen && len(b.Spans) > 128 {
-			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
-			richSpans, richCodeRanges = runs.pure, runs.code
-		} else {
-			richSpans = s.buildPureDisplaySpans(b, fontSize, weight)
-			richCodeRanges = blockCodeRanges(b, fontSize)
 		}
 
 		var initialWidth float32
@@ -2045,13 +2046,13 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			Caret:         s.selHead.Offset,
 			Bands:         bands,
 			Links:         blockLinks,
-			CodeRanges:    richCodeRanges,
+			CodeRanges:    decor.code,
 			CodeBG:        pal.InlineCodeBG,
 			CodeHoverBG:   pal.InlineCodeHoverBG,
 			CodeEditBG:    pal.InlineCodeEditBG,
 			SelRange:      frameSelRange,
-			OpaqueRanges:  blockOpaqueBGRanges(b),
-			HasChipBG:     blockHasChipBG(b),
+			OpaqueRanges:  decor.opaque,
+			HasChipBG:     decor.hasChipBG,
 			OnBounds: func(r ui.Rect) {
 				s.recordBlockTextWinRect(b.ID, r)
 			},
@@ -2387,7 +2388,7 @@ type plainDisplaySpanKey struct{}
 type displaySpans struct {
 	plain        bool
 	render, pure []ui.Span
-	code         []bui.RichCodeRange
+	spanDecorations
 }
 
 type displaySpanStyle struct {
@@ -2458,7 +2459,7 @@ func (style *displaySpanStyle) displaySpans(b *model.Block) displaySpans {
 	} else {
 		render = stabilizeSystemUICJKPunctBeforeFontChange(render, editorFont)
 	}
-	return displaySpans{render: render, pure: pure, code: blockCodeRanges(b, size)}
+	return displaySpans{render: render, pure: pure, spanDecorations: collectDecorations(b.Spans, size, style.dark)}
 }
 
 func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
@@ -4273,7 +4274,8 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				}
 			}
 			svcCell := c.Services()
-			cellLinks := blockLinkRanges(&cellBlock)
+			decor := collectDecorations(cellBlock.Spans, tFontSz, pal.Dark)
+			cellLinks := decor.links
 			if c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 				if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 					if s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) {
@@ -4312,13 +4314,13 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				Caret:         relB,
 				Bands:         cellBands,
 				Links:         cellLinks,
-				CodeRanges:    blockCodeRanges(&cellBlock, tFontSz),
+				CodeRanges:    decor.code,
 				CodeBG:        pal.InlineCodeBG,
 				CodeHoverBG:   pal.InlineCodeHoverBG,
 				CodeEditBG:    pal.InlineCodeEditBG,
 				SelRange:      cellSelRange,
-				OpaqueRanges:  blockOpaqueBGRanges(&cellBlock),
-				HasChipBG:     blockHasChipBG(&cellBlock),
+				OpaqueRanges:  decor.opaque,
+				HasChipBG:     decor.hasChipBG,
 				CarryColumnX:  carryX,
 				CarryColumn:   carry,
 				OnEdge: func(e bui.RichEdge) bool {
@@ -4564,10 +4566,10 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 						CodeHoverBG:  pal.InlineCodeHoverBG,
 						CodeEditBG:   pal.InlineCodeEditBG,
 						SelRange:     cellSelRange,
-						OpaqueRanges: blockOpaqueBGRanges(&cellBlock),
+						OpaqueRanges: runs.opaque,
 						LinkColor:    pal.Link,
 						CaretPos:     -1,
-						HasChipBG:    blockHasChipBG(&cellBlock),
+						HasChipBG:    runs.hasChipBG,
 						PointerWin:   ptrWin,
 						HasPointer:   hasPtr,
 						CmdActive:    cmdActive,

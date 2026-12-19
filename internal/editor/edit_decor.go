@@ -148,76 +148,79 @@ func appendFindBands(out []bui.RichBand, matches []findMatch, active int, base b
 	return out
 }
 
-func blockOpaqueBGRanges(b *model.Block) [][2]int {
-	if b == nil || len(b.Spans) == 0 {
-		return nil
-	}
-	var out [][2]int
-	pos := 0
-	for _, sp := range b.Spans {
-		n := utf8.RuneCountInString(sp.Text)
-		if sp.BGColor != "" && sp.BGColor != "default" && n > 0 {
-			out = append(out, [2]int{pos, pos + n})
-		}
-		pos += n
-	}
-	return out
+type spanDecorations struct {
+	links     []bui.RichLinkRange
+	code      []bui.RichCodeRange
+	opaque    [][2]int
+	hasChipBG bool
 }
 
-func blockLinkRanges(b *model.Block) []bui.RichLinkRange {
-	if b == nil || len(b.Spans) == 0 {
-		return nil
+// Text, table cells and their cached display spans use the same rune
+// offsets. Count each run once and preserve named background precedence.
+func collectDecorations(spans []model.Span, baseSize float32, dark bool) (out spanDecorations) {
+	const chip = model.MarkCode | model.MarkMath
+	if len(spans) == 0 || len(spans) == 1 && spans[0].Link == "" && spans[0].BGColor == "" && spans[0].Marks&chip == 0 {
+		return out
 	}
-	var out []bui.RichLinkRange
-	pos := 0
-	for _, sp := range b.Spans {
-		n := utf8.RuneCountInString(sp.Text)
-		if sp.Link != "" && !strings.HasPrefix(sp.Link, inlinePathLinkPrefix) && n > 0 {
-			out = append(out, bui.RichLinkRange{Start: pos, End: pos + n, URL: sp.Link})
-		}
-		pos += n
-	}
-	return out
-}
-
-func blockCodeRanges(b *model.Block, baseSize float32) []bui.RichCodeRange {
-	if b == nil || len(b.Spans) == 0 {
-		return nil
-	}
-	padX, padY, radius := inlineCodeMetrics(baseSize)
-	pal := theme.Ocean()
-	dark := pal.Dark
-	var out []bui.RichCodeRange
-	pos := 0
-	for _, sp := range b.Spans {
-		n := utf8.RuneCountInString(sp.Text)
-		_, hasNamedBG := theme.ResolveNamedBG(sp.BGColor, dark)
-		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !hasNamedBG && n > 0 {
-			if m := len(out); m > 0 && out[m-1].End == pos {
-				out[m-1].End = pos + n
-			} else {
-				out = append(out, bui.RichCodeRange{
-					Start:  pos,
-					End:    pos + n,
-					PadX:   padX,
-					PadY:   padY,
-					Radius: radius,
-				})
+	if len(spans) > 128 {
+		// Reserve only the kinds in use. Growing the three slices
+		// incrementally copies megabytes on heavily annotated text.
+		links, colors, chips := 0, 0, 0
+		for i := range spans {
+			sp := &spans[i]
+			if sp.Link != "" && !strings.HasPrefix(sp.Link, inlinePathLinkPrefix) && sp.Text != "" {
+				links++
+			}
+			if sp.BGColor != "" {
+				out.hasChipBG = true
+				if sp.BGColor != "default" && sp.Text != "" {
+					colors++
+				}
+			}
+			if sp.Marks&chip != 0 {
+				chips++
 			}
 		}
-		pos += n
-	}
-	return out
-}
-
-func blockHasChipBG(b *model.Block) bool {
-	if b == nil {
-		return false
-	}
-	for _, sp := range b.Spans {
-		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 || sp.BGColor != "" {
-			return true
+		if links+colors+chips == 0 {
+			return out
+		}
+		if links > 0 {
+			out.links = make([]bui.RichLinkRange, 0, links)
+		}
+		if colors > 0 {
+			out.opaque = make([][2]int, 0, colors)
+		}
+		if chips > 0 {
+			out.code = make([]bui.RichCodeRange, 0, chips)
 		}
 	}
-	return false
+	padX, padY, radius := inlineCodeMetrics(baseSize)
+	pos := 0
+	for i := range spans {
+		sp := &spans[i]
+		out.hasChipBG = out.hasChipBG || sp.Marks&chip != 0 || sp.BGColor != ""
+		if sp.Text == "" {
+			continue
+		}
+		start := pos
+		pos += utf8.RuneCountInString(sp.Text)
+		if sp.Link != "" && !strings.HasPrefix(sp.Link, inlinePathLinkPrefix) {
+			out.links = append(out.links, bui.RichLinkRange{Start: start, End: pos, URL: sp.Link})
+		}
+		if sp.BGColor != "" && sp.BGColor != "default" {
+			out.opaque = append(out.opaque, [2]int{start, pos})
+		}
+		if sp.Marks&chip == 0 {
+			continue
+		}
+		if _, named := theme.ResolveNamedBG(sp.BGColor, dark); named {
+			continue
+		}
+		if m := len(out.code); m > 0 && out.code[m-1].End == start {
+			out.code[m-1].End = pos
+		} else {
+			out.code = append(out.code, bui.RichCodeRange{Start: start, End: pos, PadX: padX, PadY: padY, Radius: radius})
+		}
+	}
+	return out
 }
