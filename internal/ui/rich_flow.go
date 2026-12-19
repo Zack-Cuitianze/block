@@ -27,6 +27,7 @@ type richFlow struct {
 	longLines  bool
 	noKern     bool
 	whole      bool
+	rtlWords   bool
 	hardBreaks bool
 	next       time.Time
 	total      int
@@ -182,6 +183,27 @@ func (f *richFlow) slice(start, end int) []ui.Span {
 	return spans
 }
 
+func rtlWordLetter(r rune) bool {
+	return r >= 0x05d0 && r <= 0x05ea || r >= 0x0621 && r <= 0x063a || r >= 0x0641 && r <= 0x064a
+}
+
+// Each window must keep the paragraph's base direction. Allow a Han
+// insertion within a word, but keep leading LTR text, combining marks,
+// punctuation and directional controls in the full native layout.
+func simpleRTLWords(text string) bool {
+	started := false
+	for _, r := range text {
+		switch {
+		case rtlWordLetter(r):
+			started = true
+		case r == ' ', started && r >= 0x4e00 && r <= 0x9fff:
+		default:
+			return false
+		}
+	}
+	return started
+}
+
 func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float32) {
 	epoch := theme.FontEpoch()
 	same := f.width == width && f.font == font && f.epoch == epoch
@@ -195,11 +217,13 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	if !hard {
 		simple, whole = flowScript(text)
 	}
-	noKern := long && simple && font.Features == "" && (font.Family == theme.DefaultEditorFontStack() || font.Family == "")
-	if noKern {
+	defaultFace := runtime.GOOS == "darwin" && font.Features == "" && (font.Family == theme.DefaultEditorFontStack() || font.Family == "")
+	noKern := long && simple && defaultFace
+	rtlWords := whole && defaultFace && len(spans) <= 2 && maxChipPadX(spans) == 0 && simpleRTLWords(text)
+	if noKern || rtlWords {
 		for _, sp := range spans {
 			if sp.Features != "" || sp.Font != "" && sp.Font != font.Family {
-				noKern = false
+				noKern, rtlWords = false, false
 				break
 			}
 		}
@@ -209,10 +233,10 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	if long && maxChipPadX(spans) > 0 {
 		long, noKern = false, false
 	}
-	whole = whole && !noKern
+	whole = whole && !noKern && !rtlWords
 	long = long && !noKern
-	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern {
-		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern}
+	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern || f.rtlWords != rtlWords {
+		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern, rtlWords: rtlWords}
 	}
 	f.next = time.Time{}
 	oldLen := len(f.text)
@@ -334,6 +358,21 @@ func (f *richFlow) extend() {
 		// End only at a native soft wrap. Keep two rows of lookahead so the
 		// arbitrary sample boundary cannot change the last painted row.
 		k := min(len(lines)-2, sort.Search(len(lines), func(i int) bool { return lines[i].Start > limit })-1)
+		if f.rtlWords {
+			// Preserve joining forms and the first strong character of
+			// the next window. Fall back for long, unbroken words.
+			for stop := max(0, k-4); k > 0; k-- {
+				if k == stop {
+					k = 0
+					break
+				}
+				at := f.end + ui.UTF16ByteOffset(f.text[f.end:], lines[k].Start)
+				r, _ := utf8.DecodeRuneInString(f.text[at:])
+				if at > f.end && f.text[at-1] == ' ' && rtlWordLetter(r) {
+					break
+				}
+			}
+		}
 		if k > 0 {
 			units = lines[k].Start
 			end = f.end + ui.UTF16ByteOffset(f.text[f.end:], units)

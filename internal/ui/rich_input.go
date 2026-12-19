@@ -1196,11 +1196,19 @@ func (s *RichInputState) moveVisual(pos ui.TextCaretPosition, dir int) ui.TextCa
 	if f := s.activeFlow(); f != nil {
 		// A soft wrap keeps lookahead rows in the previous part so a
 		// visual step across the join retains native caret affinity.
-		p, base := f.partAt(pos.Index, !f.hardBreaks && (pos.Affinity == ui.TextUpstream || dir < 0))
+		p, base := f.partAt(pos.Index, !f.hardBreaks && (pos.Affinity == ui.TextUpstream || dir < 0 && !f.rtlWords))
 		local := pos
 		local.Index -= base
 		next := p.lay.MoveCaret(local, dir)
 		next.Index += base
+		if f.rtlWords && next == pos && base > 0 && dir > 0 {
+			// Right at the visual start of an RTL row moves to the
+			// preceding row. Both rows occur in the previous layout.
+			prev, offset := f.partAt(base, true)
+			local.Index = pos.Index - offset
+			next = prev.lay.MoveCaret(local, dir)
+			next.Index += offset
+		}
 		if !f.hardBreaks || (next != pos && (next.Index < p.units || p.units == f.total)) || (base == 0 && p.units == f.total) {
 			return next
 		}
