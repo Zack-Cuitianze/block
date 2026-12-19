@@ -16,24 +16,25 @@ import (
 // input method. Keep their wrapped lines together, reusing the unchanged
 // prefix after each edit. The document and all indices remain one block.
 type richFlow struct {
-	text       string
-	spans      []ui.Span
-	spanEnds   []int
-	font       ui.Font
-	width      float32
-	epoch      uint64
-	parts      []richFlowPart
-	recent     []flowSample
-	longLines  bool
-	noKern     bool
-	whole      bool
-	rtlWords   bool
-	ltrLead    bool
-	hardBreaks bool
-	next       time.Time
-	total      int
-	end, units int
-	height     float32
+	text        string
+	spans       []ui.Span
+	spanEnds    []int
+	font        ui.Font
+	width       float32
+	epoch       uint64
+	parts       []richFlowPart
+	recent      []flowSample
+	longLines   bool
+	noKern      bool
+	whole       bool
+	prefixUnits int
+	rtlWords    bool
+	ltrLead     bool
+	hardBreaks  bool
+	next        time.Time
+	total       int
+	end, units  int
+	height      float32
 }
 
 type flowSample struct {
@@ -241,10 +242,26 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 		first, _ := utf8.DecodeRuneInString(strings.TrimLeft(text, " "))
 		ltrLead = !rtlWordLetter(first)
 	}
+	// On an edit the previous height is still available. For mixed runs
+	// that cannot be restarted mid-paragraph, shape just the beginning
+	// with its original context. RTL letters fit more units per row.
+	prefix := 0
+	if same && f.end > 0 && f.text != text && whole && !long && defaultFace && len(spans) <= 2 && maxChipPadX(spans) == 0 {
+		switch {
+		case simple:
+			prefix = 2048
+		case simpleRTLWords(text, true):
+			prefix = 4200
+		}
+		if prefix*3 >= total*2 {
+			prefix = 0
+		}
+	}
 	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern || f.rtlWords != rtlWords || f.ltrLead != ltrLead {
 		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern, rtlWords: rtlWords, ltrLead: ltrLead}
 	}
 	f.next = time.Time{}
+	f.prefixUnits = prefix
 	oldLen := len(f.text)
 	// Compare complete unchanged spans once. Only the window crossing
 	// the edit needs a partial comparison, even for thousands of runs.
@@ -265,7 +282,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	f.end, f.units, f.height = 0, 0, 0
 	keep := 0
 	for _, part := range f.parts {
-		if part.end >= oldLen || part.end >= len(text) || part.lookEnd > len(text) ||
+		if whole || part.end >= oldLen || part.end >= len(text) || part.lookEnd > len(text) ||
 			(long && total-part.units <= coreTextLong) ||
 			(part.lookEnd > unchanged && !slices.Equal(f.slice(f.end, part.lookEnd), part.sample)) {
 			break
@@ -291,7 +308,7 @@ func (f *richFlow) windowShape() ui.TextShape {
 // different font, wrap width or shaping mode resets the whole flow.
 func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 	spans := f.slice(f.end, end)
-	cache := !f.longLines && end < len(f.text) && end-f.end <= 8192 && len(spans) <= 512
+	cache := !f.longLines && !f.whole && end < len(f.text) && end-f.end <= 8192 && len(spans) <= 512
 	if cache {
 		for i, hit := range f.recent {
 			if slices.Equal(hit.spans, spans) {
@@ -327,6 +344,13 @@ func (f *richFlow) extend() {
 		f.extendLines()
 		return
 	}
+	if f.whole && f.end > 0 {
+		// A request beyond the preview needs the original paragraph
+		// context. Replace it with one full layout, never join the two.
+		clear(f.parts)
+		f.parts = f.parts[:0]
+		f.end, f.units, f.height = 0, 0, 0
+	}
 	// Core Text changes spacing for paragraphs longer than 10,240
 	// UTF-16 units. Shape a window on the same side of that boundary,
 	// including the last one, without altering the font or the text.
@@ -343,6 +367,10 @@ func (f *richFlow) extend() {
 	limit := remaining
 	if f.whole {
 		window = remaining
+		if f.prefixUnits > 0 {
+			window = min(window, f.prefixUnits)
+			f.prefixUnits = 0
+		}
 	} else if f.longLines {
 		window = min(coreTextLong+1024, remaining)
 		if remaining > coreTextLong+512 {
@@ -457,6 +485,9 @@ func (f *richFlow) addPart(end, lookEnd, units int, sample []ui.Span, lay *ui.Te
 // Choose the part containing the visual edge at pos. For logical
 // deletion the caller chooses the side of the boundary to be deleted.
 func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
+	if pos >= f.prefixUnits {
+		f.prefixUnits = 0
+	}
 	for f.units <= pos && f.end < len(f.text) {
 		f.extend()
 	}
@@ -676,6 +707,9 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 	if pos >= 0 {
 		u = runeToUTF16Off(f.text, pos)
 	}
+	if u < 0 || u >= f.prefixUnits {
+		f.prefixUnits = 0
+	}
 	// Lay out the visible tail immediately and finish offscreen rows in
 	// small increments. While it settles the last measured height keeps
 	// the scroll anchor stable.
@@ -697,7 +731,12 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 	if f.end < len(f.text) {
 		h = max(h+s.font.Size*s.font.LineHeight, s.lastRect.H)
 		if f.next.IsZero() {
-			f.next = now.Add(16 * time.Millisecond)
+			delay := 16 * time.Millisecond
+			if f.whole {
+				// Coalesce keystrokes before typesetting the offscreen tail.
+				delay = 160 * time.Millisecond
+			}
+			f.next = now.Add(delay)
 		}
 		c.After(f.next.Sub(now))
 	}
