@@ -2255,22 +2255,16 @@ func (s *Session) autoScrollOnDrag(c *ui.Context, wy float32) {
 }
 
 func (s *Session) firstAndLastVisibleBlocks() (first, last int) {
-	first, last = -1, -1
-	if s.doc == nil {
-		return
+	if s.doc == nil || len(s.doc.Blocks) == 0 {
+		return -1, -1
 	}
-	n := len(s.doc.Blocks)
-	for i := 0; i < n && first < 0; i++ {
-		if !s.isBlockHiddenByFold(i) {
-			first = i
-		}
+	if len(s.folded) == 0 {
+		return 0, len(s.doc.Blocks) - 1
 	}
-	for i := n - 1; i >= 0 && last < 0; i-- {
-		if !s.isBlockHiddenByFold(i) {
-			last = i
-		}
-	}
-	return
+	// The first block has no parent heading. The fold pass records the
+	// last visible row before a temporary drag hides any descendants.
+	s.prepareFrameBlocks()
+	return 0, s.frameLastUnfolded
 }
 
 func (s *Session) nearestVisibleBlockAtY(wy float32) int {

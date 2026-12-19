@@ -519,8 +519,30 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 		return v
 	}
 	s.settleVirtDebt()
+	// A fold or a collapsed drag only changes visibility. Keep the IDs,
+	// list numbers and measurements of rows that stayed visible. A hidden
+	// row had a measured height of zero; on reveal it needs a fresh estimate
+	// and must be eligible for measurement again.
+	if !sameLayout && v.valid(n, s.docRev, virtSig, v.foldRev, v.dragKey) && v.defaultH == float64(defaultH) {
+		for i, delta := range v.deltas {
+			if i < len(frameMeta) && frameMeta[i].Hidden {
+				v.setHeight(i, 0, true)
+				continue
+			}
+			// A preceding resize can leave old measurements in the
+			// index as provisional estimates until the next rebase.
+			bit := uint64(1) << (uint(i) & 63)
+			provisional := v.zoomRows[i>>6]&bit != 0 && !v.isMeasured(i)
+			if delta == -defaultH || provisional {
+				v.measured[i>>6] &^= bit
+				v.setHeight(i, s.estimateVirtBlockHeight(&s.doc.Blocks[i]), false)
+			}
+		}
+		v.foldRev, v.dragKey = foldSig, dragKey
+		return v
+	}
 	// Width changes can reuse all estimates. Zoom only changes non-default
-	// rows. Folds, dragging and structural edits still require a full rebase.
+	// rows. Structural edits still require a full rebase.
 	if frameMeta == nil && sameLayout {
 		if v.defaultH != float64(defaultH) {
 			s.rescaleVirtIndex(defaultH)

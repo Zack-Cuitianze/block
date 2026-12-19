@@ -104,6 +104,7 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 	meta := s.frameBlocks
 
 	if len(s.folded) == 0 {
+		s.frameLastUnfolded = n - 1
 		for i := range meta {
 			meta[i].Hidden = false
 		}
@@ -136,6 +137,9 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 				}
 			}
 			meta[i].Hidden = hidden
+			if !hidden {
+				s.frameLastUnfolded = i
+			}
 			if b.Kind.IsHeading() && s.folded[b.ID] {
 				tailStart := -1
 				if idToIdx != nil {

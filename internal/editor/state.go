@@ -234,6 +234,7 @@ type Session struct {
 	frameBlocksLen       int
 	frameBlocksFoldSig   uint64
 	frameBlocksDragKey   model.BlockID
+	frameLastUnfolded    int
 	docRev               uint64
 	docRevAtomic         atomic.Uint64
 	statsCache           noteStatsCache
