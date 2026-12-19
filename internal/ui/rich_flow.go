@@ -500,6 +500,15 @@ func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
 	return true
 }
 
+// RichTextGeometry is for hit testing, selection and navigation only.
+// Keep metrics consistent with the styled rows drawn by ReadParagraph.
+func RichTextGeometry(text string, spans []ui.Span, font ui.Font, width float32) *ui.TextLayout {
+	if len(spans) > denseSpanCount && canReadInParts(text, spans, font) {
+		return ui.ShapeText(text, font, width)
+	}
+	return ui.ShapeRichText(spans, font, width)
+}
+
 func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width float32) {
 	*q = readParagraph{}
 	f := &q.flow

@@ -2731,7 +2731,7 @@ func (s *Session) cachedShapeBlock(
 			uiSpans = append(uiSpans, u)
 		}
 		uiSpans = stabilizeSystemUICJKPunctBeforeFontChange(uiSpans, fontFamily)
-		layout = ui.ShapeRichText(uiSpans, font, width)
+		layout = bui.RichTextGeometry(plain, uiSpans, font, width)
 	} else {
 		layout = ui.ShapeText(plain, font, width)
 	}

@@ -10,11 +10,13 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"block/internal/files"
@@ -2087,25 +2089,51 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 		if !ok {
 			return ""
 		}
-		localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
-		for _, lr := range blockLinkRanges(&cellBlock) {
-			for _, rect := range bui.RichLinkRects(lay, plain, lr) {
-				if rect.Contains(localPt.X, localPt.Y) {
-					return lr.URL
-				}
-			}
-		}
+		return explicitLinkAtPoint(cellBlock.Spans, plain, lay, ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y})
+	}
+	if !blockHasLink(b) {
 		return ""
 	}
 	plain, lay, origin, ok := s.richBlockTextLayout(idx, b)
 	if !ok {
 		return ""
 	}
-	localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
-	for _, lr := range blockLinkRanges(b) {
-		for _, rect := range bui.RichLinkRects(lay, plain, lr) {
+	return explicitLinkAtPoint(b.Spans, plain, lay, ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y})
+}
+
+func explicitLinkAtPoint(spans []model.Span, plain string, lay *ui.TextLayout, localPt ui.Point) string {
+	lo, hi := 0, len(plain)
+	if len(spans) > 16 {
+		lines := lay.Lines()
+		i := sort.Search(len(lines), func(i int) bool { return lines[i].Rect.Y+lines[i].Rect.H >= localPt.Y })
+		// Keep both sides of a line boundary. Exact hit testing still uses
+		// the entire link, including bidi fragments and wrapped lines.
+		if i > 0 {
+			lo = lines[i-1].Start
+		}
+		if i+1 < len(lines) {
+			hi = lines[i+1].End
+		}
+	}
+	// Convert rune offsets once, in order, over the joined text. A link
+	// near the end no longer causes one prefix scan per earlier link.
+	pos := 0
+	for _, sp := range spans {
+		if pos > hi {
+			break
+		}
+		start := pos
+		for n := utf8.RuneCountInString(sp.Text); n > 0 && len(plain) != 0; n-- {
+			r, size := utf8.DecodeRuneInString(plain)
+			pos += utf16.RuneLen(r)
+			plain = plain[size:]
+		}
+		if pos < lo || pos == start || sp.Link == "" || strings.HasPrefix(sp.Link, inlinePathLinkPrefix) {
+			continue
+		}
+		for _, rect := range lay.SelectionRects(ui.TextInputRange{Start: start, End: pos}) {
 			if rect.Contains(localPt.X, localPt.Y) {
-				return lr.URL
+				return sp.Link
 			}
 		}
 	}
