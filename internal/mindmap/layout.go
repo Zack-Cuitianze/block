@@ -2056,23 +2056,26 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 		paintRails(p, root, cam, r, pal, opt.previewLook)
 		// Paint the same branch geometry for live, animated and exported maps.
 		var fan branchFan
+		edgeColor := func(n *Node, look mapLook) ui.Color {
+			col := look.color(n, pal)
+			if isDragged(n) {
+				return col.Alpha(0.35)
+			}
+			if opt.FindActive && !opt.FindMatchIDs[n.ID] {
+				return col.Alpha(0.28)
+			}
+			return col
+		}
 		var paintEdges func(*Node, time.Time, int)
 		paintEdges = func(n *Node, opened time.Time, level int) {
 			m := opt.motions[n]
 			look := n.paintLook(opt.previewLook)
-			col := look.color(n, pal)
-
-			if isDragged(n) {
-				col = col.Alpha(0.35)
-			} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
-				col = col.Alpha(0.28)
-			}
 			if columnLink(n) {
 				start := opened
 				if m != nil && m.born.After(start) {
 					start = m.born
 				}
-				paintColumnLink(p, n, cam, r, look, col, motionPhase(now, start, branchDuration), opt.exportClip)
+				paintColumnLink(p, n, cam, r, look, edgeColor(n, look), motionPhase(now, start, branchDuration), opt.exportClip)
 			} else if n.Parent != nil && !n.Parent.Virtual && !n.Virtual {
 				par := n.Parent
 				d := n.Dir
@@ -2104,6 +2107,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						sw = 2.2
 					}
 					width := max(sw*scale, 1)
+					col := edgeColor(n, look)
 					if opt.exportClip.W > 0 && col.A == 255 {
 						// Long paths compete with glyphs for the headless mask atlas.
 						// Use the same curve samples with analytic rounded segments.
@@ -2138,12 +2142,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				// Tuck stem inside the opaque fold capsule so there is never an antialiasing seam.
 				tuckEndX := nearX + sign*(worldH*0.25)
 				if max(startX, tuckEndX) >= visMinX && min(startX, tuckEndX) <= visMaxX && by >= visMinY && by <= visMaxY {
-					bc := look.color(n, pal)
-					if isDragged(n) {
-						bc = bc.Alpha(0.35)
-					} else if opt.FindActive && !opt.FindMatchIDs[n.ID] {
-						bc = bc.Alpha(0.28)
-					}
+					bc := edgeColor(n, look)
 					p.Line(wxToScreen(startX), wyToScreen(by), wxToScreen(tuckEndX), wyToScreen(by), max(1.6*scale, 1), bc)
 				}
 				return
@@ -2199,16 +2198,21 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 
 		var paintNodes func(n *Node)
 		paintNodes = func(n *Node) {
+			nodeVisible := !n.Virtual && n.X+n.W >= visMinX && n.X <= visMaxX && n.Y+n.H/2 >= visMinY && n.Y-n.H/2 <= visMaxY
+			// An indexed pass visits entire runs. Only the fold badge can
+			// still be visible when the node itself is outside the viewport.
+			if opt.scene != nil && !nodeVisible && !(n.Folded && len(n.Children) > 0) {
+				return
+			}
 			m := opt.motions[n]
 			look := n.paintLook(opt.previewLook)
-			col := look.color(n, pal)
 			dimmed := isDragged(n)
 			isFindMatch := opt.FindActive && opt.FindMatchIDs[n.ID]
-			isFindCurrent := opt.FindActive && n.ID == opt.FindCurrentID
 			findDimmed := opt.FindActive && !isFindMatch
-			nodeVisible := !n.Virtual && n.X+n.W >= visMinX && n.X <= visMaxX && n.Y+n.H/2 >= visMinY && n.Y-n.H/2 <= visMaxY
 
 			if nodeVisible {
+				col := look.color(n, pal)
+				isFindCurrent := opt.FindActive && n.ID == opt.FindCurrentID
 				sx := wxToScreen(n.X)
 				sy := wyToScreen(n.Y - n.H/2)
 				sw := n.W * scale
