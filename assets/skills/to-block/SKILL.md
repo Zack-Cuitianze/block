@@ -19,7 +19,7 @@ description: 在 Block 笔记应用中查找、读取、创建、修改、导入
 
 macOS 使用 `/Applications/Block.app/Contents/MacOS/block`，其他平台用已安装的 Block 可执行文件。将 JSON 参数从标准输入传给 `block --to-block 工具名`，无参传 {}。无需打开窗口。不要读取发现文件或输出令牌。
 
-随技能附带的 `notes.py` 使用 Python 3 标准库，按脚本所在目录定位。可将 BLOCK_BIN 设为 Block 可执行文件的绝对路径。以下命令中的 ROOT 和 PATH 分别为已确认的笔记本与相对路径。
+随技能附带的 `notes.py` 使用 Python 3 标准库，按脚本所在目录定位。一次传输复用同一个 `--to-block stdio` 进程，每次请求都会重新确认桌面是否在运行。传输中断后重新读取版本，勿自动重放写入。可将 BLOCK_BIN 设为 Block 可执行文件的绝对路径。以下命令中的 ROOT 和 PATH 分别为已确认的笔记本与相对路径。
 
 - `python3 notes.py read ROOT PATH > 临时文件` 分页读取并核验 SHA-256。只重定向到新建的私有临时文件，绝不指向笔记原件。
 - `python3 notes.py write ROOT PATH 完整源文件` 仅新建。整篇更新追加参数 `--revision 首次读取的SHA256`。按顺序传多个源文件会逐字节连接，不自动插入换行。先确认分段编号连续、末段完整、源文件齐全，全部拼好后仅提交一次。

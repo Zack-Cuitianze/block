@@ -193,6 +193,7 @@ type Supervisor struct {
 	mu                 sync.RWMutex
 	mcpNoteMu          sync.Mutex
 	noteTransfers      noteTransfers
+	notePages          *notePaging
 	viewEpoch          atomic.Uint64
 	notebookEpoch      atomic.Uint64
 	catalog            *StoreIndex
@@ -311,6 +312,7 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	warmupDone := make(chan struct{})
 	registry := newContribRegistry("")
 	s := &Supervisor{
+		notePages:                &notePaging{},
 		store:                    sm,
 		cfg:                      cfg,
 		contrib:                  registry,

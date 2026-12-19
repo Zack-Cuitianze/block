@@ -68,7 +68,7 @@ func (s *Supervisor) noteCapabilities() string {
 	})
 }
 
-func noteCall(name string, args json.RawMessage, version string) (string, bool) {
+func noteCall(name string, args json.RawMessage, version string, pages *notePaging) (string, bool) {
 	known := false
 	for _, d := range mcpNoteToolDefinitions() {
 		if d["name"] == name {
@@ -128,7 +128,7 @@ func noteCall(name string, args json.RawMessage, version string) (string, bool) 
 		}
 	}
 	// No store, plugin execution, or background workers for offline access.
-	s := &Supervisor{cfg: SupervisorConfig{AppDataDir: dir, HostVersion: version, GetNotebookRoot: func() string { return st.Folder }, GetNotebooks: func() []string { return st.Notebooks }}}
+	s := &Supervisor{notePages: pages, cfg: SupervisorConfig{AppDataDir: dir, HostVersion: version, GetNotebookRoot: func() string { return st.Folder }, GetNotebooks: func() []string { return st.Notebooks }}}
 	result, failed, _ := s.callPluginTool(name, args, PluginToolCallOptions{})
 	return result, failed
 }
@@ -182,13 +182,16 @@ func RunNoteBridge(name, version string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		result, failed := noteCall(name, bytes.TrimSpace(raw), version)
+		result, failed := noteCall(name, bytes.TrimSpace(raw), version, nil)
 		if failed {
 			return errors.New(result)
 		}
 		_, err = fmt.Fprintln(out, result)
 		return err
 	}
+	// Reuse only read indexes across offline calls. Acquire the lease,
+	// rediscover the desktop and re-read the notebook registry each time.
+	pages := &notePaging{}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64<<10), math.MaxInt)
 	enc := json.NewEncoder(out)
@@ -219,7 +222,7 @@ func RunNoteBridge(name, version string, in io.Reader, out io.Writer) error {
 					response.Error = &mcpRPCError{-32602, "invalid tool arguments"}
 					break
 				}
-				text, failed := noteCall(p.Name, p.Arguments, version)
+				text, failed := noteCall(p.Name, p.Arguments, version, pages)
 				response.Result = map[string]any{"isError": failed, "content": []map[string]string{{"type": "text", "text": text}}}
 			default:
 				response.Error = &mcpRPCError{-32601, "unknown method"}

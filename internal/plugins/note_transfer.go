@@ -26,34 +26,142 @@ func readNoteBytes(root *os.Root, path string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// Hash the exact stream that supplied the page. Carry the incomplete UTF-8
-// suffix into the next block. A paged read never buffers the rest of the note.
-func notePage(root *os.Root, path string, offset int64, size int) ([]byte, int64, string, error) {
-	f, _, err := openPluginFile(root, path)
+// A desktop or a single stdio session can reuse the first full read. Keep
+// only digests, never note bodies or open file descriptors. At most eight
+// indexes of 1 MiB each. Very large notes still support streaming reads.
+type notePaging struct {
+	mu    sync.Mutex
+	reads [8]*noteReadIndex
+	next  int
+}
+
+type noteReadIndex struct {
+	info      os.FileInfo
+	changed   int64
+	revision  string
+	blockSize int
+	sums      [][sha256.Size]byte
+}
+
+func sameNoteFile(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+func (p *notePaging) readIndex(info os.FileInfo, changed int64, expected string) *noteReadIndex {
+	if p == nil || changed == 0 || expected == "" {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, index := range p.reads {
+		if index != nil && index.revision == expected && index.changed == changed && sameNoteFile(index.info, info) {
+			return index
+		}
+	}
+	return nil
+}
+
+// Read and verify every covered block against the digest made from the
+// original stream, even on filesystems with coarse timestamps.
+func (index *noteReadIndex) readPage(f *os.File, offset int64, size int) ([]byte, error) {
+	total := index.info.Size()
+	if offset > total {
+		return nil, errors.New("invalid byte offset")
+	}
+	if offset == total {
+		return nil, nil
+	}
+	end := total
+	if size > 0 {
+		end = offset + min(int64(size), total-offset)
+	}
+	var page bytes.Buffer
+	step := int64(index.blockSize)
+	buf := make([]byte, step)
+	for pos := offset / step * step; pos < end; pos += step {
+		block := buf[:min(total-pos, step)]
+		if _, err := f.ReadAt(block, pos); err != nil || sha256.Sum256(block) != index.sums[pos/step] {
+			return nil, ErrNoteConflict
+		}
+		start := max(offset-pos, 0)
+		if pos <= offset && !utf8.RuneStart(block[start]) {
+			return nil, errors.New("invalid UTF-8 byte offset")
+		}
+		page.Write(block[start:min(end-pos, int64(len(block)))])
+	}
+	return trimNotePage(page.Bytes()), nil
+}
+
+func trimNotePage(data []byte) []byte {
+	if len(data) > 0 {
+		last := len(data) - 1
+		for last > 0 && !utf8.RuneStart(data[last]) {
+			last--
+		}
+		if !utf8.FullRune(data[last:]) {
+			data = data[:last]
+		}
+	}
+	return data
+}
+
+func (p *notePaging) notePage(root *os.Root, path string, offset int64, size int, expected string) ([]byte, int64, string, error) {
+	f, info, err := openPluginFile(root, path)
 	if err != nil {
 		return nil, 0, "", err
 	}
 	defer f.Close()
+	changed := noteChangeTime(f)
+	stable := func() bool {
+		now, err := root.Lstat(path)
+		return err == nil && sameNoteFile(info, now) && (changed == 0 || noteChangeTime(f) == changed)
+	}
+	if offset > 0 {
+		if index := p.readIndex(info, changed, expected); index != nil {
+			data, err := index.readPage(f, offset, size)
+			if err != nil {
+				return nil, 0, "", err
+			}
+			if !stable() {
+				return nil, 0, "", ErrNoteConflict
+			}
+			return data, info.Size(), index.revision, nil
+		}
+	}
+
+	// Hash and validate the entire stream before serving even its first
+	// page. Chunk boundaries are fixed for ReadAt, independent of the
+	// incomplete UTF-8 suffix carried into the next validation window.
+	const maxSums = 1 << 15
+	blockSize := 32 << 10
+	for info.Size() > int64(blockSize)*maxSums && blockSize < 2<<20 {
+		blockSize *= 2
+	}
+	var sums [][sha256.Size]byte
+	if p != nil && changed != 0 && size > 0 && info.Size()-offset > int64(size) && info.Size() <= int64(blockSize)*maxSums {
+		sums = make([][sha256.Size]byte, 0, 1+(info.Size()-1)/int64(blockSize))
+	}
 	var page bytes.Buffer
 	var total int64
 	hash := sha256.New()
-	buf := make([]byte, 128<<10)
+	buf := make([]byte, blockSize+utf8.UTFMax)
 	carry := 0
 	for {
-		n, err := f.Read(buf[carry:])
-		if err != nil && err != io.EOF {
+		n, err := io.ReadFull(f, buf[carry:carry+blockSize])
+		eof := err == io.EOF || err == io.ErrUnexpectedEOF
+		if err != nil && !eof {
 			return nil, 0, "", err
+		}
+		if sums != nil && n > 0 {
+			if len(sums) == cap(sums) {
+				return nil, 0, "", ErrNoteConflict
+			}
+			sums = append(sums, sha256.Sum256(buf[carry:carry+n]))
 		}
 		n += carry
 		end := n
-		if err != io.EOF && n > 0 {
-			last := n - 1
-			for last > 0 && !utf8.RuneStart(buf[last]) {
-				last--
-			}
-			if !utf8.FullRune(buf[last:n]) {
-				end = last
-			}
+		if !eof {
+			end = len(trimNotePage(buf[:n]))
 		}
 		block := buf[:end]
 		if !utf8.Valid(block) {
@@ -71,7 +179,7 @@ func notePage(root *os.Root, path string, offset int64, size int) ([]byte, int64
 			page.Write(chunk)
 		}
 		total += int64(end)
-		if err == io.EOF {
+		if eof {
 			break
 		}
 		carry = copy(buf, buf[end:n])
@@ -79,17 +187,17 @@ func notePage(root *os.Root, path string, offset int64, size int) ([]byte, int64
 	if offset > total {
 		return nil, 0, "", errors.New("invalid byte offset")
 	}
-	data := page.Bytes()
-	if len(data) > 0 {
-		last := len(data) - 1
-		for last > 0 && !utf8.RuneStart(data[last]) {
-			last--
-		}
-		if !utf8.FullRune(data[last:]) {
-			data = data[:last]
-		}
+	revision := hex.EncodeToString(hash.Sum(nil))
+	if total != info.Size() || !stable() || expected != "" && expected != revision {
+		return nil, 0, "", ErrNoteConflict
 	}
-	return data, total, hex.EncodeToString(hash.Sum(nil)), nil
+	if sums != nil {
+		p.mu.Lock()
+		p.reads[p.next] = &noteReadIndex{info: info, changed: changed, revision: revision, blockSize: blockSize, sums: sums}
+		p.next = (p.next + 1) % len(p.reads)
+		p.mu.Unlock()
+	}
+	return trimNotePage(page.Bytes()), total, revision, nil
 }
 
 func noteFileRevision(root *os.Root, path string) (string, error) {

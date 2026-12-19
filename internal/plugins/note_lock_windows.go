@@ -1,8 +1,11 @@
 package plugins
 
 import (
-	"golang.org/x/sys/windows"
+	"encoding/binary"
 	"os"
+	"runtime"
+
+	"golang.org/x/sys/windows"
 )
 
 func lockNotes(f *os.File, desktop bool) error {
@@ -24,4 +27,15 @@ func desktopGone(pid int) bool {
 	defer windows.CloseHandle(h)
 	result, err := windows.WaitForSingleObject(h, 0)
 	return err == nil && result == windows.WAIT_OBJECT_0
+}
+
+func noteChangeTime(f *os.File) int64 {
+	// FILE_BASIC_INFO stores ChangeTime as its fourth LARGE_INTEGER.
+	var basic [40]byte
+	err := windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), windows.FileBasicInfo, &basic[0], uint32(len(basic)))
+	runtime.KeepAlive(f)
+	if err != nil {
+		return 0
+	}
+	return int64(binary.LittleEndian.Uint64(basic[24:32]))
 }

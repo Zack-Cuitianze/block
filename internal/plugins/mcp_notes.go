@@ -702,18 +702,17 @@ func (s *Supervisor) toolReadNote(rawArgs json.RawMessage) (string, bool) {
 		return fmt.Sprintf("open notebook root failed: %v", err), true
 	}
 	defer root.Close()
-	if err := checkPluginParents(root, cleanRel); err != nil {
-		return err.Error(), true
-	}
 	if args.Offset < 0 || args.MaxBytes != 0 && args.MaxBytes < 4 {
 		return "invalid byte range", true
 	}
-	b, total, rev, err := notePage(root, cleanRel, args.Offset, args.MaxBytes)
+	if args.Offset != 0 && args.Expected == "" {
+		return ErrNoteConflict.Error(), true
+	}
+	// openPluginFile inside notePage checks all parents and the opened file,
+	// including on a continuation with a matching revision.
+	b, total, rev, err := s.notePages.notePage(root, cleanRel, args.Offset, args.MaxBytes, args.Expected)
 	if err != nil {
 		return err.Error(), true
-	}
-	if (args.Offset != 0 || args.Expected != "") && args.Expected != rev {
-		return ErrNoteConflict.Error(), true
 	}
 	end := args.Offset + int64(len(b))
 	return marshalPrettyJSON(map[string]any{
