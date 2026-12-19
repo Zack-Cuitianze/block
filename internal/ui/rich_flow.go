@@ -35,6 +35,7 @@ type richFlow struct {
 
 type richFlowPart struct {
 	end, units int // exclusive UTF-8 and UTF-16 ends
+	runes      int
 	bottom     float32
 	lookEnd    int
 	rows       []flowRow
@@ -42,7 +43,7 @@ type richFlowPart struct {
 	lay        *ui.TextLayout
 }
 
-type flowRow struct{ local, top float32 }
+type flowRow struct{ local, top, baseline float32 }
 
 const (
 	flowWindow   = 1536
@@ -242,15 +243,19 @@ func (f *richFlow) extendLines() {
 }
 
 func (f *richFlow) addPart(end, lookEnd, units int, sample []ui.Span, lay *ui.TextLayout, lines []ui.TextLine) {
+	runes := utf8.RuneCountInString(f.text[f.end:end])
+	if n := len(f.parts); n > 0 {
+		runes += f.parts[n-1].runes
+	}
 	f.units += units
 	f.end = end
 	// Accumulate in exactly the same order as the native full layout.
 	rows := make([]flowRow, len(lines))
 	for i, ln := range lines {
-		rows[i] = flowRow{local: ln.Rect.Y, top: f.height}
+		rows[i] = flowRow{local: ln.Rect.Y, top: f.height, baseline: f.height + (ln.Baseline - ln.Rect.Y)}
 		f.height += ln.Rect.H
 	}
-	f.parts = append(f.parts, richFlowPart{end: end, units: f.units, bottom: f.height, lay: lay, sample: sample, lookEnd: lookEnd, rows: rows})
+	f.parts = append(f.parts, richFlowPart{end: end, units: f.units, runes: runes, bottom: f.height, lay: lay, sample: sample, lookEnd: lookEnd, rows: rows})
 }
 
 func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
@@ -295,7 +300,8 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 	}
 }
 
-func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, pos int, alpha float32) {
+func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor RichDecorOptions) {
+	pos, alpha := decor.CaretPos, decor.CaretAlpha
 	if s.flow == nil {
 		s.flow = &richFlow{}
 	}
@@ -338,7 +344,20 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, pos int,
 		for f.end < len(f.text) && f.height < vis.Y+vis.H-r.Y {
 			f.extend()
 		}
+		top, bottom := vis.Y-r.Y, vis.Y+vis.H-r.Y
+		for _, bd := range decor.Bands {
+			raw := f.visibleRange(bd.Start, bd.End, top, bottom)
+			if len(raw) > 0 {
+				bandH, chipH := richBandHeights(opts.FontSize)
+				paintBandRects(p, r, mergeBandLineRects(raw, nil, bd), bd, bandH, chipH)
+			}
+		}
 		f.paint(p, r, opts.TextColor)
+		if len(decor.Links) > 0 {
+			paintRichLinks(p, r, decor, decor.LocalPointer.X, decor.LocalPointer.Y, decor.HasLocalPointer, func(lr RichLinkRange) []ui.Rect {
+				return f.visibleRange(lr.Start, lr.End, top, bottom)
+			}, f.baseline)
+		}
 		if pos >= 0 && alpha > 0 {
 			caret := f.caret(u, s.affinity)
 			h := float32(math.Round(float64(opts.FontSize * 1.125)))
@@ -349,4 +368,98 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, pos int,
 			p.Fill(ui.Rect{X: r.X + x, Y: r.Y + caret.Y + (caret.H-h)*0.5, W: 2, H: h}, opts.CaretColor.Alpha(alpha), 1)
 		}
 	})
+}
+
+// positionAt maps a pointer into the same retained rows used by the
+// painter. A part may have an extra line of lookahead after its last row.
+func (f *richFlow) positionAt(pt ui.Point) ui.TextCaretPosition {
+	for f.end < len(f.text) && f.height <= pt.Y {
+		f.extend()
+	}
+	if len(f.parts) == 0 {
+		return ui.TextCaretPosition{}
+	}
+	i := min(len(f.parts)-1, sort.Search(len(f.parts), func(i int) bool { return f.parts[i].bottom > pt.Y }))
+	p := &f.parts[i]
+	if len(p.rows) > 0 {
+		k := max(0, sort.Search(len(p.rows), func(i int) bool { return p.rows[i].top > pt.Y })-1)
+		row := p.rows[k]
+		pt.Y = row.local + (pt.Y - row.top)
+	}
+	cp := p.lay.PositionAt(pt)
+	if i > 0 {
+		cp.Index += f.parts[i-1].units
+	}
+	cp.Index = min(cp.Index, p.units)
+	return cp
+}
+
+// Range decorations arrive in rune indices. Convert within a single
+// retained part, so repeated find matches do not rescan the whole block.
+func (f *richFlow) runeUnits(off int) int {
+	if off <= 0 {
+		return 0
+	}
+	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].runes >= off })
+	if i >= len(f.parts) {
+		return f.units
+	}
+	var start, base, n int
+	if i > 0 {
+		prev := &f.parts[i-1]
+		start, base, n = prev.end, prev.units, prev.runes
+	}
+	p := &f.parts[i]
+	if p.units-base == p.runes-n {
+		return base + off - n
+	}
+	return base + runeToUTF16Off(f.text[start:p.end], off-n)
+}
+
+func (f *richFlow) visibleRange(start, end int, top, bottom float32) []ui.Rect {
+	return f.rangeRects(f.runeUnits(start), f.runeUnits(end), top, bottom)
+}
+
+// Return only the requested vertical strip. Rebase the native UTF-16
+// indices and row origins; keep discontiguous bidirectional rectangles.
+func (f *richFlow) rangeRects(lo, hi int, top, bottom float32) []ui.Rect {
+	if hi <= lo {
+		return nil
+	}
+	var out []ui.Rect
+	base := 0
+	for i := range f.parts {
+		p := &f.parts[i]
+		if base >= hi || len(p.rows) > 0 && p.rows[0].top > bottom {
+			break
+		}
+		if p.bottom >= top && p.units > lo {
+			u0, u1 := max(0, lo-base), min(p.units, hi)-base
+			for _, sr := range p.lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+				k := sort.Search(len(p.rows), func(j int) bool { return p.rows[j].local > sr.Y+sr.H*.5 }) - 1
+				if k < 0 {
+					continue
+				}
+				row := p.rows[k]
+				sr.Y = row.top + (sr.Y - row.local)
+				if sr.Y+sr.H >= top && sr.Y <= bottom {
+					out = append(out, sr)
+				}
+			}
+		}
+		base = p.units
+	}
+	return out
+}
+
+func (f *richFlow) baseline(mid float32) float32 {
+	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].bottom > mid })
+	if i < len(f.parts) {
+		rows := f.parts[i].rows
+		k := sort.Search(len(rows), func(k int) bool { return rows[k].top > mid }) - 1
+		if k >= 0 {
+			return rows[k].baseline
+		}
+	}
+	return mid
 }
