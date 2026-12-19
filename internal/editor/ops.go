@@ -3710,6 +3710,15 @@ func normalizeSpans(spans []model.Span) []model.Span {
 	return appendNormalizedSpans(make([]model.Span, 0, len(spans)), spans)
 }
 
+func normalizeOwnedSpans(spans []model.Span) []model.Span {
+	if len(spans) == 0 {
+		return nil
+	}
+	out := appendNormalizedSpans(spans[:0], spans)
+	clear(spans[len(out):])
+	return out
+}
+
 // The destination may be spans[:0] for an owned slice. Each merged run
 // is fully read before writing it back, and never grows in span count.
 func appendNormalizedSpans(out, spans []model.Span) []model.Span {
@@ -4586,12 +4595,7 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 		template.ImageAltEmpty = false
 		merged[at] = template
 	}
-	if len(merged) == 0 {
-		return nil
-	}
-	out := appendNormalizedSpans(merged[:0], merged)
-	clear(merged[len(out):])
-	return out
+	return normalizeOwnedSpans(merged)
 }
 
 func estimateCaretAfterEdit(oldText, newText string) int {
@@ -6342,8 +6346,7 @@ func (s *Session) findMatchReplaceable(m findMatch) bool {
 
 // replaceFindMatchText swaps one match for repl, keeping the match's inline style.
 // Callers own undo and markDirty.
-func (s *Session) replaceFindMatchText(m findMatch, repl string) {
-	b := &s.doc.Blocks[m.BlockIdx]
+func replaceFindMatchText(b *model.Block, m findMatch, repl string) {
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		runes := []rune(b.Code)
 		lo := clampInt(m.StartRune, 0, len(runes))
@@ -6376,9 +6379,9 @@ func (s *Session) ReplaceCurrentFind() {
 		s.FindNext()
 		return
 	}
-	s.pushUndo()
-	s.replaceFindMatchText(m, s.findReplace)
-	s.markDirty()
+	s.changeBlock(m.BlockIdx, func(b *model.Block) {
+		replaceFindMatchText(b, m, s.findReplace)
+	})
 	s.refreshFindMatches()
 	if len(s.findMatches) == 0 {
 		s.findCurrent = 0
@@ -6399,25 +6402,142 @@ func (s *Session) ReplaceCurrentFind() {
 	s.gotoCurrentFindMatch()
 }
 
+// findRewriter consumes sorted non-overlapping matches across styled spans.
+// Only the first span writes the replacement. A match ending in another
+// span leaves that span's suffix and its original style intact.
+type findRewriter struct {
+	matches   []findMatch
+	repl      string
+	pos, skip int
+}
+
+func (w *findRewriter) rewrite(text string) string {
+	end := w.pos + utf8.RuneCountInString(text)
+	if w.pos >= w.skip && (len(w.matches) == 0 || w.matches[0].StartRune >= end) {
+		w.pos = end
+		return text
+	}
+	var out strings.Builder
+	start := 0
+	for i := range text {
+		if w.pos == w.skip {
+			start = i
+		}
+		if len(w.matches) > 0 && w.pos == w.matches[0].StartRune {
+			out.WriteString(text[start:i])
+			out.WriteString(w.repl)
+			w.skip = w.matches[0].EndRune
+			w.matches = w.matches[1:]
+		}
+		w.pos++
+	}
+	if w.pos > w.skip {
+		out.WriteString(text[start:])
+	}
+	return out.String()
+}
+
+// Keep the individual replacement path for image boundaries, malformed
+// input, or overlapping highlights from a read-only search preview.
+func rewriteFindBlock(b *model.Block, matches []findMatch, repl string) (model.Block, bool) {
+	prev := 0
+	for _, m := range matches {
+		if m.StartRune < prev || m.StartRune >= m.EndRune {
+			return model.Block{}, false
+		}
+		prev = m.EndRune
+	}
+	w := findRewriter{matches: matches, repl: repl}
+	next := *b
+	switch b.Kind {
+	case model.BlockCode, model.BlockRawHTML:
+		if !utf8.ValidString(b.Code) {
+			return model.Block{}, false
+		}
+		next.Code = w.rewrite(b.Code)
+	case model.BlockTable, model.BlockImage, model.BlockDivider:
+		return model.Block{}, false
+	default:
+		for i := range b.Spans {
+			sp := &b.Spans[i]
+			if sp.ImageSrc != "" || sp.ImageTitle != "" || sp.ImageAltEmpty || !utf8.ValidString(sp.Text) {
+				return model.Block{}, false
+			}
+		}
+		out := make([]model.Span, 0, len(b.Spans))
+		for _, sp := range b.Spans {
+			sp.Text = w.rewrite(sp.Text)
+			if sp.Text != "" {
+				out = append(out, sp)
+			}
+		}
+		next.Spans = normalizeOwnedSpans(out)
+	}
+	next.Dirty = true
+	next.CleanSource = ""
+	return next, len(w.matches) == 0 && w.skip <= w.pos
+}
+
 // ReplaceAllFind replaces every editable match in one undo step.
 func (s *Session) ReplaceAllFind() int {
 	s.recomputeFind(false)
+	matches := s.findMatches
+	if s.readOnly || s.doc == nil || len(matches) == 0 {
+		return 0
+	}
 	n := 0
-	for i := len(s.findMatches) - 1; i >= 0; i-- {
-		m := s.findMatches[i]
-		if !s.findMatchReplaceable(m) {
-			continue
+	single := matches[0].BlockIdx == matches[len(matches)-1].BlockIdx
+	var before model.Block
+	rev := s.docRev
+	save := func(idx int) {
+		if n > 0 {
+			return
 		}
-		if n == 0 {
+		if single {
+			before = s.doc.Blocks[idx]
+			s.pushUndoSnapshot(s.captureBlockUndo(idx, tableCellKey{}))
+		} else {
 			s.pushUndo()
 		}
-		s.replaceFindMatchText(m, s.findReplace)
-		n++
+	}
+	valid := utf8.ValidString(s.findReplace)
+	for end := len(matches); end > 0; {
+		i := end - 1
+		idx := matches[i].BlockIdx
+		for i > 0 && matches[i-1].BlockIdx == idx {
+			i--
+		}
+		group := matches[i:end]
+		end = i
+		if idx < 0 || idx >= len(s.doc.Blocks) {
+			continue
+		}
+		if valid {
+			if next, ok := rewriteFindBlock(&s.doc.Blocks[idx], group, s.findReplace); ok {
+				save(idx)
+				s.doc.Blocks[idx] = next
+				n += len(group)
+				continue
+			}
+		}
+		for j := len(group) - 1; j >= 0; j-- {
+			m := group[j]
+			if !s.findMatchReplaceable(m) {
+				continue
+			}
+			save(idx)
+			replaceFindMatchText(&s.doc.Blocks[idx], m, s.findReplace)
+			n++
+		}
 	}
 	if n == 0 {
 		return 0
 	}
 	s.markDirty()
+	if single {
+		idx := matches[0].BlockIdx
+		s.reuseTextEditIndexes(idx, &s.doc.Blocks[idx], before, rev)
+	}
 	s.refreshFindMatches()
 	s.findCurrent = 0
 	return n
