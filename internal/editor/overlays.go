@@ -900,9 +900,8 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 					if anyVisible {
 						continue
 					}
-				} else {
-					plain = blk.Code
-					layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
+				} else if mergeText(tr, s.codeSelectionRects(blk.ID, blk.Code, resolvedCodeFont(), s.codeFontSize(), tr.W, lo, hi)) {
+					continue
 				}
 			} else if m, ok := s.paragraphAt(blk, tr.W); hasVP && ok {
 				top := vp.Y - tr.Y

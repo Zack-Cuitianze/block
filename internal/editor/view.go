@@ -3328,13 +3328,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						if r.W <= 0 {
 							return
 						}
-						codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
-						if codeLay == nil {
-							return
-						}
-						u0 := utf8RuneToUTF16(codeText, lo)
-						u1 := utf8RuneToUTF16(codeText, hi)
-						for _, sr := range codeLay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+						for _, sr := range s.codeSelectionRects(blockID, codeText, cdFont, codeFontSz, r.W, lo, hi) {
 							h := max(sr.H-1, codeSelMinH)
 							p.Fill(ui.Rect{
 								X: r.X + sr.X - 2,
@@ -3503,13 +3497,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 							if r.W <= 0 {
 								return
 							}
-							codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
-							if codeLay == nil {
-								return
-							}
-							u0 := utf8RuneToUTF16(codeText, lo)
-							u1 := utf8RuneToUTF16(codeText, hi)
-							for _, sr := range codeLay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+							for _, sr := range s.codeSelectionRects(blockID, codeText, cdFont, codeFontSz, r.W, lo, hi) {
 								h := max(sr.H-1, codeSelMinH)
 								p.Fill(ui.Rect{
 									X: r.X + sr.X - 2,

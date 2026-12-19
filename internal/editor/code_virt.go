@@ -473,6 +473,22 @@ func (s *Session) ensureCodeVirtState(id model.BlockID, code, canon string, dark
 		return st
 	}
 
+	chunks, lineIdx, runePos := splitCodeChunks(code)
+	st := &codeVirtState{
+		code:    code,
+		canon:   canon,
+		dark:    dark,
+		colors:  colors,
+		langGen: langGen,
+		lines:   lineIdx,
+		runes:   runePos,
+		chunks:  chunks,
+	}
+	s.codeVirtCache[id] = st
+	return st
+}
+
+func splitCodeChunks(code string) ([]codeVirtChunk, int, int) {
 	var chunks []codeVirtChunk
 	lineIdx := 0
 	bytePos := 0
@@ -527,18 +543,92 @@ func (s *Session) ensureCodeVirtState(id model.BlockID, code, canon string, dark
 		}
 	}
 
-	st := &codeVirtState{
-		code:    code,
-		canon:   canon,
-		dark:    dark,
-		colors:  colors,
-		langGen: langGen,
-		lines:   lineIdx,
-		runes:   runePos,
-		chunks:  chunks,
+	return chunks, lineIdx, runePos
+}
+
+type codeSelectionPart struct {
+	layout *ui.TextLayout
+	rows   []ui.TextLine
+}
+
+type codeSelectionCache struct {
+	chunks []codeVirtChunk
+	parts  map[string]codeSelectionPart
+	lo, hi int
+	rects  []ui.Rect
+}
+
+// The native editor and its toolbar need the same selection geometry.
+// Break at hard lines so typing doesn't invalidate unrelated paragraphs.
+// Only retain parts still present in the current text.
+func (s *Session) codeSelectionRects(id model.BlockID, text, family string, size, width float32, lo, hi int) []ui.Rect {
+	e := s.textLayoutCache[id]
+	epoch := theme.FontEpoch()
+	match := !e.rich && e.fontFamily == family && e.fontSize == size && e.width == width && e.fontEpoch == epoch
+	same := match && e.text == text
+	if same && e.layout != nil || len(text) < 8192 || !countNewlinesAtLeast(text, codeVirtLineThreshold) {
+		lay := s.cachedShapeBlock(id, text, nil, 0, family, size, theme.WeightRegular, 1.5, width, false)
+		if lay == nil {
+			return nil
+		}
+		return lay.SelectionRects(ui.TextInputRange{Start: utf8RuneToUTF16(text, lo), End: utf8RuneToUTF16(text, hi)})
 	}
-	s.codeVirtCache[id] = st
-	return st
+	cache := e.code
+	if !same || cache == nil {
+		chunks, _, _ := splitCodeChunks(text)
+		next := &codeSelectionCache{chunks: chunks, parts: make(map[string]codeSelectionPart)}
+		if match && cache != nil {
+			for i := range chunks {
+				key := chunks[i].withBreak
+				if part, ok := cache.parts[key]; ok {
+					next.parts[key] = part
+				}
+			}
+		}
+		cache = next
+		if s.textLayoutCache == nil {
+			s.textLayoutCache = make(map[model.BlockID]cachedBlockLayout)
+		}
+		s.textLayoutCache[id] = cachedBlockLayout{text: text, fontFamily: family, fontSize: size, width: width, fontEpoch: epoch, code: cache}
+	}
+	if cache.lo == lo && cache.hi == hi {
+		return cache.rects
+	}
+	font := ui.Font{Family: family, Size: size, Weight: theme.WeightRegular, LineHeight: 1.5}
+	var y float32
+	var rects []ui.Rect
+	for i := range cache.chunks {
+		ch := &cache.chunks[i]
+		if ch.startRune >= hi {
+			break
+		}
+		part, ok := cache.parts[ch.withBreak]
+		if !ok {
+			// A retained layout must not pin an earlier version of the block.
+			lay := ui.ShapeText(strings.Clone(ch.withBreak), font, width)
+			rows := lay.Lines()
+			if strings.HasSuffix(ch.withBreak, "\n") && len(rows) > 0 {
+				rows = rows[:len(rows)-1]
+			}
+			part = codeSelectionPart{layout: lay, rows: rows}
+			cache.parts[ch.withBreak] = part
+		}
+		ch.lay = part.layout
+		bands := ch.selectionRects(lo, hi)
+		// Sum actual row heights in the same order as a single layout.
+		// Adding chunk heights instead drifts at fractional zoom levels.
+		for _, row := range part.rows {
+			for len(bands) > 0 && bands[0].Y == row.Rect.Y {
+				r := bands[0]
+				r.Y = y
+				rects = append(rects, r)
+				bands = bands[1:]
+			}
+			y += row.Rect.H
+		}
+	}
+	cache.lo, cache.hi, cache.rects = lo, hi, rects
+	return rects
 }
 
 func (st *codeVirtState) chunkSpans(ci int) []ui.Span {

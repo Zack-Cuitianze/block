@@ -42,6 +42,7 @@ type cachedBlockLayout struct {
 	width      float32
 	fontEpoch  uint64
 	layout     *ui.TextLayout
+	code       *codeSelectionCache
 }
 
 // Retain the immutable display spans alongside the row geometry. The
