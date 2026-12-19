@@ -272,6 +272,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	unchanged := 0
 	f.spanEnds = f.spanEnds[:0]
 	if len(spans) > denseSpanCount {
+		f.spanEnds = slices.Grow(f.spanEnds, len(spans))
 		end := 0
 		for i := range spans {
 			same = same && i < len(f.spans) && spans[i] == f.spans[i]
@@ -310,9 +311,9 @@ func (f *richFlow) windowShape() ui.TextShape {
 // A keystroke can shift an entire paragraph by a line. Reuse exact
 // samples even after their old row positions have been discarded. A
 // different font, wrap width or shaping mode resets the whole flow.
-func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
-	spans := f.slice(f.end, end)
-	cache := !f.longLines && !f.whole && end < len(f.text) && end-f.end <= 8192 && len(spans) <= 512
+func (f *richFlow) shapeWindow(start, end int) ([]ui.Span, *ui.TextLayout) {
+	spans := f.slice(start, end)
+	cache := !f.longLines && !f.whole && end < len(f.text) && end-start <= 8192 && len(spans) <= 512
 	if cache {
 		for i, hit := range f.recent {
 			if slices.Equal(hit.spans, spans) {
@@ -323,7 +324,7 @@ func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 		}
 	}
 	// A retained slice must not keep an entire older paragraph alive.
-	if f.end > 0 || end < len(f.text) {
+	if start > 0 || end < len(f.text) {
 		for i := range spans {
 			spans[i].Text = strings.Clone(spans[i].Text)
 		}
@@ -333,7 +334,7 @@ func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 		font.Features = "kern=0"
 	}
 	display := spans
-	if f.ltrLead && !f.longLines && f.end > 0 {
+	if f.ltrLead && !f.longLines && start > 0 {
 		// Alignment alone does not preserve short paragraphs' bidi
 		// order. Repeat the first strong character on a clipped row.
 		first, _ := utf8.DecodeRuneInString(strings.TrimLeft(f.text, " "))
@@ -505,7 +506,7 @@ func (f *richFlow) extendTo(pos int) {
 	} else if f.longLines && f.rtlWords && window <= coreTextLong {
 		sample, lay, lines, skip = f.shapeLongWords(end, window)
 	} else {
-		sample, lay = f.shapeWindow(end)
+		sample, lay = f.shapeWindow(f.end, end)
 		lines = lay.Lines()
 		if f.ltrLead && !f.longLines && f.end > 0 {
 			skip = flowContextSpaces + 1
@@ -525,7 +526,7 @@ func (f *richFlow) extendTo(pos int) {
 		if window < remaining {
 			end = f.end + ui.UTF16ByteOffset(f.text[f.end:], window)
 		}
-		sample, lay = f.shapeWindow(end)
+		sample, lay = f.shapeWindow(f.end, end)
 		lines = lay.Lines()
 	}
 	units := remaining
@@ -596,7 +597,7 @@ func (f *richFlow) extendLines() {
 			end = start + n + 1
 		}
 	}
-	sample, lay := f.shapeWindow(end)
+	sample, lay := f.shapeWindow(f.end, end)
 	lines := lay.Lines()
 	units := ui.UTF16Len(f.text[f.end:end])
 	// The next part owns the row after a hard break. A final newline at
@@ -707,38 +708,108 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 // to every run. In the default body font those ideographs keep the same
 // advance when bold, so measure the rows once and style visible rows only.
 type readParagraph struct {
-	flow    richFlow
-	rows    []ui.TextLine
-	painted []*ui.TextLayout
+	flow richFlow
+	rows []readRow
 }
 
-const readBatchLines = 2
+type readRow struct {
+	start, end  int // byte offsets
+	top, height float32
+	lay         *ui.TextLayout
+}
 
 func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
-	if runtime.GOOS != "darwin" || font.Family != theme.DefaultEditorFontStack() || font.Weight != theme.WeightRegular || !canFlow(text, spans) {
+	if runtime.GOOS != "darwin" || font.Family != theme.DefaultEditorFontStack() || font.Weight != theme.WeightRegular ||
+		font.Features != "" || font.Italic || font.Lang != "" || !canFlow(text, spans) {
 		return false
 	}
 	if len(spans) <= denseSpanCount {
+		ascii := true
 		for _, r := range text {
 			if r <= ' ' || r >= 127 {
-				return false
+				ascii = false
+				break
 			}
 		}
-		simple, _ := flowScript(text)
-		return simple
+		if ascii {
+			simple, _ := flowScript(text)
+			return simple
+		}
+		if len(spans) != 1 || strings.Trim(text, " ") == "" {
+			return false
+		}
 	}
 	for _, r := range text {
+		if r == ' ' && len(spans) == 1 {
+			continue
+		}
 		if r < 0x4e00 || r > 0x9fff {
 			return false
 		}
 	}
 	for _, sp := range spans {
-		if sp.Font != "" || sp.Features != "" || sp.Size != 0 || sp.BaselineShift != 0 || sp.PaddingX != 0 ||
+		if sp.Font != "" || sp.Features != "" || sp.Lang != "" || sp.LetterSpacing != 0 || sp.Size != 0 || sp.BaselineShift != 0 || sp.PaddingX != 0 ||
 			sp.PaddingY != 0 || sp.Italic || sp.Weight != 0 && sp.Weight != 600 {
 			return false
 		}
 	}
 	return true
+}
+
+// Bare Han ideographs in the default body font normally fill identical
+// cells. Ask Core Text for the wrap point and check the advances of every
+// distinct character, including fallback fonts, before repeating a row.
+// Any variation or a space keeps the native line-breaking path.
+func uniformHanRows(text string, font ui.Font, width float32) ([]readRow, float32) {
+	const extra = 256
+	var seen [(0xa000 - 0x4e00) / 64]uint64
+	var sample strings.Builder
+	for _, r := range text {
+		if r < 0x4e00 || r >= 0xa000 {
+			return nil, 0
+		}
+		index := r - 0x4e00
+		bit := uint64(1) << (index & 63)
+		if seen[index>>6]&bit == 0 {
+			seen[index>>6] |= bit
+			sample.WriteRune(r)
+		}
+	}
+	// Keep every distinct glyph on a complete line.
+	if sample.Len()+3*extra >= len(text) {
+		return nil, 0
+	}
+	sample.WriteString(text[:3*extra])
+	shape := ui.ShapeText(sample.String(), font, width)
+	lines := shape.Lines()
+	if len(lines) < 3 {
+		return nil, 0
+	}
+	head := lines[0]
+	size := head.End
+	if size <= 0 || size > extra || head.Rect.H <= 0 {
+		return nil, 0
+	}
+	advance := head.Rect.W / float32(size)
+	for _, row := range lines[:len(lines)-1] {
+		if row.End-row.Start != size || row.Rect.W != head.Rect.W || row.Rect.H != head.Rect.H {
+			return nil, 0
+		}
+		for j := row.Start + 1; j < row.End; j++ {
+			delta := shape.Caret(j).X - float32(j-row.Start)*advance
+			if delta > 0.01 || delta < -0.01 {
+				return nil, 0
+			}
+		}
+	}
+	step := 3 * size
+	rows := make([]readRow, (len(text)+step-1)/step)
+	var h float32
+	for i := range rows {
+		rows[i] = readRow{start: i * step, end: min(len(text), (i+1)*step), top: h, height: head.Rect.H}
+		h += head.Rect.H
+	}
+	return rows, h
 }
 
 // RichTextGeometry is for hit testing, selection and navigation only.
@@ -754,6 +825,12 @@ func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width
 	*q = readParagraph{}
 	f := &q.flow
 	f.sync(text, spans, font, width)
+	if len(spans) > denseSpanCount || (len(spans) == 1 && len(text) > 0 && text[0] >= 0x80) {
+		q.rows, f.height = uniformHanRows(text, font, width)
+		if len(q.rows) > 0 {
+			return
+		}
+	}
 	if len(spans) <= denseSpanCount {
 		for f.end < len(text) {
 			f.extend()
@@ -762,8 +839,12 @@ func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width
 	}
 	lay := ui.ShapeText(text, font, width)
 	_, f.height = lay.Size()
-	q.rows = lay.Lines()
-	q.painted = make([]*ui.TextLayout, (len(q.rows)+readBatchLines-1)/readBatchLines)
+	lines := lay.Lines()
+	q.rows = make([]readRow, len(lines))
+	for i, line := range lines {
+		// Each admitted ideograph has one UTF-16 unit and three UTF-8 bytes.
+		q.rows[i] = readRow{start: line.Start * 3, end: line.End * 3, top: line.Rect.Y, height: line.Rect.H}
+	}
 }
 
 func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
@@ -774,23 +855,17 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 	}
 	vis := p.Visible()
 	first := sort.Search(len(q.rows), func(i int) bool {
-		return r.Y+q.rows[i].Rect.Y+q.rows[i].Rect.H >= vis.Y
+		return r.Y+q.rows[i].top+q.rows[i].height >= vis.Y
 	})
-	for k := first / readBatchLines; k < len(q.painted); k++ {
-		row := q.rows[k*readBatchLines]
-		if r.Y+row.Rect.Y >= vis.Y+vis.H {
+	for i := first; i < len(q.rows); i++ {
+		row := &q.rows[i]
+		if r.Y+row.top >= vis.Y+vis.H {
 			break
 		}
-		if q.painted[k] == nil {
-			// Every admitted character occupies one UTF-16 unit and three
-			// UTF-8 bytes. Batches begin and end on complete native rows.
-			end := len(f.text)
-			if next := (k + 1) * readBatchLines; next < len(q.rows) {
-				end = q.rows[next].Start * 3
-			}
-			q.painted[k] = ui.ShapeRichTextWith(f.slice(row.Start*3, end), f.font, ui.TextShape{Width: f.width})
+		if row.lay == nil {
+			_, row.lay = f.shapeWindow(row.start, row.end)
 		}
-		p.TextLayout(q.painted[k], r.X, r.Y+row.Rect.Y, color)
+		p.TextLayout(row.lay, r.X, r.Y+row.top, color)
 	}
 }
 
