@@ -712,17 +712,16 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 // to every run. In the default body font those ideographs keep the same
 // advance when bold, so measure the rows once and style visible rows only.
 type readParagraph struct {
-	flow          richFlow
-	rows          []readRow
-	hovered       RichLinkRange
-	pointerRow    *readRow
-	pointerLayout *ui.TextLayout
+	flow    richFlow
+	rows    []readRow
+	hovered RichLinkRange
 }
 
 type readRow struct {
 	start, end            int // byte offsets
 	top, height, baseline float32
 	lay                   *ui.TextLayout
+	geometry              *ui.TextLayout
 	han                   *hanLine
 	underlined            *ui.TextLayout
 	linkStart             int
@@ -949,6 +948,37 @@ type ReadLinkHover struct {
 	Attach func(ui.Element)
 }
 
+// The rows in this path contain only Han ideographs. A rune here is
+// exactly one UTF-16 unit and three bytes. Share each row's native hit
+// geometry between hover, selection, annotations and find highlights.
+func (q *readParagraph) rowLayout(row *readRow) *ui.TextLayout {
+	if row.geometry == nil {
+		row.geometry = ui.ShapeText(q.flow.text[row.start:row.end], q.flow.font, q.flow.width)
+	}
+	return row.geometry
+}
+
+func (q *readParagraph) visibleRange(start, end int, top, bottom float32) []ui.Rect {
+	var out []ui.Rect
+	first := sort.Search(len(q.rows), func(i int) bool {
+		row := &q.rows[i]
+		return row.end/3 > start && row.top+row.height >= top
+	})
+	for i := first; i < len(q.rows); i++ {
+		row := &q.rows[i]
+		lo, hi := row.start/3, row.end/3
+		if lo >= end || row.top > bottom {
+			break
+		}
+		span := ui.TextInputRange{Start: max(lo, start) - lo, End: min(hi, end) - lo}
+		for _, r := range q.rowLayout(row).SelectionRects(span) {
+			r.Y += row.top
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func (q *readParagraph) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
 	pos := h.At
 	k := sort.Search(len(q.rows), func(i int) bool { return q.rows[i].top+q.rows[i].height > pos.Y })
@@ -959,13 +989,9 @@ func (q *readParagraph) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
 	lo, hi := row.start/3, row.end/3
 	first := sort.Search(len(h.Links), func(i int) bool { return h.Links[i].End > lo })
 	for i := first; i < len(h.Links) && h.Links[i].Start < hi; i++ {
-		if q.pointerRow != row {
-			q.pointerRow = row
-			q.pointerLayout = ui.ShapeText(q.flow.text[row.start:row.end], q.flow.font, q.flow.width)
-		}
 		link := h.Links[i]
 		span := ui.TextInputRange{Start: max(lo, link.Start) - lo, End: min(hi, link.End) - lo}
-		for _, r := range q.pointerLayout.SelectionRects(span) {
+		for _, r := range q.rowLayout(row).SelectionRects(span) {
 			r.Y += row.top
 			if r.Contains(pos.X, pos.Y) {
 				return link, r
@@ -1032,7 +1058,7 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 
 // ReadParagraph takes immutable display runs and mounts a tooltip anchor
 // only for the link under the pointer. The editor still owns clicks.
-func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32, hover *ReadLinkHover) (ui.Element, bool) {
+func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32, hover *ReadLinkHover, bands []RichBand, opaque [][2]int) (ui.Element, bool) {
 	if width <= 0 || len(spans) == 0 || (len(text) < 8192 && len(spans) <= denseSpanCount) {
 		return ui.Element{}, false
 	}
@@ -1060,6 +1086,16 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 			})
 		}
 	}
+	under, over := richDecorationLayers(text, func(p *ui.Painter, r ui.Rect) richDecorGeometry {
+		vis, pad := p.Visible(), font.Size*3
+		g := richDecorGeometry{top: vis.Y - r.Y - pad, bottom: vis.Y + vis.H - r.Y + pad}
+		if len(q.rows) == 0 {
+			g.flow = f
+		} else {
+			g.read = q
+		}
+		return g
+	}, RichDecorOptions{FontSize: font.Size, Bands: bands, OpaqueRanges: opaque, CaretPos: -1})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
@@ -1068,7 +1104,13 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 			q.layout(text, spans, font, r.W)
 			c.Invalidate()
 		}
+		if under != nil {
+			under(p, r)
+		}
 		q.paint(p, r, color)
+		if over != nil {
+			over(p, r)
+		}
 	})
 	return box, true
 }

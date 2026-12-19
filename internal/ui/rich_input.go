@@ -2005,12 +2005,23 @@ func maxChipPadX(spans []ui.Span) float32 {
 type richDecorGeometry struct {
 	lay         *ui.TextLayout
 	flow        *richFlow
+	read        *readParagraph
 	top, bottom float32
 	// Local to one paint layer and its display text, including IME preedit.
 	bytePos, runePos, unitPos int
 }
 
 func (g richDecorGeometry) lines() []ui.TextLine {
+	if g.read != nil {
+		rows := g.read.rows
+		first := sort.Search(len(rows), func(i int) bool { return rows[i].top+rows[i].height >= g.top })
+		var lines []ui.TextLine
+		for i := first; i < len(rows) && rows[i].top <= g.bottom; i++ {
+			row := &rows[i]
+			lines = append(lines, ui.TextLine{Start: row.start / 3, End: row.end / 3, Rect: ui.Rect{Y: row.top, H: row.height}, Baseline: row.top + row.baseline})
+		}
+		return lines
+	}
 	if g.flow != nil {
 		return g.flow.visibleLines(g.top, g.bottom)
 	}
@@ -2042,6 +2053,9 @@ func (g *richDecorGeometry) nativeUnits(text string, off int) int {
 func (g *richDecorGeometry) rects(text string, start, end int) []ui.Rect {
 	if end <= start {
 		return nil
+	}
+	if g.read != nil {
+		return g.read.visibleRange(start, end, g.top, g.bottom)
 	}
 	if g.flow != nil {
 		return g.flow.visibleRange(start, end, g.top, g.bottom)
@@ -2424,7 +2438,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 				return
 			}
 			g := geometry(p, r)
-			if g.lay == nil && g.flow == nil {
+			if g.lay == nil && g.flow == nil && g.read == nil {
 				return
 			}
 			if len(opts.CodeRanges) > 0 {
@@ -2510,7 +2524,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 			return
 		}
 		g := geometry(p, r)
-		if g.lay == nil && g.flow == nil {
+		if g.lay == nil && g.flow == nil && g.read == nil {
 			return
 		}
 		px, py, inside := resolvePtr(r)

@@ -1700,7 +1700,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			bands := s.blockHighlightBands(idx, b, pal, true)
 			inParts := false
-			if (len(plain) >= 8192 || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 && len(bands) == 0 {
+			if (len(plain) >= 8192 || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 {
 				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
 				var hover *bui.ReadLinkHover
 				if interactiveLinks {
@@ -1714,7 +1714,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 						}
 					}
 				}
-				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false), hover)
+				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false), hover, bands, runs.opaque)
 			}
 			if interactiveLinks && !inParts {
 				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
@@ -1729,7 +1729,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			codeRanges := runs.code
 			var pathLinks []bui.RichLinkRange
 			cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
-			if len(bands) > 0 || len(codeRanges) > 0 {
+			if !inParts && (len(bands) > 0 || len(codeRanges) > 0) {
 				blockID := b.ID
 				spansCopy := b.Spans
 				pureSpans := runs.pure
