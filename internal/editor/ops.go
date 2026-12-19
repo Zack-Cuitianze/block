@@ -6611,17 +6611,13 @@ func (s *Session) refreshFindMatches() {
 	if !s.hasVisibleFindBar() {
 		s.findPlain = nil
 	} else {
-		const batch = 16 * 1024
-		workers := 1
-		if len(blocks) >= 2*batch {
-			workers = min(maxFindWorkers, runtime.GOMAXPROCS(0), len(blocks)/batch)
-		}
+		workers := blockScanWorkers(len(blocks))
 		if len(s.findPlain) != len(blocks) {
 			plain := make([]string, len(blocks))
 			if workers == 1 {
 				fillFindPlain(plain, blocks)
 			} else {
-				runFindBatches(len(plain), workers, func(_, start, end int) {
+				runBlockBatches(len(plain), workers, func(_, start, end int) {
 					fillFindPlain(plain[start:end], blocks[start:end])
 				})
 			}
@@ -6642,11 +6638,19 @@ type findPattern struct {
 }
 
 const (
-	maxFindWorkers = 4
-	findSampleSize = 64
+	maxBlockWorkers = 4
+	findSampleSize  = 64
 )
 
-func runFindBatches(n, workers int, scan func(i, start, end int)) {
+func blockScanWorkers(n int) int {
+	const batch = 16 * 1024
+	if n < 2*batch {
+		return 1
+	}
+	return min(maxBlockWorkers, runtime.GOMAXPROCS(0), n/batch)
+}
+
+func runBlockBatches(n, workers int, scan func(i, start, end int)) {
 	var group sync.WaitGroup
 	for i := 1; i < workers; i++ {
 		group.Go(func() { scan(i, n*i/workers, n*(i+1)/workers) })
@@ -6675,8 +6679,8 @@ func (p findPattern) scanLarge(old []findMatch, plain []string, workers int) []f
 		hits := len(p.scan(nil, plain[:limit], nil, 0))
 		old = make([]findMatch, 0, estimateFindMatches(len(plain), hits))
 	}
-	var parts [maxFindWorkers][]findMatch
-	var edges [maxFindWorkers + 1]int
+	var parts [maxBlockWorkers][]findMatch
+	var edges [maxBlockWorkers + 1]int
 	// A related query often hits the same regions. For sparse results
 	// divide the spare capacity evenly instead of predicting the next hit.
 	for i := 1; i < workers; i++ {
@@ -6688,7 +6692,7 @@ func (p findPattern) scanLarge(old []findMatch, plain []string, workers int) []f
 		}
 	}
 	edges[workers] = cap(old)
-	runFindBatches(len(plain), workers, func(i, start, end int) {
+	runBlockBatches(len(plain), workers, func(i, start, end int) {
 		// Cap the slice at the next worker's boundary, so a dense
 		// result can grow only into a separate allocation.
 		buf := old[edges[i]:edges[i]:edges[i+1]]
@@ -6857,15 +6861,13 @@ func (s *Session) Outline() []model.OutlineItem {
 	if s.docRev != 0 && s.outlineRev == s.docRev && s.outlineLen == len(s.doc.Blocks) {
 		return s.outlineCache
 	}
+	blocks := s.doc.Blocks
+	workers := blockScanWorkers(len(blocks))
 	var items []model.OutlineItem
-	for i := range s.doc.Blocks {
-		b := &s.doc.Blocks[i]
-		if !b.Kind.IsHeading() {
-			continue
-		}
-		if item := headingOutlineItem(i, b); item.Title != "" {
-			items = append(items, item)
-		}
+	if workers > 1 {
+		items = largeOutline(blocks, workers)
+	} else {
+		items = appendHeadings(nil, blocks, 0)
 	}
 	s.outlineRev = s.docRev
 	s.outlineLen = len(s.doc.Blocks)

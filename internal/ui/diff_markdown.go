@@ -92,7 +92,9 @@ func DiffListNumbers(lines []string, change []int) []int {
 			}
 		}
 		var numbering model.NumberedListMarkers
-		for _, block := range notemd.ParseMarkdown(source).Blocks {
+		blocks := notemd.ParseMarkdown(source).Blocks
+		for i := range blocks {
+			block := &blocks[i]
 			num := numbering.Next(block)
 			if num > 0 && block.SourceLine > 0 && block.SourceLine <= len(rows) {
 				row := rows[block.SourceLine-1]

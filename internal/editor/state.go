@@ -2118,6 +2118,16 @@ func (s *Session) blockIndexByID(id model.BlockID) int {
 			return -1
 		}
 	}
+	// IDs assigned while parsing are often consecutive. Verify a direct
+	// lookup from either end before building a map for the entire note.
+	if n := len(blocks); n > 0 {
+		if off := id - blocks[0].ID; off < model.BlockID(n) && blocks[off].ID == id {
+			return int(off)
+		}
+		if off := blocks[n-1].ID - id; off < model.BlockID(n) && blocks[n-1-int(off)].ID == id {
+			return n - 1 - int(off)
+		}
+	}
 	if s.blockIdxCache == nil {
 		s.blockIdxCache = make(map[model.BlockID]int, len(blocks))
 	} else {

@@ -189,7 +189,7 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 	for i := 0; i < n; i++ {
 		b := &blocks[i]
 		isPlainEmptyZero := isPlainEmptyListBridgeBlock(b)
-		num := numbering.Next(*b)
+		num := numbering.Next(b)
 		if !isPlainEmptyZero {
 			for ancLen > 0 && ancStack[ancLen-1].anc.Indent >= b.Indent {
 				ancLen--
@@ -307,11 +307,14 @@ func (s *Session) computeListCtx(idx int) listCtx {
 			// A backward walk per visible item makes scrolling near the end
 			// of a long list quadratic. Share the non-virtual numbering rules.
 			v := s.virtIndex
-			if len(v.numbers) != v.n {
-				v.numbers = slices.Grow(v.numbers[:0], v.n)[:v.n]
-				var markers model.NumberedListMarkers
-				for i := range s.doc.Blocks {
-					v.numbers[i] = markers.Next(s.doc.Blocks[i])
+			if len(v.numbers) <= idx {
+				if len(v.numbers) == 0 {
+					v.markers = model.NumberedListMarkers{}
+				}
+				start := len(v.numbers)
+				v.numbers = slices.Grow(v.numbers, idx+1-start)[:idx+1]
+				for i := start; i <= idx; i++ {
+					v.numbers[i] = v.markers.Next(&s.doc.Blocks[i])
 				}
 			}
 			num = v.numbers[idx]

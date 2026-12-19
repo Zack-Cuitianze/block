@@ -28,12 +28,13 @@ type virtHeightIndex struct {
 	foldRev   uint64
 	dragKey   model.BlockID
 	defaultH  float64
-	bit       []float64                  // 1-indexed Fenwick tree of (height[i] - defaultH)
-	deltas    []float32                  // 0-indexed (height[i] - defaultH)
-	measured  []uint64                   // bitset of blocks whose real layout height was measured
-	zoomRows  []uint64                   // all rows except short paragraphs known to follow defaultH
-	ids       []model.BlockID            // block identity per slot, to carry heights across edits
-	numbers   []int                      // built only for documents with visible numbered items
+	bit       []float64       // 1-indexed Fenwick tree of (height[i] - defaultH)
+	deltas    []float32       // 0-indexed (height[i] - defaultH)
+	measured  []uint64        // bitset of blocks whose real layout height was measured
+	zoomRows  []uint64        // all rows except short paragraphs known to follow defaultH
+	ids       []model.BlockID // block identity per slot, to carry heights across edits
+	numbers   []int           // computed up through the last requested numbered item
+	markers   model.NumberedListMarkers
 	rendered  map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
 	drawing   map[model.BlockID]struct{}
 	flowTop   float32
@@ -123,49 +124,30 @@ func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig fl
 		}
 		return true
 	}
-	seededAny := false
-	for i := 0; i < head; i++ {
-		if carry(i, i) {
-			seededAny = true
-		} else if estimate != nil {
-			if est := estimate(i, &blocks[i]); est >= 0 {
-				v.deltas[i] = float32(float64(est) - v.defaultH)
-				seededAny = true
-			}
-		}
-	}
-	midEnd := n - tail
-	if estimate != nil {
-		for i := head; i < midEnd; i++ {
-			if est := estimate(i, &blocks[i]); est >= 0 {
-				v.deltas[i] = float32(float64(est) - v.defaultH)
-				seededAny = true
-			}
-		}
-	}
-	for k := 1; k <= tail; k++ {
-		to := n - k
-		if carry(oldN-k, to) {
-			seededAny = true
-		} else if estimate != nil {
-			if est := estimate(to, &blocks[to]); est >= 0 {
-				v.deltas[to] = float32(float64(est) - v.defaultH)
-				seededAny = true
-			}
-		}
-	}
-	if seededAny {
-		v.buildTree()
-	}
 	if cap(v.ids) < n {
 		v.ids = make([]model.BlockID, n)
 	}
 	v.ids = v.ids[:n]
+	// Read each large block once while seeding its identity and height.
+	nonzero := false
 	for i := range blocks {
-		v.ids[i] = blocks[i].ID
-		if v.deltas[i] != 0 || blocks[i].Kind != model.BlockParagraph {
+		b := &blocks[i]
+		v.ids[i] = b.ID
+		carried := (i < head && carry(i, i)) || (i >= n-tail && carry(oldN-n+i, i))
+		if !carried && estimate != nil {
+			if est := estimate(i, b); est >= 0 {
+				v.deltas[i] = float32(float64(est) - v.defaultH)
+			}
+		}
+		if v.deltas[i] != 0 {
+			nonzero = true
+		}
+		if v.deltas[i] != 0 || b.Kind != model.BlockParagraph {
 			v.markZoomRow(i)
 		}
+	}
+	if nonzero {
+		v.buildTree()
 	}
 }
 
@@ -429,22 +411,36 @@ func (s *Session) defaultVirtBlockHeight() float32 {
 	return s.scale(32)
 }
 
+type virtHeadingMetrics struct {
+	line, pad float32
+	perLine   int
+}
+
 func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
-	base := s.defaultVirtBlockHeight()
+	return s.estimateBlockHeight(b, s.defaultVirtBlockHeight(), nil)
+}
+
+func (s *Session) estimateBlockHeight(b *model.Block, base float32, headings *[6]virtHeadingMetrics) float32 {
 	if b == nil {
 		return base
 	}
 	switch b.Kind {
 	case model.BlockHeading1, model.BlockHeading2, model.BlockHeading3, model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
-		fontSize, _, lh := s.textMetrics(b.Kind)
-		lineH := fontSize * lh
-		textBytes := 0
-		for _, sp := range b.Spans {
-			textBytes += len(sp.Text)
+		var single virtHeadingMetrics
+		m := &single
+		if headings != nil {
+			m = &headings[b.Kind-model.BlockHeading1]
 		}
-		bytesPerLine := max(int(64*15/max(fontSize, 12)), 24)
-		lines := max((textBytes+bytesPerLine-1)/bytesPerLine, 1)
-		return float32(lines)*lineH + s.scale(16)
+		if m.perLine == 0 {
+			size, _, lh := s.textMetrics(b.Kind)
+			m.line, m.pad = size*lh, s.scale(16)
+			m.perLine = max(int(64*15/max(size, 12)), 24)
+		}
+		n := 0
+		for i := range b.Spans {
+			n += len(b.Spans[i].Text)
+		}
+		return float32(max((n+m.perLine-1)/m.perLine, 1))*m.line + m.pad
 	case model.BlockDivider:
 		return s.scale(34)
 	case model.BlockCode, model.BlockRawHTML:
@@ -476,7 +472,8 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 	default:
 		textBytes := 0
 		hasCode := false
-		for _, sp := range b.Spans {
+		for i := range b.Spans {
+			sp := &b.Spans[i]
 			textBytes += len(sp.Text)
 			if sp.Marks&model.MarkCode != 0 {
 				hasCode = true
@@ -623,6 +620,8 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 	// Crossing the virtualization threshold while editing must not move
 	// the caret by replacing actual heights above it with rough estimates.
 	seedLayout := v.n == 0 && len(s.blockDocRects) > 0
+	// Heading metrics depend only on level at this zoom.
+	var headings [6]virtHeadingMetrics
 	v.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, defaultH, func(idx int, b *model.Block) float32 {
 		if frameMeta != nil && idx < len(frameMeta) && frameMeta[idx].Hidden {
 			return 0
@@ -632,7 +631,7 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 				return h
 			}
 		}
-		return s.estimateVirtBlockHeight(b)
+		return s.estimateBlockHeight(b, defaultH, &headings)
 	})
 	// Mark hidden blocks as measured (height 0) when fold or collapsed drag is active.
 	if frameMeta != nil {

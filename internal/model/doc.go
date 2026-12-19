@@ -71,16 +71,20 @@ func (k BlockKind) IsList() bool {
 type NumberedListMarkers struct {
 	runLen [13]int
 	base   [13]int
+	depth  int
 }
 
 // Next returns the block's visible number, or zero for a non-numbered block.
-func (n *NumberedListMarkers) Next(b Block) int {
+func (n *NumberedListMarkers) Next(b *Block) int {
 	if b.Kind == BlockParagraph && b.Indent == 0 && b.QuoteDepth == 0 && len(b.Spans) == 0 {
 		return 0
 	}
 	ind := min(max(b.Indent, 0), len(n.runLen)-1)
-	clear(n.runLen[ind+1:])
-	clear(n.base[ind+1:])
+	if ind < n.depth {
+		clear(n.runLen[ind+1 : n.depth+1])
+		clear(n.base[ind+1 : n.depth+1])
+	}
+	n.depth = ind
 	if b.Kind != BlockNumbered {
 		n.runLen[ind], n.base[ind] = 0, 0
 		return 0

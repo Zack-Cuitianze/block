@@ -555,15 +555,68 @@ func outlinePosition(items []model.OutlineItem, block int) int {
 }
 
 func headingOutlineItem(idx int, b *model.Block) model.OutlineItem {
-	raw := strings.ReplaceAll(b.PlainText(), "\r\n", " ")
-	raw = strings.ReplaceAll(raw, "\n", " ")
-	raw = strings.ReplaceAll(raw, "\r", " ")
+	raw := b.PlainText()
+	if strings.IndexByte(raw, '\r') >= 0 {
+		raw = strings.ReplaceAll(raw, "\r\n", " ")
+		raw = strings.ReplaceAll(raw, "\r", " ")
+	}
+	if strings.IndexByte(raw, '\n') >= 0 {
+		raw = strings.ReplaceAll(raw, "\n", " ")
+	}
 	return model.OutlineItem{
 		BlockIndex: idx,
 		BlockID:    b.ID,
 		Level:      min(b.Kind.HeadingLevel(), 4),
 		Title:      strings.TrimSpace(raw),
 	}
+}
+
+func appendHeadings(items []model.OutlineItem, blocks []model.Block, base int) []model.OutlineItem {
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Kind.IsHeading() {
+			if item := headingOutlineItem(base+i, b); item.Title != "" {
+				items = append(items, item)
+			}
+		}
+	}
+	return items
+}
+
+// Count by range before reading the titles. Workers write into disjoint
+// slices and never touch editor state. Empty titles leave holes to compact.
+func largeOutline(blocks []model.Block, workers int) []model.OutlineItem {
+	var bounds [maxBlockWorkers + 1]int
+	runBlockBatches(len(blocks), workers, func(i, start, end int) {
+		n := 0
+		for j := start; j < end; j++ {
+			if blocks[j].Kind.IsHeading() {
+				n++
+			}
+		}
+		bounds[i+1] = n
+	})
+	for i := 0; i < workers; i++ {
+		bounds[i+1] += bounds[i]
+	}
+	if bounds[workers] == 0 {
+		return nil
+	}
+	items := make([]model.OutlineItem, 0, bounds[workers])
+	var parts [maxBlockWorkers][]model.OutlineItem
+	runBlockBatches(len(blocks), workers, func(i, start, end int) {
+		if bounds[i] < bounds[i+1] {
+			parts[i] = appendHeadings(items[bounds[i]:bounds[i]:bounds[i+1]], blocks[start:end], start)
+		}
+	})
+	for _, part := range parts[:workers] {
+		items = append(items, part...)
+	}
+	clear(items[len(items):cap(items)])
+	if len(items) == 0 {
+		return nil
+	}
+	return items
 }
 
 // A same-kind edit cannot move any other heading. Blank titles are absent

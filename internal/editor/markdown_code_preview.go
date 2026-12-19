@@ -79,7 +79,7 @@ func buildMarkdownCodePreview(src string) *markdownCodePreviewData {
 		blk := blocks[i]
 		blk.Indent = clampInt(blk.Indent, 0, maxMarkdownPreviewIndent)
 		blk.QuoteDepth = clampInt(blk.QuoteDepth, 0, maxMarkdownPreviewQuoteDepth)
-		out.numbers[i] = markers.Next(blk)
+		out.numbers[i] = markers.Next(&blk)
 
 		if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
 			if out.nestedCodes == nil {
