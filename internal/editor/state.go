@@ -236,6 +236,7 @@ type Session struct {
 	frameBlocksDragKey   model.BlockID
 	docRev               uint64
 	docRevAtomic         atomic.Uint64
+	statsCache           noteStatsCache
 	outlineRev           uint64
 	outlineLen           int
 	outlineCache         []model.OutlineItem
