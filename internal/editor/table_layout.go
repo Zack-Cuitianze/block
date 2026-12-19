@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -164,12 +165,32 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				return known
 			}
 			result := tableCellWidth{key: key, width: tMinColW}
+			fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
+			// A long, plain run can saturate the column by itself. Only
+			// shortcut intrinsic width; wrapping and row height still use
+			// the complete cell. Allow room for spacing at the cut.
+			for _, span := range cell.Spans {
+				if len(span.Text) <= 512 || span != (model.Span{Text: span.Text}) {
+					continue
+				}
+				end := 256
+				for end > 0 && !utf8.RuneStart(span.Text[end]) {
+					end--
+				}
+				prefix := span.Text[:end]
+				if end == 0 || strings.ContainsAny(prefix, "\t\r\n\v\f\u0085\u2028\u2029") {
+					continue
+				}
+				if w, _ := ui.ShapeText(strings.Clone(prefix), fnt, 0).Size(); w > tMaxColW+2*tFontSz {
+					result.width = tMaxColW
+					return result
+				}
+			}
 			text := cell.PlainText()
 			if text == "" {
 				result.singleLine = len(cell.Spans) == 0
 				return result
 			}
-			fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
 			var lay *ui.TextLayout
 			// Width zero measures a single line without retaining a native
 			// typesetter per value. Keep the rich path for breaks and styling.
