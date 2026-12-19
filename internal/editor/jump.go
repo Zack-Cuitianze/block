@@ -26,6 +26,8 @@ type editorJump struct {
 	revision           uint64
 	pending            bool
 	shownAt            time.Time
+	settleAfter        time.Time
+	contentTop         float32
 	// settles 是落地复查补滚的次数：长表格没画出来的行先按估算高度排，
 	// 动画滚到一半真实高度才出来，终点会偏，停下后发现目标不在屏幕里就再滚一次。
 	settles int
@@ -35,7 +37,16 @@ const maxJumpSettles = 3
 
 // settleJump 在跳转滚动停下后确认目标真的落在可视区；不在就重新发起一次滚动。
 func (s *Session) settleJump(c *ui.Context) {
-	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScroll.Scrolling() {
+	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 {
+		return
+	}
+	if s.lastScrollInputAt.After(s.jump.shownAt) {
+		s.jump.settles = maxJumpSettles
+		return
+	}
+	// ScrollIntoView animates independently of ScrollState.Scrolling.
+	// Multiple layout passes at one timestamp must not consume retries.
+	if !c.Now().After(s.jump.settleAfter) || s.bodyScroll.Scrolling() {
 		return
 	}
 	var r ui.Rect
@@ -44,9 +55,22 @@ func (s *Session) settleJump(c *ui.Context) {
 		r, ok = s.tableCellRect(s.jump.block, s.jump.row, s.jump.col)
 	} else {
 		r, ok = s.blockRect(s.jump.block)
+		// The match can be many screens below its block's first line.
+		r.Y += s.jump.contentTop
+		r.H -= s.jump.contentTop
 	}
 	top, bottom := s.scrollRect.Y, s.scrollRect.Y+s.scrollRect.H
+	if s.findOpen && !s.findBarHidden {
+		// A hit at the top of the viewport can be hidden by the find bar.
+		top += min(s.jumpTopClearance(), max(s.bodyScroll.Y, 0))
+	}
 	if ok && r.H > 0 && r.Y >= top-1 && r.Y+min(r.H, theme.Space24) <= bottom+1 {
+		// Wait for deferred heights above the viewport and for newly
+		// mounted table rows to report their final heights.
+		if (s.virtIndex != nil && s.virtIndex.debt != 0) ||
+			(s.jump.row >= 0 && s.IsScrollingForHover(c.Now())) {
+			return
+		}
 		s.jump.settles = maxJumpSettles
 		return
 	}
@@ -442,6 +466,7 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 // revealJump uses the freshly laid-out row or cell. The scroll containers
 // clamp to their actual extents and reveal horizontally clipped cells too.
 func (s *Session) revealJump(c *ui.Context, contentTop float32) {
+	s.jump.contentTop = contentTop
 	// Input can rebuild the view before layout. Keep the anchor in every
 	// pass so layout can apply the one-shot scroll request.
 	anchor := ui.Box(c.Key("jump-anchor")).Absolute().Top(contentTop - s.jumpTopClearance()).Left(0).Right(0).
@@ -451,8 +476,12 @@ func (s *Session) revealJump(c *ui.Context, contentTop float32) {
 	}
 	s.jump.pending = false
 	anim := bui.JumpScrollAnimation(s.scrollRect.H > 0)
-	if s.notePreview {
+	if s.notePreview || s.jump.settles > 0 {
 		anim = nil
+	}
+	s.jump.settleAfter = c.Now()
+	if anim != nil {
+		s.jump.settleAfter = s.jump.settleAfter.Add(anim.Duration)
 	}
 	anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
 		Block:     ui.ScrollStart,

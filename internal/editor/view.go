@@ -39,6 +39,44 @@ type virtBlockEntry struct {
 	h  float32
 }
 
+// A handful of tables, code previews or large paragraphs can span many
+// screens before the regular block count threshold is reached. Keep this
+// check bounded even for densely formatted paragraphs.
+func shouldVirtualizeLargeBlocks(blocks []model.Block, active bool) bool {
+	const threshold = 8
+	if len(blocks) < threshold {
+		return false
+	}
+	// Stay on the same layout as text crosses the cutoff on backspace,
+	// undo or redo. Unmounting the index would lose its scroll anchor.
+	if active {
+		return true
+	}
+	large := 0
+	for i := range blocks {
+		b := &blocks[i]
+		switch b.Kind {
+		case model.BlockTable, model.BlockCode, model.BlockRawHTML, model.BlockImage:
+			large++
+		default:
+			if len(b.Spans) < 32 {
+				size := 0
+				for j := range b.Spans {
+					size += len(b.Spans[j].Text)
+				}
+				if size < 1024 {
+					continue
+				}
+			}
+			large++
+		}
+		if large >= threshold {
+			return true
+		}
+	}
+	return false
+}
+
 // Render draws the block editor, its inline blocks, and all floating overlays/rails.
 func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	bui.WithMenuScale(s.menuScale(), func() {
@@ -320,13 +358,19 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					} else if s.minimal {
 						virtThreshold = 30
 					}
-					canVirt := (!s.embedded || s.readOnly) && (!bui.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtThreshold
+					canVirt := (!s.embedded || s.readOnly) && (!bui.IsProbeEnabled() || forceVirtInTests) &&
+						(nBlocks > virtThreshold || shouldVirtualizeLargeBlocks(s.doc.Blocks, s.virtIndex != nil))
 					if !canVirt {
 						s.settleVirtDebt()
+						s.virtIndex = nil
 					}
 					s.lastVirtSig = virtSig
 					s.virtReady = true
 
+					if s.scrollInputSeen {
+						s.scrollInputSeen = false
+						s.lastScrollInputAt = c.Now()
+					}
 					scrolling = s.IsScrollingForHover(c.Now())
 					s.blockViews.scrolling = s.blockViews.remote != nil && scrolling
 					var frameMeta []frameBlockMeta
@@ -423,10 +467,6 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 							if viewH <= 0 {
 								viewH = 900
-							}
-							if s.scrollInputSeen {
-								s.scrollInputSeen = false
-								s.lastScrollInputAt = c.Now()
 							}
 							if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
 								s.settleVirtDebt()

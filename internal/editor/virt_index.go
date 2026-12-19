@@ -620,9 +620,17 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 		clear(v.measured)
 		return v
 	}
+	// Crossing the virtualization threshold while editing must not move
+	// the caret by replacing actual heights above it with rough estimates.
+	seedLayout := v.n == 0 && len(s.blockDocRects) > 0
 	v.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, defaultH, func(idx int, b *model.Block) float32 {
 		if frameMeta != nil && idx < len(frameMeta) && frameMeta[idx].Hidden {
 			return 0
+		}
+		if seedLayout {
+			if h := s.blockDocRects[b.ID].H; h > 0 {
+				return h
+			}
 		}
 		return s.estimateVirtBlockHeight(b)
 	})
