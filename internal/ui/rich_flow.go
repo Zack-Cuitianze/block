@@ -208,6 +208,71 @@ func simpleRTLWords(text string) bool {
 	return started
 }
 
+// Appending Han to a mixed paragraph changes only the last rows if the
+// old wraps and advances still agree. Retain one prefix and replace the
+// same tail across keystrokes. A different style, a compressed punctuation
+// mark or a shifted break takes the normal whole-paragraph path.
+func (f *richFlow) appendHan(text string, spans []ui.Span, total int) bool {
+	if !f.whole || f.longLines || f.end != len(f.text) || len(f.parts) == 0 ||
+		len(spans) != 1 || len(f.spans) != 1 || total <= f.total || total-f.total > 64 || !strings.HasPrefix(text, f.text) {
+		return false
+	}
+	sp := spans[0]
+	sp.Text = f.spans[0].Text
+	if sp != f.spans[0] || sp.Features != "" || sp.Font != "" && sp.Font != f.font.Family {
+		return false
+	}
+	for _, r := range text[len(f.text):] {
+		if r < 0x4e00 || r > 0x9fff {
+			return false
+		}
+	}
+	part := &f.parts[len(f.parts)-1]
+	start := 0
+	if len(f.parts) == 1 {
+		if len(part.rows) < 6 {
+			return false
+		}
+		start = len(part.rows) - 4
+	}
+	rows := part.rows[start:]
+	base := rows[0].start
+	if total-base > flowWindow {
+		return false
+	}
+	at := ui.UTF16ByteOffset(text, base)
+	sp.Text = text[at:]
+	sample := []ui.Span{sp}
+	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
+	lines := lay.Lines()
+	if len(lines) < len(rows) {
+		return false
+	}
+	oldBase := part.rows[0].start
+	for i, row := range rows {
+		ln := lines[i]
+		if ln.Start+base != row.start || min(ln.End+base, f.total) != row.end || ln.Rect.H != row.height {
+			return false
+		}
+		old := part.lay.CaretAt(ui.TextCaretPosition{Index: row.end - oldBase, Affinity: ui.TextUpstream})
+		next := lay.CaretAt(ui.TextCaretPosition{Index: row.end - base, Affinity: ui.TextUpstream})
+		if old.X != next.X {
+			return false
+		}
+	}
+	head := &f.parts[0]
+	if len(f.parts) == 1 {
+		head.rows = head.rows[:start]
+		head.runes = utf8.RuneCountInString(text[:at])
+		head.end, head.units, head.bottom = at, base, rows[0].top
+	}
+	f.parts = f.parts[:1]
+	f.end, f.units, f.height = head.end, head.units, head.bottom
+	f.text, f.spans, f.total = text, spans, total
+	f.addPart(len(text), len(text), total-base, sample, lay, lines)
+	return true
+}
+
 func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float32) {
 	epoch := theme.FontEpoch()
 	same := f.width == width && f.font == font && f.epoch == epoch
@@ -250,6 +315,9 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	prefix := 0
 	if same && f.end > 0 && f.text != text && whole && simple && !long && defaultFace &&
 		total > 3072 && len(spans) <= 2 && maxChipPadX(spans) == 0 {
+		if f.appendHan(text, spans, total) {
+			return
+		}
 		prefix = 2048
 	}
 	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern || f.rtlWords != rtlWords || f.ltrLead != ltrLead {
@@ -572,6 +640,13 @@ func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
 	}
 	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].units > pos || previous && f.parts[i].units == pos })
 	i = min(i, len(f.parts)-1)
+	if previous && !f.hardBreaks && i > 0 && pos == f.parts[i-1].units+1 {
+		// Native upstream lookups inside a surrogate pair snap to its
+		// start. At a soft wrap that edge belongs to the preceding row.
+		if r, _ := utf8.DecodeRuneInString(f.text[f.parts[i-1].end:]); r > 0xffff {
+			i--
+		}
+	}
 	base := 0
 	if i > 0 {
 		base = f.parts[i-1].units
