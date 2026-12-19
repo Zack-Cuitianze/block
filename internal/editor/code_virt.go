@@ -18,6 +18,43 @@ const (
 	codeVirtChunkLines    = 40
 )
 
+type codeInputBuffer struct {
+	text   string
+	buffer *ui.TextBuffer
+}
+
+// Native caret queries repeatedly translate UTF-16 offsets within a line.
+// ASCII offsets are already direct, and a rope slice per paragraph costs
+// more on ordinary multiline code. Keep the choice until the
+// card unmounts. Undo also asks for focus and must not reset the editor.
+func codeTextArea(c *ui.Context, card ui.Element, draft *string) ui.Element {
+	state := ui.Local(card, "code-buffer", func() codeInputBuffer {
+		if len(*draft) >= 32*1024 && strings.Count(*draft, "\n") <= 4 {
+			for line := range strings.SplitSeq(*draft, "\n") {
+				if len(line) >= 32*1024 && utf8.RuneCountInString(line) < len(line) {
+					return codeInputBuffer{text: *draft, buffer: ui.NewTextBuffer(*draft)}
+				}
+			}
+		}
+		return codeInputBuffer{}
+	})
+	if state.buffer == nil {
+		return ui.TextAreaBase(c, draft)
+	}
+	// Reconcile document edits (undo, Tab, remote updates) before the
+	// control consumes native changes. Avoid flattening on unchanged frames.
+	if state.text != *draft {
+		state.buffer.Set(*draft)
+		state.text = *draft
+	}
+	area := ui.TextAreaBufferBase(c, state.buffer)
+	if area.Changed() {
+		state.text = state.buffer.String()
+		*draft = state.text
+	}
+	return area
+}
+
 // Lines measures the whole wrapped string in addition to laying out the
 // editable paragraphs. On long blocks use the text area's own measurements
 // instead, keeping the same growth limit and correcting newly wrapped rows.

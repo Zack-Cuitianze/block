@@ -3074,10 +3074,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 			if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) {
 				draft := b.Code
-				oldCode := draft
 				handle := *s.blockHandle(id)
 				svc := c.Services()
-				ta := ui.TextAreaBase(c.Key("code-input"), &draft).FillWidth().
+				ta := codeTextArea(c.Key("code-input"), card, &draft).FillWidth().
 					Padding(0).BorderWidth(0).Background(ui.Transparent).
 					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
@@ -3264,7 +3263,6 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				} else if ta.Changed() {
 					_, selEnd := ta.TextSelection()
 					s.applyBlockTextEdit(idx, draft, selEnd)
-					_ = oldCode
 				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block &&
 					(s.mouseMode == mouseSelNone || s.mouseOriginBlock == idx) {
 					// A press on the canvas (another block, the margin) has just set
