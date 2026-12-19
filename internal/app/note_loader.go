@@ -480,8 +480,12 @@ type noteJump struct {
 }
 
 func (j noteJump) apply(sess *editor.Session, surf *TabSurface) {
-	if sess != nil && j.hit != nil {
-		sess.OpenSearchHit(*j.hit)
+	if j.hit != nil {
+		if sess != nil {
+			sess.OpenSearchHit(*j.hit)
+		} else if surf != nil && j.hit.Line > 0 {
+			surf.jumpToSourceLine(j.hit.Line, j.hit.Column, true)
+		}
 	} else if j.line > 0 {
 		if sess != nil {
 			sess.JumpToSourcePos(j.line, j.column)

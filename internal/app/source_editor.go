@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"block/internal/editor"
 	"block/internal/files"
@@ -466,6 +467,12 @@ func (s *TabSurface) ensureCodeState() *codeed.State {
 // JumpToLine moves the source editor caret to a 1-based line (and optional 1-based rune column)
 // and schedules centering the viewport on that line.
 func (s *TabSurface) JumpToLine(line, col int) {
+	s.jumpToSourceLine(line, col, false)
+}
+
+// Search returns a zero-based byte offset in the source file. Other jump
+// commands take a one-based rune column. Neither needs a full buffer copy.
+func (s *TabSurface) jumpToSourceLine(line, col int, searchHit bool) {
 	if s == nil || !s.HasSource || s.Kind != model.OpenKindSource || line <= 0 {
 		return
 	}
@@ -486,7 +493,22 @@ func (s *TabSurface) JumpToLine(line, col int) {
 		line0 = lineCount - 1
 	}
 	byteCol := 0
-	if col > 1 {
+	if searchHit {
+		if line0 == 0 && s.Source.BOM {
+			col -= len("\ufeff")
+		}
+		start, end := snap.LineStart(line0), snap.LineEnd(line0)
+		byteCol = min(max(col, 0), end-start)
+		// The file may have changed since the hit was indexed. Never put
+		// the caret inside a multi-byte rune, even on a very long line.
+		if byteCol > 0 && start+byteCol < end {
+			lo := max(0, byteCol-utf8.UTFMax+1)
+			window := snap.Slice(start+lo, start+byteCol+1)
+			for byteCol > lo && !utf8.RuneStart(window[byteCol-lo]) {
+				byteCol--
+			}
+		}
+	} else if col > 1 {
 		remaining := col - 1
 		snap.Chunks(snap.LineStart(line0), snap.LineEnd(line0), func(piece string) bool {
 			for off := range piece {
