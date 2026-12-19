@@ -43,7 +43,10 @@ type richFlowPart struct {
 	lay        *ui.TextLayout
 }
 
-type flowRow struct{ local, top, baseline float32 }
+type flowRow struct {
+	local, top, baseline float32
+	start, end           int
+}
 
 const (
 	flowWindow   = 1536
@@ -252,31 +255,58 @@ func (f *richFlow) addPart(end, lookEnd, units int, sample []ui.Span, lay *ui.Te
 	// Accumulate in exactly the same order as the native full layout.
 	rows := make([]flowRow, len(lines))
 	for i, ln := range lines {
-		rows[i] = flowRow{local: ln.Rect.Y, top: f.height, baseline: f.height + (ln.Baseline - ln.Rect.Y)}
+		rows[i] = flowRow{local: ln.Rect.Y, top: f.height, baseline: f.height + (ln.Baseline - ln.Rect.Y), start: f.units - units + ln.Start, end: f.units - units + ln.End}
 		f.height += ln.Rect.H
 	}
 	f.parts = append(f.parts, richFlowPart{end: end, units: f.units, runes: runes, bottom: f.height, lay: lay, sample: sample, lookEnd: lookEnd, rows: rows})
 }
 
-func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
+// Choose the part containing the visual edge at pos. For logical
+// deletion the caller chooses the side of the boundary to be deleted.
+func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
 	for f.units <= pos && f.end < len(f.text) {
 		f.extend()
 	}
+	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].units > pos || previous && f.parts[i].units == pos })
+	i = min(i, len(f.parts)-1)
 	base := 0
-	for i, p := range f.parts {
-		if pos < p.units || pos == p.units && !f.hardBreaks && aff == ui.TextUpstream || i == len(f.parts)-1 {
-			r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base, Affinity: aff})
-			k := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].local >= r.Y })
-			if k < len(p.rows) {
-				r.Y = p.rows[k].top
-			} else {
-				r.Y = p.bottom
-			}
-			return r
-		}
-		base = p.units
+	if i > 0 {
+		base = f.parts[i-1].units
 	}
-	return ui.Rect{}
+	return &f.parts[i], base
+}
+
+func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
+	p, base := f.partAt(pos, !f.hardBreaks && aff == ui.TextUpstream)
+	r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base, Affinity: aff})
+	k := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].local >= r.Y })
+	if k < len(p.rows) {
+		r.Y = p.rows[k].top
+	} else {
+		r.Y = p.bottom
+	}
+	return r
+}
+
+func (f *richFlow) lineEdges(pos int, upstream bool) (int, int) {
+	p, _ := f.partAt(pos, !f.hardBreaks && upstream)
+	i := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].start > pos }) - 1
+	if upstream && i > 0 && p.rows[i].start == pos && p.rows[i-1].end == pos {
+		i--
+	}
+	row := p.rows[max(0, i)]
+	return row.start, row.end
+}
+
+func (f *richFlow) adjacentRow(cr ui.Rect, dir int) (float32, bool) {
+	y := cr.Y - 0.5
+	if dir > 0 {
+		y = cr.Y + cr.H + 0.5
+	}
+	for f.height <= y && f.end < len(f.text) {
+		f.extend()
+	}
+	return y, y >= 0 && y < f.height
 }
 
 func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {

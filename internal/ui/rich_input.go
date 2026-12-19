@@ -911,20 +911,29 @@ func (s *RichInputState) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextIn
 	} else if u1 < totalU {
 		u1 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u1)])
 	}
-	if f := s.flow; f != nil && u0 == u1 && f.width == s.lastRect.W {
+	var lay *ui.TextLayout
+	f := s.flow
+	if f != nil && f.width == s.lastRect.W && (u0 == u1 || f.text == virt) {
 		// Between input and the next build a plain span is already current.
 		// Styled spans still describe the last frame until the host syncs them.
 		if f.text != virt && len(s.displaySpans) == 1 && s.displaySpans[0].Text == virt && virt != "" {
 			f.sync(virt, s.displaySpans, s.font, s.lastRect.W)
 		}
-		return f.caret(u0, ui.TextDownstream), ui.TextInputRange{Start: u0, End: u0}, true
+	} else {
+		f = nil
+		lay = s.ensureLayout(s.lastRect.W)
 	}
-	lay := s.ensureLayout(s.lastRect.W)
-	cr := lay.CaretAt(ui.TextCaretPosition{Index: u0, Affinity: ui.TextDownstream})
+	caretAt := func(u int, aff ui.TextAffinity) ui.Rect {
+		if f != nil {
+			return f.caret(u, aff)
+		}
+		return lay.CaretAt(ui.TextCaretPosition{Index: u, Affinity: aff})
+	}
+	cr := caretAt(u0, ui.TextDownstream)
 	actual := ui.TextInputRange{Start: u0, End: u0}
 	w := float32(1)
 	if u1 > u0 {
-		cr2 := lay.CaretAt(ui.TextCaretPosition{Index: u1, Affinity: ui.TextUpstream})
+		cr2 := caretAt(u1, ui.TextUpstream)
 		if math.Abs(float64(cr2.Y-cr.Y)) < 1 {
 			w = max(cr2.X-cr.X, 1)
 			actual.End = u1
@@ -1151,9 +1160,54 @@ func nextWordOff(rs []rune, caret int) int {
 	return i
 }
 
+// Navigation uses the retained layout only while it describes the
+// current buffer. IME updates can temporarily have a different display.
+func (s *RichInputState) activeFlow() *richFlow {
+	if f := s.flow; f != nil && f.width == s.lastRect.W && f.text == s.text && len(f.text) > 0 {
+		return f
+	}
+	return nil
+}
+
+func (s *RichInputState) deletionBoundary(u, dir int) int {
+	var base int
+	var lay *ui.TextLayout
+	if f := s.activeFlow(); f != nil {
+		p, b := f.partAt(u, dir < 0)
+		lay, base = p.lay, b
+	} else {
+		lay = s.currentLayout()
+	}
+	if dir < 0 {
+		return base + lay.PreviousBoundary(u-base)
+	}
+	return base + lay.NextBoundary(u-base)
+}
+
+func (s *RichInputState) moveVisual(pos ui.TextCaretPosition, dir int) ui.TextCaretPosition {
+	if f := s.activeFlow(); f != nil {
+		// A soft wrap keeps lookahead rows in the previous part so a
+		// visual step across the join retains native caret affinity.
+		p, base := f.partAt(pos.Index, !f.hardBreaks && (pos.Affinity == ui.TextUpstream || dir < 0))
+		local := pos
+		local.Index -= base
+		next := p.lay.MoveCaret(local, dir)
+		next.Index += base
+		if !f.hardBreaks || (next != pos && (next.Index < p.units || p.units == f.total)) || (base == 0 && p.units == f.total) {
+			return next
+		}
+		// The next paragraph may change direction after a hard break.
+	}
+	return s.currentLayout().MoveCaret(pos, dir)
+}
+
 func (s *RichInputState) lineRuneEdges(pos int) (int, int) {
-	lay := s.currentLayout()
 	u := runeToUTF16Off(s.text, pos)
+	if f := s.activeFlow(); f != nil {
+		a, b := f.lineEdges(u, pos == s.caret && s.affinity == ui.TextUpstream)
+		return utf16ToRuneOff(s.text, a), utf16ToRuneOff(s.text, b)
+	}
+	lay := s.currentLayout()
 	lines := lay.Lines()
 	for i, ln := range lines {
 		atHardBreakEnd := i+1 < len(lines) && u == ln.End && lines[i+1].Start > ln.End
@@ -1181,10 +1235,27 @@ func (s *RichInputState) emitEdge(dir int, vertical, extend bool, columnX float3
 }
 
 func (s *RichInputState) moveVertical(dir int, extend bool) bool {
-	lay := s.currentLayout()
-	lines := lay.Lines()
 	u := runeToUTF16Off(s.text, s.caret)
-	cr := lay.CaretAt(ui.TextCaretPosition{Index: u, Affinity: s.affinity})
+	var cr ui.Rect
+	var targetY float32
+	var hasRow bool
+	if f := s.activeFlow(); f != nil {
+		cr = f.caret(u, s.affinity)
+		targetY, hasRow = f.adjacentRow(cr, dir)
+	} else {
+		lay := s.currentLayout()
+		lines := lay.Lines()
+		cr = lay.CaretAt(ui.TextCaretPosition{Index: u, Affinity: s.affinity})
+		for i, ln := range lines {
+			if cr.Y+cr.H*0.5 >= ln.Rect.Y && cr.Y+cr.H*0.5 <= ln.Rect.Y+ln.Rect.H {
+				if j := i + dir; j >= 0 && j < len(lines) {
+					targetY = lines[j].Rect.Y + lines[j].Rect.H*.5
+					hasRow = true
+				}
+				break
+			}
+		}
+	}
 	if !s.hasDesired {
 		s.desiredX = cr.X
 		if s.hasCarry {
@@ -1193,15 +1264,7 @@ func (s *RichInputState) moveVertical(dir int, extend bool) bool {
 		s.hasDesired = true
 	}
 	s.hasCarry = false
-	lineIdx := 0
-	for i, ln := range lines {
-		if cr.Y+cr.H*0.5 >= ln.Rect.Y && cr.Y+cr.H*0.5 <= ln.Rect.Y+ln.Rect.H {
-			lineIdx = i
-			break
-		}
-	}
-	targetLine := lineIdx + dir
-	if len(lines) <= 1 || targetLine < 0 || targetLine >= len(lines) {
+	if !hasRow {
 		boundary := 0
 		if dir > 0 {
 			boundary = utf8.RuneCountInString(s.text)
@@ -1214,8 +1277,7 @@ func (s *RichInputState) moveVertical(dir int, extend bool) bool {
 		s.hasDesired = true
 		return true
 	}
-	tln := lines[targetLine]
-	cp := lay.PositionAt(ui.Point{X: s.desiredX, Y: tln.Rect.Y + tln.Rect.H*0.5})
+	cp := s.positionAt(ui.Point{X: s.desiredX, Y: targetY})
 	s.moveCaretTo(utf16ToRuneOff(s.text, cp.Index), cp.Affinity, extend)
 	s.hasDesired = true
 	return true
@@ -1481,8 +1543,7 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 
 	word := (mac && m == ui.Alt) || (!mac && m == ui.Ctrl)
 	lo, hi := s.OrderedSelection()
-	rs := []rune(s.text)
-	n := len(rs)
+	n := utf8.RuneCountInString(s.text)
 
 	switch key {
 	case ui.KeyLeft, ui.KeyRight:
@@ -1501,9 +1562,9 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 				}
 			}
 		case word && left:
-			s.moveCaretTo(prevWordOff(rs, s.caret), ui.TextDownstream, shift)
+			s.moveCaretTo(prevWordOff([]rune(s.text), s.caret), ui.TextDownstream, shift)
 		case word:
-			s.moveCaretTo(nextWordOff(rs, s.caret), ui.TextDownstream, shift)
+			s.moveCaretTo(nextWordOff([]rune(s.text), s.caret), ui.TextDownstream, shift)
 		case m != 0:
 			return false
 		case lo != hi && !shift && left:
@@ -1538,13 +1599,12 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 				}
 			}
 			prevCaret := s.caret
-			lay := s.currentLayout()
 			curPos := ui.TextCaretPosition{Index: runeToUTF16Off(s.text, s.caret), Affinity: s.affinity}
 			dir := 1
 			if left {
 				dir = -1
 			}
-			next := lay.MoveCaret(curPos, dir)
+			next := s.moveVisual(curPos, dir)
 			if next == curPos {
 				if left && s.caret > 0 {
 					s.moveCaretTo(s.caret-1, ui.TextDownstream, shift)
@@ -1637,13 +1697,12 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 				s.replaceRunes(ls, s.caret, "")
 			}
 		case word:
-			pw := prevWordOff(rs, s.caret)
+			pw := prevWordOff([]rune(s.text), s.caret)
 			if pw < s.caret {
 				s.replaceRunes(pw, s.caret, "")
 			}
 		case m == 0 && s.caret > 0:
-			lay := s.currentLayout()
-			prevU := lay.PreviousBoundary(runeToUTF16Off(s.text, s.caret))
+			prevU := s.deletionBoundary(runeToUTF16Off(s.text, s.caret), -1)
 			prevR := utf16ToRuneOff(s.text, prevU)
 			if prevR >= s.caret {
 				prevR = s.caret - 1
@@ -1659,13 +1718,12 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 		case lo != hi:
 			s.replaceRunes(lo, hi, "")
 		case word:
-			nw := nextWordOff(rs, s.caret)
+			nw := nextWordOff([]rune(s.text), s.caret)
 			if nw > s.caret {
 				s.replaceRunes(s.caret, nw, "")
 			}
 		case m == 0 && s.caret < n:
-			lay := s.currentLayout()
-			nextU := lay.NextBoundary(runeToUTF16Off(s.text, s.caret))
+			nextU := s.deletionBoundary(runeToUTF16Off(s.text, s.caret), 1)
 			nextR := utf16ToRuneOff(s.text, nextU)
 			if nextR <= s.caret {
 				nextR = s.caret + 1
