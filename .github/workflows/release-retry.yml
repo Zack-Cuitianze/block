@@ -1,7 +1,5 @@
-# GitHub 的 macOS 机器不够时，任务排队约 15 分钟没分到机器就会被系统取消，整次发版跟着失败。
-# 只在「失败全是没分到机器」时重新预检和构建；真实构建失败不盲目重跑。
-# 重新预检可避免复用旧版本号，也可跳过已被后来版本覆盖的提交。
-
+# 只重跑主机未分配、工具链网络故障或制品传输故障，真实构建错误不重跑。
+# 使用原来的 SHA 完整重新预检；较新的已发布版本覆盖时不会发布旧代码。
 name: Release Retry
 
 on:
@@ -15,7 +13,7 @@ permissions:
 
 jobs:
   retry:
-    name: Retry jobs that never got a runner
+    name: Retry transient runner or network errors
     if: >-
       (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') &&
       github.event.workflow_run.run_attempt < 5
@@ -34,20 +32,42 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
-          bad="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion)"')"
+          payload="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")"
+          bad="$(jq -c '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")' <<< "$payload")"
           if [ -z "$bad" ]; then
             echo "没有未完成的任务，不重跑。"
             exit 0
           fi
-          while read -r id conclusion; do
-            messages="$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message')"
-            if [ "$conclusion" != "cancelled" ] || ! grep -q "not acquired by Runner" <<< "$messages"; then
-              echo "任务 ${id}（${conclusion}）不是没分到机器，不重跑。"
+          transient() {
+            local conclusion="$1" step="$2" messages="$3"
+            if [[ "$conclusion" == cancelled ]]; then
+              grep -Fq "not acquired by Runner" <<< "$messages"
+              return
+            fi
+            [[ "$conclusion" == failure ]] || return 1
+            case "$step" in
+              'Setup Go'|'Match the Web editor Go toolchain')
+                # curl exit codes; do not retry a wrong archive, Go version,
+                # compiler error, or unrecoverable HTTP response.
+                grep -Eq '^Process completed with exit code (5|6|7|18|28|35|52|55|56)\.$' <<< "$messages"
+                ;;
+              'Run actions/upload-artifact@v7'|'Run actions/download-artifact@v8'|'Final installer and patches upload')
+                grep -Eiq 'ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|HTTP (429|502|503|504)' <<< "$messages"
+                ;;
+              *) return 1 ;;
+            esac
+          }
+          while IFS= read -r job; do
+            id="$(jq -r '.id' <<< "$job")"
+            conclusion="$(jq -r '.conclusion' <<< "$job")"
+            messages="$(gh api --paginate "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[] | .message')"
+            step="$(jq -r '[.steps[] | select(.conclusion == "failure") | .name] | if length == 1 then .[0] else "" end' <<< "$job")"
+            if ! transient "$conclusion" "$step" "$messages"; then
+              echo "任务 ${id}（${conclusion}）不是可重试的主机或网络故障，不重跑。"
               exit 0
             fi
           done <<< "$bad"
-          # 重跑沿用当时的 workflow 定义；旧版重跑会取消当前发布，交给新队列/定时补发。
+          # 重跑沿用当时的 workflow 定义；避免不支持多队列的旧版重跑影响当前发布。
           definition="$(gh api "repos/$GH_REPO/contents/.github/workflows/release.yml?ref=$RUN_SHA" --jq '.content' | base64 -d)"
           if ! grep -q '^  queue: max$' <<< "$definition"; then
             echo "旧版发布未使用多队列，不重跑。"
@@ -55,4 +75,4 @@ jobs:
           fi
           # 重跑会进入同一个发布队列，并用该 run 原来的 SHA 重算版本。
           gh run rerun "$RUN_ID"
-          echo "没分到机器，已重跑（第 $((ATTEMPT + 1)) 次）。" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "主机或网络暂时不可用，已按原提交重跑（第 $((ATTEMPT + 1)) 次）。" | tee -a "$GITHUB_STEP_SUMMARY"

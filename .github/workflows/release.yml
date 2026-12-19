@@ -33,9 +33,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  # 版本号串行分配；还没编译完的旧发布由 release-supersede.yml 撤掉，只留最新的。
+  # 版本号串行分配；已有更新任务的旧 push 在预检时结束，不取消正在打包的版本。
   group: block-release
   queue: max
 
@@ -66,7 +67,15 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check whether a newer main push takes over
+        id: coalesce
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci/coalesce-push.mjs release
       - name: Pin the source to a commit on main
+        if: steps.coalesce.outputs.skip != 'yes'
         run: |
           if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] ||
              ! git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"; then
@@ -75,6 +84,7 @@ jobs:
           fi
           git checkout --detach "$SOURCE_SHA"
       - name: Preflight release check
+        if: steps.coalesce.outputs.skip != 'yes'
         id: preflight
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,6 +105,7 @@ jobs:
         if: steps.preflight.outputs.needs_release == 'yes'
         with:
           name: release-preflight-${{ env.SOURCE_SHA }}
+          overwrite: true
           path: release-preflight.json
           if-no-files-found: error
           retention-days: 1
@@ -147,6 +158,7 @@ jobs:
         if: steps.check.outputs.should_build == 'yes'
         with:
           name: release-plan-${{ env.SOURCE_SHA }}
+          overwrite: true
           path: release-plan.json
           if-no-files-found: error
           retention-days: 5
@@ -233,7 +245,7 @@ jobs:
         run: |
           [[ "$WEB_GO" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
           bash scripts/ci/setup-go.sh "${WEB_GO#go}"
-          # setup-go.sh accepts newer runners. Pin even the patch version for bpatch.
+          # Pin even the patch version for bpatch (including older source checkouts).
           echo "GOTOOLCHAIN=$WEB_GO" >> "$GITHUB_ENV"
       - name: Cache Go modules
         uses: actions/cache@v6
@@ -334,17 +346,40 @@ jobs:
           node scripts/release/generate-deltas.mjs --strict --with-chunks \
             --target "$TARGET" --to-version "$VERSION" --target-path "$input" \
             --full-installer "$full" --out-dir "$RUNNER_TEMP/installers"
-      - uses: actions/upload-artifact@v7
-        with:
+      - name: Upload installer and patches
+        id: installer_upload
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with: &installer-artifact
           name: block-installer-${{ matrix.target }}
           path: ${{ runner.temp }}/installers/
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+          # This name is exclusive to this matrix target. Replace an incomplete
+          # reservation from a failed attempt before downstream jobs can read it.
+          overwrite: true
+      - name: Wait before retrying installer upload
+        if: steps.installer_upload.outcome == 'failure'
+        run: sleep 10
+      - name: Retry installer and patches upload
+        id: installer_retry
+        if: steps.installer_upload.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with: *installer-artifact
+      - name: Wait before the final installer upload
+        if: steps.installer_retry.outcome == 'failure'
+        run: sleep 20
+      - name: Final installer and patches upload
+        if: steps.installer_retry.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with: *installer-artifact
       - uses: actions/upload-artifact@v7
         if: matrix.target == 'windows' && needs.prepare.outputs.verify_windows == 'yes'
         with:
           name: setup-verify-tools
+          overwrite: true
           path: ${{ runner.temp }}/setup-verify/mygo-automation.exe
           if-no-files-found: error
           retention-days: 1
@@ -398,6 +433,7 @@ jobs:
         if: always() && matrix.scope == 'user'
         with:
           name: setup-verify-screenshots
+          overwrite: true
           path: ${{ runner.temp }}/setup-verify/screenshots
           if-no-files-found: ignore
           retention-days: 14
@@ -459,6 +495,7 @@ jobs:
         if: needs.notes.outputs.publish != 'yes'
         with:
           name: block-release-${{ env.SOURCE_SHA }}
+          overwrite: true
           path: dist/release/
           compression-level: 0
           if-no-files-found: error
