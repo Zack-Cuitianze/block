@@ -21,13 +21,43 @@ const (
 type codeInputBuffer struct {
 	text   string
 	buffer *ui.TextBuffer
+	synced bool
+}
+
+// Binding a new string drops every native line layout. For a small
+// document-side edit, replace just the changed runes and keep both ends
+// of the control's selection. The caller must not echo the change back
+// into the document's undo stack.
+func syncCodeArea(c *ui.Context, draft *string, before string) (ui.Element, bool) {
+	want := *draft
+	if before == "" || before == want || len(want) < 8192 ||
+		!utf8.ValidString(before) || !utf8.ValidString(want) || strings.Contains(want, "\r") {
+		return ui.TextAreaBase(c, draft), false
+	}
+	lo, suffix, part := editWindow(before, want, -1)
+	end := utf8.RuneCountInString(before) - suffix
+	if len(part) > 2048 || end-lo > 2048 {
+		return ui.TextAreaBase(c, draft), false
+	}
+	*draft = before
+	area := ui.TextAreaBase(c, draft)
+	area.Changed()
+	anchor, caret := area.TextAnchorCaret()
+	if *draft != before {
+		// A native callback raced the new binding. As with TextAreaBase,
+		// the updated document takes precedence over a stale native value.
+		lo, end, part = 0, utf8.RuneCountInString(*draft), want
+	}
+	// The control retains the inserted text for local undo.
+	area.ReplaceText(lo, end, strings.Clone(part)).SetTextSelection(anchor, caret)
+	return area, true
 }
 
 // Native caret queries repeatedly translate UTF-16 offsets within a line.
 // ASCII offsets are already direct, and a rope slice per paragraph costs
 // more on ordinary multiline code. Keep the choice until the
 // card unmounts. Undo also asks for focus and must not reset the editor.
-func codeTextArea(c *ui.Context, card ui.Element, draft *string) ui.Element {
+func codeTextArea(c *ui.Context, card ui.Element, draft *string, restoring bool) (ui.Element, *codeInputBuffer) {
 	state := ui.Local(card, "code-buffer", func() codeInputBuffer {
 		if len(*draft) >= 32*1024 && strings.Count(*draft, "\n") <= 4 {
 			for line := range strings.SplitSeq(*draft, "\n") {
@@ -39,7 +69,15 @@ func codeTextArea(c *ui.Context, card ui.Element, draft *string) ui.Element {
 		return codeInputBuffer{}
 	})
 	if state.buffer == nil {
-		return ui.TextAreaBase(c, draft)
+		before := state.text
+		if restoring {
+			// Restoring focus or a selection also restores native scrolling.
+			before = ""
+		}
+		area, synced := syncCodeArea(c, draft, before)
+		state.synced = synced
+		state.text = ""
+		return area, state
 	}
 	// Reconcile document edits (undo, Tab, remote updates) before the
 	// control consumes native changes. Avoid flattening on unchanged frames.
@@ -52,13 +90,31 @@ func codeTextArea(c *ui.Context, card ui.Element, draft *string) ui.Element {
 		state.text = state.buffer.String()
 		*draft = state.text
 	}
-	return area
+	return area, state
+}
+
+// Inside a clipped area, relaying out wrapped lines can shift the native
+// scroll anchor. Keep full binding for those layouts. Fallback fonts can
+// make a single row slightly taller than the nominal line height.
+func codeLinesStable(lines *ui.TextLines, h, lineH float32) bool {
+	if lines.Height() <= h {
+		return true
+	}
+	var y float32
+	for i := 1; i <= lines.Count(); i++ {
+		next := lines.Top(i)
+		if next-y > lineH*1.5 {
+			return false
+		}
+		y = next
+	}
+	return true
 }
 
 // Lines measures the whole wrapped string in addition to laying out the
 // editable paragraphs. On long blocks use the text area's own measurements
 // instead, keeping the same growth limit and correcting newly wrapped rows.
-func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, syncSel bool, overlay func(*ui.Painter, ui.Rect)) {
+func sizeCodeInput(c *ui.Context, ta ui.Element, state *codeInputBuffer, code string, lineH float32, syncSel bool, overlay func(*ui.Painter, ui.Rect)) {
 	count := strings.Count(code, "\n") + 1
 	limit := max(500, count+9)
 	// On focus and selection restore the area reports a provisional height.
@@ -73,11 +129,14 @@ func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, syn
 		return clampFloat32(lines.Height(), float32(count)*lineH, float32(limit)*lineH)
 	}
 	h := height()
+	retain := state.buffer == nil && count >= codeVirtLineThreshold && len(code) >= 8192 && !ta.Composing()
 	ta.Height(h)
 	ta.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		overlay(p, r)
 		if height() != h {
 			c.Invalidate()
+		} else if retain && codeLinesStable(&lines, h, lineH) {
+			state.text = code
 		}
 	})
 }

@@ -3110,7 +3110,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				draft := b.Code
 				handle := *s.blockHandle(id)
 				svc := c.Services()
-				ta := codeTextArea(c.Key("code-input"), card, &draft).FillWidth().
+				ta, codeInput := codeTextArea(c.Key("code-input"), card, &draft, s.selSyncPending || s.focusPending)
+				ta.FillWidth().
 					Padding(0).BorderWidth(0).Background(ui.Transparent).
 					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
@@ -3190,7 +3191,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				if len(ranges) > 0 {
 					ta.TextRanges(ranges...)
 				}
-				sizeCodeInput(c, ta, draft, codeMinLineH, syncSel, drawCodeOverlay)
+				sizeCodeInput(c, ta, codeInput, draft, codeMinLineH, syncSel, drawCodeOverlay)
 				isFullCodeBlockSelected := func(textLen int) bool {
 					if textLen <= 0 {
 						return true
@@ -3204,6 +3205,10 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				liveCodeComposing := codeComposing
 				ta.ObserveInput(func(ev ui.InputEvent) {
+					// Queued input must apply to the latest document binding.
+					if codeInput.buffer == nil {
+						codeInput.text = ""
+					}
 					switch ev.Kind {
 					case ui.InputCompose:
 						liveCodeComposing = ev.Text != ""
@@ -3294,7 +3299,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						s.Redo()
 					}
 					s.scheduleRebuild(c)
-				} else if ta.Changed() {
+				} else if ta.Changed() && !codeInput.synced {
 					_, selEnd := ta.TextSelection()
 					s.applyBlockTextEdit(idx, draft, selEnd)
 				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block &&
