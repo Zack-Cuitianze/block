@@ -3466,6 +3466,7 @@ func (w *Workspace) OpenNoteAtTabIndex(path string, insertIdx int) error {
 type tabOpenOptions struct {
 	newTab, recordNav bool
 	insertIndex       *int // nil places a new tab after the active tab
+	background        []batchTab
 	jump              noteJump
 }
 
@@ -3482,6 +3483,10 @@ func (w *Workspace) openNoteTarget(absPath string, opts tabOpenOptions) error {
 	}
 	// Resolve aliases first so one file can never own two tabs or sessions.
 	clean, lstatInfo := w.canonicalOpenTabPathWithInfo(filepath.Clean(absPath))
+	return w.openResolvedTab(clean, lstatInfo, opts)
+}
+
+func (w *Workspace) openResolvedTab(clean string, lstatInfo os.FileInfo, opts tabOpenOptions) error {
 	w.mu.RLock()
 	_, hot := w.sessions[clean]
 	if !hot {
@@ -3505,7 +3510,7 @@ func (w *Workspace) openNoteTarget(absPath string, opts tabOpenOptions) error {
 		return w.focusLoadedTab(clean, opts, false)
 	}
 	if prevActive == clean && w.loader.reuseOpen(clean, opts.jump) {
-		if opts.insertIndex != nil {
+		if opts.insertIndex != nil || len(opts.background) > 0 {
 			return w.focusLoadedTab(clean, opts, false)
 		}
 		return nil
@@ -3529,6 +3534,14 @@ func (w *Workspace) openNoteTarget(absPath string, opts tabOpenOptions) error {
 	w.setTabFileInfoLocked(clean, statInfo)
 	w.mu.Unlock()
 
+	// If the last file fails to load, return to the last successfully
+	// opened sibling. The earlier tabs stay available for lazy activation.
+	for i := len(opts.background) - 1; i >= 0; i-- {
+		if path := opts.background[i].path; path != clean {
+			prevActive = path
+			break
+		}
+	}
 	seq, ctx := w.loader.beginAsyncOpen(clean, opts.jump)
 	if err := w.focusLoadedTab(clean, opts, false); err != nil {
 		w.loader.finishAsyncOpen(seq, clean)
@@ -3694,7 +3707,17 @@ func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingCha
 			}
 		}
 	}
-	if opts.insertIndex != nil {
+	if len(opts.background) > 0 {
+		w.state.OpenTabs = w.tabOps.openBatch(w.state.OpenTabs, prevActive, opts.background, clean)
+		w.state.ActiveTab = clean
+		for _, tab := range opts.background {
+			if tab.info != nil && tab.path != clean && w.tabFileInfos[tab.path] == nil {
+				w.setTabFileInfoLocked(tab.path, tab.info)
+			}
+			w.recentNotes.Touch(tab.path)
+			w.nav.Push(tab.path)
+		}
+	} else if opts.insertIndex != nil {
 		w.state.OpenTabs, _ = w.tabOps.InsertOrMoveTab(w.state.OpenTabs, clean, *opts.insertIndex)
 		w.state.ActiveTab = clean
 	} else {
@@ -3784,7 +3807,7 @@ func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingCha
 		surf.RequestFocus()
 	}
 	opts.jump.apply(sess, surf)
-	if tabsChanged || bindingChanged {
+	if tabsChanged || bindingChanged || len(opts.background) > 0 {
 		w.persistTabs(tabs, active)
 	}
 	if mygo.App.IsReady() && (sess != nil || surf != nil) {
@@ -5660,14 +5683,68 @@ func (w *Workspace) DuplicateWorkspaceItems(srcPaths []string) ([]string, error)
 	return created, firstErr
 }
 
-// OpenNotesInNewTabs opens every non-directory file in paths in new tabs.
+// OpenNotesInNewTabs validates all targets first, then installs the ordered
+// tabs while activating only the last readable one. Other tabs use the same
+// lazy loader as inactive tabs restored at startup.
 func (w *Workspace) OpenNotesInNewTabs(paths []string) {
-	for _, p := range paths {
-		if p == "" {
+	tabs := make([]batchTab, 0, len(paths))
+	byID := make(map[string]string, len(paths))
+	for i, p := range paths {
+		if strings.TrimSpace(p) == "" {
 			continue
 		}
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			_ = w.openNoteInternal(p, true, true, 0)
+		clean, info := w.canonicalOpenTabPathWithInfo(filepath.Clean(p))
+		if info == nil {
+			info, _ = os.Stat(clean)
+		}
+		if info == nil || !info.Mode().IsRegular() {
+			continue
+		}
+
+		// A new background tab must still be readable. Use a non-blocking
+		// descriptor to detect permission failures and last-moment swaps
+		// without loading the document. Bound tabs keep their own checks.
+		if i+1 < len(paths) {
+			w.mu.RLock()
+			binding := w.tabBindings[clean]
+			loaded := w.sessions[clean] != nil || w.surfaces[clean] != nil
+			w.mu.RUnlock()
+			if !loaded && binding.ConfineRoot == "" && !binding.EnforceIdentity {
+				f, opened, err := files.OpenRegularNonBlockNoFollow(clean)
+				if err != nil {
+					continue
+				}
+				_ = f.Close()
+				if !os.SameFile(opened, info) {
+					continue
+				}
+				info = opened
+			}
+		}
+
+		// Newly staged tabs aren't visible to canonicalOpenTabPathWithInfo
+		// yet. Collapse aliases within this batch too, including hard links.
+		id := files.FileIdentityToken(info, nil)
+		if id != "" {
+			if alias := byID[id]; alias != "" {
+				clean = alias
+			} else {
+				byID[id] = clean
+			}
+		} else {
+			for _, tab := range tabs {
+				if os.SameFile(tab.info, info) {
+					clean = tab.path
+					break
+				}
+			}
+		}
+		tabs = append(tabs, batchTab{path: clean, info: info})
+	}
+	for i := len(tabs) - 1; i >= 0; i-- {
+		opts := tabOpenOptions{newTab: true, recordNav: true, background: tabs[:i]}
+		if w.openResolvedTab(tabs[i].path, tabs[i].info, opts) == nil {
+			return
 		}
 	}
 }

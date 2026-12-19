@@ -1,6 +1,8 @@
 package app
 
 import (
+	"container/list"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -561,6 +563,43 @@ func (c *ClosedTabs) Rebase(from, to string) {
 // TabStripOps provides pure multi-tab manipulation helpers (open, close, close others,
 // close to right, close all, cycle next/prev, select 1..9) matching Tabs-1-Titlebar.
 type TabStripOps struct{}
+
+type batchTab struct {
+	path string
+	info os.FileInfo
+}
+
+// openBatch mirrors consecutive OpenOrFocus calls, including existing tabs
+// that change the insertion point. Build a single final slice in linear time.
+func (TabStripOps) openBatch(tabs []string, active string, background []batchTab, last string) []string {
+	var order list.List
+	positions := make(map[string]*list.Element, len(tabs)+len(background)+1)
+	for _, path := range tabs {
+		positions[path] = order.PushBack(path)
+	}
+	at := positions[active]
+	insert := func(path string) {
+		if existing := positions[path]; existing != nil {
+			at = existing
+			return
+		}
+		if at == nil {
+			at = order.PushBack(path)
+		} else {
+			at = order.InsertAfter(path, at)
+		}
+		positions[path] = at
+	}
+	for _, tab := range background {
+		insert(tab.path)
+	}
+	insert(last)
+	out := make([]string, 0, order.Len())
+	for e := order.Front(); e != nil; e = e.Next() {
+		out = append(out, e.Value.(string))
+	}
+	return out
+}
 
 // OpenOrFocus ensures path is in tabs (inserting right after activeTab when new, or at end)
 // and returns (updatedTabs, newActiveTab).
