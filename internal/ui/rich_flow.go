@@ -582,6 +582,22 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 	return box, true
 }
 
+// MatchLineTop shares the active input's current layout with search.
+// It may extend the shaped prefix when jumping beyond the viewport.
+func (s *RichInputState) MatchLineTop(text string, width float32, start, end int) (float32, bool) {
+	f := s.flow
+	if f == nil || f.text != text || f.width != width || s.Composing() {
+		return 0, false
+	}
+	for f.end < len(text) && (len(f.parts) == 0 || f.parts[len(f.parts)-1].runes < end) {
+		f.extend()
+	}
+	if rects := f.visibleRange(start, end, 0, f.height); len(rects) != 0 {
+		return max(0, rects[0].Y), true
+	}
+	return 0, false
+}
+
 func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor RichDecorOptions) {
 	pos := decor.CaretPos
 	if s.flow == nil {

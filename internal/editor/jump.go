@@ -19,6 +19,7 @@ import (
 const jumpHighlightHold = 1100 * time.Millisecond
 
 type editorJump struct {
+	input              *bui.RichInputState // only while rendering the target row
 	block              model.BlockID
 	row, col           int
 	startRune, endRune int
@@ -426,6 +427,11 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 	} else if b.Kind != model.BlockTable && b.Kind != model.BlockImage && b.Kind != model.BlockDivider {
 		plain = b.PlainText()
 		fontSize, weight, lh := s.textMetrics(b.Kind)
+		if st := s.jump.input; st != nil {
+			if y, ok := st.MatchLineTop(plain, textW, s.jump.startRune, s.jump.endRune); ok {
+				return padTop + y
+			}
+		}
 		layout = s.cachedShapeBlock(b.ID, plain, b.Spans, idx, resolvedEditorFont(), fontSize, weight, lh, textW, true)
 	}
 	if layout == nil {

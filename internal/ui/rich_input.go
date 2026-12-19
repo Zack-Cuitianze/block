@@ -25,6 +25,13 @@ type RichBand struct {
 	PadX         float32
 	FullLineBand bool
 	TintOver     bool
+	Group        *RichBandGroup
+}
+
+// RichBandGroup expands a large ordered set only for the visible rune
+// interval. The enclosing band keeps its place in the paint order.
+type RichBandGroup struct {
+	Visible func(start, end int) []RichBand
 }
 
 // RichLinkRange marks a [Start, End) rune range linked to URL.
@@ -2001,6 +2008,34 @@ func (g richDecorGeometry) rects(text string, start, end int) []ui.Rect {
 	return g.lay.SelectionRects(ui.TextInputRange{Start: runeToUTF16Off(text, start), End: runeToUTF16Off(text, end)})
 }
 
+func (g richDecorGeometry) visibleBands(text string, bands []RichBand, top, bottom float32) []RichBand {
+	var out []RichBand
+	last := 0
+	for i, band := range bands {
+		if band.Group == nil {
+			continue
+		}
+		out = append(out, bands[last:i]...)
+		last = i + 1
+		lines := g.lines()
+		first := sort.Search(len(lines), func(i int) bool { return lines[i].Rect.Y+lines[i].Rect.H >= top })
+		after := sort.Search(len(lines), func(i int) bool { return lines[i].Rect.Y > bottom })
+		if first < after {
+			lo := utf16ToRuneOff(text, lines[first].Start)
+			hi := utf16ToRuneOff(text, lines[after-1].End)
+			visible := band.Group.Visible(max(lo-1, 0), hi+1)
+			if len(out) == 0 && i == len(bands)-1 {
+				return visible
+			}
+			out = append(out, visible...)
+		}
+	}
+	if last == 0 {
+		return bands
+	}
+	return append(out, bands[last:]...)
+}
+
 func resolveBandLineRects(g richDecorGeometry, text string, spans []ui.Span, bd RichBand) []ui.Rect {
 	raw := g.rects(text, bd.Start, bd.End)
 	return mergeBandLineRects(raw, spans, bd)
@@ -2319,6 +2354,17 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 		return 0, 0, false
 	}
 	bandH, chipTargetH := richBandHeights(opts.FontSize)
+	// A find band only needs the runs to account for padded chips.
+	// Avoid scanning a dense paragraph for every highlighted character.
+	if len(opts.Bands) > 0 && maxChipPadX(opts.Spans) == 0 {
+		opts.Spans = nil
+	}
+
+	bandsInView := func(g richDecorGeometry, p *ui.Painter, r ui.Rect) []RichBand {
+		vis := p.Visible()
+		pad := opts.FontSize * 3
+		return g.visibleBands(text, opts.Bands, vis.Y-r.Y-pad, vis.Y+vis.H-r.Y+pad)
+	}
 
 	if len(opts.CodeRanges) > 0 || len(opts.Bands) > 0 {
 		under = func(p *ui.Painter, r ui.Rect) {
@@ -2385,7 +2431,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 					}
 				}
 			}
-			for _, bd := range opts.Bands {
+			for _, bd := range bandsInView(g, p, r) {
 				if bd.End <= bd.Start {
 					continue
 				}
@@ -2419,7 +2465,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 		lines := g.lines()
 
 		if len(opts.OpaqueRanges) > 0 {
-			for _, bd := range opts.Bands {
+			for _, bd := range bandsInView(g, p, r) {
 				if !bd.TintOver || bd.Fill.A == 0 || bd.End <= bd.Start {
 					continue
 				}

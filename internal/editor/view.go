@@ -1091,9 +1091,6 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 		if s.inlineAI != nil {
 			s.paintInlineAIOutline(c, id, topGap)
 		}
-		if isHighlighted {
-			s.revealJump(c, topGap+s.matchLineOffsetInBlock(idx, b, topGap))
-		}
 		var listFontSz, lineH float32
 		if b.Kind.IsList() {
 			var lh float32
@@ -1376,6 +1373,10 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				}
 			})
 		})
+		if isHighlighted && s.jump.block == id {
+			s.revealJump(c, topGap+s.matchLineOffsetInBlock(idx, b, topGap))
+			s.jump.input = nil
+		}
 	})
 
 	return isHovered
@@ -1941,6 +1942,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	}
 	decoratedOverride := isDecorated && draft != origPlain
 	st := s.richInputState(b.ID)
+	if s.jump.block == b.ID {
+		s.jump.input = st
+	}
 
 	// Stay solid when swapping in for the static text on focus; a newly mounted
 	// wrapper would otherwise fade in and read as a flash on click.
@@ -2002,6 +2006,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		var richCodeRanges []bui.RichCodeRange
 		if decoratedOverride {
 			blockLinks = nil
+		} else if s.findOpen && len(b.Spans) > 128 {
+			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
+			richSpans, richCodeRanges = runs.pure, runs.code
 		} else {
 			richSpans = s.buildPureDisplaySpans(b, fontSize, weight)
 			richCodeRanges = blockCodeRanges(b, fontSize)

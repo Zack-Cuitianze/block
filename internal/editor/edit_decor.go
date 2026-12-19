@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,19 +78,29 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 	}
 
 	matches, first := s.findMatchesForBlock(idx)
-	for i, m := range matches {
-		band := bui.RichBand{
-			Start:    m.StartRune,
-			End:      m.EndRune,
-			Fill:     pal.FindMatch,
-			Radius:   theme.RadiusXS,
-			TintOver: true,
+	if len(matches) != 0 {
+		base := bui.RichBand{Fill: pal.FindMatch, Radius: theme.RadiusXS, TintOver: true}
+		active, ring := pal.FindActive, pal.FindRing
+		if len(matches) > 512 {
+			base.Start, base.End = matches[0].StartRune, matches[len(matches)-1].EndRune
+			group := base
+			rev := s.docRev
+			group.Group = &bui.RichBandGroup{Visible: func(lo, hi int) []bui.RichBand {
+				if s.docRev != rev {
+					return nil
+				}
+				current, first := s.findMatchesForBlock(idx)
+				start := sort.Search(len(current), func(i int) bool { return current[i].EndRune > lo })
+				end := sort.Search(len(current), func(i int) bool { return current[i].StartRune >= hi })
+				if start >= end {
+					return nil
+				}
+				return appendFindBands(nil, current[start:end], s.findCurrent-first-start, base, active, ring)
+			}}
+			out = append(out, group)
+		} else {
+			out = appendFindBands(out, matches, s.findCurrent-first, base, active, ring)
 		}
-		if first+i == s.findCurrent {
-			band.Fill = pal.FindActive
-			band.Ring = pal.FindRing
-		}
-		out = append(out, band)
 	}
 
 	if includeSelection {
@@ -118,6 +129,21 @@ func (s *Session) blockHighlightBands(idx int, b *model.Block, pal theme.Palette
 	}
 	if extra := s.collabHighlightBands(idx, b, pal); len(extra) > 0 {
 		out = append(out, extra...)
+	}
+	return out
+}
+
+func appendFindBands(out []bui.RichBand, matches []findMatch, active int, base bui.RichBand, fill, ring ui.Color) []bui.RichBand {
+	if out == nil {
+		out = make([]bui.RichBand, 0, len(matches))
+	}
+	for i, m := range matches {
+		bd := base
+		bd.Start, bd.End = m.StartRune, m.EndRune
+		if i == active {
+			bd.Fill, bd.Ring = fill, ring
+		}
+		out = append(out, bd)
 	}
 	return out
 }
