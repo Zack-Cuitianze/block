@@ -642,7 +642,7 @@ func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew [
 	var conflicts map[model.BlockID]*model.Block
 	for i := len(stack) - 1; i >= 0; i-- {
 		snap := stack[i]
-		if snap.text != nil {
+		if snap.text != nil && !snap.text.rebaseFull {
 			edit := *snap.text
 			if j := mapping[edit.index]; j >= 0 && !edit.mayRestoreRemoteBase(conflicts[edit.block.ID]) {
 				edit.index, edit.block.ID = j, current.Blocks[j].ID
@@ -656,14 +656,21 @@ func rebaseHistory(stack []undoSnapshot, prevDoc, newDoc *model.Doc, prevToNew [
 				out[i] = snap
 				continue
 			}
-			// Only materialize the intervening edits when a peer also
-			// changed this block. Do not mutate a saved undo document.
+		}
+		if snap.text != nil || snap.splice != nil {
+			// A conflicting text edit or a local split/join needs the
+			// original block order. Materialize it on a private slice.
 			doc := *base
 			doc.Blocks = slices.Clone(base.Blocks)
-			for k := at - 1; k >= i; k-- {
+			for k := at - 1; k > i; k-- {
 				stack[k].text.apply(&doc)
 			}
-			snap.text, snap.Doc = nil, &doc
+			if snap.splice != nil {
+				snap.splice.apply(&doc)
+			} else {
+				snap.text.apply(&doc)
+			}
+			snap.text, snap.splice, snap.Doc = nil, nil, &doc
 		}
 		if i > 0 && conflicts == nil {
 			// A full rebase can create new matches for locally modified blocks.

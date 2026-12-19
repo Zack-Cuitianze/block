@@ -128,6 +128,7 @@ type findMatch struct {
 // textUndo is relative to the adjacent state on the undo or redo stack.
 // Full snapshots still delimit every operation that changes block order.
 type textUndo struct {
+	rebaseFull    bool
 	index         int
 	block         model.Block
 	cell          tableCellKey
@@ -160,6 +161,7 @@ type mindMapUndo struct {
 type undoSnapshot struct {
 	mindMap           *mindMapUndo
 	text              *textUndo
+	splice            *spliceUndo
 	Doc               *model.Doc
 	FocusIdx          int
 	Anchor            Position
@@ -1463,6 +1465,59 @@ func (s *Session) captureUndoSnapshot() undoSnapshot {
 	return snap
 }
 
+// A line break or a change of block kind can shift a peer's insertion
+// point. Rebase these independent commands using the original block order.
+func (s *Session) captureLineUndo(idx int, cell tableCellKey) undoSnapshot {
+	snap := s.captureBlockUndo(idx, cell)
+	if snap.text != nil {
+		snap.text.rebaseFull = true
+	}
+	return snap
+}
+
+// A split or join replaces one or two adjacent blocks. Store their
+// previous contents and the IDs that must occupy their place at undo.
+type spliceUndo struct {
+	start    int
+	length   int
+	previous model.BlockID
+	expected []model.BlockID
+	before   *model.Doc
+}
+
+func (s *Session) captureSpliceUndo(start, count int, expected ...model.BlockID) undoSnapshot {
+	if strings.Contains(s.doc.CleanRaw, "]:") {
+		return s.captureUndoSnapshot()
+	}
+	snap := s.captureUndoState()
+	part := *s.doc
+	part.Blocks = part.Blocks[start : start+count]
+	snap.splice = &spliceUndo{start: start, length: len(s.doc.Blocks) - count + len(expected), expected: expected, before: part.Clone()}
+	if start > 0 {
+		snap.splice.previous = s.doc.Blocks[start-1].ID
+	}
+	return snap
+}
+
+func (edit *spliceUndo) matches(doc *model.Doc) bool {
+	if len(doc.Blocks) != edit.length || edit.start < 0 || edit.start+len(edit.expected) > len(doc.Blocks) ||
+		edit.start > 0 && doc.Blocks[edit.start-1].ID != edit.previous {
+		return false
+	}
+	for i, id := range edit.expected {
+		if doc.Blocks[edit.start+i].ID != id {
+			return false
+		}
+	}
+	return true
+}
+
+func (edit *spliceUndo) apply(doc *model.Doc) {
+	part := edit.before.Clone()
+	part.Blocks = slices.Replace(doc.Blocks, edit.start, edit.start+len(edit.expected), part.Blocks...)
+	*doc = *part
+}
+
 func (s *Session) captureTextUndo(idx int, cell tableCellKey) undoSnapshot {
 	snap := s.captureUndoState()
 	block := s.doc.Blocks[idx]
@@ -1602,6 +1657,16 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 			}
 		}
 		reverse = s.captureTextUndo(edit.index, edit.cell)
+		reverse.text.rebaseFull = edit.rebaseFull
+	} else if edit := target.splice; edit != nil {
+		if !edit.matches(s.doc) {
+			return false
+		}
+		ids := make([]model.BlockID, len(edit.before.Blocks))
+		for i := range ids {
+			ids[i] = edit.before.Blocks[i].ID
+		}
+		reverse = s.captureSpliceUndo(edit.start, len(edit.expected), ids...)
 	} else {
 		reverse = s.captureUndoSnapshot()
 	}
@@ -1746,9 +1811,12 @@ func (s *Session) RevertLastUndo() bool {
 	if len(s.undoStack) == 0 {
 		return false
 	}
+	prev := s.undoStack[len(s.undoStack)-1]
+	if prev.splice != nil && !prev.splice.matches(s.doc) {
+		return false
+	}
 	s.lastUndoKey = ""
 	s.lastUndoAt = time.Time{}
-	prev := s.undoStack[len(s.undoStack)-1]
 	s.undoStack[len(s.undoStack)-1] = undoSnapshot{}
 	s.undoStack = s.undoStack[:len(s.undoStack)-1]
 	s.redoStack = nil
@@ -1775,6 +1843,10 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 	if edit := snap.text; edit != nil {
 		doc := *s.doc
 		before = doc.Blocks[edit.index]
+		edit.apply(&doc)
+		s.doc = &doc
+	} else if edit := snap.splice; edit != nil {
+		doc := *s.doc
 		edit.apply(&doc)
 		s.doc = &doc
 	} else {

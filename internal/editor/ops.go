@@ -5063,7 +5063,9 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 
 	// Empty list or quote item: outdent or demote to paragraph instead of splitting.
 	if len(r) == 0 && (b.Kind.IsList() || b.Kind == model.BlockQuote || b.Kind == model.BlockCallout) {
-		pushUndoOnce()
+		if !pushedUndo {
+			s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
+		}
 		if b.Kind.IsList() && b.Indent > 0 {
 			b.Indent--
 		} else {
@@ -5081,10 +5083,15 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 		return s.enterOnFoldedHeading(idx)
 	}
 
+	pushSplit := func(left, right model.BlockID) {
+		if !pushedUndo {
+			s.pushUndoSnapshot(s.captureSpliceUndo(idx, 1, left, right))
+		}
+	}
 	// Keep the existing block's ID, annotations and metadata with its content.
 	if !s.hasNonEmptySelection() && caretRune == 0 && len(r) > 0 && b.Kind != model.BlockQuote {
-		pushUndoOnce()
 		blank := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}
+		pushSplit(blank.ID, b.ID)
 		if b.Kind.IsList() {
 			blank.Kind = b.Kind
 			blank.ListIndex, b.ListIndex = b.ListIndex, 0
@@ -5094,20 +5101,24 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 		if b.Kind.IsList() || b.Kind == model.BlockParagraph {
 			blank.Indent = b.Indent
 		}
-		s.spliceBlocks(idx, idx, []model.Block{blank})
+		s.spliceTypingBlocks(idx, idx, blank)
 		s.FocusBlock(idx + 1)
 		s.markDirty()
 		return true
 	}
 	if b.Kind == model.BlockQuote && len(r) > 0 && !s.hasNonEmptySelection() {
-		pushUndoOnce()
 		if caretRune == len(r) && r[caretRune-1] == '\n' && !spanHasInlineImageAt(b.Spans, caretRune-1, caretRune) {
+			blank := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}
+			pushSplit(b.ID, blank.ID)
 			b.Spans = sliceSpans(b.Spans, 0, caretRune-1)
 			b.CleanSource = ""
 			b.Dirty = true
-			s.spliceBlocks(idx+1, idx+1, []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}})
+			s.spliceTypingBlocks(idx+1, idx+1, blank)
 			s.FocusBlock(idx + 1)
 		} else {
+			if !pushedUndo {
+				s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
+			}
 			caretRune = snapSplitOutsideInlineImage(b.Spans, caretRune)
 			b.Spans = spliceSpansByTextEdit(b.Spans, string(r), string(r[:caretRune])+"\n"+string(r[caretRune:]))
 			b.Dirty = true
@@ -5121,7 +5132,8 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 	}
 
 	// Split block into [idx] and [idx+1].
-	pushUndoOnce()
+	nextID := model.NewBlockID()
+	pushSplit(b.ID, nextID)
 	caretRune = snapSplitOutsideInlineImage(b.Spans, caretRune)
 	leftSpans := sliceSpans(b.Spans, 0, caretRune)
 	rightSpans := sliceSpans(b.Spans, caretRune, len(r))
@@ -5144,13 +5156,13 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 	b.CleanSource = ""
 
 	newBlk := model.Block{
-		ID:     model.NewBlockID(),
+		ID:     nextID,
 		Kind:   nextKind,
 		Indent: nextIndent,
 		Spans:  rightSpans,
 		Dirty:  true,
 	}
-	s.spliceBlocks(idx+1, idx+1, []model.Block{newBlk})
+	s.spliceTypingBlocks(idx+1, idx+1, newBlk)
 	s.focusedBlock = idx + 1
 	s.selAnchor = Position{Block: idx + 1, Offset: 0}
 	s.selHead = s.selAnchor
@@ -5186,10 +5198,11 @@ func (s *Session) handleShiftEnterOnBlock(idx int, text string, caretRune int) b
 	s.firstLineDeleteArmed = false
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
+	before, rev := *b, s.docRev
 	pushedUndo := false
 	pushUndoOnce := func() {
 		if !pushedUndo {
-			s.pushUndo()
+			s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 			pushedUndo = true
 		}
 	}
@@ -5266,6 +5279,7 @@ func (s *Session) handleShiftEnterOnBlock(idx int, text string, caretRune int) b
 	s.selSyncPending = true
 	s.multiSelFocusPending = false
 	s.markDirty()
+	s.reuseTextEditIndexes(idx, b, before, rev)
 	return true
 }
 
@@ -5290,10 +5304,12 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	s.firstLineDeleteArmed = false
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
+	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
+	before, rev := *b, s.docRev
 	pushedUndo := false
 	pushUndoOnce := func() {
 		if !pushedUndo {
-			s.pushUndo()
+			s.pushUndoSnapshot(s.captureLineUndo(blockIdx, key))
 			pushedUndo = true
 		}
 	}
@@ -5314,7 +5330,6 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 		}
 	}
 
-	key := tableCellKey{BlockID: b.ID, Row: rIdx, Col: cIdx}
 	codeEdge := bui.RichCodeEdgeNone
 	if !hadSel {
 		if st, ok := s.tableInputs[key]; ok && st != nil {
@@ -5376,6 +5391,7 @@ func (s *Session) handleShiftEnterOnTableCell(blockIdx, rIdx, cIdx int, blockID 
 	s.selSyncPending = true
 	s.multiSelFocusPending = false
 	s.markDirty()
+	s.reuseTextEditIndexes(blockIdx, b, before, rev)
 	return true
 }
 
@@ -5408,7 +5424,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 	// Code block at offset 0: demote if empty, else move to previous block.
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		if text == "" {
-			s.pushUndo()
+			s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 			b.Kind = model.BlockParagraph
 			b.Language = ""
 			b.Code = ""
@@ -5430,7 +5446,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 
 	// Demote styled blocks / outdent lists and nested quotes first.
 	if b.Kind == model.BlockQuote && b.QuoteDepth > 1 {
-		s.pushUndo()
+		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 		b.QuoteDepth--
 		b.Dirty = true
 		b.CleanSource = ""
@@ -5438,7 +5454,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 		return true
 	}
 	if b.Kind.IsHeading() || b.Kind == model.BlockQuote || b.Kind == model.BlockCallout {
-		s.pushUndo()
+		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 		b.Kind = model.BlockParagraph
 		b.QuoteDepth = 0
 		b.Callout = ""
@@ -5448,7 +5464,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 		return true
 	}
 	if b.Kind.IsList() {
-		s.pushUndo()
+		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 		if b.Indent > 0 {
 			b.Indent--
 		} else {
@@ -5460,7 +5476,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 		return true
 	}
 	if b.Indent > 0 {
-		s.pushUndo()
+		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 		b.Indent--
 		b.Dirty = true
 		b.CleanSource = ""
@@ -5499,12 +5515,12 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 		return true
 	}
 	prev := &s.doc.Blocks[idx-1]
-	s.pushUndo()
 
 	// If prev is divider or image or table, remove empty current block or focus prev.
 	if prev.Kind == model.BlockDivider || prev.Kind == model.BlockImage || prev.Kind == model.BlockTable || prev.Kind == model.BlockCode {
 		if b.PlainText() == "" {
-			s.spliceBlocks(idx, idx+1, nil)
+			s.pushUndoSnapshot(s.captureSpliceUndo(idx, 1))
+			s.spliceTypingBlocks(idx, idx+1)
 			s.FocusBlock(idx - 1)
 			if prev.Kind == model.BlockTable || prev.Kind == model.BlockCode {
 				s.selAnchor.Offset = len([]rune(s.doc.Blocks[idx-1].PlainText()))
@@ -5513,10 +5529,12 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 			s.markDirty()
 			return true
 		}
+		s.pushUndoSnapshot(s.captureLineUndo(idx, tableCellKey{}))
 		return false
 	}
 
 	// Merge current block into prev.
+	s.pushUndoSnapshot(s.captureSpliceUndo(idx-1, 2, prev.ID))
 	prevLen := len([]rune(prev.PlainText()))
 	var merged []model.Span
 	merged = append(merged, prev.Spans...)
@@ -5524,7 +5542,7 @@ func (s *Session) handleBackspaceOnBlock(idx int, text string, caretRune int) bo
 	prev.Spans = normalizeSpans(merged)
 	prev.Dirty = true
 	prev.CleanSource = ""
-	s.spliceBlocks(idx, idx+1, nil)
+	s.spliceTypingBlocks(idx, idx+1)
 	s.focusedBlock = idx - 1
 	s.selAnchor = Position{Block: idx - 1, Offset: prevLen}
 	s.selHead = s.selAnchor
@@ -5548,6 +5566,16 @@ func (s *Session) ConfirmFirstLineDelete() bool {
 	s.selSyncPending = true
 	s.markDirty()
 	return true
+}
+
+// Typing inserts one fresh block or removes one existing block. These
+// callers keep no pointers into the shifted tail and never empty the doc.
+func (s *Session) spliceTypingBlocks(start, end int, insert ...model.Block) {
+	after := s.syncFoldTailsBeforeSplice(start, end, insert)
+	s.doc.Blocks = slices.Replace(s.doc.Blocks, start, end, insert...)
+	if after != nil {
+		after()
+	}
 }
 
 func (s *Session) spliceBlocks(start, end int, insert []model.Block) {
