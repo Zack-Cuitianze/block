@@ -461,6 +461,118 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 	}
 }
 
+// A long unbroken token is particularly expensive for Core Text to
+// rewrap. Dense Han paragraphs have a different cost: attaching a font
+// to every run. In the default body font those ideographs keep the same
+// advance when bold, so measure the rows once and style visible rows only.
+type readParagraph struct {
+	flow    richFlow
+	rows    []ui.TextLine
+	painted []*ui.TextLayout
+}
+
+const readBatchLines = 2
+
+func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
+	if runtime.GOOS != "darwin" || font.Family != theme.DefaultEditorFontStack() || font.Weight != theme.WeightRegular || !canFlow(text, spans) {
+		return false
+	}
+	if len(spans) <= denseSpanCount {
+		for _, r := range text {
+			if r <= ' ' || r >= 127 {
+				return false
+			}
+		}
+		simple, _ := flowScript(text)
+		return simple
+	}
+	for _, r := range text {
+		if r < 0x4e00 || r > 0x9fff {
+			return false
+		}
+	}
+	for _, sp := range spans {
+		if sp.Font != "" || sp.Features != "" || sp.Size != 0 || sp.BaselineShift != 0 || sp.PaddingX != 0 ||
+			sp.PaddingY != 0 || sp.Italic || sp.Weight != 0 && sp.Weight != 600 {
+			return false
+		}
+	}
+	return true
+}
+
+func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width float32) {
+	*q = readParagraph{}
+	f := &q.flow
+	f.sync(text, spans, font, width)
+	if len(spans) <= denseSpanCount {
+		for f.end < len(text) {
+			f.extend()
+		}
+		return
+	}
+	lay := ui.ShapeText(text, font, width)
+	_, f.height = lay.Size()
+	q.rows = lay.Lines()
+	q.painted = make([]*ui.TextLayout, (len(q.rows)+readBatchLines-1)/readBatchLines)
+}
+
+func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
+	f := &q.flow
+	if len(q.rows) == 0 {
+		f.paint(p, r, color)
+		return
+	}
+	vis := p.Visible()
+	first := sort.Search(len(q.rows), func(i int) bool {
+		return r.Y+q.rows[i].Rect.Y+q.rows[i].Rect.H >= vis.Y
+	})
+	for k := first / readBatchLines; k < len(q.painted); k++ {
+		row := q.rows[k*readBatchLines]
+		if r.Y+row.Rect.Y >= vis.Y+vis.H {
+			break
+		}
+		if q.painted[k] == nil {
+			// Every admitted character occupies one UTF-16 unit and three
+			// UTF-8 bytes. Batches begin and end on complete native rows.
+			end := len(f.text)
+			if next := (k + 1) * readBatchLines; next < len(q.rows) {
+				end = q.rows[next].Start * 3
+			}
+			q.painted[k] = ui.ShapeRichTextWith(f.slice(row.Start*3, end), f.font, ui.TextShape{Width: f.width})
+		}
+		p.TextLayout(q.painted[k], r.X, r.Y+row.Rect.Y, color)
+	}
+}
+
+// ReadParagraph takes immutable display runs. Interactive links and
+// decoration layers continue to use the host's native rich text element.
+func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32) (ui.Element, bool) {
+	if width <= 0 || len(spans) == 0 {
+		return ui.Element{}, false
+	}
+	q := ui.Local(owner, "read-paragraph", func() readParagraph { return readParagraph{} })
+	f := &q.flow
+	if f.width != width || f.font != font || f.epoch != theme.FontEpoch() || f.text != text ||
+		len(f.spans) != len(spans) || &f.spans[0] != &spans[0] {
+		if !canReadInParts(text, spans, font) {
+			return ui.Element{}, false
+		}
+		q.layout(text, spans, font, width)
+	}
+	box := ui.Box(c.Key("read-paragraph")).FillWidth().Height(f.height).Role(ui.RoleText).Label(text)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 {
+			return
+		}
+		if r.W != f.width {
+			q.layout(text, spans, font, r.W)
+			c.Invalidate()
+		}
+		q.paint(p, r, color)
+	})
+	return box, true
+}
+
 func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor RichDecorOptions) {
 	pos := decor.CaretPos
 	if s.flow == nil {

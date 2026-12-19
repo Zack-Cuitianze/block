@@ -1647,17 +1647,22 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 		} else {
 			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
+			bands := s.blockHighlightBands(idx, b, pal, true)
+			inParts := false
+			if len(plain) >= 8192 && b.Kind == model.BlockParagraph && !interactiveLinks && !isDecorated && len(runs.code) == 0 && len(bands) == 0 {
+				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
+				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false))
+			}
 			if interactiveLinks {
 				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 				rt.Children(func() {
 					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
-			} else {
+			} else if !inParts {
 				rt = ui.RichText(c.Key("rt"), runs.render...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
-			bands := s.blockHighlightBands(idx, b, pal, true)
 			codeRanges := runs.code
 			var pathLinks []bui.RichLinkRange
 			cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
@@ -1914,6 +1919,17 @@ func spanLinkAtOffset(b *model.Block, off int) string {
 	return ""
 }
 
+func (s *Session) initialTextWidth(b *model.Block, decorated bool) float32 {
+	if r, ok := s.blockTextRect(b.ID); ok {
+		return r.W
+	}
+	if !decorated && !s.embedded && !s.notePreview && !s.minimal &&
+		(b.Kind == model.BlockParagraph || b.Kind.IsHeading()) && b.Indent == 0 && b.QuoteDepth == 0 {
+		return min(s.standardWidth(), s.viewportWidth-s.leftContentGutter()-s.rightContentInset())
+	}
+	return 0
+}
+
 func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
 	pal := theme.Ocean()
 	origPlain := b.PlainText()
@@ -1993,12 +2009,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 
 		var initialWidth float32
 		if len(draft) >= 8192 {
-			if r, ok := s.blockTextRect(b.ID); ok {
-				initialWidth = r.W
-			} else if !isDecorated && !s.embedded && !s.notePreview && !s.minimal &&
-				(b.Kind == model.BlockParagraph || b.Kind.IsHeading()) && b.Indent == 0 && b.QuoteDepth == 0 {
-				initialWidth = min(s.standardWidth(), s.viewportWidth-s.leftContentGutter()-s.rightContentInset())
-			}
+			initialWidth = s.initialTextWidth(b, isDecorated)
 		}
 		in := bui.RichInput(c, st, bui.RichInputOptions{
 			Key:               "input",
