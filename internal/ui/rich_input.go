@@ -2006,6 +2006,8 @@ type richDecorGeometry struct {
 	lay         *ui.TextLayout
 	flow        *richFlow
 	top, bottom float32
+	// Local to one paint layer and its display text, including IME preedit.
+	bytePos, runePos, unitPos int
 }
 
 func (g richDecorGeometry) lines() []ui.TextLine {
@@ -2020,14 +2022,33 @@ func (g richDecorGeometry) caret(text string, pos int, aff ui.TextAffinity) ui.R
 	}
 	return g.lay.CaretAt(ui.TextCaretPosition{Index: runeToUTF16Off(text, pos), Affinity: aff})
 }
-func (g richDecorGeometry) rects(text string, start, end int) []ui.Rect {
+
+// Find hits arrive in rune order. Resume at the last endpoint rather than
+// rescanning the prefix. An overlapping selection or annotation can rewind
+// without changing the paint order.
+func (g *richDecorGeometry) nativeUnits(text string, off int) int {
+	if off < g.runePos {
+		g.bytePos, g.runePos, g.unitPos = 0, 0, 0
+	}
+	for g.runePos < off && g.bytePos < len(text) {
+		r, size := utf8.DecodeRuneInString(text[g.bytePos:])
+		g.bytePos += size
+		g.runePos++
+		g.unitPos += utf16.RuneLen(r)
+	}
+	return g.unitPos
+}
+
+func (g *richDecorGeometry) rects(text string, start, end int) []ui.Rect {
 	if end <= start {
 		return nil
 	}
 	if g.flow != nil {
 		return g.flow.visibleRange(start, end, g.top, g.bottom)
 	}
-	return g.lay.SelectionRects(ui.TextInputRange{Start: runeToUTF16Off(text, start), End: runeToUTF16Off(text, end)})
+	lo := g.nativeUnits(text, start)
+	hi := g.nativeUnits(text, end)
+	return g.lay.SelectionRects(ui.TextInputRange{Start: lo, End: hi})
 }
 
 func (g richDecorGeometry) visibleBands(text string, bands []RichBand, top, bottom float32) []RichBand {
@@ -2058,7 +2079,7 @@ func (g richDecorGeometry) visibleBands(text string, bands []RichBand, top, bott
 	return append(out, bands[last:]...)
 }
 
-func resolveBandLineRects(g richDecorGeometry, text string, spans []ui.Span, bd RichBand) []ui.Rect {
+func resolveBandLineRects(g *richDecorGeometry, text string, spans []ui.Span, bd RichBand) []ui.Rect {
 	raw := g.rects(text, bd.Start, bd.End)
 	return mergeBandLineRects(raw, spans, bd)
 }
@@ -2309,7 +2330,7 @@ func (s *plainBandPainter) paint(p *ui.Painter, r ui.Rect) {
 				s.layout = lay
 			}
 		}
-		s.rects = resolveBandLineRects(richDecorGeometry{lay: lay}, key.text, nil, s.band)
+		s.rects = resolveBandLineRects(&richDecorGeometry{lay: lay}, key.text, nil, s.band)
 		s.width, s.valid = w, true
 	}
 	bandH, chipH := richBandHeights(key.font.Size)
@@ -2466,7 +2487,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 				if bd.End <= bd.Start {
 					continue
 				}
-				paintBandRects(p, r, resolveBandLineRects(g, text, opts.Spans, bd), bd, bandH, chipTargetH)
+				paintBandRects(p, r, resolveBandLineRects(&g, text, opts.Spans, bd), bd, bandH, chipTargetH)
 			}
 		}
 	}
@@ -2508,7 +2529,7 @@ func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richD
 						continue
 					}
 					sub := RichBand{Start: lo, End: hi, Radius: min(bd.Radius, 4), FullLineBand: bd.FullLineBand}
-					for _, sr := range resolveBandLineRects(g, text, opts.Spans, sub) {
+					for _, sr := range resolveBandLineRects(&g, text, opts.Spans, sub) {
 						h := min(bandH, sr.H)
 						if bd.FullLineBand {
 							h = max(sr.H-1, chipTargetH+2)

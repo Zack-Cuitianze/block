@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"unicode/utf8"
 
 	"block/internal/media"
 	"block/internal/model"
@@ -22,38 +23,30 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return false
 	}
-	md := s.SelectedMarkdown()
+	var table tableClipboardSelection
+	md := s.selectedMarkdown(&table)
 	if md == "" {
 		return false
+	}
+	if table.inline != nil {
+		return s.writeInlineSpansClipboard(svc, md, table.inline)
+	}
+	if len(table.grid) != 0 {
+		return s.writeTableCellsClipboard(svc, table.plain, md, table.grid)
 	}
 	a, b := s.orderedSelection()
 	if a.Block == b.Block && a.Block >= 0 && a.Block < len(s.doc.Blocks) {
 		blk := &s.doc.Blocks[a.Block]
-		rlen := s.blockSelectionLen(a.Block)
-		whole := a.Offset == 0 && b.Offset >= rlen
 
 		// Single-block partial/full selection inside editable code or raw HTML stays clean plain text.
 		if (blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML) && !s.isPreviewOnlyCodeBlock(a.Block) {
 			return s.writeClipboardContent(svc, md, "", "", nil, nil)
 		}
 
-		// Single-cell table or single rich-text inline selection: emit inline HTML without wrapping <p>.
-		if blk.Kind == model.BlockTable && blk.Table != nil {
-			singleCellActive := s.tableActiveBlock == blk.ID && !s.hasWholeAtomicSelection()
-			if !whole || singleCellActive {
-				if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
-					spans := sliceSpansForClipboard(blk.Table.Rows[row][col].Spans, relLo, relHi)
-					return s.writeInlineSpansClipboard(svc, md, spans)
-				}
-			}
-			if !whole {
-				if grid := extractTableMultiCellGrid(blk.Table, a.Offset, b.Offset); len(grid) > 0 {
-					return s.writeTableCellsClipboard(svc, serializeTableMultiCellPlain(blk.Table, a.Offset, b.Offset), md, grid)
-				}
-			}
-		} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider && !s.isPreviewOnlyCodeBlock(a.Block) {
+		// Inline selections have no enclosing paragraph in rich targets.
+		if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider && !s.isPreviewOnlyCodeBlock(a.Block) {
 			spans := sliceSpansForClipboard(blk.Spans, a.Offset, b.Offset)
-			if whole && hasInlineImageSpan(spans) {
+			if a.Offset == 0 && b.Offset >= s.blockSelectionLen(a.Block) && hasInlineImageSpan(spans) {
 				cp := blk.Clone()
 				cp.ID = model.NewBlockID()
 				return s.writeRichClipboard(svc, md, &model.Doc{Blocks: []model.Block{cp}, TrailingLine: "\n"})
@@ -154,84 +147,82 @@ func decodeBlockTableCellsHTML(htmlRaw string) ([][]model.TableCell, bool) {
 	return rows, true
 }
 
-func extractTableMultiCellGrid(tbl *model.TableData, startRune, endRune int) [][]model.TableCell {
+type tableClipboardSelection struct {
+	inline []model.Span
+	plain  string
+	grid   [][]model.TableCell
+}
+
+// Text formats include only touched cells. The rich grid additionally pads
+// partial first and last rows, so its empty slots cannot be used to emit TSV.
+func serializeTableMultiCellMarkdown(tbl *model.TableData, startRune, endRune int, codec model.MarkdownCodec, clipboard *tableClipboardSelection) string {
 	if tbl == nil || startRune >= endRune {
-		return nil
+		return ""
 	}
 	type cellEntry struct {
-		row   int
-		col   int
-		spans []model.Span
-		align model.ColAlign
-		tint  model.TableTint
+		row, col int
+		cell     model.TableCell
 	}
 	var entries []cellEntry
-	minRow, maxRow := -1, -1
+	var md, plain strings.Builder
 	minCol, maxCol := -1, -1
-	pos := 0
-	for rIdx, r := range tbl.Rows {
-		for cIdx, cell := range r {
-			clen := len([]rune(cell.PlainText()))
-			cStart, cEnd := pos, pos+clen
-			touched := false
-			var sub []model.Span
-			if clen > 0 {
-				ovLo := max(startRune, cStart) - cStart
-				ovHi := min(endRune, cEnd) - cStart
-				if ovLo < ovHi {
-					touched = true
-					sub = sliceSpansForClipboard(cell.Spans, ovLo, ovHi)
-				}
-			} else if startRune <= cStart && cStart <= endRune {
-				touched = true
+	lastRow, pos := -1, 0
+	for rIdx, row := range tbl.Rows {
+		if pos > endRune {
+			break
+		}
+		for cIdx, cell := range row {
+			// An empty cell at the end boundary still belongs to the selection.
+			if pos > endRune {
+				break
 			}
-			if touched {
-				if minRow < 0 || rIdx < minRow {
-					minRow = rIdx
+			n := utf8.RuneCountInString(cell.PlainText())
+			lo, hi := max(startRune-pos, 0), min(endRune-pos, n)
+			if lo < hi || (n == 0 && startRune <= pos) {
+				sub := sliceSpansForClipboard(cell.Spans, lo, hi)
+				if lastRow >= 0 {
+					sep := byte('\t')
+					if lastRow != rIdx {
+						sep = '\n'
+					}
+					md.WriteByte(sep)
+					if clipboard != nil {
+						plain.WriteByte(sep)
+					}
 				}
-				if rIdx > maxRow {
-					maxRow = rIdx
+				lastRow = rIdx
+				raw := model.PlainTextOfSpans(sub)
+				md.WriteString(sanitizeTableCellTSV(serializeInlineMarkdownWithText(sub, raw, codec)))
+				if clipboard != nil {
+					plain.WriteString(sanitizeTableCellTSV(raw))
+					if minCol < 0 || cIdx < minCol {
+						minCol = cIdx
+					}
+					maxCol = max(maxCol, cIdx)
+					entries = append(entries, cellEntry{rIdx, cIdx, model.TableCell{
+						Spans: sub, Align: cell.Align, Tint: cell.Tint,
+					}})
 				}
-				if minCol < 0 || cIdx < minCol {
-					minCol = cIdx
-				}
-				if cIdx > maxCol {
-					maxCol = cIdx
-				}
-				entries = append(entries, cellEntry{
-					row:   rIdx,
-					col:   cIdx,
-					spans: sub,
-					align: cell.Align,
-					tint:  cell.Tint,
-				})
 			}
-			pos = cEnd
-			if cIdx+1 < len(r) {
-				pos++ // '\t'
+			pos += n
+			if cIdx+1 < len(row) {
+				pos++ // tab
 			}
 		}
-		if rIdx+1 < len(tbl.Rows) {
-			pos++ // '\n'
+		pos++ // newline between rows
+	}
+	if len(entries) > 0 {
+		firstRow := entries[0].row
+		grid := make([][]model.TableCell, lastRow-firstRow+1)
+		for r := range grid {
+			grid[r] = make([]model.TableCell, maxCol-minCol+1)
 		}
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	numRows := maxRow - minRow + 1
-	numCols := maxCol - minCol + 1
-	grid := make([][]model.TableCell, numRows)
-	for r := range grid {
-		grid[r] = make([]model.TableCell, numCols)
-	}
-	for _, e := range entries {
-		grid[e.row-minRow][e.col-minCol] = model.TableCell{
-			Spans: e.spans,
-			Align: e.align,
-			Tint:  e.tint,
+		for _, e := range entries {
+			grid[e.row-firstRow][e.col-minCol] = e.cell
 		}
+		clipboard.plain, clipboard.grid = plain.String(), grid
 	}
-	return grid
+	return md.String()
 }
 
 func (s *Session) pasteTableCellsGrid(srcRows [][]model.TableCell) bool {

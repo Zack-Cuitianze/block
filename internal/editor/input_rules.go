@@ -576,9 +576,25 @@ type inlineRuleResult struct {
 	imageTitle string
 }
 
-func applyInlineInputRules(spans []model.Span, caretRune, insLen int, allowImageBlock bool) inlineRuleResult {
-	plain := model.PlainTextOfSpans(spans)
-	r := []rune(plain)
+// Share the inserted text with block and cell rules. Only a replacement
+// changes the rune positions seen by the next rule in the chain.
+func applySpanInputRules(spans []model.Span, r []rune, caret, insStart, insLen int, allowImageBlock bool) inlineRuleResult {
+	converted := false
+	if next, pos, ok := applyEmojiShortcodeOnSpans(spans, r, caret); ok {
+		spans, caret, converted = next, pos, true
+		r = []rune(model.PlainTextOfSpans(spans))
+	}
+	if next, pos, ok := applySmartTypographyOnSpans(spans, r, caret, insStart, insLen); ok {
+		spans, caret, converted = next, pos, true
+		r = []rune(model.PlainTextOfSpans(spans))
+	}
+	if res := applyInlineInputRules(spans, r, caret, insLen, allowImageBlock); res.changed || res.toImage {
+		return res
+	}
+	return inlineRuleResult{spans: spans, caret: caret, changed: converted}
+}
+
+func applyInlineInputRules(spans []model.Span, r []rune, caretRune, insLen int, allowImageBlock bool) inlineRuleResult {
 	n := len(r)
 	if n == 0 {
 		return inlineRuleResult{spans: spans, caret: 0}
@@ -1703,12 +1719,10 @@ func runesEqual(a, b []rune) bool {
 	return true
 }
 
-func applySmartTypographyOnSpans(spans []model.Span, caretRune, insStart, insLen int) ([]model.Span, int, bool) {
+func applySmartTypographyOnSpans(spans []model.Span, r []rune, caretRune, insStart, insLen int) ([]model.Span, int, bool) {
 	if insLen <= 0 {
 		return spans, caretRune, false
 	}
-	plain := model.PlainTextOfSpans(spans)
-	r := []rune(plain)
 	n := len(r)
 	if n == 0 {
 		return spans, caretRune, false
@@ -1765,13 +1779,15 @@ func applySmartTypographyOnSpans(spans []model.Span, caretRune, insStart, insLen
 	}
 
 	// Multi-character commit (IME / whole-string Type): O(N) single-pass scan over [scanStart, curCaret).
-	scanStart := max(insStart-3, 0)
+	// An emoji replacement may have shortened the text before an IME
+	// commit's original insertion point.
+	scanStart := min(max(insStart-3, 0), curCaret)
 	prot := buildLiteralProtectedMask(curSpans, r, curCaret, true)
 
 	// Zero-overhead streaming fast path when the entire block/cell is a single span (no cross-span edits possible).
 	if len(curSpans) == 1 {
 		var sb strings.Builder
-		sb.Grow(len(plain))
+		sb.Grow(len(curSpans[0].Text))
 		matchedAny := false
 		delta := 0
 		if scanStart > 0 {
@@ -2045,9 +2061,7 @@ var emojiShortcodes = map[string]string{
 	"red_circle": "🔴", "orange_circle": "🟠", "yellow_circle": "🟡", "green_circle": "🟢", "blue_circle": "🔵", "purple_circle": "🟣",
 }
 
-func applyEmojiShortcodeOnSpans(spans []model.Span, caretRune int) ([]model.Span, int, bool) {
-	plain := model.PlainTextOfSpans(spans)
-	r := []rune(plain)
+func applyEmojiShortcodeOnSpans(spans []model.Span, r []rune, caretRune int) ([]model.Span, int, bool) {
 	n := len(r)
 	if caretRune <= 0 || caretRune > n {
 		caretRune = n
@@ -2112,8 +2126,7 @@ func leadingListIndent(rawPrefix string) int {
 	return min(levels+spaces/2, 8)
 }
 
-func matchQuotePrefixDepth(rawPrefix string) (int, bool) {
-	r := []rune(rawPrefix)
+func matchQuotePrefixDepth(r []rune) (int, bool) {
 	if len(r) == 0 {
 		return 0, false
 	}
@@ -2900,17 +2913,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 
 	if mayTriggerInputRule(newText, finalCaret, newLen, insLen) {
 		beforeConvertSpans = cloneSpansSlice(cell.Spans)
-		if nextSpans, nextCaret, ok := applyEmojiShortcodeOnSpans(cell.Spans, finalCaret); ok {
-			cell.Spans = nextSpans
-			finalCaret = nextCaret
-			converted = true
-		}
-		if nextSpans, nextCaret, ok := applySmartTypographyOnSpans(cell.Spans, finalCaret, insStart, insLen); ok {
-			cell.Spans = nextSpans
-			finalCaret = nextCaret
-			converted = true
-		}
-		if res := applyInlineInputRules(cell.Spans, finalCaret, insLen, false); res.changed {
+		if res := applySpanInputRules(cell.Spans, []rune(newText), finalCaret, insStart, insLen, false); res.changed {
 			cell.Spans = res.spans
 			finalCaret = res.caret
 			finalEdge = res.codeEdge

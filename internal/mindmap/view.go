@@ -1102,23 +1102,47 @@ func (st *BlockState) boxSelectResult(additive bool) (int, map[int]bool) {
 	wx0, wy0 := st.Camera.ScreenToWorld(sr.X, sr.Y)
 	wx1, wy1 := st.Camera.ScreenToWorld(sr.X+sr.W, sr.Y+sr.H)
 
-	var hits []*Node
-	var walk func(n *Node)
-	walk = func(n *Node) {
+	var hits, folded []*Node
+	var set map[int]bool
+	primaryExists := false
+	checkOld := additive && (len(st.SelectedIDs) > 0 || st.SelectedID != 0)
+	var walk func(n *Node, visible bool)
+	walk = func(n *Node, visible bool) {
 		if n == nil {
 			return
 		}
-		if n.X+n.W >= wx0 && n.X <= wx1 && n.Y+n.H/2 >= wy0 && n.Y-n.H/2 <= wy1 {
+		// Match FindByID for the old selection, including folded descendants
+		// but excluding virtual nodes. Only visible nodes can be new hits.
+		if checkOld && !n.Virtual {
+			if _, ok := st.SelectedIDs[n.ID]; ok {
+				if set == nil {
+					set = make(map[int]bool, len(st.SelectedIDs))
+				}
+				set[n.ID] = true
+			}
+			if n.ID == st.SelectedID && st.SelectedID != 0 {
+				primaryExists = true
+			}
+			checkOld = len(set) < len(st.SelectedIDs) || (len(set) == 0 && !primaryExists && st.SelectedID != 0)
+		}
+		if visible && n.X+n.W >= wx0 && n.X <= wx1 && n.Y+n.H/2 >= wy0 && n.Y-n.H/2 <= wy1 {
 			hits = append(hits, n)
 		}
-		if n.Folded {
+		if visible && n.Folded {
+			// Defer potentially large hidden branches until a hit needs them.
+			if checkOld && len(n.Children) != 0 {
+				folded = append(folded, n)
+			}
 			return
 		}
 		for _, ch := range n.Children {
-			walk(ch)
+			if !visible && !checkOld {
+				break
+			}
+			walk(ch, visible)
 		}
 	}
-	walk(st.Root)
+	walk(st.Root, true)
 
 	if !additive {
 		switch len(hits) {
@@ -1142,13 +1166,21 @@ func (st *BlockState) boxSelectResult(additive bool) (int, map[int]bool) {
 	if len(hits) == 0 {
 		return st.SelectedID, st.SelectedIDs
 	}
-	set := make(map[int]bool, len(st.SelectedIDs)+len(hits)+1)
-	for id := range st.SelectedIDs {
-		if st.Root.FindByID(id) != nil {
-			set[id] = true
+	for _, parent := range folded {
+		if !checkOld {
+			break
+		}
+		for _, ch := range parent.Children {
+			if !checkOld {
+				break
+			}
+			walk(ch, false)
 		}
 	}
-	if len(set) == 0 && st.SelectedID != 0 && st.Root.FindByID(st.SelectedID) != nil {
+	if set == nil {
+		set = make(map[int]bool, len(hits)+1)
+	}
+	if len(set) == 0 && primaryExists {
 		set[st.SelectedID] = true
 	}
 	for _, n := range hits {
@@ -3494,7 +3526,7 @@ func (st *BlockState) CloseFind() {
 }
 
 func (st *BlockState) recomputeFind(expandAndCenter bool) {
-	matches := FindMatches(st.Root, st.FindQuery)
+	matches := findMatches(st.Root, st.FindQuery, expandAndCenter)
 	if len(matches) == 0 {
 		st.FindMatchIDs = nil
 		st.FindMatchSet = nil
@@ -3506,9 +3538,6 @@ func (st *BlockState) recomputeFind(expandAndCenter bool) {
 	for i, m := range matches {
 		ids[i] = m.ID
 		set[m.ID] = true
-		if expandAndCenter {
-			ExpandAncestors(m)
-		}
 	}
 	st.FindMatchIDs = ids
 	st.FindMatchSet = set

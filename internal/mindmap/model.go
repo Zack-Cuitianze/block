@@ -342,6 +342,10 @@ func ExpandAncestors(n *Node) {
 
 // FindMatches returns all nodes whose Text or Link matches query (case-insensitive) in DFS order.
 func FindMatches(root *Node, query string) []*Node {
+	return findMatches(root, query, false)
+}
+
+func findMatches(root *Node, query string, expand bool) []*Node {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if root == nil || q == "" {
 		return nil
@@ -352,8 +356,13 @@ func FindMatches(root *Node, query string) []*Node {
 		if strings.Contains(strings.ToLower(x.Text), q) || strings.Contains(strings.ToLower(x.Link), q) {
 			hits = append(hits, x)
 		}
+		// Count only descendant hits. Matching a folded topic alone must not open it.
+		beforeChildren := len(hits)
 		for _, ch := range x.Children {
 			walk(ch)
+		}
+		if expand && len(hits) > beforeChildren {
+			x.Folded = false
 		}
 	}
 	walk(root)

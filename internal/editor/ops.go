@@ -233,7 +233,7 @@ func (s *Session) SelectedDoc() *model.Doc {
 		lo, hi := s.selectionSpanRange(idx, a, b)
 		if cur.Kind == model.BlockTable && cur.Table != nil && !(lo == 0 && hi == curLen) {
 			if lo < hi {
-				cellMD := serializeTableMultiCellMarkdown(cur.Table, lo, hi, s.codec)
+				cellMD := serializeTableMultiCellMarkdown(cur.Table, lo, hi, s.codec, nil)
 				if strings.Trim(cellMD, "\t\n ") != "" {
 					for _, rowLine := range strings.Split(cellMD, "\n") {
 						lineText := strings.ReplaceAll(rowLine, "\t", "  ")
@@ -268,26 +268,31 @@ func (s *Session) SelectedDoc() *model.Doc {
 }
 
 func (s *Session) SelectedMarkdown() string {
+	return s.selectedMarkdown(nil)
+}
+
+func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return ""
 	}
 	a, b := s.orderedSelection()
 	if a.Block == b.Block {
 		blk := &s.doc.Blocks[a.Block]
-		rlen := s.blockSelectionLen(a.Block)
-		whole := a.Offset == 0 && b.Offset >= rlen
+		whole := a.Offset == 0 && b.Offset >= s.blockSelectionLen(a.Block)
 
 		if blk.Kind == model.BlockTable && blk.Table != nil {
-			singleCellActive := s.tableActiveBlock == blk.ID && !s.hasWholeAtomicSelection()
-			if !whole || singleCellActive {
+			if !whole || s.isSingleCellTableActive(blk) {
 				if row, col, relLo, relHi, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 					spans := sliceSpansForClipboard(blk.Table.Rows[row][col].Spans, relLo, relHi)
+					if clipboard != nil {
+						clipboard.inline = spans
+					}
 					return serializeInlineBlockMarkdown(spans, s.codec)
 				}
 			}
 			if !whole {
 				// Partial multi-cell table slice preserves cell inline formatting across tabs/newlines.
-				return serializeTableMultiCellMarkdown(blk.Table, a.Offset, b.Offset, s.codec)
+				return serializeTableMultiCellMarkdown(blk.Table, a.Offset, b.Offset, s.codec, clipboard)
 			}
 		}
 
@@ -436,10 +441,10 @@ func splitInlineSpansForCopy(spans []model.Span) [][]model.Span {
 }
 
 func serializeInlineBlockMarkdown(spans []model.Span, codec model.MarkdownCodec) string {
-	if len(spans) == 0 {
-		return ""
-	}
-	rawText := model.PlainTextOfSpans(spans)
+	return serializeInlineMarkdownWithText(spans, model.PlainTextOfSpans(spans), codec)
+}
+
+func serializeInlineMarkdownWithText(spans []model.Span, rawText string, codec model.MarkdownCodec) string {
 	if rawText == "" {
 		return ""
 	}
@@ -474,56 +479,6 @@ func sanitizeTableCellTSV(s string) string {
 		return s
 	}
 	return strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ").Replace(s)
-}
-
-func serializeTableMultiCellMarkdown(tbl *model.TableData, startRune, endRune int, codec model.MarkdownCodec) string {
-	return serializeTableMultiCell(tbl, startRune, endRune, func(spans []model.Span) string {
-		return serializeInlineBlockMarkdown(spans, codec)
-	})
-}
-
-// serializeTableMultiCellPlain mirrors serializeTableMultiCellMarkdown without inline Markdown markers.
-func serializeTableMultiCellPlain(tbl *model.TableData, startRune, endRune int) string {
-	return serializeTableMultiCell(tbl, startRune, endRune, model.PlainTextOfSpans)
-}
-
-func serializeTableMultiCell(tbl *model.TableData, startRune, endRune int, cellText func([]model.Span) string) string {
-	if tbl == nil || startRune >= endRune {
-		return ""
-	}
-	var rowLines []string
-	pos := 0
-	for rIdx, r := range tbl.Rows {
-		var cellParts []string
-		rowTouched := false
-		for cIdx, cell := range r {
-			clen := len([]rune(cell.PlainText()))
-			cStart, cEnd := pos, pos+clen
-			if clen > 0 {
-				ovLo := max(startRune, cStart) - cStart
-				ovHi := min(endRune, cEnd) - cStart
-				if ovLo < ovHi {
-					rowTouched = true
-					sub := sliceSpansForClipboard(cell.Spans, ovLo, ovHi)
-					cellParts = append(cellParts, sanitizeTableCellTSV(cellText(sub)))
-				}
-			} else if startRune <= cStart && cStart <= endRune {
-				rowTouched = true
-				cellParts = append(cellParts, "")
-			}
-			pos = cEnd
-			if cIdx+1 < len(r) {
-				pos++ // '\t'
-			}
-		}
-		if rowTouched {
-			rowLines = append(rowLines, strings.Join(cellParts, "\t"))
-		}
-		if rIdx+1 < len(tbl.Rows) {
-			pos++ // '\n'
-		}
-	}
-	return strings.Join(rowLines, "\n")
 }
 
 func sliceTableSelection(blk *model.Block, startRune, endRune int) (model.Block, bool) {
@@ -4436,7 +4391,8 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		}
 
 		// Check trailing space/fullwidth-space block-level Markdown input rules.
-		if nextIdx, nextCaret, ok := s.trySpaceInputRule(idx, newText, caretHint, insLen); ok {
+		runes := []rune(newText)
+		if nextIdx, nextCaret, ok := s.trySpaceInputRule(idx, runes, caretHint, insLen); ok {
 			s.focusedBlock = clampInt(nextIdx, 0, len(s.doc.Blocks)-1)
 			s.selAnchor = Position{Block: s.focusedBlock, Offset: nextCaret}
 			s.selHead = s.selAnchor
@@ -4455,50 +4411,26 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		// Block rules consume their markers. Only inline formatting can be reverted by Backspace.
 		beforeSpans := cloneSpansSlice(b.Spans)
 		rawCaret := clampInt(caretHint, 0, newLen)
-		curCaret := rawCaret
-		converted := false
-		finalEdge := bui.RichCodeEdgeNone
-		var nextClearMask model.Mark
-		var nextClearBG bool
-		isMathConvert := false
-
-		if nextSpans, nextCaret, ok := applyEmojiShortcodeOnSpans(b.Spans, curCaret); ok {
-			b.Spans = nextSpans
-			curCaret = nextCaret
-			converted = true
-		}
-		if nextSpans, nextCaret, ok := applySmartTypographyOnSpans(b.Spans, curCaret, insStart, insLen); ok {
-			b.Spans = nextSpans
-			curCaret = nextCaret
-			converted = true
-		}
-		if res := applyInlineInputRules(b.Spans, curCaret, insLen, b.Kind == model.BlockParagraph); res.toImage {
+		res := applySpanInputRules(b.Spans, runes, rawCaret, insStart, insLen, b.Kind == model.BlockParagraph)
+		if res.toImage {
 			s.convertParagraphToImageBlock(idx, res.imageAlt, res.imageSrc, res.imageTitle)
 			return
-		} else if res.changed {
-			b.Spans = res.spans
-			curCaret = res.caret
-			finalEdge = res.codeEdge
-			nextClearMask = res.clearMask
-			nextClearBG = res.clearBG
-			isMathConvert = res.isMath
-			converted = true
 		}
-
-		if converted {
+		if res.changed {
+			b.Spans = res.spans
 			b.Dirty = true
 			b.CleanSource = ""
-			s.selAnchor = Position{Block: idx, Offset: curCaret}
+			s.selAnchor = Position{Block: idx, Offset: res.caret}
 			s.selHead = s.selAnchor
-			s.postEditCodeEdge = finalEdge
-			s.recordInlineAutoConvert(b.ID, tableCellKey{}, beforeSpans, rawCaret, b.Spans, curCaret, isMathConvert)
-			if nextClearMask != 0 || nextClearBG {
+			s.postEditCodeEdge = res.codeEdge
+			s.recordInlineAutoConvert(b.ID, tableCellKey{}, beforeSpans, rawCaret, b.Spans, res.caret, res.isMath)
+			if res.clearMask != 0 || res.clearBG {
 				s.nextInsertGuard = &nextInsertStyleGuard{
 					blockID:   b.ID,
 					docRev:    s.docRev,
-					caretPos:  curCaret,
-					clearMask: nextClearMask,
-					clearBG:   nextClearBG,
+					caretPos:  res.caret,
+					clearMask: res.clearMask,
+					clearBG:   res.clearBG,
 				}
 			}
 			return
@@ -4613,8 +4545,7 @@ func isImmediateDivider(text string) bool {
 	return false
 }
 
-func isDividerLine(text string) bool {
-	r := []rune(text)
+func isDividerLine(r []rune) bool {
 	if len(r) == 0 {
 		return false
 	}
@@ -4634,11 +4565,13 @@ func isDividerLine(text string) bool {
 	}
 }
 
-func matchTodoPrefix(s string) (checked bool, ok bool) {
+func matchTodoPrefix(r []rune) (checked bool, ok bool) {
+	if len(r) != 2 && len(r) != 3 {
+		return false, false
+	}
 	pairs := [][2]rune{{'[', ']'}, {'【', '】'}, {'［', '］'}}
 	for _, p := range pairs {
-		r := []rune(s)
-		if len(r) >= 2 && r[0] == p[0] && r[len(r)-1] == p[1] {
+		if r[0] == p[0] && r[len(r)-1] == p[1] {
 			mid := string(r[1 : len(r)-1])
 			switch mid {
 			case "", " ", "\u3000":
@@ -4705,9 +4638,8 @@ func parseFullOrHalfDigits(s string) (int, bool) {
 	return n, true
 }
 
-func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int) (int, int, bool) {
+func (s *Session) trySpaceInputRule(idx int, r []rune, caretRune, insLen int) (int, int, bool) {
 	b := &s.doc.Blocks[idx]
-	r := []rune(text)
 	if len(r) == 0 {
 		return 0, 0, false // emptied block (e.g. Backspace on the last char): no rule can match
 	}
@@ -4742,13 +4674,15 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 	if spanHasInlineImageAt(b.Spans, 0, ruleEnd) {
 		return 0, 0, false
 	}
-	rawPrefix := string(r[:ruleEnd-1])
-	rest := string(r[ruleEnd:])
+	prefixRunes := r[:ruleEnd-1]
+	stripped := prefixRunes
+	for len(stripped) > 0 && unicode.IsSpace(stripped[0]) {
+		stripped = stripped[1:]
+	}
 	newCaret := max(caretRune-ruleEnd, 0)
 
 	if b.Kind == model.BlockBullet {
-		trimmed := strings.TrimLeftFunc(rawPrefix, unicode.IsSpace)
-		if checked, ok := matchTodoPrefix(trimmed); ok {
+		if checked, ok := matchTodoPrefix(stripped); ok {
 			b.Kind = model.BlockTodo
 			b.Checked = checked
 			b.Spans = sliceSpans(b.Spans, ruleEnd, len(r))
@@ -4760,6 +4694,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		return 0, 0, false
 	}
 
+	rawPrefix := string(prefixRunes)
 	if b.Kind == model.BlockQuote {
 		if kind, ok := matchCalloutPrefix(rawPrefix); ok {
 			b.Kind = model.BlockCallout
@@ -4770,7 +4705,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 			b.CleanSource = ""
 			return idx, newCaret, true
 		}
-		if addDepth, ok := matchQuotePrefixDepth(rawPrefix); ok {
+		if addDepth, ok := matchQuotePrefixDepth(prefixRunes); ok {
 			cur := max(b.QuoteDepth, 1)
 			b.QuoteDepth = min(cur+addDepth, 6)
 			b.Spans = sliceSpans(b.Spans, ruleEnd, len(r))
@@ -4785,13 +4720,12 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		return 0, 0, false
 	}
 
-	if b.Kind == model.BlockParagraph && isDividerLine(rawPrefix) && rest == "" {
+	if b.Kind == model.BlockParagraph && ruleEnd == len(r) && isDividerLine(prefixRunes) {
 		s.insertDividerWithParagraph(idx, true)
 		return s.focusedBlock, 0, true
 	}
 
 	// Headings: 1..6 '#' or '＃'
-	prefixRunes := []rune(rawPrefix)
 	if len(prefixRunes) >= 1 && len(prefixRunes) <= 6 {
 		allHash := true
 		for _, ch := range prefixRunes {
@@ -4818,7 +4752,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		b.Kind = model.BlockCode
 		b.Language = codepreview.CanonicalLanguage(lang)
 		b.ShowSource = s.isCodeBlockPreviewable(b.Language, "")
-		b.Code = rest
+		b.Code = string(r[ruleEnd:])
 		b.Spans = nil
 		b.Dirty = true
 		b.CleanSource = ""
@@ -4837,13 +4771,11 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 	}
 
 	listIndent := leadingListIndent(rawPrefix)
-	stripped := strings.TrimLeftFunc(rawPrefix, unicode.IsSpace)
 	// Ordered list: 1. / 1。 / 1、 / 1． / 1) / 1） / a. / i.
-	sr := []rune(stripped)
-	if len(sr) >= 2 {
-		suf := sr[len(sr)-1]
+	if len(stripped) >= 2 {
+		suf := stripped[len(stripped)-1]
 		if suf == '.' || suf == '。' || suf == '、' || suf == '．' || suf == ')' || suf == '）' {
-			body := string(sr[:len(sr)-1])
+			body := string(stripped[:len(stripped)-1])
 			if n, ok := parseFullOrHalfDigits(body); ok {
 				b.Kind = model.BlockNumbered
 				if listIndent > 0 {
@@ -4872,8 +4804,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		}
 	}
 
-	switch stripped {
-	case "-", "+", "*", "•", "·", "・", "－", "＋", "＊":
+	if len(stripped) == 1 && strings.ContainsRune("-+*•·・－＋＊", stripped[0]) {
 		b.Kind = model.BlockBullet
 		if listIndent > 0 {
 			b.Indent = listIndent
@@ -4883,7 +4814,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		restRunes := r[ruleEnd:]
 		for _, tokLen := range []int{2, 3} {
 			if len(restRunes) > tokLen && (restRunes[tokLen] == ' ' || restRunes[tokLen] == '\u3000') {
-				if checked, ok := matchTodoPrefix(string(restRunes[:tokLen])); ok {
+				if checked, ok := matchTodoPrefix(restRunes[:tokLen]); ok {
 					b.Kind = model.BlockTodo
 					b.Checked = checked
 					b.Spans = sliceSpans(b.Spans, tokLen+1, len(restRunes))
@@ -4909,7 +4840,7 @@ func (s *Session) trySpaceInputRule(idx int, text string, caretRune, insLen int)
 		return idx, newCaret, true
 	}
 
-	if qDepth, ok := matchQuotePrefixDepth(rawPrefix); ok {
+	if qDepth, ok := matchQuotePrefixDepth(prefixRunes); ok {
 		b.Kind = model.BlockQuote
 		b.QuoteDepth = qDepth
 		b.Spans = sliceSpans(b.Spans, ruleEnd, len(r))
@@ -5055,7 +4986,7 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 				s.markDirty()
 				return true
 			}
-			if isDividerLine(b.PlainText()) {
+			if isDividerLine(r) {
 				pushUndoOnce()
 				s.insertDividerWithParagraph(idx, true)
 				return true
