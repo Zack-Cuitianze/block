@@ -25,6 +25,7 @@ type richFlow struct {
 	parts      []richFlowPart
 	longLines  bool
 	whole      bool
+	hardBreaks bool
 	next       time.Time
 	total      int
 	end, units int
@@ -64,11 +65,9 @@ func canFlow(text string, spans []ui.Span) bool {
 // Keep contextual scripts, non-BMP grapheme sequences and directional
 // controls on one full native layout. In particular, Core Text can choose
 // different line breaks for a mixture of emoji and CJK punctuation.
-func needsWholeParagraph(text string, long bool) bool {
+func needsWholeParagraph(text string) bool {
 	for _, r := range text {
 		switch {
-		case r == '\n' && long:
-			return true
 		case r <= 0x036f, r >= 0x3000 && r <= 0x9fff, r >= 0xff01 && r <= 0xffef:
 		case r >= 0x2010 && r <= 0x2027, r >= 0x2030 && r <= 0x205e, r >= 0x2000 && r <= 0x200a:
 		default:
@@ -106,10 +105,11 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 		return
 	}
 	total := ui.UTF16Len(text)
-	long := runtime.GOOS == "darwin" && total > coreTextLong
-	whole := needsWholeParagraph(text, long)
-	if !same || f.whole != whole || f.longLines != long {
-		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole}
+	hard := strings.Contains(text, "\n")
+	long := !hard && runtime.GOOS == "darwin" && total > coreTextLong
+	whole := !hard && needsWholeParagraph(text)
+	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard {
+		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard}
 	}
 	f.next = time.Time{}
 	oldLen := len(f.text)
@@ -130,6 +130,10 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 }
 
 func (f *richFlow) extend() {
+	if f.hardBreaks {
+		f.extendLines()
+		return
+	}
 	// Core Text changes spacing for paragraphs longer than 10,240
 	// UTF-16 units. Shape a window on the same side of that boundary,
 	// including the last one, without altering the font or the text.
@@ -185,6 +189,34 @@ func (f *richFlow) extend() {
 			sample[i].Text = strings.Clone(sample[i].Text)
 		}
 	}
+	f.addPart(end, lookEnd, units, sample, lay, lines)
+}
+
+// A newline ends shaping context for all scripts. Group complete lines so
+// even emoji and bidirectional text can reuse the prefix after an edit.
+func (f *richFlow) extendLines() {
+	end := len(f.text)
+	if start := f.end + flowWindow; start < end {
+		if n := strings.IndexByte(f.text[start:], '\n'); n >= 0 {
+			end = start + n + 1
+		}
+	}
+	sample := f.slice(f.end, end)
+	for i := range sample {
+		sample[i].Text = strings.Clone(sample[i].Text)
+	}
+	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
+	lines := lay.Lines()
+	units := ui.UTF16Len(f.text[f.end:end])
+	// The next part owns the row after a hard break. A final newline at
+	// the end of the block still needs the empty row for its caret.
+	if end < len(f.text) && len(lines) > 1 && lines[len(lines)-1].Start == units {
+		lines = lines[:len(lines)-1]
+	}
+	f.addPart(end, end, units, sample, lay, lines)
+}
+
+func (f *richFlow) addPart(end, lookEnd, units int, sample []ui.Span, lay *ui.TextLayout, lines []ui.TextLine) {
 	f.units += units
 	f.end = end
 	// Accumulate in exactly the same order as the native full layout.
@@ -202,7 +234,7 @@ func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
 	}
 	base := 0
 	for i, p := range f.parts {
-		if pos < p.units || pos == p.units && aff == ui.TextUpstream || i == len(f.parts)-1 {
+		if pos < p.units || pos == p.units && !f.hardBreaks && aff == ui.TextUpstream || i == len(f.parts)-1 {
 			r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base, Affinity: aff})
 			k := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].local >= r.Y })
 			if k < len(p.rows) {
