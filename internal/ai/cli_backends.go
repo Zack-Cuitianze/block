@@ -1840,8 +1840,13 @@ func startMCPBridge(ctrl *Controller, turn *assistantTurn) (*mcpBridgeServer, er
 			}
 			name, _ := rpc.Params["name"].(string)
 			argsVal := rpc.Params["arguments"]
-			rawArgs := marshalJSON(argsVal)
-			resJSON, sources, pluginCard := ctrl.executeTurnTool(r.Context(), turn.notebookScope, turn.pluginMode, name, rawArgs)
+			args, object := argsVal.(map[string]any)
+			// As with unmarshalling into a map, null is valid but other non-objects are not.
+			input := toolArguments{args: args, invalid: argsVal != nil && !object}
+			if turn.pluginMode {
+				input.raw = marshalJSON(argsVal)
+			}
+			resJSON, sources, pluginCard := ctrl.executeTurnTool(r.Context(), turn.notebookScope, turn.pluginMode, name, input)
 			ctrl.mu.Lock()
 			if !ctrl.turnActiveLocked(turn) || !ctrl.isConvStreamingLocked(turn.convID) || r.Context().Err() != nil {
 				ctrl.mu.Unlock()
@@ -1849,7 +1854,7 @@ func startMCPBridge(ctrl *Controller, turn *assistantTurn) (*mcpBridgeServer, er
 				return
 			}
 			st := ctrl.ensureRunStateLocked(turn.convID)
-			st.partialSteps = append(st.partialSteps, processStepForTool(name, rawArgs))
+			st.partialSteps = append(st.partialSteps, processStepForTool(name, args))
 			if pluginCard != nil {
 				ctrl.pushMessageToConvLocked(turn.convID, model.ChatMessage{
 					Role:       "tool",
@@ -2860,8 +2865,8 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 							st.needTextBreak = true
 						}
 						name, _ := bm["name"].(string)
-						rawArgs, _ := json.Marshal(bm["input"])
-						step := processStepForTool(name, string(rawArgs))
+						args, _ := bm["input"].(map[string]any)
+						step := processStepForTool(name, args)
 						if id, _ := bm["id"].(string); id != "" {
 							step.ID = id
 						}
@@ -2945,8 +2950,8 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 						st.needTextBreak = true
 					}
 					toolName, _ := item["tool"].(string)
-					rawArgs, _ := json.Marshal(item["arguments"])
-					step := processStepForTool(toolName, string(rawArgs))
+					args, _ := item["arguments"].(map[string]any)
+					step := processStepForTool(toolName, args)
 					if itemID != "" {
 						step.ID = itemID
 					}
@@ -3015,8 +3020,8 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 						rawInput = upd["args"]
 					}
 					if shortName, ok := trimBlockMCPToolPrefix(name); ok {
-						rawArgs, _ := json.Marshal(rawInput)
-						step := processStepForTool(shortName, string(rawArgs))
+						args, _ := rawInput.(map[string]any)
+						step := processStepForTool(shortName, args)
 						if toolID != "" {
 							step.ID = toolID
 						}

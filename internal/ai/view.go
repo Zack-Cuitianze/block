@@ -3386,8 +3386,16 @@ func (c *Controller) runProviderConnectionTestAsync(provID string) {
 		c.mu.Unlock()
 		return
 	}
+	target, ok := findProviderEntry(c.providerCfg, provID)
+	if !ok {
+		c.mu.Unlock()
+		return
+	}
+	c.modelGenSeq++
+	gen := c.modelGenSeq
+	c.settingsTestGen = gen
 	c.settingsTesting = true
-	c.settingsTestingProv = provID
+	c.settingsTestingProv = target.ID
 	c.settingsTestOK = false
 	c.settingsTestErr = ""
 	c.mu.Unlock()
@@ -3396,34 +3404,40 @@ func (c *Controller) runProviderConnectionTestAsync(provID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		cfg := c.ProviderConfig()
-		entries := orderedProviderEntries(cfg)
-		for _, e := range entries {
-			if e.ID == provID {
-				cfg.Enabled = true
-				cfg.Provider = e.ID
-				cfg.Protocol = e.Protocol
-				cfg.BaseURL = e.BaseURL
-				cfg.APIKey = e.APIKey
-				cfg.Model = e.Model
-				break
+		body, err := openBuiltinConnectionTest(ctx, target.modelListConfig())
+		refresh := false
+		c.mu.Lock()
+		// Reconciliation clears the tested ID when the endpoint changes.
+		// A newer individual or batch refresh also takes precedence.
+		if c.settingsTestingProv == target.ID && c.settingsTestGen == gen {
+			c.settingsTesting = false
+			c.settingsTestOK = err == nil
+			c.settingsTestErr = ""
+			if err != nil {
+				c.settingsTestErr = err.Error()
+			} else if c.providerCfg.Enabled && !c.mockResponder && c.providerModelStat[target.ID] != "loading" &&
+				c.providerModelGen[target.ID] < gen && c.modelGeneration[model.BackendBuiltin] < gen {
+				c.markProviderModelLoadingLocked(target.ID, gen)
+				refresh = true
 			}
 		}
-		err := testBuiltinConnection(ctx, cfg)
-		c.mu.Lock()
-		c.settingsTesting = false
-		if err != nil {
-			c.settingsTestOK = false
-			c.settingsTestErr = err.Error()
-		} else {
-			c.settingsTestOK = true
-			c.settingsTestErr = ""
-		}
 		c.mu.Unlock()
-		if err == nil {
-			c.refreshProviderModelsAsync(provID, true)
-		}
 		c.requestRedraw()
+		if err != nil {
+			return
+		}
+		if !refresh {
+			_ = body.Close()
+			return
+		}
+		if target.Protocol == model.ProtocolAnthropic {
+			// The one-item probe is not the paginated catalog.
+			_ = body.Close()
+			c.loadProviderModels(target, gen)
+			return
+		}
+		page, listErr := readBuiltinModelPage(body)
+		c.finishProviderModelRefresh(target.ID, gen, builtinModelIDs(page.Data), listErr)
 	}()
 }
 

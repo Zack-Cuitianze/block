@@ -291,6 +291,12 @@ func (c *Controller) reconcileProviderModelsLocked(prev model.AIProviderConfig) 
 	// Only removed or reconfigured endpoints remain. Reject replies from
 	// their old requests and from any batch using the previous primary.
 	for id := range old {
+		if c.settingsTestingProv == id {
+			c.settingsTesting = false
+			c.settingsTestingProv = ""
+			c.settingsTestOK = false
+			c.settingsTestErr = ""
+		}
 		delete(c.providerModels, id)
 		delete(c.providerModelStat, id)
 		delete(c.providerModelAt, id)
@@ -330,16 +336,7 @@ func (c *Controller) rebuildBuiltinModelsLocked(entries []ProviderEntry) {
 	c.rebuildVisibleModelsLocked(model.BackendBuiltin)
 }
 
-func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
-	provID = strings.TrimSpace(provID)
-	if provID == "" {
-		return
-	}
-	c.mu.Lock()
-	if c.mockResponder || !c.providerCfg.Enabled {
-		c.mu.Unlock()
-		return
-	}
+func (c *Controller) markProviderModelLoadingLocked(provID string, gen uint64) {
 	if c.providerModelStat == nil {
 		c.providerModelStat = make(map[string]string)
 	}
@@ -349,7 +346,17 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 	if c.providerModelGen == nil {
 		c.providerModelGen = make(map[string]uint64)
 	}
-	if c.providerModelStat[provID] == "loading" {
+	c.providerModelGen[provID] = gen
+	c.providerModelStat[provID] = "loading"
+}
+
+func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
+	provID = strings.TrimSpace(provID)
+	if provID == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.mockResponder || !c.providerCfg.Enabled || c.providerModelStat[provID] == "loading" {
 		c.mu.Unlock()
 		return
 	}
@@ -359,15 +366,11 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 			return
 		}
 	}
-	entries := orderedProviderEntries(c.providerCfg)
-	var target *ProviderEntry
-	for i := range entries {
-		if entries[i].ID == provID {
-			target = &entries[i]
-			break
+	target, ok := findProviderEntry(c.providerCfg, provID)
+	if !ok || !isProviderEntryQueryable(target) {
+		if c.providerModelStat == nil {
+			c.providerModelStat = make(map[string]string)
 		}
-	}
-	if target == nil || !isProviderEntryQueryable(*target) {
 		c.providerModelStat[provID] = "unconfigured"
 		c.mu.Unlock()
 		c.requestRedraw()
@@ -375,61 +378,59 @@ func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
 	}
 	c.modelGenSeq++
 	gen := c.modelGenSeq
-	c.providerModelGen[provID] = gen
-	c.providerModelStat[provID] = "loading"
-	subCfg := model.AIProviderConfig{
-		Enabled:  true,
-		Provider: target.ID,
-		Protocol: target.Protocol,
-		BaseURL:  target.BaseURL,
-		APIKey:   target.APIKey,
-	}
+	c.markProviderModelLoadingLocked(provID, gen)
 	c.mu.Unlock()
 	c.requestRedraw()
 
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		ids, err := listBuiltinModels(ctx, subCfg)
-		if err != nil {
-			files.LogWarnf("ai provider model refresh failed: provider=%s err=%v", provID, err)
-		}
-		c.mu.Lock()
-		if c.providerModelGen[provID] != gen {
-			c.mu.Unlock()
-			return
-		}
-		if err != nil {
-			c.providerModelStat[provID] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
-			c.mu.Unlock()
-			c.requestRedraw()
-			return
-		}
-		opts := make([]ModelOption, 0, len(ids))
-		for _, id := range ids {
-			opts = append(opts, ModelOption{Value: id, Label: id})
-		}
-		if c.providerModels == nil {
-			c.providerModels = make(map[string][]ModelOption)
-		}
-		c.providerModels[provID] = opts
-		c.providerModelStat[provID] = "ready"
-		c.providerModelAt[provID] = time.Now()
-		if _, enabled := findEnabledProviderEntry(c.providerCfg, provID); enabled {
-			const kind = model.BackendBuiltin
-			c.rebuildBuiltinModelsLocked(orderedProviderEntries(c.providerCfg))
-			if c.modelStatus[kind] != "loading" {
-				c.modelStatus[kind] = "ready"
-				c.modelRefreshed[kind] = time.Now()
-			}
-			if c.annotCfg.Provider == provID && len(opts) > 0 {
-				c.updateAnnotationModelLocked(kind, c.backendModels[kind])
-			}
-			c.persistModelsCacheLocked()
-		}
+	go c.loadProviderModels(target, gen)
+}
+
+func (c *Controller) loadProviderModels(target ProviderEntry, gen uint64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ids, err := listBuiltinModels(ctx, target.modelListConfig())
+	c.finishProviderModelRefresh(target.ID, gen, ids, err)
+}
+
+func (c *Controller) finishProviderModelRefresh(provID string, gen uint64, ids []string, err error) {
+	if err != nil {
+		files.LogWarnf("ai provider model refresh failed: provider=%s err=%v", provID, err)
+	}
+	c.mu.Lock()
+	if c.providerModelGen[provID] != gen {
+		c.mu.Unlock()
+		return
+	}
+	if err != nil {
+		c.providerModelStat[provID] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
 		c.mu.Unlock()
 		c.requestRedraw()
-	}()
+		return
+	}
+	opts := make([]ModelOption, 0, len(ids))
+	for _, id := range ids {
+		opts = append(opts, ModelOption{Value: id, Label: id})
+	}
+	if c.providerModels == nil {
+		c.providerModels = make(map[string][]ModelOption)
+	}
+	c.providerModels[provID] = opts
+	c.providerModelStat[provID] = "ready"
+	c.providerModelAt[provID] = time.Now()
+	if _, enabled := findEnabledProviderEntry(c.providerCfg, provID); enabled {
+		const kind = model.BackendBuiltin
+		c.rebuildBuiltinModelsLocked(orderedProviderEntries(c.providerCfg))
+		if c.modelStatus[kind] != "loading" {
+			c.modelStatus[kind] = "ready"
+			c.modelRefreshed[kind] = time.Now()
+		}
+		if c.annotCfg.Provider == provID && len(opts) > 0 {
+			c.updateAnnotationModelLocked(kind, c.backendModels[kind])
+		}
+		c.persistModelsCacheLocked()
+	}
+	c.mu.Unlock()
+	c.requestRedraw()
 }
 
 func (c *Controller) providerModelOptionsLocked(provID string) []ModelOption {

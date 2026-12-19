@@ -367,17 +367,34 @@ func orderedProviderEntries(cfg model.AIProviderConfig) []ProviderEntry {
 	return out
 }
 
-func findEnabledProviderEntry(cfg model.AIProviderConfig, id string) (ProviderEntry, bool) {
+func findProviderEntry(cfg model.AIProviderConfig, id string) (ProviderEntry, bool) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return ProviderEntry{}, false
 	}
 	for _, e := range orderedProviderEntries(cfg) {
-		if e.ID == id && e.Enabled {
+		if e.ID == id {
 			return e, true
 		}
 	}
 	return ProviderEntry{}, false
+}
+
+func findEnabledProviderEntry(cfg model.AIProviderConfig, id string) (ProviderEntry, bool) {
+	if e, ok := findProviderEntry(cfg, id); ok && e.Enabled {
+		return e, true
+	}
+	return ProviderEntry{}, false
+}
+
+func (e ProviderEntry) modelListConfig() model.AIProviderConfig {
+	return model.AIProviderConfig{
+		Enabled:  true,
+		Provider: e.ID,
+		Protocol: e.Protocol,
+		BaseURL:  e.BaseURL,
+		APIKey:   e.APIKey,
+	}
 }
 
 func latestEnabledProviderEntry(cfg model.AIProviderConfig) (ProviderEntry, bool) {
@@ -979,6 +996,24 @@ func parseAnthropicMaxTokensCap(raw []byte, attempted int) int {
 	return 0
 }
 
+type builtinModelItem struct {
+	ID      string `json:"id"`
+	Created int64  `json:"created"`
+}
+
+type builtinModelPage struct {
+	Data    []builtinModelItem `json:"data"`
+	HasMore bool               `json:"has_more"`
+	LastID  string             `json:"last_id"`
+}
+
+func readBuiltinModelPage(body io.ReadCloser) (builtinModelPage, error) {
+	defer body.Close()
+	var page builtinModelPage
+	err := json.NewDecoder(body).Decode(&page)
+	return page, err
+}
+
 // listBuiltinModels queries GET /models from the configured OpenAI/DeepSeek/Anthropic endpoint.
 func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]string, error) {
 	if strings.TrimSpace(cfg.BaseURL) == "" {
@@ -995,11 +1030,7 @@ func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]strin
 	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
 		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」选择服务商并填写 API 密钥", "Go to Settings › AI Agent to select a provider and enter an API Key"))
 	}
-	type modelItem struct {
-		ID      string `json:"id"`
-		Created int64  `json:"created"`
-	}
-	var all []modelItem
+	var all []builtinModelItem
 	seenCursors := make(map[string]bool)
 	afterID := ""
 	for {
@@ -1019,13 +1050,7 @@ func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]strin
 			_ = resp.Body.Close()
 			return nil, errors.New(errMsg)
 		}
-		var payload struct {
-			Data    []modelItem `json:"data"`
-			HasMore bool        `json:"has_more"`
-			LastID  string      `json:"last_id"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&payload)
-		_ = resp.Body.Close()
+		payload, err := readBuiltinModelPage(resp.Body)
 		if err != nil {
 			return nil, err
 		}
@@ -1036,6 +1061,10 @@ func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]strin
 		seenCursors[payload.LastID] = true
 		afterID = payload.LastID
 	}
+	return builtinModelIDs(all), nil
+}
+
+func builtinModelIDs(all []builtinModelItem) []string {
 	sort.SliceStable(all, func(i, j int) bool {
 		return all[i].Created > all[j].Created
 	})
@@ -1045,26 +1074,36 @@ func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]strin
 			ids = append(ids, item.ID)
 		}
 	}
-	return ids, nil
+	return ids
 }
 
 // testBuiltinConnection checks endpoint reachability and API key auth via GET /models
 // without triggering a billable model completion request.
 func testBuiltinConnection(ctx context.Context, cfg model.AIProviderConfig) error {
+	body, err := openBuiltinConnectionTest(ctx, cfg)
+	if err == nil {
+		_ = body.Close()
+	}
+	return err
+}
+
+// HTTP success establishes connectivity independently of model decoding.
+// The caller owns the successful response body.
+func openBuiltinConnectionTest(ctx context.Context, cfg model.AIProviderConfig) (io.ReadCloser, error) {
 	cfg = resolveProviderExecutionConfig(cfg)
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return errors.New(theme.Tr("请前往「设置 › AI Agent」配置供应商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"))
+		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」配置供应商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"))
 	}
 	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	keyReq := !loopbackProviderHost(endpoint.Hostname())
 	if p := findProviderPreset(cfg.Provider); p != nil && !p.KeyRequired {
 		keyReq = false
 	}
 	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
-		return errors.New(theme.Tr("请前往「设置 › AI Agent」填写 API 密钥", "Go to Settings › AI Agent to enter an API Key"))
+		return nil, errors.New(theme.Tr("请前往「设置 › AI Agent」填写 API 密钥", "Go to Settings › AI Agent to enter an API Key"))
 	}
 	path := "/models"
 	if cfg.Protocol == model.ProtocolAnthropic {
@@ -1073,14 +1112,14 @@ func testBuiltinConnection(ctx context.Context, cfg model.AIProviderConfig) erro
 	resp, err := doJSONRequest(ctx, cfg, path, nil)
 	if err != nil {
 		files.LogWarnf("ai connection test failed: provider=%s err=%v", cfg.Provider, err)
-		return errors.New(formatProviderError(err.Error()))
+		return nil, errors.New(formatProviderError(err.Error()))
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
 		files.LogWarnf("ai connection test failed: provider=%s status=%d", cfg.Provider, resp.StatusCode)
-		return errors.New(readHTTPError(resp))
+		return nil, errors.New(readHTTPError(resp))
 	}
-	return nil
+	return resp.Body, nil
 }
 
 func streamBuiltinCompletion(ctx context.Context, cfg model.AIProviderConfig, msgs []map[string]any, tools []any, thinkingLevel string, out chan<- sseEvent) {
@@ -2101,11 +2140,10 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 		if turn.ctx.Err() != nil {
 			return false, true
 		}
-		procStep := processStepForTool(tc.Name, tc.Arguments)
+		input := tc.parseArguments()
+		procStep := processStepForTool(tc.Name, input.args)
 		if (tc.Name == "askUserQuestion" || tc.Name == "askQuestion") && !waitingQuestion {
-			var args map[string]any
-			_ = json.Unmarshal([]byte(tc.Arguments), &args)
-			card := parseQuestionCard(tc.ID, args)
+			card := parseQuestionCard(tc.ID, input.args)
 			if card != nil && len(card.Questions) > 0 {
 				c.mu.Lock()
 				if !c.turnActiveLocked(turn) {
@@ -2130,10 +2168,10 @@ func (c *Controller) handleBuiltinToolCalls(turn *assistantTurn, step int, text,
 		var resJSON string
 		var sources []model.SourceNote
 		var pluginCard *model.PluginInstallCard
-		if tc.Name == "searchMCPTools" || tc.Name == "callMCPTool" {
-			resJSON = c.executeRemote(turn, tc)
+		if input.remote != nil {
+			resJSON = c.executeRemote(turn, tc.Name, input)
 		} else {
-			resJSON, sources, pluginCard = c.executeTurnTool(turn.ctx, turn.notebookScope, turn.pluginMode, tc.Name, tc.Arguments)
+			resJSON, sources, pluginCard = c.executeTurnTool(turn.ctx, turn.notebookScope, turn.pluginMode, tc.Name, input)
 		}
 		msg := model.ChatMessage{
 			Role:       "tool",
@@ -2217,12 +2255,39 @@ func processToolTitles(name string) (zh, en string) {
 	return name, name
 }
 
-func processStepForTool(name, rawArgs string) model.ProcessStep {
+// The plugin bridge needs the original JSON. Local execution must also see
+// decode errors, even when Unmarshal populated part of the argument map.
+type toolArguments struct {
+	raw     string
+	args    map[string]any
+	invalid bool
+	remote  *remoteToolArguments
+}
+
+func parseToolArguments(raw string) toolArguments {
+	input := toolArguments{raw: raw}
+	input.invalid = json.Unmarshal([]byte(raw), &input.args) != nil
+	return input
+}
+
+func (tc streamToolCall) parseArguments() toolArguments {
+	if tc.Name != "searchMCPTools" && tc.Name != "callMCPTool" {
+		return parseToolArguments(tc.Arguments)
+	}
+	// Decode MCP's typed envelope once. Forward its nested JSON verbatim.
+	var remote remoteToolArguments
+	err := json.Unmarshal([]byte(tc.Arguments), &remote)
+	return toolArguments{
+		args:    map[string]any{"query": remote.Query, "name": remote.Name},
+		invalid: err != nil,
+		remote:  &remote,
+	}
+}
+
+func processStepForTool(name string, args map[string]any) model.ProcessStep {
 	if short, ok := trimBlockMCPToolPrefix(name); ok {
 		name = short
 	}
-	var args map[string]any
-	_ = json.Unmarshal([]byte(rawArgs), &args)
 	title := theme.Tr(processToolTitles(name))
 	switch name {
 	case "searchMCPTools", "callMCPTool":
@@ -2413,11 +2478,11 @@ func processStepForTool(name, rawArgs string) model.ProcessStep {
 }
 
 func (c *Controller) executeTool(ctx context.Context, scope notebookScope, name, rawArgs string) (string, []model.SourceNote) {
-	res, sources, _ := c.executeTurnTool(ctx, scope, false, name, rawArgs)
+	res, sources, _ := c.executeTurnTool(ctx, scope, false, name, parseToolArguments(rawArgs))
 	return res, sources
 }
 
-func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, pluginMode bool, name, rawArgs string) (string, []model.SourceNote, *model.PluginInstallCard) {
+func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, pluginMode bool, name string, input toolArguments) (string, []model.SourceNote, *model.PluginInstallCard) {
 	fail := func(message string) (string, []model.SourceNote, *model.PluginInstallCard) {
 		return marshalJSON(map[string]any{"error": message}), nil, nil
 	}
@@ -2429,7 +2494,7 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		bridge := c.pluginBridge
 		c.mu.RUnlock()
 		if bridge != nil && isPluginToolForBridge(name, bridge) {
-			trimmed := strings.TrimSpace(rawArgs)
+			trimmed := strings.TrimSpace(input.raw)
 			if trimmed == "" || trimmed == "null" {
 				trimmed = "{}"
 			}
@@ -2449,10 +2514,10 @@ func (c *Controller) executeTurnTool(ctx context.Context, scope notebookScope, p
 		}
 	}
 
-	var args map[string]any
-	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
+	if input.invalid {
 		return fail(theme.Tr("无效的工具参数", "Invalid tool arguments"))
 	}
+	args := input.args
 
 	if pluginMode {
 		switch name {

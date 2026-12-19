@@ -87,19 +87,21 @@ func (c *Controller) remoteConnect(ctx context.Context, r *turnRemote) (*remoteC
 	return r.conn, err
 }
 
+type remoteToolArguments struct {
+	Server, Offset int
+	Query, Name    string
+	Arguments      json.RawMessage
+}
+
 // Discover on demand instead of adding hundreds of definitions to every API request.
 // Tool calls in one turn are serialized by handleBuiltinToolCalls.
-func (c *Controller) executeRemote(turn *assistantTurn, call streamToolCall) string {
+func (c *Controller) executeRemote(turn *assistantTurn, name string, input toolArguments) string {
 	fail := func(message string) string { return marshalJSON(map[string]any{"error": message}) }
-	var a struct {
-		Server, Offset int
-		Query, Name    string
-		Arguments      json.RawMessage
-	}
-	if json.Unmarshal([]byte(call.Arguments), &a) != nil || a.Server < 0 || a.Server > len(turn.remotes) || a.Offset < 0 || len(turn.remotes) == 0 {
+	a := input.remote
+	if input.invalid || a == nil || a.Server < 0 || a.Server > len(turn.remotes) || a.Offset < 0 || len(turn.remotes) == 0 {
 		return fail("Invalid MCP parameters or unavailable server")
 	}
-	if call.Name == "callMCPTool" {
+	if name == "callMCPTool" {
 		if a.Server == 0 || a.Name == "" {
 			return fail("Use searchMCPTools to find the server and tool name")
 		}

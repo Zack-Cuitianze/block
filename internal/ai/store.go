@@ -393,6 +393,7 @@ type Controller struct {
 	settingsAgentProbeSeq map[model.BackendKind]uint64
 	settingsTesting       bool
 	settingsTestingProv   string
+	settingsTestGen       uint64
 	settingsTestOK        bool
 	settingsTestErr       string
 	settingsModelStatus   string
@@ -1636,7 +1637,11 @@ func (c *Controller) ProviderConfig() model.AIProviderConfig {
 
 // SaveProviderConfig normalizes, saves, and applies the built-in AI provider config.
 func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
-	norm := normalizeProviderConfig(cloneProviderConfig(cfg))
+	c.mu.Lock()
+	return c.applyProviderConfigAndUnlock(cloneProviderConfig(cfg))
+}
+
+func syncPrimaryProviderProfile(norm *model.AIProviderConfig) {
 	if norm.Providers == nil {
 		norm.Providers = make(map[string]model.ProviderProfile)
 	}
@@ -1655,7 +1660,12 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 			norm.ProviderOrder = append(norm.ProviderOrder, norm.Provider)
 		}
 	}
-	c.mu.Lock()
+}
+
+// Takes ownership of cfg and releases c.mu before callbacks or refreshes.
+func (c *Controller) applyProviderConfigAndUnlock(cfg model.AIProviderConfig) error {
+	norm := normalizeProviderConfig(cfg)
+	syncPrimaryProviderProfile(&norm)
 	if err := c.saveProviderConfigLocked(norm); err != nil {
 		c.mu.Unlock()
 		c.requestRedraw()
@@ -1823,7 +1833,12 @@ func (c *Controller) AddProviderEntry(presetID, name string, proto model.Protoco
 // UpdateProviderEntry updates a specific provider profile and syncs active fields if it is the primary provider.
 func (c *Controller) UpdateProviderEntry(id string, mutate func(prof *model.ProviderProfile)) error {
 	cfg := c.ProviderConfig()
-	entries := orderedProviderEntries(cfg)
+	updateProviderEntry(&cfg, id, mutate)
+	return c.SaveProviderConfig(cfg)
+}
+
+func updateProviderEntry(cfg *model.AIProviderConfig, id string, mutate func(prof *model.ProviderProfile)) {
+	entries := orderedProviderEntries(*cfg)
 	if cfg.Providers == nil {
 		cfg.Providers = make(map[string]model.ProviderProfile, len(entries))
 	}
@@ -1858,7 +1873,14 @@ func (c *Controller) UpdateProviderEntry(id string, mutate func(prof *model.Prov
 		cfg.APIKey = prof.APIKey
 		cfg.Model = prof.Model
 	}
-	return c.SaveProviderConfig(cfg)
+}
+
+func setPrimaryProvider(cfg *model.AIProviderConfig, e ProviderEntry) {
+	cfg.Provider = e.ID
+	cfg.Protocol = e.Protocol
+	cfg.BaseURL = e.BaseURL
+	cfg.APIKey = e.APIKey
+	cfg.Model = e.Model
 }
 
 // ActivateProviderEntry selects id as the active primary API provider when enabled.
@@ -1874,11 +1896,7 @@ func (c *Controller) ActivateProviderEntry(id string) error {
 				strings.TrimSpace(cfg.Model) == e.Model {
 				return nil
 			}
-			cfg.Provider = e.ID
-			cfg.Protocol = e.Protocol
-			cfg.BaseURL = e.BaseURL
-			cfg.APIKey = e.APIKey
-			cfg.Model = e.Model
+			setPrimaryProvider(&cfg, e)
 			return c.SaveProviderConfig(cfg)
 		}
 	}
@@ -1887,37 +1905,34 @@ func (c *Controller) ActivateProviderEntry(id string) error {
 
 // SetProviderEntryEnabled toggles one API provider entry and syncs BackendBuiltin enablement.
 func (c *Controller) SetProviderEntryEnabled(id string, on bool) error {
-	cfg := c.ProviderConfig()
-	entries := orderedProviderEntries(cfg)
-	if !on {
-		otherProvEnabled := false
-		for _, e := range entries {
-			if e.ID != id && e.Enabled {
-				otherProvEnabled = true
-				break
-			}
+	c.mu.Lock()
+	cfg := cloneProviderConfig(c.providerCfg)
+	updateProviderEntry(&cfg, id, func(prof *model.ProviderProfile) {
+		prof.Enabled = &on
+	})
+	syncBackend := on
+	if on {
+		if cfg.Provider != id {
+			// Preserve the previous primary's implicit enablement and credentials.
+			syncPrimaryProviderProfile(&cfg)
 		}
-		if !otherProvEnabled && !c.CanDisableBackend(model.BackendBuiltin) {
+		if entry, ok := findEnabledProviderEntry(cfg, id); ok {
+			setPrimaryProvider(&cfg, entry)
+		}
+	} else if latest, ok := latestEnabledProviderEntry(cfg); !ok {
+		if !c.canDisableBackendLocked(model.BackendBuiltin) {
+			c.mu.Unlock()
 			return errors.New(theme.Tr("至少需要保留一个启用的 AI 后端", "At least one AI backend must remain enabled"))
 		}
+		syncBackend = true
+	} else if cfg.Provider == id {
+		setPrimaryProvider(&cfg, latest)
 	}
-
-	if err := c.UpdateProviderEntry(id, func(prof *model.ProviderProfile) {
-		val := on
-		prof.Enabled = &val
-	}); err != nil {
+	if err := c.applyProviderConfigAndUnlock(cfg); err != nil {
 		return err
 	}
-
-	updated := c.ProviderConfig()
-	latestEnabled, hasLatest := latestEnabledProviderEntry(updated)
-	if on {
-		_ = c.ActivateProviderEntry(id)
-		_ = c.SetBackendEnabled(model.BackendBuiltin, true)
-	} else if !hasLatest {
-		_ = c.SetBackendEnabled(model.BackendBuiltin, false)
-	} else if updated.Provider == id {
-		_ = c.ActivateProviderEntry(latestEnabled.ID)
+	if syncBackend {
+		return c.SetBackendEnabled(model.BackendBuiltin, on)
 	}
 	return nil
 }
