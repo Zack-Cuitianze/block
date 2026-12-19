@@ -48,6 +48,8 @@ type Workspace struct {
 	win     *mygo.Window
 
 	state                   model.AppState
+	temporaryNotebook       bool
+	temporaryPersisted      temporaryNotebookState
 	sidebarWidth            float32
 	sidebarPinned           bool
 	settingsNavHidden       bool // settings navigation only; never touches the saved sidebar preference
@@ -149,16 +151,16 @@ type Workspace struct {
 	// OnQuitApp requests full application exit (used by non-macOS Ctrl+Q fallback).
 	OnQuitApp func()
 
-	externalSync        externalSyncState
-	pluginDevWatch      pluginDevWatchState
-	rootTracker         *files.DirTracker // guarded by externalSync.trackerMu
-	persistWindowBounds bool
-	mainBoundsTimer     *time.Timer
-	autoSaveTimer       *time.Timer
-	autoSaveDirtySig    uint64
-	lastRenderedMu      sync.Mutex
-	lastRenderedSess    *editor.Session
-	deferredCloseSess   []*editor.Session
+	externalSync         externalSyncState
+	pluginDevWatch       pluginDevWatchState
+	rootTracker          *files.DirTracker // guarded by externalSync.trackerMu
+	persistWindowBounds  bool
+	mainBoundsTimer      *time.Timer
+	autoSaveTimer        *time.Timer
+	autoSaveDirtySig     uint64
+	lastRenderedMu       sync.Mutex
+	lastRenderedSess     *editor.Session
+	deferredCloseSess    []*editor.Session
 	sidebarWidthTimer    *time.Timer
 	pendingSidebarWidth  float32
 	hasPendingSidebarW   bool
@@ -172,13 +174,13 @@ type Workspace struct {
 	pendingFeedbackWidth float32
 	hasPendingFeedbackW  bool
 	lastSnapAt           map[string]time.Time
-	bgSaveMu            sync.Mutex
-	saveGeneration      uint64
-	selfWriteUntil      time.Time
-	stateSaveMu         sync.Mutex
-	stateSavePending    []func(*model.AppState)
-	stateSaveRunning    bool
-	stateSaveDone       chan struct{}
+	bgSaveMu             sync.Mutex
+	saveGeneration       uint64
+	selfWriteUntil       time.Time
+	stateSaveMu          sync.Mutex
+	stateSavePending     []func(*model.AppState)
+	stateSaveRunning     bool
+	stateSaveDone        chan struct{}
 
 	aiSelKey         aiSelectionSyncKey
 	hasAISelKey      bool
@@ -190,6 +192,24 @@ type Workspace struct {
 	startupNanos   atomic.Int64
 	dirtyExit      atomic.Bool
 	telemetryArmed atomic.Bool
+}
+
+type temporaryNotebookState struct {
+	folder      string
+	openTabs    []string
+	activeTab   string
+	tabBindings map[string]model.PersistedTabBinding
+}
+
+func clonePersistedTabBindings(in map[string]model.PersistedTabBinding) map[string]model.PersistedTabBinding {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]model.PersistedTabBinding, len(in))
+	for path, binding := range in {
+		out[path] = binding
+	}
+	return out
 }
 
 var processStartedAt = time.Now()
@@ -276,6 +296,9 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		sidebarUI:            NewSidebarUIState(),
 		historyView:          &PageHistoryView{Mode: "diff"},
 		lastSnapAt:           make(map[string]time.Time),
+	}
+	if opts.InitialExternalPath != "" {
+		w.activateTemporaryExternalFile(opts.InitialExternalPath)
 	}
 	if st.FeedbackPanelWidth > 0 {
 		w.feedbackPanelW = ClampChatWidth(st.FeedbackPanelWidth)
@@ -698,6 +721,62 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 	}
 	w.lastNotifiedNote = w.State().ActiveTab
 	return w
+}
+
+// activateTemporaryExternalFile makes an OS-opened file feel like a small
+// session workspace without adding its parent folder to the notebook list or
+// replacing the saved notebook that will be restored on the next launch.
+func (w *Workspace) activateTemporaryExternalFile(rawPath string) bool {
+	clean := ResolveExternalPath(rawPath, "")
+	if clean == "" {
+		return false
+	}
+	info, err := os.Stat(clean)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	folder := filepath.Dir(clean)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, notebook := range w.state.Notebooks {
+		if pathWithinRoot(clean, notebook) {
+			return false
+		}
+	}
+	w.temporaryNotebook = true
+	w.temporaryPersisted = temporaryNotebookState{
+		folder:      w.state.Folder,
+		openTabs:    append([]string(nil), w.state.OpenTabs...),
+		activeTab:   w.state.ActiveTab,
+		tabBindings: clonePersistedTabBindings(w.state.TabBindings),
+	}
+	w.state.Folder = folder
+	w.state.OpenTabs = []string{clean}
+	w.state.ActiveTab = clean
+	w.state.TabBindings = nil
+	w.ghostTitle = ""
+	return true
+}
+
+// IsTemporaryNotebook reports whether the active folder exists only for this
+// Block session.
+func (w *Workspace) IsTemporaryNotebook() bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.temporaryNotebook
+}
+
+// PromoteTemporaryNotebook keeps the current folder as a regular notebook.
+func (w *Workspace) PromoteTemporaryNotebook() error {
+	w.mu.Lock()
+	if !w.temporaryNotebook {
+		w.mu.Unlock()
+		return nil
+	}
+	w.temporaryNotebook = false
+	folder := w.state.Folder
+	w.mu.Unlock()
+	return w.SetNotebook(folder)
 }
 
 func (w *Workspace) scannedNoteCount() int {
@@ -3987,6 +4066,9 @@ func (w *Workspace) InvalidateAllWindows() {
 // SetNotebook switches the active notebook folder (adding it to recent notebooks),
 // scans its file tree, and persists state.json.
 func (w *Workspace) SetNotebook(folder string) error {
+	w.mu.Lock()
+	w.temporaryNotebook = false
+	w.mu.Unlock()
 	return w.setNotebook(folder, false)
 }
 
@@ -7264,7 +7346,24 @@ func (w *Workspace) snapshotPersistedTabBindingsLocked(tabs []string) map[string
 
 func (w *Workspace) updateStateSync(mut func(*model.AppState)) (model.AppState, error) {
 	w.FlushPendingState()
-	return files.UpdateState(mut)
+	return w.updatePersistedState(mut)
+}
+
+func (w *Workspace) updatePersistedState(mut func(*model.AppState)) (model.AppState, error) {
+	w.mu.RLock()
+	temporary := w.temporaryNotebook
+	persisted := w.temporaryPersisted
+	w.mu.RUnlock()
+	return files.UpdateState(func(st *model.AppState) {
+		mut(st)
+		if !temporary {
+			return
+		}
+		st.Folder = persisted.folder
+		st.OpenTabs = append([]string(nil), persisted.openTabs...)
+		st.ActiveTab = persisted.activeTab
+		st.TabBindings = clonePersistedTabBindings(persisted.tabBindings)
+	})
 }
 
 func (w *Workspace) updateStateAsync(mut func(*model.AppState)) {
@@ -7308,7 +7407,7 @@ func (w *Workspace) drainStateSaveQueue(done chan struct{}) {
 		w.stateSavePending = nil
 		w.stateSaveMu.Unlock()
 
-		if _, err := files.UpdateState(func(st *model.AppState) {
+		if _, err := w.updatePersistedState(func(st *model.AppState) {
 			for _, fn := range batch {
 				fn(st)
 			}
@@ -7329,7 +7428,7 @@ func (w *Workspace) drainStateSaveQueueSync() {
 			batch := w.stateSavePending
 			w.stateSavePending = nil
 			w.stateSaveMu.Unlock()
-			if _, err := files.UpdateState(func(st *model.AppState) {
+			if _, err := w.updatePersistedState(func(st *model.AppState) {
 				for _, fn := range batch {
 					fn(st)
 				}
@@ -10808,6 +10907,7 @@ func (w *Workspace) renderSidebarColumn(
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},
 		ActiveNotebook:         activeNB,
+		TemporaryNotebook:      w.IsTemporaryNotebook(),
 		Notebooks:              notebooks,
 		Entries:                entries,
 		ActiveNote:             activeNote,
@@ -10945,6 +11045,11 @@ func (w *Workspace) renderSidebarColumn(
 		},
 		OnForgetNotebook: w.ForgetNotebook,
 		OnChooseNotebook: w.ChooseNotebookDialog,
+		OnPromoteTemporary: func() {
+			if err := w.PromoteTemporaryNotebook(); err != nil {
+				w.setNotice(theme.Tr("保存临时文件夹失败", "Failed to save temporary folder"))
+			}
+		},
 		OnDropFiles: func() func([]string) {
 			if w.acceptsWorkspaceFileDrop() {
 				return w.handleSidebarFileDrop

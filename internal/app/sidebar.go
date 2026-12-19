@@ -112,15 +112,15 @@ type SidebarUIState struct {
 	lastSavedTreeScrollY float32
 	OnUIStateChanged     func()
 	treeRows             []flatTreeRow
-	treeRowsKey      sidebarRowCacheKey
-	treeRowsValid    bool
-	treeRowIndex     map[string]int
-	pinRowPath       string
-	pinRowIdx        int
-	lastPrefetchPath string
-	virtTreeActive   bool
-	virtTreeInited   bool
-	virtSwitchAt     time.Time
+	treeRowsKey          sidebarRowCacheKey
+	treeRowsValid        bool
+	treeRowIndex         map[string]int
+	pinRowPath           string
+	pinRowIdx            int
+	lastPrefetchPath     string
+	virtTreeActive       bool
+	virtTreeInited       bool
+	virtSwitchAt         time.Time
 
 	nbAvail *notebookAvailability
 }
@@ -325,6 +325,7 @@ type SidebarProps struct {
 	PauseDecoration  bool
 
 	ActiveNotebook         string
+	TemporaryNotebook      bool
 	Notebooks              []string
 	Entries                []model.FileEntry
 	ActiveNote             string
@@ -383,6 +384,7 @@ type SidebarProps struct {
 	OnSwitchNotebook        func(root string)
 	OnForgetNotebook        func(root string)
 	OnChooseNotebook        func()
+	OnPromoteTemporary      func()
 	OnDropFiles             func(paths []string)
 	RequestRedraw           func()
 	OnOpenSettings          func()
@@ -964,6 +966,16 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						icons.DrawAnimated(c.Key("notebook-switcher-icon"), icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
 					}
 					bui.FadeText(c.Key("notebook-switcher-label"), nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0)
+					if p.TemporaryNotebook {
+						temp := ui.ButtonBase(c.Key("temporary-notebook-badge")).Height(theme.HeightMicro).PaddingX(theme.Space6).Shrink(0).
+							Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(theme.Tr("临时", "Temporary"))
+						temp.Background(pal.WarningSurface)
+						temp.FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Warning)
+						temp.Tooltip(theme.Tr("点击保存为笔记本", "Click to save as notebook"))
+						if temp.Clicked() && p.OnPromoteTemporary != nil {
+							p.OnPromoteTemporary()
+						}
+					}
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						status := ui.Box(c.Key("notebook-switcher-missing")).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
 						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")

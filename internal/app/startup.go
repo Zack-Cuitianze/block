@@ -25,6 +25,9 @@ type WorkspaceOptions struct {
 	// and transitions them in with a GPU-composited entrance before waking
 	// background subsystems (fonts, plugins, MCP, search index, updater).
 	DeferredStartup bool
+	// InitialExternalPath is a file opened by the operating system while Block
+	// was not running. Its parent folder becomes a session-only notebook.
+	InitialExternalPath string
 }
 
 type startupPhase int32

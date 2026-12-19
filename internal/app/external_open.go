@@ -182,6 +182,10 @@ func (w *Workspace) OpenExternalTarget(rawPath, baseDir string) error {
 	if info.IsDir() {
 		return w.SetNotebook(clean)
 	}
+	if w.ActiveNotebook() == "" && w.activateTemporaryExternalFile(clean) {
+		w.RescanNotebook()
+		w.startWatching(filepath.Dir(clean))
+	}
 	return w.OpenExternalFile(clean)
 }
 

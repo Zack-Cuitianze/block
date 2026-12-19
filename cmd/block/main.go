@@ -167,6 +167,25 @@ func main() {
 			plugins.SetFileAssociationSyncEnabled(true)
 		}
 	}
+	launchArgs := append([]string(nil), flag.Args()...)
+	launchWD, _ := os.Getwd()
+	initialExternalPath := ""
+	if notebookFlag == "" {
+		for _, raw := range launchArgs {
+			if raw == "" || raw == "-psn_" || strings.HasPrefix(raw, "-") {
+				continue
+			}
+			lower := strings.ToLower(strings.TrimSpace(raw))
+			if strings.HasPrefix(lower, "block://") || strings.HasPrefix(lower, "blockmd://") {
+				continue
+			}
+			candidate := app.ResolveExternalPath(raw, launchWD)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				initialExternalPath = candidate
+				break
+			}
+		}
+	}
 
 	leaseDir := dataDirFlag
 	if leaseDir == "" {
@@ -196,7 +215,8 @@ func main() {
 	files.LogInfof("app launch: version=%s os=%s arch=%s", updater.CurrentVersion(), runtime.GOOS, runtime.GOARCH)
 	useDeferredStartup := !smokeFlag && !smokeOnceFlag && !hiddenFlag && os.Getenv("MYGO_AUTOMATION") == ""
 	ws := app.NewWorkspaceWithOptions(dataDirFlag, app.WorkspaceOptions{
-		DeferredStartup: useDeferredStartup,
+		DeferredStartup:     useDeferredStartup,
+		InitialExternalPath: initialExternalPath,
 	})
 	installCrashOutput()
 	if !isIsolatedRun {
@@ -217,8 +237,6 @@ func main() {
 	var launchStoreLink string
 	var pendingPluginURIs []string
 	const maxPendingPluginURIs = 16
-	launchArgs := append([]string(nil), flag.Args()...)
-	launchWD, _ := os.Getwd()
 	applyLaunchTargets := func() {
 		if notebookFlag != "" {
 			_ = ws.SetNotebook(notebookFlag)
