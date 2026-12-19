@@ -2442,15 +2442,34 @@ func SerializeInline(spans []model.Span) string {
 	return serializeInlineWithDefs(spans, nil)
 }
 
-func serializeInlineWithDefs(spans []model.Span, reservedDefs map[string]refDef) string {
-	// Plain, single-span cells and paragraphs need neither a builder nor
-	// a parse-back. Keep the writer's newline/bracket and UTF-8 handling.
-	if len(spans) == 1 {
-		text := spans[0].Text
-		if spans[0] == (model.Span{Text: text}) && !hasInlineSyntaxFast(text) &&
-			!strings.ContainsAny(text, "\n]") && utf8.ValidString(text) {
-			return text
+// Check inline syntax, newline/bracket escaping and UTF-8 in one pass.
+// A literal span can be compared with saved text without writing a copy.
+func literalInlineText(spans []model.Span) (string, bool) {
+	if len(spans) != 1 || spans[0] != (model.Span{Text: spans[0].Text}) {
+		return "", false
+	}
+	text := spans[0].Text
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c >= utf8.RuneSelf {
+			_, size := utf8.DecodeRuneInString(text[i:])
+			if size == 1 {
+				return "", false
+			}
+			i += size
+			continue
 		}
+		if inlineSpecialTable[c] || c == ']' || c == '\n' || c == ':' && strings.HasPrefix(text[i:], "://") {
+			return "", false
+		}
+		i++
+	}
+	return text, true
+}
+
+func serializeInlineWithDefs(spans []model.Span, reservedDefs map[string]refDef) string {
+	if text, ok := literalInlineText(spans); ok {
+		return text
 	}
 	norm := coalesceSpans(spans)
 	if len(norm) == 0 {

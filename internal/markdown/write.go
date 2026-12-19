@@ -17,6 +17,65 @@ func SerializeMarkdown(doc *model.Doc) string {
 	return serializeMarkdown(doc, nil)
 }
 
+// MatchesSerialized avoids a second document-sized string when undo
+// compares plain paragraphs against disk. Fall back to the writer for
+// references, formatting or layouts whose separators depend on context.
+func (c *Codec) MatchesSerialized(doc *model.Doc, saved string) bool {
+	if doc == nil || doc.CleanRaw != "" || len(doc.Blocks) < 2 {
+		return c.Serialize(doc) == saved
+	}
+	eol := "\n"
+	if doc.TrailingLine == "\r\n" {
+		eol = "\r\n"
+	}
+	rest := saved
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		if b.Kind != model.BlockParagraph || b.Indent != 0 || b.QuoteDepth != 0 || len(b.Spans) != 1 {
+			return c.Serialize(doc) == saved
+		}
+		if i > 0 {
+			var ok bool
+			if rest, ok = strings.CutPrefix(rest, eol); !ok {
+				return false
+			}
+		}
+		var line string
+		if !b.Dirty && b.CleanSource != "" {
+			if !isSimplePlainCleanParagraph(b, b.CleanSource) {
+				return c.Serialize(doc) == saved
+			}
+			var terminated bool
+			line, terminated = strings.CutSuffix(b.CleanSource, "\n")
+			if !terminated && i == len(doc.Blocks)-1 {
+				return rest == line
+			}
+		} else {
+			text, ok := literalInlineText(b.Spans)
+			if !ok || text == "" {
+				return c.Serialize(doc) == saved
+			}
+			line = text
+			// Inline syntax (including dollar signs) was already
+			// excluded. The remaining block markers all start in ASCII.
+			if text[0] < utf8.RuneSelf {
+				line = escapeLiteralParagraphPrefix(text)
+			}
+		}
+		if eol == "\r\n" {
+			line = strings.TrimSuffix(line, "\r")
+		}
+		var ok bool
+		if rest, ok = strings.CutPrefix(rest, line); !ok {
+			return false
+		}
+		if rest, ok = strings.CutPrefix(rest, eol); !ok {
+			return false
+		}
+	}
+	return rest == ""
+}
+
 func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	if doc == nil || len(doc.Blocks) == 0 {
 		return ""

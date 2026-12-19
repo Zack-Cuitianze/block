@@ -1894,7 +1894,13 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 	if edit := snap.text; edit != nil {
 		s.reuseTextEditIndexes(edit.index, &s.doc.Blocks[edit.index], before, s.docRev-1)
 	}
-	s.setDirty(s.initialSavedMarkdown() != s.savedMarkdown)
+	if cmp, ok := s.codec.(interface {
+		MatchesSerialized(*model.Doc, string) bool
+	}); ok && s.doc.CleanRaw == "" && len(s.doc.Blocks) > 256 {
+		s.setDirty(!cmp.MatchesSerialized(s.doc, s.savedMarkdown))
+	} else {
+		s.setDirty(s.initialSavedMarkdown() != s.savedMarkdown)
+	}
 	s.multiSelFocusPending = s.needsDetachedSelectionFocus()
 	s.focusPending = !s.multiSelFocusPending
 	s.selSyncPending = !s.multiSelFocusPending
