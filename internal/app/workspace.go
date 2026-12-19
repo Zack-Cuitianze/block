@@ -2392,6 +2392,7 @@ func (w *Workspace) OpenFromSearch(hit model.SearchHit) error {
 	notebooks := append([]string(nil), w.state.Notebooks...)
 	w.mu.RUnlock()
 
+	var fallback string
 	if !pathWithinRoot(clean, curFolder) {
 		var bestNotebook string
 		for _, nb := range notebooks {
@@ -2400,17 +2401,19 @@ func (w *Workspace) OpenFromSearch(hit model.SearchHit) error {
 			}
 		}
 		if bestNotebook != "" {
-			_ = w.SetNotebook(bestNotebook)
+			if err := w.setNotebook(bestNotebook, true); err != nil {
+				return err
+			}
+			fallback = w.ActiveNotePath()
 		}
 	}
-	if err := w.OpenNote(clean, 0); err != nil {
-		return err
+	err := w.openNoteTarget(clean, tabOpenOptions{
+		newTab: true, recordNav: true, jump: noteJump{hit: &hit},
+	})
+	if err != nil && fallback != "" && fallback == w.ActiveNotePath() {
+		_ = w.ensureTabLoaded(fallback)
 	}
-	if sess := w.SessionFor(clean); sess != nil {
-		sess.OpenSearchHit(hit)
-		w.RequestRedraw()
-	}
-	return nil
+	return err
 }
 
 func (w *Workspace) ReadNote(absPath string) (string, error) {
@@ -3130,11 +3133,6 @@ func (w *Workspace) setTabFileInfoLocked(clean string, info os.FileInfo) {
 	}
 }
 
-func (w *Workspace) canonicalOpenTabPath(clean string) string {
-	tabPath, _ := w.canonicalOpenTabPathWithInfo(clean)
-	return tabPath
-}
-
 func (w *Workspace) canonicalOpenTabPathWithInfo(clean string) (string, os.FileInfo) {
 	w.mu.RLock()
 	tabsSnap := append([]string(nil), w.state.OpenTabs...)
@@ -3462,26 +3460,23 @@ func (w *Workspace) OpenNoteAtTabIndex(path string, insertIdx int) error {
 	if info, err := os.Stat(clean); err == nil && info.IsDir() {
 		return nil
 	}
-	if err := w.openNoteInternal(clean, true, true, 0); err != nil {
-		return err
-	}
-	tabPath := w.canonicalOpenTabPath(clean)
-	w.mu.Lock()
-	nextTabs, changed := w.tabOps.InsertOrMoveTab(w.state.OpenTabs, tabPath, insertIdx)
-	if changed {
-		w.state.OpenTabs = nextTabs
-	}
-	tabs := append([]string(nil), w.state.OpenTabs...)
-	active := w.state.ActiveTab
-	w.mu.Unlock()
-	if changed {
-		w.persistTabs(tabs, active)
-		w.RequestRedraw()
-	}
-	return nil
+	return w.openNoteTarget(clean, tabOpenOptions{newTab: true, recordNav: true, insertIndex: &insertIdx})
+}
+
+type tabOpenOptions struct {
+	newTab, recordNav bool
+	insertIndex       *int // nil places a new tab after the active tab
+	jump              noteJump
 }
 
 func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, recordNav bool, lineHint, colHint int) error {
+	return w.openNoteTarget(absPath, tabOpenOptions{
+		newTab: forceNewTab, recordNav: recordNav,
+		jump: noteJump{line: lineHint, column: colHint},
+	})
+}
+
+func (w *Workspace) openNoteTarget(absPath string, opts tabOpenOptions) error {
 	if strings.TrimSpace(absPath) == "" {
 		return errors.New("empty note path")
 	}
@@ -3507,9 +3502,12 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		if err := w.ensureTabLoaded(clean); err != nil {
 			return err
 		}
-		return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
+		return w.focusLoadedTab(clean, opts, false)
 	}
-	if w.loader.isLoading(clean) && prevActive == clean {
+	if prevActive == clean && w.loader.reuseOpen(clean, opts.jump) {
+		if opts.insertIndex != nil {
+			return w.focusLoadedTab(clean, opts, false)
+		}
 		return nil
 	}
 	// Report missing or unreadable targets before leaving the current note.
@@ -3525,14 +3523,14 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 		if err := w.ensureTabLoaded(clean); err != nil {
 			return err
 		}
-		return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
+		return w.focusLoadedTab(clean, opts, false)
 	}
 	w.mu.Lock()
 	w.setTabFileInfoLocked(clean, statInfo)
 	w.mu.Unlock()
 
-	seq, ctx := w.loader.beginAsyncOpen(clean)
-	if err := w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false); err != nil {
+	seq, ctx := w.loader.beginAsyncOpen(clean, opts.jump)
+	if err := w.focusLoadedTab(clean, opts, false); err != nil {
 		w.loader.finishAsyncOpen(seq, clean)
 		return err
 	}
@@ -3546,8 +3544,8 @@ func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, record
 			res.sess = w.newEditorSession(clean, res.doc)
 		}
 		w.RunOnMain(func() {
-			if w.loader.finishAsyncOpen(seq, clean) {
-				w.finishAsyncNoteOpen(res, prevTabs, prevActive, lineHint, colHint)
+			if jump, ok := w.loader.finishAsyncOpen(seq, clean); ok {
+				w.finishAsyncNoteOpen(res, prevTabs, prevActive, jump)
 			} else if res.sess != nil {
 				res.sess.Close()
 			}
@@ -3623,10 +3621,13 @@ func (w *Workspace) applyPreparedClassifiedPos(prep model.PreparedTabTarget, cf 
 		}
 	}
 
-	return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, bindingChanged)
+	return w.focusLoadedTab(clean, tabOpenOptions{
+		newTab: forceNewTab, recordNav: recordNav,
+		jump: noteJump{line: lineHint, column: colHint},
+	}, bindingChanged)
 }
 
-func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav bool, lineHint, colHint int, bindingChanged bool) error {
+func (w *Workspace) focusLoadedTab(clean string, opts tabOpenOptions, bindingChanged bool) error {
 	w.modals.CloseSettings()
 	w.exportCtrl.Close()
 	w.historyView.Close()
@@ -3645,9 +3646,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	// Following a link or opening a sidebar item must not end a live share or
 	// evict a pending AI plan review tab by implicitly replacing it.
 	if w.HasActiveCollab(curActiveForSettle) {
-		forceNewTab = true
+		opts.newTab = true
 	}
-	if !forceNewTab {
+	if !opts.newTab {
 		w.mu.RLock()
 		replaceCandidate := ""
 		if w.state.ActiveTab != "" && w.state.ActiveTab != clean && !slices.Contains(w.state.OpenTabs, clean) {
@@ -3685,7 +3686,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 
 	prevTabs := append([]string(nil), w.state.OpenTabs...)
 	prevActive := w.state.ActiveTab
-	if !forceNewTab && !slices.Contains(w.state.OpenTabs, clean) {
+	if !opts.newTab && !slices.Contains(w.state.OpenTabs, clean) {
 		for i, path := range w.state.OpenTabs {
 			if path == prevActive {
 				w.state.OpenTabs[i] = clean
@@ -3693,8 +3694,16 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 			}
 		}
 	}
-	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, prevActive, clean)
+	if opts.insertIndex != nil {
+		w.state.OpenTabs, _ = w.tabOps.InsertOrMoveTab(w.state.OpenTabs, clean, *opts.insertIndex)
+		w.state.ActiveTab = clean
+	} else {
+		w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, prevActive, clean)
+	}
 	w.recentNotes.Touch(clean)
+	if opts.recordNav {
+		w.nav.Push(clean)
+	}
 
 	var evictedSess *editor.Session
 	var evictedPath string
@@ -3768,20 +3777,13 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		ts.TrimInactiveCaches()
 	}
 
-	if recordNav {
-		w.nav.Push(clean)
-	}
 	if sess != nil && active != prevActive {
 		sess.ClearFocus()
 	}
-	if surf != nil && (active != prevActive || lineHint > 0) {
+	if surf != nil && (active != prevActive || opts.jump.line > 0) {
 		surf.RequestFocus()
 	}
-	if sess != nil && lineHint > 0 {
-		sess.JumpToSourcePos(lineHint, colHint)
-	} else if surf != nil && lineHint > 0 {
-		surf.JumpToLine(lineHint, colHint)
-	}
+	opts.jump.apply(sess, surf)
 	if tabsChanged || bindingChanged {
 		w.persistTabs(tabs, active)
 	}
@@ -3962,6 +3964,12 @@ func (w *Workspace) InvalidateAllWindows() {
 // SetNotebook switches the active notebook folder (adding it to recent notebooks),
 // scans its file tree, and persists state.json.
 func (w *Workspace) SetNotebook(folder string) error {
+	return w.setNotebook(folder, false)
+}
+
+// A search result opens its own target right after the switch. Preserve the
+// old tab and its history, but leave its contents unloaded until requested.
+func (w *Workspace) setNotebook(folder string, deferActiveLoad bool) error {
 	clean := filepath.Clean(folder)
 	info, err := os.Stat(clean)
 	if err != nil {
@@ -4023,6 +4031,9 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.bgSaveMu.Unlock()
 		files.LogErrorf("workspace switch state save failed: folder=%s err=%v", clean, saveErr)
 		return saveErr
+	}
+	if switched {
+		w.loader.cancelActive()
 	}
 	var oldSessions []*editor.Session
 	var oldSurfaces []*TabSurface
@@ -4113,7 +4124,9 @@ func (w *Workspace) SetNotebook(folder string) error {
 	w.warmSearchIndexAsync(false)
 	if switched {
 		if restoredActive != "" {
-			_ = w.ensureTabLoaded(restoredActive)
+			if !deferActiveLoad {
+				_ = w.ensureTabLoaded(restoredActive)
+			}
 			w.mu.Lock()
 			if w.nav.Current() != restoredActive {
 				w.nav.Push(restoredActive)
@@ -5230,7 +5243,11 @@ func (w *Workspace) settleInlineTitleDraft(path string) string {
 	if clean == "" {
 		return ""
 	}
-	sess := w.SessionFor(clean)
+	// An unloaded tab cannot have a live title draft. SessionFor would
+	// synchronously load it just as we are about to switch away.
+	w.mu.RLock()
+	sess := w.sessions[clean]
+	w.mu.RUnlock()
 	if sess == nil || !sess.HasInlineTitleDraft() {
 		return clean
 	}
@@ -6500,33 +6517,18 @@ func (w *Workspace) ReopenClosedTab() bool {
 			continue
 		}
 		w.mu.RLock()
-		alreadyOpen := false
-		for _, t := range w.state.OpenTabs {
-			if t == entry.Path {
-				alreadyOpen = true
-				break
-			}
-		}
+		alreadyOpen := slices.Contains(w.state.OpenTabs, entry.Path)
 		w.mu.RUnlock()
 		if alreadyOpen {
 			continue
 		}
 		if info, err := os.Stat(entry.Path); err == nil && info.Mode().IsRegular() {
-			if err := w.openNoteInternal(entry.Path, true, true, 0); err != nil {
-				continue
-			}
+			opts := tabOpenOptions{newTab: true, recordNav: true}
 			if entry.Index >= 0 {
-				w.mu.Lock()
-				if nextTabs, moved := w.tabOps.MoveToIndex(w.state.OpenTabs, entry.Path, entry.Index); moved {
-					w.state.OpenTabs = nextTabs
-					tabs := append([]string(nil), nextTabs...)
-					active := w.state.ActiveTab
-					w.mu.Unlock()
-					w.persistTabs(tabs, active)
-					w.RequestRedraw()
-				} else {
-					w.mu.Unlock()
-				}
+				opts.insertIndex = &entry.Index
+			}
+			if err := w.openNoteTarget(entry.Path, opts); err != nil {
+				continue
 			}
 			return true
 		}

@@ -472,12 +472,32 @@ func (c *warmSessionCache) InvalidateUnder(target string) []*editor.Session {
 	return dropped
 }
 
+// Keep the requested position with the load so both fast and delayed
+// opens can locate the selected search occurrence after installation.
+type noteJump struct {
+	line, column int
+	hit          *model.SearchHit
+}
+
+func (j noteJump) apply(sess *editor.Session, surf *TabSurface) {
+	if sess != nil && j.hit != nil {
+		sess.OpenSearchHit(*j.hit)
+	} else if j.line > 0 {
+		if sess != nil {
+			sess.JumpToSourcePos(j.line, j.column)
+		} else if surf != nil {
+			surf.JumpToLine(j.line, j.column)
+		}
+	}
+}
+
 type noteLoader struct {
 	mu           sync.Mutex
 	openSeq      atomic.Uint64
 	activeCancel context.CancelFunc
 	loadingPath  string
 	loadingSeq   uint64
+	loadingJump  noteJump
 	sem          chan struct{}
 	cache        *noteDocCache
 	warm         *warmSessionCache
@@ -515,6 +535,7 @@ func (l *noteLoader) cancelActive() {
 	l.activeCancel = nil
 	l.loadingPath = ""
 	l.loadingSeq = 0
+	l.loadingJump = noteJump{}
 	l.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -556,7 +577,22 @@ func (l *noteLoader) cancelUnder(target string) []*editor.Session {
 	return nil
 }
 
-func (l *noteLoader) beginAsyncOpen(clean string) (uint64, context.Context) {
+func (l *noteLoader) reuseOpen(clean string, jump noteJump) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.loadingPath != clean || l.loadingSeq != l.openSeq.Load() {
+		return false
+	}
+	if jump.hit != nil || jump.line > 0 {
+		l.loadingJump = jump
+	}
+	return true
+}
+
+func (l *noteLoader) beginAsyncOpen(clean string, jump noteJump) (uint64, context.Context) {
 	seq := l.openSeq.Add(1)
 	ctx, cancel := context.WithCancel(context.Background())
 	l.mu.Lock()
@@ -564,6 +600,7 @@ func (l *noteLoader) beginAsyncOpen(clean string) (uint64, context.Context) {
 	l.activeCancel = cancel
 	l.loadingPath = clean
 	l.loadingSeq = seq
+	l.loadingJump = jump
 	l.mu.Unlock()
 	if prevCancel != nil {
 		prevCancel()
@@ -571,21 +608,21 @@ func (l *noteLoader) beginAsyncOpen(clean string) (uint64, context.Context) {
 	return seq, ctx
 }
 
-func (l *noteLoader) finishAsyncOpen(seq uint64, clean string) bool {
+func (l *noteLoader) finishAsyncOpen(seq uint64, clean string) (noteJump, bool) {
 	if l == nil {
-		return false
-	}
-	if l.openSeq.Load() != seq {
-		return false
+		return noteJump{}, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.loadingSeq == seq && l.loadingPath == clean {
-		l.loadingPath = ""
-		l.loadingSeq = 0
-		l.activeCancel = nil
+	if l.loadingSeq != seq || l.loadingPath != clean || l.openSeq.Load() != seq {
+		return noteJump{}, false
 	}
-	return l.openSeq.Load() == seq
+	jump := l.loadingJump
+	l.loadingPath = ""
+	l.loadingSeq = 0
+	l.loadingJump = noteJump{}
+	l.activeCancel = nil
+	return jump, true
 }
 
 func (l *noteLoader) acquire(ctx context.Context) bool {
@@ -1145,7 +1182,7 @@ func findAdjacentMarkdownSiblings(entries []model.FileEntry, cleanTarget string)
 
 // finishAsyncNoteOpen runs on the UI thread. It never replaces a session that
 // appeared while the file was loading, and never revives a tab closed meanwhile.
-func (w *Workspace) finishAsyncNoteOpen(res preparedNoteLoad, prevTabs []string, prevActive string, lineHint, colHint int) {
+func (w *Workspace) finishAsyncNoteOpen(res preparedNoteLoad, prevTabs []string, prevActive string, jump noteJump) {
 	clean := res.clean
 	installed := false
 	defer w.RequestRedraw()
@@ -1177,13 +1214,7 @@ func (w *Workspace) finishAsyncNoteOpen(res preparedNoteLoad, prevTabs []string,
 	w.mu.RLock()
 	sess, surf := w.sessions[clean], w.surfaces[clean]
 	w.mu.RUnlock()
-	if lineHint > 0 {
-		if sess != nil {
-			sess.JumpToSourcePos(lineHint, colHint)
-		} else if surf != nil {
-			surf.JumpToLine(lineHint, colHint)
-		}
-	}
+	jump.apply(sess, surf)
 	if active == clean {
 		w.emitNoteOpenedIfChanged(clean)
 		w.ReconcileExternalChanges("tab-switch")
