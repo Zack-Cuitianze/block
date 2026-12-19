@@ -3897,12 +3897,17 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							if viewH <= 0 {
 								viewH = 900
 							}
+							if _, h := c.Size(); h > 0 {
+								viewH = min(viewH, h)
+							}
 							tableDocY := geom.docY
 							if !hasGeom || geom.h <= 0 {
 								if dr, ok := s.blockDocRects[id]; ok && dr.H > 0 {
 									tableDocY = dr.Y
 								} else if s.virtIndexActive() {
 									tableDocY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx)
+								} else if s.bodyScroll.Y == 0 && !s.notePreview {
+									tableDocY = s.canvasTopPad()
 								}
 							}
 							relTop = s.bodyScroll.Y - tableDocY
@@ -3927,7 +3932,12 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						if visEnd < 0 {
 							visEnd = 0
 						}
-						const tableRowOverscan = 8
+						// At the document top we know the leading edge. Once scrolling
+						// starts, keep the full margin on both sides.
+						tableRowOverscan := 8
+						if !s.embedded && s.bodyScroll.Y == 0 {
+							tableRowOverscan = 2
+						}
 						visStart = max(0, visStart-tableRowOverscan)
 						visEnd = min(numRows-1, visEnd+tableRowOverscan)
 
@@ -4426,7 +4436,12 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			} else {
 				runs := cachedDisplaySpans(box, &cellBlock, tFontSz, weight, edFont, pal)
 				codeRanges := runs.code
-				t = ui.RichText(c.Key("cell-txt"), runs.render...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
+				if runs.plain {
+					t = ui.Text(c.Key("cell-txt"), txt)
+				} else {
+					t = ui.RichText(c.Key("cell-txt"), runs.render...)
+				}
+				t.PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
 				var cellBands []bui.RichBand
 				findBands := s.tableCellFindBands(blockIdx, cellBase, cellLen)
