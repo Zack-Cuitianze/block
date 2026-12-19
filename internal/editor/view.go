@@ -3579,7 +3579,7 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
 	case "mermaid":
 		entry.mmdNodes, entry.mmdLabels, entry.mmdEdges, entry.mmdErr = codepreview.ParseMermaid(src)
-		if len(entry.mmdEdges) == 0 && len(entry.mmdNodes) >= 512 {
+		if len(entry.mmdEdges) >= 48 || len(entry.mmdEdges) == 0 && len(entry.mmdNodes) >= 512 {
 			entry.mmdLayout = &mermaidNodeLayout{}
 		}
 	case "markdown":
@@ -3783,22 +3783,31 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 					omitted = len(renderEdges) - maxPreviewMermaidEdges
 					renderEdges = renderEdges[:maxPreviewMermaidEdges]
 				}
-				for eIdx, e := range renderEdges {
-					row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap().Padding(theme.Space2, theme.Space4)
-					if eps := edgePeers[eIdx]; len(eps) > 0 {
-						row.FillWidth().DrawOver(func(p *ui.Painter, r ui.Rect) {
-							paintCollabPreviewRow(p, r, eps, pal, now)
+				drawEdges := func(first, end int, measure []ui.Element) {
+					for eIdx := first; eIdx < end; eIdx++ {
+						e := renderEdges[eIdx]
+						row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap().Padding(theme.Space2, theme.Space4)
+						if measure != nil {
+							measure[eIdx] = row
+						}
+						if eps := edgePeers[eIdx]; len(eps) > 0 {
+							row.FillWidth().DrawOver(func(p *ui.Painter, r ui.Rect) {
+								paintCollabPreviewRow(p, r, eps, pal, now)
+							})
+						}
+						row.Children(func() {
+							mermaidNodeBox(c, labels[e.From], f14, nodePeers[e.From], pal, now)
+							ui.Text(c, mermaidArrowLabel(e.Label)).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
+							mermaidNodeBox(c, labels[e.To], f14, nodePeers[e.To], pal, now)
 						})
 					}
-					row.Children(func() {
-						mermaidNodeBox(c, labels[e.From], f14, nodePeers[e.From], pal, now)
-						arrow := "→"
-						if e.Label != "" {
-							arrow = fmt.Sprintf("— %s →", e.Label)
-						}
-						ui.Text(c, arrow).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
-						mermaidNodeBox(c, labels[e.To], f14, nodePeers[e.To], pal, now)
-					})
+				}
+				if prev.mmdLayout == nil {
+					drawEdges(0, len(renderEdges), nil)
+				} else {
+					column := ui.Column(c.Key("mmd-edges")).FillWidth().Gap(s.scale(8))
+					first, end, measure := s.mermaidWindow(c, column, b, prev, len(renderEdges))
+					column.Children(func() { drawEdges(first, end, measure) })
 				}
 				if omitted > 0 {
 					ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 条连接", "%d more connections omitted"), omitted)).
@@ -3806,7 +3815,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 				}
 			} else {
 				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()
-				first, end, measure := s.mermaidNodeWindow(c, row, b, prev)
+				first, end, measure := s.mermaidWindow(c, row, b, prev, len(nodes))
 				row.Children(func() {
 					for i := first; i < end; i++ {
 						n := nodes[i]

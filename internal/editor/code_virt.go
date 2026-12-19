@@ -247,9 +247,9 @@ func (s *Session) sizeCodeInput(c *ui.Context, ta ui.Element, state *codeInputBu
 	})
 }
 
-// A Mermaid graph without edges is a single wrapping row, with no limit
-// on node count. Remember whole lines so an offscreen label, including a
-// wrapped or multilingual one, keeps its actual contribution to the height.
+// A Mermaid preview has a column of connections or a single wrapping
+// row of nodes. Keep complete lines so offscreen labels, including
+// wrapped or multilingual ones, still contribute their actual height.
 type mermaidNodeLine struct {
 	first int
 	top   float32
@@ -314,8 +314,59 @@ func (l *mermaidNodeLayout) shortLines(prev cachedCodePreview, width float32) {
 	l.lines, l.width, l.height = lines, width, height+lineH
 }
 
-func (s *Session) mermaidNodeWindow(c *ui.Context, row ui.Element, b *model.Block, prev cachedCodePreview) (int, int, []ui.Element) {
-	l, n := prev.mmdLayout, len(prev.mmdNodes)
+func mermaidArrowLabel(label string) string {
+	if label == "" {
+		return "→"
+	}
+	return "— " + label + " →"
+}
+
+// Only premeasure connections that fit comfortably on one line. For
+// wrapped rows use the actual bounds from the initial native layout.
+func (l *mermaidNodeLayout) shortEdges(prev cachedCodePreview, width float32, n int) {
+	if runtime.GOOS != "darwin" || (l.font != "" && l.font != theme.DefaultUIFontStack()) || width < 100 {
+		return
+	}
+	font := ui.Font{Family: l.font, Size: 14 * l.zoom, Weight: theme.WeightControl}
+	shape := func(label string) (float32, float32) { return ui.ShapeText(label, font, 0).Size() }
+	advances := make(bui.ShortTextAdvances)
+	measure := func(label string) (float32, float32) {
+		if w, h, ok := advances.Measure(label, 0, 0, shape); ok {
+			return w, h
+		}
+		return shape(label)
+	}
+	arrowFont := font
+	arrowFont.Weight = theme.WeightTitle
+	arrowSizes := make(map[string]ui.Rect)
+	lines := make([]mermaidNodeLine, n)
+	var y float32
+	for i, e := range prev.mmdEdges[:n] {
+		a, b := prev.mmdLabels[e.From], prev.mmdLabels[e.To]
+		if a == "" || b == "" || max(len(a), len(b), len(e.Label)) > 64 {
+			return
+		}
+		arrow, ok := arrowSizes[e.Label]
+		if !ok {
+			arrow.W, arrow.H = ui.ShapeText(mermaidArrowLabel(e.Label), arrowFont, 0).Size()
+			arrowSizes[e.Label] = arrow
+		}
+		aw, ah := measure(a)
+		bw, bh := measure(b)
+		if aw+bw+arrow.W+4*(theme.Space12+1)+2*theme.Space4+16*l.zoom > width-2 {
+			return
+		}
+		if i > 0 {
+			y += 8 * l.zoom
+		}
+		lines[i] = mermaidNodeLine{first: i, top: y}
+		y += max(max(ah, bh)+2*(theme.Space6+1), arrow.H) + 2*theme.Space2
+	}
+	l.lines, l.width, l.height = lines, width, y
+}
+
+func (s *Session) mermaidWindow(c *ui.Context, row ui.Element, b *model.Block, prev cachedCodePreview, n int) (int, int, []ui.Element) {
+	l := prev.mmdLayout
 	if l == nil || s.embedded || s.notePreview || (bui.IsProbeEnabled() && !forceVirtInTests) {
 		return 0, n, nil
 	}
@@ -330,7 +381,11 @@ func (s *Session) mermaidNodeWindow(c *ui.Context, row ui.Element, b *model.Bloc
 			if glass {
 				width++
 			}
-			l.shortLines(prev, width)
+			if len(prev.mmdEdges) > 0 {
+				l.shortEdges(prev, width, n)
+			} else {
+				l.shortLines(prev, width)
+			}
 		}
 	}
 	var measure []ui.Element
