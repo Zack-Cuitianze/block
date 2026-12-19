@@ -5573,6 +5573,7 @@ func (s *Session) ConfirmFirstLineDelete() bool {
 func (s *Session) spliceTypingBlocks(start, end int, insert ...model.Block) {
 	after := s.syncFoldTailsBeforeSplice(start, end, insert)
 	s.doc.Blocks = slices.Replace(s.doc.Blocks, start, end, insert...)
+	s.noteVirtSplice(start)
 	if after != nil {
 		after()
 	}

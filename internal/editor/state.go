@@ -1849,6 +1849,7 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 		doc := *s.doc
 		edit.apply(&doc)
 		s.doc = &doc
+		s.noteVirtSplice(edit.start)
 	} else {
 		s.doc = normalizeDoc(snap.Doc)
 	}

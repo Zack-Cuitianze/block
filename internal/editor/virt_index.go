@@ -20,23 +20,25 @@ var forceVirtInTests bool
 // from a uniform defaultH, so initialization for 1M blocks is O(1) (zero-filled
 // slices) and prefix sums / binary lifting / updates are all O(log N).
 type virtHeightIndex struct {
-	n        int
-	docRev   uint64
-	virtSig  float32
-	foldRev  uint64
-	dragKey  model.BlockID
-	defaultH float64
-	bit      []float64                  // 1-indexed Fenwick tree of (height[i] - defaultH)
-	deltas   []float32                  // 0-indexed (height[i] - defaultH)
-	measured []uint64                   // bitset of blocks whose real layout height was measured
-	zoomRows []uint64                   // all rows except short paragraphs known to follow defaultH
-	ids      []model.BlockID            // block identity per slot, to carry heights across edits
-	numbers  []int                      // built only for documents with visible numbered items
-	rendered map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
-	drawing  map[model.BlockID]struct{}
-	flowTop  float32
-	flowX    float32
-	flowW    float32
+	n         int
+	docRev    uint64
+	spliceRev uint64
+	spliceAt  int
+	virtSig   float32
+	foldRev   uint64
+	dragKey   model.BlockID
+	defaultH  float64
+	bit       []float64                  // 1-indexed Fenwick tree of (height[i] - defaultH)
+	deltas    []float32                  // 0-indexed (height[i] - defaultH)
+	measured  []uint64                   // bitset of blocks whose real layout height was measured
+	zoomRows  []uint64                   // all rows except short paragraphs known to follow defaultH
+	ids       []model.BlockID            // block identity per slot, to carry heights across edits
+	numbers   []int                      // built only for documents with visible numbered items
+	rendered  map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
+	drawing   map[model.BlockID]struct{}
+	flowTop   float32
+	flowX     float32
+	flowW     float32
 
 	// debt is how much shorter than the index the page is laid out from block
 	// debtFrom on: a block above the viewport that measures taller (or shorter)
@@ -179,6 +181,67 @@ func (v *virtHeightIndex) buildTree() {
 
 func (v *virtHeightIndex) markZoomRow(idx int) {
 	v.zoomRows[idx>>6] |= uint64(1) << (uint(idx) & 63)
+}
+
+// A split/join changes one slot and can also edit the adjacent block.
+// Record only the next revision. Intervening edits use the full rebase.
+func (s *Session) noteVirtSplice(at int) {
+	if v := s.virtIndex; v != nil && v.docRev == s.docRev {
+		v.spliceRev, v.spliceAt = s.docRev+1, at
+	}
+}
+
+func (s *Session) rebaseVirtSplice() {
+	v := s.virtIndex
+	blocks := s.doc.Blocks
+	n, at := len(blocks), v.spliceAt
+	// Undo can include the unchanged ID of the first half in its range.
+	if at < min(n, v.n) && v.ids[at] == blocks[at].ID {
+		at++
+	}
+	shift := n - v.n
+	if shift > 0 {
+		v.ids = slices.Insert(v.ids, at, blocks[at].ID)
+	} else {
+		v.ids = slices.Delete(v.ids, at, at+1)
+	}
+	deltas, measured, zoom := v.deltas, v.measured, v.zoomRows
+	v.deltas, v.measured, v.zoomRows = nil, nil, nil
+	v.reset(n, s.docRev, v.virtSig, 0, 0, float32(v.defaultH))
+	estimate := func(i int) {
+		b := &blocks[i]
+		v.deltas[i] = s.estimateVirtBlockHeight(b) - float32(v.defaultH)
+		if v.deltas[i] != 0 || b.Kind != model.BlockParagraph {
+			v.markZoomRow(i)
+		}
+	}
+	// Only measured rows and exceptions to the default height have
+	// state to carry. A previous zoom may have invalidated a measurement.
+	for w, mask := range zoom {
+		for todo := mask | measured[w]; todo != 0; todo &= todo - 1 {
+			from := w*64 + bits.TrailingZeros64(todo)
+			if shift < 0 && from == at {
+				continue
+			}
+			to := from
+			if from >= at {
+				to += shift
+			}
+			if measured[w]&(uint64(1)<<(uint(from)&63)) != 0 && float64(deltas[from])+v.defaultH > 0 {
+				v.deltas[to] = deltas[from]
+				v.markMeasured(to)
+				v.markZoomRow(to)
+			} else {
+				estimate(to)
+			}
+		}
+	}
+	for i := max(0, at-1); i < min(n, at+2); i++ {
+		if !v.isMeasured(i) {
+			estimate(i)
+		}
+	}
+	v.buildTree()
 }
 
 // The default height already incorporates zoom. Visit only exceptions, with
@@ -519,6 +582,12 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 		return v
 	}
 	s.settleVirtDebt()
+	if v.spliceRev == s.docRev && v.docRev+1 == s.docRev && (n == v.n+1 || n == v.n-1) &&
+		frameMeta == nil && foldSig == 0 && dragKey == 0 && v.foldRev == 0 && v.dragKey == 0 &&
+		v.virtSig == virtSig && v.defaultH == float64(defaultH) {
+		s.rebaseVirtSplice()
+		return v
+	}
 	// A fold or a collapsed drag only changes visibility. Keep the IDs,
 	// list numbers and measurements of rows that stayed visible. A hidden
 	// row had a measured height of zero; on reveal it needs a fresh estimate
