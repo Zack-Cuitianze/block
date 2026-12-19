@@ -6637,8 +6637,7 @@ func literalFindQuery(needle string) bool {
 	return true
 }
 
-func findPlainSnapshot(blocks []model.Block) []string {
-	plain := make([]string, len(blocks))
+func fillFindPlain(plain []string, blocks []model.Block) {
 	// Batch short rich paragraphs into immutable chunks. This avoids a
 	// separate allocation per run and keeps plain paragraphs zero-copy.
 	var buf strings.Builder
@@ -6648,11 +6647,11 @@ func findPlainSnapshot(blocks []model.Block) []string {
 			plain[i] = b.PlainText()
 			continue
 		}
-		if buf.Len() >= 32*1024 {
+		if buf.Len() >= 32*1024-512 {
 			buf.Reset()
 		}
 		if buf.Cap() == 0 {
-			buf.Grow(32*1024 + 512)
+			buf.Grow(32 * 1024)
 		}
 		begin := buf.Len()
 		for j := range b.Spans {
@@ -6660,7 +6659,6 @@ func findPlainSnapshot(blocks []model.Block) []string {
 		}
 		plain[i] = buf.String()[begin:]
 	}
-	return plain
 }
 
 func (s *Session) refreshFindMatches() {
@@ -6678,15 +6676,26 @@ func (s *Session) refreshFindMatches() {
 	// Only keep flattened text while the find bar is open. Each text
 	// mutation discards the snapshot in bumpDocRev, including undo.
 	blocks := s.doc.Blocks
+	pattern := findPattern{needle: needle, runes: needleRunes, literal: literal, asciiFold: asciiFold}
 	if !s.hasVisibleFindBar() {
 		s.findPlain = nil
-	} else if len(s.findPlain) != len(blocks) {
-		s.findPlain = findPlainSnapshot(blocks)
-	}
-	pattern := findPattern{needle: needle, runes: needleRunes, literal: literal, asciiFold: asciiFold}
-	const batch = 16 * 1024
-	if len(s.findPlain) >= 2*batch {
-		workers := min(maxFindWorkers, runtime.GOMAXPROCS(0), len(s.findPlain)/batch)
+	} else {
+		const batch = 16 * 1024
+		workers := 1
+		if len(blocks) >= 2*batch {
+			workers = min(maxFindWorkers, runtime.GOMAXPROCS(0), len(blocks)/batch)
+		}
+		if len(s.findPlain) != len(blocks) {
+			plain := make([]string, len(blocks))
+			if workers == 1 {
+				fillFindPlain(plain, blocks)
+			} else {
+				runFindBatches(len(plain), workers, func(_, start, end int) {
+					fillFindPlain(plain[start:end], blocks[start:end])
+				})
+			}
+			s.findPlain = plain
+		}
 		if workers > 1 {
 			s.findMatches = pattern.scanLarge(s.findMatches, s.findPlain, workers)
 			return
@@ -6701,11 +6710,40 @@ type findPattern struct {
 	literal, asciiFold bool
 }
 
-const maxFindWorkers = 4
+const (
+	maxFindWorkers = 4
+	findSampleSize = 64
+)
+
+func runFindBatches(n, workers int, scan func(i, start, end int)) {
+	var group sync.WaitGroup
+	for i := 1; i < workers; i++ {
+		group.Go(func() { scan(i, n*i/workers, n*(i+1)/workers) })
+	}
+	scan(0, 0, n/workers)
+	group.Wait()
+}
+
+func estimateFindMatches(n, hits int) int {
+	if hits < findSampleSize/2 {
+		return 0
+	}
+	return min(n*min(2, (hits+findSampleSize-1)/findSampleSize), 256*1024)
+}
 
 // Split only the immutable text snapshot. Keep complete blocks together,
 // including the contents of each table, and publish results in block order.
 func (p findPattern) scanLarge(old []findMatch, plain []string, workers int) []findMatch {
+	// Reserve space for frequent matches once across all workers. Limit
+	// sample bytes so a long block never gets scanned twice.
+	if cap(old) == 0 {
+		limit := 0
+		for limit < findSampleSize && len(plain[limit]) <= 128 {
+			limit++
+		}
+		hits := len(p.scan(nil, plain[:limit], nil, 0))
+		old = make([]findMatch, 0, estimateFindMatches(len(plain), hits))
+	}
 	var parts [maxFindWorkers][]findMatch
 	var edges [maxFindWorkers + 1]int
 	// A related query often hits the same regions. For sparse results
@@ -6719,19 +6757,12 @@ func (p findPattern) scanLarge(old []findMatch, plain []string, workers int) []f
 		}
 	}
 	edges[workers] = cap(old)
-	scan := func(i int) {
-		start, end := len(plain)*i/workers, len(plain)*(i+1)/workers
+	runFindBatches(len(plain), workers, func(i, start, end int) {
 		// Cap the slice at the next worker's boundary, so a dense
 		// result can grow only into a separate allocation.
 		buf := old[edges[i]:edges[i]:edges[i+1]]
 		parts[i] = p.scan(buf, plain[start:end], nil, start)
-	}
-	var group sync.WaitGroup
-	for i := 1; i < workers; i++ {
-		group.Go(func() { scan(i) })
-	}
-	scan(0)
-	group.Wait()
+	})
 	// Compact in place only if no prefix can overwrite an unread part.
 	total, fits := 0, true
 	for i, part := range parts[:workers] {
@@ -6760,9 +6791,9 @@ func (p findPattern) scan(matches []findMatch, plain []string, blocks []model.Bl
 		} else {
 			hay = blocks[idx].PlainText()
 		}
-		if idx == 64 && len(matches) >= 32 {
+		if idx == findSampleSize {
 			// Avoid repeatedly copying a growing hit list on large notes.
-			estimate := min(n*min(2, (len(matches)+63)/64), 256*1024)
+			estimate := estimateFindMatches(n, len(matches))
 			matches = slices.Grow(matches, max(estimate-len(matches), 0))
 		}
 		if p.asciiFold {
