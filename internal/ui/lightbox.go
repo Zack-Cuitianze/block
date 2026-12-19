@@ -199,7 +199,13 @@ func lightboxTitlebarClearance(tb ui.TitleBar) float32 {
 
 // RenderLightbox renders a full-window Ocean Paper attachment and image lightbox overlay.
 func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []LightboxItem, cb LightboxCallbacks) {
-	if st == nil || !st.Open || len(items) == 0 {
+	RenderLightboxByIndex(c, id, st, len(items), func(i int) LightboxItem { return items[i] }, cb)
+}
+
+// RenderLightboxByIndex requests only the active item and visible thumbnails.
+// Keep indices absolute so navigation can wrap or jump within a single frame.
+func RenderLightboxByIndex(c *ui.Context, id string, st *LightboxState, count int, itemAt func(int) LightboxItem, cb LightboxCallbacks) {
+	if st == nil || !st.Open || count <= 0 || itemAt == nil {
 		return
 	}
 	if id == "" {
@@ -207,20 +213,20 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 	}
 	if st.Index < 0 {
 		st.Index = 0
-	} else if st.Index >= len(items) {
-		st.Index = len(items) - 1
+	} else if st.Index >= count {
+		st.Index = count - 1
 	}
 	if st.Zoom <= 0 {
 		st.Zoom = 1.0
 	}
 
 	pal := theme.Ocean()
-	item := items[st.Index]
+	item := itemAt(st.Index)
 	displayName := item.Name
 	if displayName == "" {
 		displayName = theme.Tr("未命名附件", "Untitled attachment")
 	}
-	multi := len(items) > 1
+	multi := count > 1
 	itemCanZoom := func(it LightboxItem) bool {
 		if it.Loading || it.Unavailable || it.IsVideo {
 			return false
@@ -263,7 +269,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 	}
 
 	selectItem := func(idx int) {
-		if idx < 0 || idx >= len(items) || idx == st.Index {
+		if idx < 0 || idx >= count || idx == st.Index {
 			return
 		}
 		if item.IsVideo && item.Video != nil {
@@ -363,18 +369,18 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			if layer.OverlayShortcut(ui.Cmd, ui.KeyLeft) ||
 				layer.OverlayShortcut(0, ui.KeyPageUp) ||
 				layer.OverlayShortcut(0, ui.KeyBracketLeft) {
-				selectItem((st.Index - 1 + len(items)) % len(items))
+				selectItem((st.Index - 1 + count) % count)
 				wakeChrome()
 			} else if layer.OverlayShortcut(ui.Cmd, ui.KeyRight) ||
 				layer.OverlayShortcut(0, ui.KeyPageDown) ||
 				layer.OverlayShortcut(0, ui.KeyBracketRight) {
-				selectItem((st.Index + 1) % len(items))
+				selectItem((st.Index + 1) % count)
 				wakeChrome()
 			}
 		}
 
 		// Re-resolve active item in case Cmd+Arrow / PageUp / PageDown switched index.
-		item = items[st.Index]
+		item = itemAt(st.Index)
 		canZoom := itemCanZoom(item)
 		activeVideo := itemHasActiveVideo(item)
 
@@ -402,9 +408,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				}
 			} else if multi {
 				if layer.OverlayShortcut(0, ui.KeyLeft) {
-					selectItem((st.Index - 1 + len(items)) % len(items))
+					selectItem((st.Index - 1 + count) % count)
 				} else if layer.OverlayShortcut(0, ui.KeyRight) {
-					selectItem((st.Index + 1) % len(items))
+					selectItem((st.Index + 1) % count)
 				}
 			}
 
@@ -416,9 +422,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				}
 			} else if multi {
 				if layer.OverlayShortcut(0, ui.KeyUp) {
-					selectItem((st.Index - 1 + len(items)) % len(items))
+					selectItem((st.Index - 1 + count) % count)
 				} else if layer.OverlayShortcut(0, ui.KeyDown) {
-					selectItem((st.Index + 1) % len(items))
+					selectItem((st.Index + 1) % count)
 				}
 			}
 
@@ -451,7 +457,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		}
 
 		// Re-resolve active item if keyboard navigation switched index.
-		item = items[st.Index]
+		item = itemAt(st.Index)
 		displayName = item.Name
 		if displayName == "" {
 			displayName = theme.Tr("未命名附件", "Untitled attachment")
@@ -580,7 +586,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				}
 
 				if multi {
-					countText := fmt.Sprintf("%d / %d", st.Index+1, len(items))
+					countText := fmt.Sprintf("%d / %d", st.Index+1, count)
 					countEl := ui.Row(c.Key(id + "-count")).
 						Height(theme.HeightMicro).PaddingX(theme.Space6).Shrink(0).
 						Center().Radius(theme.RadiusPill).Background(countBG)
@@ -964,9 +970,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 							const filmstripHalfWindow = 20
 							startIdx := max(0, st.Index-filmstripHalfWindow)
-							endIdx := min(len(items), st.Index+filmstripHalfWindow+1)
+							endIdx := min(count, st.Index+filmstripHalfWindow+1)
 							for i := startIdx; i < endIdx; i++ {
-								it := items[i]
+								it := itemAt(i)
 								idx := i
 								isSelected := idx == st.Index
 								thumbID := fmt.Sprintf("%s-thumb-%d", id, idx)
@@ -1360,7 +1366,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						st.toolbarHovered = true
 					}
 					if prevBtn.Clicked() {
-						selectItem((st.Index - 1 + len(items)) % len(items))
+						selectItem((st.Index - 1 + count) % count)
 					}
 
 					nextBtn = renderLightboxNavButton(c, id+"-next", icons.ChevronRight, navSize, theme.Tr("下一个", "Next"), nextShortcut, immersiveMedia).
@@ -1373,7 +1379,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						st.toolbarHovered = true
 					}
 					if nextBtn.Clicked() {
-						selectItem((st.Index + 1) % len(items))
+						selectItem((st.Index + 1) % count)
 					}
 				}
 			})

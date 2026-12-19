@@ -202,8 +202,8 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	} else {
 		s.resolveImageSource(active.src)
 	}
-	items := make([]bui.LightboxItem, len(entries))
-	for i, entry := range entries {
+	makeItem := func(i int) bui.LightboxItem {
+		entry := entries[i]
 		name := entry.alt
 		if name == "" {
 			name = filepath.Base(entry.src)
@@ -290,7 +290,22 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				s.imageMu.Unlock()
 			}
 		}
-		items[i] = item
+		return item
+	}
+
+	// Keep the existing decode window even when the filmstrip is hidden.
+	// Distant thumbnails only peek at cached media if the strip needs them.
+	start := max(0, activeIdx-lightboxImageWindow)
+	end := min(len(entries), activeIdx+lightboxImageWindow+1)
+	nearby := make([]bui.LightboxItem, end-start)
+	for j := range nearby {
+		nearby[j] = makeItem(start + j)
+	}
+	itemAt := func(i int) bui.LightboxItem {
+		if i >= start && i < end {
+			return nearby[i-start]
+		}
+		return makeItem(i)
 	}
 
 	prevIdx := s.lightbox.Index
@@ -341,6 +356,6 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	}
 
 	bui.WithMenuScale(1, func() {
-		bui.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
+		bui.RenderLightboxByIndex(c, "editor-media-lightbox", &s.lightbox, len(entries), itemAt, cb)
 	})
 }
