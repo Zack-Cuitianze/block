@@ -3004,12 +3004,13 @@ func openPluginFile(root *os.Root, name string) (*os.File, os.FileInfo, error) {
 	if files.IsSymlinkOrReparseInfo(info) || !info.Mode().IsRegular() {
 		return nil, nil, errors.New("plugin file must be a regular file")
 	}
-	file, err := root.Open(name)
+	// Each page reopens its source. A concurrent replacement with a FIFO
+	// must not block the session before we can compare file identities.
+	file, actual, err := files.OpenRootRegularNonBlockNoFollow(root, name)
 	if err != nil {
 		return nil, nil, err
 	}
-	actual, err := file.Stat()
-	if err != nil || !os.SameFile(info, actual) {
+	if !os.SameFile(info, actual) {
 		file.Close()
 		return nil, nil, errors.New("plugin file changed while opening")
 	}
