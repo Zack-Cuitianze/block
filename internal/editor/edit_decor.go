@@ -157,7 +157,26 @@ type spanDecorations struct {
 
 // Text, table cells and their cached display spans use the same rune
 // offsets. Count each run once and preserve named background precedence.
-func collectDecorations(spans []model.Span, baseSize float32, dark bool) (out spanDecorations) {
+func collectDecorations(spans []model.Span, baseSize float32, dark bool) spanDecorations {
+	return spanDecorations{}.collect(spans, baseSize, dark)
+}
+
+// Retain only buffers in proportion to the current input. In particular,
+// discard old link URLs when a large paste is undone.
+func decorationBuffer[T any](spare []T, n int) []T {
+	if n == 0 {
+		return nil
+	}
+	if cap(spare) < n || cap(spare) > 2*n {
+		return make([]T, 0, n)
+	}
+	if len(spare) > n {
+		clear(spare[n:])
+	}
+	return spare[:0]
+}
+
+func (spare spanDecorations) collect(spans []model.Span, baseSize float32, dark bool) (out spanDecorations) {
 	const chip = model.MarkCode | model.MarkMath
 	if len(spans) == 0 || len(spans) == 1 && spans[0].Link == "" && spans[0].BGColor == "" && spans[0].Marks&chip == 0 {
 		return out
@@ -184,15 +203,9 @@ func collectDecorations(spans []model.Span, baseSize float32, dark bool) (out sp
 		if links+colors+chips == 0 {
 			return out
 		}
-		if links > 0 {
-			out.links = make([]bui.RichLinkRange, 0, links)
-		}
-		if colors > 0 {
-			out.opaque = make([][2]int, 0, colors)
-		}
-		if chips > 0 {
-			out.code = make([]bui.RichCodeRange, 0, chips)
-		}
+		out.links = decorationBuffer(spare.links, links)
+		out.opaque = decorationBuffer(spare.opaque, colors)
+		out.code = decorationBuffer(spare.code, chips)
 	}
 	padX, padY, radius := inlineCodeMetrics(baseSize)
 	pos := 0
@@ -220,6 +233,62 @@ func collectDecorations(spans []model.Span, baseSize float32, dark bool) (out sp
 			out.code[m-1].End = pos
 		} else {
 			out.code = append(out.code, bui.RichCodeRange{Start: start, End: pos, PadX: padX, PadY: padY, Radius: radius})
+		}
+	}
+	return out
+}
+type spanDecorations struct {
+	links []bui.RichLinkRange
+	code []bui.RichCodeRange
+	opaque [][2]int
+	hasChipBG bool
+}
+
+// Text, table cells and their cached display spans use the same rune
+// offsets. Count each run once and preserve named background precedence.
+func collectDecorations(spans []model.Span, baseSize float32, dark bool) (out spanDecorations) {
+	const chip = model.MarkCode | model.MarkMath
+	if len(spans)==0 || len(spans)==1 && spans[0].Link=="" && spans[0].BGColor=="" && spans[0].Marks&chip==0 {
+		return out
+	}
+	if len(spans)>128 {
+		// Reserve only the kinds in use. Growing the three slices
+		// incrementally copies megabytes on heavily annotated text.
+		links, colors, chips:=0,0,0
+		for i:=range spans {
+			sp:=&spans[i]
+			if sp.Link!="" && !strings.HasPrefix(sp.Link,inlinePathLinkPrefix) && sp.Text!="" { links++ }
+			if sp.BGColor!="" {
+				out.hasChipBG=true
+				if sp.BGColor!="default" && sp.Text!=""{colors++}
+			}
+			if sp.Marks&chip!=0 { chips++ }
+		}
+		if links+colors+chips==0{return out}
+		if links>0{out.links=make([]bui.RichLinkRange,0,links)}
+		if colors>0{out.opaque=make([][2]int,0,colors)}
+		if chips>0{out.code=make([]bui.RichCodeRange,0,chips)}
+	}
+	padX, padY, radius := inlineCodeMetrics(baseSize)
+	pos:=0
+	for i:=range spans {
+		sp:=&spans[i]
+		out.hasChipBG=out.hasChipBG || sp.Marks&chip!=0 || sp.BGColor!=""
+		if sp.Text=="" { continue }
+		start:=pos
+		pos+=utf8.RuneCountInString(sp.Text)
+		if sp.Link!="" && !strings.HasPrefix(sp.Link,inlinePathLinkPrefix) {
+			out.links=append(out.links,bui.RichLinkRange{Start:start,End:pos,URL:sp.Link})
+		}
+		if sp.BGColor!="" && sp.BGColor!="default" {
+			out.opaque=append(out.opaque,[2]int{start,pos})
+		}
+		if sp.Marks&chip==0 {continue}
+		if _,named:=theme.ResolveNamedBG(sp.BGColor,dark);named{continue}
+		if m:=len(out.code);m>0 && out.code[m-1].End==start {
+			out.code[m-1].End=pos
+		}else{
+			out.code=append(out.code,bui.RichCodeRange{Start:start,End:pos,PadX:padX,PadY:padY,Radius:radius})
 		}
 	}
 	return out

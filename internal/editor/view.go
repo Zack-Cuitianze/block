@@ -2102,13 +2102,11 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		} else if s.findOpen && len(b.Spans) > 128 && !decoratedOverride {
 			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
 			richSpans, decor = runs.pure, runs.spanDecorations
-		} else {
+		} else if decoratedOverride {
 			decor = collectDecorations(b.Spans, fontSize, pal.Dark)
-			if decoratedOverride {
-				decor.links, decor.code = nil, nil
-			} else {
-				richSpans = s.inputDisplaySpans(wrap, b, fontSize, weight)
-			}
+			decor.links, decor.code = nil, nil
+		} else {
+			richSpans, decor = s.inputDisplaySpans(wrap, b, fontSize, weight, &pal)
 		}
 		blockLinks := decor.links[:len(decor.links):len(decor.links)]
 		if len(decor.code) > 0 && !decoratedOverride && c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
@@ -2602,15 +2600,16 @@ func (style *displaySpanStyle) fillPure(out []ui.Span, spans []model.Span) []ui.
 // Limit retained storage to the lifetime of the mounted editor or cell.
 type inputSpanKey struct{}
 type inputSpanBuffers struct {
-	current, spare []ui.Span
+	current, spare    []ui.Span
+	decor, spareDecor spanDecorations
 }
 
-func (s *Session) inputDisplaySpans(owner ui.Element, b *model.Block, size float32, weight int) []ui.Span {
+func (s *Session) inputDisplaySpans(owner ui.Element, b *model.Block, size float32, weight int, pal *theme.Palette) ([]ui.Span, spanDecorations) {
 	buf := ui.Local(owner, inputSpanKey{}, func() inputSpanBuffers { return inputSpanBuffers{} })
 	n := len(b.Spans)
 	if n < 512 {
 		*buf = inputSpanBuffers{}
-		return s.buildPureDisplaySpans(b, size, weight)
+		return s.buildPureDisplaySpans(b, size, weight), collectDecorations(b.Spans, size, pal.Dark)
 	}
 	out := buf.spare
 	if cap(out) < n || cap(out) > 2*n {
@@ -2622,9 +2621,9 @@ func (s *Session) inputDisplaySpans(owner ui.Element, b *model.Block, size float
 		out = out[:n]
 	}
 	buf.current, buf.spare = out, buf.current
-	pal := theme.Ocean()
-	style := newDisplaySpanStyle(size, weight, resolvedEditorFont(), &pal)
-	return style.fillPure(out, b.Spans)
+	buf.decor, buf.spareDecor = buf.spareDecor.collect(b.Spans, size, pal.Dark), buf.decor
+	style := newDisplaySpanStyle(size, weight, resolvedEditorFont(), pal)
+	return style.fillPure(out, b.Spans), buf.decor
 }
 
 func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, style *displaySpanStyle, pal *theme.Palette) (ui.Span, bool) {
@@ -4436,8 +4435,8 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				}
 			}
 			svcCell := c.Services()
-			decor := collectDecorations(cellBlock.Spans, tFontSz, pal.Dark)
-			cellLinks := decor.links
+			cellSpans, decor := s.inputDisplaySpans(box, &cellBlock, tFontSz, weight, pal)
+			cellLinks := decor.links[:len(decor.links):len(decor.links)]
 			if c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 				if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 					if s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) {
@@ -4452,7 +4451,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			in := bui.RichInput(c, st, bui.RichInputOptions{
 				Key:               "cell-in",
 				Text:              draft,
-				Spans:             s.inputDisplaySpans(box, &cellBlock, tFontSz, weight),
+				Spans:             cellSpans,
 				Font:              edFont,
 				FontSize:          tFontSz,
 				FontWeight:        weight,
