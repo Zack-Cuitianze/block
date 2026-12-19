@@ -2,10 +2,12 @@ package editor
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -6681,40 +6683,109 @@ func (s *Session) refreshFindMatches() {
 	} else if len(s.findPlain) != len(blocks) {
 		s.findPlain = findPlainSnapshot(blocks)
 	}
-	matches := s.findMatches[:0]
-	for idx := range blocks {
+	pattern := findPattern{needle: needle, runes: needleRunes, literal: literal, asciiFold: asciiFold}
+	const batch = 16 * 1024
+	if len(s.findPlain) >= 2*batch {
+		workers := min(maxFindWorkers, runtime.GOMAXPROCS(0), len(s.findPlain)/batch)
+		if workers > 1 {
+			s.findMatches = pattern.scanLarge(s.findMatches, s.findPlain, workers)
+			return
+		}
+	}
+	s.findMatches = pattern.scan(s.findMatches[:0], s.findPlain, blocks, 0)
+}
+
+type findPattern struct {
+	needle             string
+	runes              int
+	literal, asciiFold bool
+}
+
+const maxFindWorkers = 4
+
+// Split only the immutable text snapshot. Keep complete blocks together,
+// including the contents of each table, and publish results in block order.
+func (p findPattern) scanLarge(old []findMatch, plain []string, workers int) []findMatch {
+	var parts [maxFindWorkers][]findMatch
+	var edges [maxFindWorkers + 1]int
+	// A related query often hits the same regions. For sparse results
+	// divide the spare capacity evenly instead of predicting the next hit.
+	for i := 1; i < workers; i++ {
+		edges[i] = cap(old) * i / workers
+		if len(old) >= cap(old)/2 {
+			at := len(plain) * i / workers
+			prev := sort.Search(len(old), func(j int) bool { return old[j].BlockIdx >= at })
+			edges[i] = prev + (cap(old)-len(old))*i/workers
+		}
+	}
+	edges[workers] = cap(old)
+	scan := func(i int) {
+		start, end := len(plain)*i/workers, len(plain)*(i+1)/workers
+		// Cap the slice at the next worker's boundary, so a dense
+		// result can grow only into a separate allocation.
+		buf := old[edges[i]:edges[i]:edges[i+1]]
+		parts[i] = p.scan(buf, plain[start:end], nil, start)
+	}
+	var group sync.WaitGroup
+	for i := 1; i < workers; i++ {
+		group.Go(func() { scan(i) })
+	}
+	scan(0)
+	group.Wait()
+	// Compact in place only if no prefix can overwrite an unread part.
+	total, fits := 0, true
+	for i, part := range parts[:workers] {
+		total += len(part)
+		fits = fits && total <= edges[i+1]
+	}
+	out := old[:0]
+	if !fits {
+		out = make([]findMatch, 0, total)
+	}
+	for _, part := range parts[:workers] {
+		out = append(out, part...)
+	}
+	return out
+}
+
+func (p findPattern) scan(matches []findMatch, plain []string, blocks []model.Block, base int) []findMatch {
+	n := len(plain)
+	if plain == nil {
+		n = len(blocks)
+	}
+	for idx := range n {
 		var hay string
-		if len(s.findPlain) == len(blocks) {
-			hay = s.findPlain[idx]
+		if plain != nil {
+			hay = plain[idx]
 		} else {
 			hay = blocks[idx].PlainText()
 		}
 		if idx == 64 && len(matches) >= 32 {
 			// Avoid repeatedly copying a growing hit list on large notes.
-			estimate := min(len(blocks)*min(2, (len(matches)+63)/64), 256*1024)
+			estimate := min(n*min(2, (len(matches)+63)/64), 256*1024)
 			matches = slices.Grow(matches, max(estimate-len(matches), 0))
 		}
-		if asciiFold {
-			matches = appendASCIIFindMatches(matches, idx, hay, needle)
+		if p.asciiFold {
+			matches = appendASCIIFindMatches(matches, base+idx, hay, p.needle)
 			continue
 		}
-		if !literal {
+		if !p.literal {
 			hay = strings.ToLower(hay)
 		}
 		runeOffset := 0
 		for {
-			match := strings.Index(hay, needle)
+			match := strings.Index(hay, p.needle)
 			if match < 0 {
 				break
 			}
 			// Lowercasing maps one rune to one rune, even when its byte width changes.
 			start := runeOffset + utf8.RuneCountInString(hay[:match])
-			runeOffset = start + needleRunes
-			matches = append(matches, findMatch{BlockIdx: idx, StartRune: start, EndRune: runeOffset})
-			hay = hay[match+len(needle):]
+			runeOffset = start + p.runes
+			matches = append(matches, findMatch{BlockIdx: base + idx, StartRune: start, EndRune: runeOffset})
+			hay = hay[match+len(p.needle):]
 		}
 	}
-	s.findMatches = matches
+	return matches
 }
 
 func appendASCIIFindMatches(matches []findMatch, idx int, plain, needle string) []findMatch {
