@@ -223,15 +223,25 @@ func RenameItem(oldPath, newName string) (string, error) {
 	return target, nil
 }
 
+// Recheck the batch snapshot immediately before mutating a path. A
+// replacement at the same name belongs to a different operation.
+func checkBatchSource(path string, expected os.FileInfo) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if expected == nil || !os.SameFile(expected, info) || info.Mode() != expected.Mode() ||
+		info.Size() != expected.Size() || !info.ModTime().Equal(expected.ModTime()) {
+		return fmt.Errorf(theme.Tr("文件已变化，已跳过 %s", "Skipped %s because it changed"), filepath.Base(path))
+	}
+	return nil
+}
+
 // MoveItem moves srcPath into dstDir, rejecting moves into itself or collisions.
-func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string) (string, error) {
+func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string, expected os.FileInfo) (string, error) {
 	src := filepath.Clean(srcPath)
 	dst := filepath.Clean(dstDir)
 
-	info, err := os.Lstat(src)
-	if err != nil {
-		return "", err
-	}
 	dstInfo, err := os.Stat(dst)
 	if err != nil {
 		return "", err
@@ -254,7 +264,10 @@ func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string) (string, error) {
 		return "", err
 	}
 
-	isDir := info.IsDir()
+	if err := checkBatchSource(src, expected); err != nil {
+		return "", err
+	}
+	isDir := expected.IsDir()
 	if err := renameExclusive(src, target); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return "", alreadyExistsError{msg: theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name")}
@@ -680,13 +693,13 @@ func TrashItem(path string) (err error) {
 // TrashItemUndoable moves path to Trash like TrashItem and also returns where
 // it landed so the caller can put it back. landed is "" when the platform
 // trashes the item without telling where (then undo is not possible).
-func TrashItemUndoable(path string) (landed string, err error) {
+func TrashItemUndoable(path string, expected os.FileInfo) (landed string, err error) {
 	defer func() {
 		if err == nil {
 			NotifySearchIndexFileRemoved(path)
 		}
 	}()
-	if _, err := os.Lstat(path); err != nil {
+	if err := checkBatchSource(path, expected); err != nil {
 		return "", err
 	}
 	if mygo.App.IsReady() {

@@ -5476,7 +5476,7 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 	if len(targets) == 0 {
 		return nil, nil
 	}
-	onFailure, err := w.flushFileBatchLocked(targets)
+	pending, err := w.flushFileBatchLocked(targets)
 	if err != nil {
 		w.setNotice(err.Error())
 		return nil, err
@@ -5486,11 +5486,14 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 	var movedEntries []files.MovedPath
 	var firstErr error
 	for _, cleanSrc := range targets {
-		info, statErr := os.Lstat(cleanSrc)
-		isDir := statErr == nil && info.IsDir()
-		newPath, err := batch.MoveItem(cleanSrc, cleanDst)
+		item := pending[cleanSrc]
+		var newPath string
+		err := item.check(w)
+		if err == nil {
+			newPath, err = batch.MoveItem(cleanSrc, cleanDst, item.info)
+		}
 		if err != nil {
-			onFailure(cleanSrc)
+			item.notifySaved(w)
 			files.LogErrorf("move failed: src=%s dst=%s err=%v", cleanSrc, cleanDst, err)
 			if firstErr == nil {
 				firstErr = err
@@ -5501,7 +5504,7 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 		movedEntries = append(movedEntries, files.MovedPath{
 			OldPath: cleanSrc,
 			NewPath: filepath.Clean(newPath),
-			IsDir:   isDir,
+			IsDir:   item.info.IsDir(),
 		})
 	}
 	if len(movedEntries) > 0 {
@@ -5872,7 +5875,7 @@ func (w *Workspace) TrashWorkspaceItems(paths []string) error {
 	w.mu.RUnlock()
 
 	w.bgSaveMu.Lock()
-	onFailure, err := w.flushFileBatchLocked(roots)
+	pending, err := w.flushFileBatchLocked(roots)
 	if err != nil {
 		w.bgSaveMu.Unlock()
 		w.setNotice(err.Error())
@@ -5882,18 +5885,22 @@ func (w *Workspace) TrashWorkspaceItems(paths []string) error {
 	var firstErr error
 	trashedAny := false
 	for _, clean := range roots {
-		info, statErr := os.Lstat(clean)
-		isDir := statErr == nil && info.IsDir()
-		isMarkdown := statErr == nil && !info.IsDir() && files.IsMarkdown(clean)
-		landed, trashErr := files.TrashItemUndoable(clean)
+		item := pending[clean]
+		var landed string
+		trashErr := item.check(w)
+		if trashErr == nil {
+			landed, trashErr = files.TrashItemUndoable(clean, item.info)
+		}
 		if trashErr != nil {
-			onFailure(clean)
+			item.notifySaved(w)
 			files.LogErrorf("trash failed: path=%s err=%v", clean, trashErr)
 			if firstErr == nil {
 				firstErr = trashErr
 			}
 			continue
 		}
+		isDir := item.info.IsDir()
+		isMarkdown := !isDir && files.IsMarkdown(clean)
 		trashedAny = true
 		files.LogInfof("note trashed by user: path=%s", clean)
 		wasActive := activeBefore != "" && (activeBefore == clean || (isDir && isStrictDescendant(activeBefore, clean)))
@@ -7764,40 +7771,57 @@ func (w *Workspace) flushDirtySessionsOpts(notifyPlugins bool) error {
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
 	if !notifyPlugins {
-		return w.flushSessionsLocked(nil)
+		return w.flushSessionsLocked(nil, nil)
 	}
 	return w.flushDirtySessionsLocked()
 }
 
 func (w *Workspace) flushDirtySessionsLocked() error {
-	return w.flushSessionsLocked(w.notifyPluginNoteSaved)
+	return w.flushSessionsLocked(w.notifyPluginNoteSaved, nil)
 }
 
 func (w *Workspace) flushDirtySessionsExceptLocked(skipPath string) error {
 	if skipPath == "" {
 		return w.flushDirtySessionsLocked()
 	}
-	_, err := w.flushFileBatchLocked([]string{filepath.Clean(skipPath)})
+	root := filepath.Clean(skipPath)
+	var deferred fileBatchItem
+	err := w.flushSessionsLocked(func(path string) {
+		if filepath.Clean(path) == root || isStrictDescendant(path, root) {
+			deferred.saved = append(deferred.saved, path)
+			return
+		}
+		w.notifyPluginNoteSaved(path)
+	}, nil)
+	if err != nil {
+		deferred.notifySaved(w)
+	}
 	return err
 }
 
-// Save once before any path disappears. Successful moves and deletes have
-// their own events. If a path stays in place, deliver its pending saves.
-func (w *Workspace) flushFileBatchLocked(roots []string) (onFailure func(string), err error) {
-	pending := make(map[string][]string, len(roots))
-	for _, root := range roots {
-		pending[root] = nil
-	}
-	onFailure = func(root string) {
-		for _, path := range pending[root] {
-			w.notifyPluginNoteSaved(path)
-		}
-	}
-	err = w.flushSessionsLocked(func(path string) {
+type fileBatchTab struct {
+	path    string
+	session *editor.Session
+	rev     uint64
+	surface *TabSurface
+}
+
+type fileBatchItem struct {
+	info    os.FileInfo
+	statErr error
+	tabs    []fileBatchTab
+	saved   []string
+}
+
+type fileBatch map[string]*fileBatchItem
+
+// The selected roots have already been pruned, so each tab has at most
+// one owner. Index them during the normal save pass, never per file.
+func (b fileBatch) owner(path string) *fileBatchItem {
+	if b != nil {
 		for p := filepath.Clean(path); ; {
-			if saved, ok := pending[p]; ok {
-				pending[p] = append(saved, path)
-				return
+			if item := b[p]; item != nil {
+				return item
 			}
 			parent := filepath.Dir(p)
 			if parent == p {
@@ -7805,17 +7829,71 @@ func (w *Workspace) flushFileBatchLocked(roots []string) (onFailure func(string)
 			}
 			p = parent
 		}
-		w.notifyPluginNoteSaved(path)
-	})
-	if err != nil {
-		for _, root := range roots {
-			onFailure(root)
-		}
 	}
-	return onFailure, err
+	return nil
 }
 
-func (w *Workspace) flushSessionsLocked(onSaved func(string)) error {
+func (item *fileBatchItem) notifySaved(w *Workspace) {
+	for _, path := range item.saved {
+		w.notifyPluginNoteSaved(path)
+	}
+}
+
+func (item *fileBatchItem) check(w *Workspace) error {
+	if item.statErr != nil {
+		return item.statErr
+	}
+	if len(item.tabs) == 0 {
+		return nil
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	for _, tab := range item.tabs {
+		path := tab.path
+		if w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[filepath.Clean(path)] > 0 {
+			return errPluginInsertInFlight
+		}
+		sourceChanged := w.noteSourceActiveLocked(path) && (w.noteSource.dirty ||
+			(w.noteSource.st.Buffer != nil && w.noteSource.st.Buffer.Version() != w.noteSource.codeVersion))
+		if sourceChanged ||
+			(tab.session != nil && (w.sessions[path] != tab.session || tab.session.Dirty() || tab.session.DocRev() != tab.rev)) ||
+			(tab.surface != nil && (w.surfaces[path] != tab.surface || tab.surface.IsDirty())) {
+			return fmt.Errorf(theme.Tr("编辑内容已变化，已跳过 %s", "Skipped %s because the editor changed"), filepath.Base(path))
+		}
+	}
+	return nil
+}
+
+// Save once before any path disappears. Successful moves and deletes have
+// their own events. If a path stays in place, deliver its pending saves.
+func (w *Workspace) flushFileBatchLocked(roots []string) (fileBatch, error) {
+	pending := make(fileBatch, len(roots))
+	for _, root := range roots {
+		pending[root] = &fileBatchItem{}
+	}
+	err := w.flushSessionsLocked(func(path string) {
+		if item := pending.owner(path); item != nil {
+			item.saved = append(item.saved, path)
+			return
+		}
+		w.notifyPluginNoteSaved(path)
+	}, pending)
+	if err != nil {
+		for _, root := range roots {
+			pending[root].notifySaved(w)
+		}
+		return nil, err
+	}
+	// A save can legitimately replace an inode. Establish the expected
+	// identities after saving and before the first move or trash operation.
+	for _, root := range roots {
+		item := pending[root]
+		item.info, item.statErr = os.Lstat(root)
+	}
+	return pending, nil
+}
+
+func (w *Workspace) flushSessionsLocked(onSaved func(string), pending fileBatch) error {
 	w.syncNoteSourceBuffer()
 	w.materializeReadyDraftTabs()
 	w.mu.Lock()
@@ -7844,6 +7922,9 @@ func (w *Workspace) flushSessionsLocked(onSaved func(string)) error {
 			hasInFlight = true
 			continue
 		}
+		if item := pending.owner(p); item != nil {
+			item.tabs = append(item.tabs, fileBatchTab{path: p, session: sess, rev: sess.DocRev()})
+		}
 		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
 		candidates = append(candidates, sessionCandidate{
 			path:        p,
@@ -7855,6 +7936,9 @@ func (w *Workspace) flushSessionsLocked(onSaved func(string)) error {
 		})
 	}
 	for path, surface := range w.surfaces {
+		if item := pending.owner(path); item != nil && surface != nil {
+			item.tabs = append(item.tabs, fileBatchTab{path: path, surface: surface})
+		}
 		if surface.IsDirty() {
 			paths = append(paths, path)
 		}
@@ -7971,7 +8055,9 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(strin
 	if sess == nil || isVirtual {
 		return nil
 	}
-	md := sess.Markdown()
+	rev := sess.DocRev()
+	editorMD := sess.Markdown()
+	md := editorMD
 	if noteSourceActive {
 		md = sourceText
 		if !sess.Dirty() && !sourceDirty && (!hasLastDisk || md == lastDiskMD.diskText) {
@@ -7985,13 +8071,19 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(strin
 			return nil
 		}
 	}
-	if err := w.saveSessionMarkdown(path, sess, md); err != nil {
+	if err := w.saveSessionMarkdownOpts(path, sess, md, rev, true); err != nil {
 		return err
 	}
 	w.invalidateLoaderPath(clean)
-	sess.MarkSaved()
 	if noteSourceActive {
 		w.markNoteSourceSaved(path, md)
+	}
+	if !sess.MarkSavedIfUnchanged(rev, editorMD) {
+		sess.SyncDiskSavedMarkdown(editorMD)
+		if onSaved != nil {
+			onSaved(path)
+		}
+		return errSaveSuperseded
 	}
 	files.ClearRecovery(path)
 	now := time.Now()
@@ -8046,10 +8138,6 @@ func (w *Workspace) flushSingleSessionNoRecovery(path string, expectedRev uint64
 	}
 	w.notifyPluginNoteSaved(path)
 	return nil
-}
-
-func (w *Workspace) saveSessionMarkdown(path string, sess *editor.Session, text string) error {
-	return w.saveSessionMarkdownOpts(path, sess, text, 0, true)
 }
 
 func (w *Workspace) saveSessionMarkdownOpts(path string, sess *editor.Session, text string, expectedRev uint64, writeRecovery bool) error {
