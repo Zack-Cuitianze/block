@@ -454,6 +454,7 @@ type sortableFileEntry struct {
 	entry        model.FileEntry
 	lowerRaw     string
 	isDefaultNew bool
+	rank         int
 }
 
 func toLowerNatural(s string) string {
@@ -480,9 +481,19 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 	if len(entries) <= 1 {
 		return
 	}
+	ranks := manualRanks(fileOrder, parentDir, mode)
 	items := make([]sortableFileEntry, len(entries))
 	for i, e := range entries {
+		rank := math.MaxInt
+		if len(ranks) > 0 {
+			if v, ok := ranks[e.Path]; ok {
+				rank = v
+			} else if v, ok := ranks[filepath.Clean(e.Path)]; ok {
+				rank = v
+			}
+		}
 		items[i] = sortableFileEntry{
+			rank:         rank,
 			entry:        e,
 			lowerRaw:     toLowerNatural(e.RawName),
 			isDefaultNew: e.IsDir && isDefaultNewFolderName(e.RawName),
@@ -492,6 +503,14 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 		a, b := &ai.entry, &bi.entry
 		if a.IsDir != b.IsDir {
 			if a.IsDir {
+				return -1
+			}
+			return 1
+		}
+		// Manual rank used to be a second stable sort. Its ties are
+		// resolved by the exact same natural ordering below.
+		if ai.rank != bi.rank {
+			if ai.rank < bi.rank {
 				return -1
 			}
 			return 1
@@ -554,15 +573,48 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 	for i := range items {
 		entries[i] = items[i].entry
 	}
+}
 
-	if mode != model.TreeSortManual || len(fileOrder) == 0 || len(entries) <= 1 {
-		return
+// ResortNotebook keeps published trees immutable. For a sibling drop only
+// the target level and its ancestor slices need fresh storage. An empty
+// target reorders all levels, e.g. when the user changes sort mode.
+func ResortNotebook(root string, entries []model.FileEntry, opts ScanOptions, target string) ([]model.FileEntry, bool) {
+	if target != "" && target != root {
+		for i := range entries {
+			e := &entries[i]
+			if !e.IsDir || !isPathWithinCleanRoot(target, e.Path) {
+				continue
+			}
+			children, found := ResortNotebook(e.Path, e.Children, opts, target)
+			if !found {
+				return nil, false
+			}
+			out := slices.Clone(entries)
+			out[i].Children = children
+			return out, true
+		}
+		return nil, false
 	}
-	order, ok := lookupFileOrder(fileOrder, parentDir)
-	if !ok || len(order) == 0 {
-		return
+	out := slices.Clone(entries)
+	if target == "" {
+		for i := range out {
+			if out[i].IsDir && len(out[i].Children) > 0 {
+				out[i].Children, _ = ResortNotebook(out[i].Path, out[i].Children, opts, "")
+			}
+		}
 	}
+	sortEntries(root, out, opts.FileOrder, opts.SortMode)
+	return out, true
+}
 
+func manualRanks(fileOrder map[string][]string, parentDir string, mode model.TreeSortMode) map[string]int {
+	if mode != model.TreeSortManual || len(fileOrder) == 0 {
+		return nil
+	}
+	order, _ := lookupFileOrder(fileOrder, parentDir)
+	if len(order) == 0 {
+		return nil
+	}
 	ranks := make(map[string]int, len(order))
 	for idx, item := range order {
 		if item == "" {
@@ -577,33 +629,7 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 			ranks[p] = idx
 		}
 	}
-	if len(ranks) == 0 {
-		return
-	}
-
-	type rankedEntry struct {
-		entry model.FileEntry
-		rank  int
-	}
-	ranked := make([]rankedEntry, len(entries))
-	for i, e := range entries {
-		r := math.MaxInt
-		if v, exists := ranks[e.Path]; exists {
-			r = v
-		} else if v, exists := ranks[filepath.Clean(e.Path)]; exists {
-			r = v
-		}
-		ranked[i] = rankedEntry{entry: e, rank: r}
-	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].entry.IsDir != ranked[j].entry.IsDir {
-			return ranked[i].entry.IsDir
-		}
-		return ranked[i].rank < ranked[j].rank
-	})
-	for i := range ranked {
-		entries[i] = ranked[i].entry
-	}
+	return ranks
 }
 
 func lookupFileOrder(fileOrder map[string][]string, parentDir string) ([]string, bool) {

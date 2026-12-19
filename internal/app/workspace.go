@@ -1259,8 +1259,10 @@ func (w *Workspace) wireModalCallbacks() {
 				mygo.Theme.SetSource(mygo.ThemeSystem)
 			}
 		}
-		if prevState.Folder != next.Folder || !scanOptionsEqual(prevScan, nextScan) {
+		if prevState.Folder != next.Folder || !scanFiltersEqual(prevScan, nextScan) {
 			w.RescanNotebook()
+		} else if !scanOptionsEqual(prevScan, nextScan) {
+			w.resortNotebook(next.Folder, nextScan, "")
 		}
 		if prevScan.ShowHidden != nextScan.ShowHidden && next.Folder != "" {
 			w.startWatching(next.Folder)
@@ -1410,14 +1412,19 @@ func shortcutsMapEqual(a, b map[string]string) bool {
 	return true
 }
 
-func scanOptionsEqual(a, b files.ScanOptions) bool {
+func scanFiltersEqual(a, b files.ScanOptions) bool {
 	if a.HideNonMarkdown != b.HideNonMarkdown ||
 		a.HideAssets != b.HideAssets ||
 		a.ShowHidden != b.ShowHidden ||
 		a.AssetsFolder != b.AssetsFolder ||
-		a.SortMode != b.SortMode ||
-		!maps.Equal(a.IgnoredDirs, b.IgnoredDirs) ||
-		len(a.FileOrder) != len(b.FileOrder) {
+		!maps.Equal(a.IgnoredDirs, b.IgnoredDirs) {
+		return false
+	}
+	return true
+}
+
+func scanOptionsEqual(a, b files.ScanOptions) bool {
+	if !scanFiltersEqual(a, b) || a.SortMode != b.SortMode || len(a.FileOrder) != len(b.FileOrder) {
 		return false
 	}
 	for k, listA := range a.FileOrder {
@@ -4181,8 +4188,8 @@ func entriesInDir(root string, entries []model.FileEntry, targetDir string) ([]m
 }
 
 // PlaceItems puts srcPaths right before or after siblingPath inside dstDir,
-// moving the ones that live elsewhere first. The tree rescans once, so the
-// items appear directly in their final position.
+// moving the ones that live elsewhere first. Same-directory moves only
+// change the saved order, so the existing tree is sufficient.
 func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, after bool) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || dstDir == "" || siblingPath == "" {
@@ -4219,7 +4226,12 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 		names = append(names, filepath.Base(p))
 	}
 	if w.saveSiblingOrder(cleanDst, names, filepath.Base(siblingPath), after) {
-		w.RescanNotebook()
+		w.mu.RLock()
+		folder, opts := w.state.Folder, w.scanOptionsLocked()
+		w.mu.RUnlock()
+		if opts.SortMode == model.TreeSortManual {
+			w.resortNotebook(folder, opts, cleanDst)
+		}
 		w.RequestRedraw()
 	}
 }
@@ -4592,35 +4604,51 @@ func (w *Workspace) needsOnboarding() bool {
 	return modals.NeedsOnboarding(st) && tabs == 0 && len(st.OpenTabs) == 0 && !w.modals.IsSettingsOpen()
 }
 
-func fileTreeEqual(a, b []model.FileEntry) bool {
+// compareFileTrees distinguishes a visible change from refreshed metadata
+// in one walk. Even without a reorder, later sorts need up-to-date mtimes.
+func compareFileTrees(a, b []model.FileEntry) (changed, metadataChanged bool) {
 	if len(a) != len(b) {
-		return false
+		return true, true
 	}
 	for i := range a {
 		x, y := &a[i], &b[i]
 		if x.Path != y.Path || x.Name != y.Name || x.RawName != y.RawName ||
-			x.IsDir != y.IsDir || x.IsMarkdown != y.IsMarkdown ||
-			!fileTreeEqual(x.Children, y.Children) {
-			return false
+			x.IsDir != y.IsDir || x.IsMarkdown != y.IsMarkdown {
+			return true, true
+		}
+		if x.Identity != y.Identity || x.ModUnix != y.ModUnix || x.Size != y.Size {
+			metadataChanged = true
+		}
+		if len(x.Children) > 0 || len(y.Children) > 0 {
+			childChanged, childMeta := compareFileTrees(x.Children, y.Children)
+			if childChanged {
+				return true, true
+			}
+			metadataChanged = metadataChanged || childMeta
 		}
 	}
-	return true
+	return false, metadataChanged
 }
 
-func fileTreeMetaEqual(a, b []model.FileEntry) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		x, y := &a[i], &b[i]
-		if x.Path != y.Path || x.Name != y.Name || x.RawName != y.RawName ||
-			x.IsDir != y.IsDir || x.IsMarkdown != y.IsMarkdown ||
-			x.Identity != y.Identity ||
-			!fileTreeMetaEqual(x.Children, y.Children) {
-			return false
+func (w *Workspace) resortNotebook(folder string, opts files.ScanOptions, target string) {
+	w.mu.RLock()
+	entries, rev := w.entries, w.entriesRevision
+	valid := w.state.Folder == folder && folder != "" && entries != nil && w.lastScanErr == ""
+	w.mu.RUnlock()
+	if valid {
+		if sorted, ok := files.ResortNotebook(filepath.Clean(folder), entries, opts, target); ok {
+			w.mu.Lock()
+			if w.state.Folder == folder && w.entriesRevision == rev && w.lastScanErr == "" && scanOptionsEqual(opts, w.scanOptionsLocked()) {
+				w.entries = sorted
+				w.entriesRevision++
+				w.mu.Unlock()
+				files.SaveTreeSnapshotAsync(w.dataDir, folder, opts, sorted)
+				return
+			}
+			w.mu.Unlock()
 		}
 	}
-	return true
+	w.RescanNotebook()
 }
 
 // RescanNotebook rescans the active notebook directory using current ScanOptions.
@@ -4658,9 +4686,10 @@ func (w *Workspace) rescanNotebook() bool {
 			w.entriesRevision++
 		}
 	} else {
-		changed = !fileTreeEqual(w.entries, list)
+		var metaChanged bool
+		changed, metaChanged = compareFileTrees(w.entries, list)
 		w.lastScanErr = ""
-		if changed || w.entries == nil || !fileTreeMetaEqual(w.entries, list) {
+		if metaChanged || w.entries == nil {
 			w.entries = list
 			w.entriesRevision++
 		}

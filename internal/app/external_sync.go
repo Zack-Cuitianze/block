@@ -833,16 +833,15 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 		return changed
 	}
 	captureWindowsDirIdentities(list, oldEntries)
-	treeChanged := !fileTreeEqual(oldEntries, list)
+	treeChanged, metaChanged := compareFileTrees(oldEntries, list)
 	var moves []pathMove
 	if treeChanged {
 		moves = reconcileInternalMoves(folder, oldEntries, list, openFileIDs)
 	}
 	if len(moves) == 0 {
-		return w.publishExternalTree(stop, folder, revision, opts, list, treeChanged)
+		return w.publishExternalTree(stop, folder, revision, opts, list, treeChanged, metaChanged)
 	}
 
-	var sortAgain bool
 	var changed bool
 	w.onExternalMain(stop, func() {
 		if !w.bgSaveMu.TryLock() {
@@ -867,32 +866,25 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 			w.rebaseRenamedPaths(move.from, move.to)
 		}
 		order := files.LoadState().FileOrder
-		w.mu.RLock()
-		curEntries := w.entries
-		w.mu.RUnlock()
-		listChanged := !fileTreeEqual(curEntries, list)
 		w.mu.Lock()
 		w.state.FileOrder = order
 		nextOpts := w.scanOptionsLocked()
-		sortAgain = !scanOptionsEqual(nextOpts, opts)
-		opts = nextOpts
-		changed = listChanged
-		w.entries, w.lastScanErr = list, ""
-		w.entriesRevision++
-		revision = w.entriesRevision
 		w.mu.Unlock()
-	})
-	if sortAgain && !externalSyncStopped(stop) {
-		if sorted, err := files.ScanNotebook(folder, opts); err == nil {
-			captureWindowsDirIdentities(sorted, list)
-			sortedChanged := !fileTreeEqual(list, sorted)
-			changed = w.publishExternalTree(stop, folder, revision, opts, sorted, sortedChanged) || changed
+		if !scanFiltersEqual(opts, nextOpts) {
+			w.ScheduleExternalReconcile("tree-changed", 40*time.Millisecond)
+			return
 		}
-	}
+		// The scan already contains the moved paths and their identities.
+		// Only the rebased manual order can affect their positions.
+		if nextOpts.SortMode != opts.SortMode || nextOpts.SortMode == model.TreeSortManual && !scanOptionsEqual(opts, nextOpts) {
+			list, _ = files.ResortNotebook(filepath.Clean(folder), list, nextOpts, "")
+		}
+		changed = w.publishExternalTree(stop, folder, revision, nextOpts, list, treeChanged, metaChanged)
+	})
 	return changed
 }
 
-func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, revision uint64, opts files.ScanOptions, list []model.FileEntry, changed bool) bool {
+func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, revision uint64, opts files.ScanOptions, list []model.FileEntry, changed, metaChanged bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if externalSyncStopped(stop) || w.state.Folder != folder {
@@ -903,7 +895,7 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 		return false
 	}
 	w.lastScanErr = ""
-	if changed || w.entries == nil || !fileTreeMetaEqual(w.entries, list) {
+	if metaChanged || w.entries == nil {
 		w.entries = list
 		w.entriesRevision++
 	}
