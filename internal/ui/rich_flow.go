@@ -23,6 +23,7 @@ type richFlow struct {
 	width       float32
 	epoch       uint64
 	parts       []richFlowPart
+	hanRows     []readRow
 	recent      []flowSample
 	longLines   bool
 	noKern      bool
@@ -41,6 +42,7 @@ type richFlow struct {
 type flowSample struct {
 	spans []ui.Span
 	lay   *ui.TextLayout
+	han   *hanLine
 }
 
 type richFlowPart struct {
@@ -221,6 +223,12 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 		f.spans = spans
 		return
 	}
+	if f.hanRows != nil {
+		// Row breaks on this path are measured as a unit. A changed
+		// character or run may require ordinary native shaping instead.
+		clear(f.parts)
+		f.parts, f.hanRows = f.parts[:0], nil
+	}
 	total := ui.UTF16Len(text)
 	hard := strings.Contains(text, "\n")
 	long := !hard && runtime.GOOS == "darwin" && total > coreTextLong
@@ -315,16 +323,31 @@ func (f *richFlow) windowShape() ui.TextShape {
 // A keystroke can shift an entire paragraph by a line. Reuse exact
 // samples even after their old row positions have been discarded. A
 // different font, wrap width or shaping mode resets the whole flow.
+func (f *richFlow) recentSample(spans []ui.Span, han bool) (flowSample, bool) {
+	for i, hit := range f.recent {
+		if (hit.han != nil) == han && slices.Equal(hit.spans, spans) {
+			copy(f.recent[1:], f.recent[:i])
+			f.recent[0] = hit
+			return hit, true
+		}
+	}
+	return flowSample{}, false
+}
+
+func (f *richFlow) remember(sample flowSample) {
+	if len(f.recent) < 16 {
+		f.recent = append(f.recent, flowSample{})
+	}
+	copy(f.recent[1:], f.recent)
+	f.recent[0] = sample
+}
+
 func (f *richFlow) shapeWindow(start, end int) ([]ui.Span, *ui.TextLayout) {
 	spans := f.slice(start, end)
 	cache := !f.longLines && !f.whole && end < len(f.text) && end-start <= 8192 && len(spans) <= 512
 	if cache {
-		for i, hit := range f.recent {
-			if slices.Equal(hit.spans, spans) {
-				copy(f.recent[1:], f.recent[:i])
-				f.recent[0] = hit
-				return hit.spans, hit.lay
-			}
+		if hit, ok := f.recentSample(spans, false); ok {
+			return hit.spans, hit.lay
 		}
 	}
 	// A retained slice must not keep an entire older paragraph alive.
@@ -347,11 +370,7 @@ func (f *richFlow) shapeWindow(start, end int) ([]ui.Span, *ui.TextLayout) {
 	}
 	lay := ui.ShapeRichTextWith(display, font, f.windowShape())
 	if cache {
-		if len(f.recent) < 16 {
-			f.recent = append(f.recent, flowSample{})
-		}
-		copy(f.recent[1:], f.recent)
-		f.recent[0] = flowSample{spans: spans, lay: lay}
+		f.remember(flowSample{spans: spans, lay: lay})
 	}
 	return spans, lay
 }
@@ -444,6 +463,9 @@ func (f *richFlow) finishWhole() {
 func (f *richFlow) extend() { f.extendTo(-1) }
 
 func (f *richFlow) extendTo(pos int) {
+	if f.end == 0 && len(f.spanEnds) > 0 && f.indexHanRows() {
+		return
+	}
 	if f.hardBreaks {
 		f.extendLines()
 		return
@@ -650,7 +672,7 @@ func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
 	if i > 0 {
 		base = f.parts[i-1].units
 	}
-	return &f.parts[i], base
+	return f.measuredPart(i), base
 }
 
 func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
@@ -687,6 +709,12 @@ func (f *richFlow) adjacentRow(cr ui.Rect, dir int) (float32, bool) {
 }
 
 func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
+	if len(f.hanRows) > 0 {
+		q := ParagraphLayout{flow: *f, rows: f.hanRows}
+		q.paint(p, r, fg)
+		f.recent = q.flow.recent
+		return
+	}
 	visible := p.Visible()
 	y := r.Y
 	for _, part := range f.parts {
@@ -822,6 +850,57 @@ func uniformHanRows(text string, font ui.Font, width float32) ([]readRow, float3
 	return rows, h
 }
 
+// Pure Han runs with only color and weight changes can share the same
+// verified line breaks as the reading surface. Index them up front so
+// focusing even the last row needs no layout of the preceding glyphs.
+func (f *richFlow) indexHanRows() bool {
+	if runtime.GOOS != "darwin" || f.font.Family != theme.DefaultEditorFontStack() || f.font.Weight != theme.WeightRegular ||
+		f.font.Features != "" || f.font.Italic || f.font.Lang != "" || f.hardBreaks {
+		return false
+	}
+	for i := range f.spans {
+		sp := &f.spans[i]
+		if sp.Weight != 0 && sp.Weight != 600 || *sp != (ui.Span{Text: sp.Text, Weight: sp.Weight, Color: sp.Color}) {
+			return false
+		}
+	}
+	rows, h := uniformHanRows(f.text, f.font, f.width)
+	if len(rows) == 0 {
+		return false
+	}
+	f.useHanRows(rows, h)
+	return true
+}
+
+func (f *richFlow) useHanRows(rows []readRow, h float32) {
+	f.hanRows = rows
+	f.end, f.units, f.height = len(f.text), f.total, h
+	const perPart = 5
+	f.parts = slices.Grow(f.parts, (len(rows)+perPart-1)/perPart)
+	lines := make([]flowRow, len(rows))
+	for i := 0; i < len(rows); i += perPart {
+		j := min(len(rows), i+perPart)
+		var y float32
+		for k := i; k < j; k++ {
+			r := &rows[k]
+			lines[k] = flowRow{local: y, top: r.top, baseline: r.top + r.baseline, height: r.height, start: r.start / 3, end: r.end / 3}
+			y += r.height
+		}
+		last := &rows[j-1]
+		// Include one following line for visual caret movement at a wrap.
+		f.parts = append(f.parts, richFlowPart{end: last.end, units: last.end / 3, runes: last.end / 3,
+			bottom: last.top + last.height, lookEnd: rows[min(j, len(rows)-1)].end, rows: lines[i:j]})
+	}
+}
+
+func (f *richFlow) measuredPart(i int) *richFlowPart {
+	p := &f.parts[i]
+	if p.lay == nil {
+		p.lay = ui.ShapeText(f.text[p.rows[0].start*3:p.lookEnd], f.font, f.width)
+	}
+	return p
+}
+
 // RichTextGeometry is for hit testing, selection and navigation only.
 // Keep metrics consistent with the styled rows drawn by ReadParagraph.
 func RichTextGeometry(text string, spans []ui.Span, font ui.Font, width float32) *ui.TextLayout {
@@ -878,6 +957,9 @@ func (f *richFlow) shapeHanLine(row *readRow) *hanLine {
 	if len(spans) < 5 {
 		return nil
 	}
+	if hit, ok := f.recentSample(spans, true); ok {
+		return hit.han
+	}
 	for i := range spans {
 		sp := &spans[i]
 		if *sp != (ui.Span{Text: sp.Text, Weight: sp.Weight, Color: sp.Color}) {
@@ -926,7 +1008,12 @@ func (f *richFlow) shapeHanLine(row *readRow) *hanLine {
 		}
 		start = end
 	}
-	return &hanLine{glyphs: glyphs, colors: colors}
+	line := &hanLine{glyphs: glyphs, colors: colors}
+	for i := range spans {
+		spans[i].Text = strings.Clone(spans[i].Text)
+	}
+	f.remember(flowSample{spans: spans, han: line})
+	return line
 }
 
 func (line *hanLine) paint(p *ui.Painter, x, baseline float32, color ui.Color) {
@@ -1176,6 +1263,14 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 		width = opts.InitialWidth
 	}
 	f.sync(s.displayText, s.displaySpans, s.font, width)
+	// The reading surface and the input can share immutable runs on
+	// focus. IME, a changed style or a resize takes the ordinary path.
+	if q := opts.InitialParagraph; f.end == 0 && q != nil && len(f.spanEnds) > 0 &&
+		len(q.rows) > 0 && q.rows[0].baseline > 0 && q.Matches(f.text, f.font, width) &&
+		len(q.flow.spans) == len(f.spans) && &q.flow.spans[0] == &f.spans[0] {
+		f.useHanRows(q.rows, q.flow.height)
+		f.recent = slices.Clone(q.flow.recent)
+	}
 	_, wh := c.Size()
 	u := -1
 	if pos >= 0 {
@@ -1254,7 +1349,7 @@ func (f *richFlow) positionAt(pt ui.Point) ui.TextCaretPosition {
 		return ui.TextCaretPosition{}
 	}
 	i := min(len(f.parts)-1, sort.Search(len(f.parts), func(i int) bool { return f.parts[i].bottom > pt.Y }))
-	p := &f.parts[i]
+	p := f.measuredPart(i)
 	if len(p.rows) > 0 {
 		k := max(0, sort.Search(len(p.rows), func(i int) bool { return p.rows[i].top > pt.Y })-1)
 		row := p.rows[k]
@@ -1314,7 +1409,7 @@ func (f *richFlow) rangeRects(lo, hi int, top, bottom float32) []ui.Rect {
 		}
 		if p.bottom >= top && p.units > lo {
 			u0, u1 := max(0, lo-base), min(p.units, hi)-base
-			for _, sr := range p.lay.SelectionRects(ui.TextInputRange{Start: u0 + p.skip, End: u1 + p.skip}) {
+			for _, sr := range f.measuredPart(i).lay.SelectionRects(ui.TextInputRange{Start: u0 + p.skip, End: u1 + p.skip}) {
 				k := sort.Search(len(p.rows), func(j int) bool { return p.rows[j].local > sr.Y+sr.H*.5 }) - 1
 				if k < 0 {
 					continue

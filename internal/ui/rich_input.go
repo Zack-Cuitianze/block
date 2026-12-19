@@ -101,7 +101,8 @@ type RichInputOptions struct {
 	FontWeight        int
 	LineHeight        float32
 	MinHeight         float32
-	InitialWidth      float32 // host's content width before first layout
+	InitialWidth      float32          // host's content width before first layout
+	InitialParagraph  *ParagraphLayout // immutable reading layout on focus
 	TextColor         ui.Color
 	TextAlign         ui.Align
 	SelectionBG       ui.Color

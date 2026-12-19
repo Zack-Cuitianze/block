@@ -2095,7 +2095,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		focusBlockID := b.ID
 		var richSpans []ui.Span
 		var decor spanDecorations
+		var initialParagraph *bui.ParagraphLayout
 		if reuse && !decoratedOverride {
+			initialParagraph = mounted.layout
 			richSpans, decor = mounted.runs.pure, mounted.runs.spanDecorations
 		} else if s.findOpen && len(b.Spans) > 128 && !decoratedOverride {
 			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
@@ -2126,6 +2128,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		in := bui.RichInput(c, st, bui.RichInputOptions{
 			Key:               "input",
 			InitialWidth:      initialWidth,
+			InitialParagraph:  initialParagraph,
 			Text:              draft,
 			Spans:             richSpans,
 			Font:              edFont,
