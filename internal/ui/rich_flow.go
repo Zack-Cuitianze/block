@@ -713,9 +713,10 @@ type readParagraph struct {
 }
 
 type readRow struct {
-	start, end  int // byte offsets
-	top, height float32
-	lay         *ui.TextLayout
+	start, end            int // byte offsets
+	top, height, baseline float32
+	lay                   *ui.TextLayout
+	han                   *hanLine
 }
 
 func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
@@ -806,7 +807,7 @@ func uniformHanRows(text string, font ui.Font, width float32) ([]readRow, float3
 	rows := make([]readRow, (len(text)+step-1)/step)
 	var h float32
 	for i := range rows {
-		rows[i] = readRow{start: i * step, end: min(len(text), (i+1)*step), top: h, height: head.Rect.H}
+		rows[i] = readRow{start: i * step, end: min(len(text), (i+1)*step), top: h, height: head.Rect.H, baseline: head.Baseline}
 		h += head.Rect.H
 	}
 	return rows, h
@@ -847,6 +848,90 @@ func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width
 	}
 }
 
+type hanColorRun struct {
+	end   int
+	color ui.Color
+}
+
+type hanLine struct {
+	glyphs []ui.Glyph
+	colors []hanColorRun
+}
+
+// A dense row may switch font dozens of times. Shape the same full
+// row once per weight and use the native glyphs only when their
+// clusters and advances agree. Other decoration stays in rich text.
+func (f *richFlow) shapeHanLine(row *readRow) *hanLine {
+	if row.baseline <= 0 || len(f.spanEnds) == 0 {
+		return nil
+	}
+	spans := f.slice(row.start, row.end)
+	if len(spans) < 5 {
+		return nil
+	}
+	for i := range spans {
+		sp := &spans[i]
+		if *sp != (ui.Span{Text: sp.Text, Weight: sp.Weight, Color: sp.Color}) {
+			return nil
+		}
+	}
+	text := f.text[row.start:row.end]
+	font := f.font
+	if f.noKern {
+		font.Features = "kern=0"
+	}
+	glyphs := ui.Shape(text, font)
+	if len(glyphs) != len(text)/3 {
+		return nil
+	}
+	var bold []ui.Glyph
+	colors := make([]hanColorRun, 0, len(spans))
+	start := 0
+	for i := range spans {
+		sp := &spans[i]
+		end := start + len(sp.Text)/3
+		if sp.Weight == 600 && bold == nil {
+			font.Weight = 600
+			bold = ui.Shape(text, font)
+			if len(bold) != len(glyphs) {
+				return nil
+			}
+		}
+		for j := start; j < end; j++ {
+			g := glyphs[j]
+			if g.Cluster != j || g.Runes != 1 || g.RTL {
+				return nil
+			}
+			if sp.Weight == 600 {
+				b := bold[j]
+				if b.Cluster != j || b.Runes != 1 || b.RTL || b.X != g.X || b.Advance != g.Advance {
+					return nil
+				}
+				glyphs[j] = b
+			}
+		}
+		if n := len(colors); n > 0 && colors[n-1].color == sp.Color {
+			colors[n-1].end = end
+		} else {
+			colors = append(colors, hanColorRun{end: end, color: sp.Color})
+		}
+		start = end
+	}
+	return &hanLine{glyphs: glyphs, colors: colors}
+}
+
+func (line *hanLine) paint(p *ui.Painter, x, baseline float32, color ui.Color) {
+	start := 0
+	for _, run := range line.colors {
+		fg := run.color
+		if fg.A == 0 {
+			fg = color
+		}
+		p.Glyphs(line.glyphs[start:run.end], x, baseline, fg)
+		start = run.end
+	}
+}
+
 func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 	f := &q.flow
 	if len(q.rows) == 0 {
@@ -862,10 +947,17 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 		if r.Y+row.top >= vis.Y+vis.H {
 			break
 		}
-		if row.lay == nil {
-			_, row.lay = f.shapeWindow(row.start, row.end)
+		if row.lay == nil && row.han == nil {
+			row.han = f.shapeHanLine(row)
+			if row.han == nil {
+				_, row.lay = f.shapeWindow(row.start, row.end)
+			}
 		}
-		p.TextLayout(row.lay, r.X, r.Y+row.top, color)
+		if row.han != nil {
+			row.han.paint(p, r.X, r.Y+row.top+row.baseline, color)
+		} else {
+			p.TextLayout(row.lay, r.X, r.Y+row.top, color)
+		}
 	}
 }
 
