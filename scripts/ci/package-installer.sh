@@ -33,10 +33,12 @@ case "$target" in
   *) exit 2 ;;
 esac
 
-# The native editor can compile alongside WASM. collab embeds its output, so
-# only start the final app build once the web files have been written.
+# Release CI has verified the shared pair. Standalone packaging still builds
+# it in parallel with the native editor, before collab embeds the files.
 GOOS="$target" GOARCH=amd64 go build -trimpath ./internal/editor & editor_pid=$!
-go run ./scripts/build-web.go
+if [[ ${GITHUB_ACTIONS:-} != true || ${BLOCK_RELEASE_WEB_READY:-} != 1 ]]; then
+  go run ./scripts/build-web.go
+fi
 wait "$editor_pid"
 node scripts/release/go-release.mjs "$target" amd64
 wait "$apt_pid"

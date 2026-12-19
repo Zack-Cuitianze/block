@@ -151,9 +151,67 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  web:
+    name: Build shared Web editor
+    needs: prepare
+    if: needs.prepare.outputs.build == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      toolchain: ${{ steps.build.outputs.toolchain }}
+      artifact: ${{ steps.build.outputs.artifact }}
+      checksums: ${{ steps.build.outputs.checksums }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Setup Go
+        run: bash scripts/ci/setup-go.sh
+      - name: Cache Web editor dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/go-mod
+            ${{ runner.temp }}/go-build
+          key: release-web-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+      - name: Build WASM and its matching Go bridge
+        id: build
+        env:
+          GOFLAGS: -trimpath
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          toolchain=$(go env GOVERSION)
+          [[ "$toolchain" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # -trimpath removes the compiled-in runtime.GOROOT used by build-web.go.
+          GOROOT=$(go env GOROOT)
+          test -s "$GOROOT/lib/wasm/wasm_exec.js"
+          export GOROOT
+          go run ./scripts/build-web.go
+          cd internal/collab/web
+          test -s editor.wasm.gz
+          test -s wasm_exec.js.gz
+          {
+            echo "toolchain=$toolchain"
+            echo "artifact=block-web-$SOURCE_SHA-$toolchain-$GITHUB_RUN_ATTEMPT"
+            echo 'checksums<<EOF'
+            shasum -a 256 editor.wasm.gz wasm_exec.js.gz
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.artifact }}
+          path: |
+            internal/collab/web/editor.wasm.gz
+            internal/collab/web/wasm_exec.js.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
   installers:
     name: Package ${{ matrix.target }}
-    needs: prepare
+    needs: [prepare, web]
     if: needs.prepare.outputs.build == 'yes'
     strategy:
       fail-fast: false
@@ -169,8 +227,14 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - name: Setup Go
-        run: bash scripts/ci/setup-go.sh
+      - name: Match the Web editor Go toolchain
+        env:
+          WEB_GO: ${{ needs.web.outputs.toolchain }}
+        run: |
+          [[ "$WEB_GO" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash scripts/ci/setup-go.sh "${WEB_GO#go}"
+          # setup-go.sh accepts newer runners. Pin even the patch version for bpatch.
+          echo "GOTOOLCHAIN=$WEB_GO" >> "$GITHUB_ENV"
       - name: Cache Go modules
         uses: actions/cache@v6
         with:
@@ -187,10 +251,27 @@ jobs:
         with:
           path: ${{ runner.temp }}/dmgbuild-venv
           key: dmgbuild-1.6.5-${{ matrix.runner }}-${{ runner.arch }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.web.outputs.artifact }}
+          path: ${{ runner.temp }}/block-web
+      - name: Verify shared Web editor before embedding
+        env:
+          WEB_GO: ${{ needs.web.outputs.toolchain }}
+          WEB_CHECKSUMS: ${{ needs.web.outputs.checksums }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(go env GOVERSION)" = "$WEB_GO"
+          cd "$RUNNER_TEMP/block-web"
+          checksums=$(shasum -a 256 editor.wasm.gz wasm_exec.js.gz)
+          test "$checksums" = "$WEB_CHECKSUMS"
+          mv editor.wasm.gz wasm_exec.js.gz "$GITHUB_WORKSPACE/internal/collab/web/"
       - name: Build and verify installer
         env:
           # Keep the Go helpers and the desktop build on the same stdlib cache.
           GOFLAGS: -trimpath
+          BLOCK_RELEASE_WEB_READY: '1'
           TARGET: ${{ matrix.target }}
           BLOCK_ARCH: ${{ matrix.arch }}
           BLOCK_DMGBUILD_VENV: ${{ runner.temp }}/dmgbuild-venv
@@ -201,9 +282,8 @@ jobs:
           BLOCK_REQUIRE_FEEDBACK_URL: '1'
           VERIFY_WINDOWS: ${{ needs.prepare.outputs.verify_windows }}
         run: |
-          # -trimpath removes the compiled-in runtime.GOROOT used by build-web.go.
+          # Older source_sha dispatches still run build-web.go during packaging.
           GOROOT=$(go env GOROOT)
-          test -s "$GOROOT/lib/wasm/wasm_exec.js"
           export GOROOT
           if [[ "$RUNNER_OS" == macOS ]]; then
             node scripts/release/package-release.mjs
@@ -272,7 +352,7 @@ jobs:
   # A separate job lets the real Windows verification start while DMGs are still building.
   windows:
     name: Package Windows
-    needs: prepare
+    needs: [prepare, web]
     if: needs.prepare.outputs.build == 'yes'
     strategy:
       matrix:
@@ -436,7 +516,7 @@ jobs:
 
   notify-failure:
     name: Notify owner when release failed
-    needs: [prepare, notes, installers, windows, verify-windows-installer, publish, recover-post-publish]
+    needs: [prepare, notes, web, installers, windows, verify-windows-installer, publish, recover-post-publish]
     if: >-
       !cancelled() &&
       (github.event_name != 'workflow_dispatch' || inputs.publish == true) &&
@@ -457,6 +537,7 @@ jobs:
           RESULTS: >-
             选版本=${{ needs.prepare.result }}
             更新说明=${{ needs.notes.result }}
+            Web编辑器=${{ needs.web.result }}
             macOS/Linux=${{ needs.installers.result }}
             Windows=${{ needs.windows.result }}
             Windows实装=${{ needs.verify-windows-installer.result }}
