@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"block/internal/model"
@@ -156,10 +157,68 @@ func (s *Session) visibleCodeColors(c *ui.Context, ta ui.Element, code string, r
 	return ranges
 }
 
+// A native text area measures every paragraph inside its own bounds, even
+// when the document clips almost all of it. On entry at the beginning,
+// reserve the full height but grow the measured area a few screens per
+// frame. The same native editor owns the entire string and its selection.
+func (s *Session) mountCodeInput(c *ui.Context, ta ui.Element, lines *ui.TextLines, code string, lineH, full float32, syncSel bool) float32 {
+	if lines.Count() < 512 {
+		return full
+	}
+	type mount struct {
+		next   time.Time
+		height float32
+		done   bool
+	}
+	m := ui.Local(ta, "code-mount", func() mount {
+		return mount{done: !syncSel || s.selHead.Offset != 0 || s.embedded || s.notePreview || ta.Bounds().H > 0}
+	})
+	if m.done {
+		return full
+	}
+	_, windowH := c.Size()
+	anchor, caret := ta.TextAnchorCaret()
+	if syncSel {
+		anchor, caret = s.selAnchor.Offset, s.selHead.Offset
+	}
+	// A jump or a selection needs the original scroll extent immediately.
+	// Allow typing at the beginning, but never follow a long wrapped line
+	// beyond the part of the input that has been laid out.
+	line, _, _ := strings.Cut(code, "\n")
+	if s.jump.pending || s.bodyScroll.Scrolling() || s.bodyScroll.Y > windowH || ta.Composing() ||
+		s.hasNonEmptySelection() || anchor != caret || caret > 64 || caret > 0 && caret > utf8.RuneCountInString(line) {
+		m.done = true
+		return full
+	}
+	now := c.Now()
+	if !now.Before(m.next) {
+		m.height += max(192*lineH, 2*windowH)
+		m.next = now.Add(7 * time.Millisecond)
+	}
+	m.height = max(m.height, 2*windowH)
+	if m.height >= full {
+		m.done = true
+		return full
+	}
+	c.After(m.next.Sub(now))
+	ta.Margin(0, 0, full-m.height, 0).Scrollbars(false)
+	ta.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputScroll {
+			return false
+		}
+		m.done = true
+		// The temporary height must not trap a wheel event meant for the
+		// page. Match the native double-precision sum at fractional zoom.
+		fits := lines.Height() <= full && float64(lines.Count())*float64(lineH) <= float64(full)
+		return fits && s.ForwardDocumentScroll(ev)
+	})
+	return m.height
+}
+
 // Lines measures the whole wrapped string in addition to laying out the
 // editable paragraphs. On long blocks use the text area's own measurements
 // instead, keeping the same growth limit and correcting newly wrapped rows.
-func sizeCodeInput(c *ui.Context, ta ui.Element, state *codeInputBuffer, code string, lineH float32, syncSel bool, overlay func(*ui.Painter, ui.Rect)) {
+func (s *Session) sizeCodeInput(c *ui.Context, ta ui.Element, state *codeInputBuffer, code string, lineH float32, syncSel bool, overlay func(*ui.Painter, ui.Rect)) {
 	count := strings.Count(code, "\n") + 1
 	limit := max(500, count+9)
 	// On focus and selection restore the area reports a provisional height.
@@ -174,9 +233,11 @@ func sizeCodeInput(c *ui.Context, ta ui.Element, state *codeInputBuffer, code st
 		return clampFloat32(lines.Height(), float32(count)*lineH, float32(limit)*lineH)
 	}
 	h := height()
-	retain := state.buffer == nil && count >= codeVirtLineThreshold && len(code) >= 8192 && !ta.Composing()
-	ta.Height(h)
+	drawn := s.mountCodeInput(c, ta, &lines, code, lineH, h, syncSel)
+	retain := drawn == h && state.buffer == nil && count >= codeVirtLineThreshold && len(code) >= 8192 && !ta.Composing()
+	ta.Height(drawn)
 	ta.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		r.H += h - drawn
 		overlay(p, r)
 		if height() != h {
 			c.Invalidate()
