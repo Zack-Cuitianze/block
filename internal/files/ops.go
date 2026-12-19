@@ -346,7 +346,7 @@ func (batch *FileOrderBatch) CopyItem(srcPath, dstDir string) (string, error) {
 		if err := os.Mkdir(tmp, perm); err != nil {
 			return "", err
 		}
-		if err := copyDirContents(src, tmp); err != nil {
+		if err := copyDirContents(src, tmp, dstInfo); err != nil {
 			return "", err
 		}
 		if err := renameExclusive(tmp, target); err != nil {
@@ -440,7 +440,7 @@ func copySingleFile(src, dst string, perm os.FileMode) error {
 	return nil
 }
 
-func copyDirContents(src, dst string) error {
+func copyDirContents(src, dst string, destinationParent os.FileInfo) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
@@ -462,6 +462,11 @@ func copyDirContents(src, dst string) error {
 				return err
 			}
 		case info.IsDir():
+			// EvalSymlinks can preserve different spelling on a case-insensitive
+			// volume. Never descend into the directory containing our own stage.
+			if os.SameFile(info, destinationParent) {
+				return errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+			}
 			childPerm := info.Mode().Perm()
 			if childPerm == 0 {
 				childPerm = 0o755
@@ -469,7 +474,7 @@ func copyDirContents(src, dst string) error {
 			if err := os.Mkdir(dstChild, childPerm); err != nil {
 				return err
 			}
-			if err := copyDirContents(srcChild, dstChild); err != nil {
+			if err := copyDirContents(srcChild, dstChild, destinationParent); err != nil {
 				return err
 			}
 		default:
