@@ -1788,16 +1788,8 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		for _, entry := range queue {
 			s.mu.Lock()
 			if s.stopping {
-				s.clearInstallProgressLocked(s.installingID)
-				s.batchUpdating = false
-				s.batchTotal = 0
-				s.batchCompleted = 0
-				s.batchStartedAt = time.Time{}
-				s.installingID = ""
-				s.replacingID = ""
 				s.mu.Unlock()
-				s.notifyChanged()
-				return
+				break
 			}
 			s.installingID = entry.ID
 			s.installProgress[entry.ID] = 0.08
@@ -1811,10 +1803,15 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			})
 			inst, err := s.store.UpdateEntryNoEscalation(ctx, entry)
 			cancel()
+
+			s.mu.Lock()
+			s.clearInstallProgressLocked(entry.ID)
+			s.batchCompleted++
 			if err != nil {
-				s.mu.Lock()
-				s.clearInstallProgressLocked(entry.ID)
-				s.batchCompleted++
+				if s.stopping {
+					s.mu.Unlock()
+					break
+				}
 				var reloadTargets []viewKey
 				if s.replacingID == entry.ID {
 					s.replacingID = ""
@@ -1833,32 +1830,39 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 				continue
 			}
 
-			installedList, _ := s.store.ListInstalled()
-			s.mu.Lock()
-			s.clearInstallProgressLocked(entry.ID)
-			s.batchCompleted++
-			if s.replacingID == entry.ID || (inst != nil && s.replacingID == inst.Manifest.ID) {
-				s.replacingID = ""
+			s.clearReplacingLocked(entry.ID, inst.Manifest.ID)
+			ignoredDirsChanged, affectsFormats := s.applyUpdatedPluginLocked(*inst)
+			updated++
+			if s.stopping {
+				s.mu.Unlock()
+				break
 			}
-			langSnap := s.applyInstalledLocked(inst, installedList)
-			langSeq := NextLanguageSyncSeq()
-			ignoredDirsChanged := s.refreshIgnoredDirsLocked()
+			var langSnap []InstalledApp
+			var langSeq uint64
+			if affectsFormats {
+				langSnap = slices.Clone(s.installed)
+				langSeq = NextLanguageSyncSeq()
+			}
 			s.mu.Unlock()
 			s.notifyIgnoredDirsChanged(ignoredDirsChanged)
+			if affectsFormats {
+				s.syncActiveLanguagesAndViewers(langSnap, langSeq)
+			}
 
-			s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 			if onInstalled != nil {
 				onInstalled(inst.Manifest.ID)
 			}
 			invalidateFileIconPackCache()
 			s.refreshThemes(inst.Manifest.ID)
 			s.warmupPluginAsync(inst.Manifest.ID)
-			updated++
 			s.notifyChanged()
 			s.notifyMenubarChanged()
 			s.notifySystemEventSubscribersChanged()
 		}
 
+		if updated > 0 && !s.isStopping() {
+			s.reconcileBatchUpdates()
+		}
 		s.mu.Lock()
 		s.clearInstallProgressLocked(s.installingID)
 		s.batchUpdating = false
@@ -1868,6 +1872,11 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		s.installingID = ""
 		prevReplacing := s.replacingID
 		s.replacingID = ""
+		if s.stopping {
+			s.mu.Unlock()
+			s.notifyChanged()
+			return
+		}
 		var reloadTargets []viewKey
 		if prevReplacing != "" {
 			reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)
@@ -2050,18 +2059,75 @@ func (s *Supervisor) startInstallAsync(
 	return true
 }
 
+func (s *Supervisor) invalidateInstalledPluginLocked(id string) {
+	s.installEpoch[id]++
+	delete(s.runtimes, id)
+	s.deleteViewsForPluginLocked(id)
+}
+
+// Publish each committed plugin before its hot-install callbacks. Other plugins
+// keep their current switches, views and runtimes until their own update.
+func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (ignoredDirsChanged, affectsFormats bool) {
+	id := app.Manifest.ID
+	if app.nativeCollaboration {
+		app.Manifest.Name = collaborationEntry.Name
+	}
+	providesFormats := func(c *Contributes) bool {
+		return c != nil && (len(c.Languages) > 0 || len(c.FileViewers) > 0)
+	}
+	affectsFormats = providesFormats(app.Manifest.Contributes)
+	affectsDirs := len(s.runtimeIgnoredDirs[id]) > 0 ||
+		(app.Manifest.Contributes != nil && len(app.Manifest.Contributes.IgnoredDirs) > 0)
+	i := 0
+	for i < len(s.installed) && s.installed[i].Manifest.ID != id {
+		i++
+	}
+	if i == len(s.installed) {
+		s.installed = append(s.installed, app)
+	} else {
+		prev := s.installed[i].Manifest.Contributes
+		affectsFormats = affectsFormats || providesFormats(prev)
+		affectsDirs = affectsDirs || (prev != nil && len(prev.IgnoredDirs) > 0)
+		s.installed[i] = app
+	}
+	s.store.refreshEnabled(s.installed[i : i+1])
+	s.invalidateInstalledPluginLocked(id)
+	return affectsDirs && s.refreshIgnoredDirsLocked(), affectsFormats
+}
+
+// Keep the batch exclusive through the final disk scan. ListInstalled takes
+// installMu, so it must run outside s.mu (beforeReplace takes them in reverse).
+func (s *Supervisor) reconcileBatchUpdates() {
+	installed, err := s.store.ListInstalled()
+	if err != nil {
+		files.LogWarnf("list installed plugins after batch update: %v", err)
+	}
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	var langSnap []InstalledApp
+	if err == nil {
+		langSnap = s.applyInstalledLocked(nil, installed)
+	} else {
+		// On scan failure the incrementally published entries are still valid.
+		langSnap = slices.Clone(s.installed)
+	}
+	langSeq := NextLanguageSyncSeq()
+	ignoredDirsChanged := s.refreshIgnoredDirsLocked()
+	s.mu.Unlock()
+	s.notifyIgnoredDirsChanged(ignoredDirsChanged)
+	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
+}
+
 func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []InstalledApp) []InstalledApp {
-	for i := range installedList {
-		installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
-	}
+	s.store.refreshEnabled(installedList)
 	s.installed = installedList
-	langSnap := append([]InstalledApp(nil), s.installed...)
 	if inst != nil {
-		s.installEpoch[inst.Manifest.ID]++
-		delete(s.runtimes, inst.Manifest.ID)
-		s.deleteViewsForPluginLocked(inst.Manifest.ID)
+		s.invalidateInstalledPluginLocked(inst.Manifest.ID)
 	}
-	return langSnap
+	return slices.Clone(s.installed)
 }
 
 func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
@@ -2227,12 +2293,6 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.mu.Lock()
 		s.installingID = ""
 		s.replacingID = ""
-		if err == nil {
-			for i := range installedList {
-				installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
-			}
-			s.installed = installedList
-		}
 		if err != nil {
 			s.storeErr = err.Error()
 			s.uninstallErrors[pluginID] = err.Error()
@@ -2262,7 +2322,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.storeErr = ""
 		delete(s.uninstallErrors, pluginID)
 		s.deleteViewsForPluginLocked(pluginID)
-		langSnap := append([]InstalledApp(nil), s.installed...)
+		langSnap := s.applyInstalledLocked(nil, installedList)
 		langSeq := NextLanguageSyncSeq()
 		ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 		s.mu.Unlock()

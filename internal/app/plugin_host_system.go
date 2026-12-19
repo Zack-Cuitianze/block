@@ -7,10 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"net"
 	"os"
@@ -29,7 +25,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/zalando/go-keyring"
-	_ "golang.org/x/image/webp"
 )
 
 var (
@@ -765,22 +760,6 @@ func (h *pluginHostUI) ReadClipboard(req plugins.ClipboardReadRequest, allowed f
 	})
 	if err != nil {
 		return plugins.ClipboardReadResult{}, err
-	}
-	if len(res.ImageData) > 0 {
-		if cfg, format, decErr := image.DecodeConfig(bytes.NewReader(res.ImageData)); decErr == nil {
-			res.ImageWidth = cfg.Width
-			res.ImageHeight = cfg.Height
-			switch format {
-			case "png":
-				res.ImageMIME = "image/png"
-			case "jpeg":
-				res.ImageMIME = "image/jpeg"
-			case "webp":
-				res.ImageMIME = "image/webp"
-			case "gif":
-				res.ImageMIME = "image/gif"
-			}
-		}
 	}
 	return res, nil
 }

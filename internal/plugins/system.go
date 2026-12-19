@@ -1296,6 +1296,8 @@ func (s *Supervisor) dispatchClipboardRead(rt *Runtime, host SystemHost, params 
 		if len(res.ImageData) > MaxClipboardImageBytes {
 			return nil, rpcErr(-32002, "clipboard image exceeds 10 MiB limit")
 		}
+		// Decode once, after the size check. A host's advertised MIME and
+		// dimensions are hints, never a substitute for checking the bytes.
 		cfg, format, decErr := image.DecodeConfig(bytes.NewReader(res.ImageData))
 		mime := clipboardImageFormatMIME(format)
 		if decErr != nil || mime == "" || cfg.Width <= 0 || cfg.Height <= 0 {

@@ -83,6 +83,7 @@ type InstalledApp struct {
 	NeedsUpdate bool      `json:"needs_update,omitempty"`
 	Dev         bool      `json:"dev,omitempty"`
 	nativeCollaboration bool
+	enabledRevision     uint64
 	InstalledAt time.Time `json:"installed_at"`
 }
 
@@ -263,6 +264,7 @@ type StoreManager struct {
 	fastArchiveBase    string
 	fastArchiveAt      time.Time
 	stateMu       sync.Mutex
+	enabledRevision    uint64 // guarded by stateMu
 	installMu     sync.Mutex
 	stageMu       sync.Mutex
 	activeStages  map[string]bool
@@ -402,6 +404,7 @@ func NewStoreManager(blockAppDataDir string) *StoreManager {
 		IndexURLs:          urls,
 		CNArchiveBaseURL:   defaultStoreCNBaseURL + "/archive",
 		EdgeArchiveBaseURL: defaultStoreEdgeBaseURL + "/archive",
+		enabledRevision:    1, // zero marks an app whose switches have not been read
 		activeStages:       map[string]bool{},
 		HTTP: &http.Client{
 			Transport: tr,
@@ -469,6 +472,8 @@ func (s *StoreManager) loadDisabledLocked() (map[string]bool, error) {
 }
 
 func (s *StoreManager) saveDisabledLocked(disabled map[string]bool) error {
+	// Invalidate in-flight snapshots even if a write fails partway through.
+	s.enabledRevision++
 	if len(disabled) == 0 {
 		if err := os.Remove(s.disabledPluginsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -487,6 +492,45 @@ func (s *StoreManager) saveDisabledLocked(disabled map[string]bool) error {
 	return files.WriteNoteAt(root, filepath.Base(s.disabledPluginsPath()), string(raw))
 }
 
+type enabledSnapshot struct {
+	disabled map[string]bool
+	revision uint64
+}
+
+func (s *StoreManager) enabledSnapshotLocked() enabledSnapshot {
+	// loadDisabledLocked returns nil on error. Fail closed for the whole snapshot.
+	disabled, _ := s.loadDisabledLocked()
+	return enabledSnapshot{disabled: disabled, revision: s.enabledRevision}
+}
+
+func (state enabledSnapshot) enabled(id string) bool {
+	return state.disabled != nil && id != DiagnosticsPluginID && !state.disabled[id]
+}
+
+func (state enabledSnapshot) apply(app *InstalledApp) {
+	app.Enabled = !app.NeedsUpdate && state.enabled(app.Manifest.ID)
+	app.enabledRevision = state.revision
+}
+
+// apps is one discovery result or a single committed app. All its flags come
+// from the same revision. Read them once, then reuse them unless a switch
+// changed before the supervisor could publish the result under its lock.
+func (s *StoreManager) refreshEnabled(apps []InstalledApp) {
+	if len(apps) == 0 {
+		return
+	}
+	s.stateMu.Lock()
+	if rev := apps[0].enabledRevision; rev != 0 && rev == s.enabledRevision {
+		s.stateMu.Unlock()
+		return
+	}
+	state := s.enabledSnapshotLocked()
+	s.stateMu.Unlock()
+	for i := range apps {
+		state.apply(&apps[i])
+	}
+}
+
 // IsEnabled reports whether pluginID is currently enabled (defaults to true).
 func (s *StoreManager) IsEnabled(pluginID string) bool {
 	if pluginID == DiagnosticsPluginID {
@@ -494,8 +538,7 @@ func (s *StoreManager) IsEnabled(pluginID string) bool {
 	}
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
-	disabled, err := s.loadDisabledLocked()
-	return err == nil && !disabled[pluginID]
+	return s.enabledSnapshotLocked().enabled(pluginID)
 }
 
 // SetEnabled persists the enabled/disabled state for an installed plugin.
@@ -894,9 +937,6 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.stateMu.Lock()
-	disabled, stateErr := s.loadDisabledLocked()
-	s.stateMu.Unlock()
 	var out []InstalledApp
 	seenID := make(map[string]int, len(entries))
 	for _, e := range entries {
@@ -938,7 +978,6 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			Manifest:    *m,
 			InstallDir:  dir,
 			DataDir:     dataDir,
-			Enabled:     !needsUpdate && stateErr == nil && m.ID != DiagnosticsPluginID && !disabled[m.ID],
 			NeedsUpdate: needsUpdate,
 			Dev:         dev,
 			nativeCollaboration: isNativeCollaboration(m.ID, dir),
@@ -960,6 +999,7 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 		out = append(out, app)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.ID < out[j].Manifest.ID })
+	s.refreshEnabled(out)
 	return out, nil
 }
 
@@ -2451,7 +2491,6 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		Manifest:    *m,
 		InstallDir:  dstDir,
 		DataDir:     filepath.Join(s.DataRoot, m.ID),
-		Enabled:     s.IsEnabled(m.ID),
 		Dev:         isDevInstalled(dstDir, m.ID),
 		nativeCollaboration: isNativeCollaboration(m.ID, dstDir),
 		InstalledAt: pluginInstalledAt(dstDir),
@@ -2461,6 +2500,9 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 	if offersThemes(app) {
 		cacheThemePreviews(app)
 	}
+	s.stateMu.Lock()
+	s.enabledSnapshotLocked().apply(&app)
+	s.stateMu.Unlock()
 	return &app, nil
 }
 
