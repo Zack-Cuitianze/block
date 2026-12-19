@@ -3972,6 +3972,7 @@ type tableCellFrame struct {
 	selLo, selHi                int
 	selected                    bool
 	oneBand                     [1]bui.RichBand
+	bandLayouts                 bui.PlainBandLayouts
 }
 
 func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
@@ -4676,7 +4677,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					if font.Family == "" {
 						font.Family = c.Theme().Font
 					}
-					bui.DrawPlainBand(t, txt, font, cellAlign, cellBands[0])
+					frame.bandLayouts.DrawPlainBand(t, txt, font, cellAlign, cellBands[0])
 					cellBands = nil
 				}
 				if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {

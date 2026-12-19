@@ -2305,11 +2305,40 @@ type plainBandText struct {
 	epoch uint64
 }
 
+type plainBandLayoutKey struct {
+	plainBandText
+	width float32
+}
+
+// PlainBandLayouts shares native geometry for repeated cell values
+// within a single table frame. The band itself stays local to each cell.
+type PlainBandLayouts struct {
+	shared map[plainBandLayoutKey]*ui.TextLayout
+}
+
+func (batch *PlainBandLayouts) shape(key plainBandLayoutKey) *ui.TextLayout {
+	share := batch != nil && len(key.text) <= 256
+	if share {
+		if lay := batch.shared[key]; lay != nil {
+			return lay
+		}
+	}
+	lay := ui.ShapeRichTextWith([]ui.Span{{Text: key.text}}, key.font, ui.TextShape{Width: key.width, Align: key.align})
+	if share && len(batch.shared) < 128 {
+		if batch.shared == nil {
+			batch.shared = make(map[plainBandLayoutKey]*ui.TextLayout)
+		}
+		batch.shared[key] = lay
+	}
+	return lay
+}
+
 type plainBandPainter struct {
 	source plainBandText
 	band   RichBand
 	width  float32
 	layout *ui.TextLayout
+	batch  *PlainBandLayouts
 	rects  []ui.Rect
 	valid  bool
 	draw   func(*ui.Painter, ui.Rect)
@@ -2317,8 +2346,9 @@ type plainBandPainter struct {
 
 // DrawPlainBand reuses the visible element's rectangles while scrolling.
 // Only find highlights keep a layout between successive query changes.
-func DrawPlainBand(target ui.Element, text string, font ui.Font, align ui.Align, band RichBand) {
+func (batch *PlainBandLayouts) DrawPlainBand(target ui.Element, text string, font ui.Font, align ui.Align, band RichBand) {
 	state := ui.Local(target, plainBandKey{}, func() plainBandPainter { return plainBandPainter{} })
+	state.batch = batch
 	key := plainBandText{text, font, align, theme.FontEpoch()}
 	if state.draw == nil {
 		state.draw = state.paint
@@ -2333,6 +2363,8 @@ func DrawPlainBand(target ui.Element, text string, font ui.Font, align ui.Align,
 }
 
 func (s *plainBandPainter) paint(p *ui.Painter, r ui.Rect) {
+	batch := s.batch
+	s.batch = nil
 	if r.W <= 0 {
 		return
 	}
@@ -2340,7 +2372,7 @@ func (s *plainBandPainter) paint(p *ui.Painter, r ui.Rect) {
 	if w := max(r.W, 1); !s.valid || w != s.width {
 		lay := s.layout
 		if lay == nil || w != s.width {
-			lay = ui.ShapeRichTextWith([]ui.Span{{Text: key.text}}, key.font, ui.TextShape{Width: w, Align: key.align})
+			lay = batch.shape(plainBandLayoutKey{key, w})
 			if !s.band.FullLineBand {
 				s.layout = lay
 			}

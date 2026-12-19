@@ -262,11 +262,18 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				cached.measured = make([]tableCellWidth, n)
 			}
 			slot := 0
+			var previous []model.TableCell
 			for r, row := range rows {
-				for c := 0; c < cols && c < len(row); c++ {
+				row = row[:min(cols, len(row))]
+				for c := range row {
 					// Wider cells cannot change a saturated column.
 					if w := cached.wantW[c]; w == 0 || w >= tMaxColW {
 						cached.measured[slot] = tableCellWidth{}
+					} else if c < len(previous) && cached.measured[slot].width == 0 &&
+						slices.Equal(previous[c].Spans, row[c].Spans) && tableCellTextWeight(tbl, r-1, c) == tableCellTextWeight(tbl, r, c) {
+						// Adjacent repeated values already contributed their
+						// width to this column. Skip hashing every span again.
+						cached.measured[slot] = cached.measured[slot-len(previous)]
 					} else {
 						x := measure(r, c, cached.measured[slot])
 						cached.measured[slot] = x
@@ -274,6 +281,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 					}
 					slot++
 				}
+				previous = row
 			}
 		}
 		cached.edited = tableCellKey{}
