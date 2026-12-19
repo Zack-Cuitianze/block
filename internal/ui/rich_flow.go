@@ -213,6 +213,8 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	epoch := theme.FontEpoch()
 	same := f.width == width && f.font == font && f.epoch == epoch
 	if same && text == f.text && slices.Equal(spans, f.spans) {
+		// The input may recycle the previous slice on the next frame.
+		f.spans = spans
 		return
 	}
 	total := ui.UTF16Len(text)

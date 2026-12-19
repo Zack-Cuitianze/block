@@ -2041,7 +2041,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			if decoratedOverride {
 				decor.links, decor.code = nil, nil
 			} else {
-				richSpans = s.buildPureDisplaySpans(b, fontSize, weight)
+				richSpans = s.inputDisplaySpans(wrap, b, fontSize, weight)
 			}
 		}
 		blockLinks := decor.links[:len(decor.links):len(decor.links)]
@@ -2508,12 +2508,43 @@ func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWe
 	}
 	pal := theme.Ocean()
 	style := newDisplaySpanStyle(baseSize, baseWeight, resolvedEditorFont(), &pal)
-	out := make([]ui.Span, 0, len(b.Spans))
-	for _, sp := range b.Spans {
-		u, _ := style.pure(sp)
-		out = append(out, u)
+	return style.fillPure(make([]ui.Span, len(b.Spans)), b.Spans)
+}
+
+func (style *displaySpanStyle) fillPure(out []ui.Span, spans []model.Span) []ui.Span {
+	for i := range spans {
+		out[i], _ = style.pure(spans[i])
 	}
 	return stabilizeSystemUICJKPunctBeforeFontChange(out, style.editorFont)
+}
+
+// Keep the previous frame intact for layout comparisons and IME callbacks.
+// Limit retained storage to the lifetime of the mounted editor or cell.
+type inputSpanKey struct{}
+type inputSpanBuffers struct {
+	current, spare []ui.Span
+}
+
+func (s *Session) inputDisplaySpans(owner ui.Element, b *model.Block, size float32, weight int) []ui.Span {
+	buf := ui.Local(owner, inputSpanKey{}, func() inputSpanBuffers { return inputSpanBuffers{} })
+	n := len(b.Spans)
+	if n < 512 {
+		*buf = inputSpanBuffers{}
+		return s.buildPureDisplaySpans(b, size, weight)
+	}
+	out := buf.spare
+	if cap(out) < n || cap(out) > 2*n {
+		out = make([]ui.Span, n, n+8)
+	} else {
+		if n < len(out) {
+			clear(out[n:])
+		}
+		out = out[:n]
+	}
+	buf.current, buf.spare = out, buf.current
+	pal := theme.Ocean()
+	style := newDisplaySpanStyle(size, weight, resolvedEditorFont(), &pal)
+	return style.fillPure(out, b.Spans)
 }
 
 func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, style *displaySpanStyle, pal *theme.Palette) (ui.Span, bool) {
@@ -4334,7 +4365,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			in := bui.RichInput(c, st, bui.RichInputOptions{
 				Key:               "cell-in",
 				Text:              draft,
-				Spans:             s.buildPureDisplaySpans(&cellBlock, tFontSz, weight),
+				Spans:             s.inputDisplaySpans(box, &cellBlock, tFontSz, weight),
 				Font:              edFont,
 				FontSize:          tFontSz,
 				FontWeight:        weight,
