@@ -204,7 +204,7 @@ func isIgnoredFile(name string, opts ScanOptions) bool {
 
 func isIgnoredDir(name string, opts ScanOptions) bool {
 	// Internal recovery and plugin exclusions also apply when hidden files are visible.
-	if _, ignored := opts.IgnoredDirs[name]; ignored || name == ".block-replaced" {
+	if _, ignored := opts.IgnoredDirs[name]; ignored || name == ".block-replaced" || (strings.HasPrefix(name, ".block-copy-") && isBlockTempFileName(name)) {
 		return true
 	}
 	if theme.IsFolderHidden(name, opts.AssetsFolder, opts.HideAssets, opts.ShowHidden) {

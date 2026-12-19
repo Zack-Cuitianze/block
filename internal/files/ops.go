@@ -218,13 +218,13 @@ func RenameItem(oldPath, newName string) (string, error) {
 	if err := relocateHistory(oldPath, target, isDir); err != nil {
 		LogWarnf("history relocate failed %s -> %s: %v", oldPath, target, err)
 	}
-	rebaseFileOrder(oldPath, target)
+	RebaseFileOrder(oldPath, target)
 	NotifySearchIndexPathMoved(oldPath, target)
 	return target, nil
 }
 
 // MoveItem moves srcPath into dstDir, rejecting moves into itself or collisions.
-func MoveItem(srcPath, dstDir string) (string, error) {
+func (batch *FileOrderBatch) MoveItem(srcPath, dstDir string) (string, error) {
 	src := filepath.Clean(srcPath)
 	dst := filepath.Clean(dstDir)
 
@@ -255,13 +255,16 @@ func MoveItem(srcPath, dstDir string) (string, error) {
 	}
 
 	isDir := info.IsDir()
-	if err := os.Rename(src, target); err != nil {
-		return "", err
+	if err := renameExclusive(src, target); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", alreadyExistsError{msg: theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name")}
+		}
+		return "", &os.LinkError{Op: "move", Old: src, New: target, Err: err}
 	}
 	if err := relocateHistory(src, target, isDir); err != nil {
 		LogWarnf("history relocate failed %s -> %s: %v", src, target, err)
 	}
-	rebaseFileOrder(src, target)
+	batch.Rebase(src, target)
 	NotifySearchIndexPathMoved(src, target)
 	return target, nil
 }
@@ -269,7 +272,7 @@ func MoveItem(srcPath, dstDir string) (string, error) {
 // CopyItem copies srcPath (file or folder) into dstDir, allocating a unique
 // non-colliding name ("Name 副本.md" / "Name Copy.md") if needed and updating
 // persisted manual file_order.
-func CopyItem(srcPath, dstDir string) (string, error) {
+func (batch *FileOrderBatch) CopyItem(srcPath, dstDir string) (string, error) {
 	src := filepath.Clean(srcPath)
 	dst := filepath.Clean(dstDir)
 
@@ -307,9 +310,34 @@ func CopyItem(srcPath, dstDir string) (string, error) {
 		if perm == 0 {
 			perm = 0o755
 		}
-		if cerr := copyDirRecursive(src, target, perm); cerr != nil {
-			_ = os.RemoveAll(target)
-			return "", cerr
+		// A directory alias can bypass the lexical descendant check.
+		realSrc, err := filepath.EvalSymlinks(src)
+		if err != nil {
+			return "", err
+		}
+		realDst, err := filepath.EvalSymlinks(dst)
+		if err != nil {
+			return "", err
+		}
+		if os.SameFile(info, dstInfo) || isPathWithinCleanRoot(realDst, realSrc) {
+			return "", errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+		}
+		// Never clean up a user-visible destination. Another writer may
+		// have won the name or added files during a large directory copy.
+		stage, err := os.MkdirTemp(dst, ".block-copy-*.tmp")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(stage)
+		tmp := filepath.Join(stage, "contents")
+		if err := os.Mkdir(tmp, perm); err != nil {
+			return "", err
+		}
+		if err := copyDirContents(src, tmp); err != nil {
+			return "", err
+		}
+		if err := renameExclusive(tmp, target); err != nil {
+			return "", &os.LinkError{Op: "copy", Old: src, New: target, Err: err}
 		}
 	default:
 		perm := info.Mode().Perm()
@@ -325,14 +353,16 @@ func CopyItem(srcPath, dstDir string) (string, error) {
 	if filepath.Dir(src) == dst {
 		afterBase = filepath.Base(src)
 	}
-	insertCopiedIntoFileOrder(dst, afterBase, filepath.Base(target))
+	batch.updates = append(batch.updates, func(st *model.AppState) bool {
+		return insertCopiedIntoFileOrder(st, dst, afterBase, filepath.Base(target))
+	})
 	return target, nil
 }
 
 // DuplicateItem creates a copy of srcPath right beside it in the same directory.
-func DuplicateItem(srcPath string) (string, error) {
+func (batch *FileOrderBatch) DuplicateItem(srcPath string) (string, error) {
 	clean := filepath.Clean(srcPath)
-	return CopyItem(clean, filepath.Dir(clean))
+	return batch.CopyItem(clean, filepath.Dir(clean))
 }
 
 func allocateCopyTarget(dstDir, base string, isDir bool) (string, error) {
@@ -384,21 +414,20 @@ func copySingleFile(src, dst string, perm os.FileMode) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
+		owned, statErr := out.Stat()
 		_ = out.Close()
-		_ = os.Remove(dst)
+		if cur, curErr := os.Lstat(dst); statErr == nil && curErr == nil && os.SameFile(cur, owned) {
+			_ = os.Remove(dst)
+		}
 		return err
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(dst)
 		return err
 	}
 	return nil
 }
 
-func copyDirRecursive(src, dst string, perm os.FileMode) error {
-	if err := os.Mkdir(dst, perm); err != nil {
-		return err
-	}
+func copyDirContents(src, dst string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
@@ -424,7 +453,10 @@ func copyDirRecursive(src, dst string, perm os.FileMode) error {
 			if childPerm == 0 {
 				childPerm = 0o755
 			}
-			if err := copyDirRecursive(srcChild, dstChild, childPerm); err != nil {
+			if err := os.Mkdir(dstChild, childPerm); err != nil {
+				return err
+			}
+			if err := copyDirContents(srcChild, dstChild); err != nil {
 				return err
 			}
 		default:
@@ -440,18 +472,53 @@ func copyDirRecursive(src, dst string, perm os.FileMode) error {
 	return nil
 }
 
-func insertCopiedIntoFileOrder(dstDir, afterBase, newBase string) {
+// FileOrderBatch records only successful filesystem operations. Persist
+// replays them in order against the latest preferences, under one lock.
+// Filesystem I/O and plugin calls never run under that preferences lock.
+type FileOrderBatch struct {
+	updates []func(*model.AppState) bool
+}
+
+func (batch *FileOrderBatch) Rebase(from, to string) {
+	batch.updates = append(batch.updates, func(st *model.AppState) bool {
+		return rebaseFileOrder(st, from, to)
+	})
+}
+
+func (batch *FileOrderBatch) SetSiblings(dir string, names []string) {
+	batch.updates = append(batch.updates, func(st *model.AppState) bool {
+		if st.FileOrder == nil {
+			st.FileOrder = make(map[string][]string)
+		}
+		st.FileOrder[dir] = names
+		return true
+	})
+}
+
+func (batch *FileOrderBatch) Persist() (map[string][]string, error) {
 	stateMu.Lock()
 	defer stateMu.Unlock()
-
 	path := stateFilePath()
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return
-	}
 	st, err := loadStateLocked(path)
-	if err != nil || len(st.FileOrder) == 0 {
-		return
+	if err != nil {
+		return nil, err
 	}
+	changed := false
+	for _, update := range batch.updates {
+		if update(&st) {
+			changed = true
+		}
+	}
+	if changed {
+		if err := writeStateAtomicLocked(path, &st); err != nil {
+			return nil, err
+		}
+	}
+	batch.updates = nil
+	return st.FileOrder, nil
+}
+
+func insertCopiedIntoFileOrder(st *model.AppState, dstDir, afterBase, newBase string) bool {
 	cleanDst := filepath.Clean(dstDir)
 	for key, children := range st.FileOrder {
 		if filepath.Clean(key) != cleanDst {
@@ -477,11 +544,9 @@ func insertCopiedIntoFileOrder(dstDir, afterBase, newBase string) {
 			next = append(next, newBase)
 		}
 		st.FileOrder[key] = next
-		if err := writeStateAtomicLocked(path, &st); err != nil {
-			LogWarnf("could not update file order after copying %s: %v", newBase, err)
-		}
-		return
+		return true
 	}
+	return false
 }
 
 func rebasePath(p, from, to string) (string, bool) {
@@ -501,22 +566,17 @@ func rebasePath(p, from, to string) (string, bool) {
 // RebaseFileOrder updates persisted custom file_order entries after a file or
 // directory moves from from to to.
 func RebaseFileOrder(from, to string) {
-	rebaseFileOrder(from, to)
+	var batch FileOrderBatch
+	batch.Rebase(from, to)
+	if _, err := batch.Persist(); err != nil {
+		LogWarnf("could not update file order after moving %s: %v", from, err)
+	}
 }
 
-func rebaseFileOrder(from, to string) {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-
-	path := stateFilePath()
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return
+func rebaseFileOrder(st *model.AppState, from, to string) bool {
+	if len(st.FileOrder) == 0 {
+		return false
 	}
-	st, err := loadStateLocked(path)
-	if err != nil || len(st.FileOrder) == 0 {
-		return
-	}
-
 	cleanFrom := filepath.Clean(from)
 	cleanTo := filepath.Clean(to)
 	sameParent := filepath.Dir(cleanFrom) == filepath.Dir(cleanTo)
@@ -588,13 +648,10 @@ func rebaseFileOrder(from, to string) {
 		}
 	}
 
-	if !changed {
-		return
+	if changed {
+		st.FileOrder = moved
 	}
-	st.FileOrder = moved
-	if err := writeStateAtomicLocked(path, &st); err != nil {
-		LogWarnf("could not update file order after moving %s: %v", from, err)
-	}
+	return changed
 }
 
 // TrashItem moves path to the system Trash via mygo.Shell.TrashItem when the

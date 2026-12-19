@@ -4198,7 +4198,7 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 	cleanDst := filepath.Clean(dstDir)
 	for _, p := range roots {
 		if filepath.Dir(p) != cleanDst {
-			_, _ = w.moveWorkspaceItems(roots, cleanDst, func(moved []string) {
+			_, _ = w.moveWorkspaceItems(roots, cleanDst, func(moved []string, batch *files.FileOrderBatch) {
 				w.mu.RLock()
 				manual := w.state.TreeSort == model.TreeSortManual
 				w.mu.RUnlock()
@@ -4216,7 +4216,7 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 						names = append(names, base)
 					}
 				}
-				_ = w.saveSiblingOrder(cleanDst, names, filepath.Base(siblingPath), after)
+				w.collectSiblingOrder(batch, cleanDst, names, filepath.Base(siblingPath), after)
 			})
 			return
 		}
@@ -4225,7 +4225,8 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 	for _, p := range roots {
 		names = append(names, filepath.Base(p))
 	}
-	if w.saveSiblingOrder(cleanDst, names, filepath.Base(siblingPath), after) {
+	var batch files.FileOrderBatch
+	if w.collectSiblingOrder(&batch, cleanDst, names, filepath.Base(siblingPath), after) && w.persistFileOrder(&batch) {
 		w.mu.RLock()
 		folder, opts := w.state.Folder, w.scanOptionsLocked()
 		w.mu.RUnlock()
@@ -4236,9 +4237,9 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 	}
 }
 
-// saveSiblingOrder persists `state.FileOrder[dir]` with names as one block
+// collectSiblingOrder queues `state.FileOrder[dir]` with names as one block
 // beside sibling. names may not be in the scanned tree yet.
-func (w *Workspace) saveSiblingOrder(dir string, names []string, sibling string, after bool) bool {
+func (w *Workspace) collectSiblingOrder(batch *files.FileOrderBatch, dir string, names []string, sibling string, after bool) bool {
 	if len(names) == 0 {
 		return false
 	}
@@ -4273,18 +4274,20 @@ func (w *Workspace) saveSiblingOrder(dir string, names []string, sibling string,
 		return false
 	}
 
-	nextState, err := w.updateStateSync(func(st *model.AppState) {
-		if st.FileOrder == nil {
-			st.FileOrder = make(map[string][]string)
-		}
-		st.FileOrder[dir] = order
-	})
+	batch.SetSiblings(dir, order)
+	return true
+}
+
+func (w *Workspace) persistFileOrder(batch *files.FileOrderBatch) bool {
+	w.FlushPendingState()
+	order, err := batch.Persist()
 	if err != nil {
-		files.LogErrorf("save sibling order failed: dir=%s err=%v", dir, err)
+		files.LogErrorf("save file order failed: %v", err)
+		w.setNotice(err.Error())
 		return false
 	}
 	w.mu.Lock()
-	w.state.FileOrder = nextState.FileOrder
+	w.state.FileOrder = order
 	w.mu.Unlock()
 	return true
 }
@@ -5414,7 +5417,7 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 
 // moveWorkspaceItems calls beforeRescan with the new paths once everything is
 // rebased, so callers can settle the order within the same tree update.
-func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []string)) ([]string, error) {
+func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []string, batch *files.FileOrderBatch)) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
 		return nil, nil
@@ -5424,25 +5427,30 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
 
+	targets := roots[:0]
+	for _, path := range roots {
+		if filepath.Dir(path) != cleanDst {
+			targets = append(targets, path)
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	onFailure, err := w.flushFileBatchLocked(targets)
+	if err != nil {
+		w.setNotice(err.Error())
+		return nil, err
+	}
+	var batch files.FileOrderBatch
 	var moved []string
 	var movedEntries []files.MovedPath
 	var firstErr error
-	for _, srcPath := range roots {
-		cleanSrc := filepath.Clean(srcPath)
-		if filepath.Dir(cleanSrc) == cleanDst {
-			continue
-		}
-		if err := w.flushDirtySessionsExceptLocked(cleanSrc); err != nil {
-			files.LogErrorf("move failed: src=%s dst=%s err=%v", cleanSrc, cleanDst, err)
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
+	for _, cleanSrc := range targets {
 		info, statErr := os.Lstat(cleanSrc)
 		isDir := statErr == nil && info.IsDir()
-		newPath, err := files.MoveItem(cleanSrc, cleanDst)
+		newPath, err := batch.MoveItem(cleanSrc, cleanDst)
 		if err != nil {
+			onFailure(cleanSrc)
 			files.LogErrorf("move failed: src=%s dst=%s err=%v", cleanSrc, cleanDst, err)
 			if firstErr == nil {
 				firstErr = err
@@ -5498,12 +5506,9 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 
 		w.sidebarUI.ExpandedDirs[cleanDst] = true
 		if beforeRescan != nil {
-			beforeRescan(moved)
+			beforeRescan(moved, &batch)
 		}
-		nextState := files.LoadState()
-		w.mu.Lock()
-		w.state.FileOrder = nextState.FileOrder
-		w.mu.Unlock()
+		w.persistFileOrder(&batch)
 		w.RescanNotebook()
 		w.RequestRedraw()
 	}
@@ -5525,14 +5530,18 @@ func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
-	_ = w.flushDirtySessionsExceptLocked("")
+	if err := w.flushDirtySessionsLocked(); err != nil {
+		w.setNotice(err.Error())
+		return nil, err
+	}
 
+	var batch files.FileOrderBatch
 	var created []string
 	var copiedEntries []files.MovedPath
 	var firstErr error
 	for _, srcPath := range roots {
 		cleanSrc := filepath.Clean(srcPath)
-		newPath, err := files.CopyItem(cleanSrc, cleanDst)
+		newPath, err := batch.CopyItem(cleanSrc, cleanDst)
 		if err != nil {
 			files.LogErrorf("copy failed: src=%s dst=%s err=%v", srcPath, cleanDst, err)
 			if firstErr == nil {
@@ -5566,10 +5575,7 @@ func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 		if activeNB := w.ActiveNotebook(); activeNB != "" && isSameOrDescendant(cleanDst, activeNB) {
 			w.sidebarUI.ExpandedDirs[cleanDst] = true
 		}
-		nextState := files.LoadState()
-		w.mu.Lock()
-		w.state.FileOrder = nextState.FileOrder
-		w.mu.Unlock()
+		w.persistFileOrder(&batch)
 		if len(created) > 1 {
 			w.sidebarUI.SetSelectedPaths(created)
 		} else {
@@ -5595,12 +5601,16 @@ func (w *Workspace) DuplicateWorkspaceItems(srcPaths []string) ([]string, error)
 
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
-	_ = w.flushDirtySessionsExceptLocked("")
+	if err := w.flushDirtySessionsLocked(); err != nil {
+		w.setNotice(err.Error())
+		return nil, err
+	}
 
+	var batch files.FileOrderBatch
 	var created []string
 	var firstErr error
 	for _, srcPath := range roots {
-		newPath, err := files.DuplicateItem(srcPath)
+		newPath, err := batch.DuplicateItem(srcPath)
 		if err != nil {
 			files.LogErrorf("duplicate failed: src=%s err=%v", srcPath, err)
 			if firstErr == nil {
@@ -5616,10 +5626,7 @@ func (w *Workspace) DuplicateWorkspaceItems(srcPaths []string) ([]string, error)
 		}
 	}
 	if len(created) > 0 {
-		nextState := files.LoadState()
-		w.mu.Lock()
-		w.state.FileOrder = nextState.FileOrder
-		w.mu.Unlock()
+		w.persistFileOrder(&batch)
 		if len(created) > 1 {
 			w.sidebarUI.SetSelectedPaths(created)
 		} else {
@@ -5771,23 +5778,22 @@ func (w *Workspace) TrashWorkspaceItems(paths []string) error {
 	w.mu.RUnlock()
 
 	w.bgSaveMu.Lock()
+	onFailure, err := w.flushFileBatchLocked(roots)
+	if err != nil {
+		w.bgSaveMu.Unlock()
+		w.setNotice(err.Error())
+		return err
+	}
 	var undoItems []trashUndoItem
 	var firstErr error
 	trashedAny := false
-	for _, path := range roots {
-		clean := filepath.Clean(path)
-		if err := w.flushDirtySessionsExceptLocked(clean); err != nil {
-			files.LogErrorf("trash failed: path=%s err=%v", clean, err)
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
+	for _, clean := range roots {
 		info, statErr := os.Lstat(clean)
 		isDir := statErr == nil && info.IsDir()
 		isMarkdown := statErr == nil && !info.IsDir() && files.IsMarkdown(clean)
 		landed, trashErr := files.TrashItemUndoable(clean)
 		if trashErr != nil {
+			onFailure(clean)
 			files.LogErrorf("trash failed: path=%s err=%v", clean, trashErr)
 			if firstErr == nil {
 				firstErr = trashErr
@@ -7686,36 +7692,61 @@ func (w *Workspace) flushDirtySessions() error {
 func (w *Workspace) flushDirtySessionsOpts(notifyPlugins bool) error {
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
-	return w.flushDirtySessionsExceptLockedOpts("", notifyPlugins)
+	if !notifyPlugins {
+		return w.flushSessionsLocked(nil)
+	}
+	return w.flushDirtySessionsLocked()
 }
 
 func (w *Workspace) flushDirtySessionsLocked() error {
-	return w.flushDirtySessionsExceptLockedOpts("", true)
+	return w.flushSessionsLocked(w.notifyPluginNoteSaved)
 }
 
 func (w *Workspace) flushDirtySessionsExceptLocked(skipPath string) error {
-	return w.flushDirtySessionsExceptLockedOpts(skipPath, true)
+	if skipPath == "" {
+		return w.flushDirtySessionsLocked()
+	}
+	_, err := w.flushFileBatchLocked([]string{filepath.Clean(skipPath)})
+	return err
 }
 
-func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPlugins bool) error {
+// Save once before any path disappears. Successful moves and deletes have
+// their own events. If a path stays in place, deliver its pending saves.
+func (w *Workspace) flushFileBatchLocked(roots []string) (onFailure func(string), err error) {
+	pending := make(map[string][]string, len(roots))
+	for _, root := range roots {
+		pending[root] = nil
+	}
+	onFailure = func(root string) {
+		for _, path := range pending[root] {
+			w.notifyPluginNoteSaved(path)
+		}
+	}
+	err = w.flushSessionsLocked(func(path string) {
+		for p := filepath.Clean(path); ; {
+			if saved, ok := pending[p]; ok {
+				pending[p] = append(saved, path)
+				return
+			}
+			parent := filepath.Dir(p)
+			if parent == p {
+				break
+			}
+			p = parent
+		}
+		w.notifyPluginNoteSaved(path)
+	})
+	if err != nil {
+		for _, root := range roots {
+			onFailure(root)
+		}
+	}
+	return onFailure, err
+}
+
+func (w *Workspace) flushSessionsLocked(onSaved func(string)) error {
 	w.syncNoteSourceBuffer()
 	w.materializeReadyDraftTabs()
-	cleanSkip := ""
-	skipPrefix := ""
-	if strings.TrimSpace(skipPath) != "" {
-		cleanSkip = filepath.Clean(skipPath)
-		skipPrefix = cleanSkip + string(filepath.Separator)
-	}
-	shouldNotify := func(p string) bool {
-		if !notifyPlugins {
-			return false
-		}
-		if cleanSkip == "" {
-			return true
-		}
-		cp := filepath.Clean(p)
-		return cp != cleanSkip && !strings.HasPrefix(cp, skipPrefix)
-	}
 	w.mu.Lock()
 	w.saveGeneration++
 	if w.autoSaveTimer != nil {
@@ -7765,7 +7796,7 @@ func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPl
 	}
 	var firstErr error
 	for _, p := range paths {
-		if err := w.flushSingleSessionLockedOpts(p, shouldNotify(p)); err != nil && firstErr == nil {
+		if err := w.flushSingleSessionLockedOpts(p, onSaved); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -7841,10 +7872,10 @@ func (w *Workspace) flushSingleSession(path string) error {
 }
 
 func (w *Workspace) flushSingleSessionLocked(path string) error {
-	return w.flushSingleSessionLockedOpts(path, true)
+	return w.flushSingleSessionLockedOpts(path, w.notifyPluginNoteSaved)
 }
 
-func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool) error {
+func (w *Workspace) flushSingleSessionLockedOpts(path string, onSaved func(string)) error {
 	if w.noteSourceActive(path) {
 		w.syncNoteSourceBuffer()
 	}
@@ -7899,8 +7930,8 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 		w.lastSnapAt[path] = now
 		w.mu.Unlock()
 	}
-	if notifyPlugins {
-		w.notifyPluginNoteSaved(path)
+	if onSaved != nil {
+		onSaved(path)
 	}
 	return nil
 }

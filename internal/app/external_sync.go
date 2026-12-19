@@ -861,15 +861,15 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 				return // retain the old identities for the next pass
 			}
 		}
+		var batch files.FileOrderBatch
 		for _, move := range moves {
-			files.RebaseFileOrder(move.from, move.to)
+			batch.Rebase(move.from, move.to)
 			w.rebaseRenamedPaths(move.from, move.to)
 		}
-		order := files.LoadState().FileOrder
-		w.mu.Lock()
-		w.state.FileOrder = order
+		w.persistFileOrder(&batch)
+		w.mu.RLock()
 		nextOpts := w.scanOptionsLocked()
-		w.mu.Unlock()
+		w.mu.RUnlock()
 		if !scanFiltersEqual(opts, nextOpts) {
 			w.ScheduleExternalReconcile("tree-changed", 40*time.Millisecond)
 			return
