@@ -505,10 +505,17 @@ func (s *Session) jumpHighlight(c *ui.Context) float32 {
 	elapsed := c.Now().Sub(s.jump.shownAt)
 	if elapsed < jumpHighlightHold {
 		s.settleJump(c)
-		if s.jump.settles < maxJumpSettles {
-			c.AnimationFrame()
-		} else {
+		switch {
+		case s.jump.settles >= maxJumpSettles:
 			c.After(jumpHighlightHold - elapsed)
+		case !s.jump.pending && !c.Now().After(s.jump.settleAfter):
+			// The scroll container requests frames while moving. When
+			// already at the hit, only wake for the landing check.
+			c.After(s.jump.settleAfter.Sub(c.Now()) + time.Millisecond)
+		case !s.jump.pending && s.jump.row >= 0 && c.Now().Before(s.hoverScrollQuietAt):
+			c.After(s.hoverScrollQuietAt.Sub(c.Now()) + time.Millisecond)
+		default:
+			c.AnimationFrame()
 		}
 		return 1
 	}
