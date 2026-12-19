@@ -23,6 +23,7 @@ type richFlow struct {
 	width      float32
 	epoch      uint64
 	parts      []richFlowPart
+	recent     []flowSample
 	longLines  bool
 	noKern     bool
 	whole      bool
@@ -31,6 +32,11 @@ type richFlow struct {
 	total      int
 	end, units int
 	height     float32
+}
+
+type flowSample struct {
+	spans []ui.Span
+	lay   *ui.TextLayout
 }
 
 type richFlowPart struct {
@@ -241,6 +247,42 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	f.parts = f.parts[:keep]
 }
 
+// A keystroke can shift an entire paragraph by a line. Reuse exact
+// samples even after their old row positions have been discarded. A
+// different font, wrap width or shaping mode resets the whole flow.
+func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
+	spans := f.slice(f.end, end)
+	cache := !f.longLines && end < len(f.text) && end-f.end <= 8192 && len(spans) <= 512
+	if cache {
+		for i, hit := range f.recent {
+			if slices.Equal(hit.spans, spans) {
+				copy(f.recent[1:], f.recent[:i])
+				f.recent[0] = hit
+				return hit.spans, hit.lay
+			}
+		}
+	}
+	// A retained slice must not keep an entire older paragraph alive.
+	if f.end > 0 || end < len(f.text) {
+		for i := range spans {
+			spans[i].Text = strings.Clone(spans[i].Text)
+		}
+	}
+	font := f.font
+	if f.noKern {
+		font.Features = "kern=0"
+	}
+	lay := ui.ShapeRichTextWith(spans, font, ui.TextShape{Width: f.width})
+	if cache {
+		if len(f.recent) < 16 {
+			f.recent = append(f.recent, flowSample{})
+		}
+		copy(f.recent[1:], f.recent)
+		f.recent[0] = flowSample{spans: spans, lay: lay}
+	}
+	return spans, lay
+}
+
 func (f *richFlow) extend() {
 	if f.hardBreaks {
 		f.extendLines()
@@ -255,6 +297,9 @@ func (f *richFlow) extend() {
 		// Dense text costs more per line. Retain a few rows plus the
 		// lookahead, making the window wider for wider editors.
 		window = min(window, max(240, int(5*f.width/max(1, f.font.Size))))
+		if f.total <= 4*len(f.spans) {
+			window = min(window, max(106, int(3*f.width/max(1, f.font.Size))))
+		}
 	}
 	limit := remaining
 	if f.whole {
@@ -271,20 +316,18 @@ func (f *richFlow) extend() {
 	if window < remaining {
 		end = f.end + ui.UTF16ByteOffset(f.text[f.end:], window)
 	}
-	sample := f.slice(f.end, end)
-	// Each retained layout owns only its slice, so a series of edits
-	// cannot pin a separate copy of the entire block per window.
-	if f.end > 0 || end < len(f.text) {
-		for i := range sample {
-			sample[i].Text = strings.Clone(sample[i].Text)
-		}
-	}
-	font := f.font
-	if f.noKern {
-		font.Features = "kern=0"
-	}
-	lay := ui.ShapeRichTextWith(sample, font, ui.TextShape{Width: f.width})
+	sample, lay := f.shapeWindow(end)
 	lines := lay.Lines()
+	// Narrow glyphs may fit in fewer than the required three rows.
+	for len(f.spanEnds) > 0 && window < remaining && len(lines) < 3 {
+		window = min(remaining, window*2)
+		end = len(f.text)
+		if window < remaining {
+			end = f.end + ui.UTF16ByteOffset(f.text[f.end:], window)
+		}
+		sample, lay = f.shapeWindow(end)
+		lines = lay.Lines()
+	}
 	units := remaining
 	lookEnd := end
 	if end < len(f.text) || limit < remaining {
@@ -322,11 +365,7 @@ func (f *richFlow) extendLines() {
 			end = start + n + 1
 		}
 	}
-	sample := f.slice(f.end, end)
-	for i := range sample {
-		sample[i].Text = strings.Clone(sample[i].Text)
-	}
-	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
+	sample, lay := f.shapeWindow(end)
 	lines := lay.Lines()
 	units := ui.UTF16Len(f.text[f.end:end])
 	// The next part owns the row after a hard break. A final newline at
