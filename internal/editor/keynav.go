@@ -384,33 +384,38 @@ func (s *Session) navigateFromCodeKey(idx int, key ui.Key, mods ui.Modifiers, te
 	if s.selHead.Block != idx || s.selAnchor.Block != idx {
 		return false
 	}
-	n := utf8.RuneCountInString(text)
-	caret := clampInt(s.selHead.Offset, 0, n)
 	if !extend && s.selAnchor.Offset != s.selHead.Offset {
 		return false
 	}
+	n := utf8.RuneCountInString(text)
+	caret := clampInt(s.selHead.Offset, 0, n)
 	boundary := 0
 	if dir > 0 {
 		boundary = n
 	}
 	atEdge := caret == boundary
+	// Left and Right only cross a block at its first or last offset. A hard
+	// break in the requested direction also guarantees another visual
+	// line. Let the native area handle those moves without shaping the
+	// entire block again after every edit.
+	if !vertical {
+		return atEdge && s.navigatePastBlock(idx, bui.RichEdge{Dir: dir, Extend: extend})
+	}
+	if extend && !atEdge || !extend && containsNewline(text, caret, dir) {
+		return false
+	}
 	x := s.blockRectValue(s.doc.Blocks[idx].ID).X
 	if lay, tr, laidText, ok := s.blockTextLayout(idx); ok && laidText == text {
 		line, count, cx := caretLine(lay, text, caret)
 		x = tr.X + cx
-		if vertical && !extend {
-			atEdge = (dir < 0 && line == 0) || (dir > 0 && line >= count-1)
+		if !extend && (dir < 0 && line > 0 || dir > 0 && line < count-1) {
+			return false
 		}
-	} else if vertical && !extend {
-		atEdge = !containsNewline(text, caret, dir)
 	}
-	if !atEdge {
-		return false
-	}
-	if s.navCarry && vertical {
+	if s.navCarry {
 		x = s.navCarryX
 	}
-	return s.navigatePastBlock(idx, bui.RichEdge{Dir: dir, Vertical: vertical, Extend: extend, ColumnX: x})
+	return s.navigatePastBlock(idx, bui.RichEdge{Dir: dir, Vertical: true, Extend: extend, ColumnX: x})
 }
 
 // containsNewline reports a newline before (dir<0) or after (dir>0) rune offset off.
