@@ -4339,10 +4339,12 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		return
 	}
 	defer s.reuseTextEditIndexes(idx, b, *b, s.docRev)
-	insStart, insLen := computeEditInsertedRange(oldText, newText, caretHint)
+	code := b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML
+	var insStart, insLen int
 
 	// Currency rollback (e.g. `$5&$10` typed char-by-char: digit immediately after `$5&$`).
-	if b.Kind != model.BlockCode && b.Kind != model.BlockRawHTML {
+	if !code {
+		insStart, insLen = computeEditInsertedRange(oldText, newText, caretHint)
 		if rolledCaret, rolled := s.tryRollbackCurrencyMathOnBlock(idx, oldText, newText, caretHint); rolled {
 			s.selAnchor = Position{Block: idx, Offset: rolledCaret}
 			s.selHead = s.selAnchor
@@ -4356,24 +4358,22 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	s.lastAutoConvert = nil
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.firstLineDeleteArmed = false
-	rDelta := len([]rune(newText)) - len([]rune(oldText))
-	if rDelta < 0 {
-		rDelta = -rDelta
-	}
+	newLen := utf8.RuneCountInString(newText)
 	batchCont := s.suppressUndo
 	if st, ok := s.richInputs[b.ID]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
 	}
 	undoKey := ""
-	if !batchCont && rDelta <= 4 && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") {
+	if !batchCont && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") &&
+		absInt(newLen-utf8.RuneCountInString(oldText)) <= 4 {
 		undoKey = fmt.Sprintf("blk:%d:%d", b.ID, b.Kind)
 	}
 	s.pushTextUndo(idx, tableCellKey{}, undoKey, batchCont)
 
-	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+	if code {
 		b.SetText(newText)
 		s.markDirty()
-		s.selAnchor = Position{Block: idx, Offset: clampInt(caretHint, 0, len([]rune(newText)))}
+		s.selAnchor = Position{Block: idx, Offset: clampInt(caretHint, 0, newLen)}
 		s.selHead = s.selAnchor
 		return
 	}
@@ -4430,7 +4430,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 
 		// Block rules consume their markers. Only inline formatting can be reverted by Backspace.
 		beforeSpans := cloneSpansSlice(b.Spans)
-		rawCaret := clampInt(caretHint, 0, len([]rune(newText)))
+		rawCaret := clampInt(caretHint, 0, newLen)
 		curCaret := rawCaret
 		converted := false
 		finalEdge := bui.RichCodeEdgeNone

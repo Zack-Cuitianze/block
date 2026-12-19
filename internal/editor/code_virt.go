@@ -17,6 +17,31 @@ const (
 	codeVirtChunkLines    = 40
 )
 
+// Lines measures the whole wrapped string in addition to laying out the
+// editable paragraphs. On long blocks use the text area's own measurements
+// instead, keeping the same growth limit and correcting newly wrapped rows.
+func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, overlay func(*ui.Painter, ui.Rect)) {
+	count := strings.Count(code, "\n") + 1
+	limit := max(500, count+9)
+	if count < codeVirtLineThreshold {
+		ta.Lines(1, limit).DrawOver(overlay)
+		return
+	}
+	var lines ui.TextLines
+	ta.Lines(0, 0).TrackLines(&lines)
+	height := func() float32 {
+		return clampFloat32(lines.Height(), float32(count)*lineH, float32(limit)*lineH)
+	}
+	h := height()
+	ta.Height(h)
+	ta.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		overlay(p, r)
+		if height() != h {
+			c.Invalidate()
+		}
+	})
+}
+
 type codeVirtChunk struct {
 	startLine    int
 	endLine      int // exclusive

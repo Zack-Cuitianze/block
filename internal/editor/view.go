@@ -3075,8 +3075,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				oldCode := draft
 				handle := *s.blockHandle(id)
 				svc := c.Services()
-				maxLines := max(500, strings.Count(draft, "\n")+10)
-				ta := ui.TextAreaBase(c.Key("code-input"), &draft).Lines(1, maxLines).FillWidth().
+				ta := ui.TextAreaBase(c.Key("code-input"), &draft).FillWidth().
 					Padding(0).BorderWidth(0).Background(ui.Transparent).
 					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
@@ -3110,7 +3109,6 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					return false
 				})
 				s.recordBlockTextLayoutBounds(id, ta)
-				ta.DrawOver(drawCodeOverlay)
 				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
 				syncSel := s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx
 				var codeSelLo, codeSelHi int
@@ -3153,10 +3151,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						}
 					})
 				}
-				_, ranges := s.cachedCodeSyntaxFor(id, draft, canon, dark)
+				ranges := s.cachedCodeSyntaxFor(id, draft, canon, dark, false).ranges
 				if len(ranges) > 0 {
 					ta.TextRanges(ranges...)
 				}
+				sizeCodeInput(c, ta, draft, codeMinLineH, drawCodeOverlay)
 				isFullCodeBlockSelected := func(textLen int) bool {
 					if textLen <= 0 {
 						return true
@@ -3280,7 +3279,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			} else if s.shouldVirtualizeReadOnlyCode(b) {
 				s.renderVirtualizedReadOnlyCode(c, idx, b, canon, dark, cdFont, codeFG, codeFontSz, codeMinLineH, codeSelMinH, padTop, peerBands)
 			} else {
-				spans, _ := s.cachedCodeSyntaxFor(id, b.Code, canon, dark)
+				spans := s.cachedCodeSyntaxFor(id, b.Code, canon, dark, true).spans
 				var rt ui.Element
 				if len(spans) == 0 {
 					rt = ui.Text(c.Key("code-empty"), codePlaceholder).PreserveSpaces().SingleLine().
@@ -3333,7 +3332,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	})
 }
 
-func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark bool) ([]ui.Span, []ui.TextRange) {
+func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark, display bool) cachedCodeSyntax {
 	if s.codeSyntaxCache == nil {
 		s.codeSyntaxCache = make(map[model.BlockID]cachedCodeSyntax)
 	}
@@ -3342,44 +3341,39 @@ func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark
 	synPal := syntaxPalette(dark)
 	colors := syntaxColorKey{syn: synPal.Syntax(), add: synPal.DiffAddFG, del: synPal.DiffDelFG}
 	langGen := languageGeneration()
-	if entry, ok := s.codeSyntaxCache[id]; ok && entry.code == code && entry.canon == canon && entry.dark == dark && entry.colors == colors && entry.langGen == langGen {
-		return entry.spans, entry.ranges
+	entry, ok := s.codeSyntaxCache[id]
+	if !ok || entry.code != code || entry.canon != canon || entry.dark != dark || entry.colors != colors || entry.langGen != langGen {
+		entry = cachedCodeSyntax{code: code, canon: canon, dark: dark, colors: colors, langGen: langGen}
+		tokens := tokenizeCode(code, canon)
+		entry.ranges = make([]ui.TextRange, len(tokens))
+		for i, tk := range tokens {
+			entry.ranges[i] = ui.TextRange{Start: tk.Start, End: tk.End, Color: colors.color(tk.Kind)}
+		}
+		s.codeSyntaxCache[id] = entry
 	}
-	var spans []ui.Span
-	var ranges []ui.TextRange
-	if code != "" {
-		toks := tokenizeCode(code, canon)
-		if len(toks) == 0 {
-			spans = []ui.Span{{Text: code}}
+	// TextArea consumes ranges directly. Materialize display spans only
+	// when the block actually switches to its read-only rich text view.
+	if display && entry.spans == nil && code != "" {
+		if len(entry.ranges) == 0 {
+			entry.spans = []ui.Span{{Text: code}}
 		} else {
-			ranges = make([]ui.TextRange, len(toks))
 			r := []rune(code)
-			spans = make([]ui.Span, 0, len(toks)*2+1)
+			entry.spans = make([]ui.Span, 0, len(entry.ranges)*2+1)
 			cursor := 0
-			for i, tk := range toks {
-				col := colors.color(tk.Kind)
-				ranges[i] = ui.TextRange{Start: tk.Start, End: tk.End, Color: col}
+			for _, tk := range entry.ranges {
 				if tk.Start > cursor {
-					spans = append(spans, ui.Span{Text: string(r[cursor:tk.Start])})
+					entry.spans = append(entry.spans, ui.Span{Text: string(r[cursor:tk.Start])})
 				}
-				spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: col})
+				entry.spans = append(entry.spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: tk.Color})
 				cursor = tk.End
 			}
 			if cursor < len(r) {
-				spans = append(spans, ui.Span{Text: string(r[cursor:])})
+				entry.spans = append(entry.spans, ui.Span{Text: string(r[cursor:])})
 			}
 		}
+		s.codeSyntaxCache[id] = entry
 	}
-	s.codeSyntaxCache[id] = cachedCodeSyntax{
-		code:    code,
-		canon:   canon,
-		dark:    dark,
-		colors:  colors,
-		langGen: langGen,
-		spans:   spans,
-		ranges:  ranges,
-	}
-	return spans, ranges
+	return entry
 }
 
 const maxPreviewCSVDataRows = 100
