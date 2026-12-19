@@ -44,6 +44,7 @@ type flowSample struct {
 
 type richFlowPart struct {
 	end, units int // exclusive UTF-8 and UTF-16 ends
+	skip       int // layout-only leading units, excluded from every document index
 	runes      int
 	bottom     float32
 	lookEnd    int
@@ -59,6 +60,7 @@ type flowRow struct {
 
 const (
 	flowWindow     = 1536
+	rtlEditWindow  = 2700
 	denseSpanCount = 128
 	coreTextLong   = 10240 // UTF-16 units, before Core Text changes spacing
 )
@@ -283,7 +285,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	keep := 0
 	for _, part := range f.parts {
 		if whole || part.end >= oldLen || part.end >= len(text) || part.lookEnd > len(text) ||
-			(long && total-part.units <= coreTextLong) ||
+			(long && !rtlWords && total-part.units <= coreTextLong) ||
 			(part.lookEnd > unchanged && !slices.Equal(f.slice(f.end, part.lookEnd), part.sample)) {
 			break
 		}
@@ -339,7 +341,53 @@ func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 	return spans, lay
 }
 
-func (f *richFlow) extend() {
+// Core Text changes both joining and bidi order on long paragraphs. A
+// shorter sample can request the same behavior using neutral whitespace
+// outside the displayed rows. The sample used for comparison and every
+// editor operation still refer to the original text. At the paragraph
+// end the last caret needs a real end, so put the spaces on a separate
+// first line and drop it. Reject the sample if it did not wrap there.
+func (f *richFlow) shapeLongWords(end, units int) ([]ui.Span, *ui.TextLayout, []ui.TextLine, int) {
+	sample := f.slice(f.end, end)
+	for i := range sample {
+		sample[i].Text = strings.Clone(sample[i].Text)
+	}
+	spans := slices.Clone(sample)
+	pad := strings.Repeat(" ", coreTextLong+1-units)
+	if end < len(f.text) {
+		spans[len(spans)-1].Text += pad
+		lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
+		lines := lay.Lines()
+		for len(lines) > 0 && lines[len(lines)-1].Start >= units {
+			lines = lines[:len(lines)-1]
+		}
+		return sample, lay, lines, 0
+	}
+	spans[0].Text = pad + spans[0].Text
+	lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
+	lines := lay.Lines()
+	if len(lines) < 2 || lines[1].Start != len(pad) {
+		return nil, nil, nil, 0
+	}
+	lines = lines[1:]
+	for i := range lines {
+		lines[i].Start -= len(pad)
+		lines[i].End -= len(pad)
+	}
+	return sample, lay, lines, len(pad)
+}
+
+func (f *richFlow) finishWhole() {
+	clear(f.parts)
+	f.parts = f.parts[:0]
+	f.end, f.units, f.height, f.prefixUnits = 0, 0, 0, 0
+	lay := ui.ShapeRichTextWith(f.spans, f.font, f.windowShape())
+	f.addPart(len(f.text), len(f.text), f.total, f.spans, lay, lay.Lines())
+}
+
+func (f *richFlow) extend() { f.extendTo(-1) }
+
+func (f *richFlow) extendTo(pos int) {
 	if f.hardBreaks {
 		f.extendLines()
 		return
@@ -347,9 +395,8 @@ func (f *richFlow) extend() {
 	if f.whole && f.end > 0 {
 		// A request beyond the preview needs the original paragraph
 		// context. Replace it with one full layout, never join the two.
-		clear(f.parts)
-		f.parts = f.parts[:0]
-		f.end, f.units, f.height = 0, 0, 0
+		f.finishWhole()
+		return
 	}
 	// Core Text changes spacing for paragraphs longer than 10,240
 	// UTF-16 units. Shape a window on the same side of that boundary,
@@ -373,7 +420,13 @@ func (f *richFlow) extend() {
 		}
 	} else if f.longLines {
 		window = min(coreTextLong+1024, remaining)
-		if remaining > coreTextLong+512 {
+		if f.rtlWords {
+			// Keep larger layouts for distant rows. Spend a small window
+			// only near the active caret or on a short final fragment.
+			if remaining <= coreTextLong || pos >= 0 && pos >= f.units-rtlEditWindow && pos <= f.units+window {
+				window = min(remaining, rtlEditWindow)
+			}
+		} else if remaining > coreTextLong+512 {
 			limit = remaining - coreTextLong - 1
 		} else {
 			window = remaining
@@ -383,8 +436,20 @@ func (f *richFlow) extend() {
 	if window < remaining {
 		end = f.end + ui.UTF16ByteOffset(f.text[f.end:], window)
 	}
-	sample, lay := f.shapeWindow(end)
-	lines := lay.Lines()
+	var sample []ui.Span
+	var lay *ui.TextLayout
+	var lines []ui.TextLine
+	skip := 0
+	if f.longLines && f.rtlWords && window <= coreTextLong {
+		sample, lay, lines, skip = f.shapeLongWords(end, window)
+		if len(lines) == 0 {
+			f.finishWhole()
+			return
+		}
+	} else {
+		sample, lay = f.shapeWindow(end)
+		lines = lay.Lines()
+	}
 	// Narrow glyphs may fit in fewer than the required three rows.
 	for len(f.spanEnds) > 0 && window < remaining && len(lines) < 3 {
 		window = min(remaining, window*2)
@@ -431,6 +496,9 @@ func (f *richFlow) extend() {
 				lookEnd = f.end + ui.UTF16ByteOffset(f.text[f.end:], lines[k+2].Start)
 			}
 			lines = lines[:k]
+		} else if f.longLines && remaining <= coreTextLong {
+			f.finishWhole()
+			return
 		} else {
 			end, lookEnd = len(f.text), len(f.text)
 			lay = ui.ShapeRichTextWith(f.slice(f.end, end), f.font, f.windowShape())
@@ -444,6 +512,7 @@ func (f *richFlow) extend() {
 		}
 	}
 	f.addPart(end, lookEnd, units, sample, lay, lines)
+	f.parts[len(f.parts)-1].skip = skip
 }
 
 // A newline ends shaping context for all scripts. Group complete lines so
@@ -489,7 +558,7 @@ func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
 		f.prefixUnits = 0
 	}
 	for f.units <= pos && f.end < len(f.text) {
-		f.extend()
+		f.extendTo(pos)
 	}
 	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].units > pos || previous && f.parts[i].units == pos })
 	i = min(i, len(f.parts)-1)
@@ -502,7 +571,7 @@ func (f *richFlow) partAt(pos int, previous bool) (*richFlowPart, int) {
 
 func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
 	p, base := f.partAt(pos, !f.hardBreaks && aff == ui.TextUpstream)
-	r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base, Affinity: aff})
+	r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base + p.skip, Affinity: aff})
 	k := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].local >= r.Y })
 	if k < len(p.rows) {
 		r.Y = p.rows[k].top
@@ -714,7 +783,7 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 	// small increments. While it settles the last measured height keeps
 	// the scroll anchor stable.
 	for f.end < len(f.text) && (f.height < wh-s.lastRect.Y || f.units <= u) {
-		f.extend()
+		f.extendTo(u)
 	}
 	now := c.Now()
 	if f.end < len(f.text) && !f.next.IsZero() && !now.Before(f.next) {
@@ -787,6 +856,7 @@ func (f *richFlow) positionAt(pt ui.Point) ui.TextCaretPosition {
 		pt.Y = row.local + (pt.Y - row.top)
 	}
 	cp := p.lay.PositionAt(pt)
+	cp.Index = max(0, cp.Index-p.skip)
 	if i > 0 {
 		cp.Index += f.parts[i-1].units
 	}
@@ -839,7 +909,7 @@ func (f *richFlow) rangeRects(lo, hi int, top, bottom float32) []ui.Rect {
 		}
 		if p.bottom >= top && p.units > lo {
 			u0, u1 := max(0, lo-base), min(p.units, hi)-base
-			for _, sr := range p.lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1}) {
+			for _, sr := range p.lay.SelectionRects(ui.TextInputRange{Start: u0 + p.skip, End: u1 + p.skip}) {
 				k := sort.Search(len(p.rows), func(j int) bool { return p.rows[j].local > sr.Y+sr.H*.5 }) - 1
 				if k < 0 {
 					continue

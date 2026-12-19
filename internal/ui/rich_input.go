@@ -1182,7 +1182,7 @@ func (s *RichInputState) deletionBoundary(u, dir int) int {
 	var lay *ui.TextLayout
 	if f := s.activeFlow(); f != nil {
 		p, b := f.partAt(u, dir < 0)
-		lay, base = p.lay, b
+		lay, base = p.lay, b-p.skip
 	} else {
 		lay = s.currentLayout()
 	}
@@ -1212,16 +1212,16 @@ func (s *RichInputState) moveVisual(pos ui.TextCaretPosition, dir int) ui.TextCa
 			}
 		}
 		local := pos
-		local.Index -= base
+		local.Index -= base - p.skip
 		next := p.lay.MoveCaret(local, dir)
-		next.Index += base
-		if f.rtlWords && next == pos && base > 0 && dir > 0 {
+		next.Index += base - p.skip
+		if f.rtlWords && (next == pos || next.Index < base) && base > 0 && dir > 0 {
 			// Right at the visual start of an RTL row moves to the
 			// preceding row. Both rows occur in the previous layout.
 			prev, offset := f.partAt(base, true)
-			local.Index = pos.Index - offset
+			local.Index = pos.Index - offset + prev.skip
 			next = prev.lay.MoveCaret(local, dir)
-			next.Index += offset
+			next.Index += offset - prev.skip
 		}
 		if !f.hardBreaks || (next != pos && (next.Index < p.units || p.units == f.total)) || (base == 0 && p.units == f.total) {
 			return next
