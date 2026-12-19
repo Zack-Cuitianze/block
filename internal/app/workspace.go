@@ -4234,7 +4234,7 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 	cleanDst := filepath.Clean(dstDir)
 	for _, p := range roots {
 		if filepath.Dir(p) != cleanDst {
-			_, _ = w.moveWorkspaceItems(roots, cleanDst, func(moved []string, batch *files.FileOrderBatch) {
+			_, _ = w.moveWorkspaceItems(roots, cleanDst, func(moved []files.MovedPath, batch *files.FileOrderBatch) {
 				w.mu.RLock()
 				manual := w.state.TreeSort == model.TreeSortManual
 				w.mu.RUnlock()
@@ -4242,14 +4242,16 @@ func (w *Workspace) PlaceItems(srcPaths []string, dstDir, siblingPath string, af
 				if !manual {
 					return
 				}
+				// Different folders can contribute the same basename. Only
+				// the exact source that landed belongs in the new order.
 				arrived := make(map[string]bool, len(moved))
 				for _, m := range moved {
-					arrived[filepath.Base(m)] = true
+					arrived[m.OldPath] = true
 				}
 				names := make([]string, 0, len(roots))
 				for _, root := range roots {
-					if base := filepath.Base(root); filepath.Dir(root) == cleanDst || arrived[base] {
-						names = append(names, base)
+					if filepath.Dir(root) == cleanDst || arrived[root] {
+						names = append(names, filepath.Base(root))
 					}
 				}
 				w.collectSiblingOrder(batch, cleanDst, names, filepath.Base(siblingPath), after)
@@ -5455,9 +5457,9 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 	return w.moveWorkspaceItems(srcPaths, dstDir, nil)
 }
 
-// moveWorkspaceItems calls beforeRescan with the new paths once everything is
+// moveWorkspaceItems calls beforeRescan with successful moves once everything is
 // rebased, so callers can settle the order within the same tree update.
-func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []string, batch *files.FileOrderBatch)) ([]string, error) {
+func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeRescan func(moved []files.MovedPath, batch *files.FileOrderBatch)) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
 		return nil, nil
@@ -5549,7 +5551,7 @@ func (w *Workspace) moveWorkspaceItems(srcPaths []string, dstDir string, beforeR
 
 		w.sidebarUI.ExpandedDirs[cleanDst] = true
 		if beforeRescan != nil {
-			beforeRescan(moved, &batch)
+			beforeRescan(movedEntries, &batch)
 		}
 		w.persistFileOrder(&batch)
 		w.RescanNotebook()
