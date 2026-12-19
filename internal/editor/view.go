@@ -1991,8 +1991,18 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			richCodeRanges = blockCodeRanges(b, fontSize)
 		}
 
+		var initialWidth float32
+		if len(draft) >= 8192 {
+			if r, ok := s.blockTextRect(b.ID); ok {
+				initialWidth = r.W
+			} else if !isDecorated && !s.embedded && !s.notePreview && !s.minimal &&
+				(b.Kind == model.BlockParagraph || b.Kind.IsHeading()) && b.Indent == 0 && b.QuoteDepth == 0 {
+				initialWidth = min(s.standardWidth(), s.viewportWidth-s.leftContentGutter()-s.rightContentInset())
+			}
+		}
 		in := bui.RichInput(c, st, bui.RichInputOptions{
 			Key:               "input",
+			InitialWidth:      initialWidth,
 			Text:              draft,
 			Spans:             richSpans,
 			Font:              edFont,

@@ -94,6 +94,7 @@ type RichInputOptions struct {
 	FontWeight        int
 	LineHeight        float32
 	MinHeight         float32
+	InitialWidth      float32 // host's content width before first layout
 	TextColor         ui.Color
 	TextAlign         ui.Align
 	SelectionBG       ui.Color
@@ -2110,6 +2111,11 @@ func clearCodeRangeSpanBG(spans []ui.Span, codeRanges []RichCodeRange) []ui.Span
 		if out[i].Background.A == 0 || n == 0 {
 			continue
 		}
+		// The text cursor only advances, so expired ranges can never
+		// overlap a later span, even if a caller supplied them out of order.
+		for len(codeRanges) > 0 && codeRanges[0].End <= s0 {
+			codeRanges = codeRanges[1:]
+		}
 		for _, cr := range codeRanges {
 			if s1 > cr.Start && s0 < cr.End {
 				out[i].Background = ui.Color{}
@@ -2716,7 +2722,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			HasLocalPointer: hasLocalPtr,
 			CmdActive:       cmdActive,
 		}
-		if st.lastRect.W > 0 && st.align == ui.Start && canFlow(st.displayText, dispSpans) {
+		if (st.lastRect.W > 0 || opts.InitialWidth > 0) && st.align == ui.Start && canFlow(st.displayText, dispSpans) {
 			if st.layout != nil && st.layKey.text != st.displayText {
 				st.layout, st.layKey = nil, richLayoutKey{}
 			}

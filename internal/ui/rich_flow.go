@@ -18,6 +18,7 @@ import (
 type richFlow struct {
 	text       string
 	spans      []ui.Span
+	spanEnds   []int
 	font       ui.Font
 	width      float32
 	epoch      uint64
@@ -48,12 +49,13 @@ type flowRow struct {
 }
 
 const (
-	flowWindow   = 1536
-	coreTextLong = 10240 // UTF-16 units, before Core Text changes spacing
+	flowWindow     = 1536
+	denseSpanCount = 128
+	coreTextLong   = 10240 // UTF-16 units, before Core Text changes spacing
 )
 
 func canFlow(text string, spans []ui.Span) bool {
-	if len(text) < 8192 || len(spans) == 0 || len(spans) > 128 {
+	if len(text) < 8192 || len(spans) == 0 {
 		return false
 	}
 	rest := text
@@ -67,6 +69,29 @@ func canFlow(text string, spans []ui.Span) bool {
 	}
 	if len(rest) > 0 {
 		return false
+	}
+	if len(spans) > denseSpanCount && !strings.Contains(text, "\n") {
+		// Many font changes make a soft wrap sensitive to punctuation,
+		// unbroken tokens and punctuation spacing around a padded run.
+		// Leave those layouts intact. Hard breaks isolate all scripts.
+		word := 0
+		for _, r := range text {
+			switch {
+			case r >= 0x4e00 && r <= 0x9fff, r == ' ':
+				word = 0
+			case padded:
+				return false
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+				word++
+				if word > 32 {
+					return false
+				}
+			case runtime.GOOS == "darwin" && strings.ContainsRune("，。！？：；、", r):
+				word = 0
+			default:
+				return false
+			}
+		}
 	}
 	// Rebreaking an overflowing padded row can change kerning throughout
 	// its suffix on macOS. Keep native shaping for those combinations.
@@ -125,7 +150,18 @@ func (f *richFlow) slice(start, end int) []ui.Span {
 		end++
 	}
 	var spans []ui.Span
-	for _, sp := range f.spans {
+	source := f.spans
+	if len(f.spanEnds) != 0 {
+		lo := sort.Search(len(f.spanEnds), func(i int) bool { return f.spanEnds[i] > start })
+		hi := sort.Search(len(f.spanEnds), func(i int) bool { return f.spanEnds[i] >= end })
+		if lo > 0 {
+			start -= f.spanEnds[lo-1]
+			end -= f.spanEnds[lo-1]
+		}
+		source = source[lo:min(hi+1, len(source))]
+		spans = make([]ui.Span, 0, len(source))
+	}
+	for _, sp := range source {
 		n := len(sp.Text)
 		if start < n && end > 0 {
 			sp.Text = sp.Text[max(0, start):min(n, end)]
@@ -174,13 +210,28 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	}
 	f.next = time.Time{}
 	oldLen := len(f.text)
+	// Compare complete unchanged spans once. Only the window crossing
+	// the edit needs a partial comparison, even for thousands of runs.
+	unchanged := 0
+	f.spanEnds = f.spanEnds[:0]
+	if len(spans) > denseSpanCount {
+		end := 0
+		for i := range spans {
+			same = same && i < len(f.spans) && spans[i] == f.spans[i]
+			end += len(spans[i].Text)
+			if same {
+				unchanged = end
+			}
+			f.spanEnds = append(f.spanEnds, end)
+		}
+	}
 	f.text, f.spans, f.total = text, spans, total
 	f.end, f.units, f.height = 0, 0, 0
 	keep := 0
 	for _, part := range f.parts {
 		if part.end >= oldLen || part.end >= len(text) || part.lookEnd > len(text) ||
 			(long && total-part.units <= coreTextLong) ||
-			!slices.Equal(f.slice(f.end, part.lookEnd), part.sample) {
+			(part.lookEnd > unchanged && !slices.Equal(f.slice(f.end, part.lookEnd), part.sample)) {
 			break
 		}
 		f.end, f.units, f.height = part.end, part.units, part.bottom
@@ -200,6 +251,11 @@ func (f *richFlow) extend() {
 	// including the last one, without altering the font or the text.
 	remaining := f.total - f.units
 	window := min(flowWindow, remaining)
+	if len(f.spanEnds) > 0 {
+		// Dense text costs more per line. Retain a few rows plus the
+		// lookahead, making the window wider for wider editors.
+		window = min(window, max(240, int(5*f.width/max(1, f.font.Size))))
+	}
 	limit := remaining
 	if f.whole {
 		window = remaining
@@ -372,7 +428,11 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 		s.flow = &richFlow{}
 	}
 	f := s.flow
-	f.sync(s.displayText, s.displaySpans, s.font, s.lastRect.W)
+	width := s.lastRect.W
+	if width <= 0 {
+		width = opts.InitialWidth
+	}
+	f.sync(s.displayText, s.displaySpans, s.font, width)
 	_, wh := c.Size()
 	u := -1
 	if pos >= 0 {
@@ -386,7 +446,13 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 	}
 	now := c.Now()
 	if f.end < len(f.text) && !f.next.IsZero() && !now.Before(f.next) {
+		// Shorter windows should not make a resized paragraph take
+		// seconds to settle. Bound background work by time, not rows.
+		until := time.Now().Add(2 * time.Millisecond)
 		f.extend()
+		for len(f.spanEnds) > 0 && f.end < len(f.text) && time.Now().Before(until) {
+			f.extend()
+		}
 		f.next = time.Time{}
 	}
 	h := f.height
@@ -484,8 +550,12 @@ func (f *richFlow) rangeRects(lo, hi int, top, bottom float32) []ui.Rect {
 		return nil
 	}
 	var out []ui.Rect
+	first := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].units > lo && f.parts[i].bottom >= top })
 	base := 0
-	for i := range f.parts {
+	if first > 0 {
+		base = f.parts[first-1].units
+	}
+	for i := first; i < len(f.parts); i++ {
 		p := &f.parts[i]
 		if base >= hi || len(p.rows) > 0 && p.rows[0].top > bottom {
 			break
