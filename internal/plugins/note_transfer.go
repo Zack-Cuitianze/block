@@ -30,9 +30,10 @@ func readNoteBytes(root *os.Root, path string) ([]byte, error) {
 // only digests, never note bodies or open file descriptors. At most eight
 // indexes of 1 MiB each. Very large notes still support streaming reads.
 type notePaging struct {
-	mu    sync.Mutex
-	reads [8]*noteReadIndex
-	next  int
+	mu      sync.Mutex
+	reads   [8]*noteReadIndex
+	next    int
+	cursors map[string]*noteCursor
 }
 
 type noteReadIndex struct {

@@ -61,6 +61,7 @@ func (s *Supervisor) noteCapabilities() string {
 		"max_note_bytes":            nil,
 		"max_http_request_bytes":    mcpMaxRequestBytes,
 		"multipart_write":           mode == "desktop",
+		"pagination_cursors":        s.notePages != nil,
 		"full_write_hash_threshold": fullWriteHashThreshold,
 		"revision":                  "sha256", "read_source": "saved Markdown", "offset_unit": "UTF-8 bytes",
 		"mindmap": "mindmap fence, # root, two-space nested bullets; preserve @sheet @map @pos",

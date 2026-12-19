@@ -1,13 +1,10 @@
 package plugins
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,10 +27,7 @@ const (
 	mcpSearchPreviewMaxRunes = 200
 )
 
-var (
-	errMCPMissingExpectedRevision = errors.New("conflict: target note already exists; expected_revision is required to prevent blind overwrite")
-	errMCPSearchLimitReached      = errors.New("mcp search limit reached")
-)
+var errMCPMissingExpectedRevision = errors.New("conflict: target note already exists; expected_revision is required to prevent blind overwrite")
 
 func mcpNoteToolDefinitions() []map[string]any {
 	return []map[string]any{
@@ -79,6 +73,7 @@ func mcpNoteToolDefinitions() []map[string]any {
 						"type":        "string",
 						"description": "Optional registered notebook absolute path or notebook ID. Defaults to the active notebook.",
 					},
+					"cursor": map[string]any{"type": "string", "description": "Pass next_cursor together with next_offset as offset to reuse the sorted paths. Keep notebook and prefix unchanged. Restart from page one on cursor errors."},
 					"prefix": map[string]any{
 						"type":        "string",
 						"description": "Optional relative slash-path prefix filter (e.g. \"Projects/\" or \"2026-\").",
@@ -102,6 +97,7 @@ func mcpNoteToolDefinitions() []map[string]any {
 				"required":             []string{"query"},
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"cursor": map[string]any{"type": "string", "description": "Pass next_cursor with next_offset as offset to resume scanning. Keep notebook, query, and case sensitivity unchanged. Restart from page one on cursor errors."},
 					"offset": map[string]any{"type": "integer", "minimum": 0},
 					"query": map[string]any{
 						"type":        "string",
@@ -417,6 +413,7 @@ func (s *Supervisor) toolListNotes(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
 		NotebookRoot string `json:"notebook_root"`
 		Prefix       string `json:"prefix"`
+		Cursor       string `json:"cursor"`
 		Limit        int    `json:"limit"`
 		Offset       int    `json:"offset"`
 	}
@@ -452,60 +449,60 @@ func (s *Supervisor) toolListNotes(rawArgs json.RawMessage) (string, bool) {
 	}
 	defer root.Close()
 
-	ignored := s.IgnoredDirs()
-	skipped := 0
-	all := make([]NoteMeta, 0, 64)
-	err = fs.WalkDir(root.FS(), ".", func(p string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			skipped++
-			return nil
-		}
-		if p == "." {
-			return nil
-		}
-		if entry.IsDir() {
-			if shouldSkipMCPDir(entry.Name(), ignored) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if strings.HasPrefix(entry.Name(), ".") || !entry.Type().IsRegular() || !files.IsMarkdown(entry.Name()) {
-			return nil
-		}
-		relSlash := filepath.ToSlash(p)
-		if prefix != "" && !strings.HasPrefix(relSlash, prefix) {
-			return nil
-		}
-		info, infoErr := entry.Info()
-		if infoErr != nil {
-			skipped++
-			return nil
-		}
-		all = append(all, NoteMeta{
-			Path:    relSlash,
-			Size:    info.Size(),
-			ModTime: info.ModTime().UTC().Format(time.RFC3339),
-		})
-		return nil
-	})
+	c, err := s.noteCursor(root, args.Cursor, args.Offset, prefix, false, false)
 	if err != nil {
-		return fmt.Sprintf("list notes failed: %v", err), true
+		return err.Error(), true
 	}
-	slices.SortFunc(all, func(a, b NoteMeta) int {
-		return strings.Compare(a.Path, b.Path)
-	})
-	total := len(all)
+	if args.Cursor == "" {
+		c.list = make([]NoteMeta, 0, 64)
+		c.enter(root, ".")
+		for rel := c.nextPath(root); rel != ""; rel = c.nextPath(root) {
+			if !strings.HasPrefix(rel, prefix) {
+				continue
+			}
+			info, err := root.Lstat(filepath.FromSlash(rel))
+			if err != nil || files.IsSymlinkOrReparseInfo(info) || !info.Mode().IsRegular() {
+				c.skipped++
+				continue
+			}
+			c.list = append(c.list, NoteMeta{Path: rel, Size: info.Size(), ModTime: info.ModTime().UTC().Format(time.RFC3339)})
+			c.cost += len(rel) + 32
+		}
+		c.cost += cap(c.list) * 40
+		slices.SortFunc(c.list, func(a, b NoteMeta) int { return strings.Compare(a.Path, b.Path) })
+	}
+	total := len(c.list)
 	start := min(args.Offset, total)
 	end := min(start+limit, total)
-	page := all[start:end]
-	return marshalPrettyJSON(map[string]any{
+	page := c.list[start:end]
+	if args.Cursor != "" {
+		// Freeze only ordering and membership. Re-check visibility and read
+		// fresh metadata before returning a previously unseen page.
+		for i, entry := range page {
+			rel := filepath.FromSlash(entry.Path)
+			if checkPluginParents(root, rel) != nil {
+				return errNoteCursor.Error(), true
+			}
+			info, err := root.Lstat(rel)
+			if err != nil || files.IsSymlinkOrReparseInfo(info) || !info.Mode().IsRegular() {
+				return errNoteCursor.Error(), true
+			}
+			page[i].Size = info.Size()
+			page[i].ModTime = info.ModTime().UTC().Format(time.RFC3339)
+		}
+	}
+	result := map[string]any{
 		"notebook_root": nbRoot,
 		"total":         total,
 		"offset":        args.Offset,
 		"limit":         limit,
-		"truncated":     end < total, "complete": end == total && skipped == 0, "skipped": skipped, "next_offset": end,
+		"truncated":     end < total, "complete": end == total && c.skipped == 0, "skipped": c.skipped, "next_offset": end,
 		"notes": page,
-	}), false
+	}
+	if end < total {
+		s.notePages.offerCursor(result, c, end)
+	}
+	return marshalPrettyJSON(result), false
 }
 
 func makeSearchPreview(line, needle string, caseSensitive bool) string {
@@ -555,6 +552,7 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 		Query         string `json:"query"`
 		NotebookRoot  string `json:"notebook_root"`
 		CaseSensitive bool   `json:"case_sensitive"`
+		Cursor        string `json:"cursor"`
 		Limit         int    `json:"limit"`
 	}
 	if err := decodeStrictCryptoParams(rawArgs, &args); err != nil {
@@ -606,80 +604,45 @@ func (s *Supervisor) toolSearchNotes(rawArgs json.RawMessage) (string, bool) {
 		Line    int    `json:"line"`
 		Preview string `json:"preview"`
 	}
+	c, err := s.noteCursor(root, args.Cursor, args.Offset, query, true, args.CaseSensitive)
+	if err != nil {
+		return err.Error(), true
+	}
+	skip := 0
+	if args.Cursor == "" {
+		c.enter(root, ".")
+		skip = args.Offset
+	}
 	matches := make([]searchMatch, 0, min(limit, 32))
-	truncated := false
-	skipped, seen := 0, 0
-	add := func(m searchMatch) error {
-		seen++
-		if seen <= args.Offset {
-			return nil
+	truncated, err := c.searchPage(root, matchText, func(rel string, line int, text string) bool {
+		if skip > 0 {
+			skip--
+			return true
 		}
 		if len(matches) >= limit {
-			truncated = true
-			return errMCPSearchLimitReached
+			return false
 		}
-		matches = append(matches, m)
-		return nil
-	}
-	ignored := s.IgnoredDirs()
-
-	walkErr := fs.WalkDir(root.FS(), ".", func(p string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			skipped++
-			return nil
+		if line != 0 {
+			text = makeSearchPreview(text, query, args.CaseSensitive)
 		}
-		if p == "." {
-			return nil
-		}
-		if entry.IsDir() {
-			if shouldSkipMCPDir(entry.Name(), ignored) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if strings.HasPrefix(entry.Name(), ".") || !entry.Type().IsRegular() || !files.IsMarkdown(entry.Name()) {
-			return nil
-		}
-		relSlash := filepath.ToSlash(p)
-		if matchText(relSlash) {
-			if err := add(searchMatch{Path: relSlash, Preview: relSlash}); err != nil {
-				return err
-			}
-		}
-		f, _, readErr := openPluginFile(root, filepath.FromSlash(relSlash))
-		if readErr != nil {
-			skipped++
-			return nil
-		}
-		defer f.Close()
-		reader := bufio.NewReaderSize(f, 64<<10)
-		for lineNo := 1; ; lineNo++ {
-			line, err := reader.ReadString('\n')
-			if err != nil && err != io.EOF || strings.IndexByte(line, 0) >= 0 || !utf8.ValidString(line) {
-				skipped++
-				break
-			}
-			if len(line) > 0 && matchText(strings.TrimRight(line, "\r\n")) {
-				if err := add(searchMatch{Path: relSlash, Line: lineNo, Preview: makeSearchPreview(line, query, args.CaseSensitive)}); err != nil {
-					return err
-				}
-			}
-			if err == io.EOF {
-				break
-			}
-		}
-		return nil
+		matches = append(matches, searchMatch{Path: rel, Line: line, Preview: text})
+		return true
 	})
-	if walkErr != nil && !errors.Is(walkErr, errMCPSearchLimitReached) {
-		return fmt.Sprintf("search notes failed: %v", walkErr), true
+	if err != nil {
+		return err.Error(), true
 	}
-	return marshalPrettyJSON(map[string]any{
+	next := args.Offset + len(matches)
+	result := map[string]any{
 		"notebook_root": nbRoot,
 		"query":         query,
 		"count":         len(matches),
-		"truncated":     truncated, "skipped": skipped, "complete": !truncated && skipped == 0, "next_offset": args.Offset + len(matches),
+		"truncated":     truncated, "skipped": c.skipped, "complete": !truncated && c.skipped == 0, "next_offset": next,
 		"matches": matches,
-	}), false
+	}
+	if truncated {
+		s.notePages.offerCursor(result, c, next)
+	}
+	return marshalPrettyJSON(result), false
 }
 
 func (s *Supervisor) toolReadNote(rawArgs json.RawMessage) (string, bool) {
