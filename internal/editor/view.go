@@ -2162,17 +2162,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 					}
 					if b.Kind.IsList() {
 						if mods == 0 && b.Indent < 8 {
-							s.pushUndo()
-							b.Indent++
-							b.Dirty = true
-							b.CleanSource = ""
-							s.markDirty()
+							s.changeBlock(idx, func(b *model.Block) { b.Indent++ })
 						} else if mods == ui.Shift && b.Indent > 0 {
-							s.pushUndo()
-							b.Indent--
-							b.Dirty = true
-							b.CleanSource = ""
-							s.markDirty()
+							s.changeBlock(idx, func(b *model.Block) { b.Indent-- })
 						}
 					}
 					return true
@@ -5135,15 +5127,13 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					startPct := s.imgResizeStartPct
 					s.imgResizeBlock = 0
 					if math.Abs(float64(finalPct-startPct)) >= 0.5 {
-						s.pushUndo()
 						widthPct = float32(math.Round(float64(finalPct)))
-						b.ImageWidth = widthPct
-						if widthPct == 100 {
-							b.ImageWidth = 0
-						}
-						b.Dirty = true
-						b.CleanSource = ""
-						s.markDirty()
+						s.changeBlock(idx, func(b *model.Block) {
+							b.ImageWidth = widthPct
+							if widthPct == 100 {
+								b.ImageWidth = 0
+							}
+						})
 					}
 				}
 			}
@@ -5349,12 +5339,8 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					TooltipPill: true, TooltipAbove: true,
 					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius, Active: b.ImageAlign == item.align,
 				})
-				if btn.Clicked() {
-					s.pushUndo()
-					b.ImageAlign = item.align
-					b.Dirty = true
-					b.CleanSource = ""
-					s.markDirty()
+				if btn.Clicked() && b.ImageAlign != item.align {
+					s.changeBlock(idx, func(b *model.Block) { b.ImageAlign = item.align })
 				}
 			}
 

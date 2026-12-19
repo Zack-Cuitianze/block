@@ -2543,7 +2543,9 @@ func buildTableCellOffsets(tbl *model.TableData) ([][]int, int) {
 func (s *Session) markTableCellDirty(key tableCellKey, tbl *model.TableData, old string) {
 	rev := s.docRev
 	s.markDirty()
-	s.cellOffsetRev = s.docRev
+	if s.cellOffsetRev == rev && s.cellOffsetKey == key {
+		s.cellOffsetRev = s.docRev
+	}
 	if c, ok := s.tableColCache[key.BlockID]; ok && c.tblPtr == tbl && c.docRev == rev {
 		c.edited = key
 		s.tableColCache[key.BlockID] = c

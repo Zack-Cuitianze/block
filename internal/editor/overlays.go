@@ -2351,13 +2351,11 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 					s.codeLangMenuBlock = 0
 					return
 				}
-				s.pushUndo()
-				b.Language = opt.Tag
-				b.ShowSource = false
-				b.Dirty = true
-				b.CleanSource = ""
+				s.changeBlock(idx, func(b *model.Block) {
+					b.Language = opt.Tag
+					b.ShowSource = false
+				})
 				s.codeLangMenuBlock = 0
-				s.markDirty()
 			},
 		}
 		if opt.Tag == "markdown" && curCanon == "markdown" {

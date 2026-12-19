@@ -183,15 +183,7 @@ func (s *Session) rightContentInset() float32 {
 
 // ClearFormattingOnSelection strips inline marks, colors, and links across the selected range.
 func (s *Session) ClearFormattingOnSelection() {
-	if !s.hasNonEmptySelection() || s.doc == nil {
-		return
-	}
-	changed := false
-	s.visitSelectionSpanRanges(func(blk *model.Block, targetSpans *[]model.Span, lo, hi, totalLen int) bool {
-		if !changed {
-			s.pushUndo()
-			changed = true
-		}
+	s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, totalLen int) {
 		left := sliceSpans(*targetSpans, 0, lo)
 		mid := sliceSpans(*targetSpans, lo, hi)
 		right := sliceSpans(*targetSpans, hi, totalLen)
@@ -206,13 +198,7 @@ func (s *Session) ClearFormattingOnSelection() {
 		merged = append(merged, mid...)
 		merged = append(merged, right...)
 		*targetSpans = normalizeSpans(merged)
-		blk.Dirty = true
-		blk.CleanSource = ""
-		return true
 	})
-	if changed {
-		s.markDirty()
-	}
 }
 
 func (s *Session) handleInlineFormatShortcut(mods ui.Modifiers, key ui.Key) bool {

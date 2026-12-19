@@ -3930,18 +3930,63 @@ func (s *Session) selectionHasMark(m model.Mark) bool {
 	return saw && allMatch
 }
 
+// Formatting never changes the block order or cell boundaries. Save one
+// cell or one block when the selection fits, and only snapshot the document
+// for a range spanning multiple blocks or cells.
+func (s *Session) editSelectedSpans(change func(*[]model.Span, int, int, int)) bool {
+	if !s.hasNonEmptySelection() {
+		return false
+	}
+	a, z := s.orderedSelection()
+	single := a.Block == z.Block
+	var before model.Block
+	var key tableCellKey
+	var oldText string
+	rev := s.docRev
+	changed := false
+	s.visitSelectionSpanRanges(func(blk *model.Block, spans *[]model.Span, lo, hi, n int) bool {
+		if !changed {
+			if single && blk.Kind == model.BlockTable {
+				row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, z.Offset)
+				single = ok
+				if ok {
+					key = tableCellKey{BlockID: blk.ID, Row: row, Col: col}
+					oldText = blk.Table.Rows[row][col].PlainText()
+				}
+			}
+			if single {
+				before = *blk
+				s.pushUndoSnapshot(s.captureBlockUndo(a.Block, key))
+			} else {
+				s.pushUndo()
+			}
+			changed = true
+		}
+		change(spans, lo, hi, n)
+		blk.Dirty = true
+		blk.CleanSource = ""
+		return true
+	})
+	if changed {
+		if key.BlockID != 0 {
+			s.markTableCellDirty(key, before.Table, oldText)
+		} else {
+			s.markDirty()
+		}
+		if single {
+			s.reuseTextEditIndexes(a.Block, &s.doc.Blocks[a.Block], before, rev)
+		}
+	}
+	return changed
+}
+
 func (s *Session) ToggleMarkOnSelection(m model.Mark) {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return
 	}
 	s.clearAutoConvertState()
 	clearMark := s.selectionHasMark(m)
-	pushedUndo := false
-	s.visitSelectionSpanRanges(func(blk *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		if !pushedUndo {
-			s.pushUndo()
-			pushedUndo = true
-		}
+	s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
 		*targetSpans = applySpanTransform(*targetSpans, lo, hi, func(sp model.Span) model.Span {
 			if clearMark {
 				sp.Marks &^= m
@@ -3962,13 +4007,7 @@ func (s *Session) ToggleMarkOnSelection(m model.Mark) {
 			}
 			return sp
 		})
-		blk.Dirty = true
-		blk.CleanSource = ""
-		return true
 	})
-	if pushedUndo {
-		s.markDirty()
-	}
 }
 
 type selectionFormat struct {
@@ -4039,23 +4078,12 @@ func (s *Session) ApplyLinkOnSelection(url string) {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return
 	}
-	pushedUndo := false
-	s.visitSelectionSpanRanges(func(blk *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		if !pushedUndo {
-			s.pushUndo()
-			pushedUndo = true
-		}
+	s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
 		*targetSpans = applySpanTransform(*targetSpans, lo, hi, func(sp model.Span) model.Span {
 			sp.Link = url
 			return sp
 		})
-		blk.Dirty = true
-		blk.CleanSource = ""
-		return true
 	})
-	if pushedUndo {
-		s.markDirty()
-	}
 }
 
 func (s *Session) ApplyColorOnSelection(fgColor, bgColor *string) {
@@ -4066,12 +4094,7 @@ func (s *Session) applyColorOnSelection(fgColor, bgColor *string, recordLast boo
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return false
 	}
-	pushedUndo := false
-	s.visitSelectionSpanRanges(func(blk *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
-		if !pushedUndo {
-			s.pushUndo()
-			pushedUndo = true
-		}
+	changed := s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
 		*targetSpans = applySpanTransform(*targetSpans, lo, hi, func(sp model.Span) model.Span {
 			if fgColor != nil {
 				if *fgColor == "default" {
@@ -4089,17 +4112,11 @@ func (s *Session) applyColorOnSelection(fgColor, bgColor *string, recordLast boo
 			}
 			return sp
 		})
-		blk.Dirty = true
-		blk.CleanSource = ""
-		return true
 	})
-	if pushedUndo {
-		s.markDirty()
-		if recordLast {
-			s.recordLastFormatColors(s.selectedFormat().lastColored)
-		}
+	if changed && recordLast {
+		s.recordLastFormatColors(s.selectedFormat().lastColored)
 	}
-	return pushedUndo
+	return changed
 }
 
 func (s *Session) recordLastFormatColors(colors model.LastFormatColors) {
@@ -4152,24 +4169,15 @@ func (s *Session) setCalloutKind(blockID model.BlockID, kind *model.CalloutKind)
 	}
 	b := &s.doc.Blocks[idx]
 	s.calloutMenuBlock = 0
-	if kind == nil {
-		if b.Kind == model.BlockParagraph && b.Callout == "" {
-			return
-		}
-		s.pushUndo()
-		b.Kind = model.BlockParagraph
-		b.Callout = ""
-	} else {
-		if b.Kind == model.BlockCallout && b.Callout == *kind {
-			return
-		}
-		s.pushUndo()
-		b.Kind = model.BlockCallout
-		b.Callout = *kind
+	next, callout := model.BlockParagraph, model.CalloutKind("")
+	if kind != nil {
+		next, callout = model.BlockCallout, *kind
 	}
-	b.Dirty = true
-	b.CleanSource = ""
-	s.markDirty()
+	if b.Kind != next || b.Callout != callout {
+		s.changeBlock(idx, func(b *model.Block) {
+			b.Kind, b.Callout = next, callout
+		})
+	}
 }
 
 func (s *Session) SetSelectionBlockKind(kind model.BlockKind, toggleIfSame bool) {
@@ -5551,11 +5559,7 @@ func (s *Session) ToggleTodo(idx int) {
 	if s.doc.Blocks[idx].Kind != model.BlockTodo {
 		return
 	}
-	s.pushUndo()
-	s.doc.Blocks[idx].Checked = !s.doc.Blocks[idx].Checked
-	s.doc.Blocks[idx].Dirty = true
-	s.doc.Blocks[idx].CleanSource = ""
-	s.markDirty()
+	s.changeBlock(idx, func(b *model.Block) { b.Checked = !b.Checked })
 }
 
 func (s *Session) moveBlock(fromIdx, toIdx int) {
@@ -6049,10 +6053,7 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 		if b.ImageAlign == align || (b.ImageAlign == "" && align == model.ImageAlignLeft) {
 			return
 		}
-		s.pushUndo()
-		b.ImageAlign = align
-		b.Dirty = true
-		s.markDirty()
+		s.changeBlock(idx, func(b *model.Block) { b.ImageAlign = align })
 		return
 	case cmdTableToggleHeader:
 		if b.Kind == model.BlockTable {

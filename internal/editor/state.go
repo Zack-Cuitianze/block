@@ -1527,6 +1527,28 @@ func (s *Session) pushUndo() {
 	s.pushUndoSnapshot(s.captureUndoSnapshot())
 }
 
+// The first edit of a reference-style document can rewrite sources in
+// other blocks when markDirty expands definitions. Keep a full snapshot then.
+func (s *Session) captureBlockUndo(idx int, cell tableCellKey) undoSnapshot {
+	if strings.Contains(s.doc.CleanRaw, "]:") {
+		return s.captureUndoSnapshot()
+	}
+	return s.captureTextUndo(idx, cell)
+}
+
+// changeBlock records an independent edit to one existing block. Operations
+// that insert, remove or reorder blocks must use a full snapshot instead.
+func (s *Session) changeBlock(idx int, change func(*model.Block)) {
+	b := &s.doc.Blocks[idx]
+	before, rev := *b, s.docRev
+	s.pushUndoSnapshot(s.captureBlockUndo(idx, tableCellKey{}))
+	change(b)
+	b.Dirty = true
+	b.CleanSource = ""
+	s.markDirty()
+	s.reuseTextEditIndexes(idx, b, before, rev)
+}
+
 const textUndoCoalesceWindow = 600 * time.Millisecond
 
 func (s *Session) pushTextUndo(idx int, cell tableCellKey, key string, continuation bool) {
@@ -1549,13 +1571,7 @@ func (s *Session) pushTextUndo(idx int, cell tableCellKey, key string, continuat
 		s.lastUndoAt = now
 		return
 	}
-	// The first edit of a reference-style document can rewrite clean
-	// sources throughout the note when markDirty expands definitions.
-	if strings.Contains(s.doc.CleanRaw, "]:") {
-		s.pushUndo()
-	} else {
-		s.pushUndoSnapshot(s.captureTextUndo(idx, cell))
-	}
+	s.pushUndoSnapshot(s.captureBlockUndo(idx, cell))
 	s.lastUndoKey = key
 	s.lastUndoAt = now
 }
@@ -1751,8 +1767,10 @@ func (s *Session) Redo() bool {
 }
 
 func (s *Session) restoreSnapshot(snap undoSnapshot) {
+	var before model.Block
 	if edit := snap.text; edit != nil {
 		doc := *s.doc
+		before = doc.Blocks[edit.index]
 		edit.apply(&doc)
 		s.doc = &doc
 	} else {
@@ -1796,7 +1814,10 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 	s.trailingPlus = false
 	s.bumpDocRev()
 	s.virtReady = false
-	s.setDirty(s.Markdown() != s.savedMarkdown)
+	if edit := snap.text; edit != nil {
+		s.reuseTextEditIndexes(edit.index, &s.doc.Blocks[edit.index], before, s.docRev-1)
+	}
+	s.setDirty(s.initialSavedMarkdown() != s.savedMarkdown)
 	s.multiSelFocusPending = s.needsDetachedSelectionFocus()
 	s.focusPending = !s.multiSelFocusPending
 	s.selSyncPending = !s.multiSelFocusPending

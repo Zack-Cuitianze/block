@@ -186,20 +186,15 @@ func (s *Session) replaceEmbed(id model.BlockID, st *fileEmbed) {
 			eachAsset(blocks[0], s.sharedBlocks.allow)
 		}
 		oldKey := s.embedStateKeyForBlock(id)
-		s.pushUndo()
-		b := &s.doc.Blocks[i]
-		sp := b.Spans[0]
+		sp := s.doc.Blocks[i].Spans[0]
 		if files.IsHTMLPath(sp.Text) || files.IsPDFPath(sp.Text) {
 			sp.Text = blocks[0].Spans[0].Text
 		}
 		sp.Link = blocks[0].Spans[0].Link
-		b.Spans = []model.Span{sp}
-		b.Dirty = true
-		b.CleanSource = ""
+		s.changeBlock(i, func(b *model.Block) { b.Spans = []model.Span{sp} })
 		nextSt := &fileEmbed{link: sp.Link, open: true, height: st.height}
 		s.fileEmbeds[id] = nextSt
 		s.migrateEmbedStateKey(oldKey, s.embedStateKeyForBlock(id), nextSt)
-		s.markDirty()
 		s.requestRedraw()
 	})
 }
