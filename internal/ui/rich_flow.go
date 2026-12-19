@@ -59,10 +59,11 @@ type flowRow struct {
 }
 
 const (
-	flowWindow     = 1536
-	rtlEditWindow  = 2700
-	denseSpanCount = 128
-	coreTextLong   = 10240 // UTF-16 units, before Core Text changes spacing
+	flowWindow       = 1536
+	rtlEditWindow    = 2700
+	rtlContextSpaces = 512
+	denseSpanCount   = 128
+	coreTextLong     = 10240 // UTF-16 units, before Core Text changes spacing
 )
 
 func canFlow(text string, spans []ui.Span) bool {
@@ -191,16 +192,15 @@ func rtlWordLetter(r rune) bool {
 	return r >= 0x05d0 && r <= 0x05ea || r >= 0x0621 && r <= 0x063a || r >= 0x0641 && r <= 0x064a
 }
 
-// Short runs require the same first strong character in every window.
-// In Core Text's long layout a leading Han insertion can also be handled
-// by preserving the paragraph's left alignment across subsequent windows.
-func simpleRTLWords(text string, long bool) bool {
+// Keep combining marks, directional controls and punctuation that can
+// reorder across word boundaries in a single native layout.
+func simpleRTLWords(text string) bool {
 	started := false
 	for _, r := range text {
 		switch {
 		case rtlWordLetter(r):
 			started = true
-		case r == ' ', (started || long) && r >= 0x4e00 && r <= 0x9fff:
+		case r == ' ', r >= 0x4e00 && r <= 0x9fff:
 		default:
 			return false
 		}
@@ -223,7 +223,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	}
 	defaultFace := runtime.GOOS == "darwin" && font.Features == "" && (font.Family == theme.DefaultEditorFontStack() || font.Family == "")
 	noKern := long && simple && defaultFace
-	rtlWords := whole && defaultFace && len(spans) <= 2 && maxChipPadX(spans) == 0 && simpleRTLWords(text, long)
+	rtlWords := whole && defaultFace && len(spans) <= 2 && maxChipPadX(spans) == 0 && simpleRTLWords(text)
 	if noKern || rtlWords {
 		for _, sp := range spans {
 			if sp.Features != "" || sp.Font != "" && sp.Font != font.Family {
@@ -240,24 +240,17 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	whole = whole && !noKern && !rtlWords
 	long = long && !noKern
 	ltrLead := false
-	if rtlWords && long {
+	if rtlWords {
 		first, _ := utf8.DecodeRuneInString(strings.TrimLeft(text, " "))
 		ltrLead = !rtlWordLetter(first)
 	}
 	// On an edit the previous height is still available. For mixed runs
 	// that cannot be restarted mid-paragraph, shape just the beginning
-	// with its original context. RTL letters fit more units per row.
+	// with its original context.
 	prefix := 0
-	if same && f.end > 0 && f.text != text && whole && !long && defaultFace && len(spans) <= 2 && maxChipPadX(spans) == 0 {
-		switch {
-		case simple:
-			prefix = 2048
-		case simpleRTLWords(text, true):
-			prefix = 4200
-		}
-		if prefix*3 >= total*2 {
-			prefix = 0
-		}
+	if same && f.end > 0 && f.text != text && whole && simple && !long && defaultFace &&
+		total > 3072 && len(spans) <= 2 && maxChipPadX(spans) == 0 {
+		prefix = 2048
 	}
 	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern || f.rtlWords != rtlWords || f.ltrLead != ltrLead {
 		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern, rtlWords: rtlWords, ltrLead: ltrLead}
@@ -298,7 +291,7 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 
 func (f *richFlow) windowShape() ui.TextShape {
 	shape := ui.TextShape{Width: f.width}
-	if f.ltrLead && f.end > 0 {
+	if f.ltrLead && f.longLines && f.end > 0 {
 		// Every continuation starts on an RTL word. Its end edge is left.
 		shape.Align = ui.End
 	}
@@ -330,7 +323,15 @@ func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 	if f.noKern {
 		font.Features = "kern=0"
 	}
-	lay := ui.ShapeRichTextWith(spans, font, f.windowShape())
+	display := spans
+	if f.ltrLead && !f.longLines && f.end > 0 {
+		// Alignment alone does not preserve short paragraphs' bidi
+		// order. Repeat the first strong character on a clipped row.
+		first, _ := utf8.DecodeRuneInString(strings.TrimLeft(f.text, " "))
+		display = slices.Clone(spans)
+		display[0].Text = string(first) + strings.Repeat(" ", rtlContextSpaces) + display[0].Text
+	}
+	lay := ui.ShapeRichTextWith(display, font, f.windowShape())
 	if cache {
 		if len(f.recent) < 16 {
 			f.recent = append(f.recent, flowSample{})
@@ -365,16 +366,19 @@ func (f *richFlow) shapeLongWords(end, units int) ([]ui.Span, *ui.TextLayout, []
 	}
 	spans[0].Text = pad + spans[0].Text
 	lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
-	lines := lay.Lines()
-	if len(lines) < 2 || lines[1].Start != len(pad) {
-		return nil, nil, nil, 0
+	return sample, lay, lay.Lines(), len(pad)
+}
+
+func dropContextRow(lines []ui.TextLine, skip int) []ui.TextLine {
+	if len(lines) < 2 || lines[1].Start != skip {
+		return nil
 	}
 	lines = lines[1:]
 	for i := range lines {
-		lines[i].Start -= len(pad)
-		lines[i].End -= len(pad)
+		lines[i].Start -= skip
+		lines[i].End -= skip
 	}
-	return sample, lay, lines, len(pad)
+	return lines
 }
 
 func (f *richFlow) finishWhole() {
@@ -442,13 +446,19 @@ func (f *richFlow) extendTo(pos int) {
 	skip := 0
 	if f.longLines && f.rtlWords && window <= coreTextLong {
 		sample, lay, lines, skip = f.shapeLongWords(end, window)
-		if len(lines) == 0 {
-			f.finishWhole()
-			return
-		}
 	} else {
 		sample, lay = f.shapeWindow(end)
 		lines = lay.Lines()
+		if f.ltrLead && !f.longLines && f.end > 0 {
+			skip = rtlContextSpaces + 1
+		}
+	}
+	if skip > 0 {
+		lines = dropContextRow(lines, skip)
+	}
+	if len(lines) == 0 {
+		f.finishWhole()
+		return
 	}
 	// Narrow glyphs may fit in fewer than the required three rows.
 	for len(f.spanEnds) > 0 && window < remaining && len(lines) < 3 {
@@ -480,7 +490,7 @@ func (f *richFlow) extendTo(pos int) {
 					break
 				}
 			}
-			if f.ltrLead && k > 0 {
+			if f.ltrLead && f.longLines && k > 0 {
 				// Only continue when the native run at this boundary starts
 				// on the left. A reordered run needs its full bidi context.
 				start := ui.TextCaretPosition{Index: lines[k].Start, Affinity: ui.TextDownstream}
@@ -496,7 +506,7 @@ func (f *richFlow) extendTo(pos int) {
 				lookEnd = f.end + ui.UTF16ByteOffset(f.text[f.end:], lines[k+2].Start)
 			}
 			lines = lines[:k]
-		} else if f.longLines && remaining <= coreTextLong {
+		} else if skip > 0 || f.longLines && remaining <= coreTextLong {
 			f.finishWhole()
 			return
 		} else {

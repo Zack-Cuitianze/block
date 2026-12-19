@@ -1197,7 +1197,7 @@ func (s *RichInputState) moveVisual(pos ui.TextCaretPosition, dir int) ui.TextCa
 		// A soft wrap keeps lookahead rows in the previous part so a
 		// visual step across the join retains native caret affinity.
 		p, base := f.partAt(pos.Index, !f.hardBreaks && (pos.Affinity == ui.TextUpstream || dir < 0 && !f.rtlWords))
-		if f.ltrLead && base > 0 {
+		if f.ltrLead && f.longLines && base > 0 {
 			// The native continuation starts RTL, but crossing a soft wrap
 			// still follows the direction of the entire paragraph.
 			lo, hi := f.lineEdges(pos.Index, pos.Affinity == ui.TextUpstream)
@@ -1215,9 +1215,9 @@ func (s *RichInputState) moveVisual(pos ui.TextCaretPosition, dir int) ui.TextCa
 		local.Index -= base - p.skip
 		next := p.lay.MoveCaret(local, dir)
 		next.Index += base - p.skip
-		if f.rtlWords && (next == pos || next.Index < base) && base > 0 && dir > 0 {
-			// Right at the visual start of an RTL row moves to the
-			// preceding row. Both rows occur in the previous layout.
+		if f.rtlWords && base > 0 && (next.Index < base || !f.ltrLead && next == pos && dir > 0) {
+			// Crossing back into the preceding row needs both real rows
+			// together. The preceding layout includes that lookahead.
 			prev, offset := f.partAt(base, true)
 			local.Index = pos.Index - offset + prev.skip
 			next = prev.lay.MoveCaret(local, dir)
