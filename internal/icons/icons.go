@@ -569,6 +569,10 @@ func drawAnimatedLayers(c *ui.Context, layers iconLayers, size float32, colors t
 	}
 	if state.draw == nil {
 		state.draw = state.paint
+		// A newly mounted selected icon already has its final color. Let
+		// retarget initialize from that color without scheduling a fade.
+		// Later hover and selection changes still animate from the prior state.
+		state.engaged = lit
 	}
 	state.set(layers, colors)
 	root.Draw(state.draw)
