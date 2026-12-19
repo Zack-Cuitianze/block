@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"math"
 	"runtime"
 	"slices"
 	"sort"
@@ -44,8 +43,8 @@ type richFlowPart struct {
 }
 
 type flowRow struct {
-	local, top, baseline float32
-	start, end           int
+	local, top, baseline, height float32
+	start, end                   int
 }
 
 const (
@@ -58,13 +57,35 @@ func canFlow(text string, spans []ui.Span) bool {
 		return false
 	}
 	rest := text
+	padded := false
 	for _, sp := range spans {
-		if sp.ObjectWidth != 0 || sp.PaddingX != 0 || sp.PaddingStart != 0 || sp.Background.A != 0 || !strings.HasPrefix(rest, sp.Text) {
+		if sp.ObjectWidth != 0 || sp.PaddingStart != 0 || !strings.HasPrefix(rest, sp.Text) {
 			return false
 		}
+		padded = padded || sp.PaddingX != 0
 		rest = rest[len(sp.Text):]
 	}
-	return len(rest) == 0
+	if len(rest) > 0 {
+		return false
+	}
+	// Rebreaking an overflowing padded row can change kerning throughout
+	// its suffix on macOS. Keep native shaping for those combinations.
+	if padded && runtime.GOOS == "darwin" && !strings.Contains(text, "\n") && ui.UTF16Len(text) > coreTextLong {
+		for _, sp := range spans {
+			if sp.PaddingX != 0 {
+				if len(sp.Text) > 256 || (sp.Font != theme.DefaultCodeFontStack() && sp.Font != "Menlo, "+theme.DefaultCodeFontStack()) {
+					return false
+				}
+				continue
+			}
+			for _, r := range sp.Text {
+				if r != ' ' && (r < 0x4e00 || r > 0x9fff) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // Core Text removes pair kerning on long runs. For simple text the same
@@ -131,6 +152,11 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 				break
 			}
 		}
+	}
+	// Long padded runs admitted by canFlow use fixed-width code and
+	// unpunctuated Han outside the chip, with no contextual pair spacing.
+	if long && maxChipPadX(spans) > 0 {
+		long, noKern = false, false
 	}
 	long = long && !noKern
 	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern {
@@ -255,7 +281,7 @@ func (f *richFlow) addPart(end, lookEnd, units int, sample []ui.Span, lay *ui.Te
 	// Accumulate in exactly the same order as the native full layout.
 	rows := make([]flowRow, len(lines))
 	for i, ln := range lines {
-		rows[i] = flowRow{local: ln.Rect.Y, top: f.height, baseline: f.height + (ln.Baseline - ln.Rect.Y), start: f.units - units + ln.Start, end: f.units - units + ln.End}
+		rows[i] = flowRow{local: ln.Rect.Y, top: f.height, height: ln.Rect.H, baseline: f.height + (ln.Baseline - ln.Rect.Y), start: f.units - units + ln.Start, end: f.units - units + ln.End}
 		f.height += ln.Rect.H
 	}
 	f.parts = append(f.parts, richFlowPart{end: end, units: f.units, runes: runes, bottom: f.height, lay: lay, sample: sample, lookEnd: lookEnd, rows: rows})
@@ -331,7 +357,7 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 }
 
 func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor RichDecorOptions) {
-	pos, alpha := decor.CaretPos, decor.CaretAlpha
+	pos := decor.CaretPos
 	if s.flow == nil {
 		s.flow = &richFlow{}
 	}
@@ -362,6 +388,13 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 		c.After(f.next.Sub(now))
 	}
 	box := ui.Box(c.Key("paragraph")).FillWidth().Height(max(opts.MinHeight, h)).AccessHidden(true)
+	under, over := richDecorationLayers(f.text, func(p *ui.Painter, r ui.Rect) richDecorGeometry {
+		vis := p.Visible()
+		// Include the rows either side so clipping cannot turn a partial
+		// selection into the first or last edge of a padded span.
+		pad := opts.FontSize * 3
+		return richDecorGeometry{flow: f, top: vis.Y - r.Y - pad, bottom: vis.Y + vis.H - r.Y + pad}
+	}, decor)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
@@ -374,28 +407,12 @@ func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, decor Ri
 		for f.end < len(f.text) && f.height < vis.Y+vis.H-r.Y {
 			f.extend()
 		}
-		top, bottom := vis.Y-r.Y, vis.Y+vis.H-r.Y
-		for _, bd := range decor.Bands {
-			raw := f.visibleRange(bd.Start, bd.End, top, bottom)
-			if len(raw) > 0 {
-				bandH, chipH := richBandHeights(opts.FontSize)
-				paintBandRects(p, r, mergeBandLineRects(raw, nil, bd), bd, bandH, chipH)
-			}
+		if under != nil {
+			under(p, r)
 		}
 		f.paint(p, r, opts.TextColor)
-		if len(decor.Links) > 0 {
-			paintRichLinks(p, r, decor, decor.LocalPointer.X, decor.LocalPointer.Y, decor.HasLocalPointer, func(lr RichLinkRange) []ui.Rect {
-				return f.visibleRange(lr.Start, lr.End, top, bottom)
-			}, f.baseline)
-		}
-		if pos >= 0 && alpha > 0 {
-			caret := f.caret(u, s.affinity)
-			h := float32(math.Round(float64(opts.FontSize * 1.125)))
-			x := caret.X - 1
-			if pos > 0 && caret.X > 1 {
-				x += 0.5
-			}
-			p.Fill(ui.Rect{X: r.X + x, Y: r.Y + caret.Y + (caret.H-h)*0.5, W: 2, H: h}, opts.CaretColor.Alpha(alpha), 1)
+		if over != nil {
+			over(p, r)
 		}
 	})
 }
@@ -482,14 +499,21 @@ func (f *richFlow) rangeRects(lo, hi int, top, bottom float32) []ui.Rect {
 	return out
 }
 
-func (f *richFlow) baseline(mid float32) float32 {
-	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].bottom > mid })
-	if i < len(f.parts) {
-		rows := f.parts[i].rows
-		k := sort.Search(len(rows), func(k int) bool { return rows[k].top > mid }) - 1
-		if k >= 0 {
-			return rows[k].baseline
+// Decorations need the same global baselines as the full native
+// layout. Materialize only the rows intersecting the requested strip.
+func (f *richFlow) visibleLines(top, bottom float32) []ui.TextLine {
+	var lines []ui.TextLine
+	i := sort.Search(len(f.parts), func(i int) bool { return f.parts[i].bottom >= top })
+	for ; i < len(f.parts); i++ {
+		p := &f.parts[i]
+		for _, row := range p.rows {
+			if row.top > bottom {
+				return lines
+			}
+			if row.top+row.height >= top {
+				lines = append(lines, ui.TextLine{Start: row.start, End: row.end, Rect: ui.Rect{Y: row.top, H: row.height}, Baseline: row.baseline})
+			}
 		}
 	}
-	return mid
+	return lines
 }

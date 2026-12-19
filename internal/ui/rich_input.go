@@ -1818,16 +1818,15 @@ func (s *RichInputState) handleInput(ev ui.InputEvent) bool {
 		case 1:
 			s.moveCaretTo(pos, cp.Affinity, ev.Mods&ui.Shift != 0)
 			if ev.Mods&ui.Shift == 0 && len(s.codeRanges) > 0 {
-				lay := s.currentLayout()
 				if cr, ok := s.codeRangeEndingAt(pos); ok {
-					if rects := resolveCodeChipRects(lay, lay.Lines(), s.displayText, s.font.Size, cr); len(rects) > 0 {
+					if rects := s.hitCodeRects(cr); len(rects) > 0 {
 						last := rects[len(rects)-1]
 						if s.pressPt.X >= last.X+last.W-cr.PadX*0.35 || s.pressPt.Y > last.Y+last.H {
 							s.setCodeEdge(RichCodeEdgeAfter)
 						}
 					}
 				} else if cr, ok := s.codeRangeStartingAt(pos); ok {
-					if rects := resolveCodeChipRects(lay, lay.Lines(), s.displayText, s.font.Size, cr); len(rects) > 0 {
+					if rects := s.hitCodeRects(cr); len(rects) > 0 {
 						first := rects[0]
 						if s.pressPt.X >= first.X+cr.PadX*0.35 && s.pressPt.Y >= first.Y && s.pressPt.Y <= first.Y+first.H {
 							s.setCodeEdge(RichCodeEdgeInsideStart)
@@ -1971,13 +1970,38 @@ func maxChipPadX(spans []ui.Span) float32 {
 	return m
 }
 
-func resolveBandLineRects(lay *ui.TextLayout, text string, spans []ui.Span, bd RichBand) []ui.Rect {
-	if lay == nil || bd.End <= bd.Start {
+// The same paint operations handle a native layout and the visible
+// portion of a long paragraph. Ranges passed by the editor use runes.
+type richDecorGeometry struct {
+	lay         *ui.TextLayout
+	flow        *richFlow
+	top, bottom float32
+}
+
+func (g richDecorGeometry) lines() []ui.TextLine {
+	if g.flow != nil {
+		return g.flow.visibleLines(g.top, g.bottom)
+	}
+	return g.lay.Lines()
+}
+func (g richDecorGeometry) caret(text string, pos int, aff ui.TextAffinity) ui.Rect {
+	if g.flow != nil {
+		return g.flow.caret(g.flow.runeUnits(pos), aff)
+	}
+	return g.lay.CaretAt(ui.TextCaretPosition{Index: runeToUTF16Off(text, pos), Affinity: aff})
+}
+func (g richDecorGeometry) rects(text string, start, end int) []ui.Rect {
+	if end <= start {
 		return nil
 	}
-	u0 := runeToUTF16Off(text, bd.Start)
-	u1 := runeToUTF16Off(text, bd.End)
-	raw := lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1})
+	if g.flow != nil {
+		return g.flow.visibleRange(start, end, g.top, g.bottom)
+	}
+	return g.lay.SelectionRects(ui.TextInputRange{Start: runeToUTF16Off(text, start), End: runeToUTF16Off(text, end)})
+}
+
+func resolveBandLineRects(g richDecorGeometry, text string, spans []ui.Span, bd RichBand) []ui.Rect {
+	raw := g.rects(text, bd.Start, bd.End)
 	return mergeBandLineRects(raw, spans, bd)
 }
 
@@ -2001,8 +2025,11 @@ func mergeBandLineRects(raw []ui.Rect, spans []ui.Span, bd RichBand) []ui.Rect {
 		}
 		merged = append(merged, sr)
 	}
-	startPad := spanBoundaryPad(spans, bd.Start, true, bd.PadX)
-	endPad := spanBoundaryPad(spans, bd.End, false, bd.PadX)
+	startPad, endPad := bd.PadX, bd.PadX
+	if chipPad > 0 {
+		startPad = spanBoundaryPad(spans, bd.Start, true, bd.PadX)
+		endPad = spanBoundaryPad(spans, bd.End, false, bd.PadX)
+	}
 	for i := range merged {
 		lp := bd.PadX
 		rp := bd.PadX
@@ -2020,13 +2047,18 @@ func mergeBandLineRects(raw []ui.Rect, spans []ui.Span, bd RichBand) []ui.Rect {
 	return merged
 }
 
-func resolveCodeChipRects(lay *ui.TextLayout, lines []ui.TextLine, text string, fontSize float32, cr RichCodeRange) []ui.Rect {
-	if lay == nil || cr.End <= cr.Start {
-		return nil
+func (s *RichInputState) hitCodeRects(cr RichCodeRange) []ui.Rect {
+	var g richDecorGeometry
+	if f := s.activeFlow(); f != nil {
+		g = richDecorGeometry{flow: f, top: s.pressPt.Y - 3*s.font.Size, bottom: s.pressPt.Y + 3*s.font.Size}
+	} else {
+		g.lay = s.currentLayout()
 	}
-	u0 := runeToUTF16Off(text, cr.Start)
-	u1 := runeToUTF16Off(text, cr.End)
-	raw := lay.SelectionRects(ui.TextInputRange{Start: u0, End: u1})
+	return resolveCodeChipRects(g, g.lines(), s.displayText, s.font.Size, cr)
+}
+
+func resolveCodeChipRects(g richDecorGeometry, lines []ui.TextLine, text string, fontSize float32, cr RichCodeRange) []ui.Rect {
+	raw := g.rects(text, cr.Start, cr.End)
 	if len(raw) == 0 {
 		return nil
 	}
@@ -2206,7 +2238,7 @@ func (s plainSelection) painter() func(*ui.Painter, ui.Rect) {
 			width = w
 			spans := []ui.Span{{Text: s.text}}
 			lay := ui.ShapeRichTextWith(spans, s.font, ui.TextShape{Width: w, Align: s.align})
-			rects = resolveBandLineRects(lay, s.text, spans, s.band)
+			rects = resolveBandLineRects(richDecorGeometry{lay: lay}, s.text, spans, s.band)
 		}
 		paintBandRects(p, r, rects, s.band, bandH, chipH)
 	}
@@ -2252,6 +2284,18 @@ func richBandHeights(fontSize float32) (band, chip float32) {
 // Note: never call target.PointerPosition() here, because setting flagTrackPointer on an unfocused
 // RichText child would mark it interactive and intercept canvas click/drag selection.
 func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn func(width float32) *ui.TextLayout, opts RichDecorOptions) {
+	under, over := richDecorationLayers(text, func(_ *ui.Painter, r ui.Rect) richDecorGeometry {
+		return richDecorGeometry{lay: layFn(r.W)}
+	}, opts)
+	if under != nil {
+		target.Draw(under)
+	}
+	if over != nil {
+		target.DrawOver(over)
+	}
+}
+
+func richDecorationLayers(text string, geometry func(*ui.Painter, ui.Rect) richDecorGeometry, opts RichDecorOptions) (under, over func(*ui.Painter, ui.Rect)) {
 	if len(opts.Bands) == 0 && len(opts.Links) == 0 && len(opts.CodeRanges) == 0 && opts.CaretPos < 0 {
 		return
 	}
@@ -2271,17 +2315,17 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 	bandH, chipTargetH := richBandHeights(opts.FontSize)
 
 	if len(opts.CodeRanges) > 0 || len(opts.Bands) > 0 {
-		target.Draw(func(p *ui.Painter, r ui.Rect) {
+		under = func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 {
 				return
 			}
-			lay := layFn(r.W)
-			if lay == nil {
+			g := geometry(p, r)
+			if g.lay == nil && g.flow == nil {
 				return
 			}
 			if len(opts.CodeRanges) > 0 {
 				px, py, inside := resolvePtr(r)
-				lines := lay.Lines()
+				lines := g.lines()
 				hasSel := opts.SelRange[1] > opts.SelRange[0]
 				selLo, selHi := opts.SelRange[0], opts.SelRange[1]
 				for _, cr := range opts.CodeRanges {
@@ -2291,7 +2335,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 					if hasSel && selLo <= cr.Start && selHi >= cr.End {
 						continue
 					}
-					rects := resolveCodeChipRects(lay, lines, text, opts.FontSize, cr)
+					rects := resolveCodeChipRects(g, lines, text, opts.FontSize, cr)
 					if len(rects) == 0 {
 						continue
 					}
@@ -2339,9 +2383,9 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 				if bd.End <= bd.Start {
 					continue
 				}
-				paintBandRects(p, r, resolveBandLineRects(lay, text, opts.Spans, bd), bd, bandH, chipTargetH)
+				paintBandRects(p, r, resolveBandLineRects(g, text, opts.Spans, bd), bd, bandH, chipTargetH)
 			}
-		})
+		}
 	}
 
 	needOver := len(opts.Links) > 0 || opts.CaretPos >= 0
@@ -2357,16 +2401,16 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 		return
 	}
 
-	target.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	over = func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
-		lay := layFn(r.W)
-		if lay == nil {
+		g := geometry(p, r)
+		if g.lay == nil && g.flow == nil {
 			return
 		}
 		px, py, inside := resolvePtr(r)
-		lines := lay.Lines()
+		lines := g.lines()
 
 		if len(opts.OpaqueRanges) > 0 {
 			for _, bd := range opts.Bands {
@@ -2381,7 +2425,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 						continue
 					}
 					sub := RichBand{Start: lo, End: hi, Radius: min(bd.Radius, 4), FullLineBand: bd.FullLineBand}
-					for _, sr := range resolveBandLineRects(lay, text, opts.Spans, sub) {
+					for _, sr := range resolveBandLineRects(g, text, opts.Spans, sub) {
 						h := min(bandH, sr.H)
 						if bd.FullLineBand {
 							h = max(sr.H-1, chipTargetH+2)
@@ -2403,7 +2447,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 		}
 
 		paintRichLinks(p, r, opts, px, py, inside, func(lr RichLinkRange) []ui.Rect {
-			return RichLinkRects(lay, text, lr)
+			return g.rects(text, lr.Start, lr.End)
 		}, func(mid float32) float32 {
 			i := sort.Search(len(lines), func(i int) bool { return lines[i].Rect.Y+lines[i].Rect.H > mid })
 			if i < len(lines) {
@@ -2413,8 +2457,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 		})
 
 		if opts.CaretPos >= 0 && opts.CaretAlpha > 0 {
-			u := runeToUTF16Off(text, opts.CaretPos)
-			cr := lay.CaretAt(ui.TextCaretPosition{Index: u, Affinity: opts.CaretAff})
+			cr := g.caret(text, opts.CaretPos, opts.CaretAff)
 			h := float32(math.Round(float64(opts.FontSize * 1.125)))
 			caretYForMid := func(midY, fallbackY, fallbackH float32) float32 {
 				y := fallbackY + (fallbackH-h)*0.5
@@ -2448,7 +2491,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 					continue
 				}
 				if opts.CaretPos == codeRange.End {
-					if rects := resolveCodeChipRects(lay, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
+					if rects := resolveCodeChipRects(g, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
 						last := rects[len(rects)-1]
 						if caretLine < 0 || lineIdxForMid(last.Y+last.H*0.5) == caretLine {
 							if opts.CaretCodeEdge == RichCodeEdgeAfter {
@@ -2462,7 +2505,7 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 					break
 				}
 				if opts.CaretPos == codeRange.Start {
-					if rects := resolveCodeChipRects(lay, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
+					if rects := resolveCodeChipRects(g, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
 						first := rects[0]
 						if caretLine < 0 || lineIdxForMid(first.Y+first.H*0.5) == caretLine {
 							if opts.CaretCodeEdge == RichCodeEdgeInsideStart {
@@ -2482,7 +2525,8 @@ func DrawRichDecorations(c *ui.Context, target ui.Element, text string, layFn fu
 			col := opts.CaretColor.Alpha(opts.CaretAlpha)
 			p.Fill(ui.Rect{X: r.X + caretX, Y: r.Y + caretY, W: 2, H: h}, col, 1)
 		}
-	})
+	}
+	return
 }
 
 // RichInput builds a focusable rich-text block input backed by the exact same ui.RichText
@@ -2672,8 +2716,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			HasLocalPointer: hasLocalPtr,
 			CmdActive:       cmdActive,
 		}
-		if st.lastRect.W > 0 && st.align == ui.Start && len(codeRanges) == 0 &&
-			len(opts.OpaqueRanges) == 0 && canFlow(st.displayText, dispSpans) {
+		if st.lastRect.W > 0 && st.align == ui.Start && canFlow(st.displayText, dispSpans) {
 			if st.layout != nil && st.layKey.text != st.displayText {
 				st.layout, st.layKey = nil, richLayoutKey{}
 			}
