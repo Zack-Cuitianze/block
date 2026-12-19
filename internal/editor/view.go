@@ -2496,6 +2496,7 @@ type cachedCodePreview struct {
 	code         string
 	canon        string
 	csvRows      [][]string
+	csvLayout    *csvPreviewLayout
 	csvTruncated bool
 	mathText     string
 	mathErr      string
@@ -3388,6 +3389,7 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 	entry := cachedCodePreview{code: src, canon: canon}
 	switch canon {
 	case "csv":
+		entry.csvLayout = &csvPreviewLayout{}
 		entry.csvRows, entry.csvTruncated = codepreview.ParseCSVLimited(src, maxPreviewCSVDataRows+1)
 	case "latex":
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
@@ -3501,7 +3503,8 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 				if bui.IsProbeEnabled() {
 					bui.Probe(grid, fmt.Sprintf("code-preview-%d", id))
 				}
-				renderPlainTableRowsDecorated(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell }, func(r, col int, cellEl ui.Element) {
+				view := s.csvViewport(c, grid, id, prev.csvLayout, rows, maxCols, minW, f14)
+				renderPlainTableRowsDecorated(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell }, view, func(r, col int, cellEl ui.Element) {
 					if ps := csvCellPeers[csvCellKey{r: r, c: col}]; len(ps) > 0 {
 						cellEl.DrawOver(func(p *ui.Painter, rect ui.Rect) {
 							paintCollabCSVCell(p, rect, ps, r, col, pal, now)
@@ -3511,7 +3514,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 			}
 			if maxCols > 6 {
 				minW := float32(maxCols) * 80 * s.zoom()
-				sc := bui.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().HandleInput(s.scrollOverStrip)
+				sc := bui.ScrollHorizontal(c.Key("code-preview-csv-scroll"), s.tableHScroll(id)).FillWidth().HandleInput(s.scrollOverStrip)
 				bui.DisableContextMenu(sc)
 				sc.Children(func() {
 					drawGrid(minW)

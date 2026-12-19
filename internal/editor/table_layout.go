@@ -382,15 +382,21 @@ func tableColumnWindow(widths []float32, scrollX, viewport float32) (starts []fl
 	for i, w := range widths {
 		starts[i+1] = starts[i] + w + bui.TableGridRuleWidth
 	}
-	scrollX = clampFloat32(scrollX, 0, max(0, starts[len(widths)]+bui.TableGridRuleWidth-viewport))
-	for first < len(widths) && starts[first+1] < scrollX {
+	first, end = tableVisibleColumns(starts, scrollX, viewport)
+	return starts, first, end
+}
+
+func tableVisibleColumns(starts []float32, scrollX, viewport float32) (first, end int) {
+	cols := len(starts) - 1
+	scrollX = clampFloat32(scrollX, 0, max(0, starts[cols]+bui.TableGridRuleWidth-viewport))
+	for first < cols && starts[first+1] < scrollX {
 		first++
 	}
 	end = first
-	for end < len(widths) && starts[end] <= scrollX+viewport {
+	for end < cols && starts[end] <= scrollX+viewport {
 		end++
 	}
-	return starts, max(0, first-2), min(len(widths), end+2)
+	return max(0, first-2), min(cols, end+2)
 }
 
 type tableColumnSkipKey struct{ row, start int }
@@ -409,29 +415,206 @@ func tableGridCell(c *ui.Context, row, col int, width float32, fixedWidth bool) 
 	return cell.Basis(width).Grow(width).Shrink(1)
 }
 
-func renderPlainTableRows[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string) {
-	renderPlainTableRowsDecorated(c, grid, rows, fontSize, zoom, cellText, nil)
+// Column widths in a scrolling CSV preview are equal. Cache the height of
+// each row, including wrapped cells outside the viewport, for this preview.
+type csvPreviewLayout struct {
+	x                                  []float32
+	font                               string
+	epoch                              uint64
+	minW, gridW, cellW, docY, viewport float32
+	rowH                               []float32
+	positioned                         bool
 }
 
-func renderPlainTableRowsDecorated[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string, decorate func(r, col int, cell ui.Element)) {
+type csvViewport struct {
+	*csvPreviewLayout
+	first, end  int
+	top, bottom float32
+	measure     []ui.Element
+}
+
+// Short numeric fields and identifiers often vary in every row. Reuse
+// glyph metrics only for independent digits and Han characters with at
+// least half an em to spare. Keep exact shaping near a wrap boundary,
+// for other scripts, and for values containing formatting characters.
+func csvShortField(value string, f ui.Font, available float32, glyphs map[rune]ui.Rect) float32 {
+	var w, h float32
+	for _, ch := range value {
+		if !(ch >= '0' && ch <= '9' || ch >= 0x4e00 && ch <= 0x9fff) {
+			return 0
+		}
+		m, ok := glyphs[ch]
+		if !ok {
+			if len(glyphs) >= 64 {
+				return 0
+			}
+			m.W, m.H = ui.ShapeText(string(ch), f, 0).Size()
+			glyphs[ch] = m
+		}
+		w += m.W
+		h = max(h, m.H)
+		if w+f.Size*.5 > available {
+			return 0
+		}
+	}
+	return h
+}
+
+func csvSingleLineHeights(rows [][]string, font string, fontSize, z, w float32) []float32 {
+	heights := make([]float32, len(rows))
+	measured := map[string]float32{}
+	glyphs := map[rune]ui.Rect{}
+	for r, row := range rows {
+		weight := theme.WeightRegular
+		if r == 0 {
+			weight = theme.WeightControl
+		}
+		f := ui.Font{Family: font, Weight: weight, Size: fontSize}
+		var h float32
+		for _, value := range row {
+			ch, ok := measured[value]
+			if !ok {
+				if ch = csvShortField(value, f, w-2*theme.Space8*z, glyphs); ch > 0 {
+					h = max(h, ch)
+					continue
+				}
+				if len(measured) >= 64 || len(value) > 512 || strings.ContainsAny(value, "\t\r\n\v\f\u0085\u2028\u2029") {
+					return nil
+				}
+				cw, height := ui.ShapeText(value, f, 0).Size()
+				if cw+2*theme.Space8*z+1 > w {
+					return nil
+				}
+				ch = height
+				measured[value] = ch
+			}
+			h = max(h, ch)
+		}
+		if r == 0 {
+			clear(measured)
+			clear(glyphs)
+		}
+		if h <= 0 {
+			return nil
+		}
+		heights[r] = h + 2*theme.Space6*z
+	}
+	return heights
+}
+
+func (s *Session) csvViewport(c *ui.Context, grid ui.Element, id model.BlockID, layout *csvPreviewLayout, rows [][]string, cols int, minW, fontSize float32) *csvViewport {
+	if minW <= 0 || cols*len(rows) < 800 || (bui.IsProbeEnabled() && !forceVirtInTests) {
+		return nil
+	}
+	rule := bui.TableGridRuleWidth
+	font := c.Theme().Font
+	epoch := theme.FontEpoch()
+	z := s.zoom()
+	if layout.viewport != s.standardWidth() || layout.minW != minW || layout.font != font || layout.epoch != epoch {
+		w := (minW - float32(cols+1)*rule) / float32(cols)
+		*layout = csvPreviewLayout{minW: minW, gridW: minW, viewport: s.standardWidth(), cellW: w, font: font, epoch: epoch}
+		// Short repeated values fit the minimum column width. Otherwise
+		// keep the intrinsic grid layout for the first frame.
+		layout.rowH = csvSingleLineHeights(rows, font, fontSize, z, w)
+	}
+	avail := s.standardWidth()
+	hs := s.tableHScroll(id)
+	if hs.MaxX > 0 {
+		avail = max(avail, layout.gridW-hs.MaxX)
+	}
+	if layout.x == nil && layout.rowH != nil {
+		layout.x = make([]float32, cols+1)
+		for i := 0; i < cols; i++ {
+			layout.x[i+1] = layout.x[i] + layout.cellW + rule
+		}
+	}
+	top := s.bodyScroll.Y - layout.docY
+	_, windowH := c.Size()
+	view := &csvViewport{csvPreviewLayout: layout, top: top - 96, bottom: top + windowH + 96}
+	if !layout.positioned {
+		view.bottom = windowH
+	}
+	if s.embedded || (!layout.positioned && s.bodyScroll.Y > 0) {
+		view.top, view.bottom = 0, math.MaxFloat32
+	}
+	if layout.rowH == nil {
+		view.measure = make([]ui.Element, len(rows))
+	} else {
+		view.first, view.end = tableVisibleColumns(layout.x, hs.X, avail)
+		grid.Width(layout.gridW)
+	}
+	grid.DrawOver(func(_ *ui.Painter, rect ui.Rect) {
+		if view.measure != nil && rect.W >= minW-.1 {
+			heights := make([]float32, len(rows))
+			for i, el := range view.measure {
+				heights[i] = el.LayoutBounds().H
+				if heights[i] <= 0 {
+					return
+				}
+			}
+			layout.gridW = rect.W
+			layout.cellW = (rect.W - float32(cols+1)*rule) / float32(cols)
+			layout.rowH = heights
+		}
+		y := rect.Y - s.scrollRect.Y + s.bodyScroll.Y
+		if layout.positioned && math.Abs(float64(y-layout.docY)) > 80 {
+			c.Invalidate()
+		}
+		layout.docY, layout.positioned = y, true
+	})
+	return view
+}
+
+func renderPlainTableRows[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string) {
+	renderPlainTableRowsDecorated(c, grid, rows, fontSize, zoom, cellText, nil, nil)
+}
+
+func renderPlainTableRowsDecorated[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string, view *csvViewport, decorate func(r, col int, cell ui.Element)) {
 	cols := 0
 	for _, row := range rows {
 		cols = max(cols, len(row))
 	}
 	pal := theme.Ocean()
 	grid.Children(func() {
+		var y float32
 		for r, row := range rows {
+			rowKey := c.Key(tableRowUIKey{row: r})
+			var h float32
+			if view != nil && view.measure == nil {
+				h = view.rowH[r]
+				prev := y
+				y += h + bui.TableGridRuleWidth
+				if h > 0 && (prev+h < view.top || prev > view.bottom) {
+					ui.Box(rowKey).Height(h).Shrink(0)
+					continue
+				}
+			}
 			bg, weight := pal.Paper, theme.WeightRegular
 			if r == 0 {
 				bg, weight = pal.Table().HeaderBG, theme.WeightControl
 			}
-			bui.TableGridRow(c.Key(tableRowUIKey{row: r})).Children(func() {
-				for col := 0; col < cols; col++ {
+			rowEl := bui.TableGridRow(rowKey)
+			first, end := 0, cols
+			if h > 0 {
+				rowEl.MinHeight(h)
+				first, end = view.first, view.end
+			} else if view != nil {
+				view.measure[r] = rowEl
+			}
+			rowEl.Children(func() {
+				if first > 0 {
+					tableColumnSpacer(c, r, 0, first, view.x)
+				}
+				for col := first; col < end; col++ {
 					text := ""
 					if col < len(row) {
 						text = cellText(row[col])
 					}
-					cellEl := tableGridCell(c, r, col, 1, false).Padding(theme.Space6*zoom, theme.Space8*zoom).
+					width := float32(1)
+					if h > 0 {
+						width = view.cellW
+					}
+					cellEl := tableGridCell(c, r, col, width, h > 0).Padding(theme.Space6*zoom, theme.Space8*zoom).
 						Background(bg)
 					if decorate != nil {
 						decorate(r, col, cellEl)
@@ -439,6 +622,9 @@ func renderPlainTableRowsDecorated[T any](c *ui.Context, grid ui.Element, rows [
 					cellEl.Children(func() {
 						ui.Text(c, text).FontSize(fontSize).FontWeight(weight).TextColor(pal.Text).FillWidth()
 					})
+				}
+				if end < cols {
+					tableColumnSpacer(c, r, end, cols, view.x)
 				}
 			})
 		}
