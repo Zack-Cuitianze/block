@@ -693,7 +693,7 @@ func (s *Session) isLightboxVideoSrc(src string) bool {
 		return false
 	}
 	e := entries[s.lightbox.Index]
-	return e.isVideo && e.src == src
+	return e.src == src && IsSupportedVideoPath(e.src)
 }
 
 // pruneOrphanVideoPlayers closes players whose video block was deleted, so audio stops with the block,

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"block/internal/model"
@@ -18,7 +19,6 @@ type docMediaEntry struct {
 	src      string
 	alt      string
 	poster   string
-	isVideo  bool
 }
 
 func (s *Session) collectDocMedia() []docMediaEntry {
@@ -30,8 +30,14 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 	if m.docMediaDoc == s.doc && m.docMediaRev == rev {
 		return m.docMedia
 	}
+	// Estimate capacity once for image-heavy notes. A text-only note
+	// should not allocate one media entry per paragraph.
+	const sampleBlocks = 256
 	var out []docMediaEntry
 	for i := range s.doc.Blocks {
+		if i == sampleBlocks && len(out) >= sampleBlocks/2 {
+			out = slices.Grow(out, len(s.doc.Blocks)-i)
+		}
 		b := &s.doc.Blocks[i]
 		if b.Kind == model.BlockImage {
 			src := strings.TrimSpace(b.ImageSrc)
@@ -44,38 +50,60 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 				src:      src,
 				alt:      strings.TrimSpace(b.ImageAlt),
 				poster:   strings.TrimSpace(b.ImagePoster),
-				isVideo:  IsSupportedVideoPath(src),
 			})
 			continue
 		}
-		if len(b.Spans) == 0 {
+		if len(b.Spans) == 0 || len(b.Spans) == 1 && b.Spans[0].ImageSrc == "" {
 			continue
 		}
-		var seen map[string]bool
-		for _, sp := range b.Spans {
-			src := strings.TrimSpace(sp.ImageSrc)
-			if src == "" {
-				continue
-			}
-			if seen == nil {
-				seen = make(map[string]bool, 2)
-			}
-			if seen[src] {
-				continue
-			}
-			seen[src] = true
-			out = append(out, docMediaEntry{
-				blockID:  b.ID,
-				blockIdx: i,
-				src:      src,
-				alt:      strings.TrimSpace(sp.Text),
-				isVideo:  IsSupportedVideoPath(src),
-			})
-		}
+		out = appendInlineMedia(out, b, i)
 	}
 	m.docMediaDoc = s.doc
 	m.docMediaRev = rev
 	m.docMedia = out
+	return out
+}
+
+func appendInlineMedia(out []docMediaEntry, b *model.Block, i int) []docMediaEntry {
+	first := len(out)
+	var seen map[string]struct{}
+	for j := range b.Spans {
+		sp := &b.Spans[j]
+		src := strings.TrimSpace(sp.ImageSrc)
+		if src == "" {
+			continue
+		}
+		// A single inline image (even across multiple styled spans)
+		// only needs a comparison against its first occurrence.
+		if len(out) != first {
+			if out[first].src == src {
+				continue
+			}
+			if seen == nil {
+				n := 0
+				// Count image spans before reserving space in a long paragraph.
+				if len(b.Spans)-j > 512 {
+					for k := j; k < len(b.Spans); k++ {
+						if b.Spans[k].ImageSrc != "" {
+							n++
+						}
+					}
+					out = slices.Grow(out, n)
+				}
+				seen = make(map[string]struct{}, n)
+			}
+			if _, dup := seen[src]; dup {
+				continue
+			}
+			seen[src] = struct{}{}
+		}
+		out = append(out, docMediaEntry{
+			blockID:  b.ID,
+			blockIdx: i,
+			src:      src,
+			alt:      strings.TrimSpace(sp.Text),
+		})
+	}
 	return out
 }
 
@@ -116,15 +144,15 @@ func (s *Session) OpenMediaLightboxBySrc(blockID model.BlockID, src string) {
 	}
 	src = strings.TrimSpace(src)
 	idx := -1
-	for i, e := range entries {
-		if e.blockID == blockID && (src == "" || e.src == src) {
+	for i := range entries {
+		if entries[i].blockID == blockID && (src == "" || entries[i].src == src) {
 			idx = i
 			break
 		}
 	}
 	if idx < 0 && src != "" {
-		for i, e := range entries {
-			if e.src == src {
+		for i := range entries {
+			if entries[i].src == src {
 				idx = i
 				break
 			}
@@ -135,7 +163,7 @@ func (s *Session) OpenMediaLightboxBySrc(blockID model.BlockID, src string) {
 	}
 	s.closeTransientOverlays()
 	entry := entries[idx]
-	if entry.isVideo {
+	if IsSupportedVideoPath(entry.src) {
 		s.activeVideoSrc = entry.src
 		if s.videoPlayRequested == nil {
 			s.videoPlayRequested = make(map[string]bool)
@@ -193,7 +221,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	activeIdx := s.lightbox.Index
 	// Resolve the active item first so neighbours never take its decode slot or
 	// player budget.
-	if active := entries[activeIdx]; active.isVideo {
+	if active := entries[activeIdx]; IsSupportedVideoPath(active.src) {
 		if s.videoPlayRequested == nil {
 			s.videoPlayRequested = make(map[string]bool)
 		}
@@ -204,12 +232,13 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	}
 	makeItem := func(i int) bui.LightboxItem {
 		entry := entries[i]
+		isVideo := IsSupportedVideoPath(entry.src)
 		name := entry.alt
 		if name == "" {
 			name = filepath.Base(entry.src)
 		}
 		if name == "" {
-			if entry.isVideo {
+			if isVideo {
 				name = theme.Tr("视频", "Video")
 			} else {
 				name = theme.Tr("图片", "Image")
@@ -220,7 +249,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 			Name:    name,
 			OpenURL: entry.src,
 		}
-		if entry.isVideo {
+		if isVideo {
 			item.IsVideo = true
 			dist := i - activeIdx
 			if dist < 0 {
@@ -318,7 +347,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 			if prevIdx != idx {
 				s.PauseAllVideos()
 			}
-			if idx >= 0 && idx < len(entries) && entries[idx].isVideo {
+			if idx >= 0 && idx < len(entries) && IsSupportedVideoPath(entries[idx].src) {
 				s.activeVideoSrc = entries[idx].src
 				if s.videoPlayRequested == nil {
 					s.videoPlayRequested = make(map[string]bool)
@@ -328,7 +357,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 			c.Invalidate()
 		},
 		OnRequestLoad: func(idx int) {
-			if idx < 0 || idx >= len(entries) || !entries[idx].isVideo {
+			if idx < 0 || idx >= len(entries) || !IsSupportedVideoPath(entries[idx].src) {
 				return
 			}
 			src := entries[idx].src
