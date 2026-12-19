@@ -168,7 +168,7 @@ type Config struct {
 	InitialReleaseChannel ReleaseChannel
 	// ChannelChosen is true once the user has explicitly picked a channel (persisted value present).
 	ChannelChosen           bool
-	AutoDownloadOff         bool
+	AutoDownload            bool
 	LastUpdatedFrom         string
 	IsEn                    func() bool
 	OnSourceModeChanged     func(SourceMode)
@@ -251,7 +251,7 @@ func NewService(cfg Config) *Service {
 		status:          StatusIdle,
 		sourceMode:      NormalizeSourceMode(string(cfg.InitialSourceMode)),
 		releaseChannel:  NormalizeReleaseChannel(string(cfg.InitialReleaseChannel)),
-		autoDownload:    !cfg.AutoDownloadOff,
+		autoDownload:    cfg.AutoDownload,
 		channelChosen:   cfg.ChannelChosen,
 		mirrorProbe:     DefaultChannelProbe(ChannelMirror),
 		githubProbe:     DefaultChannelProbe(ChannelGitHub),

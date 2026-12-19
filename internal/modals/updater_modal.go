@@ -886,7 +886,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	}
 	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:       "updater-submit",
-		Label:    updaterTr(showEn, "下载更新", "Download update"),
+		Label:    updaterTr(showEn, "立即更新", "Update now"),
 		Style:    bui.ButtonPrimary,
 		Height:   theme.HeightLarge,
 		PaddingX: theme.Space12,

@@ -328,7 +328,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		InitialSourceMode:     updater.NormalizeSourceMode(st.UpdateSource),
 		InitialReleaseChannel: updater.NormalizeReleaseChannel(st.UpdateChannel),
 		ChannelChosen:         st.UpdateChannel != "",
-		AutoDownloadOff:       st.UpdateAutoDownloadOff,
+		AutoDownload:          st.UpdateAutoDownload,
 		LastUpdatedFrom:       st.LastUpdatedFrom,
 		IsEn:                  theme.IsEn,
 		DeferredInit:          opts.DeferredStartup,
@@ -352,7 +352,7 @@ func NewWorkspaceWithOptions(dataDir string, opts WorkspaceOptions) *Workspace {
 		},
 		OnAutoDownloadChanged: func(enabled bool) {
 			if next, err := w.updateStateSync(func(s *model.AppState) {
-				s.UpdateAutoDownloadOff = !enabled
+				s.UpdateAutoDownload = enabled
 			}); err == nil {
 				w.mu.Lock()
 				w.applySyncedStateLocked(next, true)

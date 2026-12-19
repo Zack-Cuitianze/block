@@ -1857,7 +1857,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				})
 			}
 
-			autoDownloadOn := !st.UpdateAutoDownloadOff
+			autoDownloadOn := st.UpdateAutoDownload
 			if m.Updater != nil {
 				autoDownloadOn = snap.AutoDownload
 			}
@@ -1869,7 +1869,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						m.Updater.SetAutoDownload(enabled)
 					} else {
 						m.mutateState(func(s *model.AppState) {
-							s.UpdateAutoDownloadOff = !enabled
+							s.UpdateAutoDownload = enabled
 						})
 					}
 				}
