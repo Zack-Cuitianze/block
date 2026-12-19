@@ -235,7 +235,13 @@ func (s *Session) mermaidNodeWindow(c *ui.Context, row ui.Element, b *model.Bloc
 		_, h := c.Size()
 		top := min(s.bodyScroll.Y-l.docY, max(0, l.height-h))
 		start := max(0, sort.Search(len(l.lines), func(i int) bool { return l.lines[i].top > top-96 })-1)
-		stop := sort.Search(len(l.lines), func(i int) bool { return l.lines[i].top > top+h+96 })
+		bottom := top + h + 96
+		if s.bodyScroll.Y == 0 {
+			// Even the very first block starts below the canvas padding,
+			// header and preview inset. Keep space for the next row.
+			bottom = min(bottom, h-s.canvasTopPad()-s.scale(codeHeaderPad+codePreviewPadY)+16)
+		}
+		stop := sort.Search(len(l.lines), func(i int) bool { return l.lines[i].top > bottom })
 		first = l.lines[start].first
 		if stop < len(l.lines) {
 			end = l.lines[stop].first
@@ -263,7 +269,7 @@ func (s *Session) mermaidNodeWindow(c *ui.Context, row ui.Element, b *model.Bloc
 		} else if r.W < l.width-.01 || r.W > l.width+.01 {
 			l.lines = nil
 			c.Invalidate()
-		} else if s.bodyScroll.Y > 0 && (y > l.docY+80 || y < l.docY-80) {
+		} else if y < l.docY-80 || s.bodyScroll.Y > 0 && y > l.docY+80 {
 			c.Invalidate()
 		}
 		l.docY = y

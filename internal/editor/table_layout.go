@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -437,6 +438,11 @@ func tableVisibleColumns(starts []float32, scrollX, viewport float32) (first, en
 	for first < cols && starts[first+1] < scrollX {
 		first++
 	}
+	if scrollX == 0 {
+		// At the leading edge there is no pending scroll delta. Leave
+		// a small margin for border and subpixel layout differences.
+		return 0, sort.Search(cols, func(i int) bool { return starts[i] > viewport+16 })
+	}
 	end = first
 	for end < cols && starts[end] <= scrollX+viewport {
 		end++
@@ -578,6 +584,9 @@ func (s *Session) csvViewport(c *ui.Context, grid ui.Element, id model.BlockID, 
 	view := &csvViewport{csvPreviewLayout: layout, top: top - 96, bottom: top + windowH + 96}
 	if !layout.positioned {
 		view.bottom = windowH
+	}
+	if s.bodyScroll.Y == 0 && !s.embedded && !s.notePreview {
+		view.bottom = min(view.bottom, windowH-s.canvasTopPad()-s.scale(codeHeaderPad)+16)
 	}
 	if s.embedded || (!layout.positioned && s.bodyScroll.Y > 0) {
 		view.top, view.bottom = 0, math.MaxFloat32

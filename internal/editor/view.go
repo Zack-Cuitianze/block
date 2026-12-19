@@ -437,7 +437,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 								if targetIdx < len(s.doc.Blocks) && s.jump.startRune > 0 {
 									tb := &s.doc.Blocks[targetIdx]
 									if tb.Kind == model.BlockCode || tb.Kind == model.BlockRawHTML {
-										estY += s.codeVirtRuneOffsetY(tb.ID, tb.Code, s.jump.startRune, s.scale(34))
+										estY += s.codeVirtRuneOffsetY(tb.ID, tb.Code, s.jump.startRune, s.scale(codeHeaderPad))
 									}
 								}
 								if estY > 0 {
@@ -2975,6 +2975,11 @@ func (s *Session) rangeHasFindMatch(idx, start, end int) bool {
 
 // --- Code Block + Syntax Highlight + Preview ---
 
+const (
+	codeHeaderPad   = 34
+	codePreviewPadY = 12
+)
+
 func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
 	pal := theme.Ocean()
 	dark := pal.Dark
@@ -3004,7 +3009,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	// Frontmatter has no language to switch, so it skips the 34px header band and
 	// floats only a Copy button over its top-right corner on hover.
 	frontmatter := isFrontmatterBlock(idx, b)
-	padTop, padBottom := s.scale(34), s.scale(10)
+	padTop, padBottom := s.scale(codeHeaderPad), s.scale(10)
 	if frontmatter {
 		padTop, padBottom = s.scale(12), s.scale(12)
 	}
@@ -3731,7 +3736,7 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 		return
 	}
 
-	box := ui.Column(c.Key("code-preview")).FillWidth().Padding(s.scale(12), s.scale(14)).Gap(s.scale(8))
+	box := ui.Column(c.Key("code-preview")).FillWidth().Padding(s.scale(codePreviewPadY), s.scale(14)).Gap(s.scale(8))
 	bui.DisableContextMenu(box)
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(box).Radius(theme.RadiusMD)
@@ -4138,7 +4143,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						// starts, keep the full margin on both sides.
 						tableRowOverscan := 8
 						if !s.embedded && s.bodyScroll.Y == 0 {
-							tableRowOverscan = 2
+							tableRowOverscan = 1
 						}
 						visStart = max(0, visStart-tableRowOverscan)
 						visEnd = min(numRows-1, visEnd+tableRowOverscan)
