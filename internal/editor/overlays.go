@@ -904,6 +904,11 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 					plain = blk.Code
 					layout = s.cachedShapeBlock(blk.ID, plain, nil, 0, resolvedCodeFont(), s.codeFontSize(), theme.WeightRegular, 1.5, tr.W, false)
 				}
+			} else if m, ok := s.paragraphAt(blk, tr.W); hasVP && ok {
+				top := vp.Y - tr.Y
+				if mergeText(tr, m.layout.SelectionRects(lo, hi, top-16, top+vp.H)) {
+					continue
+				}
 			} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
 				plain = blk.PlainText()
 				fontSize, weight, lh := s.textMetrics(blk.Kind)

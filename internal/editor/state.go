@@ -222,6 +222,7 @@ type Session struct {
 	blockTextDocRects    map[model.BlockID]ui.Rect
 	tableCellDocRects    map[tableCellKey]tableCellGeom
 	textLayoutCache      map[model.BlockID]cachedBlockLayout
+	readLayouts          map[model.BlockID]mountedParagraph
 	tablePointerLayout   cachedCellLayout
 	codeSyntaxCache      map[model.BlockID]cachedCodeSyntax
 	codeVirtCache        map[model.BlockID]*codeVirtState
@@ -701,6 +702,7 @@ func (s *Session) initialSavedMarkdown() string {
 }
 
 func (s *Session) bumpDocRev() {
+	clear(s.readLayouts)
 	s.selectionFormatCache = selectionFormat{}
 	s.findPlain = nil
 	s.docRev++

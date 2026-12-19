@@ -322,6 +322,13 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			}
 			bui.ContextMenu(col, buildContextMenu)
 			s.updateCanvasMouseSelection(c, root, col, readOnly)
+			// Visible paragraphs register again below. Retain just the one
+			// being handed from the reading surface to the active input.
+			for id := range s.readLayouts {
+				if s.focusedBlock < 0 || s.focusedBlock >= len(s.doc.Blocks) || s.doc.Blocks[s.focusedBlock].ID != id {
+					delete(s.readLayouts, id)
+				}
+			}
 
 			col.Children(func() {
 				// Top margin spacer preserved for layout symmetry; clicks & marquee drags handled by editor-canvas.
@@ -1699,7 +1706,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			}
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			bands := s.blockHighlightBands(idx, b, pal, true)
-			inParts := false
+			var rows *bui.ParagraphLayout
 			if (len(plain) >= 8192 || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 {
 				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
 				var hover *bui.ReadLinkHover
@@ -1714,22 +1721,38 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 						}
 					}
 				}
-				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false), hover, bands, runs.opaque)
+				rt, rows = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false), hover, bands, runs.opaque)
+				if rows != nil {
+					if s.readLayouts == nil {
+						s.readLayouts = make(map[model.BlockID]mountedParagraph)
+					}
+					var cache richDisplaySpanCache
+					if runs.plain {
+						cache = richDisplaySpanCache{source: []model.Span{{Text: plain}}, runs: runs}
+					} else {
+						cache = *displaySpanCache(wrap)
+					}
+					cache.runs.text = plain
+					s.readLayouts[b.ID] = mountedParagraph{richDisplaySpanCache: cache, layout: rows}
+				}
 			}
-			if interactiveLinks && !inParts {
+			if rows == nil {
+				delete(s.readLayouts, b.ID)
+			}
+			if interactiveLinks && rows == nil {
 				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 				rt.Children(func() {
 					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
-			} else if !inParts {
+			} else if rows == nil {
 				rt = ui.RichText(c.Key("rt"), runs.render...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
 			codeRanges := runs.code
 			var pathLinks []bui.RichLinkRange
 			cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
-			if !inParts && (len(bands) > 0 || len(codeRanges) > 0) {
+			if rows == nil && (len(bands) > 0 || len(codeRanges) > 0) {
 				blockID := b.ID
 				spansCopy := b.Spans
 				pureSpans := runs.pure
@@ -2001,7 +2024,18 @@ func (s *Session) initialTextWidth(b *model.Block, decorated bool) float32 {
 
 func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
 	pal := theme.Ocean()
-	origPlain := b.PlainText()
+	var mounted mountedParagraph
+	var reuse bool
+	if len(b.Spans) >= cacheJoinedTextAt {
+		if tr, ok := s.blockTextRect(b.ID); ok {
+			mounted, reuse = s.paragraphAt(b, tr.W)
+			reuse = reuse && mounted.style == newDisplaySpanStyle(fontSize, weight, resolvedEditorFont(), &pal)
+		}
+	}
+	origPlain := mounted.runs.text
+	if !reuse {
+		origPlain = b.PlainText()
+	}
 	draft := origPlain
 	isDecorated := false
 	if dec, _, ok := s.matchBlockDecorator(b); ok {
@@ -2061,7 +2095,9 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 		focusBlockID := b.ID
 		var richSpans []ui.Span
 		var decor spanDecorations
-		if s.findOpen && len(b.Spans) > 128 && !decoratedOverride {
+		if reuse && !decoratedOverride {
+			richSpans, decor = mounted.runs.pure, mounted.runs.spanDecorations
+		} else if s.findOpen && len(b.Spans) > 128 && !decoratedOverride {
 			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
 			richSpans, decor = runs.pure, runs.spanDecorations
 		} else {
@@ -2073,7 +2109,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			}
 		}
 		blockLinks := decor.links[:len(decor.links):len(decor.links)]
-		if !decoratedOverride && c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
+		if len(decor.code) > 0 && !decoratedOverride && c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 			if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 				if pPlain, lay, origin, ok := s.richBlockTextLayout(idx, b); ok {
 					if pr, hit := s.hoveredInlinePathRange(b.Spans, pPlain, lay, origin, ptrWin, true); hit {
@@ -2479,6 +2515,10 @@ type richDisplaySpanCache struct {
 	runs   displaySpans
 }
 
+func displaySpanCache(owner ui.Element) *richDisplaySpanCache {
+	return ui.Local(owner, richDisplaySpanKey{}, func() richDisplaySpanCache { return richDisplaySpanCache{} })
+}
+
 // Cache only immutable text and style on the visible row. Selection,
 // hover, search and annotation decorations still follow the current frame.
 func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight int, editorFont string, pal *theme.Palette) displaySpans {
@@ -2493,7 +2533,7 @@ func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight i
 		}
 	}
 	style := newDisplaySpanStyle(size, weight, editorFont, pal)
-	cached := ui.Local(owner, richDisplaySpanKey{}, func() richDisplaySpanCache { return richDisplaySpanCache{} })
+	cached := displaySpanCache(owner)
 	if style == cached.style && slices.Equal(cached.source, b.Spans) {
 		return cached.runs
 	}

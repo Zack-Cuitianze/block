@@ -44,6 +44,24 @@ type cachedBlockLayout struct {
 	layout     *ui.TextLayout
 }
 
+// Retain the immutable display spans alongside the row geometry. The
+// canvas handles a press before rows render, and a selection toolbar can
+// still need those rows on the frame that hands focus to the input.
+type mountedParagraph struct {
+	richDisplaySpanCache
+	layout *bui.ParagraphLayout
+}
+
+func (s *Session) paragraphAt(b *model.Block, width float32) (mountedParagraph, bool) {
+	m, ok := s.readLayouts[b.ID]
+	if !ok || b.Kind != model.BlockParagraph || !slices.Equal(m.source, b.Spans) {
+		return mountedParagraph{}, false
+	}
+	size, weight, lh := s.textMetrics(b.Kind)
+	font := ui.Font{Family: resolvedEditorFont(), Size: size, Weight: weight, LineHeight: lh}
+	return m, m.layout.Matches(m.runs.text, font, width)
+}
+
 func (s *Session) isMouseDragging() bool {
 	return s.mouseMode != mouseSelNone
 }
@@ -116,12 +134,15 @@ func (s *Session) hasWholeAtomicSelection() bool {
 	if a.Block != b.Block || a.Block < 0 || a.Block >= len(s.doc.Blocks) {
 		return false
 	}
-	rlen := s.blockSelectionLen(a.Block)
-	if a.Offset != 0 || b.Offset < rlen {
-		return false
-	}
 	blk := &s.doc.Blocks[a.Block]
 	k := blk.Kind
+	if a.Offset != 0 || k != model.BlockTable && k != model.BlockImage && k != model.BlockDivider && k != model.BlockCode {
+		return false
+	}
+	rlen := s.blockSelectionLen(a.Block)
+	if b.Offset < rlen {
+		return false
+	}
 	if k == model.BlockTable && rlen > 0 {
 		if s.tableTextSelBlock == blk.ID {
 			return false
@@ -2386,12 +2407,16 @@ func (s *Session) hitPositionAtPoint(wx, wy float32) Position {
 }
 
 func (s *Session) hitOffsetInRichBlock(idx int, b *model.Block, rowRect ui.Rect, wx, wy float32) int {
-	plain := b.PlainText()
+	tr, ok := s.blockTextRect(b.ID)
+	m, live := s.paragraphAt(b, tr.W)
+	plain := m.runs.text
+	if !live {
+		plain = b.PlainText()
+	}
 	if plain == "" {
 		return 0
 	}
 	rlen := utf8.RuneCountInString(plain)
-	tr, ok := s.blockTextRect(b.ID)
 	if !ok || tr.W <= 0 {
 		if wy < rowRect.Y+rowRect.H*0.5 {
 			return 0
@@ -2406,12 +2431,16 @@ func (s *Session) hitOffsetInRichBlock(idx int, b *model.Block, rowRect ui.Rect,
 	if ly > tr.H+4 {
 		return rlen
 	}
+	pt := ui.Point{X: lx, Y: clampFloat32(ly, 0, max(tr.H-0.5, 0))}
+	if live {
+		return clampInt(m.layout.OffsetAt(pt), 0, rlen)
+	}
 	fontSize, weight, lh := s.textMetrics(b.Kind)
 	layout := s.cachedShapeBlock(b.ID, plain, b.Spans, idx, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
 	if layout == nil {
 		return rlen
 	}
-	cp := layout.PositionAt(ui.Point{X: lx, Y: clampFloat32(ly, 0, max(tr.H-0.5, 0))})
+	cp := layout.PositionAt(pt)
 	return clampInt(utf16OffsetToRuneOffset(plain, cp.Index), 0, rlen)
 }
 

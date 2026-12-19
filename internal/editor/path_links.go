@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2094,6 +2095,14 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 	if !blockHasLink(b) {
 		return ""
 	}
+	if tr, ok := s.blockTextRect(b.ID); ok {
+		if m, live := s.paragraphAt(b, tr.W); live {
+			local := ui.Point{X: pt.X - tr.X, Y: pt.Y - tr.Y}
+			if link, handled := m.layout.LinkAt(local, m.runs.links); handled {
+				return link
+			}
+		}
+	}
 	plain, lay, origin, ok := s.richBlockTextLayout(idx, b)
 	if !ok {
 		return ""
@@ -2158,6 +2167,9 @@ func (s *Session) hitInlinePathAtPoint(idx int, b *model.Block, pt ui.Point) (in
 		localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
 		cand, _, found := findInlinePathCandidateAtPoint(cellBlock.Spans, plain, lay, localPt)
 		return cand, found
+	}
+	if !slices.ContainsFunc(b.Spans, func(sp model.Span) bool { return sp.Marks&model.MarkCode != 0 }) {
+		return inlinePathCandidate{}, false
 	}
 	plain, lay, origin, ok := s.richBlockTextLayout(idx, b)
 	if !ok {

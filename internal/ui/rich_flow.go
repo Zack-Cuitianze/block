@@ -707,11 +707,12 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 	}
 }
 
+// ParagraphLayout retains the wrapped rows for painting and hit testing.
 // A long unbroken token is particularly expensive for Core Text to
 // rewrap. Dense Han paragraphs have a different cost: attaching a font
 // to every run. In the default body font those ideographs keep the same
 // advance when bold, so measure the rows once and style visible rows only.
-type readParagraph struct {
+type ParagraphLayout struct {
 	flow    richFlow
 	rows    []readRow
 	hovered RichLinkRange
@@ -830,8 +831,8 @@ func RichTextGeometry(text string, spans []ui.Span, font ui.Font, width float32)
 	return ui.ShapeRichText(spans, font, width)
 }
 
-func (q *readParagraph) layout(text string, spans []ui.Span, font ui.Font, width float32) {
-	*q = readParagraph{}
+func (q *ParagraphLayout) layout(text string, spans []ui.Span, font ui.Font, width float32) {
+	*q = ParagraphLayout{}
 	f := &q.flow
 	f.sync(text, spans, font, width)
 	if len(spans) > denseSpanCount || (len(spans) == 1 && len(text) > 0 && text[0] >= 0x80) {
@@ -951,14 +952,47 @@ type ReadLinkHover struct {
 // The rows in this path contain only Han ideographs. A rune here is
 // exactly one UTF-16 unit and three bytes. Share each row's native hit
 // geometry between hover, selection, annotations and find highlights.
-func (q *readParagraph) rowLayout(row *readRow) *ui.TextLayout {
+func (q *ParagraphLayout) rowLayout(row *readRow) *ui.TextLayout {
 	if row.geometry == nil {
 		row.geometry = ui.ShapeText(q.flow.text[row.start:row.end], q.flow.font, q.flow.width)
 	}
 	return row.geometry
 }
 
-func (q *readParagraph) visibleRange(start, end int, top, bottom float32) []ui.Rect {
+// Matches guards reuse across resize, zoom, text changes and font reloads.
+func (q *ParagraphLayout) Matches(text string, font ui.Font, width float32) bool {
+	return q.flow.width == width && q.flow.font == font && q.flow.epoch == theme.FontEpoch() && q.flow.text == text
+}
+
+// OffsetAt returns the rune index closest to a paragraph-local point.
+func (q *ParagraphLayout) OffsetAt(pt ui.Point) int {
+	if len(q.rows) == 0 {
+		return utf16ToRuneOff(q.flow.text, q.flow.positionAt(pt).Index)
+	}
+	i := sort.Search(len(q.rows), func(i int) bool { return q.rows[i].top+q.rows[i].height > pt.Y })
+	row := &q.rows[min(i, len(q.rows)-1)]
+	pt.Y -= row.top
+	return row.start/3 + q.rowLayout(row).PositionAt(pt).Index
+}
+
+// LinkAt uses the same explicit links and local coordinates as hover.
+func (q *ParagraphLayout) LinkAt(pt ui.Point, links []RichLinkRange) (string, bool) {
+	if len(q.rows) == 0 || pt.X >= q.flow.width {
+		return "", false
+	}
+	link, _ := q.linkAt(&ReadLinkHover{At: pt, Links: links})
+	return link.URL, true
+}
+
+// SelectionRects returns local rectangles for the requested vertical strip.
+func (q *ParagraphLayout) SelectionRects(start, end int, top, bottom float32) []ui.Rect {
+	if len(q.rows) == 0 {
+		return q.flow.visibleRange(start, end, top, bottom)
+	}
+	return q.visibleRange(start, end, top, bottom)
+}
+
+func (q *ParagraphLayout) visibleRange(start, end int, top, bottom float32) []ui.Rect {
 	var out []ui.Rect
 	first := sort.Search(len(q.rows), func(i int) bool {
 		row := &q.rows[i]
@@ -979,7 +1013,7 @@ func (q *readParagraph) visibleRange(start, end int, top, bottom float32) []ui.R
 	return out
 }
 
-func (q *readParagraph) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
+func (q *ParagraphLayout) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
 	pos := h.At
 	k := sort.Search(len(q.rows), func(i int) bool { return q.rows[i].top+q.rows[i].height > pos.Y })
 	if k == len(q.rows) || pos.Y < 0 || pos.X < 0 || pos.X >= q.flow.width {
@@ -1001,7 +1035,7 @@ func (q *readParagraph) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
 	return RichLinkRange{}, ui.Rect{}
 }
 
-func (q *readParagraph) underline(row *readRow) *ui.TextLayout {
+func (q *ParagraphLayout) underline(row *readRow) *ui.TextLayout {
 	link := q.hovered
 	if link.End == 0 || link.End <= row.start/3 || link.Start >= row.end/3 {
 		return nil
@@ -1023,7 +1057,7 @@ func (q *readParagraph) underline(row *readRow) *ui.TextLayout {
 	return row.underlined
 }
 
-func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
+func (q *ParagraphLayout) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 	f := &q.flow
 	if len(q.rows) == 0 {
 		f.paint(p, r, color)
@@ -1058,21 +1092,21 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 
 // ReadParagraph takes immutable display runs and mounts a tooltip anchor
 // only for the link under the pointer. The editor still owns clicks.
-func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32, hover *ReadLinkHover, bands []RichBand, opaque [][2]int) (ui.Element, bool) {
+func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32, hover *ReadLinkHover, bands []RichBand, opaque [][2]int) (ui.Element, *ParagraphLayout) {
 	if width <= 0 || len(spans) == 0 || (len(text) < 8192 && len(spans) <= denseSpanCount) {
-		return ui.Element{}, false
+		return ui.Element{}, nil
 	}
-	q := ui.Local(owner, "read-paragraph", func() readParagraph { return readParagraph{} })
+	q := ui.Local(owner, "read-paragraph", func() ParagraphLayout { return ParagraphLayout{} })
 	f := &q.flow
-	if f.width != width || f.font != font || f.epoch != theme.FontEpoch() || f.text != text ||
+	if !q.Matches(text, font, width) ||
 		len(f.spans) != len(spans) || &f.spans[0] != &spans[0] {
 		if !canReadInParts(text, spans, font) {
-			return ui.Element{}, false
+			return ui.Element{}, nil
 		}
 		q.layout(text, spans, font, width)
 	}
 	if hover != nil && (len(q.rows) == 0 || len(hover.Links) == 0 || hover.Attach == nil) {
-		return ui.Element{}, false
+		return ui.Element{}, nil
 	}
 	box := ui.Box(c.Key("read-paragraph")).FillWidth().Height(f.height).Role(ui.RoleText).Label(text)
 	q.hovered = RichLinkRange{}
@@ -1112,7 +1146,7 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 			over(p, r)
 		}
 	})
-	return box, true
+	return box, q
 }
 
 // MatchLineTop shares the active input's current layout with search.

@@ -2005,7 +2005,7 @@ func maxChipPadX(spans []ui.Span) float32 {
 type richDecorGeometry struct {
 	lay         *ui.TextLayout
 	flow        *richFlow
-	read        *readParagraph
+	read        *ParagraphLayout
 	top, bottom float32
 	// Local to one paint layer and its display text, including IME preedit.
 	bytePos, runePos, unitPos int
