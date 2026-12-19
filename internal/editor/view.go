@@ -2786,13 +2786,11 @@ func (s *Session) rangeHasAnnotation(id model.BlockID, start, end int) bool {
 	return false
 }
 
-// tableCellFindBands 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
-func (s *Session) tableCellFindBands(blockIdx, cellBase, cellLen int) []bui.RichBand {
+// 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
+func (s *Session) appendTableCellFindBands(out []bui.RichBand, blockIdx, cellBase, cellLen int, pal *theme.Palette) []bui.RichBand {
 	if !s.findOpen || len(s.findMatches) == 0 || cellLen <= 0 {
-		return nil
+		return out
 	}
-	var out []bui.RichBand
-	pal := theme.Ocean()
 	for i := s.firstFindMatchEndingAfter(blockIdx, cellBase); i < len(s.findMatches); i++ {
 		m := s.findMatches[i]
 		if m.BlockIdx != blockIdx || m.StartRune >= cellBase+cellLen {
@@ -3818,6 +3816,7 @@ type tableCellFrame struct {
 	fontSize, lineH, padY, padX float32
 	selLo, selHi                int
 	selected                    bool
+	oneBand                     [1]bui.RichBand
 }
 
 func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
@@ -4263,7 +4262,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					}}
 				}
 			}
-			cellBands = append(cellBands, s.tableCellFindBands(blockIdx, cellBase, cellLen)...)
+			cellBands = s.appendTableCellFindBands(cellBands, blockIdx, cellBase, cellLen, pal)
 			if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {
 				jLo := clampInt(s.jump.startRune, 0, cellLen)
 				jHi := clampInt(s.jump.endRune, 0, cellLen)
@@ -4492,7 +4491,12 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				t.PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
 					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth().Opacity(1)
 				var cellBands []bui.RichBand
-				findBands := s.tableCellFindBands(blockIdx, cellBase, cellLen)
+				// One ordinary hit is passed by value. Adding a second
+				// band grows past this scratch slot into owned storage.
+				plainBand := runs.plain && !jumpTarget
+				if plainBand {
+					cellBands = frame.oneBand[:0]
+				}
 				var cellSelRange [2]int
 				if hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
 					relLo := max(selLo-cellBase, 0)
@@ -4508,18 +4512,18 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 							FullLineBand: true,
 							TintOver:     true,
 						}
-						if runs.plain && len(findBands) == 0 && !jumpTarget {
-							font := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
-							if font.Family == "" {
-								font.Family = c.Theme().Font
-							}
-							bui.DrawPlainSelection(t, txt, font, cellAlign, band)
-						} else {
-							cellBands = []bui.RichBand{band}
-						}
+						cellBands = append(cellBands, band)
 					}
 				}
-				cellBands = append(cellBands, findBands...)
+				cellBands = s.appendTableCellFindBands(cellBands, blockIdx, cellBase, cellLen, pal)
+				if plainBand && len(cellBands) == 1 {
+					font := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
+					if font.Family == "" {
+						font.Family = c.Theme().Font
+					}
+					bui.DrawPlainBand(t, txt, font, cellAlign, cellBands[0])
+					cellBands = nil
+				}
 				if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {
 					jLo := clampInt(s.jump.startRune, 0, cellLen)
 					jHi := clampInt(s.jump.endRune, 0, cellLen)

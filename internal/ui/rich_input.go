@@ -2261,50 +2261,59 @@ func paintBandRects(p *ui.Painter, r ui.Rect, rects []ui.Rect, bd RichBand, band
 	}
 }
 
-type plainSelectionKey struct{}
-type plainSelection struct {
+type plainBandKey struct{}
+type plainBandText struct {
 	text  string
 	font  ui.Font
 	align ui.Align
 	epoch uint64
-	band  RichBand
 }
 
-// DrawPlainSelection paints a single selection behind unstyled text. While
-// scrolling, only the origin changes. Keep the relative rectangles with the
-// visible element, without retaining its text layout or a frame's closures.
-func DrawPlainSelection(target ui.Element, text string, font ui.Font, align ui.Align, band RichBand) {
-	type cache struct {
-		key  plainSelection
-		draw func(*ui.Painter, ui.Rect)
+type plainBandPainter struct {
+	source plainBandText
+	band   RichBand
+	width  float32
+	layout *ui.TextLayout
+	rects  []ui.Rect
+	valid  bool
+	draw   func(*ui.Painter, ui.Rect)
+}
+
+// DrawPlainBand reuses the visible element's rectangles while scrolling.
+// Only find highlights keep a layout between successive query changes.
+func DrawPlainBand(target ui.Element, text string, font ui.Font, align ui.Align, band RichBand) {
+	state := ui.Local(target, plainBandKey{}, func() plainBandPainter { return plainBandPainter{} })
+	key := plainBandText{text, font, align, theme.FontEpoch()}
+	if state.draw == nil {
+		state.draw = state.paint
 	}
-	state := ui.Local(target, plainSelectionKey{}, func() cache { return cache{} })
-	key := plainSelection{text, font, align, theme.FontEpoch(), band}
-	if state.draw == nil || state.key != key {
-		state.key = key
-		state.draw = key.painter()
+	if state.source != key || state.band != band {
+		if state.source != key || band.FullLineBand {
+			state.layout = nil
+		}
+		state.source, state.band, state.valid = key, band, false
 	}
 	target.Draw(state.draw)
 }
 
-func (s plainSelection) painter() func(*ui.Painter, ui.Rect) {
-	var width float32
-	var rects []ui.Rect
-	scale := min(s.font.Size/16, 1)
-	chipH := float32(math.Round(float64(s.font.Size + 5*scale)))
-	bandH := float32(math.Round(float64(s.font.Size * 1.32)))
-	return func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 {
-			return
-		}
-		if w := max(r.W, 1); w != width {
-			width = w
-			spans := []ui.Span{{Text: s.text}}
-			lay := ui.ShapeRichTextWith(spans, s.font, ui.TextShape{Width: w, Align: s.align})
-			rects = resolveBandLineRects(richDecorGeometry{lay: lay}, s.text, spans, s.band)
-		}
-		paintBandRects(p, r, rects, s.band, bandH, chipH)
+func (s *plainBandPainter) paint(p *ui.Painter, r ui.Rect) {
+	if r.W <= 0 {
+		return
 	}
+	key := s.source
+	if w := max(r.W, 1); !s.valid || w != s.width {
+		lay := s.layout
+		if lay == nil || w != s.width {
+			lay = ui.ShapeRichTextWith([]ui.Span{{Text: key.text}}, key.font, ui.TextShape{Width: w, Align: key.align})
+			if !s.band.FullLineBand {
+				s.layout = lay
+			}
+		}
+		s.rects = resolveBandLineRects(richDecorGeometry{lay: lay}, key.text, nil, s.band)
+		s.width, s.valid = w, true
+	}
+	bandH, chipH := richBandHeights(key.font.Size)
+	paintBandRects(p, r, s.rects, s.band, bandH, chipH)
 }
 
 func paintRichLinks(p *ui.Painter, r ui.Rect, opts RichDecorOptions, px, py float32, inside bool, rectsFor func(RichLinkRange) []ui.Rect, baselineAt func(float32) float32) {
