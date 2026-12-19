@@ -68,7 +68,11 @@ const (
 )
 
 func canFlow(text string, spans []ui.Span) bool {
-	if len(text) < 8192 || len(spans) == 0 {
+	return len(text) >= 8192 && flowSpansMatch(text, spans)
+}
+
+func flowSpansMatch(text string, spans []ui.Span) bool {
+	if len(spans) == 0 {
 		return false
 	}
 	rest := text
@@ -708,8 +712,11 @@ func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
 // to every run. In the default body font those ideographs keep the same
 // advance when bold, so measure the rows once and style visible rows only.
 type readParagraph struct {
-	flow richFlow
-	rows []readRow
+	flow          richFlow
+	rows          []readRow
+	hovered       RichLinkRange
+	pointerRow    *readRow
+	pointerLayout *ui.TextLayout
 }
 
 type readRow struct {
@@ -717,11 +724,13 @@ type readRow struct {
 	top, height, baseline float32
 	lay                   *ui.TextLayout
 	han                   *hanLine
+	underlined            *ui.TextLayout
+	linkStart             int
 }
 
 func canReadInParts(text string, spans []ui.Span, font ui.Font) bool {
 	if runtime.GOOS != "darwin" || font.Family != theme.DefaultEditorFontStack() || font.Weight != theme.WeightRegular ||
-		font.Features != "" || font.Italic || font.Lang != "" || !canFlow(text, spans) {
+		font.Features != "" || font.Italic || font.Lang != "" || (len(text) < 8192 && len(spans) <= denseSpanCount) || !flowSpansMatch(text, spans) {
 		return false
 	}
 	if len(spans) <= denseSpanCount {
@@ -932,6 +941,62 @@ func (line *hanLine) paint(p *ui.Painter, x, baseline float32, color ui.Color) {
 	}
 }
 
+// ReadLinkHover uses the editor's pointer so the text element doesn't
+// intercept canvas selections. Link offsets are sorted, in runes.
+type ReadLinkHover struct {
+	At     ui.Point
+	Links  []RichLinkRange
+	Attach func(ui.Element)
+}
+
+func (q *readParagraph) linkAt(h *ReadLinkHover) (RichLinkRange, ui.Rect) {
+	pos := h.At
+	k := sort.Search(len(q.rows), func(i int) bool { return q.rows[i].top+q.rows[i].height > pos.Y })
+	if k == len(q.rows) || pos.Y < 0 || pos.X < 0 || pos.X >= q.flow.width {
+		return RichLinkRange{}, ui.Rect{}
+	}
+	row := &q.rows[k]
+	lo, hi := row.start/3, row.end/3
+	first := sort.Search(len(h.Links), func(i int) bool { return h.Links[i].End > lo })
+	for i := first; i < len(h.Links) && h.Links[i].Start < hi; i++ {
+		if q.pointerRow != row {
+			q.pointerRow = row
+			q.pointerLayout = ui.ShapeText(q.flow.text[row.start:row.end], q.flow.font, q.flow.width)
+		}
+		link := h.Links[i]
+		span := ui.TextInputRange{Start: max(lo, link.Start) - lo, End: min(hi, link.End) - lo}
+		for _, r := range q.pointerLayout.SelectionRects(span) {
+			r.Y += row.top
+			if r.Contains(pos.X, pos.Y) {
+				return link, r
+			}
+		}
+	}
+	return RichLinkRange{}, ui.Rect{}
+}
+
+func (q *readParagraph) underline(row *readRow) *ui.TextLayout {
+	link := q.hovered
+	if link.End == 0 || link.End <= row.start/3 || link.Start >= row.end/3 {
+		return nil
+	}
+	if row.underlined != nil && row.linkStart == link.Start {
+		return row.underlined
+	}
+	spans := q.flow.slice(row.start, row.end)
+	at := row.start / 3
+	for i := range spans {
+		end := at + len(spans[i].Text)/3
+		if at < link.End && end > link.Start {
+			spans[i].Underline = true
+		}
+		at = end
+	}
+	row.underlined = ui.ShapeRichTextWith(spans, q.flow.font, q.flow.windowShape())
+	row.linkStart = link.Start
+	return row.underlined
+}
+
 func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 	f := &q.flow
 	if len(q.rows) == 0 {
@@ -947,6 +1012,10 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 		if r.Y+row.top >= vis.Y+vis.H {
 			break
 		}
+		if lay := q.underline(row); lay != nil {
+			p.TextLayout(lay, r.X, r.Y+row.top, color)
+			continue
+		}
 		if row.lay == nil && row.han == nil {
 			row.han = f.shapeHanLine(row)
 			if row.han == nil {
@@ -961,10 +1030,10 @@ func (q *readParagraph) paint(p *ui.Painter, r ui.Rect, color ui.Color) {
 	}
 }
 
-// ReadParagraph takes immutable display runs. Interactive links and
-// decoration layers continue to use the host's native rich text element.
-func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32) (ui.Element, bool) {
-	if width <= 0 || len(spans) == 0 {
+// ReadParagraph takes immutable display runs and mounts a tooltip anchor
+// only for the link under the pointer. The editor still owns clicks.
+func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span, font ui.Font, color ui.Color, width float32, hover *ReadLinkHover) (ui.Element, bool) {
+	if width <= 0 || len(spans) == 0 || (len(text) < 8192 && len(spans) <= denseSpanCount) {
 		return ui.Element{}, false
 	}
 	q := ui.Local(owner, "read-paragraph", func() readParagraph { return readParagraph{} })
@@ -976,7 +1045,21 @@ func ReadParagraph(c *ui.Context, owner ui.Element, text string, spans []ui.Span
 		}
 		q.layout(text, spans, font, width)
 	}
+	if hover != nil && (len(q.rows) == 0 || len(hover.Links) == 0 || hover.Attach == nil) {
+		return ui.Element{}, false
+	}
 	box := ui.Box(c.Key("read-paragraph")).FillWidth().Height(f.height).Role(ui.RoleText).Label(text)
+	q.hovered = RichLinkRange{}
+	if hover != nil {
+		link, rect := q.linkAt(hover)
+		if rect.W > 0 {
+			q.hovered = link
+			box.Children(func() {
+				anchor := ui.Box(c.Key(link.Start)).Absolute().Left(rect.X).Top(rect.Y).Width(rect.W).Height(rect.H)
+				hover.Attach(anchor)
+			})
+		}
+	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return

@@ -1637,7 +1637,15 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 			textCol = pal.TextSecondary
 		}
 		edFont := resolvedEditorFont()
-		plain := b.PlainText()
+		// Reuse the text already joined for a large collection of runs.
+		var runs displaySpans
+		var plain string
+		if len(b.Spans) >= cacheJoinedTextAt && !showInlineDiff {
+			runs = cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
+			plain = runs.text
+		} else {
+			plain = b.PlainText()
+		}
 		origPlain := plain
 		isDecorated := false
 		if dec, _, ok := s.matchBlockDecorator(b); ok {
@@ -1686,15 +1694,29 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 				s.FocusBlock(idx)
 			}
 		} else {
-			runs := cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
+			if runs.render == nil {
+				runs = cachedDisplaySpans(wrap, b, fontSize, weight, edFont, &pal)
+			}
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			bands := s.blockHighlightBands(idx, b, pal, true)
 			inParts := false
-			if len(plain) >= 8192 && b.Kind == model.BlockParagraph && !interactiveLinks && !isDecorated && len(runs.code) == 0 && len(bands) == 0 {
+			if (len(plain) >= 8192 || len(runs.links) > 0) && b.Kind == model.BlockParagraph && !isDecorated && len(runs.code) == 0 && len(bands) == 0 {
 				font := ui.Font{Family: edFont, Size: fontSize, Weight: weight, LineHeight: lh}
-				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false))
+				var hover *bui.ReadLinkHover
+				if interactiveLinks {
+					pt, over := s.windowPointerStatus()
+					rect, live := s.blockTextRect(b.ID)
+					if over && live {
+						hover = &bui.ReadLinkHover{
+							At:     ui.Point{X: pt.X - rect.X, Y: pt.Y - rect.Y},
+							Links:  runs.links,
+							Attach: func(el ui.Element) { s.attachLinkTooltip(c, el) },
+						}
+					}
+				}
+				rt, inParts = bui.ReadParagraph(c, wrap, plain, runs.render, font, textCol, s.initialTextWidth(b, false), hover)
 			}
-			if interactiveLinks {
+			if interactiveLinks && !inParts {
 				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
 					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 				rt.Children(func() {
@@ -1765,7 +1787,9 @@ func (s *Session) renderRichTextBlock(c *ui.Context, line ui.Element, idx int, b
 		rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			s.recordBlockTextWinRect(b.ID, r)
 		})
-		s.renderInlineSpanImages(c, b, readOnly)
+		if runs.render == nil || runs.hasImage {
+			s.renderInlineSpanImages(c, b, readOnly)
+		}
 	})
 }
 
@@ -1785,7 +1809,11 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 		isBadge    bool
 	}
 	var items []inlineImgItem
-	for _, sp := range b.Spans {
+	for i := range b.Spans {
+		sp := &b.Spans[i]
+		if sp.ImageSrc == "" {
+			continue
+		}
 		src := strings.TrimSpace(sp.ImageSrc)
 		if src == "" || IsSupportedVideoPath(src) {
 			continue
@@ -2415,8 +2443,8 @@ func blockHasLink(b *model.Block) bool {
 	if b == nil {
 		return false
 	}
-	for _, sp := range b.Spans {
-		if sp.Link != "" {
+	for i := range b.Spans {
+		if b.Spans[i].Link != "" {
 			return true
 		}
 	}
@@ -2425,7 +2453,11 @@ func blockHasLink(b *model.Block) bool {
 
 type plainDisplaySpanKey struct{}
 
+const cacheJoinedTextAt = 512
+
 type displaySpans struct {
+	text         string
+	hasImage     bool
 	plain        bool
 	render, pure []ui.Span
 	spanDecorations
@@ -2470,6 +2502,9 @@ func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight i
 	cached.source = slices.Clone(b.Spans)
 	cached.style = style
 	cached.runs = style.displaySpans(b)
+	if len(b.Spans) >= cacheJoinedTextAt {
+		cached.runs.text = b.PlainText()
+	}
 	return cached.runs
 }
 
@@ -2477,7 +2512,9 @@ func (style *displaySpanStyle) displaySpans(b *model.Block) displaySpans {
 	size, editorFont := style.size, style.editorFont
 	pure := make([]ui.Span, len(b.Spans))
 	var render []ui.Span
+	hasImage := false
 	for i, sp := range b.Spans {
+		hasImage = hasImage || sp.ImageSrc != ""
 		u, named := style.pure(sp)
 		pure[i] = u
 		// Only code painted by DrawRichDecorations needs a separate run
@@ -2499,7 +2536,7 @@ func (style *displaySpanStyle) displaySpans(b *model.Block) displaySpans {
 	} else {
 		render = stabilizeSystemUICJKPunctBeforeFontChange(render, editorFont)
 	}
-	return displaySpans{render: render, pure: pure, spanDecorations: collectDecorations(b.Spans, size, style.dark)}
+	return displaySpans{hasImage: hasImage, render: render, pure: pure, spanDecorations: collectDecorations(b.Spans, size, style.dark)}
 }
 
 func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
@@ -2648,26 +2685,30 @@ func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Bloc
 			if el.Hovered() {
 				el.Underline()
 			}
-			if s.readOnly || c.Modifiers() == ui.Cmd {
-				el.Cursor(ui.CursorPointer)
-			}
-			linkTrigger := theme.Tr("⌘ + 点击", "⌘ + Click")
-			if s.readOnly {
-				linkTrigger = theme.Tr("点击", "Click")
-			} else if !theme.IsMacOS() {
-				linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
-			}
-			bui.RichTooltip(c, el, bui.TooltipSpec{
-				Pill:      true,
-				Placement: bui.TooltipAbove,
-				Rows: []bui.TooltipRow{{
-					Trigger:     linkTrigger,
-					TriggerTone: bui.TooltipToneAccent,
-					Detail:      theme.Tr("访问链接", "open link"),
-				}},
-			})
+			s.attachLinkTooltip(c, el)
 		}
 	}
+}
+
+func (s *Session) attachLinkTooltip(c *ui.Context, el ui.Element) {
+	if s.readOnly || c.Modifiers() == ui.Cmd {
+		el.Cursor(ui.CursorPointer)
+	}
+	linkTrigger := theme.Tr("⌘ + 点击", "⌘ + Click")
+	if s.readOnly {
+		linkTrigger = theme.Tr("点击", "Click")
+	} else if !theme.IsMacOS() {
+		linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
+	}
+	bui.RichTooltip(c, el, bui.TooltipSpec{
+		Pill:      true,
+		Placement: bui.TooltipAbove,
+		Rows: []bui.TooltipRow{{
+			Trigger:     linkTrigger,
+			TriggerTone: bui.TooltipToneAccent,
+			Detail:      theme.Tr("访问链接", "open link"),
+		}},
+	})
 }
 
 func (s *Session) blockHasInlineRewrite(idx int) bool {
