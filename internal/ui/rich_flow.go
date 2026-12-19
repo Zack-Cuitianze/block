@@ -27,6 +27,7 @@ type richFlow struct {
 	longLines   bool
 	noKern      bool
 	whole       bool
+	mixed       bool
 	prefixUnits int
 	rtlWords    bool
 	ltrLead     bool
@@ -59,11 +60,11 @@ type flowRow struct {
 }
 
 const (
-	flowWindow       = 1536
-	rtlEditWindow    = 2700
-	rtlContextSpaces = 512
-	denseSpanCount   = 128
-	coreTextLong     = 10240 // UTF-16 units, before Core Text changes spacing
+	flowWindow        = 1536
+	rtlEditWindow     = 2700
+	flowContextSpaces = 512
+	denseSpanCount    = 128
+	coreTextLong      = 10240 // UTF-16 units, before Core Text changes spacing
 )
 
 func canFlow(text string, spans []ui.Span) bool {
@@ -148,8 +149,8 @@ func flowScript(text string) (simple, whole bool) {
 			return false, true
 		}
 	}
-	// In shorter mixed runs the width of CJK punctuation can vary with its
-	// paragraph context. Split such runs only with fixed kerning.
+	// Shorter mixed runs need the original paragraph opening to break
+	// consistently. Unsupported styles keep their whole native layout.
 	if simple {
 		return true, punctuation && (emoji || latin)
 	}
@@ -208,71 +209,6 @@ func simpleRTLWords(text string) bool {
 	return started
 }
 
-// Appending Han to a mixed paragraph changes only the last rows if the
-// old wraps and advances still agree. Retain one prefix and replace the
-// same tail across keystrokes. A different style, a compressed punctuation
-// mark or a shifted break takes the normal whole-paragraph path.
-func (f *richFlow) appendHan(text string, spans []ui.Span, total int) bool {
-	if !f.whole || f.longLines || f.end != len(f.text) || len(f.parts) == 0 ||
-		len(spans) != 1 || len(f.spans) != 1 || total <= f.total || total-f.total > 64 || !strings.HasPrefix(text, f.text) {
-		return false
-	}
-	sp := spans[0]
-	sp.Text = f.spans[0].Text
-	if sp != f.spans[0] || sp.Features != "" || sp.Font != "" && sp.Font != f.font.Family {
-		return false
-	}
-	for _, r := range text[len(f.text):] {
-		if r < 0x4e00 || r > 0x9fff {
-			return false
-		}
-	}
-	part := &f.parts[len(f.parts)-1]
-	start := 0
-	if len(f.parts) == 1 {
-		if len(part.rows) < 6 {
-			return false
-		}
-		start = len(part.rows) - 4
-	}
-	rows := part.rows[start:]
-	base := rows[0].start
-	if total-base > flowWindow {
-		return false
-	}
-	at := ui.UTF16ByteOffset(text, base)
-	sp.Text = text[at:]
-	sample := []ui.Span{sp}
-	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
-	lines := lay.Lines()
-	if len(lines) < len(rows) {
-		return false
-	}
-	oldBase := part.rows[0].start
-	for i, row := range rows {
-		ln := lines[i]
-		if ln.Start+base != row.start || min(ln.End+base, f.total) != row.end || ln.Rect.H != row.height {
-			return false
-		}
-		old := part.lay.CaretAt(ui.TextCaretPosition{Index: row.end - oldBase, Affinity: ui.TextUpstream})
-		next := lay.CaretAt(ui.TextCaretPosition{Index: row.end - base, Affinity: ui.TextUpstream})
-		if old.X != next.X {
-			return false
-		}
-	}
-	head := &f.parts[0]
-	if len(f.parts) == 1 {
-		head.rows = head.rows[:start]
-		head.runes = utf8.RuneCountInString(text[:at])
-		head.end, head.units, head.bottom = at, base, rows[0].top
-	}
-	f.parts = f.parts[:1]
-	f.end, f.units, f.height = head.end, head.units, head.bottom
-	f.text, f.spans, f.total = text, spans, total
-	f.addPart(len(text), len(text), total-base, sample, lay, lines)
-	return true
-}
-
 func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float32) {
 	epoch := theme.FontEpoch()
 	same := f.width == width && f.font == font && f.epoch == epoch
@@ -302,7 +238,9 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	if long && maxChipPadX(spans) > 0 {
 		long, noKern = false, false
 	}
-	whole = whole && !noKern && !rtlWords
+	mixed := whole && simple && total > 3072 && !long && defaultFace && len(spans) == 1 &&
+		spans[0].Features == "" && (spans[0].Font == "" || spans[0].Font == font.Family) && maxChipPadX(spans) == 0
+	whole = whole && !noKern && !rtlWords && !mixed
 	long = long && !noKern
 	ltrLead := false
 	if rtlWords {
@@ -315,13 +253,14 @@ func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float3
 	prefix := 0
 	if same && f.end > 0 && f.text != text && whole && simple && !long && defaultFace &&
 		total > 3072 && len(spans) <= 2 && maxChipPadX(spans) == 0 {
-		if f.appendHan(text, spans, total) {
-			return
-		}
 		prefix = 2048
 	}
-	if !same || f.whole != whole || f.longLines != long || f.hardBreaks != hard || f.noKern != noKern || f.rtlWords != rtlWords || f.ltrLead != ltrLead {
-		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole, hardBreaks: hard, noKern: noKern, rtlWords: rtlWords, ltrLead: ltrLead}
+	if !same || f.mixed != mixed || f.whole != whole || f.longLines != long || f.hardBreaks != hard ||
+		f.noKern != noKern || f.rtlWords != rtlWords || f.ltrLead != ltrLead {
+		*f = richFlow{
+			width: width, font: font, epoch: epoch, longLines: long, whole: whole, mixed: mixed,
+			hardBreaks: hard, noKern: noKern, rtlWords: rtlWords, ltrLead: ltrLead,
+		}
 	}
 	f.next = time.Time{}
 	f.prefixUnits = prefix
@@ -397,7 +336,7 @@ func (f *richFlow) shapeWindow(end int) ([]ui.Span, *ui.TextLayout) {
 		// order. Repeat the first strong character on a clipped row.
 		first, _ := utf8.DecodeRuneInString(strings.TrimLeft(f.text, " "))
 		display = slices.Clone(spans)
-		display[0].Text = string(first) + strings.Repeat(" ", rtlContextSpaces) + display[0].Text
+		display[0].Text = string(first) + strings.Repeat(" ", flowContextSpaces) + display[0].Text
 	}
 	lay := ui.ShapeRichTextWith(display, font, f.windowShape())
 	if cache {
@@ -435,6 +374,44 @@ func (f *richFlow) shapeLongWords(end, units int) ([]ui.Span, *ui.TextLayout, []
 	spans[0].Text = pad + spans[0].Text
 	lay := ui.ShapeRichTextWith(spans, f.font, f.windowShape())
 	return sample, lay, lay.Lines(), len(pad)
+}
+
+// Core Text takes the first wrapped line into account when fitting CJK
+// punctuation next to Latin runs and emoji. Repeat the paragraph opening
+// and the two preceding rows outside the painted range. Use this window
+// only when the native layout reproduces the wrap and the last row width.
+func (f *richFlow) shapeMixed(end int) ([]ui.Span, *ui.TextLayout, []ui.TextLine, int) {
+	first, prev := &f.parts[0], &f.parts[len(f.parts)-1]
+	if len(first.rows) < 3 || len(prev.rows) < 2 {
+		return nil, nil, nil, 0
+	}
+	head := first.rows[2].start
+	from := prev.rows[len(prev.rows)-2].start
+	skip := head + flowContextSpaces + f.units - from
+	if skip+flowWindow >= coreTextLong {
+		return nil, nil, nil, 0
+	}
+	opening := f.text[:ui.UTF16ByteOffset(f.text, head)]
+	lead := f.text[ui.UTF16ByteOffset(f.text, from):f.end]
+	sp := f.spans[0]
+	sp.Text = opening + strings.Repeat(" ", flowContextSpaces) + lead + f.text[f.end:end]
+	lay := ui.ShapeRichTextWith([]ui.Span{sp}, f.font, f.windowShape())
+	lines := lay.Lines()
+	k := sort.Search(len(lines), func(i int) bool { return lines[i].Start >= skip })
+	row := prev.rows[len(prev.rows)-1]
+	if k < 1 || k == len(lines) || lines[k].Start != skip ||
+		lines[k-1].Start != skip-(f.units-row.start) || lines[k-1].Rect.H != row.height {
+		return nil, nil, nil, 0
+	}
+	last := prev.units - prev.rows[0].start + prev.skip
+	old := prev.lay.CaretAt(ui.TextCaretPosition{Index: last, Affinity: ui.TextUpstream})
+	newEdge := lay.CaretAt(ui.TextCaretPosition{Index: skip, Affinity: ui.TextUpstream})
+	if old.X != newEdge.X {
+		return nil, nil, nil, 0
+	}
+	sp.Text = strings.Clone(f.text[f.end:end])
+	// Leave the verified row for dropContextRow, as in the RTL path.
+	return []ui.Span{sp}, lay, lines[k-1:], skip
 }
 
 func dropContextRow(lines []ui.TextLine, skip int) []ui.TextLine {
@@ -475,6 +452,15 @@ func (f *richFlow) extendTo(pos int) {
 	// including the last one, without altering the font or the text.
 	remaining := f.total - f.units
 	window := min(flowWindow, remaining)
+	if f.mixed {
+		// Include a screenful in the first sample and keep the final
+		// window small for typing at the end of a paragraph.
+		if f.end == 0 {
+			window = min(2048, remaining)
+		} else if remaining > 760 {
+			window = min(window, remaining-360)
+		}
+	}
 	if len(f.spanEnds) > 0 {
 		// Dense text costs more per line. Retain a few rows plus the
 		// lookahead, making the window wider for wider editors.
@@ -512,13 +498,15 @@ func (f *richFlow) extendTo(pos int) {
 	var lay *ui.TextLayout
 	var lines []ui.TextLine
 	skip := 0
-	if f.longLines && f.rtlWords && window <= coreTextLong {
+	if f.mixed && f.end > 0 {
+		sample, lay, lines, skip = f.shapeMixed(end)
+	} else if f.longLines && f.rtlWords && window <= coreTextLong {
 		sample, lay, lines, skip = f.shapeLongWords(end, window)
 	} else {
 		sample, lay = f.shapeWindow(end)
 		lines = lay.Lines()
 		if f.ltrLead && !f.longLines && f.end > 0 {
-			skip = rtlContextSpaces + 1
+			skip = flowContextSpaces + 1
 		}
 	}
 	if skip > 0 {
@@ -566,6 +554,10 @@ func (f *richFlow) extendTo(pos int) {
 					k = 0
 				}
 			}
+		}
+		if f.mixed && k < 3 {
+			f.finishWhole()
+			return
 		}
 		if k > 0 {
 			units = lines[k].Start
