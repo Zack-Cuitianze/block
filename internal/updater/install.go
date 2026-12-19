@@ -833,47 +833,33 @@ func downloadOneSource(
 	return nil
 }
 
-func prepareMacAppFromDMG(dmgPath, unpackedDir, expectedVersion string) (string, error) {
-	if err := os.MkdirAll(unpackedDir, 0o700); err != nil {
-		return "", err
-	}
-	markMacNeverIndex(unpackedDir)
+// prepareMacAppFromDMG copies directly into a fresh private stage beside the
+// installed app. The caller validates the staged copy after the DMG is detached.
+func prepareMacAppFromDMG(dmgPath, stage, expectedVersion string) (string, error) {
 	mountDir, err := os.MkdirTemp("", "block-dmg-mnt-*")
 	if err != nil {
 		return "", err
 	}
 	defer os.Remove(mountDir)
 
-	attach := exec.Command("/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mountDir, dmgPath)
+	attach := exec.Command("/usr/bin/hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mountDir, dmgPath)
 	if out, err := attach.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("mount DMG failed: %s", strings.TrimSpace(string(out)))
 	}
 	srcApp := filepath.Join(mountDir, "Block.app")
-	detached := false
-	detach := func() {
-		if detached {
-			return
-		}
-		detached = true
+	defer func() {
 		_ = exec.Command(lsregisterBinary, "-u", srcApp).Run()
 		_ = exec.Command("/usr/bin/hdiutil", "detach", mountDir, "-force").Run()
-	}
-	defer detach()
+	}()
 
-	info, err := os.Lstat(srcApp)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("DMG does not contain Block.app")
+	if err := validateMacBundle(srcApp, expectedVersion); err != nil {
+		return "", fmt.Errorf("invalid Block.app in DMG: %w", err)
 	}
 
-	dstApp := filepath.Join(unpackedDir, "Block.bundle")
+	dstApp := filepath.Join(stage, "next.bundle")
 	if out, err := exec.Command("/usr/bin/ditto", srcApp, dstApp).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("unpack Block.app failed: %s", strings.TrimSpace(string(out)))
-	}
-	detach()
-	_ = exec.Command(lsregisterBinary, "-u", dstApp).Run()
-
-	if err := validateMacBundle(dstApp, expectedVersion); err != nil {
-		return "", err
+		logError("install.stage_ditto_failed", "err", strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("stage update failed: %s", strings.TrimSpace(string(out)))
 	}
 	return dstApp, nil
 }
@@ -1842,7 +1828,7 @@ func startInstallerOnQuit(dataDir string, cmd *exec.Cmd, quitApp func(func() err
 	})
 }
 
-// buildMacStage unpacks the DMG, copies the new bundle beside the running app, verifies it and writes
+// buildMacStage stages the bundle from the DMG beside the running app, verifies it and writes
 // the swap script. It is the slow half of a macOS install and can run ahead of time via PrepareInstall.
 func buildMacStage(rec *VerifiedRecord, isEn bool) (bundle, stage string, err error) {
 	bundle, err = installedMacBundle()
@@ -1873,28 +1859,18 @@ func buildMacStage(rec *VerifiedRecord, isEn bool) (bundle, stage string, err er
 	_ = probe.Close()
 	_ = os.Remove(probeName)
 
-	unpackedDir, err := os.MkdirTemp(filepath.Dir(rec.ArchivePath), "unpacked-")
-	if err != nil {
-		return "", "", err
-	}
-	defer os.RemoveAll(unpackedDir)
-	appPath, err := prepareMacAppFromDMG(rec.ArchivePath, unpackedDir, rec.Version)
-	if err != nil {
-		return "", "", err
-	}
-
 	stage, err = os.MkdirTemp(parent, stageDirPrefix)
 	if err != nil {
 		logError("install.stage_mkdir_failed", "stage", stage, "err", err)
 		return "", "", err
 	}
 	markMacNeverIndex(stage)
-	nextApp := filepath.Join(stage, "next.bundle")
-	if out, err := exec.Command("/usr/bin/ditto", appPath, nextApp).CombinedOutput(); err != nil {
+	nextApp, err := prepareMacAppFromDMG(rec.ArchivePath, stage, rec.Version)
+	if err != nil {
 		_ = os.RemoveAll(stage)
-		logError("install.stage_ditto_failed", "err", strings.TrimSpace(string(out)))
-		return "", "", fmt.Errorf("stage update failed: %s", strings.TrimSpace(string(out)))
+		return "", "", err
 	}
+	_ = exec.Command(lsregisterBinary, "-u", nextApp).Run()
 	if err := validateMacBundle(nextApp, rec.Version); err != nil {
 		_ = os.RemoveAll(stage)
 		logError("install.stage_validate_failed", "err", err)
