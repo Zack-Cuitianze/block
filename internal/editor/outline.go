@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -549,6 +550,38 @@ func outlineIndexByBlockID(items []model.OutlineItem, id model.BlockID) int {
 	return -1
 }
 
+func outlinePosition(items []model.OutlineItem, block int) int {
+	return sort.Search(len(items), func(i int) bool { return items[i].BlockIndex >= block })
+}
+
+func headingOutlineItem(idx int, b *model.Block) model.OutlineItem {
+	raw := strings.ReplaceAll(b.PlainText(), "\r\n", " ")
+	raw = strings.ReplaceAll(raw, "\n", " ")
+	raw = strings.ReplaceAll(raw, "\r", " ")
+	return model.OutlineItem{
+		BlockIndex: idx,
+		BlockID:    b.ID,
+		Level:      min(b.Kind.HeadingLevel(), 4),
+		Title:      strings.TrimSpace(raw),
+	}
+}
+
+// A same-kind edit cannot move any other heading. Blank titles are absent
+// from the outline, so typing or deleting the last character changes membership.
+func (s *Session) updateOutlineHeading(idx int, b *model.Block) {
+	item := headingOutlineItem(idx, b)
+	i := outlinePosition(s.outlineCache, idx)
+	found := i < len(s.outlineCache) && s.outlineCache[i].BlockIndex == idx
+	switch {
+	case found && item.Title == "":
+		s.outlineCache = slices.Delete(s.outlineCache, i, i+1)
+	case found:
+		s.outlineCache[i] = item
+	case item.Title != "":
+		s.outlineCache = slices.Insert(s.outlineCache, i, item)
+	}
+}
+
 func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.Time) int {
 	if len(items) == 0 {
 		return -1
@@ -568,6 +601,15 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 			return len(items) - 1
 		}
 		vpTop := s.scrollRect.Y + max(s.jumpTopClearance(), theme.Space24)
+		// With no collapsed ranges every row has a position in the height
+		// index. Use live rectangles at the viewport edge, just as below.
+		if s.virtIndexActive() && len(s.folded) == 0 && s.currentDragVirtKey() == 0 {
+			next := sort.Search(len(items), func(i int) bool {
+				r, _ := s.blockRect(items[i].BlockID)
+				return r.Y > vpTop
+			})
+			return max(0, next-1)
+		}
 		sawRect := false
 		scrollIdx := 0
 		for i, it := range items {
@@ -594,13 +636,7 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 			anchorIdx = hi
 		}
 	}
-	activeIdx := 0
-	for i, it := range items {
-		if it.BlockIndex <= anchorIdx {
-			activeIdx = i
-		}
-	}
-	return activeIdx
+	return max(0, outlinePosition(items, anchorIdx+1)-1)
 }
 
 func (s *Session) syncOutlineTracking(c *ui.Context, now time.Time) {

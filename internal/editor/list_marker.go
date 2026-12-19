@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -298,7 +299,21 @@ func (s *Session) computeListCtx(idx int) listCtx {
 	b := &s.doc.Blocks[idx]
 	num := 0
 	if b.Kind == model.BlockNumbered {
-		num = s.numberedListIndex(idx)
+		if s.virtIndexActive() {
+			// A backward walk per visible item makes scrolling near the end
+			// of a long list quadratic. Share the non-virtual numbering rules.
+			v := s.virtIndex
+			if len(v.numbers) != v.n {
+				v.numbers = slices.Grow(v.numbers[:0], v.n)[:v.n]
+				var markers model.NumberedListMarkers
+				for i := range s.doc.Blocks {
+					v.numbers[i] = markers.Next(s.doc.Blocks[i])
+				}
+			}
+			num = v.numbers[idx]
+		} else {
+			num = s.numberedListIndex(idx)
+		}
 	}
 	if s.isBlockHiddenByFold(idx) {
 		return listCtx{Number: num}

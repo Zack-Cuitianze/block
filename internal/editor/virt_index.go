@@ -31,6 +31,7 @@ type virtHeightIndex struct {
 	measured []uint64                   // bitset of blocks whose real layout height was measured
 	zoomRows []uint64                   // all rows except short paragraphs known to follow defaultH
 	ids      []model.BlockID            // block identity per slot, to carry heights across edits
+	numbers  []int                      // built only for documents with visible numbered items
 	rendered map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
 	drawing  map[model.BlockID]struct{}
 	flowTop  float32
@@ -64,6 +65,7 @@ func (v *virtHeightIndex) reset(n int, docRev uint64, virtSig float32, foldRev u
 	v.foldRev = foldRev
 	v.dragKey = dragKey
 	v.defaultH = float64(defaultH)
+	v.numbers = v.numbers[:0]
 
 	if cap(v.bit) >= n+1 {
 		v.bit = v.bit[:n+1]
@@ -470,17 +472,24 @@ func (s *Session) reuseTextEditIndexes(idx int, slot *model.Block, before model.
 	if s.blockIdxRev == rev {
 		s.blockIdxRev = s.docRev
 	}
-	if s.outlineRev == rev && !slot.Kind.IsHeading() {
+	if s.outlineRev == rev && s.outlineLen == len(s.doc.Blocks) {
+		if slot.Kind.IsHeading() {
+			s.updateOutlineHeading(idx, slot)
+		}
 		s.outlineRev = s.docRev
 	}
 	// Becoming empty (or leaving an empty paragraph) can change list guides
 	// and numbering, even though the block itself is still a paragraph.
-	if s.frameBlocksRev == rev && isPlainEmptyListBridgeBlock(slot) == isPlainEmptyListBridgeBlock(&before) {
+	sameBridge := isPlainEmptyListBridgeBlock(slot) == isPlainEmptyListBridgeBlock(&before)
+	if s.frameBlocksRev == rev && sameBridge {
 		s.frameBlocksRev = s.docRev
 	}
 	v := s.virtIndex
 	if v == nil || v.docRev != rev || v.n != len(s.doc.Blocks) || v.ids[idx] != slot.ID {
 		return
+	}
+	if !sameBridge {
+		v.numbers = v.numbers[:0]
 	}
 	// Measured rows keep their last height until layout reports the new one.
 	// Hidden rows are measured with height zero and must stay hidden.
@@ -530,7 +539,7 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 	if frameMeta != nil {
 		for i := 0; i < n && i < len(frameMeta); i++ {
 			if frameMeta[i].Hidden {
-				s.virtIndex.markMeasured(i)
+				v.setHeight(i, 0, true)
 			}
 		}
 	}

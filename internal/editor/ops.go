@@ -6606,23 +6606,9 @@ func (s *Session) Outline() []model.OutlineItem {
 		if !b.Kind.IsHeading() {
 			continue
 		}
-		raw := strings.ReplaceAll(b.PlainText(), "\r\n", " ")
-		raw = strings.ReplaceAll(raw, "\n", " ")
-		raw = strings.ReplaceAll(raw, "\r", " ")
-		title := strings.TrimSpace(raw)
-		if title == "" {
-			continue
+		if item := headingOutlineItem(i, b); item.Title != "" {
+			items = append(items, item)
 		}
-		lvl := b.Kind.HeadingLevel()
-		if lvl > 4 {
-			lvl = 4
-		}
-		items = append(items, model.OutlineItem{
-			BlockIndex: i,
-			BlockID:    b.ID,
-			Level:      lvl,
-			Title:      title,
-		})
 	}
 	s.outlineRev = s.docRev
 	s.outlineLen = len(s.doc.Blocks)
