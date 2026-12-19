@@ -30,11 +30,11 @@ func ConvertClipboardHTML(htmlRaw, plainFallback string) (string, bool) {
 	if !containsMathHTML(fragment) && looksLikeAuthoredMarkdown(plainFallback) {
 		return "", false
 	}
-	if isCodeEditorHTMLDump(fragment) || !hasSemanticHTMLFeatures(fragment) {
+	conv := &htmlPasteConverter{}
+	if isCodeEditorHTMLDump(fragment) || !conv.hasSemanticHTMLFeatures(fragment) {
 		return "", false
 	}
 
-	conv := &htmlPasteConverter{}
 	conv.parse(fragment)
 	if conv.overBudget {
 		return "", false
@@ -277,7 +277,7 @@ func isCodeEditorHTMLDump(fragment string) bool {
 	return true
 }
 
-func hasSemanticHTMLFeatures(fragment string) bool {
+func (c *htmlPasteConverter) hasSemanticHTMLFeatures(fragment string) bool {
 	i := 0
 	for i < len(fragment) {
 		lt := strings.IndexByte(fragment[i:], '<')
@@ -306,7 +306,7 @@ func hasSemanticHTMLFeatures(fragment string) bool {
 					return true
 				}
 			case "img":
-				if isPasteableRemoteOrLocalImage(attrVal(attrs, "src")) {
+				if c.isPasteableRemoteOrLocalImage(attrVal(attrs, "src")) {
 					return true
 				}
 			case "input":
@@ -334,16 +334,19 @@ func hasSemanticHTMLFeatures(fragment string) bool {
 	return false
 }
 
-func isPasteableRemoteOrLocalImage(src string) bool {
+func (c *htmlPasteConverter) isPasteableRemoteOrLocalImage(src string) bool {
 	s := strings.TrimSpace(src)
+	if valid, seen := c.dataImages[s]; seen {
+		return valid
+	}
 	link := strings.ToLower(media.WebLink(s))
 	if strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://") {
 		return true
 	}
-	return isSafeRasterDataImageURI(s)
+	return c.isSafeRasterDataImageURI(s)
 }
 
-func isSafeRasterDataImageURI(src string) bool {
+func (c *htmlPasteConverter) isSafeRasterDataImageURI(src string) bool {
 	if len(src) == 0 || len(src) > media.MaxPasteBytes {
 		return false
 	}
@@ -362,11 +365,18 @@ func isSafeRasterDataImageURI(src string) bool {
 		return false
 	}
 	raw, err := base64.StdEncoding.DecodeString(payload)
-	if err != nil || len(raw) == 0 || len(raw) > media.MaxImageBytes {
-		return false
+	valid := err == nil && len(raw) > 0 && len(raw) <= media.MaxImageBytes
+	if valid {
+		_, _, _, err = media.DecodeRaster(raw)
+		valid = err == nil
 	}
-	_, _, _, err = media.DecodeRaster(raw)
-	return err == nil
+	// Share only the verdict for this exact URI between detection and parsing.
+	// Never retain pixels or reuse a verdict across clipboard operations.
+	if c.dataImages == nil {
+		c.dataImages = make(map[string]bool)
+	}
+	c.dataImages[src] = valid
+	return valid
 }
 
 type htmlInlineState struct {
@@ -416,6 +426,7 @@ type htmlTableCtx struct {
 }
 
 type htmlPasteConverter struct {
+	dataImages   map[string]bool
 	output       strings.Builder
 	sharedQuote  int // Quote levels still open since the last emitted block.
 	lastWasList  bool
@@ -1408,7 +1419,7 @@ func (c *htmlPasteConverter) parse(src string) {
 						srcURL := strings.TrimSpace(attrVal(attrs, "src"))
 						alt := attrVal(attrs, "alt")
 						marks, link, linkTitle, bg := c.activeStyle()
-						if isPasteableRemoteOrLocalImage(srcURL) {
+						if c.isPasteableRemoteOrLocalImage(srcURL) {
 							title := attrVal(attrs, "title")
 							label := alt
 							altEmpty := label == ""
@@ -1507,7 +1518,7 @@ func (c *htmlPasteConverter) parse(src string) {
 					srcURL := strings.TrimSpace(attrVal(attrs, "src"))
 					alt := attrVal(attrs, "alt")
 					marks, link, linkTitle, bg := c.activeStyle()
-					if isPasteableRemoteOrLocalImage(srcURL) {
+					if c.isPasteableRemoteOrLocalImage(srcURL) {
 						title := attrVal(attrs, "title")
 						label := alt
 						altEmpty := label == ""
@@ -1679,7 +1690,7 @@ func (c *htmlPasteConverter) parse(src string) {
 				srcURL := strings.TrimSpace(attrVal(attrs, "src"))
 				alt := attrVal(attrs, "alt")
 				marks, link, linkTitle, bg := c.activeStyle()
-				if isPasteableRemoteOrLocalImage(srcURL) {
+				if c.isPasteableRemoteOrLocalImage(srcURL) {
 					title := attrVal(attrs, "title")
 					imgW := parseImageWidth(attrVal(attrs, "width"))
 					if imgW == 0 {

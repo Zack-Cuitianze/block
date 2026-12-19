@@ -90,6 +90,7 @@ type ornamentScene struct {
 }
 
 type paintedBlock struct {
+	sceneIndex int // Original block index for theme lookups during painting.
 	kind       model.BlockKind
 	x, y, w, h float32
 	textX      float32
@@ -228,11 +229,13 @@ type exportScene struct {
 	cardRect     ui.Rect
 	cardLabelLay *ui.TextLayout
 	sections     []ui.Rect
+	sectionBands paintBandIndex
 	ornaments    []ornamentScene
 	meta         metaScene
 	title        titleScene
 	noTitleBar   noTitleBarScene
 	blocks       []paintedBlock
+	blockBands   paintBandIndex
 	footer       footerScene
 	vars         templateVars
 	titleText    string
@@ -407,6 +410,18 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 	sc.ai = prefs.AIDecoData
 	if d, ok := themeDecos[sc.pal.Theme]; ok && !sc.legacy && d.Scene != nil && ctx.Err() == nil {
 		d.Scene(&sc)
+	}
+	// Themes can move or resize blocks. Freeze the final bounds before the
+	// scene is shared by the preview, parallel PNG bands and PDF pages.
+	if ctx.Err() == nil {
+		sc.blockBands = newPaintBandIndex(len(sc.blocks), func(i int) (float32, float32) {
+			b := &sc.blocks[i]
+			return b.y, b.y + b.h
+		})
+		sc.sectionBands = newPaintBandIndex(len(sc.sections), func(i int) (float32, float32) {
+			r := sc.sections[i]
+			return r.Y, r.Y + r.H
+		})
 	}
 	return sc
 }

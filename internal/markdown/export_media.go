@@ -76,16 +76,25 @@ func loadExportImage(notePath, src string, remainingBytes int) (*exportImage, bo
 	if err != nil {
 		return nil, false
 	}
-	img = shrinkExportImage(img)
-	b := img.Bounds()
-	entry = &exportImage{info: info, raw: raw, img: img, cfg: cfg, format: format, cost: len(raw) + 4*b.Dx()*b.Dy()}
+	// Word embeds the original JPEG/PNG/GIF bytes. Other formats need the
+	// original pixels for PNG conversion, even if a preview was drawn first.
+	if docxNativeImageExt(format) != "" {
+		img = shrinkExportImage(img)
+	}
+	entry = &exportImage{info: info, raw: raw, img: img, cfg: cfg, format: format}
 	putExportImageCache(key, entry)
 	return entry, true
 }
 
 func putExportImageCache(key string, entry *exportImage) {
 	const cacheBytes = 512 << 20
-	if entry == nil || entry.cost > cacheBytes {
+	// Include both the decoded source and the UI bitmap in the budget.
+	// A large WebP or BMP can keep the original pixels for DOCX as well
+	// as a smaller bitmap shared by the preview and raster exports.
+	b := entry.img.Bounds()
+	w, h := exportBitmapSize(entry.img)
+	entry.cost = len(entry.raw) + 4*(b.Dx()*b.Dy()+w*h)
+	if entry.cost > cacheBytes {
 		return
 	}
 	exportImages.Lock()
@@ -150,30 +159,39 @@ func loadExportVideoPoster(notePath, videoSrc, explicitPoster string, remainingB
 		return nil, false
 	}
 	img = shrinkExportImage(img)
-	b := img.Bounds()
-	entry = &exportImage{info: info, raw: res.JPEG, img: img, cfg: cfg, format: format, cost: len(res.JPEG) + 4*b.Dx()*b.Dy()}
+	entry = &exportImage{info: info, raw: res.JPEG, img: img, cfg: cfg, format: format}
 	putExportImageCache(key, entry)
 	return entry, true
 }
 
-func (e *exportImage) loadBitmap() *ui.Bitmap {
+func (e *exportImage) takeBitmap(pixels *int) *ui.Bitmap {
+	w, h := exportBitmapSize(e.img)
+	if w*h > *pixels {
+		return nil
+	}
+	*pixels -= w * h
 	e.bitmapOnce.Do(func() {
-		if e.img != nil {
-			e.bitmap = ui.NewBitmap(e.img)
-		}
+		e.bitmap = ui.NewBitmap(shrinkExportImage(e.img))
 	})
 	return e.bitmap
 }
 
-func shrinkExportImage(img image.Image) image.Image {
+func exportBitmapSize(img image.Image) (int, int) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	side := max(w, h)
 	if side <= maxExportImageSide {
+		return w, h
+	}
+	return max(1, w*maxExportImageSide/side), max(1, h*maxExportImageSide/side)
+}
+
+func shrinkExportImage(img image.Image) image.Image {
+	b := img.Bounds()
+	nw, nh := exportBitmapSize(img)
+	if nw == b.Dx() && nh == b.Dy() {
 		return img
 	}
-	nw := max(1, w*maxExportImageSide/side)
-	nh := max(1, h*maxExportImageSide/side)
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
 	return dst
@@ -187,12 +205,7 @@ func takeExportBitmap(notePath, src string, pixels *int) *ui.Bitmap {
 	if !ok {
 		return nil
 	}
-	count := entry.img.Bounds().Dx() * entry.img.Bounds().Dy()
-	if count > *pixels {
-		return nil
-	}
-	*pixels -= count
-	return entry.loadBitmap()
+	return entry.takeBitmap(pixels)
 }
 
 func takeExportVideoPosterBitmap(notePath, videoSrc, explicitPoster string, pixels *int) *ui.Bitmap {
@@ -203,10 +216,5 @@ func takeExportVideoPosterBitmap(notePath, videoSrc, explicitPoster string, pixe
 	if !ok {
 		return nil
 	}
-	count := entry.img.Bounds().Dx() * entry.img.Bounds().Dy()
-	if count > *pixels {
-		return nil
-	}
-	*pixels -= count
-	return entry.loadBitmap()
+	return entry.takeBitmap(pixels)
 }

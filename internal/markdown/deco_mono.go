@@ -377,11 +377,8 @@ func monoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 	if data.dropCap == nil && len(data.h2Map) == 0 && b.kind != model.BlockQuote {
 		return false
 	}
-	// Find block index by matching position & kind.
-	idx := findBlockIndex(sc, b)
-
 	// Drop cap paragraph
-	if data.dropCap != nil && idx == data.dropCap.blockIdx {
+	if data.dropCap != nil && b.sceneIndex == data.dropCap.blockIdx {
 		dc := data.dropCap
 		p.TextLayout(dc.capLay, b.x, b.y+4, rgbHex(0x111111))
 		if dc.sideLay != nil {
@@ -394,7 +391,7 @@ func monoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 	}
 
 	// H2 Roman numeral prefix
-	if h2, ok := data.h2Map[idx]; ok {
+	if h2, ok := data.h2Map[b.sceneIndex]; ok {
 		p.TextLayout(h2.prefixLay, b.x, b.textY+4, rgbHex(0x9a968c))
 		p.TextLayout(h2.textLay, b.textX+h2.textOffX, b.textY, b.textColor)
 		return true
@@ -533,13 +530,4 @@ func shiftPaintedBlock(b *paintedBlock, delta float32) {
 			b.table.rows[r].y += delta
 		}
 	}
-}
-
-func findBlockIndex(sc *exportScene, b *paintedBlock) int {
-	for i := range sc.blocks {
-		if sc.blocks[i].y == b.y && sc.blocks[i].x == b.x && sc.blocks[i].kind == b.kind && sc.blocks[i].h == b.h {
-			return i
-		}
-	}
-	return -1
 }

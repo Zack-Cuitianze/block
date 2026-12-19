@@ -7,7 +7,9 @@ import (
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
+	"iter"
 	"math"
+	"math/bits"
 	"sync"
 
 	"block/internal/model"
@@ -242,6 +244,48 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 	return drawExportFrame(ctx, sc, top, h, scale, tiles).Image()
 }
 
+// Each node bounds a contiguous run in paint order. Tall or overlapping
+// blocks stay discoverable in every band even when a theme reorders Y.
+type paintBandIndex []struct{ top, bottom float32 }
+
+func newPaintBandIndex(count int, bounds func(int) (float32, float32)) paintBandIndex {
+	if count == 0 {
+		return nil
+	}
+	base := 1 << bits.Len(uint(count-1))
+	tree := make(paintBandIndex, base*2)
+	for i := range count {
+		tree[base+i].top, tree[base+i].bottom = bounds(i)
+	}
+	for i := base + count; i < len(tree); i++ {
+		tree[i].top, tree[i].bottom = math.MaxFloat32, -math.MaxFloat32
+	}
+	for i := base - 1; i > 0; i-- {
+		l, r := tree[i*2], tree[i*2+1]
+		tree[i].top, tree[i].bottom = min(l.top, r.top), max(l.bottom, r.bottom)
+	}
+	return tree
+}
+
+func (tree paintBandIndex) visible(from, to, pad float32) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		if len(tree) != 0 {
+			tree.visit(1, from, to, pad, yield)
+		}
+	}
+}
+
+func (tree paintBandIndex) visit(i int, from, to, pad float32, yield func(int) bool) bool {
+	r := tree[i]
+	if r.bottom+pad < from || r.top-pad > to {
+		return true
+	}
+	if i >= len(tree)/2 {
+		return yield(i - len(tree)/2)
+	}
+	return tree.visit(i*2, from, to, pad, yield) && tree.visit(i*2+1, from, to, pad, yield)
+}
+
 func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale float32, tiles []substrateTile) *ui.Tester {
 	width, height := int(sc.width), h
 	transform := ui.Translation(0, -float32(top))
@@ -296,14 +340,14 @@ func drawExportFrame(ctx context.Context, sc exportScene, top, h int, scale floa
 						paintNoTitleBar(p, sc)
 					}
 				}
-				for _, b := range sc.blocks {
+				// from/to already include PNG bleed. Keep the additional space
+				// for shadows, strokes and rotated cards on both output paths.
+				for i := range sc.blockBands.visible(from, to, 64) {
 					if ctx.Err() != nil {
 						break
 					}
-					// Leave room for shadows, strokes and rotated cards.
-					if b.y+b.h+64 < from || b.y-64 > to {
-						continue
-					}
+					b := sc.blocks[i]
+					b.sceneIndex = i
 					if b.img != nil && b.img.paintMap != nil {
 						img := *b.img
 						img.viewport = ui.Rect{Y: from, W: sc.width, H: to - from}
@@ -431,7 +475,8 @@ func paintCardsAndSections(p *ui.Painter, sc exportScene, from, to float32) {
 	if len(sc.sections) > 0 && pal.Style.Sections != nil {
 		sec := pal.Style.Sections
 		pad := maxFloat32(24*2+8+sec.Radius+16, 64)
-		for _, sr := range sc.sections {
+		for i := range sc.sectionBands.visible(from, to, pad) {
+			sr := sc.sections[i]
 			clipped, ok := clipRectToPageBand(sr, from, to, pad)
 			if !ok {
 				continue

@@ -131,12 +131,7 @@ func risoDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		// Find ordinal for alternating pink / blue solid offset backing.
 		ord := 0
 		if st != nil {
-			for idx, o := range st.imgIndex {
-				if idx < len(sc.blocks) && sc.blocks[idx].y == b.y && sc.blocks[idx].x == b.x {
-					ord = o
-					break
-				}
-			}
+			ord = st.imgIndex[b.sceneIndex]
 		}
 		backCol := pink
 		if ord%2 == 1 {

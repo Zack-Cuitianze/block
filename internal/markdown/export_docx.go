@@ -401,7 +401,7 @@ func exportDOCX(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 func renderDOCXFigure(b *model.Block, notePath string, ord int, avail, indent float32, pal PaperThemeSpec, legacy bool, assets *docxAssets) string {
 	if ord <= maxExportImageRefs {
 		if entry, ok := loadExportImage(notePath, b.ImageSrc, assets.imageBytes); ok {
-			raw, ext := docxImageData(entry.raw, entry.format)
+			raw, ext := docxImageData(entry)
 			if ext != "" && len(raw) <= assets.imageBytes {
 				assets.imageBytes -= len(raw)
 				return renderDOCXPicture(b, raw, ext, entry.cfg, ord, avail, indent, pal, legacy, assets)
@@ -417,21 +417,23 @@ func renderDOCXFigure(b *model.Block, notePath string, ord int, avail, indent fl
 		docxHex(pal.Secondary), docxTextXML(label))
 }
 
-// Word can open PNG, JPEG and GIF across the supported readers. Transcode
-// other editor-supported bitmap formats before embedding them.
-func docxImageData(raw []byte, format string) ([]byte, string) {
+// Formats that can be embedded in Word with their original bytes.
+func docxNativeImageExt(format string) string {
 	switch format {
 	case "jpeg":
-		return raw, "jpg"
+		return "jpg"
 	case "png", "gif":
-		return raw, format
+		return format
 	}
-	bitmap, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil, ""
+	return ""
+}
+
+func docxImageData(entry *exportImage) ([]byte, string) {
+	if ext := docxNativeImageExt(entry.format); ext != "" {
+		return entry.raw, ext
 	}
 	var result bytes.Buffer
-	if err := png.Encode(&result, bitmap); err != nil {
+	if err := png.Encode(&result, entry.img); err != nil {
 		return nil, ""
 	}
 	return result.Bytes(), "png"

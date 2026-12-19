@@ -251,19 +251,7 @@ func terminalBlockDeco(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 
 	case model.BlockImage:
 		if b.img != nil {
-			// Find matching header by y/img dst.
-			var hdr terminalImgHeader
-			found := false
-			for i := range sc.blocks {
-				if &sc.blocks[i] == b || (sc.blocks[i].kind == model.BlockImage && sc.blocks[i].y == b.y && sc.blocks[i].x == b.x) {
-					if h, exists := data.imgHeaders[i]; exists {
-						hdr = h
-						found = true
-						break
-					}
-				}
-			}
-			if found {
+			if hdr, ok := data.imgHeaders[b.sceneIndex]; ok {
 				paintTerminalImageBlock(p, b, hdr)
 				return true
 			}

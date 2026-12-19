@@ -268,19 +268,16 @@ func posterDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		if st == nil {
 			return false
 		}
-		for idx, num := range st.h2Nums {
-			if idx < len(sc.blocks) && sc.blocks[idx].y == b.y && sc.blocks[idx].x == b.x {
-				// Align bottom of big orange ordinal with the heading's first line baseline.
-				lineH := b.h
-				if b.layout != nil {
-					if lines := b.layout.Lines(); len(lines) > 0 && lines[0].Rect.H > 0 {
-						lineH = lines[0].Rect.H
-					}
+		if num, ok := st.h2Nums[b.sceneIndex]; ok {
+			// Align bottom of big orange ordinal with the heading's first line baseline.
+			lineH := b.h
+			if b.layout != nil {
+				if lines := b.layout.Lines(); len(lines) > 0 && lines[0].Rect.H > 0 {
+					lineH = lines[0].Rect.H
 				}
-				ny := b.textY + lineH - num.h + 2
-				p.TextLayout(num.lay, b.x, ny, orange)
-				break
 			}
+			ny := b.textY + lineH - num.h + 2
+			p.TextLayout(num.lay, b.x, ny, orange)
 		}
 		return false
 
