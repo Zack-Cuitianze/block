@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"block/internal/codepreview"
@@ -118,27 +119,43 @@ func (s *Session) mindMapState(id model.BlockID) *mindmap.BlockState {
 	return st
 }
 
+// Most notes have very few mounted maps. Resolve just their IDs, but
+// preserve document order when more than one overlay or focus owner exists.
+// Collect indices before yielding: callbacks may change editor state.
+func (s *Session) liveMindMaps(yield func(int, *mindmap.BlockState) bool) {
+	var small [4]int
+	indices := small[:0]
+	for id, st := range s.mindMapStates {
+		if st == nil {
+			continue
+		}
+		if i := s.blockIndexByID(id); s.isMindMapBlock(i) {
+			indices = append(indices, i)
+		}
+	}
+	slices.Sort(indices)
+	for _, i := range indices {
+		if !s.isMindMapBlock(i) {
+			continue
+		}
+		if st := s.mindMapStates[s.doc.Blocks[i].ID]; st != nil && !yield(i, st) {
+			return
+		}
+	}
+}
+
 // HasMindMapFullscreen reports whether any live MindMap block in this session is open in fullscreen.
 // Any stale Fullscreen flag belonging to a deleted or converted block is cleared automatically.
 func (s *Session) HasMindMapFullscreen() bool {
 	if s == nil || len(s.mindMapStates) == 0 {
 		return false
 	}
-	live := make(map[model.BlockID]bool)
-	if s.doc != nil {
-		for i := range s.doc.Blocks {
-			b := &s.doc.Blocks[i]
-			if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap" {
-				live[b.ID] = true
-			}
-		}
-	}
 	active := false
 	for id, st := range s.mindMapStates {
 		if st == nil {
 			continue
 		}
-		if !live[id] {
+		if !s.isMindMapBlock(s.blockIndexByID(id)) {
 			st.CancelFullscreen()
 			continue
 		}
@@ -153,12 +170,8 @@ func (s *Session) hasMindMapStateMatching(pred func(*mindmap.BlockState) bool) b
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return false
 	}
-	for i := range s.doc.Blocks {
-		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		if st := s.mindMapStates[b.ID]; st != nil && pred(st) {
+	for _, st := range s.liveMindMaps {
+		if pred(st) {
 			return true
 		}
 	}
@@ -278,12 +291,9 @@ func (s *Session) dismissMindMapTransient() bool {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return false
 	}
-	for i := range s.doc.Blocks {
+	for i, st := range s.liveMindMaps {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		if st := s.mindMapStates[b.ID]; st != nil && st.DismissTransient(s.mindMapCallbacks(nil, b.ID, s.readOnly)) {
+		if st.DismissTransient(s.mindMapCallbacks(nil, b.ID, s.readOnly)) {
 			return true
 		}
 	}
@@ -303,13 +313,8 @@ func (s *Session) HandleMindMapZoomContext(c *ui.Context, mode int) bool {
 		return false
 	}
 	var target *mindmap.BlockState
-	for i := range s.doc.Blocks {
-		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		st := s.mindMapStates[b.ID]
-		if st == nil || st.View != mindmap.ViewMap {
+	for _, st := range s.liveMindMaps {
+		if st.View != mindmap.ViewMap {
 			continue
 		}
 		if st.Fullscreen {
@@ -347,15 +352,7 @@ func (s *Session) openMindMapFind(c *ui.Context) bool {
 		return false
 	}
 	var target *mindmap.BlockState
-	for i := range s.doc.Blocks {
-		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		st := s.mindMapStates[b.ID]
-		if st == nil {
-			continue
-		}
+	for _, st := range s.liveMindMaps {
 		if st.Fullscreen {
 			target = st
 			break
@@ -790,13 +787,9 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 	}
 	_ = s.HasMindMapFullscreen()
 	cfg := s.effectiveMindMapConfig()
-	for i := range s.doc.Blocks {
+	for i, st := range s.liveMindMaps {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		st := s.mindMapStates[b.ID]
-		if st == nil || !st.IsFullscreenOverlayActive() {
+		if !st.IsFullscreenOverlayActive() {
 			continue
 		}
 		st.SetEditorBounds(s.editorRect)
@@ -828,13 +821,9 @@ func (s *Session) renderMindMapTutorialOverlay(c *ui.Context, readOnly bool) {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return
 	}
-	for i := range s.doc.Blocks {
+	for i, st := range s.liveMindMaps {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		st := s.mindMapStates[b.ID]
-		if st == nil || !st.TutorialOpen {
+		if !st.TutorialOpen {
 			continue
 		}
 		id := fmt.Sprintf("block-%d", b.ID)
@@ -869,12 +858,9 @@ func (s *Session) activeMindMapForSelection(c *ui.Context) (blockIdx int, blockI
 		return -1, 0, nil
 	}
 	// 1. A fullscreen MindMap always owns selection context.
-	for i := range s.doc.Blocks {
+	for i, st := range s.liveMindMaps {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		if st := s.mindMapStates[b.ID]; st != nil && st.Fullscreen {
+		if st.Fullscreen {
 			return i, b.ID, st
 		}
 	}
@@ -891,12 +877,9 @@ func (s *Session) activeMindMapForSelection(c *ui.Context) (blockIdx int, blockI
 		}
 	}
 	if c != nil {
-		for i := range s.doc.Blocks {
+		for i, st := range s.liveMindMaps {
 			b := &s.doc.Blocks[i]
-			if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-				continue
-			}
-			if st := s.mindMapStates[b.ID]; st != nil && st.HasFocus(c) {
+			if st.HasFocus(c) {
 				return i, b.ID, st
 			}
 		}
@@ -908,12 +891,9 @@ func (s *Session) syncMindMapLayoutsToDoc() {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return
 	}
-	for i := range s.doc.Blocks {
+	for i, st := range s.liveMindMaps {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
-			continue
-		}
-		if st := s.mindMapStates[b.ID]; st != nil && st.Layout != "" {
+		if st.Layout != "" {
 			b.MindMapLayout = string(st.Layout)
 		}
 	}
