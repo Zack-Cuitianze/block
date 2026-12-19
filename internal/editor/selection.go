@@ -1183,7 +1183,7 @@ func (s *Session) syncCollapsedTableCellFocus(pos Position) {
 	if blk.Kind != model.BlockTable || blk.Table == nil {
 		return
 	}
-	if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, pos.Offset, pos.Offset); ok {
+	if row, col, _, _, ok := s.tableCellRange(blk, pos.Offset, pos.Offset); ok {
 		s.tableActiveBlock = blk.ID
 		s.tableActiveRow = row
 		s.tableActiveCol = col
@@ -1926,7 +1926,7 @@ func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element,
 	if held && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := in.TextAnchorCaret()
-		cellBase := tableCellStartOffset(s.doc.Blocks[blockIdx].Table, rIdx, cIdx)
+		cellBase := s.cellStartOffset(s.doc.Blocks[blockIdx].Table, tableCellKey{blockID, rIdx, cIdx})
 
 		if s.mouseMode == mouseSelNone || s.mouseOriginBlock != blockIdx || s.pressJustBegan {
 			s.pressJustBegan = false
@@ -2051,7 +2051,7 @@ func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element,
 	if st != nil && st.Dragging() && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
-		cellBase := tableCellStartOffset(s.doc.Blocks[blockIdx].Table, rIdx, cIdx)
+		cellBase := s.cellStartOffset(s.doc.Blocks[blockIdx].Table, tableCellKey{blockID, rIdx, cIdx})
 
 		if s.mouseMode == mouseSelNone || s.mouseOriginBlock != blockIdx || s.pressJustBegan {
 			s.pressJustBegan = false
@@ -2662,7 +2662,7 @@ func (s *Session) hitOffsetInTableBlock(idx int, b *model.Block, rowRect ui.Rect
 	if rIdx >= len(b.Table.Rows) || cIdx >= len(b.Table.Rows[rIdx]) {
 		return totalLen
 	}
-	base := tableCellStartOffset(b.Table, rIdx, cIdx)
+	base := s.cellStartOffset(b.Table, tableCellKey{b.ID, rIdx, cIdx})
 	cell := &b.Table.Rows[rIdx][cIdx]
 	cellPlain := cell.PlainText()
 	cellLen := utf8.RuneCountInString(cellPlain)

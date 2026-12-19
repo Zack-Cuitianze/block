@@ -309,17 +309,11 @@ func (s *Session) jumpToRange(idx, row, col, startRune, endRune int) bool {
 }
 
 func (s *Session) jumpToFindMatch(m findMatch) {
-	if table := s.doc.Blocks[m.BlockIdx].Table; table != nil {
-		offset := 0
-		for r, cells := range table.Rows {
-			for c, cell := range cells {
-				end := offset + utf8.RuneCountInString(cell.PlainText())
-				if m.StartRune >= offset && m.EndRune <= end {
-					s.jumpToRange(m.BlockIdx, r, c, m.StartRune-offset, m.EndRune-offset)
-					return
-				}
-				offset = end + 1 // Tab between cells, newline between rows.
-			}
+	b := &s.doc.Blocks[m.BlockIdx]
+	if b.Table != nil {
+		if row, col, lo, hi, ok := s.tableCellRange(b, m.StartRune, m.EndRune); ok {
+			s.jumpToRange(m.BlockIdx, row, col, lo, hi)
+			return
 		}
 	}
 	s.jumpToRange(m.BlockIdx, -1, -1, m.StartRune, m.EndRune)

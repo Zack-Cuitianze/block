@@ -1995,16 +1995,7 @@ func (s *Session) CollapseSelectionToEnd() {
 	}
 	_, b := s.orderedSelection()
 	s.SelectRange(b.Block, b.Offset, b.Block, b.Offset)
-	if b.Block >= 0 && b.Block < len(s.doc.Blocks) {
-		blk := &s.doc.Blocks[b.Block]
-		if blk.Kind == model.BlockTable && blk.Table != nil {
-			if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, b.Offset, b.Offset); ok {
-				s.tableActiveBlock = blk.ID
-				s.tableActiveRow = row
-				s.tableActiveCol = col
-			}
-		}
-	}
+	s.syncCollapsedTableCellFocus(b)
 }
 
 func (s *Session) SelectRange(startBlock, startOff, endBlock, endOff int) {

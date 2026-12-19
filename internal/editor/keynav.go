@@ -210,7 +210,7 @@ func (s *Session) caretWindowX(pos Position) float32 {
 	}
 	b := &s.doc.Blocks[pos.Block]
 	if b.Kind == model.BlockTable && b.Table != nil {
-		if row, col, _, _, ok := tableCellAtRuneRange(b.Table, pos.Offset, pos.Offset); ok {
+		if row, col, _, _, ok := s.tableCellRange(b, pos.Offset, pos.Offset); ok {
 			if cr, ok := s.tableCellRect(b.ID, row, col); ok {
 				return cr.X + cr.W*0.5
 			}
@@ -236,7 +236,7 @@ func (s *Session) columnFor(pos Position) float32 {
 func (s *Session) verticalStep(pos Position, dir int, x float32) (Position, bool) {
 	b := &s.doc.Blocks[pos.Block]
 	if b.Kind == model.BlockTable && b.Table != nil {
-		if row, _, _, _, ok := tableCellAtRuneRange(b.Table, pos.Offset, pos.Offset); ok {
+		if row, _, _, _, ok := s.tableCellRange(b, pos.Offset, pos.Offset); ok {
 			if nr := row + dir; nr >= 0 && nr < len(b.Table.Rows) {
 				return s.tableRowPositionAtX(pos.Block, nr, x, dir > 0, pos), true
 			}
@@ -289,7 +289,7 @@ func (s *Session) tableRowPositionAtX(idx, row int, x float32, top bool, fallbac
 		if _, c, ok := s.hitTableCellCoords(b.ID, x, rr.Y+rr.H*0.5); ok {
 			col = c
 		}
-	} else if fr, fc, _, _, ok := tableCellAtRuneRange(tbl, fallback.Offset, fallback.Offset); ok && fr >= 0 {
+	} else if fr, fc, _, _, ok := s.tableCellRange(b, fallback.Offset, fallback.Offset); ok && fr >= 0 {
 		col = fc
 	}
 	col = clampInt(col, 0, len(tbl.Rows[row])-1)
@@ -300,7 +300,7 @@ func (s *Session) tableRowPositionAtX(idx, row int, x float32, top bool, fallbac
 // on its first line when top, otherwise its last line.
 func (s *Session) tableCellOffsetAtX(idx, row, col int, x float32, top bool) int {
 	b := &s.doc.Blocks[idx]
-	base := tableCellStartOffset(b.Table, row, col)
+	base := s.cellStartOffset(b.Table, tableCellKey{b.ID, row, col})
 	cell := &b.Table.Rows[row][col]
 	cellPlain := cell.PlainText()
 	cellLen := utf8.RuneCountInString(cellPlain)
@@ -341,7 +341,8 @@ func (s *Session) navigateFromTableCell(idx, row, col int, e bui.RichEdge) bool 
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
 	}
-	tbl := s.doc.Blocks[idx].Table
+	b := &s.doc.Blocks[idx]
+	tbl := b.Table
 	if tbl == nil || len(tbl.Rows) == 0 {
 		return false
 	}
@@ -350,7 +351,8 @@ func (s *Session) navigateFromTableCell(idx, row, col int, e bui.RichEdge) bool 
 		if nr < 0 || nr >= len(tbl.Rows) {
 			return s.navigatePastBlock(idx, e)
 		}
-		fallback := Position{Block: idx, Offset: tableCellStartOffset(tbl, nr, min(col, len(tbl.Rows[nr])-1))}
+		key := tableCellKey{b.ID, nr, min(col, len(tbl.Rows[nr])-1)}
+		fallback := Position{Block: idx, Offset: s.cellStartOffset(tbl, key)}
 		s.placeCaret(s.tableRowPositionAtX(idx, nr, e.ColumnX, e.Dir > 0, fallback), e.Extend)
 		s.rememberColumn(e.ColumnX)
 		return true
@@ -361,7 +363,7 @@ func (s *Session) navigateFromTableCell(idx, row, col int, e bui.RichEdge) bool 
 		return s.navigatePastBlock(idx, e)
 	}
 	nr, nc := flat/cols, flat%cols
-	off := tableCellStartOffset(tbl, nr, nc)
+	off := s.cellStartOffset(tbl, tableCellKey{b.ID, nr, nc})
 	if e.Dir < 0 {
 		off += utf8.RuneCountInString(tbl.Rows[nr][nc].PlainText())
 	}
