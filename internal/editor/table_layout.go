@@ -62,52 +62,6 @@ type tableGridGeom struct {
 	textRunes      int
 }
 
-// Numeric columns often have no repeated cells. In the default macOS
-// font, decimal digits and basic Han share a small set of advances. Cache
-// adjacent pairs as well as single glyphs: Core Text kerns digits and
-// inserts spacing at digit/Han boundaries. Keep this cache per measurement.
-type tableAdvances map[[2]rune]struct{ width, height float32 }
-
-func (a tableAdvances) measure(text string, font ui.Font, minText, maxText float32) (float32, float32, bool) {
-	if len(text) > 48 || text == "" {
-		return 0, 0, false
-	}
-	var w, h float32
-	var prev rune
-	for _, ch := range text {
-		key := [2]rune{prev, ch}
-		v, ok := a[key]
-		if !ok {
-			if len(a) >= 512 || !(ch >= '0' && ch <= '9' || ch >= 0x4e00 && ch <= 0x9fff) {
-				return 0, 0, false
-			}
-			if prev == 0 {
-				v.width, v.height = ui.ShapeText(string(ch), font, 0).Size()
-			} else {
-				lead := [2]rune{0, prev}
-				g, ok := a[lead]
-				if !ok {
-					g.width, g.height = ui.ShapeText(string(prev), font, 0).Size()
-					a[lead] = g
-				}
-				v.width, v.height = ui.ShapeText(string(key[:]), font, 0).Size()
-				v.width -= g.width
-			}
-			a[key] = v
-		}
-		w += v.width
-		h = max(h, v.height)
-		prev = ch
-	}
-	// Use native measurement when accumulated float32 rounding could
-	// change the integer ceiling, except where the min/max already clamps it.
-	tolerance := float64(len(text)+2) * float64(math.Nextafter32(w, float32(math.Inf(1)))-w)
-	if w >= minText-.01 && w <= maxText+.01 && math.Abs(float64(w)-math.Round(float64(w))) <= tolerance {
-		return 0, 0, false
-	}
-	return w, h, true
-}
-
 func tableCellTextWeight(tbl *model.TableData, row, col int) int {
 	if tbl.IsHeaderCell(row, col) {
 		return theme.WeightControl
@@ -190,9 +144,9 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		// Status, category and numeric columns often repeat the same values.
 		// Share widths within one measurement pass, with font and zoom fixed.
 		var recent map[uint64]tableCellWidth
-		var advances tableAdvances
+		var advances bui.ShortTextAdvances
 		if runtime.GOOS == "darwin" && edFont == theme.DefaultEditorFontStack() && len(tbl.Rows)*cols >= 1024 {
-			advances = make(tableAdvances)
+			advances = make(bui.ShortTextAdvances)
 		}
 		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
 			cell := &tbl.Rows[r][c]
@@ -224,7 +178,9 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			var tw, th float32
 			fast := false
 			if plain && advances != nil && weight == theme.WeightRegular && prev.width == 0 {
-				tw, th, fast = advances.measure(text, fnt, tMinColW-2*tPadX-4, tMaxColW-2*tPadX-4)
+				tw, th, fast = advances.Measure(text, tMinColW-2*tPadX-4, tMaxColW-2*tPadX-4, func(value string) (float32, float32) {
+					return ui.ShapeText(value, fnt, 0).Size()
+				})
 			}
 			if !fast {
 				if plain {

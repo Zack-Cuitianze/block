@@ -2,6 +2,7 @@ package mindmap
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode"
 
 	"block/internal/theme"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -112,6 +114,7 @@ type nodeSize struct {
 // MeasureCache caches estimated or measured node sizes so repeated pan/zoom frames are O(1).
 type MeasureCache struct {
 	sizes        map[measureKey]nodeSize
+	advances     [3]bui.ShortTextAdvances
 	overrideID   int
 	overrideText string
 }
@@ -276,7 +279,26 @@ func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	if anchor != nil {
 		oldY = anchor.Y
 	}
+	if st.layoutCacheFontEpoch != fontEpoch {
+		clear(st.Measure.sizes)
+	}
+	// Keep custom measurers and export layouts on their own text path.
+	// The three live node levels have distinct typography.
+	if runtime.GOOS == "darwin" && nodeCount >= sceneIndexThreshold && hasTM {
+		var t *ui.Theme
+		switch v := tm.(type) {
+		case *ui.Context:
+			t = v.Theme()
+		case *ui.Painter:
+			t = v.Theme()
+		}
+		if t != nil && (t.Font == "" || t.Font == theme.DefaultUIFontStack()) {
+			st.Measure.advances[1] = make(bui.ShortTextAdvances)
+			st.Measure.advances[2] = make(bui.ShortTextAdvances)
+		}
+	}
 	bounds := ComputeLayout(st.Root, mode, tm, &st.Measure)
+	st.Measure.advances = [3]bui.ShortTextAdvances{}
 	if anchor != nil && st.CameraInit && !st.AutoFitPending && !st.fsAnimActive && st.Root.FindByID(anchor.ID) == anchor {
 		// Preserve the anchor's screen position and interpolate all other rows
 		// from their previous screen coordinates in the translated camera.
@@ -405,7 +427,7 @@ func (mc *MeasureCache) MeasureNodeSize(n *Node, tm TextMeasurer) (float32, floa
 	}
 	hasLink := strings.TrimSpace(n.Link) != ""
 	if mc == nil {
-		return estimateNodeSizeText(text, n.Depth, n.Task != nil || n.group, hasLink, tm)
+		return estimateNodeSizeText(text, n.Depth, n.Task != nil || n.group, hasLink, tm, nil)
 	}
 	if mc.sizes == nil {
 		mc.sizes = make(map[measureKey]nodeSize, 64)
@@ -422,7 +444,7 @@ func (mc *MeasureCache) MeasureNodeSize(n *Node, tm TextMeasurer) (float32, floa
 	if len(mc.sizes) > 8192 {
 		clear(mc.sizes)
 	}
-	w, h := estimateNodeSizeText(text, n.Depth, k.hasTask, hasLink, tm)
+	w, h := estimateNodeSizeText(text, n.Depth, k.hasTask, hasLink, tm, mc.advances[max(k.depth, 0)])
 	if tm != nil {
 		mc.sizes[k] = nodeSize{w: w, h: h}
 	}
@@ -482,20 +504,30 @@ func fallbackLineWidth(line string, sz float32) float32 {
 	return units * sz
 }
 
-func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm TextMeasurer) (float32, float32) {
-	lines := strings.Split(text, "\n")
+func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm TextMeasurer, advances bui.ShortTextAdvances) (float32, float32) {
+	lineCount := 0
 	sz := nodeFontSize(depth)
 	wt := nodeFontWeight(depth)
 	var textW float32
-	for _, line := range lines {
+	measure := func(value string) (float32, float32) {
+		return tm.MeasureText(0, ui.Span{Text: value, Size: sz, Weight: wt})
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		lineCount++
 		if line == "" {
 			continue
 		}
 		var lw float32
-		if tm != nil {
-			lw, _ = tm.MeasureText(0, ui.Span{Text: line, Size: sz, Weight: wt})
-		} else {
+		if tm == nil {
 			lw = fallbackLineWidth(line, sz)
+		} else {
+			var fast bool
+			if advances != nil {
+				lw, _, fast = advances.Measure(line, 0, math.MaxFloat32, measure)
+			}
+			if !fast {
+				lw, _ = measure(line)
+			}
 		}
 		if lw > textW {
 			textW = lw
@@ -523,7 +555,7 @@ func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm Text
 		minW = 54
 	}
 	w := max(float32(math.Ceil(float64(textW+padX))), minW)
-	h := nodeBaseHeight(depth) + float32(max(len(lines)-1, 0))*nodeLineHeight(depth)
+	h := nodeBaseHeight(depth) + float32(max(lineCount-1, 0))*nodeLineHeight(depth)
 	return w, h
 }
 
