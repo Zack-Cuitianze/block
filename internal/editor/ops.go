@@ -59,7 +59,7 @@ func (s *Session) isSingleCellTableSelection(idx int, a, b Position) bool {
 	if a.Offset == 0 && b.Offset >= rlen && s.tableActiveBlock != blk.ID {
 		return false
 	}
-	_, _, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset)
+	_, _, _, _, ok := s.tableCellRange(blk, a.Offset, b.Offset)
 	return ok
 }
 
@@ -172,7 +172,7 @@ func (s *Session) SelectedDoc() *model.Doc {
 		if blk.Kind == model.BlockTable && blk.Table != nil {
 			singleCellActive := s.tableActiveBlock == blk.ID && !s.hasWholeAtomicSelection()
 			if !whole || singleCellActive {
-				if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+				if row, col, relLo, relHi, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 					spans := sliceSpansForClipboard(blk.Table.Rows[row][col].Spans, relLo, relHi)
 					return &model.Doc{
 						Blocks:       []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Spans: spans, Dirty: true}},
@@ -278,7 +278,7 @@ func (s *Session) SelectedMarkdown() string {
 		if blk.Kind == model.BlockTable && blk.Table != nil {
 			singleCellActive := s.tableActiveBlock == blk.ID && !s.hasWholeAtomicSelection()
 			if !whole || singleCellActive {
-				if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+				if row, col, relLo, relHi, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 					spans := sliceSpansForClipboard(blk.Table.Rows[row][col].Spans, relLo, relHi)
 					return serializeInlineBlockMarkdown(spans, s.codec)
 				}
@@ -3834,7 +3834,12 @@ func (s *Session) selectionSpanRange(idx int, a, b Position) (int, int) {
 	if s.doc == nil || idx < a.Block || idx > b.Block {
 		return 0, 0
 	}
-	rlen := len([]rune(s.doc.Blocks[idx].PlainText()))
+	var rlen int
+	if s.doc.Blocks[idx].Kind == model.BlockTable {
+		rlen = s.blockSelectionLen(idx)
+	} else {
+		rlen = utf8.RuneCountInString(s.doc.Blocks[idx].PlainText())
+	}
 	start := 0
 	end := rlen
 	if idx == a.Block {
@@ -3863,12 +3868,21 @@ func (s *Session) visitSelectionSpanRanges(fn func(blk *model.Block, targetSpans
 			if blk.Table == nil {
 				continue
 			}
-			pos := 0
+			firstRow, pos := 0, 0
+			if g := s.tableGridGeoms[blk.ID]; g.cellOffsetsRev == s.docRev && len(g.cellOffsets) > 0 && len(g.cellOffsets) == len(blk.Table.Rows) {
+				firstRow = tableRowForOffset(g.cellOffsets, lo)
+				if len(g.cellOffsets[firstRow]) > 0 {
+					pos = g.cellOffsets[firstRow][0]
+				}
+			}
 			stopped := false
-			for rIdx := range blk.Table.Rows {
+			for rIdx := firstRow; rIdx < len(blk.Table.Rows) && pos < hi; rIdx++ {
 				row := blk.Table.Rows[rIdx]
 				for cIdx := range row {
-					cLen := len([]rune(row[cIdx].PlainText()))
+					if pos >= hi {
+						break
+					}
+					cLen := utf8.RuneCountInString(row[cIdx].PlainText())
 					cStart, cEnd := pos, pos+cLen
 					ovLo := max(lo, cStart) - cStart
 					ovHi := min(hi, cEnd) - cStart
@@ -3947,7 +3961,7 @@ func (s *Session) editSelectedSpans(change func(*[]model.Span, int, int, int)) b
 	s.visitSelectionSpanRanges(func(blk *model.Block, spans *[]model.Span, lo, hi, n int) bool {
 		if !changed {
 			if single && blk.Kind == model.BlockTable {
-				row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, z.Offset)
+				row, col, _, _, ok := s.tableCellRange(blk, a.Offset, z.Offset)
 				single = ok
 				if ok {
 					key = tableCellKey{BlockID: blk.ID, Row: row, Col: col}

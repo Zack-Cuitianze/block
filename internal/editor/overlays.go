@@ -786,7 +786,7 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 				return tbl, true, inVP(tbl)
 			}
 		} else if blk.Table != nil {
-			if row, col, relLo, relHi, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+			if row, col, relLo, relHi, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 				if _, cPlain, lay, origin, okL := s.tableCellTextLayout(blk, row, col); okL && lay != nil {
 					if rects := lay.SelectionRects(ui.TextInputRange{
 						Start: utf8RuneToUTF16(cPlain, relLo),
@@ -1050,11 +1050,10 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 			}
 			pl := bui.ResolvePlacement(spec, estW, barH, winW, winH)
 
-			bar := bui.ApplyPlacementMotion(
-				ui.Row(c.Key("selection-toolbar")).Absolute().Left(pl.X).Top(pl.Y).
-					Height(barH).PaddingX(padX).Gap(space2).AlignItems(ui.Center),
-				pl,
-			)
+			// Selection changes can move or reopen this bar on every key.
+			// Show it at its final bounds without scaling and repainting its shadow.
+			bar := ui.Row(c.Key("selection-toolbar")).Absolute().Left(pl.X).Top(pl.Y).
+				Height(barH).PaddingX(padX).Gap(space2).AlignItems(ui.Center)
 			if glassShell {
 				bui.GlassCapsuleSurface(bar)
 			} else {

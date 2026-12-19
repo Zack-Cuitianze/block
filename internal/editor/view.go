@@ -2752,19 +2752,22 @@ func (s *Session) rangeHasAnnotation(id model.BlockID, start, end int) bool {
 
 // tableCellFindBands 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
 func (s *Session) tableCellFindBands(blockIdx, cellBase, cellLen int) []bui.RichBand {
-	matches, first := s.findMatchesForBlock(blockIdx)
-	if len(matches) == 0 {
+	if !s.findOpen || len(s.findMatches) == 0 || cellLen <= 0 {
 		return nil
 	}
 	var out []bui.RichBand
 	pal := theme.Ocean()
-	for i, m := range matches {
+	for i := s.firstFindMatchEndingAfter(blockIdx, cellBase); i < len(s.findMatches); i++ {
+		m := s.findMatches[i]
+		if m.BlockIdx != blockIdx || m.StartRune >= cellBase+cellLen {
+			break
+		}
 		lo, hi := max(m.StartRune-cellBase, 0), min(m.EndRune-cellBase, cellLen)
 		if hi <= lo {
 			continue
 		}
 		band := bui.RichBand{Start: lo, End: hi, Fill: pal.FindMatch, Radius: theme.RadiusXS, TintOver: true}
-		if first+i == s.findCurrent {
+		if i == s.findCurrent {
 			band.Fill = pal.FindActive
 			band.Ring = pal.FindRing
 		}
@@ -3846,6 +3849,19 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					geom = g
 				}
 				frame.selLo, frame.selHi, _, frame.selected = s.blockSelectionSpanRange(idx)
+				firstCol, endCol := 0, cols
+				var colX []float32
+				var measured []tableCellWidth
+				if needHScroll && availGrid > 0 && (!bui.IsProbeEnabled() || forceVirtInTests) {
+					colX, firstCol, endCol = tableColumnWindow(colWidths, s.tableHScroll(id).X, availGrid)
+					if m := s.tableColCache[id].measured; len(m) == cols*len(tbl.Rows) {
+						measured = m
+					}
+				}
+				if colX != nil || geom.colX != nil {
+					geom.colX = colX
+					s.tableGridGeoms[id] = geom
+				}
 				grid.Children(func() {
 					numRows := len(tbl.Rows)
 					virtualize := (!s.embedded || s.readOnly) && numRows > 40 && (!bui.IsProbeEnabled() || forceVirtInTests)
@@ -3929,19 +3945,8 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							mountRow[s.jump.row] = true
 						}
 						if frame.selected && len(cellOffsets) == numRows {
-							rowForOffset := func(off int) int {
-								found := 0
-								for r := 0; r < numRows; r++ {
-									if len(cellOffsets[r]) > 0 && cellOffsets[r][0] <= off {
-										found = r
-									} else if len(cellOffsets[r]) > 0 {
-										break
-									}
-								}
-								return found
-							}
-							mountRow[rowForOffset(frame.selLo)] = true
-							mountRow[rowForOffset(frame.selHi)] = true
+							mountRow[tableRowForOffset(cellOffsets, frame.selLo)] = true
+							mountRow[tableRowForOffset(cellOffsets, frame.selHi)] = true
 						}
 					}
 
@@ -3970,7 +3975,29 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							})
 						}
 						rowEl.Children(func() {
+							skipStart := -1
 							for cIdx, colW := range colWidths {
+								// Keep the first cell as a row anchor. A wrapping cell
+								// can determine the row height even when it's offscreen.
+								if cIdx != 0 && (cIdx < firstCol || cIdx >= endCol) &&
+									!(s.tableActiveBlock == id && s.tableActiveRow == rIdx && s.tableActiveCol == cIdx) &&
+									!(s.jump.block == id && s.jump.row == rIdx && s.jump.col == cIdx) {
+									skip := cIdx >= len(row) || len(row[cIdx].Spans) == 0
+									if !skip && measured != nil {
+										m := measured[rIdx*cols+cIdx]
+										skip = m.singleLine && colW+0.5 >= m.width
+									}
+									if skip {
+										if skipStart < 0 {
+											skipStart = cIdx
+										}
+										continue
+									}
+								}
+								if skipStart >= 0 {
+									tableColumnSpacer(c, rIdx, skipStart, cIdx, colX)
+									skipStart = -1
+								}
 								if cIdx < len(row) {
 									cellBase := 0
 									if rIdx < len(cellOffsets) && cIdx < len(cellOffsets[rIdx]) {
@@ -3980,6 +4007,9 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 								} else {
 									tableGridCell(c, rIdx, cIdx, colW, needHScroll).Background(pal.Paper)
 								}
+							}
+							if skipStart >= 0 {
+								tableColumnSpacer(c, rIdx, skipStart, cols, colX)
 							}
 						})
 					}

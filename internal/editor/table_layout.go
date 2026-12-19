@@ -34,8 +34,9 @@ type cachedTableCols struct {
 // or native layouts. A new document revision (including undo or a paste)
 // can then reuse every unchanged cell, even inside a changed row.
 type tableCellWidth struct {
-	key   uint64
-	width float32
+	key        uint64
+	width      float32
+	singleLine bool
 }
 
 var tableWidthSeed = maphash.MakeSeed()
@@ -54,6 +55,7 @@ type tableGridGeom struct {
 	hasScreenY     bool
 	h              float32
 	rowH           []float32
+	colX           []float32 // fixed-width column starts, including a final end position
 	cellOffsetsRev uint64
 	cellOffsets    [][]int
 	textRunes      int
@@ -140,7 +142,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	if !sameTable || cached.docRev != s.docRev {
 		// Status, category and numeric columns often repeat the same values.
 		// Share widths within one measurement pass, with font and zoom fixed.
-		var recent map[uint64]float32
+		var recent map[uint64]tableCellWidth
 		measure := func(r, c int, prev tableCellWidth) tableCellWidth {
 			cell := &tbl.Rows[r][c]
 			weight := tableCellTextWeight(tbl, r, c)
@@ -151,22 +153,24 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 			// An edit normally needs one width. Start sharing only if it
 			// exposed an unmeasured tail behind a formerly wide cell.
 			if recent == nil && prev.width == 0 && len(tbl.Rows) >= 32 {
-				recent = make(map[uint64]float32)
+				recent = make(map[uint64]tableCellWidth)
 			}
-			if w := recent[key]; w != 0 {
-				return tableCellWidth{key: key, width: w}
+			if known, ok := recent[key]; ok {
+				return known
 			}
 			result := tableCellWidth{key: key, width: tMinColW}
 			text := cell.PlainText()
 			if text == "" {
+				result.singleLine = len(cell.Spans) == 0
 				return result
 			}
 			fnt := ui.Font{Family: edFont, Size: tFontSz, Weight: weight, LineHeight: lhFactor}
 			var lay *ui.TextLayout
 			// Width zero measures a single line without retaining a native
 			// typesetter per value. Keep the rich path for breaks and styling.
-			if len(cell.Spans) == 1 && cell.Spans[0] == (model.Span{Text: text}) &&
-				len(text) <= 512 && !strings.ContainsAny(text, "\t\r\n\v\f\u0085\u2028\u2029") {
+			plain := len(cell.Spans) == 1 && cell.Spans[0] == (model.Span{Text: text}) &&
+				len(text) <= 512 && !strings.ContainsAny(text, "\t\r\n\v\f\u0085\u2028\u2029")
+			if plain {
 				lay = ui.ShapeText(text, fnt, 0)
 			} else {
 				cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
@@ -174,14 +178,15 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				lay = ui.ShapeRichTextWith(spans, fnt, ui.TextShape{Width: 1e5})
 			}
 			if lay != nil {
-				tw, _ := lay.Size()
+				tw, th := lay.Size()
 				result.width = max(tMinColW, min(float32(math.Ceil(float64(tw)))+2*tPadX+4, tMaxColW))
+				result.singleLine = plain && result.width < tMaxColW && th <= tFontSz*lhFactor+1
 			}
 			if recent != nil {
 				if len(recent) >= 512 {
 					clear(recent)
 				}
-				recent[key] = result.width
+				recent[key] = result
 			}
 			return result
 		}
@@ -214,7 +219,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				n += min(cols, len(row))
 			}
 			if n >= 32 {
-				recent = make(map[uint64]float32)
+				recent = make(map[uint64]tableCellWidth)
 			}
 			if !metaMatch || len(cached.measured) != n {
 				cached.measured = make([]tableCellWidth, n)
@@ -368,6 +373,31 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	cached.fitWidths = slices.Clone(colWidths)
 	s.tableColCache[id] = cached
 	return colWidths, false
+}
+
+// Keep a small margin on either side of the viewport. The offsets also
+// locate unmounted cells for keyboard navigation and selection geometry.
+func tableColumnWindow(widths []float32, scrollX, viewport float32) (starts []float32, first, end int) {
+	starts = make([]float32, len(widths)+1)
+	for i, w := range widths {
+		starts[i+1] = starts[i] + w + bui.TableGridRuleWidth
+	}
+	scrollX = clampFloat32(scrollX, 0, max(0, starts[len(widths)]+bui.TableGridRuleWidth-viewport))
+	for first < len(widths) && starts[first+1] < scrollX {
+		first++
+	}
+	end = first
+	for end < len(widths) && starts[end] <= scrollX+viewport {
+		end++
+	}
+	return starts, max(0, first-2), min(len(widths), end+2)
+}
+
+type tableColumnSkipKey struct{ row, start int }
+
+func tableColumnSpacer(c *ui.Context, row, start, end int, x []float32) {
+	w := x[end] - x[start] - bui.TableGridRuleWidth
+	ui.Box(c.Key(tableColumnSkipKey{row, start})).Width(w).Shrink(0)
 }
 
 func tableGridCell(c *ui.Context, row, col int, width float32, fixedWidth bool) ui.Element {

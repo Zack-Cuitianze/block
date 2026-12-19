@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"block/internal/model"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -94,6 +95,17 @@ func (s *Session) blockTextRectValue(id model.BlockID) ui.Rect {
 }
 
 func (s *Session) tableCellRect(blockID model.BlockID, row, col int) (ui.Rect, bool) {
+	// Fixed-width rows stretch every cell to the same height. Use the row
+	// anchor even for a previously visible cell whose cached X is outdated.
+	if col > 0 {
+		if x := s.tableGridGeoms[blockID].colX; col+1 < len(x) {
+			if first, ok := s.tableCellRect(blockID, row, 0); ok {
+				first.X += x[col]
+				first.W = x[col+1] - x[col] - bui.TableGridRuleWidth
+				return first, true
+			}
+		}
+	}
 	g, ok := s.tableCellDocRects[tableCellKey{BlockID: blockID, Row: row, Col: col}]
 	if !ok || g.docRect.W <= 0 || g.docRect.H <= 0 {
 		return ui.Rect{}, false

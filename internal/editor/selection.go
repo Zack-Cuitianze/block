@@ -4,6 +4,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -128,7 +129,7 @@ func (s *Session) hasWholeAtomicSelection() bool {
 		// Selecting text inside a single active cell (e.g. Shift+Right across a 1x1 table cell)
 		// is an inline cell selection, not a whole-table atomic selection.
 		if s.tableActiveBlock == blk.ID && blk.Table != nil {
-			if _, _, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+			if _, _, _, _, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 				return false
 			}
 		}
@@ -149,7 +150,7 @@ func (s *Session) hasMultiCellTableSelection() bool {
 	if blk.Kind != model.BlockTable || blk.Table == nil {
 		return false
 	}
-	_, _, _, _, singleCell := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset)
+	_, _, _, _, singleCell := s.tableCellRange(blk, a.Offset, b.Offset)
 	return !singleCell
 }
 
@@ -1834,7 +1835,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			s.scheduleRebuild(c)
 			return
 		}
-		if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
+		if row, col, _, _, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 			s.tableActiveBlock = blk.ID
 			s.tableActiveRow = row
 			s.tableActiveCol = col
@@ -2505,6 +2506,50 @@ func (s *Session) hitTableCellCoords(blockID model.BlockID, wx, wy float32) (bes
 		}
 	}
 	return bestR, bestC, ok
+}
+
+// tableRowForOffset skips empty rows, which only contribute separators.
+func tableRowForOffset(offsets [][]int, off int) int {
+	lo, hi := 0, len(offsets)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		row := mid
+		for row >= lo && len(offsets[row]) == 0 {
+			row--
+		}
+		if row < lo || offsets[row][0] <= off {
+			lo = mid + 1
+		} else {
+			hi = row
+		}
+	}
+	for lo > 0 && len(offsets[lo-1]) == 0 {
+		lo--
+	}
+	return max(lo-1, 0)
+}
+
+// Use the live grid's rune offsets. During a paste or a structural edit the
+// grid may not yet exist, so keep the direct lookup for uncached tables.
+func (s *Session) tableCellRange(blk *model.Block, start, end int) (row, col, relLo, relHi int, ok bool) {
+	g := s.tableGridGeoms[blk.ID]
+	if blk.Table == nil || g.cellOffsetsRev != s.docRev || len(g.cellOffsets) != len(blk.Table.Rows) {
+		return tableCellAtRuneRange(blk.Table, start, end)
+	}
+	if start < 0 || end < start || end > g.textRunes || len(g.cellOffsets) == 0 {
+		return 0, 0, 0, 0, false
+	}
+	row = tableRowForOffset(g.cellOffsets, start)
+	offsets := g.cellOffsets[row]
+	col = sort.Search(len(offsets), func(i int) bool { return offsets[i] > start }) - 1
+	if col < 0 || col >= len(blk.Table.Rows[row]) {
+		return 0, 0, 0, 0, false
+	}
+	base := offsets[col]
+	if end-base > utf8.RuneCountInString(blk.Table.Rows[row][col].PlainText()) {
+		return 0, 0, 0, 0, false
+	}
+	return row, col, start - base, end - base, true
 }
 
 func buildTableCellOffsets(tbl *model.TableData) ([][]int, int) {
