@@ -197,23 +197,27 @@ func PastedImage(raw []byte, ext string) (Attachment, error) {
 	if len(raw) == 0 {
 		return Attachment{}, errors.New("feedback: pasted image is empty")
 	}
-	dir := tempDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	suffix := "." + strings.ToLower(ext)
+	if classifyExt(suffix) != KindImage {
+		return Attachment{}, errors.New("feedback: invalid pasted image extension")
+	}
+	att := Attachment{
+		ID:        newAttachmentID(),
+		Name:      "image-" + time.Now().Format("150405") + "-" + newAttachmentID()[:4] + "." + ext,
+		Kind:      KindImage,
+		OrigBytes: int64(len(raw)),
+		pasted:    true,
+	}
+	// A paste has no user-owned source file. Pick the upload bytes in memory
+	// and keep exactly one private file for preview, send and retry.
+	if err := att.saveCompressedImage(raw, suffix); err != nil {
 		return Attachment{}, err
 	}
-	path := filepath.Join(dir, "image-"+time.Now().Format("150405")+"-"+newAttachmentID()[:4]+"."+ext)
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		return Attachment{}, err
+	if !att.Temp {
+		if err := att.snapshot(bytes.NewReader(raw), suffix); err != nil {
+			return Attachment{}, err
+		}
 	}
-	att, err := Probe(path)
-	if err != nil {
-		_ = os.Remove(path)
-		return Attachment{}, err
-	}
-	// Probe copied (or compressed) the image into its own temp file.
-	if att.Temp && att.UploadPath != path {
-		_ = os.Remove(path)
-		att.Path = att.UploadPath
-	}
+	att.Path = att.UploadPath
 	return att, nil
 }

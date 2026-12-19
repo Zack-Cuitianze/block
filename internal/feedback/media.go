@@ -35,7 +35,7 @@ const (
 //   - 按扩展名（不区分大小写）分类：图片 png/jpg/jpeg/gif/webp/bmp/heic/tiff；视频 mp4/mov/m4v/webm/mkv/avi；其余为 KindFile。
 //   - 图片：仅 png/jpg/jpeg 尝试压缩（其余原样上传）。长边 > ImageMaxEdge 时等比缩小到 ImageMaxEdge（用 golang.org/x/image/draw 的 CatmullRom，已在 go.mod）；
 //     JPEG 要按 EXIF 方向摆正；不含透明像素的重编码为 JPEG 质量 85，含透明的重编码为 PNG。
-//     只有结果比原文件小才采用：写入临时目录，UploadPath 指向它，Temp=true，Name 的扩展名改成实际格式；否则 UploadPath=Path。
+//     仅采用比原文件小的压缩结果，并按实际格式更新扩展名。可上传的原件和压缩件均使用私有快照。
 //     解码失败不算错误，原样上传。原文件 > 64 MB 的图片不解码，原样上传。
 //   - 视频：解析 mp4/mov/m4v 的 moov→mvhd 得到时长（version 0 与 1 都要支持；moov 可能在文件尾，按 box 头跳读，不要整文件读进内存）；解析失败 Duration=0。
 //   - ID：随机 8 字节 hex。Name = filepath.Base。OrigBytes/Bytes 填实际大小。
@@ -83,11 +83,14 @@ func Probe(path string) (Attachment, error) {
 	switch att.Kind {
 	case KindImage:
 		if isCompressibleImageExt(ext) && origBytes > 0 && origBytes <= maxImageDecodeBytes {
-			if compressed, ok := compressImageAttachment(f, att.Name, origBytes); ok {
-				att.UploadPath = compressed.uploadPath
-				att.Name = compressed.name
-				att.Bytes = compressed.bytes
-				att.Temp = true
+			if raw, err := io.ReadAll(io.LimitReader(f, maxImageDecodeBytes+1)); err == nil && int64(len(raw)) == origBytes {
+				// Keep the exact bytes we inspected if compression doesn't help.
+				_ = att.saveCompressedImage(raw, ext)
+				if !att.Temp && origBytes <= att.LimitBytes() {
+					if err := att.snapshot(bytes.NewReader(raw), ext); err != nil {
+						return Attachment{}, err
+					}
+				}
 			}
 		}
 	case KindVideo:
@@ -100,44 +103,38 @@ func Probe(path string) (Attachment, error) {
 	// swapping the source path to a symlink/FIFO or editing/moving it before
 	// Send can never upload unexpected data or stall os.Open.
 	if !att.Temp && origBytes <= att.LimitBytes() {
-		if snapPath, snapBytes, err := snapshotAttachment(f, ext, att.LimitBytes()); err == nil {
-			att.UploadPath = snapPath
-			att.OrigBytes = snapBytes
-			att.Bytes = snapBytes
-			att.Temp = true
-		} else {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return Attachment{}, err
 		}
+		if err := att.snapshot(io.LimitReader(f, att.LimitBytes()+1), ext); err != nil {
+			return Attachment{}, err
+		}
+		att.OrigBytes = att.Bytes
 	}
 
 	return att, nil
 }
 
-func snapshotAttachment(f *os.File, ext string, maxBytes int64) (string, int64, error) {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return "", 0, err
-	}
+// snapshot takes a bounded source and publishes the path only after close.
+func (a *Attachment) snapshot(src io.Reader, ext string) error {
 	dir := tempDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", 0, err
+		return err
 	}
 	tmpFile, err := os.CreateTemp(dir, "fb-snap-*"+safeTempExt(ext))
 	if err != nil {
-		return "", 0, err
+		return err
 	}
 	tmpPath := tmpFile.Name()
 	_ = tmpFile.Chmod(0o600)
-	n, copyErr := io.Copy(tmpFile, io.LimitReader(f, maxBytes+1))
+	n, copyErr := io.Copy(tmpFile, src)
 	closeErr := tmpFile.Close()
-	if copyErr != nil {
+	if err := errors.Join(copyErr, closeErr); err != nil {
 		_ = os.Remove(tmpPath)
-		return "", 0, copyErr
+		return err
 	}
-	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return "", 0, closeErr
-	}
-	return tmpPath, n, nil
+	a.UploadPath, a.Bytes, a.Temp = tmpPath, n, true
+	return nil
 }
 
 func safeTempExt(ext string) string {
@@ -154,7 +151,7 @@ func safeTempExt(ext string) string {
 
 // Discard 删除本附件拥有的临时文件（Temp 为 true 时）；可重复调用。
 func (a Attachment) Discard() {
-	if !a.Temp || a.UploadPath == "" || a.UploadPath == a.Path {
+	if !a.Temp || a.UploadPath == "" || (a.UploadPath == a.Path && !a.pasted) {
 		return
 	}
 	_ = os.Remove(a.UploadPath)
@@ -192,33 +189,26 @@ func isCompressibleImageExt(ext string) bool {
 	return ext == ".png" || ext == ".jpg" || ext == ".jpeg"
 }
 
-type compressedImageResult struct {
-	uploadPath string
-	name       string
-	bytes      int64
-}
-
-func compressImageAttachment(r io.Reader, origName string, origBytes int64) (compressedImageResult, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r, maxImageDecodeBytes+1))
-	if err != nil || len(raw) == 0 || int64(len(raw)) > maxImageDecodeBytes {
-		return compressedImageResult{}, false
+func (a *Attachment) saveCompressedImage(raw []byte, ext string) error {
+	if !isCompressibleImageExt(ext) || len(raw) == 0 || len(raw) > maxImageDecodeBytes {
+		return nil
 	}
 
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 ||
 		cfg.Width > maxImageEdgeLimit || cfg.Height > maxImageEdgeLimit ||
 		int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
-		return compressedImageResult{}, false
+		return nil
 	}
 
 	img, format, err := image.Decode(bytes.NewReader(raw))
 	if err != nil || img == nil {
-		return compressedImageResult{}, false
+		return nil
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
-		return compressedImageResult{}, false
+		return nil
 	}
 
 	hasAlpha := imageHasAlpha(img)
@@ -248,45 +238,24 @@ func compressImageAttachment(r io.Reader, origName string, origBytes int64) (com
 	if hasAlpha {
 		outExt = ".png"
 		if err := png.Encode(&buf, outImg); err != nil {
-			return compressedImageResult{}, false
+			return nil
 		}
 	} else {
 		outExt = ".jpg"
 		if err := jpeg.Encode(&buf, outImg, &jpeg.Options{Quality: jpegEncodeQuality}); err != nil {
-			return compressedImageResult{}, false
+			return nil
 		}
 	}
 
 	encodedSize := int64(buf.Len())
-	if encodedSize <= 0 || encodedSize >= origBytes {
-		return compressedImageResult{}, false
+	if encodedSize <= 0 || encodedSize >= a.OrigBytes {
+		return nil
 	}
-
-	dir := tempDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return compressedImageResult{}, false
+	if err := a.snapshot(&buf, outExt); err != nil {
+		return err
 	}
-	tmpFile, err := os.CreateTemp(dir, "fb-*"+outExt)
-	if err != nil {
-		return compressedImageResult{}, false
-	}
-	tmpPath := tmpFile.Name()
-	_ = tmpFile.Chmod(0o600)
-	if _, err := tmpFile.Write(buf.Bytes()); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		return compressedImageResult{}, false
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return compressedImageResult{}, false
-	}
-
-	return compressedImageResult{
-		uploadPath: tmpPath,
-		name:       replaceExt(origName, outExt),
-		bytes:      encodedSize,
-	}, true
+	a.Name = replaceExt(a.Name, outExt)
+	return nil
 }
 
 func replaceExt(name, newExt string) string {

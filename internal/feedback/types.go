@@ -32,14 +32,15 @@ const (
 // compressed. UploadPath is the file that is actually sent.
 type Attachment struct {
 	ID         string
-	Path       string // the file the user picked
-	UploadPath string // compressed temp file, or Path when sent as-is
+	Path       string // user-picked file or clipboard snapshot
+	UploadPath string // private snapshot for every sendable attachment
 	Name       string // base name shown in the row and sent to the server
 	Kind       Kind
-	OrigBytes  int64         // size of Path
+	OrigBytes  int64         // input size before compression
 	Bytes      int64         // size of UploadPath
 	Duration   time.Duration // videos only; 0 when unknown
 	Temp       bool          // UploadPath is a temp file owned by this attachment
+	pasted     bool          // The clipboard snapshot is also Path, with no user file to protect.
 }
 
 // LimitBytes is the per-file size limit for this attachment's kind.
