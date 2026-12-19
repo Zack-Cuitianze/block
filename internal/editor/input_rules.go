@@ -185,26 +185,54 @@ func (s *Session) tryRollbackCurrencyMathOnCell(blockIdx, rIdx, cIdx int, key ta
 // computeEditInsertedRange computes the actual inserted rune range [insStart, insStart+insLen)
 // from oldText -> newText, even when replacing a longer selection with a shorter string.
 func computeEditInsertedRange(oldText, newText string, caretHint int) (insStart, insLen int) {
-	oldR := []rune(oldText)
-	newR := []rune(newText)
-	maxPref := min(len(oldR), len(newR))
-	if caretHint >= 0 && caretHint <= len(newR) && caretHint < maxPref {
-		maxPref = caretHint
+	prefix, _, inserted := editWindow(oldText, newText, caretHint)
+	return prefix, utf8.RuneCountInString(inserted)
+}
+
+// Compare bytes in the unchanged regions, then move both cuts to whole
+// runes. The prefix cap keeps an insertion in repeated text at its caret.
+func editWindow(oldText, newText string, maxPrefix int) (prefix, suffix int, inserted string) {
+	if !utf8.ValidString(oldText) {
+		oldText = string([]rune(oldText))
 	}
-	pref := 0
-	for pref < maxPref && oldR[pref] == newR[pref] {
-		pref++
+	if !utf8.ValidString(newText) {
+		newText = string([]rune(newText))
 	}
-	suf := 0
-	for suf < len(oldR)-pref && suf < len(newR)-pref && oldR[len(oldR)-1-suf] == newR[len(newR)-1-suf] {
-		suf++
+	lo := 0
+	for lo < len(oldText) && lo < len(newText) && oldText[lo] == newText[lo] {
+		lo++
 	}
-	insStart = pref
-	insLen = len(newR) - suf - pref
-	if insLen < 0 {
-		insLen = 0
+	for lo > 0 && lo < len(newText) && !utf8.RuneStart(newText[lo]) {
+		lo--
 	}
-	return insStart, insLen
+	prefix = utf8.RuneCountInString(newText[:lo])
+	if maxPrefix >= 0 && prefix > maxPrefix {
+		lo = runeOffsetToByteOffset(newText, maxPrefix)
+		prefix = maxPrefix
+	}
+	i, j := len(oldText), len(newText)
+	for i > lo && j > lo && oldText[i-1] == newText[j-1] {
+		i--
+		j--
+	}
+	for j < len(newText) && !utf8.RuneStart(newText[j]) {
+		j++
+	}
+	return prefix, utf8.RuneCountInString(newText[j:]), newText[lo:j]
+}
+
+// No single-letter or digit closes a Markdown delimiter, emoji shortcode
+// or typography rule. The currency rollback has already run at this point.
+// Keep the full rule scan for multi-rune commits, including IME and paste.
+func mayTriggerInputRule(text string, caret, count, inserted int) bool {
+	if inserted != 1 || caret <= 0 || caret > count {
+		return inserted > 0
+	}
+	if caret < count {
+		text = text[:runeOffsetToByteOffset(text, caret)]
+	}
+	last, _ := utf8.DecodeLastRuneInString(text)
+	return !unicode.IsLetter(last) && !unicode.IsDigit(last)
 }
 
 func (s *Session) recordRightStyleBias(blockID model.BlockID, isCell bool, cellKey tableCellKey, spans []model.Span, prevOff, newAnchor, newCaret int) {
@@ -1716,16 +1744,16 @@ func applySmartTypographyOnSpans(spans []model.Span, caretRune, insStart, insLen
 
 	// Single-character typing: ONLY match rules ending right at caret.
 	if insLen == 1 {
-		lineStart := curCaret
-		for lineStart > 0 && r[lineStart-1] != '\n' {
-			lineStart--
-		}
-		if inBT, inMath, inURL := inUnclosedLiteralContext(spans, r, curCaret); inBT || inMath || inURL || inUnclosedMarkdownLinkDest(r, lineStart, curCaret) {
-			return spans, caretRune, false
-		}
 		for _, rule := range smartTypoRules {
 			fl := len(rule.from)
 			if curCaret >= fl && runesEqual(r[curCaret-fl:curCaret], rule.from) {
+				lineStart := curCaret
+				for lineStart > 0 && r[lineStart-1] != '\n' {
+					lineStart--
+				}
+				if inBT, inMath, inURL := inUnclosedLiteralContext(spans, r, curCaret); inBT || inMath || inURL || inUnclosedMarkdownLinkDest(r, lineStart, curCaret) {
+					return spans, caretRune, false
+				}
 				start := curCaret - fl
 				if !isEscapedAt(r, start) && !spanProtectionAt(curSpans, start, curCaret) {
 					curSpans = replaceSpanRuneRange(curSpans, n, start, curCaret, rule.toStr)
@@ -2841,10 +2869,8 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	s.lastAutoConvert = nil
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
-	rDelta := len([]rune(newText)) - len([]rune(oldDraft))
-	if rDelta < 0 {
-		rDelta = -rDelta
-	}
+	newLen := utf8.RuneCountInString(newText)
+	rDelta := absInt(newLen - utf8.RuneCountInString(oldDraft))
 	batchCont := s.suppressUndo
 	if st, ok := s.tableInputs[key]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
@@ -2863,8 +2889,8 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 		cell.Spans = s.applyNextInsertStyleClear(cell.Spans, insStart, insLen, clearMask, clearBG)
 	}
 
-	beforeConvertSpans := cloneSpansSlice(cell.Spans)
-	beforeConvertCaret := clampInt(caret, 0, len([]rune(newText)))
+	var beforeConvertSpans []model.Span
+	beforeConvertCaret := clampInt(caret, 0, newLen)
 	converted := false
 	finalCaret := beforeConvertCaret
 	finalEdge := bui.RichCodeEdgeNone
@@ -2872,7 +2898,8 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	var nextClearBG bool
 	isMathConvert := false
 
-	if insLen > 0 {
+	if mayTriggerInputRule(newText, finalCaret, newLen, insLen) {
+		beforeConvertSpans = cloneSpansSlice(cell.Spans)
 		if nextSpans, nextCaret, ok := applyEmojiShortcodeOnSpans(cell.Spans, finalCaret); ok {
 			cell.Spans = nextSpans
 			finalCaret = nextCaret

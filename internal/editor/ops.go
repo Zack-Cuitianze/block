@@ -3752,8 +3752,7 @@ func sliceSpans(spans []model.Span, startRune, endRune int) []model.Span {
 	var out []model.Span
 	pos := 0
 	for _, sp := range spans {
-		r := []rune(sp.Text)
-		n := len(r)
+		n := utf8.RuneCountInString(sp.Text)
 		s0, s1 := pos, pos+n
 		pos = s1
 		if s1 <= startRune || s0 >= endRune {
@@ -3763,7 +3762,10 @@ func sliceSpans(spans []model.Span, startRune, endRune int) []model.Span {
 		hi := min(endRune-s0, n)
 		if lo < hi {
 			cp := sp
-			cp.Text = string(r[lo:hi])
+			if lo != 0 || hi != n || !utf8.ValidString(sp.Text) {
+				r := []rune(sp.Text)
+				cp.Text = string(r[lo:hi])
+			}
 			out = append(out, cp)
 		}
 	}
@@ -3777,20 +3779,20 @@ func applySpanTransform(spans []model.Span, startRune, endRune int, fn func(mode
 	var out []model.Span
 	pos := 0
 	for _, sp := range spans {
-		r := []rune(sp.Text)
-		n := len(r)
+		n := utf8.RuneCountInString(sp.Text)
 		s0, s1 := pos, pos+n
 		pos = s1
 		if s1 <= startRune || s0 >= endRune {
 			out = append(out, sp)
 			continue
 		}
-		if sp.ImageSrc != "" {
+		if sp.ImageSrc != "" || (startRune <= s0 && s1 <= endRune && utf8.ValidString(sp.Text)) {
 			out = append(out, fn(sp))
 			continue
 		}
 		lo := max(startRune-s0, 0)
 		hi := min(endRune-s0, n)
+		r := []rune(sp.Text)
 		if lo > 0 {
 			pre := sp
 			pre.Text = string(r[:lo])
@@ -4404,7 +4406,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 
 	// Only trigger auto-conversions when text was actually inserted (including shorter selection replacements),
 	// never on pure deletions (so Backspace/Delete never re-triggers formatting).
-	if insLen > 0 {
+	if mayTriggerInputRule(newText, caretHint, newLen, insLen) {
 		// Check immediate divider rule (---, －－－, ——; *** and ___ wait for space/Enter so ***bi*** works).
 		if b.Kind == model.BlockParagraph && isImmediateDivider(newText) {
 			s.insertDividerWithParagraph(idx, true)
@@ -4498,28 +4500,18 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 	if len(spans) == 0 {
 		return []model.Span{{Text: newText}}
 	}
-	oldR := []rune(oldText)
-	newR := []rune(newText)
-	maxPref := min(len(oldR), len(newR))
-	if caretHint >= 0 {
-		if len(newR) > len(oldR) {
-			if insStart := caretHint - (len(newR) - len(oldR)); insStart >= 0 && insStart < maxPref {
-				maxPref = insStart
-			}
-		} else if caretHint < maxPref {
-			maxPref = caretHint
-		}
+	if len(spans) == 1 && spans[0] == (model.Span{Text: oldText}) && utf8.ValidString(newText) {
+		return []model.Span{{Text: newText}}
 	}
-	pref := 0
-	for pref < maxPref && oldR[pref] == newR[pref] {
-		pref++
+	oldLen := utf8.RuneCountInString(oldText)
+	newLen := utf8.RuneCountInString(newText)
+	maxPref := caretHint
+	if caretHint >= 0 && newLen > oldLen {
+		maxPref = caretHint - (newLen - oldLen)
 	}
-	suf := 0
-	for suf < len(oldR)-pref && suf < len(newR)-pref && oldR[len(oldR)-1-suf] == newR[len(newR)-1-suf] {
-		suf++
-	}
-	oldEnd := len(oldR) - suf
-	inserted := string(newR[pref : len(newR)-suf])
+	pref, suf, inserted := editWindow(oldText, newText, maxPref)
+	oldEnd := oldLen - suf
+	inserted = strings.Clone(inserted)
 	// Editing inside a single inline-image span mutates its alt text in place instead of
 	// splitting one image into duplicate images.
 	{
@@ -4550,7 +4542,7 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 		}
 	}
 	left := sliceSpans(spans, 0, pref)
-	right := sliceSpans(spans, oldEnd, len(oldR))
+	right := sliceSpans(spans, oldEnd, oldLen)
 	var mid []model.Span
 	if inserted != "" {
 		// Inherit style of the span at insertion boundary if any.
@@ -4568,7 +4560,7 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 			template.Marks &^= model.MarkCode | model.MarkMath
 		}
 		// Typing at the end of a link keeps the surrounding style and exits the link.
-		if template.Link != "" && pref+suf == len(oldR) && (len(right) == 0 || right[0].Link != template.Link) {
+		if template.Link != "" && pref+suf == oldLen && (len(right) == 0 || right[0].Link != template.Link) {
 			template.Link = ""
 		}
 		// Never inherit inline image metadata onto newly typed text adjacent to an image.
@@ -4585,17 +4577,8 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 }
 
 func estimateCaretAfterEdit(oldText, newText string) int {
-	oldR := []rune(oldText)
-	newR := []rune(newText)
-	pref := 0
-	for pref < len(oldR) && pref < len(newR) && oldR[pref] == newR[pref] {
-		pref++
-	}
-	suf := 0
-	for suf < len(oldR)-pref && suf < len(newR)-pref && oldR[len(oldR)-1-suf] == newR[len(newR)-1-suf] {
-		suf++
-	}
-	return len(newR) - suf
+	start, inserted := computeEditInsertedRange(oldText, newText, -1)
+	return start + inserted
 }
 
 func isImmediateDivider(text string) bool {

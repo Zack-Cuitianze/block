@@ -600,9 +600,9 @@ func (s *RichInputState) virtualString() string {
 	if s.compose == "" {
 		return s.text
 	}
-	rs := []rune(s.text)
-	a, z := s.composeBaseBounds(len(rs))
-	return string(rs[:a]) + s.compose + string(rs[z:])
+	n := utf8.RuneCountInString(s.text)
+	a, z := s.composeBaseBounds(n)
+	return replaceRuneRange(s.text, n, a, z, s.compose)
 }
 
 func (s *RichInputState) virtualUTF16ToBaseRune(u16 int) int {
@@ -688,10 +688,15 @@ func (s *RichInputState) Selection() ui.TextInputSelection {
 		}
 	}
 	lo, hi := s.OrderedSelection()
+	start := runeToUTF16Off(s.text, lo)
+	end := start
+	if hi != lo {
+		end = runeToUTF16Off(s.text, hi)
+	}
 	return ui.TextInputSelection{
 		Range: ui.TextInputRange{
-			Start: runeToUTF16Off(s.text, lo),
-			End:   runeToUTF16Off(s.text, hi),
+			Start: start,
+			End:   end,
 		},
 		Reversed: s.caret < s.anchor,
 	}
@@ -896,8 +901,15 @@ func (s *RichInputState) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextIn
 	totalU := ui.UTF16Len(virt)
 	u0 := min(max(min(r.Start, r.End), 0), totalU)
 	u1 := min(max(max(r.Start, r.End), u0), totalU)
-	u0 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u0)])
-	u1 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u1)])
+	collapsed := u0 == u1
+	if u0 > 0 && u0 < totalU {
+		u0 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u0)])
+	}
+	if collapsed {
+		u1 = u0
+	} else if u1 < totalU {
+		u1 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u1)])
+	}
 	cr := lay.CaretAt(ui.TextCaretPosition{Index: u0, Affinity: ui.TextDownstream})
 	actual := ui.TextInputRange{Start: u0, End: u0}
 	w := float32(1)
@@ -938,10 +950,46 @@ func (s *RichInputState) replaceRunes(a, z int, ins string) {
 	s.replaceRunesWithCaret(a, z, ins, -1)
 }
 
+// The callers have already clamped and ordered the two rune offsets.
+// Locate them from the nearest end instead of copying both sides through
+// []rune for every keystroke and every preedit update.
+func replaceRuneRange(text string, n, a, z int, ins string) string {
+	if !utf8.ValidString(text) {
+		rs := []rune(text)
+		return string(rs[:a]) + ins + string(rs[z:])
+	}
+	offset := func(pos int) int {
+		if n == len(text) {
+			return pos
+		}
+		if pos > n/2 {
+			end := len(text)
+			for i := n; i > pos; i-- {
+				_, size := utf8.DecodeLastRuneInString(text[:end])
+				end -= size
+			}
+			return end
+		}
+		for i := range text {
+			if pos == 0 {
+				return i
+			}
+			pos--
+		}
+		return len(text)
+	}
+	start := offset(a)
+	end := start
+	if z != a {
+		end = offset(z)
+	}
+	return text[:start] + ins + text[end:]
+}
+
 func (s *RichInputState) replaceRunesWithCaret(a, z int, ins string, caretOverride int) {
-	rs := []rune(s.text)
-	a = clampRune(a, len(rs))
-	z = clampRune(z, len(rs))
+	n := utf8.RuneCountInString(s.text)
+	a = clampRune(a, n)
+	z = clampRune(z, n)
 	if a > z {
 		a, z = z, a
 	}
@@ -962,7 +1010,7 @@ func (s *RichInputState) replaceRunesWithCaret(a, z int, ins string, caretOverri
 	} else {
 		s.normalizeCodeEdge()
 	}
-	next := string(rs[:a]) + ins + string(rs[z:])
+	next := replaceRuneRange(s.text, n, a, z, ins)
 	newCaret := a + utf8.RuneCountInString(ins)
 	if caretOverride >= 0 {
 		newCaret = clampRune(caretOverride, utf8.RuneCountInString(next))
@@ -1005,6 +1053,11 @@ func (s *RichInputState) replaceRunesWithCaret(a, z int, ins string, caretOverri
 		s.normalizeCodeEdge()
 	}
 	s.edgeSyncedInChange = false
+	// The host can query the caret before the next frame rebuilds the
+	// display spans. Keep a plain input's layout in sync with its text.
+	if len(s.displaySpans) == 1 && s.displaySpans[0] == (ui.Span{Text: s.displayText}) {
+		s.displaySpans = []ui.Span{{Text: s.text}}
+	}
 	s.displayText = s.virtualString()
 }
 
