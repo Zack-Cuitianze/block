@@ -2725,9 +2725,10 @@ func (s *Session) cachedShapeBlock(
 	var layout *ui.TextLayout
 	if rich && len(spans) > 0 {
 		uiSpans := make([]ui.Span, 0, len(spans))
-		codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(fontSize)
+		pal := theme.Ocean()
+		style := newDisplaySpanStyle(fontSize, weight, fontFamily, &pal)
 		for _, sp := range spans {
-			u, _ := buildPureSpan(sp, fontSize, weight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u, _ := style.pure(sp)
 			uiSpans = append(uiSpans, u)
 		}
 		uiSpans = stabilizeSystemUICJKPunctBeforeFontChange(uiSpans, fontFamily)

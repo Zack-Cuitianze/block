@@ -2215,10 +2215,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	})
 }
 
-func inlineCodeStyle(baseSize float32) (fg, bg ui.Color, padX, padY, radius float32) {
-	pal := theme.Ocean()
-	fg = pal.InlineCodeFG
-	bg = pal.InlineCodeBG
+func inlineCodeMetrics(baseSize float32) (padX, padY, radius float32) {
 	scale := min(baseSize/16, 1)
 	padX = min(baseSize*0.2+0.8*scale, 7)
 	targetH := float32(math.Round(float64(baseSize + 5*scale)))
@@ -2305,14 +2302,22 @@ func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, baseFont string)
 	return out
 }
 
-// buildPureSpan converts a single model.Span into its layout-invariant ui.Span without
-// ever splitting spans on selection, find, or annotations (so PaddingX and ligatures never shift).
-func buildPureSpan(sp model.Span, baseSize float32, baseWeight int, codeFG, codeBG ui.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool) {
-	pal := theme.Ocean()
-	dark := pal.Dark
+// Resolve the theme and code font once per block, including when typing
+// changes every cached display run in a densely styled paragraph.
+func newDisplaySpanStyle(size float32, weight int, editorFont string, pal *theme.Palette) displaySpanStyle {
+	padX, padY, radius := inlineCodeMetrics(size)
+	return displaySpanStyle{
+		size: size, weight: weight, editorFont: editorFont, codeFont: resolvedCodeFont(),
+		dark: pal.Dark, accent: pal.Accent, link: pal.Link, codeFG: pal.InlineCodeFG, codeBG: pal.InlineCodeBG,
+		padX: padX, padY: padY, radius: radius,
+	}
+}
+
+// Keep the layout independent of selection, find matches and annotations.
+func (style *displaySpanStyle) pure(sp model.Span) (ui.Span, bool) {
 	u := ui.Span{Text: sp.Text}
 	if sp.Marks&model.MarkBold != 0 {
-		u.Weight = max(baseWeight, 600)
+		u.Weight = max(style.weight, 600)
 	}
 	if sp.Marks&model.MarkItalic != 0 {
 		u.Italic = true
@@ -2324,40 +2329,40 @@ func buildPureSpan(sp model.Span, baseSize float32, baseWeight int, codeFG, code
 		u.Strikethrough = true
 	}
 	if sp.Marks&model.MarkSuperscript != 0 {
-		u.Size = max(baseSize*0.72, 9)
-		u.BaselineShift = baseSize * 0.34
+		u.Size = max(style.size*0.72, 9)
+		u.BaselineShift = style.size * 0.34
 	} else if sp.Marks&model.MarkSubscript != 0 {
-		u.Size = max(baseSize*0.72, 9)
-		u.BaselineShift = -baseSize * 0.18
+		u.Size = max(style.size*0.72, 9)
+		u.BaselineShift = -style.size * 0.18
 	}
 	hasNamedBG := false
 	if sp.Marks&model.MarkCode != 0 {
-		u.Font = resolvedCodeFont()
-		u.Size = baseSize
+		u.Font = style.codeFont
+		u.Size = style.size
 		u.Weight = max(u.Weight, theme.WeightRegular)
-		u.Color = codeFG
-		u.Background = codeBG
-		u.Radius = codeRadius
-		u.PaddingX = codePadX
-		u.PaddingY = codePadY
+		u.Color = style.codeFG
+		u.Background = style.codeBG
+		u.Radius = style.radius
+		u.PaddingX = style.padX
+		u.PaddingY = style.padY
 	} else if sp.Marks&model.MarkMath != 0 {
-		u.Font = resolvedCodeFont()
+		u.Font = style.codeFont
 		u.Italic = true
-		u.Size = baseSize
+		u.Size = style.size
 		u.Weight = max(u.Weight, theme.WeightRegular)
-		u.Color = pal.Accent
-		u.Background = codeBG
-		u.Radius = codeRadius
-		u.PaddingX = codePadX
-		u.PaddingY = codePadY
+		u.Color = style.accent
+		u.Background = style.codeBG
+		u.Radius = style.radius
+		u.PaddingX = style.padX
+		u.PaddingY = style.padY
 	}
 	if sp.Link != "" {
-		u.Color = pal.Link
+		u.Color = style.link
 	}
-	if col, ok := theme.ResolveNamedFG(sp.FGColor, dark); ok {
+	if col, ok := theme.ResolveNamedFG(sp.FGColor, style.dark); ok {
 		u.Color = col
 	}
-	if bg, ok := theme.ResolveNamedBG(sp.BGColor, dark); ok {
+	if bg, ok := theme.ResolveNamedBG(sp.BGColor, style.dark); ok {
 		u.Background = bg
 		u.Radius = 3
 		hasNamedBG = true
@@ -2391,6 +2396,7 @@ type displaySpanStyle struct {
 	editorFont, codeFont         string
 	dark                         bool
 	accent, link, codeFG, codeBG ui.Color
+	padX, padY, radius           float32
 }
 
 type richDisplaySpanKey struct{}
@@ -2413,10 +2419,7 @@ func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight i
 			return displaySpans{plain: true, render: *cached, pure: *cached}
 		}
 	}
-	style := displaySpanStyle{
-		size: size, weight: weight, editorFont: editorFont, codeFont: resolvedCodeFont(), dark: pal.Dark,
-		accent: pal.Accent, link: pal.Link, codeFG: pal.InlineCodeFG, codeBG: pal.InlineCodeBG,
-	}
+	style := newDisplaySpanStyle(size, weight, editorFont, pal)
 	cached := ui.Local(owner, richDisplaySpanKey{}, func() richDisplaySpanCache { return richDisplaySpanCache{} })
 	if style == cached.style && slices.Equal(cached.source, b.Spans) {
 		return cached.runs
@@ -2425,16 +2428,16 @@ func cachedDisplaySpans(owner ui.Element, b *model.Block, size float32, weight i
 	// frame, and keep slices handed to the renderer immutable.
 	cached.source = slices.Clone(b.Spans)
 	cached.style = style
-	cached.runs = makeDisplaySpans(b, size, weight, editorFont)
+	cached.runs = style.displaySpans(b)
 	return cached.runs
 }
 
-func makeDisplaySpans(b *model.Block, size float32, weight int, editorFont string) displaySpans {
-	fg, bg, padX, padY, radius := inlineCodeStyle(size)
+func (style *displaySpanStyle) displaySpans(b *model.Block) displaySpans {
+	size, editorFont := style.size, style.editorFont
 	pure := make([]ui.Span, len(b.Spans))
 	var render []ui.Span
 	for i, sp := range b.Spans {
-		u, named := buildPureSpan(sp, size, weight, fg, bg, padX, padY, radius)
+		u, named := style.pure(sp)
 		pure[i] = u
 		// Only code painted by DrawRichDecorations needs a separate run
 		// without the chip background. Most text can share the same spans.
@@ -2462,26 +2465,26 @@ func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWe
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
+	pal := theme.Ocean()
+	style := newDisplaySpanStyle(baseSize, baseWeight, resolvedEditorFont(), &pal)
 	out := make([]ui.Span, 0, len(b.Spans))
 	for _, sp := range b.Spans {
-		u, _ := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		u, _ := style.pure(sp)
 		out = append(out, u)
 	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
+	return stabilizeSystemUICJKPunctBeforeFontChange(out, style.editorFont)
 }
 
-func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, baseSize float32, baseWeight int, codeFG, codeBG ui.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool) {
-	pal := theme.Ocean()
-	u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, style *displaySpanStyle, pal *theme.Palette) (ui.Span, bool) {
+	u, hasNamedBG := style.pure(sp)
 	if b != nil {
 		if !hasNamedBG {
-			if annCol, ok := s.annotationHighlightColor(b.ID, start, end, pal); ok {
+			if annCol, ok := s.annotationHighlightColor(b.ID, start, end, *pal); ok {
 				u.Background = annCol
 				u.Radius = max(u.Radius, 2)
 			}
 		}
-		if findCol, ok := s.findHighlightColor(idx, start, end, pal); ok {
+		if findCol, ok := s.findHighlightColor(idx, start, end, *pal); ok {
 			u.Background = findCol
 			u.Radius = max(u.Radius, 2)
 		}
@@ -2537,10 +2540,11 @@ type cachedCodePreview struct {
 }
 
 func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Block, baseSize float32, baseWeight int) {
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
+	pal := theme.Ocean()
+	style := newDisplaySpanStyle(baseSize, baseWeight, resolvedEditorFont(), &pal)
 	raw := make([]ui.Span, 0, len(b.Spans))
 	for _, sp := range b.Spans {
-		u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		u, hasNamedBG := style.pure(sp)
 		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !hasNamedBG {
 			u.Background = ui.Color{}
 		}
@@ -2649,7 +2653,7 @@ func (s *Session) buildInlineDiffDisplaySpans(idx int, b *model.Block, baseSize 
 		})
 	}
 
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
+	style := newDisplaySpanStyle(baseSize, baseWeight, resolvedEditorFont(), &pal)
 	spans := s.splitSpansForHighlights(idx, b.ID, b.Spans)
 	out := make([]ui.Span, 0, len(spans)+len(rewrites))
 	pos := 0
@@ -2664,13 +2668,13 @@ func (s *Session) buildInlineDiffDisplaySpans(idx int, b *model.Block, baseSize 
 			}
 		}
 		if inRewrite {
-			u, _ := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u, _ := style.pure(sp)
 			u.Strikethrough = true
 			u.Color = pal.Placeholder
 			u.Background = ui.Color{}
 			out = append(out, u)
 		} else {
-			u, _ := s.buildDisplaySpan(idx, b, sp, s0, s1, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u, _ := s.buildDisplaySpan(idx, b, sp, s0, s1, &style, &pal)
 			out = append(out, u)
 		}
 		pos = s1
@@ -2701,13 +2705,14 @@ func (s *Session) buildDisplaySpans(idx int, b *model.Block, baseSize float32, b
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
+	pal := theme.Ocean()
+	style := newDisplaySpanStyle(baseSize, baseWeight, resolvedEditorFont(), &pal)
 	spans := s.splitSpansForHighlights(idx, b.ID, b.Spans)
 	out := make([]ui.Span, 0, len(spans))
 	pos := 0
 	for _, sp := range spans {
 		n := len([]rune(sp.Text))
-		u, _ := s.buildDisplaySpan(idx, b, sp, pos, pos+n, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		u, _ := s.buildDisplaySpan(idx, b, sp, pos, pos+n, &style, &pal)
 		out = append(out, u)
 		pos += n
 	}

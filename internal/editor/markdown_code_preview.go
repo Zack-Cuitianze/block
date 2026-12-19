@@ -831,7 +831,7 @@ func (s *Session) renderMarkdownPreviewSpans(
 	}
 
 	edFont := resolvedEditorFont()
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(fontSize)
+	style := newDisplaySpanStyle(fontSize, weight, edFont, &pal)
 	raw := make([]ui.Span, 0, len(spans))
 	srcLinks := make([]string, 0, len(spans))
 	hasSafeLink := false
@@ -849,7 +849,7 @@ func (s *Session) renderMarkdownPreviewSpans(
 			// Non-external or unsafe links render as plain text (no local file embedding/opening).
 			eff.Link = ""
 		}
-		u, _ := buildPureSpan(eff, fontSize, weight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		u, _ := style.pure(eff)
 		if todoChecked {
 			u.Strikethrough = true
 			if eff.FGColor == "" && safeLink == "" && eff.Marks&(model.MarkCode|model.MarkMath) == 0 {

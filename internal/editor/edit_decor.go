@@ -184,7 +184,7 @@ func blockCodeRanges(b *model.Block, baseSize float32) []bui.RichCodeRange {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
-	_, _, padX, padY, radius := inlineCodeStyle(baseSize)
+	padX, padY, radius := inlineCodeMetrics(baseSize)
 	pal := theme.Ocean()
 	dark := pal.Dark
 	var out []bui.RichCodeRange
