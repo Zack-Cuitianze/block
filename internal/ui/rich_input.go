@@ -212,6 +212,7 @@ type RichInputState struct {
 
 	layKey       richLayoutKey
 	layout       *ui.TextLayout
+	flow         *richFlow
 	displayText  string
 	displaySpans []ui.Span
 	font         ui.Font
@@ -896,7 +897,6 @@ func (s *RichInputState) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextIn
 	if s.lastRect.W <= 0 {
 		return ui.Rect{}, ui.TextInputRange{}, false
 	}
-	lay := s.ensureLayout(s.lastRect.W)
 	virt := s.virtualString()
 	totalU := ui.UTF16Len(virt)
 	u0 := min(max(min(r.Start, r.End), 0), totalU)
@@ -910,6 +910,15 @@ func (s *RichInputState) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextIn
 	} else if u1 < totalU {
 		u1 = ui.UTF16Len(virt[:ui.UTF16ByteOffset(virt, u1)])
 	}
+	if f := s.flow; f != nil && u0 == u1 && f.width == s.lastRect.W {
+		// Between input and the next build a plain span is already current.
+		// Styled spans still describe the last frame until the host syncs them.
+		if f.text != virt && len(s.displaySpans) == 1 && s.displaySpans[0].Text == virt && virt != "" {
+			f.sync(virt, s.displaySpans, s.font, s.lastRect.W)
+		}
+		return f.caret(u0, ui.TextDownstream), ui.TextInputRange{Start: u0, End: u0}, true
+	}
+	lay := s.ensureLayout(s.lastRect.W)
 	cr := lay.CaretAt(ui.TextCaretPosition{Index: u0, Affinity: ui.TextDownstream})
 	actual := ui.TextInputRange{Start: u0, End: u0}
 	w := float32(1)
@@ -2557,6 +2566,15 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 	}
 
 	box.Children(func() {
+		if st.lastRect.W > 0 && st.align == ui.Start && len(codeRanges) == 0 &&
+			len(opts.Links) == 0 && len(bands) == 0 && canFlow(st.displayText, dispSpans) {
+			if st.layout != nil && st.layKey.text != st.displayText {
+				st.layout, st.layKey = nil, richLayoutKey{}
+			}
+			st.drawFlow(c, opts, caretPos, caretAlpha)
+			return
+		}
+		st.flow = nil
 		var rt ui.Element
 		if len(dispSpans) == 0 {
 			rt = ui.Text(c.Key("rt-empty"), "").PreserveSpaces().

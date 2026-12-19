@@ -1,0 +1,295 @@
+package ui
+
+import (
+	"math"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"block/internal/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+// Long editable paragraphs have two layout clients: painting and the native
+// input method. Keep their wrapped lines together, reusing the unchanged
+// prefix after each edit. The document and all indices remain one block.
+type richFlow struct {
+	text       string
+	spans      []ui.Span
+	font       ui.Font
+	width      float32
+	epoch      uint64
+	parts      []richFlowPart
+	longLines  bool
+	whole      bool
+	next       time.Time
+	total      int
+	end, units int
+	height     float32
+}
+
+type richFlowPart struct {
+	end, units int // exclusive UTF-8 and UTF-16 ends
+	bottom     float32
+	lookEnd    int
+	rows       []flowRow
+	sample     []ui.Span // includes lookahead at the soft wrap
+	lay        *ui.TextLayout
+}
+
+type flowRow struct{ local, top float32 }
+
+const (
+	flowWindow   = 1536
+	coreTextLong = 10240 // UTF-16 units, before Core Text changes spacing
+)
+
+func canFlow(text string, spans []ui.Span) bool {
+	if len(text) < 8192 || len(spans) == 0 || len(spans) > 128 {
+		return false
+	}
+	rest := text
+	for _, sp := range spans {
+		if sp.ObjectWidth != 0 || sp.PaddingX != 0 || sp.PaddingStart != 0 || sp.Background.A != 0 || !strings.HasPrefix(rest, sp.Text) {
+			return false
+		}
+		rest = rest[len(sp.Text):]
+	}
+	return len(rest) == 0
+}
+
+// Keep contextual scripts, non-BMP grapheme sequences and directional
+// controls on one full native layout. In particular, Core Text can choose
+// different line breaks for a mixture of emoji and CJK punctuation.
+func needsWholeParagraph(text string, long bool) bool {
+	for _, r := range text {
+		switch {
+		case r == '\n' && long:
+			return true
+		case r <= 0x036f, r >= 0x3000 && r <= 0x9fff, r >= 0xff01 && r <= 0xffef:
+		case r >= 0x2010 && r <= 0x2027, r >= 0x2030 && r <= 0x205e, r >= 0x2000 && r <= 0x200a:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func (f *richFlow) slice(start, end int) []ui.Span {
+	end = min(len(f.text), end)
+	for end < len(f.text) && !utf8.RuneStart(f.text[end]) {
+		end++
+	}
+	var spans []ui.Span
+	for _, sp := range f.spans {
+		n := len(sp.Text)
+		if start < n && end > 0 {
+			sp.Text = sp.Text[max(0, start):min(n, end)]
+			spans = append(spans, sp)
+		}
+		start -= n
+		end -= n
+		if end <= 0 {
+			break
+		}
+	}
+	return spans
+}
+
+func (f *richFlow) sync(text string, spans []ui.Span, font ui.Font, width float32) {
+	epoch := theme.FontEpoch()
+	same := f.width == width && f.font == font && f.epoch == epoch
+	if same && text == f.text && slices.Equal(spans, f.spans) {
+		return
+	}
+	total := ui.UTF16Len(text)
+	long := runtime.GOOS == "darwin" && total > coreTextLong
+	whole := needsWholeParagraph(text, long)
+	if !same || f.whole != whole || f.longLines != long {
+		*f = richFlow{width: width, font: font, epoch: epoch, longLines: long, whole: whole}
+	}
+	f.next = time.Time{}
+	oldLen := len(f.text)
+	f.text, f.spans, f.total = text, spans, total
+	f.end, f.units, f.height = 0, 0, 0
+	keep := 0
+	for _, part := range f.parts {
+		if part.end >= oldLen || part.end >= len(text) || part.lookEnd > len(text) ||
+			(long && total-part.units <= coreTextLong) ||
+			!slices.Equal(f.slice(f.end, part.lookEnd), part.sample) {
+			break
+		}
+		f.end, f.units, f.height = part.end, part.units, part.bottom
+		keep++
+	}
+	clear(f.parts[keep:])
+	f.parts = f.parts[:keep]
+}
+
+func (f *richFlow) extend() {
+	// Core Text changes spacing for paragraphs longer than 10,240
+	// UTF-16 units. Shape a window on the same side of that boundary,
+	// including the last one, without altering the font or the text.
+	remaining := f.total - f.units
+	window := min(flowWindow, remaining)
+	limit := remaining
+	if f.whole {
+		window = remaining
+	} else if f.longLines {
+		window = min(coreTextLong+1024, remaining)
+		if remaining > coreTextLong+512 {
+			limit = remaining - coreTextLong - 1
+		} else {
+			window = remaining
+		}
+	}
+	end := len(f.text)
+	if window < remaining {
+		end = f.end + ui.UTF16ByteOffset(f.text[f.end:], window)
+	}
+	sample := f.slice(f.end, end)
+	// Each retained layout owns only its slice, so a series of edits
+	// cannot pin a separate copy of the entire block per window.
+	if f.end > 0 || end < len(f.text) {
+		for i := range sample {
+			sample[i].Text = strings.Clone(sample[i].Text)
+		}
+	}
+	lay := ui.ShapeRichTextWith(sample, f.font, ui.TextShape{Width: f.width})
+	lines := lay.Lines()
+	units := remaining
+	lookEnd := end
+	if end < len(f.text) || limit < remaining {
+		// End only at a native soft wrap. Keep two rows of lookahead so the
+		// arbitrary sample boundary cannot change the last painted row.
+		k := min(len(lines)-2, sort.Search(len(lines), func(i int) bool { return lines[i].Start > limit })-1)
+		if k > 0 {
+			units = lines[k].Start
+			end = f.end + ui.UTF16ByteOffset(f.text[f.end:], units)
+			if k+2 < len(lines) {
+				lookEnd = f.end + ui.UTF16ByteOffset(f.text[f.end:], lines[k+2].Start)
+			}
+			lines = lines[:k]
+		} else {
+			end, lookEnd = len(f.text), len(f.text)
+			lay = ui.ShapeRichTextWith(f.slice(f.end, end), f.font, ui.TextShape{Width: f.width})
+			lines = lay.Lines()
+		}
+	}
+	if limit < remaining {
+		sample = f.slice(f.end, lookEnd)
+		for i := range sample {
+			sample[i].Text = strings.Clone(sample[i].Text)
+		}
+	}
+	f.units += units
+	f.end = end
+	// Accumulate in exactly the same order as the native full layout.
+	rows := make([]flowRow, len(lines))
+	for i, ln := range lines {
+		rows[i] = flowRow{local: ln.Rect.Y, top: f.height}
+		f.height += ln.Rect.H
+	}
+	f.parts = append(f.parts, richFlowPart{end: end, units: f.units, bottom: f.height, lay: lay, sample: sample, lookEnd: lookEnd, rows: rows})
+}
+
+func (f *richFlow) caret(pos int, aff ui.TextAffinity) ui.Rect {
+	for f.units <= pos && f.end < len(f.text) {
+		f.extend()
+	}
+	base := 0
+	for i, p := range f.parts {
+		if pos < p.units || pos == p.units && aff == ui.TextUpstream || i == len(f.parts)-1 {
+			r := p.lay.CaretAt(ui.TextCaretPosition{Index: pos - base, Affinity: aff})
+			k := sort.Search(len(p.rows), func(i int) bool { return p.rows[i].local >= r.Y })
+			if k < len(p.rows) {
+				r.Y = p.rows[k].top
+			} else {
+				r.Y = p.bottom
+			}
+			return r
+		}
+		base = p.units
+	}
+	return ui.Rect{}
+}
+
+func (f *richFlow) paint(p *ui.Painter, r ui.Rect, fg ui.Color) {
+	visible := p.Visible()
+	y := r.Y
+	for _, part := range f.parts {
+		if y >= visible.Y+visible.H {
+			break
+		}
+		bottom := r.Y + part.bottom
+		if bottom > visible.Y {
+			// Anchor the visible rows at their accumulated absolute top.
+			k := sort.Search(len(part.rows), func(i int) bool { return r.Y+part.rows[i].top >= visible.Y })
+			row := part.rows[min(k, len(part.rows)-1)]
+			origin := r.Y + row.top - row.local
+			p.Clip(ui.Rect{X: visible.X, Y: y, W: visible.W, H: bottom - y}, 0, func() {
+				p.TextLayout(part.lay, r.X, origin, fg)
+			})
+		}
+		y = bottom
+	}
+}
+
+func (s *RichInputState) drawFlow(c *ui.Context, opts RichInputOptions, pos int, alpha float32) {
+	if s.flow == nil {
+		s.flow = &richFlow{}
+	}
+	f := s.flow
+	f.sync(s.displayText, s.displaySpans, s.font, s.lastRect.W)
+	_, wh := c.Size()
+	u := -1
+	if pos >= 0 {
+		u = runeToUTF16Off(f.text, pos)
+	}
+	// Lay out the visible tail immediately and finish offscreen rows in
+	// small increments. While it settles the last measured height keeps
+	// the scroll anchor stable.
+	for f.end < len(f.text) && (f.height < wh-s.lastRect.Y || f.units <= u) {
+		f.extend()
+	}
+	now := c.Now()
+	if f.end < len(f.text) && !f.next.IsZero() && !now.Before(f.next) {
+		f.extend()
+		f.next = time.Time{}
+	}
+	h := f.height
+	if f.end < len(f.text) {
+		h = max(h+s.font.Size*s.font.LineHeight, s.lastRect.H)
+		if f.next.IsZero() {
+			f.next = now.Add(16 * time.Millisecond)
+		}
+		c.After(f.next.Sub(now))
+	}
+	box := ui.Box(c.Key("paragraph")).FillWidth().Height(max(opts.MinHeight, h)).AccessHidden(true)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 {
+			return
+		}
+		if r.W != f.width {
+			f.sync(s.displayText, s.displaySpans, s.font, r.W)
+			c.Invalidate()
+		}
+		vis := p.Visible()
+		for f.end < len(f.text) && f.height < vis.Y+vis.H-r.Y {
+			f.extend()
+		}
+		f.paint(p, r, opts.TextColor)
+		if pos >= 0 && alpha > 0 {
+			caret := f.caret(u, s.affinity)
+			h := float32(math.Round(float64(opts.FontSize * 1.125)))
+			x := caret.X - 1
+			if pos > 0 && caret.X > 1 {
+				x += 0.5
+			}
+			p.Fill(ui.Rect{X: r.X + x, Y: r.Y + caret.Y + (caret.H-h)*0.5, W: 2, H: h}, opts.CaretColor.Alpha(alpha), 1)
+		}
+	})
+}
