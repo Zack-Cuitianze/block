@@ -4319,11 +4319,13 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	}
 	defer s.reuseTextEditIndexes(idx, b, *b, s.docRev)
 	code := b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML
-	var insStart, insLen int
+	var edit inlineEdit
 
 	// Currency rollback (e.g. `$5&$10` typed char-by-char: digit immediately after `$5&$`).
-	if !code {
-		insStart, insLen = computeEditInsertedRange(oldText, newText, caretHint)
+	if code {
+		edit.newLen = utf8.RuneCountInString(newText)
+	} else {
+		edit = measureInlineEdit(oldText, newText, caretHint)
 		if rolledCaret, rolled := s.tryRollbackCurrencyMathOnBlock(idx, oldText, newText, caretHint); rolled {
 			s.selAnchor = Position{Block: idx, Offset: rolledCaret}
 			s.selHead = s.selAnchor
@@ -4332,20 +4334,25 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 		}
 	}
 
+	insStart, insLen := edit.start, edit.insertLen
 	clearMask, clearBG := s.consumeNextInsertGuard(b.ID, false, tableCellKey{}, insStart, insLen)
 	useRightBias := s.consumeRightStyleBias(b.ID, false, tableCellKey{}, insStart, insLen)
 	s.lastAutoConvert = nil
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.firstLineDeleteArmed = false
-	newLen := utf8.RuneCountInString(newText)
+	newLen := edit.newLen
 	batchCont := s.suppressUndo
 	if st, ok := s.richInputs[b.ID]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
 	}
 	undoKey := ""
-	if !batchCont && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") &&
-		absInt(newLen-utf8.RuneCountInString(oldText)) <= 4 {
-		undoKey = fmt.Sprintf("blk:%d:%d", b.ID, b.Kind)
+	if !batchCont && !strings.Contains(newText, "\n") && !strings.Contains(oldText, "\n") {
+		if code {
+			edit.oldLen = utf8.RuneCountInString(oldText)
+		}
+		if absInt(newLen-edit.oldLen) <= 4 {
+			undoKey = fmt.Sprintf("blk:%d:%d", b.ID, b.Kind)
+		}
 	}
 	s.pushTextUndo(idx, tableCellKey{}, undoKey, batchCont)
 
@@ -4358,7 +4365,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	}
 
 	// Preserve inline spans when editing text via rune diff.
-	b.Spans = spliceSpansByTextEditWithEdge(b.Spans, oldText, newText, caretHint, codeEdge)
+	b.Spans = edit.splice(b.Spans, oldText, newText, caretHint, codeEdge)
 	if useRightBias {
 		b.Spans = inheritRightSpanStyleOnInsert(b.Spans, insStart, insLen)
 	}
@@ -4448,6 +4455,10 @@ func spliceSpansByTextEdit(spans []model.Span, oldText, newText string) []model.
 }
 
 func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, caretHint int, codeEdge bui.RichCodeEdge) []model.Span {
+	return inlineEdit{}.splice(spans, oldText, newText, caretHint, codeEdge)
+}
+
+func (e inlineEdit) splice(spans []model.Span, oldText, newText string, caretHint int, codeEdge bui.RichCodeEdge) []model.Span {
 	if newText == "" {
 		return nil
 	}
@@ -4457,13 +4468,19 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 	if len(spans) == 1 && spans[0] == (model.Span{Text: oldText}) && utf8.ValidString(newText) {
 		return []model.Span{{Text: newText}}
 	}
-	oldLen := utf8.RuneCountInString(oldText)
-	newLen := utf8.RuneCountInString(newText)
-	maxPref := caretHint
-	if caretHint >= 0 && newLen > oldLen {
-		maxPref = caretHint - (newLen - oldLen)
+	if e.newLen == 0 {
+		// Standalone replacements only need a diff for styled text.
+		e = measureInlineEdit(oldText, newText, caretHint)
 	}
-	pref, suf, inserted := editWindow(oldText, newText, maxPref)
+	oldLen := e.oldLen
+	pref, suf, inserted := e.start, e.suffix, e.inserted
+	// In repeated text the caret can disambiguate which run should
+	// inherit formatting. Only repeat the diff if the cap changes it.
+	if caretHint >= 0 && e.newLen > oldLen {
+		if limit := caretHint - (e.newLen - oldLen); limit < 0 || pref > limit {
+			pref, suf, inserted = editWindow(oldText, newText, limit)
+		}
+	}
 	oldEnd := oldLen - suf
 	inserted = strings.Clone(inserted)
 	// Editing inside a single inline-image span mutates its alt text in place instead of

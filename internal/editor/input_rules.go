@@ -189,6 +189,23 @@ func computeEditInsertedRange(oldText, newText string, caretHint int) (insStart,
 	return prefix, utf8.RuneCountInString(inserted)
 }
 
+// Input rules, undo grouping and rich-text splicing inspect the same
+// edit. Keep their offsets in runes and scan the unchanged text once.
+type inlineEdit struct {
+	start, suffix, insertLen int
+	oldLen, newLen           int
+	inserted                 string
+}
+
+func measureInlineEdit(oldText, newText string, caret int) inlineEdit {
+	start, suffix, inserted := editWindow(oldText, newText, caret)
+	n := utf8.RuneCountInString(inserted)
+	return inlineEdit{
+		start: start, suffix: suffix, insertLen: n, inserted: inserted,
+		oldLen: utf8.RuneCountInString(oldText), newLen: start + n + suffix,
+	}
+}
+
 // Compare bytes in the unchanged regions, then move both cuts to whole
 // runes. The prefix cap keeps an insertion in repeated text at its caret.
 func editWindow(oldText, newText string, maxPrefix int) (prefix, suffix int, inserted string) {
@@ -2864,7 +2881,8 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 		return
 	}
 	defer s.reuseTextEditIndexes(blockIdx, b, *b, s.docRev)
-	insStart, insLen := computeEditInsertedRange(oldDraft, newText, caret)
+	edit := measureInlineEdit(oldDraft, newText, caret)
+	insStart, insLen := edit.start, edit.insertLen
 
 	// Currency rollback (e.g. `$5&$10` typed char-by-char: digit immediately after `$5&$`).
 	if rolledCaret, rolled := s.tryRollbackCurrencyMathOnCell(blockIdx, rIdx, cIdx, key, oldDraft, newText, caret); rolled {
@@ -2882,8 +2900,8 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	s.lastAutoConvert = nil
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 
-	newLen := utf8.RuneCountInString(newText)
-	rDelta := absInt(newLen - utf8.RuneCountInString(oldDraft))
+	newLen := edit.newLen
+	rDelta := absInt(newLen - edit.oldLen)
 	batchCont := s.suppressUndo
 	if st, ok := s.tableInputs[key]; ok && st != nil && st.InBatchContinuation() {
 		batchCont = true
@@ -2894,7 +2912,7 @@ func (s *Session) applyTableCellTextEdit(blockIdx, rIdx, cIdx int, newText strin
 	}
 	s.pushTextUndo(blockIdx, key, undoKey, batchCont)
 
-	cell.Spans = spliceSpansByTextEditWithEdge(cell.Spans, oldDraft, newText, caret, codeEdge)
+	cell.Spans = edit.splice(cell.Spans, oldDraft, newText, caret, codeEdge)
 	if useRightBias {
 		cell.Spans = inheritRightSpanStyleOnInsert(cell.Spans, insStart, insLen)
 	}
