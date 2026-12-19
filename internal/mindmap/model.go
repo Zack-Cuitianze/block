@@ -1211,23 +1211,30 @@ func parseInlineLink(s string) (text, link string) {
 
 // --- Fold State Preservation ---
 
-// applyFoldPaths preserves folded node states across re-parses using slash-joined text paths.
+// Preserve the persisted slash-joined keys without copying every prefix
+// at every level. Only folded nodes need to keep their own path.
 func captureFoldPaths(root *Node) map[string]bool {
 	out := make(map[string]bool)
 	if root == nil {
 		return out
 	}
-	var walk func(n *Node, prefix string)
-	walk = func(n *Node, prefix string) {
-		key := prefix + "/" + n.Text
+	var path []byte
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if !n.Folded && len(n.Children) == 0 {
+			return
+		}
+		start := len(path)
+		path = append(append(path, '/'), n.Text...)
 		if n.Folded {
-			out[key] = true
+			out[string(path)] = true
 		}
 		for _, ch := range n.Children {
-			walk(ch, key)
+			walk(ch)
 		}
+		path = path[:start]
 	}
-	walk(root, "")
+	walk(root)
 	return out
 }
 
@@ -1235,15 +1242,29 @@ func restoreFoldPaths(root *Node, paths map[string]bool) {
 	if root == nil || len(paths) == 0 {
 		return
 	}
-	var walk func(n *Node, prefix string)
-	walk = func(n *Node, prefix string) {
-		key := prefix + "/" + n.Text
-		if paths[key] && len(n.Children) > 0 && !n.Virtual {
+	// No descendant can match once its prefix is already as long as
+	// the longest saved path. Skip hashing intermediate lengths too.
+	lengths := make(map[int]bool)
+	longest := 0
+	for key := range paths {
+		lengths[len(key)] = true
+		longest = max(longest, len(key))
+	}
+	var path []byte
+	var walk func(*Node)
+	walk = func(n *Node) {
+		start := len(path)
+		if len(n.Children) == 0 || start+1+len(n.Text) > longest {
+			return
+		}
+		path = append(append(path, '/'), n.Text...)
+		if !n.Virtual && lengths[len(path)] && paths[string(path)] {
 			n.Folded = true
 		}
 		for _, ch := range n.Children {
-			walk(ch, key)
+			walk(ch)
 		}
+		path = path[:start]
 	}
-	walk(root, "")
+	walk(root)
 }

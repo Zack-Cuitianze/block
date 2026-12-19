@@ -339,10 +339,10 @@ func (st *BlockState) SyncSource(src string, cfg Config) {
 		return
 	}
 	st.beforeSelection, st.beforeSource = nil, ""
-	hadRoot := st.Root != nil
-	foldPaths := captureFoldPaths(st.Root)
-	if hadRoot {
+	var foldPaths map[string]bool
+	if st.Root != nil && len(st.sheets) > 0 {
 		st.saveViewport()
+		foldPaths = st.sheets[st.active].folds
 	}
 	activeKept := st.loadSheets(src)
 	root := ParseMarkdown(st.sheetSource())
