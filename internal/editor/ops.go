@@ -3707,7 +3707,12 @@ func normalizeSpans(spans []model.Span) []model.Span {
 	if len(spans) == 0 {
 		return nil
 	}
-	out := make([]model.Span, 0, len(spans))
+	return appendNormalizedSpans(make([]model.Span, 0, len(spans)), spans)
+}
+
+// The destination may be spans[:0] for an owned slice. Each merged run
+// is fully read before writing it back, and never grows in span count.
+func appendNormalizedSpans(out, spans []model.Span) []model.Span {
 	for i := 0; i < len(spans); {
 		if spans[i].Text == "" {
 			i++
@@ -3746,16 +3751,22 @@ func normalizeSpans(spans []model.Span) []model.Span {
 }
 
 func sliceSpans(spans []model.Span, startRune, endRune int) []model.Span {
+	return normalizeSpans(appendSpanSlice(nil, spans, startRune, endRune))
+}
+
+func appendSpanSlice(out, spans []model.Span, startRune, endRune int) []model.Span {
 	if startRune >= endRune {
-		return nil
+		return out
 	}
-	var out []model.Span
 	pos := 0
 	for _, sp := range spans {
+		if pos >= endRune {
+			break
+		}
 		n := utf8.RuneCountInString(sp.Text)
 		s0, s1 := pos, pos+n
 		pos = s1
-		if s1 <= startRune || s0 >= endRune {
+		if s1 <= startRune {
 			continue
 		}
 		lo := max(startRune-s0, 0)
@@ -3769,7 +3780,7 @@ func sliceSpans(spans []model.Span, startRune, endRune int) []model.Span {
 			out = append(out, cp)
 		}
 	}
-	return normalizeSpans(out)
+	return out
 }
 
 func applySpanTransform(spans []model.Span, startRune, endRune int, fn func(model.Span) model.Span) []model.Span {
@@ -4541,20 +4552,26 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 			}
 		}
 	}
-	left := sliceSpans(spans, 0, pref)
-	right := sliceSpans(spans, oldEnd, oldLen)
-	var mid []model.Span
+	// Keep undo's source immutable. A split may create two extra spans.
+	// Reserve the insertion point and normalize both sides in one pass.
+	merged := make([]model.Span, 0, min(len(spans)+2, pref+suf+1))
+	merged = appendSpanSlice(merged, spans, 0, pref)
+	at := len(merged)
+	if inserted != "" {
+		merged = append(merged, model.Span{})
+	}
+	split := len(merged)
+	merged = appendSpanSlice(merged, spans, oldEnd, oldLen)
 	if inserted != "" {
 		// Inherit style of the span at insertion boundary if any.
+		right := merged[split:]
 		template := model.Span{Text: inserted}
 		if codeEdge == bui.RichCodeEdgeInsideStart && len(right) > 0 && right[0].Marks&(model.MarkCode|model.MarkMath) != 0 {
 			template = right[0]
 			template.Text = inserted
-		} else if pref > 0 {
-			if prevSlice := sliceSpans(spans, pref-1, pref); len(prevSlice) > 0 {
-				template = prevSlice[0]
-				template.Text = inserted
-			}
+		} else if at > 0 {
+			template = merged[at-1]
+			template.Text = inserted
 		}
 		if codeEdge == bui.RichCodeEdgeAfter {
 			template.Marks &^= model.MarkCode | model.MarkMath
@@ -4567,13 +4584,14 @@ func spliceSpansByTextEditWithEdge(spans []model.Span, oldText, newText string, 
 		template.ImageSrc = ""
 		template.ImageTitle = ""
 		template.ImageAltEmpty = false
-		mid = []model.Span{template}
+		merged[at] = template
 	}
-	var merged []model.Span
-	merged = append(merged, left...)
-	merged = append(merged, mid...)
-	merged = append(merged, right...)
-	return normalizeSpans(merged)
+	if len(merged) == 0 {
+		return nil
+	}
+	out := appendNormalizedSpans(merged[:0], merged)
+	clear(merged[len(out):])
+	return out
 }
 
 func estimateCaretAfterEdit(oldText, newText string) int {

@@ -181,8 +181,15 @@ func PlainTextOfSpans(spans []Span) string {
 		return spans[0].Text
 	}
 	var b strings.Builder
-	for _, s := range spans {
-		b.WriteString(s.Text)
+	if len(spans) > 8 {
+		size := 0
+		for i := range spans {
+			size += len(spans[i].Text)
+		}
+		b.Grow(size)
+	}
+	for i := range spans {
+		b.WriteString(spans[i].Text)
 	}
 	return b.String()
 }
