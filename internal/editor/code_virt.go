@@ -20,10 +20,12 @@ const (
 // Lines measures the whole wrapped string in addition to laying out the
 // editable paragraphs. On long blocks use the text area's own measurements
 // instead, keeping the same growth limit and correcting newly wrapped rows.
-func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, overlay func(*ui.Painter, ui.Rect)) {
+func sizeCodeInput(c *ui.Context, ta ui.Element, code string, lineH float32, syncSel bool, overlay func(*ui.Painter, ui.Rect)) {
 	count := strings.Count(code, "\n") + 1
 	limit := max(500, count+9)
-	if count < codeVirtLineThreshold {
+	// On focus and selection restore the area reports a provisional height.
+	// Use the full initial measurement so focus scrolls to the right place.
+	if count < codeVirtLineThreshold && (len(code) < 8192 || syncSel || !ta.Focused()) {
 		ta.Lines(1, limit).DrawOver(overlay)
 		return
 	}
