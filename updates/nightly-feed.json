@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-19T18:16:23.083Z",
+  "updated_at": "2026-12-20T07:13:41.397Z",
   "latest_version": "1.0.1589",
   "latest_tag": "v1.0.1589",
   "releases": [
@@ -2924,23 +2924,39 @@
       "tag": "v1.0.1376",
       "published_at": "2026-12-17T07:54:41Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1376",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
-        "new": [],
+        "new": [
+          "新手引导：首次打开时用两页选好主题、显示方式和笔记文件夹，右侧预览实时变化，也可以跳过。新用户在所有系统上默认使用「玻璃」主题，并预装「留白」（原「素笺」）。",
+          "思维导图：鼠标停在「适配画布」上会临时缩到全图，用色块显示整体结构和节点数量，移开恢复原位，点击才真正适配。"
+        ],
         "improvements": [],
         "fixes": [
-          "Windows 更新：修复重启后仍停留在旧版本的问题。程序文件被短暂占用时会重试，增量替换失败后下次改用完整安装包。"
+          "Windows 更新：修复重启后仍停留在旧版本的问题。程序文件被短暂占用时会重试，增量替换失败后下次改用完整安装包。",
+          "新手引导：选择「留白」时，右侧预览改为顶栏、通高侧栏，以及右侧和底部留白的正文卡片。",
+          "新手引导：放大两页的预览窗口，用实际的标题栏、侧栏和编辑器显示主题与排版。",
+          "外观：素笺的色球改为显示真实的白底和石墨灰，刚装好的主题无需重启就能显示正确配色。",
+          "macOS：隐藏 Block 时同时收起速记和搜索小窗，避免残留小窗误唤起主窗口或干扰再次显示。",
+          "窗口：导图、媒体预览、AI、导出、页面历史和插件全屏页统一保留可拖动的四边，修复关闭导图教程时可能发生的崩溃。"
         ],
         "other": []
       },
       "en": {
         "highlights": "",
-        "new": [],
+        "new": [
+          "Getting started: A two-page guide on first launch sets your theme, display options and notes folder, with a live preview. New users start with Glass on every platform, and Vellum is preinstalled.",
+          "Mind map: resting the pointer on Fit canvas previews the whole map as plain blocks; move away to return, click to fit."
+        ],
         "improvements": [],
         "fixes": [
-          "Windows updates: Fixed an issue where restarting could reopen the old version. Block now retries temporary file locks and uses the full installer after a failed incremental replacement."
+          "Windows updates: Fixed an issue where restarting could reopen the old version. Block now retries temporary file locks and uses the full installer after a failed incremental replacement.",
+          "Getting started: The Vellum preview now uses the classic shell, with a title bar, a full-height sidebar, and a paper card inset on the right and bottom.",
+          "Getting started: Both steps now show a larger preview using Block’s title bar, sidebar and editor.",
+          "Appearance: Vellum samples now show its real white and graphite colors, and newly installed themes show correct colors without a restart.",
+          "macOS: Hide Quick Note and Search with Block so floating windows no longer bring back the workspace unexpectedly or interfere with restoring it.",
+          "Window: Drag any edge to move the window in full-window maps, media previews, AI, export, history and plugins. Fixed a possible crash when closing the map tutorial."
         ],
         "other": []
       },
