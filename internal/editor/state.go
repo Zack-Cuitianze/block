@@ -275,6 +275,9 @@ type Session struct {
 	lastPressLocal   ui.Point
 	lastPressScrollY float32
 	pressJustBegan   bool
+	pressSerial      uint64
+	codeClickSerial  uint64
+	codeClickRelease bool
 	// pointerHeld is the primary button's real state, from the scroll
 	// container's ObserveInput: a block input's own drag flag can stay set
 	// when its node is dropped before it sees the release.
@@ -439,16 +442,16 @@ type Session struct {
 	fileEmbeds map[model.BlockID]*fileEmbed
 
 	// MindMap block UI
-	mindMapStates            map[model.BlockID]*mindmap.BlockState
-	mindMapHistoryTarget     model.BlockID // hovered or fullscreen in the last rendered frame
-	mindMapCfg               mindmap.Config
-	mindMapCfgSet            bool
-	mindMapTutorialAutoShown bool
+	mindMapStates              map[model.BlockID]*mindmap.BlockState
+	mindMapHistoryTarget       model.BlockID // hovered or fullscreen in the last rendered frame
+	mindMapCfg                 mindmap.Config
+	mindMapCfgSet              bool
+	mindMapTutorialAutoShown   bool
 	onMindMapTutorialSeen      func()
 	onMindMapShortcutsSeen     func()
 	onMindMapExportThemeChange func(string)
 	mindMapAIHost              MindMapAIHost
-	onNotify                 func(msg, tone string)
+	onNotify                   func(msg, tone string)
 
 	// Callout block UI
 	calloutMenuBlock model.BlockID
@@ -547,18 +550,18 @@ type Session struct {
 	lastScrollPersistAt     time.Time
 	viewportWidth           float32
 	fullBodyW               float32 // full-width body for this frame; 0 keeps the standard column
-	viewportHeight       float32
-	editorRect           ui.Rect
-	scrollRect           ui.Rect
-	rootHandle           ui.Handle
-	detachedFocus        ui.Handle
-	frameRoot            ui.Element
-	frameTabChildFocused bool
-	toolbarRect          ui.Rect
-	overlayBtnRects      map[string]ui.Rect
-	overlayPanelRects    map[string]ui.Rect
-	annotRowHeights      map[string]float32
-	frameAnnotations     annotationFrame
+	viewportHeight          float32
+	editorRect              ui.Rect
+	scrollRect              ui.Rect
+	rootHandle              ui.Handle
+	detachedFocus           ui.Handle
+	frameRoot               ui.Element
+	frameTabChildFocused    bool
+	toolbarRect             ui.Rect
+	overlayBtnRects         map[string]ui.Rect
+	overlayPanelRects       map[string]ui.Rect
+	annotRowHeights         map[string]float32
+	frameAnnotations        annotationFrame
 	// Inline path link async probe cache, per-frame hover tooltip & context menu lock
 	pathProbeMu          sync.Mutex
 	pathProbeCache       map[pathProbeKey]pathProbeEntry

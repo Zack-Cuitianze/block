@@ -1295,6 +1295,8 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		s.lastReleaseMods = 0
 		s.lastReleaseValid = false
 		s.pressJustBegan = true
+		s.pressSerial++
+		s.codeClickRelease = false
 		s.pointerHeld = true
 		s.navCarry = false
 		return
@@ -1306,6 +1308,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 	}
 	if ev.Kind == ui.InputPointerUp && ev.Button == 0 {
 		s.pointerHeld = false
+		s.codeClickRelease = true
 		s.lastReleaseMods = ev.Mods
 		s.lastReleaseValid = true
 		if ev.Canceled {
@@ -2891,6 +2894,141 @@ func (s *Session) wordRangeAt(idx, off int) (int, int) {
 		hi++
 	}
 	return lo, hi
+}
+
+func (s *Session) rawPressClicks() int { return s.lastPressClicks }
+
+// restoreCodeClickSelection selects the word or line when a double-click's
+// second press landed on a code field the first press had just mounted.
+// That field is a new element, so its own click count restarts at 1 and the
+// native editor only places a caret. The correction runs once the press has
+// ended, after that caret placement, and leaves a selection the field already
+// made (a focused double-click) alone.
+func (s *Session) restoreCodeClickSelection(ta ui.Element, idx int) {
+	if ta == (ui.Element{}) || s.codeClickSerial == s.pressSerial || s.lastPressClicks < 2 || s.lastPressMods&ui.Shift != 0 {
+		return
+	}
+	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) || s.hasMultiBlockSelection() || s.canvasOwnsSelection() || ta.Composing() {
+		return
+	}
+	if !s.codeClickRelease || s.pointerHeld {
+		return
+	}
+	s.codeClickSerial = s.pressSerial
+	a, b := ta.TextSelection()
+	text := s.doc.Blocks[idx].Code
+	if s.lastPressClicks >= 3 {
+		if a != b {
+			w0, w1 := codeClickWord(text, a)
+			if a != w0 || b != w1 {
+				return
+			}
+		}
+		lo, hi := codeClickLine(text, a)
+		if hi > lo {
+			ta.SetTextSelection(lo, hi)
+			s.selAnchor = Position{Block: idx, Offset: lo}
+			s.selHead = Position{Block: idx, Offset: hi}
+		}
+		return
+	}
+	if a != b {
+		return
+	}
+	lo, hi := codeClickWord(text, a)
+	if hi <= lo {
+		return
+	}
+	ta.SetTextSelection(lo, hi)
+	s.selAnchor = Position{Block: idx, Offset: lo}
+	s.selHead = Position{Block: idx, Offset: hi}
+}
+
+// codeClickWord matches the code field's own word: letters, digits and
+// underscores stay together, and each Han ideograph or kana is its own word.
+func codeClickWord(text string, off int) (int, int) {
+	rs := []rune(text)
+	if len(rs) == 0 {
+		return 0, 0
+	}
+	n := len(rs)
+	i := clampInt(off, 0, n)
+	if i == n {
+		i--
+	}
+	cls := codeClickClassOf(rs[i])
+	if cls != clickClassWord && i > 0 && codeClickClassOf(rs[i-1]) == clickClassWord {
+		cls = clickClassWord
+	}
+	start, end := i, i
+	for end < n && rs[end] != '\n' && codeClickClassOf(rs[end]) == cls {
+		if end > start && cls == clickClassWord && (codeClickStandsAlone(rs[end-1]) || codeClickStandsAlone(rs[end])) {
+			break
+		}
+		end++
+	}
+	for start > 0 && rs[start-1] != '\n' && codeClickClassOf(rs[start-1]) == cls {
+		if start < end && cls == clickClassWord && (codeClickStandsAlone(rs[start-1]) || codeClickStandsAlone(rs[start])) {
+			break
+		}
+		start--
+	}
+	return start, end
+}
+
+func codeClickLine(text string, off int) (int, int) {
+	rs := []rune(text)
+	n := len(rs)
+	if n == 0 {
+		return 0, 0
+	}
+	i := clampInt(off, 0, n-1)
+	if rs[i] == '\n' && i > 0 {
+		i--
+	}
+	lo := i
+	for lo > 0 && rs[lo-1] != '\n' {
+		lo--
+	}
+	hi := i
+	for hi < n && rs[hi] != '\n' {
+		hi++
+	}
+	return lo, hi
+}
+
+type codeClickClass uint8
+
+const (
+	clickClassSpace codeClickClass = iota
+	clickClassPunct
+	clickClassWord
+)
+
+func codeClickClassOf(r rune) codeClickClass {
+	switch {
+	case codeClickWordRune(r):
+		return clickClassWord
+	case unicode.IsSpace(r):
+		return clickClassSpace
+	default:
+		return clickClassPunct
+	}
+}
+
+func codeClickWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+func codeClickStandsAlone(r rune) bool {
+	if r < 0x2e80 {
+		return false
+	}
+	switch r {
+	case 0x30fc, 0xff70:
+		return true
+	}
+	return codeClickWordRune(r) && (unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r))
 }
 
 func wordRuneCategory(r rune) uint8 {

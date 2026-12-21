@@ -116,17 +116,22 @@ type RichInputOptions struct {
 	ReadOnly          bool
 	SyncSelection     bool
 	FocusPending      bool
-	Anchor            int
-	Caret             int
-	Bands             []RichBand
-	Links             []RichLinkRange
-	CodeRanges        []RichCodeRange
-	CodeBG            ui.Color
-	CodeHoverBG       ui.Color
-	CodeEditBG        ui.Color
-	SelRange          [2]int
-	OpaqueRanges      [][2]int
-	HasChipBG         bool
+	// GestureClicks is the host's raw press count. The first click of a
+	// double-click mounts this field, and the toolkit then counts the next
+	// press as 1 because the element is new, so a double-click would only
+	// move the caret.
+	GestureClicks func() int
+	Anchor        int
+	Caret         int
+	Bands         []RichBand
+	Links         []RichLinkRange
+	CodeRanges    []RichCodeRange
+	CodeBG        ui.Color
+	CodeHoverBG   ui.Color
+	CodeEditBG    ui.Color
+	SelRange      [2]int
+	OpaqueRanges  [][2]int
+	HasChipBG     bool
 
 	// OnBounds reports the input box after layout.
 	OnBounds func(ui.Rect)
@@ -247,6 +252,7 @@ type RichInputState struct {
 	onEdge           func(RichEdge) bool
 	onOpenLink       func(url string)
 	onResolveCmdLink func(pt ui.Point, lay *ui.TextLayout, text string) string
+	gestureClicks    func() int
 
 	edgeSyncedInChange bool
 	blinkPos           int
@@ -1824,7 +1830,13 @@ func (s *RichInputState) handleInput(ev ui.InputEvent) bool {
 		s.pressMods = ev.Mods
 		s.pressLink = ""
 		s.pressLinkPending = false
-		if ev.Clicks == 1 && ev.Mods == ui.Cmd && s.onOpenLink != nil && !s.Composing() {
+		clicks := ev.Clicks
+		if s.gestureClicks != nil {
+			if n := s.gestureClicks(); n > clicks {
+				clicks = n
+			}
+		}
+		if clicks == 1 && ev.Mods == ui.Cmd && s.onOpenLink != nil && !s.Composing() {
 			s.pressLink = s.linkAtPoint(s.pressPt, true)
 			if s.pressLink == "" && s.onResolveCmdLink != nil {
 				s.pressLink = s.onResolveCmdLink(s.pressPt, s.currentLayout(), s.text)
@@ -1844,7 +1856,7 @@ func (s *RichInputState) handleInput(ev ui.InputEvent) bool {
 		pos := utf16ToRuneOff(s.text, cp.Index)
 		s.dragging = true
 		s.resetColumn()
-		s.dragUnit = min(max(ev.Clicks, 1), 3)
+		s.dragUnit = min(max(clicks, 1), 3)
 		switch s.dragUnit {
 		case 1:
 			s.moveCaretTo(pos, cp.Affinity, ev.Mods&ui.Shift != 0)
@@ -2700,6 +2712,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 	st.onEdge = opts.OnEdge
 	st.onOpenLink = opts.OnOpenLink
 	st.onResolveCmdLink = opts.OnResolveCmdLink
+	st.gestureClicks = opts.GestureClicks
 	if (st.pressLink != "" || st.pressLinkPending) && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
 		st.pressLink = ""
 		st.pressLinkPending = false

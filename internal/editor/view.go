@@ -2166,6 +2166,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 			},
 			SyncSelection: syncSel,
 			FocusPending:  s.focusPending,
+			GestureClicks: s.rawPressClicks,
 			Anchor:        s.selAnchor.Offset,
 			Caret:         s.selHead.Offset,
 			Bands:         bands,
@@ -3322,6 +3323,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				})
 				s.recordBlockTextLayoutBounds(id, ta)
 				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
+				s.restoreCodeClickSelection(ta, idx)
 				syncSel := s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx
 				var codeSelLo, codeSelHi int
 				hasCodeSel := false
@@ -4490,6 +4492,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				},
 				SyncSelection: syncSel,
 				FocusPending:  s.focusPending,
+				GestureClicks: s.rawPressClicks,
 				Anchor:        relA,
 				Caret:         relB,
 				Bands:         cellBands,
