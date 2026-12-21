@@ -494,6 +494,25 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 
 						pinned := s.collectPinnedVirtIndices(nBlocks)
 						cursor := 0
+						initialHeight := vi.totalHeight()
+						// A narrower layout can leave tall estimates behind. If rows
+						// shrink on mount, a spacer can land inside the viewport,
+						// even between two painted rows when one is pinned. Rebuild
+						// from the measured heights without waiting for more input.
+						drawGap := func(first int, height float32) {
+							gap := ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[first].ID})).FillWidth().Height(height)
+							if !s.embedded && height > 0 {
+								prev := gap.Bounds()
+								gap.Draw(func(_ *ui.Painter, r ui.Rect) {
+									view := s.scrollRect
+									// Stop retrying if neither layout nor measurements changed.
+									if r.Y < view.Y+view.H && r.Y+r.H > view.Y &&
+										(!nearDocRect(prev, r) || vi.totalHeight() != initialHeight) {
+										c.Invalidate()
+									}
+								})
+							}
+						}
 						emitGap := func(lo, hi int) {
 							curLen := len(s.doc.Blocks)
 							if hi > curLen {
@@ -504,7 +523,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 							h := vi.rangeHeight(lo, hi)
 							if h > 0 {
-								ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID})).FillWidth().Height(h)
+								drawGap(lo, h)
 							}
 						}
 						emitIdx := func(idx int) {
@@ -534,7 +553,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						vi.debtRoom = 0
 						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
 							vi.debtRoom = gapH - vi.debt
-							ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID})).FillWidth().Height(vi.debtRoom)
+							drawGap(cursor, vi.debtRoom)
 							cursor = visStart
 						} else if visStart > cursor {
 							cursor = visStart
