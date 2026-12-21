@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-20T07:13:41.397Z",
+  "updated_at": "2026-12-21T07:59:03.165Z",
   "latest_version": "1.0.1589",
   "latest_tag": "v1.0.1589",
   "releases": [
@@ -2682,23 +2682,59 @@
       "tag": "v1.0.1399",
       "published_at": "2026-12-18T09:21:47Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1399",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
-        "improvements": [],
+        "improvements": [
+          "macOS 菜单栏：移除 Block 菜单中的「打开官网」。",
+          "协同工作：教程按 Block 的界面语言显示中文或英文封面、操作画面和配音，两版均以 1080p 60 帧播放。",
+          "协同工作：新教程从内置入口演示分享笔记、实时合写和结束协同，支持 4K 播放。",
+          "新手引导：选好外观后直接选择笔记文件夹，完成时显示 Block 标志并淡入工作区。",
+          "新手引导：开启「窗口透明」后，预览窗口会透出多彩背景，不再是单一的蓝灰色。",
+          "新手引导：预览窗口后面换成多彩桌面，开启「窗口透明」后，侧栏会像真实窗口一样淡淡透出背后的颜色。",
+          "新手引导：选好外观后点「完成」直接结束并播放完成动效，笔记文件夹改为进入主界面后再选。",
+          "协同工作：默认启用，首次打开可选择在线播放或跳过演示，之后可随时回看。",
+          "顶栏：首次使用时「反馈」和「AI Agent」直接固定在顶栏，不再收进工具抽屉；思维导图介绍浮标不再遮挡菜单和提示。",
+          "界面细节：标签和说明文字最小改为 12px，更易看清；待办勾选框、数字角标、分隔线、间距和行高在各处保持一致。"
+        ],
         "fixes": [
-          "编辑器：用 Markdown 标记创建标题、列表等块后，立即按退格键不再还原原始标记。"
+          "编辑器：用 Markdown 标记创建标题、列表等块后，立即按退格键不再还原原始标记。",
+          "协同工作：访客网页和编辑器跟随各自浏览器的中英文偏好，补齐权限、重连和共享文件夹提示，并修复空文件夹重新加入笔记后仍显示为空的问题。",
+          "协同工作：共享笔记被移出文件夹或协同结束时，网页访客可以复制尚未同步的 Markdown 原文，中英文提示不会遮挡正文。",
+          "协同工作：修复 Block 更新后插件一直停在「启动中」的问题，内置主题同样受益。",
+          "协同工作：两条播放线路都不可用时，改用校验过的同语言视频从中断处继续播放。",
+          "启动：更快显示上次打开的笔记，减少大目录扫描造成的等待。",
+          "界面文案：协同提示、访客名称和导图新节点会跟随界面语言，英文大小写和译法已统一，读屏会念出控件的真实名称。",
+          "思维导图介绍：点击后直接在线播放短片，不再先下载，网络卡顿时自动换线路并从当前进度继续。"
         ],
         "other": []
       },
       "en": {
         "highlights": "",
         "new": [],
-        "improvements": [],
+        "improvements": [
+          "macOS menu bar: Removed Open Website from the Block menu.",
+          "Collaboration: The tutorial now follows your Block language for its cover, on-screen steps and narration. Both English and Chinese play in 1080p at 60 fps.",
+          "Collaboration: A new 4K tutorial shows how to share a note, edit together and end a session from the built-in panel.",
+          "Getting started: Choose a notes folder directly from appearance setup, then fade into the workspace with the Block logo.",
+          "Getting started: With Translucency on, the preview window now shows a multicolor backdrop instead of flat blue-gray.",
+          "Getting started: The preview window now sits on a multicolor desktop, and with Translucency on its sidebar softly picks up the colors behind it.",
+          "Onboarding: Done now finishes setup right away with the completion animation; pick your notes folder from the main window afterwards.",
+          "Collaboration: Enabled by default. Play or skip the inline demo on first use and replay it anytime.",
+          "Titlebar: Feedback and AI Agent are pinned for new users instead of sitting in the tool drawer. The mind map intro no longer covers menus or tooltips.",
+          "Interface details: labels and helper text are now at least 12px, and to-do checkboxes, count badges, dividers, spacing and line heights match across the app."
+        ],
         "fixes": [
-          "Editor: Pressing Backspace right after creating a heading, list, or other block no longer brings back the Markdown markers."
+          "Editor: Pressing Backspace right after creating a heading, list, or other block no longer brings back the Markdown markers.",
+          "Collaboration: The guest page and editor now follow each browser’s English or Chinese preference, including permission, reconnection and folder messages. Adding notes to an empty shared folder now refreshes the guest view.",
+          "Collaboration: Web guests can copy unsynced Markdown if a shared note is removed from a folder or a session ends. English and Chinese notices stay above the text.",
+          "Collaboration: Fixed the plugin staying on Starting after a Block update. Bundled themes get the same fix.",
+          "Collaboration: If both streaming sources fail, the tutorial now resumes from a verified copy in the same language.",
+          "Startup: Show the last open note sooner while large folders continue scanning.",
+          "Interface text: Collaboration messages, guest names, and new mind map nodes follow your language. English wording is consistent, and screen readers announce real control names.",
+          "Mind map intro: The film now streams as soon as you click it instead of downloading first, and switches source at the same position when the network stalls."
         ],
         "other": []
       },
