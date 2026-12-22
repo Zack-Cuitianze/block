@@ -117,6 +117,11 @@ func (s *Session) webViewFor(b *model.Block, spec WebSpec) ui.NativeWebView {
 	if s.webViews == nil {
 		s.webViews = make(map[model.BlockID]ui.NativeWebView)
 	}
+	// ForgetWebViews drops these maps together; make sure the per-block flags
+	// exist again before the first request after a window rebuild.
+	if s.webAsked == nil {
+		s.webAsked = make(map[model.BlockID]bool)
+	}
 	if wv, ok := s.webViews[b.ID]; ok && wv != nil {
 		// A window that goes full screen (or is hidden and shown again) can
 		// throw its native views away. Hand back a live one or ask the host
