@@ -1,8 +1,40 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-22T14:11:15.000Z",
-  "latest_version": "",
-  "latest_tag": "",
-  "releases": []
+  "updated_at": "2026-12-22T14:42:14.871Z",
+  "latest_version": "1.0.1491",
+  "latest_tag": "v1.0.1491",
+  "releases": [
+    {
+      "version": "1.0.1491",
+      "tag": "v1.0.1491",
+      "published_at": "2026-12-22T14:42:12Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1491",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Inline Web Block in notes: `web` fences render as live pages, expanded page view, URL policy.",
+          "Updater retargeted to the `Zack-Cuitianze/block` releases and feed."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1491/block-macos-arm64.dmg",
+          "size": 32228607,
+          "sha256": "29f51185679a7a940c0c7e654b468b501e2f13d365002c2ec368efea650f6e72"
+        }
+      ]
+    }
+  ]
 }
