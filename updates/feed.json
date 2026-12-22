@@ -1,10 +1,42 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-22T14:51:03.833Z",
-  "latest_version": "1.0.1493",
-  "latest_tag": "v1.0.1493",
+  "updated_at": "2026-12-22T14:52:50.807Z",
+  "latest_version": "1.0.1494",
+  "latest_tag": "v1.0.1494",
   "releases": [
+    {
+      "version": "1.0.1494",
+      "tag": "v1.0.1494",
+      "published_at": "2026-12-22T14:52:50Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1494",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Inline Web Block (```web fences render live pages inside the note)",
+          "Updater retargeted to this fork's release feed",
+          "Feed: https://raw.githubusercontent.com/Zack-Cuitianze/block/main/updates/feed.json"
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1494/block-macos-arm64.dmg",
+          "size": 32232507,
+          "sha256": "875d843d796b9e44a33942990b81f7312e9793c0c01e771479cfe668f12690dc"
+        }
+      ]
+    },
     {
       "version": "1.0.1493",
       "tag": "v1.0.1493",
@@ -27,14 +59,7 @@
           "Same Web Block feature set as v1.0.1491."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1493/block-macos-arm64.dmg",
-          "size": 32231903,
-          "sha256": "6babdf1a66befa3966002437c29929f5a66f35aed5d8a05a7a1fdf5df7bddcac"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1492",
