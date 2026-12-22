@@ -1,10 +1,38 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-22T14:42:14.871Z",
-  "latest_version": "1.0.1491",
-  "latest_tag": "v1.0.1491",
+  "updated_at": "2026-12-22T14:47:38.165Z",
+  "latest_version": "1.0.1492",
+  "latest_tag": "v1.0.1492",
   "releases": [
+    {
+      "version": "1.0.1492",
+      "tag": "v1.0.1492",
+      "published_at": "2026-12-22T14:47:37Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1492",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1492/block-macos-arm64.dmg",
+          "size": 32227407,
+          "sha256": "d237742791b1b3edb11466913a23f8ab324e45408dc6e9864623204f9af3b9b7"
+        }
+      ]
+    },
     {
       "version": "1.0.1491",
       "tag": "v1.0.1491",
@@ -27,14 +55,7 @@
           "Updater retargeted to the `Zack-Cuitianze/block` releases and feed."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1491/block-macos-arm64.dmg",
-          "size": 32228607,
-          "sha256": "29f51185679a7a940c0c7e654b468b501e2f13d365002c2ec368efea650f6e72"
-        }
-      ]
+      "assets": []
     }
   ]
 }
