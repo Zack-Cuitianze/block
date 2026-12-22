@@ -1,10 +1,41 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-22T14:47:38.165Z",
-  "latest_version": "1.0.1492",
-  "latest_tag": "v1.0.1492",
+  "updated_at": "2026-12-22T14:51:03.833Z",
+  "latest_version": "1.0.1493",
+  "latest_tag": "v1.0.1493",
   "releases": [
+    {
+      "version": "1.0.1493",
+      "tag": "v1.0.1493",
+      "published_at": "2026-12-22T14:51:03Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1493",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Fix: opening the app with a full-screen saved window no longer panics when a note contains a Web Block (web view request flags after window rebuild).",
+          "Same Web Block feature set as v1.0.1491."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1493/block-macos-arm64.dmg",
+          "size": 32231903,
+          "sha256": "6babdf1a66befa3966002437c29929f5a66f35aed5d8a05a7a1fdf5df7bddcac"
+        }
+      ]
+    },
     {
       "version": "1.0.1492",
       "tag": "v1.0.1492",
@@ -24,14 +55,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1492/block-macos-arm64.dmg",
-          "size": 32227407,
-          "sha256": "d237742791b1b3edb11466913a23f8ab324e45408dc6e9864623204f9af3b9b7"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1491",
