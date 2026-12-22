@@ -1954,7 +1954,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block")
+						c.OpenURL("https://github.com/Zack-Cuitianze/block")
 					}
 					fbIc := icons.MessageSquare
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -1965,7 +1965,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block/issues")
+						c.OpenURL("https://github.com/Zack-Cuitianze/block/issues")
 					}
 				})
 			})

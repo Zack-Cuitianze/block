@@ -1,0 +1,147 @@
+name: Web Block Release
+
+# Fork-only publishing pipeline for the custom Web Block build.
+# Every push to main builds a macOS arm64 DMG, publishes a GitHub release under this fork
+# and refreshes updates/feed.json so installed Web Block builds update from the fork.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'updates/feed.json'
+      - 'updates/nightly-feed.json'
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact version (x.y.z) to release; leave empty to auto-bump the patch version'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Publish the GitHub release and update the feed'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: webblock-release
+  cancel-in-progress: false
+
+env:
+  CGO_ENABLED: '0'
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  release:
+    name: Build macOS arm64 DMG and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Select release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: node scripts/release/webblock-version.mjs
+
+      - name: Setup Go
+        run: bash scripts/ci/setup-go.sh
+
+      - name: Cache Go modules
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/go-mod
+          key: webblock-go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: webblock-go-mod-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Go build
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/go-build
+          key: webblock-go-build-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: webblock-go-build-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache dmgbuild
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/dmgbuild-venv
+          key: webblock-dmgbuild-${{ runner.os }}-${{ runner.arch }}-1.6.5
+
+      - name: Build macOS arm64 DMG
+        env:
+          GOFLAGS: -trimpath
+          BLOCK_ARCHES: arm64
+          BLOCK_ARCH: arm64
+          BLOCK_DMGBUILD_VENV: ${{ runner.temp }}/dmgbuild-venv
+          BLOCK_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          BLOCK_RELEASE_CHANNEL: stable
+        run: |
+          set -euo pipefail
+          GOROOT="$(go env GOROOT)"
+          export GOROOT
+          test -s "$GOROOT/lib/wasm/wasm_exec.js"
+          node scripts/release/package-release.mjs
+          test -s dist/release/block-macos-arm64.dmg
+          ls -lh dist/release/block-macos-arm64.dmg
+
+      - name: Publish GitHub release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          Web Block custom build **${TAG}** — upstream v1.0.1490 plus the Web Block in-note page feature.
+
+          - Web Block: live web pages, local files / local sites and internet URLs rendered inside notes; expand in-note or in a separate window.
+          - Updates for this build are published on this fork. macOS arm64 only.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; replacing asset"
+            gh release upload "$TAG" dist/release/block-macos-arm64.dmg --clobber
+          else
+            gh release create "$TAG" dist/release/block-macos-arm64.dmg --title "Block Web Block ${TAG}" --notes-file release-notes.md
+          fi
+
+      - name: Update update feed
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node scripts/release/update-feed.mjs --sync-from-github --channel stable
+          node -e '
+            const fs = require("fs");
+            const feed = JSON.parse(fs.readFileSync("updates/feed.json", "utf8"));
+            if (feed.repo !== process.env.GH_REPO) throw new Error("feed repo " + feed.repo);
+            if (feed.latest_version !== process.env.VERSION) throw new Error("feed latest " + feed.latest_version + " expected " + process.env.VERSION);
+            if (!Array.isArray(feed.releases) || feed.releases.length === 0) throw new Error("empty feed");
+            console.log("feed ok:", feed.repo, feed.latest_version, feed.releases.length, "release(s)");
+          '
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/feed.json
+          if git diff --cached --quiet; then
+            echo "feed unchanged"
+          else
+            git commit -m "chore(release): sync update feed for ${TAG}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

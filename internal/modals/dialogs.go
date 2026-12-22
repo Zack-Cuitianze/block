@@ -165,7 +165,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 						Grow:     1,
 						Truncate: true,
 					}).Basis(0).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block")
+						c.OpenURL("https://github.com/Zack-Cuitianze/block")
 					}
 					privacyIcon := icons.ShieldCheck
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{

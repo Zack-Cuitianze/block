@@ -8,7 +8,7 @@ import { buildReleaseNotes, isExcludedCommit, listCommits, splitCommitNotes } fr
 import { isAncestor, resolveReleaseRange } from "./release-range.mjs";
 
 export const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-export const REPO = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || "eachann1024/block";
+export const REPO = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || "Zack-Cuitianze/block";
 
 export function gh(args, input) {
   return execFileSync("gh", args, {
