@@ -223,7 +223,11 @@ func (g *csvSheet) arrange() {
 	// pair by pair would make the ordering non-transitive.
 	numbers := make([]float64, len(g.rows))
 	for _, r := range g.order {
-		n, err := strconv.ParseFloat(g.value(r, col), 64)
+		value := g.value(r, col)
+		if value == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(value, 64)
 		if err != nil {
 			numbers = nil
 			break
@@ -231,13 +235,21 @@ func (g *csvSheet) arrange() {
 		numbers[r] = n
 	}
 	slices.SortStableFunc(g.order, func(a, b int) int {
-		if g.sort.Descending {
-			a, b = b, a
+		left, right := g.value(a, col), g.value(b, col)
+		// Missing fields and blank rows stay last in either direction.
+		if left == "" || right == "" {
+			return strings.Compare(right, left)
 		}
+		var result int
 		if numbers != nil {
-			return cmp.Compare(numbers[a], numbers[b])
+			result = cmp.Compare(numbers[a], numbers[b])
+		} else {
+			result = strings.Compare(left, right)
 		}
-		return strings.Compare(g.value(a, col), g.value(b, col))
+		if g.sort.Descending {
+			return -result
+		}
+		return result
 	})
 }
 
