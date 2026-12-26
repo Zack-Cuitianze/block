@@ -22,6 +22,9 @@ import (
 // The editor owns the bytes. The sheet only holds a projection of one
 // immutable snapshot, including edits that have not finished saving.
 type csvView struct {
+	ready            *csvSheet
+	target           *csvPoint
+	find             csvFind
 	source, noHeader bool
 	version          uint64
 	buffer           *codeed.Buffer
@@ -32,6 +35,10 @@ type csvView struct {
 }
 
 type csvSheet struct {
+	reveal           bool
+	generation       int
+	dragTarget       int
+	editHeader       int
 	rows             [][]string
 	starts           []int // record starts in the normalized source buffer
 	columns          []ui.TableColumn
@@ -53,9 +60,11 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 		return v.sheet
 	}
 	snap := buf.Snapshot()
-	var next *csvSheet
+	next := v.ready
+	v.ready = nil
 	if v.buffer != buf || v.version != snap.Version() {
 		v.buffer, v.version, v.pending = buf, snap.Version(), nil
+		next, v.target = nil, nil
 		switch {
 		case int64(snap.Len()) > files.PreviewLimit:
 			next = &csvSheet{tooLarge: true}
@@ -81,38 +90,51 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 	}
 	if next != nil {
 		next.header = len(next.rows) > 1 && !v.noHeader
-		if old := v.sheet; old != nil && len(next.columns) == len(old.columns) && len(next.rows) == len(old.rows) && len(next.rows) > 0 {
-			next.sort, next.list.Columns, next.expanded = old.sort, old.list.Columns, old.expanded
-			next.arrange()
-			if row, col, ok := old.activeCell(); ok {
-				if idx := slices.Index(next.order, row); idx >= 0 {
-					next.cursor = idx
-					next.selected.Add(idx)
-					id := strconv.Itoa(col)
-					next.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
-					next.list.ScrollIntoView(idx)
+		if old := v.sheet; old != nil && len(next.rows) > 0 {
+			next.expanded = old.expanded
+			if len(next.columns) == len(old.columns) {
+				next.list.Columns = old.list.Columns
+				if len(next.rows) == len(old.rows) {
+					next.sort = old.sort
 				}
 			}
+			next.arrange()
+			if v.target != nil {
+				next.choose(*v.target)
+			} else if row, col, ok := old.activeCell(); ok {
+				next.choose(csvPoint{row, col})
+			}
 		}
+		v.target = nil
+		v.find.sheet = nil
 		v.sheet = next
 	}
 	return v.sheet
 }
 
+const (
+	csvMaxFields  = 1_000_000
+	csvMaxRows    = 250_000
+	csvMaxColumns = 256
+)
+
 // MyGo virtualizes rows, but creates every column of each visible row.
 // Reject an oversized projection as a whole, never show a partial file.
 func parseCSVSheet(text string) *csvSheet {
+	return parseDelimitedSheet(text, ',')
+}
+
+func parseDelimitedSheet(text string, separator rune) *csvSheet {
 	base := len(text)
 	text = strings.TrimPrefix(text, "\ufeff")
 	base -= len(text)
 	// An extremely wide record allocates field offsets before Read returns.
 	// Bound that allocation even for a file consisting entirely of commas.
-	const maxFields = 1_000_000
-	const maxRows = 250_000
-	if strings.Count(text, ",") >= maxFields {
+	if strings.Count(text, string(separator)) >= csvMaxFields {
 		return &csvSheet{tooLarge: true}
 	}
 	r := csv.NewReader(strings.NewReader(text))
+	r.Comma = separator
 	r.FieldsPerRecord = -1
 	g := &csvSheet{cursor: -1}
 	cols, fields := 0, 0
@@ -123,7 +145,7 @@ func parseCSVSheet(text string) *csvSheet {
 		// them without interpreting newlines inside a quoted field as rows.
 		skipped := text[offset:r.InputOffset()]
 		for len(skipped) > 0 && (skipped[0] == '\n' || strings.HasPrefix(skipped, "\r\n")) {
-			if len(g.rows) >= maxRows {
+			if len(g.rows) >= csvMaxRows {
 				return &csvSheet{tooLarge: true}
 			}
 			g.starts = append(g.starts, base+int(offset))
@@ -145,7 +167,7 @@ func parseCSVSheet(text string) *csvSheet {
 		}
 		cols = max(cols, len(row))
 		fields += len(row)
-		if cols > 256 || fields > maxFields || len(g.rows) >= maxRows {
+		if cols > csvMaxColumns || fields > csvMaxFields || len(g.rows) >= csvMaxRows {
 			return &csvSheet{tooLarge: true}
 		}
 		g.starts = append(g.starts, base+int(offset))
@@ -222,6 +244,8 @@ func (g *csvSheet) arrange() {
 	if len(g.order) == len(g.rows)-start && g.applied == g.sort {
 		return
 	}
+	g.generation++
+	g.dragTarget = -1
 	g.applied = g.sort
 	g.selected.Clear()
 	g.cursor = -1
@@ -276,19 +300,18 @@ func (g *csvSheet) arrange() {
 	})
 }
 
-func (g *csvSheet) copy(svc ui.Services) {
-	ids := g.list.SelectedColumns()
+func (g *csvSheet) copy(svc ui.Services) string {
+	cols := g.selectedCols()
 	rows := slices.Sorted(g.selected.All())
-	if len(rows) == 0 || len(ids) == 0 {
-		return
-	}
-	cols := make([]int, len(ids))
-	for i, id := range ids {
-		cols[i], _ = strconv.Atoi(id)
+	if len(rows) == 0 || len(cols) == 0 {
+		return ""
 	}
 	if len(rows) == 1 && len(cols) == 1 {
-		svc.WriteClipboard(g.value(g.order[rows[0]], cols[0]))
-		return
+		value := g.value(g.order[rows[0]], cols[0])
+		if !strings.ContainsAny(value, "\n\t") {
+			svc.WriteClipboard(value)
+			return value
+		}
 	}
 	var out strings.Builder
 	w := csv.NewWriter(&out)
@@ -298,10 +321,33 @@ func (g *csvSheet) copy(svc ui.Services) {
 		for i, col := range cols {
 			record[i] = g.value(g.order[r], col)
 		}
-		_ = w.Write(record)
+		if len(record) == 1 && record[0] == "" {
+			// A blank last line is otherwise indistinguishable from a
+			// terminating newline when pasted into another range.
+			w.Flush()
+			out.WriteString("\"\"\n")
+		} else {
+			_ = w.Write(record)
+		}
 	}
 	w.Flush()
-	svc.WriteClipboard(strings.TrimSuffix(out.String(), "\n"))
+	text := strings.TrimSuffix(out.String(), "\n")
+	svc.WriteClipboard(text)
+	return text
+}
+
+func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
+	text := g.copy(svc)
+	if text == "" {
+		return
+	}
+	if strings.ReplaceAll(svc.ReadClipboard(), "\r\n", "\n") != text {
+		if s.OnNotify != nil {
+			s.OnNotify(theme.Tr("无法写入剪贴板，选区内容已保留。", "Could not copy to the clipboard. Cells were kept."), "error")
+		}
+		return
+	}
+	s.csvAction(g, csvClear, g.point(), true)
 }
 
 func (s *TabSurface) renderCSV(c *ui.Context) {
@@ -323,7 +369,19 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		bui.EmptyStage(c, pal.Paper, theme.EmptyActionWidth, func() { bui.EmptyLead(c, msg) })
 		return
 	}
+	if g.editHeader > 0 {
+		g.header = false
+		g.arrange()
+		g.choose(csvPoint{0, g.editHeader - 1})
+		if e := s.startCSVEdit(g); e != nil {
+			e.header = true
+		} else {
+			g.header = true
+		}
+		g.editHeader = 0
+	}
 	g.arrange()
+	s.csvMenus(g, c.Services())
 	g.list.CellsStyle = ui.CellsStyle{Cell: pal.SelectionBG, CellText: pal.SelectionFG, Row: pal.Accent.Alpha(0.05), Stripe: pal.Text.Alpha(0.022)}
 	g.list.HeaderCell = func(cell ui.Element, col int) {
 		cell.Background(pal.Shell).BorderWidth(0, 1, 0, 0).BorderColor(pal.Hairline)
@@ -339,16 +397,36 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 	})
 	stage.Children(func() {
+		s.renderCSVTools(c, g)
 		var activeBounds ui.Rect
+		hoverRow := -1
+		canDrag := !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
+
 		table := ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), func(row, col int) {
 			rec := g.order[row]
 			box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
+			if canDrag && rec == g.dragTarget {
+				box.Background(pal.Accent.Alpha(0.15))
+			}
 			if col == 0 {
+				if canDrag {
+					grip := ui.Box(c).Absolute().Left(theme.Space2).Top(0).Bottom(0).Width(theme.Space20).Center().Cursor(ui.CursorGrab).Drag(csvRowDrag{g, rec})
+					grip.Children(func() { icons.Duo(c, icons.Drag, theme.IconInline, grip.Dragging()) })
+					bui.Tooltip(c, grip, theme.Tr("拖动调整行顺序", "Drag to move row"))
+					_, y, _ := box.PointerPosition()
+					if y >= 0 && y < box.LayoutBounds().H {
+						hoverRow = rec
+					}
+				}
 				ui.Text(c, strconv.Itoa(rec+1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				return
 			}
 			if row == g.cursor && g.list.Cells.Cursor == g.columns[col].ID {
 				activeBounds = box.LayoutBounds()
+				if g.reveal {
+					box.ScrollIntoView()
+					g.reveal = false
+				}
 			}
 			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
 				e.render(c)
@@ -357,6 +435,23 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 			ui.Text(c, csvLine(g.value(rec, col-1))).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
 		}).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Label(theme.Tr("CSV 表格", "CSV table"))
+		if canDrag {
+			old := g.dragTarget
+			g.dragTarget = -1
+			if drag, over := ui.DragOver[csvRowDrag](table); over && drag.sheet == g && drag.row != hoverRow {
+				g.dragTarget = hoverRow
+			}
+			if drag, ok := ui.Drop[csvRowDrag](table); ok && drag.sheet == g && hoverRow >= 0 {
+				s.csvMoveRow(g, drag.row, hoverRow)
+			}
+			if old != g.dragTarget {
+				c.Invalidate()
+			}
+		}
+		if table.Changed() && len(g.list.Columns.Order) > 0 && !s.Source.ReadOnly {
+			s.csvMoveColumns(g)
+			c.Invalidate()
+		}
 		// Only a single selected cell accepts typing. Keep the IME candidate
 		// window at that cell until the committed text opens the editor.
 		if !s.Source.ReadOnly && s.csv.edit == nil && g.singleCell() {
@@ -417,7 +512,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				c.Invalidate()
 			}
 		}
-		if len(g.rows) > 1 {
+		if len(g.rows) > 1 && (s.csv.edit == nil || !s.csv.edit.header) {
 			s.csv.noHeader = !g.header
 		}
 	})

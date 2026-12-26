@@ -635,6 +635,13 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 		if !s.finishCSVEdit() {
 			return false
 		}
+		if !s.csv.source && s.csv.sheet != nil && len(s.csv.sheet.rows) > 0 {
+			f := &s.csv.find
+			f.open, f.focus, f.replace = true, true, replace && !s.Source.ReadOnly
+			f.sheet = nil
+			s.focusPending = false
+			return true
+		}
 		s.csv.source = true
 	}
 	if s.IsSVG && !s.SVGShowSource {

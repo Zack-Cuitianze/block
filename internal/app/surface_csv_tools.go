@@ -1,0 +1,282 @@
+package app
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"block/internal/files"
+	"block/internal/icons"
+	"block/internal/theme"
+	bui "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+)
+
+type csvTool struct {
+	action csvAction
+	icon   icons.Icon
+	label  string
+}
+
+func csvTools() []csvTool {
+	return []csvTool{
+		{csvAbove, icons.RowInsertAbove, theme.Tr("在上方插入行", "Insert row above")},
+		{csvBelow, icons.RowInsertBelow, theme.Tr("在下方插入行", "Insert row below")},
+		{csvDeleteRows, icons.RowDelete, theme.Tr("删除选中行", "Delete selected rows")},
+		{csvLeft, icons.ColInsertLeft, theme.Tr("在左侧插入列", "Insert column left")},
+		{csvRight, icons.ColInsertRight, theme.Tr("在右侧插入列", "Insert column right")},
+		{csvDeleteCols, icons.ColDelete, theme.Tr("删除选中列", "Delete selected columns")},
+		{csvClear, icons.Eraser, theme.Tr("清空选区", "Clear contents")},
+	}
+}
+
+func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
+	g.list.CellMenu = func(m *ui.Menu, row, col int) {
+		if s.csv.sheet != g || s.csv.edit != nil || row < 0 || row >= len(g.order) {
+			return
+		}
+		p := csvPoint{g.order[row], max(0, col-1)}
+		if !g.list.CellSelected(row, col) {
+			g.choose(p)
+		}
+		if !s.Source.ReadOnly && m.Item(theme.Tr("编辑单元格", "Edit cell")).Chosen() {
+			g.choose(p)
+			s.startCSVEdit(g)
+		}
+		if m.Item(theme.Tr("复制", "Copy")).Chosen() {
+			g.copy(svc)
+		}
+		if s.Source.ReadOnly {
+			return
+		}
+		if m.Item(theme.Tr("剪切", "Cut")).Chosen() {
+			s.cutCSV(g, svc)
+		}
+		if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
+			s.pasteCSV(g, svc.ReadClipboard())
+		}
+		for i, tool := range csvTools() {
+			if i%3 == 0 {
+				m.Separator()
+			}
+			if m.Item(tool.label).Chosen() {
+				s.csvAction(g, tool.action, p, true)
+			}
+		}
+	}
+	if s.Source.ReadOnly {
+		return
+	}
+	g.list.HeaderMenu = func(m *ui.Menu, col int) {
+		if col <= 0 || s.csv.sheet != g || s.csv.edit != nil {
+			return
+		}
+		p := csvPoint{g.headerCount(), col - 1}
+		if m.Item(theme.Tr("选择整列", "Select column")).Chosen() {
+			g.choose(p)
+			for i := range g.order {
+				g.selected.Add(i)
+			}
+			s.RequestFocus()
+		}
+		if g.header && m.Item(theme.Tr("编辑表头", "Edit header")).Chosen() {
+			// HeaderMenu runs inside Table's own layout pass. Rebuilding its
+			// ListState there invalidates the columns the table is walking.
+			g.editHeader = col
+			svc.Invalidate()
+		}
+		m.Separator()
+		for _, tool := range csvTools()[3:6] {
+			if m.Item(tool.label).Chosen() {
+				s.csvAction(g, tool.action, p, false)
+			}
+		}
+	}
+}
+
+func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
+	pal := theme.Ocean()
+	f := &s.csv.find
+	ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+		if !s.Source.ReadOnly {
+			for i, tool := range csvTools() {
+				if i > 0 && i%3 == 0 {
+					bui.VDivider(c, theme.LineSmall)
+				}
+				disabled := s.csv.edit != nil || g.selected.Len() == 0 && (tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear)
+				if bui.IconButton(c, tool.icon, bui.IconButtonOptions{ID: "csv-" + string(tool.action), Tooltip: tool.label, Disabled: disabled, Size: theme.HeightCompact}).KeepFocus().Clicked() {
+					s.csvAction(g, tool.action, g.point(), true)
+					c.Invalidate()
+				}
+			}
+		}
+		ui.Box(c).Grow(1)
+		if bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{ID: "csv-find", Tooltip: theme.Tr("查找单元格", "Find cells"), Active: f.open}).Clicked() {
+			if f.open {
+				f.open = false
+				s.RequestFocus()
+			} else {
+				s.OpenFind(false)
+			}
+			c.Invalidate()
+		}
+	})
+	bui.Divider(c)
+	if !f.open {
+		return
+	}
+	ui.Row(c).FillWidth().Shrink(0).Padding(theme.Space4, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+		frame, in := bui.TextInput(c, &f.query, bui.TextInputOptions{ID: "csv-query", Label: theme.Tr("查找单元格", "Find cells"), Placeholder: theme.Tr("查找单元格", "Find cells")})
+		frame.Grow(1).MinWidth(0)
+		if f.focus {
+			in.Focus().SetTextSelection(0, len([]rune(f.query)))
+			f.focus = false
+		}
+		in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+			switch k.Key {
+			case ui.KeyEscape:
+				f.open = false
+				s.RequestFocus()
+			case ui.KeyEnter:
+				f.step = 1
+				if k.Mods == ui.Shift {
+					f.step = -1
+				}
+			default:
+				return false
+			}
+			return true
+		}))
+		if s.csv.edit == nil {
+			f.scan(g)
+		}
+		if f.query != "" {
+			ui.Text(c, fmt.Sprintf("%d / %d", f.index+1, len(f.matches))).TextColor(pal.TextSecondary).FontSize(theme.FontSmall).SingleLine()
+		}
+		for _, step := range []int{-1, 1} {
+			glyph, tip := icons.ChevronUp, theme.Tr("上一个", "Previous")
+			if step > 0 {
+				glyph, tip = icons.ChevronDown, theme.Tr("下一个", "Next")
+			}
+			if bui.IconButton(c, glyph, bui.IconButtonOptions{ID: fmt.Sprintf("csv-find-%d", step), Tooltip: tip, Disabled: len(f.matches) == 0}).KeepFocus().Clicked() {
+				f.step = step
+			}
+		}
+		if !s.Source.ReadOnly && bui.ActionButton(c, "csv-replace-toggle", theme.Tr("替换", "Replace"), nil, bui.ButtonGhost, false).Clicked() {
+			f.replace = !f.replace
+		}
+		if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "csv-find-close", Tooltip: theme.Tr("关闭查找", "Close find")}).Clicked() {
+			f.open = false
+			s.RequestFocus()
+			c.Invalidate()
+		}
+		if f.step != 0 {
+			if n := len(f.matches); n > 0 {
+				f.index = (f.index + f.step + n) % n
+				g.choose(f.matches[f.index])
+			}
+			f.step = 0
+		}
+	})
+	if f.replace && !s.Source.ReadOnly {
+		ui.Row(c).FillWidth().Padding(theme.Space4, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+			frame, in := bui.TextInput(c, &f.value, bui.TextInputOptions{ID: "csv-replacement", Label: theme.Tr("替换为", "Replace with"), Placeholder: theme.Tr("替换为", "Replace with")})
+			frame.Grow(1).MinWidth(0)
+			disabled := len(f.matches) == 0 || s.csv.edit != nil
+			if bui.ActionButton(c, "csv-replace-one", theme.Tr("替换当前", "Replace current"), nil, bui.ButtonSecondary, disabled).Clicked() || in.Submitted() && !disabled {
+				s.replaceCSV(g, false)
+			}
+			if bui.ActionButton(c, "csv-replace-all", theme.Tr("全部替换", "Replace all"), nil, bui.ButtonSecondary, disabled).Clicked() {
+				s.replaceCSV(g, true)
+			}
+		})
+	}
+	bui.Divider(c)
+}
+
+type csvFind struct {
+	open, replace, focus  bool
+	query, value, scanned string
+	sheet                 *csvSheet
+	generation            int
+	pattern               *regexp.Regexp
+	matches               []csvPoint
+	index, step           int
+}
+
+func (f *csvFind) scan(g *csvSheet) {
+	if f.sheet == g && f.scanned == f.query && f.generation == g.generation {
+		return
+	}
+	f.sheet, f.scanned, f.generation = g, f.query, g.generation
+	f.index, f.matches = -1, f.matches[:0]
+	if f.query == "" {
+		return
+	}
+	var err error
+	f.pattern, err = regexp.Compile("(?i)" + regexp.QuoteMeta(f.query))
+	if err != nil {
+		return
+	}
+	for _, i := range g.order {
+		for j, value := range g.rows[i] {
+			if f.pattern.MatchString(value) {
+				f.matches = append(f.matches, csvPoint{i, j})
+			}
+		}
+	}
+	if len(f.matches) > 0 {
+		f.index = 0
+		g.choose(f.matches[0])
+	}
+}
+
+func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
+	f := &s.csv.find
+	if f.sheet != g || f.index < 0 || f.index >= len(f.matches) {
+		return
+	}
+	p := f.matches[f.index]
+	hits := f.matches
+	if !all {
+		hits = []csvPoint{p}
+	}
+	s.changeCSV(g, p, false, func(lines []string) []string {
+		last, budget := -1, int(files.PreviewLimit)
+		var fields []string
+		for _, hit := range hits {
+			if last != hit.row {
+				if last >= 0 {
+					lines[last] = strings.Join(fields, ",")
+				}
+				last = hit.row
+				fields = csvTokens(lines[last])
+			}
+			value := g.value(last, hit.col)
+			var b strings.Builder
+			for {
+				loc := f.pattern.FindStringIndex(value)
+				if loc == nil {
+					break
+				}
+				budget -= len(f.value) + loc[0]
+				if budget < 0 {
+					s.csvLimit()
+					return nil
+				}
+				b.WriteString(value[:loc[0]])
+				b.WriteString(f.value)
+				value = value[loc[1]:]
+			}
+			b.WriteString(value)
+			fields[hit.col] = encodeCSVField(b.String(), strings.HasPrefix(fields[hit.col], "\""))
+		}
+		lines[last] = strings.Join(fields, ",")
+		return lines
+	})
+}
+
+type csvRowDrag struct {
+	sheet *csvSheet
+	row   int
+}

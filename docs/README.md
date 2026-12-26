@@ -15,7 +15,9 @@ This directory is the single source of truth for **Block** documentation, servin
 
 ### CSV files
 
-Standalone `.csv` files open as tables. Double-click a cell or select it and press Enter to edit. Press Enter or click another cell to save, Shift+Enter for a line break, or Esc to cancel. Table and Source share undo and redo. Click a heading to sort, drag a divider to resize a column, or select a range to copy. Sorting leaves the file order unchanged. To edit the first row, turn off **First row as header** at the bottom. Use **Source** to see or edit the complete file.
+Standalone `.csv` files open as tables. Double-click or press Enter to edit a cell, or type to overwrite it. Enter saves, Shift+Enter inserts a line break, and Esc cancels. Insert or delete rows and columns from the toolbar or context menu. Drag to select a range to copy, cut, paste or clear. Right-click a column heading to edit its name.
+
+Drag a row handle or column heading to reorder the file. Clicking a heading sorts the view only. Restore the original order to drag rows again. Press ⌘F or Ctrl+F to find and replace cells. Turn off **First row as header** to include the first row. Table and Source share undo and redo.
 
 Fields use comma separators. Quotes can enclose commas, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 commas. CSV code blocks and plugin viewers retain their own preview rules.
 

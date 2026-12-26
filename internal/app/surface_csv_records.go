@@ -1,0 +1,368 @@
+package app
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+
+	"block/internal/files"
+	"block/internal/theme"
+	"github.com/egoist/mygo/ui"
+	codeed "github.com/egoist/mygo/ui/editor"
+)
+
+type csvPoint struct{ row, col int }
+
+// Only split validated original records. Retain quotes, whitespace, blank
+// lines and ragged records. In a quoted field, doubled quotes toggle twice.
+func csvTokens(line string) []string {
+	var fields []string
+	start, quoted := 0, false
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '"':
+			quoted = !quoted
+		case ',':
+			if !quoted {
+				fields = append(fields, line[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(fields, line[start:])
+}
+
+func (g *csvSheet) choose(p csvPoint) {
+	if len(g.order) == 0 {
+		return
+	}
+	i := slices.Index(g.order, min(max(p.row, g.headerCount()), len(g.rows)-1))
+	if i < 0 {
+		return
+	}
+	g.cursor = i
+	g.selected.Clear()
+	g.selected.Add(i)
+	id := strconv.Itoa(min(max(p.col, 0), len(g.columns)-2))
+	g.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
+	g.list.ScrollIntoView(i)
+	g.reveal = true
+}
+
+func (g *csvSheet) point() csvPoint {
+	row, col, ok := g.activeCell()
+	if !ok {
+		return csvPoint{g.headerCount(), 0}
+	}
+	return csvPoint{row, col}
+}
+
+func (g *csvSheet) selectedRows() []int {
+	var rows []int
+	for i := range g.selected.All() {
+		rows = append(rows, g.order[i])
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+func (g *csvSheet) selectedCols() []int {
+	var cols []int
+	for _, id := range g.list.SelectedColumns() {
+		if col, err := strconv.Atoi(id); err == nil {
+			cols = append(cols, col)
+		}
+	}
+	return cols
+}
+
+func (s *TabSurface) csvLimit() {
+	if s.OnNotify != nil {
+		s.OnNotify(theme.Tr("操作超出表格容量，文件未修改。", "This would exceed the table limits. No changes made."), "error")
+	}
+}
+
+// All structural changes go through the same version check and one undo
+// step. Slice by logical record, never by physical line (multiline cells).
+func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, change func([]string) []string) {
+	v := s.csv
+	if s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.buffer != s.code.Buffer || v.version != v.buffer.Version() {
+		return
+	}
+	text := v.buffer.Slice(0, v.buffer.Len())
+	rows := make([]string, len(g.starts))
+	for i, start := range g.starts {
+		end := len(text)
+		if i+1 < len(rows) {
+			end = g.starts[i+1]
+		}
+		rows[i] = strings.TrimSuffix(text[start:end], "\n")
+	}
+	rows = change(rows)
+	if rows == nil {
+		return
+	}
+	trailing := strings.HasSuffix(text, "\n")
+	if n := len(rows); n > 0 && !trailing && rows[n-1] == "" {
+		// An empty final record with no terminator would disappear on read.
+		rows[n-1] = `""`
+	}
+	next := text[:g.starts[0]] + strings.Join(rows, "\n")
+	if len(rows) > 0 && trailing {
+		next += "\n"
+	}
+	if int64(len(next)) > files.PreviewLimit {
+		s.csvLimit()
+		return
+	}
+	if next != text {
+		// Validate the complete projection before committing. Reuse it on the
+		// next frame so no input can act on a partially updated selection.
+		sheet := parseCSVSheet(next)
+		if sheet.tooLarge || sheet.badLine != 0 {
+			s.csvLimit()
+			return
+		}
+		// Leave unchanged physical lines outside the edit, including their
+		// individual line endings and the original BOM.
+		start, end, newEnd := g.starts[0], len(text), len(next)
+		for start < min(end, newEnd) && text[start] == next[start] {
+			start++
+		}
+		for start > g.starts[0] && text[start-1] != '\n' {
+			start--
+		}
+		for end > start && newEnd > start && text[end-1] == next[newEnd-1] {
+			end--
+			newEnd--
+		}
+		for end < len(text) && end > start && text[end-1] != '\n' {
+			end++
+			newEnd++
+		}
+		v.buffer.Edit(codeed.Edit{Start: start, End: end, Text: next[start:newEnd]})
+		v.ready = sheet
+		v.version = v.buffer.Version()
+		s.saveChangedBuffer()
+	}
+	if len(g.rows) == 1 && len(rows) > 1 {
+		v.noHeader = true
+	}
+	if resetSort {
+		g.sort = ui.SortOrder{}
+	}
+	if v.ready != nil {
+		v.target = &target
+	} else {
+		g.choose(target)
+	}
+	s.RequestFocus()
+	if s.OnRedraw != nil {
+		s.OnRedraw()
+	}
+}
+
+type csvAction string
+
+const (
+	csvAbove      csvAction = "above"
+	csvBelow      csvAction = "below"
+	csvLeft       csvAction = "left"
+	csvRight      csvAction = "right"
+	csvDeleteRows csvAction = "delete-rows"
+	csvDeleteCols csvAction = "delete-cols"
+	csvClear      csvAction = "clear"
+)
+
+func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, selection bool) {
+	rows, cols := []int{p.row}, []int{p.col}
+	if selection && g.selected.Len() > 0 {
+		if action == csvDeleteRows || action == csvClear {
+			rows = g.selectedRows()
+		}
+		if action == csvDeleteCols || action == csvClear {
+			cols = g.selectedCols()
+			if len(cols) == 0 {
+				return
+			}
+		}
+	}
+	switch action {
+	case csvAbove, csvBelow:
+		if action == csvBelow {
+			p.row++
+		}
+		line := strings.Repeat(",", len(g.columns)-2)
+		if line == "" {
+			line = `""`
+		}
+		s.changeCSV(g, p, true, func(lines []string) []string { return slices.Insert(lines, p.row, line) })
+	case csvDeleteRows:
+		p.row = rows[0]
+		s.changeCSV(g, p, true, func(lines []string) []string {
+			dst := lines[:0]
+			for i, line := range lines {
+				if _, remove := slices.BinarySearch(rows, i); !remove {
+					dst = append(dst, line)
+				}
+			}
+			return dst
+		})
+	case csvLeft, csvRight, csvDeleteCols:
+		if action == csvRight {
+			p.col++
+		}
+		if action == csvDeleteCols {
+			p.col = cols[0]
+		} else if len(g.columns) > csvMaxColumns {
+			s.csvLimit()
+			return
+		}
+		s.changeCSV(g, p, true, func(lines []string) []string {
+			for i, line := range lines {
+				fields := csvTokens(line)
+				if action == csvDeleteCols {
+					for _, j := range slices.Backward(cols) {
+						if j < len(fields) {
+							fields = slices.Delete(fields, j, j+1)
+						}
+					}
+				} else if p.col <= len(fields) {
+					fields = slices.Insert(fields, p.col, "")
+				} else {
+					continue
+				}
+				lines[i] = strings.Join(fields, ",")
+			}
+			return lines
+		})
+	case csvClear:
+		s.changeCSV(g, p, false, func(lines []string) []string {
+			for _, i := range rows {
+				fields := csvTokens(lines[i])
+				for _, j := range cols {
+					if j < len(fields) {
+						fields[j] = ""
+					}
+				}
+				lines[i] = strings.Join(fields, ",")
+			}
+			return lines
+		})
+	}
+}
+
+func (s *TabSurface) csvMoveRow(g *csvSheet, from, to int) {
+	if from == to || g.sort.Column != "" {
+		return
+	}
+	s.changeCSV(g, csvPoint{to, g.point().col}, true, func(lines []string) []string {
+		line := lines[from]
+		return slices.Insert(slices.Delete(lines, from, from+1), to, line)
+	})
+}
+
+// MyGo updates TableLayout.Order while the header is being dragged. Apply
+// its final permutation once on release, then use source order again.
+func (s *TabSurface) csvMoveColumns(g *csvSheet) {
+	layout := &g.list.Columns
+	order := layout.Order
+	layout.Order = nil
+	if len(order) != len(g.columns) || order[0] != "row" {
+		return
+	}
+	p := g.point()
+	indices := make([]int, len(order)-1)
+	widths := make(map[string]float32)
+	for i, id := range order[1:] {
+		indices[i], _ = strconv.Atoi(id)
+		if w, ok := layout.Widths[id]; ok {
+			widths[strconv.Itoa(i)] = w
+		}
+	}
+	p.col = slices.Index(indices, p.col)
+	if slices.IsSorted(indices) {
+		return
+	}
+	layout.Widths = widths
+	s.changeCSV(g, p, true, func(lines []string) []string {
+		dest := make([]string, len(indices))
+		for i, line := range lines {
+			fields := csvTokens(line)
+			clear(dest)
+			n := 0
+			for j, src := range indices {
+				if src < len(fields) {
+					dest[j] = fields[src]
+					n = j + 1
+				}
+			}
+			lines[i] = strings.Join(dest[:n], ",")
+		}
+		return lines
+	})
+}
+
+// A tab-delimited rectangle from a spreadsheet expands into cells. Plain
+// text pasted inside the inline editor stays in that one field.
+func (s *TabSurface) pasteCSV(g *csvSheet, text string) {
+	if text == "" || g.selected.Len() == 0 {
+		return
+	}
+	if int64(len(text)) > files.PreviewLimit {
+		s.csvLimit()
+		return
+	}
+	data := [][]string{{text}}
+	if strings.ContainsAny(text, "\n\t") {
+		tsv := parseDelimitedSheet(text, '\t')
+		if tsv.tooLarge {
+			s.csvLimit()
+			return
+		}
+		if tsv.badLine == 0 {
+			data = tsv.rows
+			for i, row := range data {
+				if len(row) == 0 {
+					data[i] = []string{""}
+				}
+			}
+		}
+	}
+	p := g.point()
+	first := g.cursor
+	for i := range g.selected.All() {
+		first = min(first, i)
+	}
+	p.row = g.order[first]
+	if cols := g.selectedCols(); len(cols) > 0 {
+		p.col = cols[0]
+	}
+	width := 0
+	for _, record := range data {
+		width = max(width, len(record))
+	}
+	if first+len(data)+g.headerCount() > csvMaxRows || p.col+width > csvMaxColumns || len(data)*(p.col+1) > csvMaxFields {
+		s.csvLimit()
+		return
+	}
+	s.changeCSV(g, p, false, func(lines []string) []string {
+		for i, record := range data {
+			row := len(lines)
+			if first+i < len(g.order) {
+				row = g.order[first+i]
+			} else {
+				lines = append(lines, "")
+			}
+			fields := csvTokens(lines[row])
+			for len(fields) < p.col+len(record) {
+				fields = append(fields, "")
+			}
+			for j, value := range record {
+				fields[p.col+j] = encodeCSVField(value, false)
+			}
+			lines[row] = strings.Join(fields, ",")
+		}
+		return lines
+	})
+}

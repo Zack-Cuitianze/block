@@ -20,7 +20,7 @@ type csvCellEdit struct {
 	original, value         string
 	version                 uint64
 	tab                     int
-	focus, replace          bool
+	focus, replace, header  bool
 	submit, cancel, refocus bool
 }
 
@@ -39,7 +39,7 @@ func (g *csvSheet) singleCell() bool {
 func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 	v := s.csv
 	row, col, ok := g.activeCell()
-	if !ok || s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.version != v.buffer.Version() {
+	if !ok || s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.version != v.buffer.Version() {
 		return nil
 	}
 	g.list.ScrollIntoView(g.cursor)
@@ -63,6 +63,9 @@ func (g *csvSheet) moveColumn(step int) {
 }
 
 func (v *csvView) clearEdit() {
+	if v.edit.header {
+		v.sheet.header = true
+	}
 	v.edit = nil
 	v.dirty.Store(false)
 }
@@ -188,6 +191,10 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 			command = "redo"
 		case ev.Key == ui.KeyV && ev.Mods == ui.Cmd:
 			command = "paste"
+		case ev.Key == ui.KeyX && ev.Mods == ui.Cmd:
+			command = "cut"
+		case (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) && ev.Mods == 0:
+			command = "delete"
 		case ev.Key == ui.KeyF2 && ev.Mods == 0:
 			return s.startCSVEdit(g) != nil
 		}
@@ -212,19 +219,19 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 		s.saveChangedBuffer()
 		s.RequestFocus()
 		return true
+	case "cut", "delete":
+		if g.selected.Len() == 0 {
+			return false
+		}
+		if command == "cut" {
+			s.cutCSV(g, svc)
+		} else {
+			s.csvAction(g, csvClear, g.point(), true)
+		}
+		return true
 	case "paste", "pasteAndMatchStyle":
-		if !g.singleCell() {
-			return false
-		}
-		text := svc.ReadClipboard()
-		if text == "" {
-			return false
-		}
-		if e := s.startCSVEdit(g); e != nil {
-			e.value = text
-			e.submit, e.refocus = true, true
-			return true
-		}
+		s.pasteCSV(g, svc.ReadClipboard())
+		return true
 	}
 	return false
 }
