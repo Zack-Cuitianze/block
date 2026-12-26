@@ -13,6 +13,12 @@ This directory is the single source of truth for **Block** documentation, servin
 - **[Project Overview (README.md)](../README.md)** · **[中文 README](../README.zh-CN.md)**: Features, cross-platform downloads, and Apache 2.0 license notice.
 - **[Privacy Policy](https://block.cooool.top/en/privacy/)**
 
+### CSV files
+
+Standalone `.csv` files open in a read-only table by default. Click a heading to sort, drag a divider to resize a column, drag across cells to copy a range, or double-click to expand a value. For files with multiple rows, turn off **First row as header** at the bottom if needed. Use **Source** to edit or search. Table operations leave the file unchanged.
+
+Fields use comma separators. Quotes can enclose commas, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 commas. CSV code blocks and plugin viewers retain their own preview rules.
+
 ### Built-in AI and local agents
 
 The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.

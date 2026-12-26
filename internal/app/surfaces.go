@@ -122,6 +122,7 @@ type TabSurface struct {
 	videoMoved   bool
 
 	pdf pdfViewerState
+	csv *csvView
 
 	code             *codeed.State
 	onSaveStatus     func(string)
@@ -240,6 +241,9 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		Zoom:                 1.0,
 		ZoomFitMode:          true,
 		PreviewBytes:         previewBytes,
+	}
+	if hasSource && cf.Kind == model.OpenKindSource && !isHTML && !isSVG && pluginViewerID == "" && strings.EqualFold(filepath.Ext(path), ".csv") {
+		s.csv = &csvView{}
 	}
 	s.restoreViewState()
 	if isSVG {
@@ -441,6 +445,8 @@ func (s *TabSurface) ShowsSource() bool {
 		return false
 	case s.IsSVG:
 		return s.SVGShowSource
+	case s.csv != nil:
+		return s.csv.source
 	case s.IsHTML:
 		return s.HTMLShowSource
 	default:
@@ -637,6 +643,9 @@ func (s *TabSurface) restoreViewState() {
 		return
 	}
 	nv := files.GetNoteViewState(s.Path)
+	if s.csv != nil {
+		s.csv.source = nv.SourceMode
+	}
 	if s.IsHTML && s.HasSource {
 		s.HTMLShowSource = nv.SourceMode
 	}
@@ -732,6 +741,7 @@ func (s *TabSurface) persistViewState() {
 	path := s.Path
 	isHTML, hasSource, htmlSrc := s.IsHTML, s.HasSource, s.HTMLShowSource
 	isSVG, svgSrc := s.IsSVG, s.SVGShowSource
+	isCSV, csvSrc := s.csv != nil, s.csv != nil && s.csv.source
 	isPDF := s.IsPDF
 	zoom, zoomFit := s.Zoom, s.ZoomFitMode
 	pdfPage := s.pdf.currentPage
@@ -749,6 +759,8 @@ func (s *TabSurface) persistViewState() {
 			nv.SourceMode = htmlSrc
 		} else if isSVG && hasSource {
 			nv.SourceMode = svgSrc
+		} else if isCSV {
+			nv.SourceMode = csvSrc
 		}
 		if isPDF {
 			if pdfZoomModeStr == "fit_width" {
@@ -1015,6 +1027,26 @@ func (s *TabSurface) Render(
 				})
 			})
 		})
+
+	case s.csv != nil:
+		if findHost != nil {
+			findHost.csvTable = !s.csv.source
+			findHost.onSelectCSVSource = func(source bool) {
+				if !source && s.findOpen && s.code != nil {
+					s.code.Run(codeed.Cancel)
+					s.findOpen = false
+				}
+				s.csv.source = source
+				s.persistViewState()
+				s.RequestFocus()
+				c.Invalidate()
+			}
+		}
+		if s.csv.source {
+			s.renderSourceEditor(c, findHost)
+		} else {
+			s.renderCSV(c)
+		}
 
 	default: // OpenKindSource (HTML, JSON, code, plain text)
 		s.renderSourceEditor(c, findHost)

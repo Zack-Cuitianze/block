@@ -438,6 +438,9 @@ func (s *TabSurface) jumpToSourceLine(line, col int, searchHit bool) {
 	if s.IsHTML && !s.HTMLShowSource {
 		s.HTMLShowSource = true
 	}
+	if s.csv != nil {
+		s.csv.source = true
+	}
 	st := s.ensureCodeState()
 	if st == nil || st.Buffer == nil {
 		return
@@ -620,10 +623,13 @@ func handleCodeEditorFallbackShortcuts(c *ui.Context, ed ui.Element, st *codeed.
 }
 
 // OpenFind opens the source editor's find (or find-and-replace) bar and focuses its query input.
-// For editable SVG files currently in preview mode, it switches to source mode first.
+// Switch out of preview before focusing the query or a match.
 func (s *TabSurface) OpenFind(replace bool) bool {
 	if s == nil || (!s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
 		return false
+	}
+	if s.csv != nil {
+		s.csv.source = true
 	}
 	if s.IsSVG && !s.SVGShowSource {
 		s.SVGShowSource = true

@@ -292,6 +292,9 @@ type TitlebarProps struct {
 	HasCopyableText bool
 	CanFormatJSON   bool
 
+	csvTable          bool
+	onSelectCSVSource func(bool)
+
 	CanBack    bool
 	CanForward bool
 
@@ -1234,20 +1237,7 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 			if surface == SurfaceHTML {
 				mode, source, selectSource = "html-mode", p.HTMLShowSource, p.OnSelectHTMLSource
 			}
-			idx := 0
-			if source {
-				idx = 1
-			}
-			segment := ui.Row(c.Key("file-mode")).Shrink(0)
-			p.revealFileTool(segment)
-			segment.Children(func() {
-				if bui.SegmentedControlWithOptions(c, mode, &idx, []bui.SegmentOption{
-					{ID: mode + "-preview", Label: theme.Tr("预览", "Preview")},
-					{ID: mode + "-source", Label: theme.Tr("源码", "Source")},
-				}, bui.SegmentedControlOptions{InCapsule: true}) && selectSource != nil {
-					selectSource(idx == 1)
-				}
-			})
+			renderFileMode(c, p, mode, source, selectSource, theme.Tr("预览", "Preview"), theme.Tr("源码", "Source"))
 			rendered = true
 		}
 	case SurfaceMediaPreview:
@@ -1255,12 +1245,33 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 			rendered = true
 		}
 	case SurfaceCode:
+		if p.onSelectCSVSource != nil {
+			renderFileMode(c, p, "csv-mode", !p.csvTable, p.onSelectCSVSource, theme.Tr("表格", "Table"), theme.Tr("原文", "Source"))
+			rendered = true
+		}
 		if showStatus {
 			renderSourceStatusText(c, p, isSaveError)
 			rendered = true
 		}
 	}
 	return rendered
+}
+
+func renderFileMode(c *ui.Context, p TitlebarProps, mode string, source bool, selectSource func(bool), previewLabel, sourceLabel string) {
+	idx := 0
+	if source {
+		idx = 1
+	}
+	segment := ui.Row(c.Key("file-mode")).Shrink(0)
+	p.revealFileTool(segment)
+	segment.Children(func() {
+		if bui.SegmentedControlWithOptions(c, mode, &idx, []bui.SegmentOption{
+			{ID: mode + "-preview", Label: previewLabel},
+			{ID: mode + "-source", Label: sourceLabel},
+		}, bui.SegmentedControlOptions{InCapsule: true}) && selectSource != nil {
+			selectSource(idx == 1)
+		}
+	})
 }
 
 func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bool {
@@ -1308,6 +1319,9 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) b
 }
 
 func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) bool {
+	if p.csvTable {
+		return false
+	}
 	vpW, _ := c.Size()
 	if isNarrowTitlebar(vpW, availW) {
 		return false
@@ -1989,7 +2003,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if surface == SurfaceSVG && !p.SVGShowSource {
 			appendZoomItems()
 		}
-		if narrow && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
+		if narrow && !p.csvTable && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
 			items = append(items, bui.MenuItemSpec{
 				ID:      "page-source-wrap",
 				Label:   theme.Tr("自动换行", "Word wrap"),
