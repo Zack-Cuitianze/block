@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -208,14 +209,15 @@ func officialDeltaHeader(ctx context.Context, tag string, a ReleaseAsset) (Delta
 
 type deltaSelection struct {
 	Delta       DeltaAsset
-	BasePath    string
+	BasePath    string // The real installation, also used for chunk matching.
+	Bases       deltaBases
 	ExpectedHdr bpatch.Header
 	Prefix      []DeltaAsset
 }
 
 // Prefer a direct patch, then a chain of exact patches, then matching blocks
 // regardless of the installed release channel or distance to the target.
-func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVersion string) ([]deltaSelection, string) {
+func selectDeltasForDownload(dataDir string, entry ReleaseEntry, asset ReleaseAsset, currentVersion string) ([]deltaSelection, string) {
 	if len(entry.Deltas) == 0 || asset.Size <= 0 {
 		return nil, "no_delta_metadata"
 	}
@@ -305,6 +307,13 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 		return nil, "unsupported_os"
 	}
 
+	// The installed file may already be a different official release. Use a
+	// direct patch for either verified base, preferring the stable clone when
+	// the bytes are identical. History is keyed by the running version.
+	bases := deltaBases{baseHex: basePath}
+	if kind == bpatch.KindMacBundle {
+		bases.addRunningMacBundle(dataDir)
+	}
 	fullAssetSHA := asset.EffectiveSHA256()
 	var best, chunks *DeltaAsset
 	finals := make(map[string]*DeltaAsset)
@@ -319,17 +328,19 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 			continue
 		}
 		finals[d.FromVersion] = d
-		if d.FromSHA256 != baseHex {
+		if _, ok := bases[d.FromSHA256]; !ok {
 			continue
 		}
-		if best == nil {
+		if best == nil || (d.FromSHA256 != best.FromSHA256 && d.Size < best.Size) {
 			best = d
 			continue
 		}
-		curBestMatchesVer := best.FromVersion == currentVersion
-		candMatchesVer := d.FromVersion == currentVersion
-		if (candMatchesVer && !curBestMatchesVer) || (candMatchesVer == curBestMatchesVer && d.Size < best.Size) {
-			best = d
+		if d.FromSHA256 == best.FromSHA256 {
+			curBestMatchesVer := best.FromVersion == currentVersion
+			candMatchesVer := d.FromVersion == currentVersion
+			if (candMatchesVer && !curBestMatchesVer) || (candMatchesVer == curBestMatchesVer && d.Size < best.Size) {
+				best = d
+			}
 		}
 	}
 	var prefix []DeltaAsset
@@ -345,7 +356,7 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 		codec, _ := deltaFormatCodec(d.Format)
 		from, _ := decodeSHA256Hex32(d.FromSHA256)
 		to, _ := decodeSHA256Hex32(d.ToSHA256)
-		selected = append(selected, deltaSelection{Delta: *d, BasePath: basePath, Prefix: prefix,
+		selected = append(selected, deltaSelection{Delta: *d, BasePath: basePath, Bases: bases, Prefix: prefix,
 			ExpectedHdr: bpatch.Header{Codec: codec, Kind: kind, FromSHA256: from, ToSHA256: to}})
 		prefix = nil
 	}
@@ -353,6 +364,24 @@ func selectDeltasForDownload(entry ReleaseEntry, asset ReleaseAsset, currentVers
 		return nil, "no_baseline_match"
 	}
 	return selected, ""
+}
+
+// Historical links carry only the patch checksum. Check their base from
+// the first 80 bytes, before showing or downloading the rest of the patch.
+// The complete patch digest and the output are still verified independently.
+func (s *deltaSelection) checkPatchHeader(r io.Reader) error {
+	h, err := bpatch.ParseHeader(r)
+	if err != nil {
+		return err
+	}
+	if s.Delta.Format == "" {
+		_, err = s.Bases.intermediateInput(h, s.ExpectedHdr.Kind)
+		return err
+	}
+	if h != s.ExpectedHdr {
+		return errors.New("delta header does not match feed metadata")
+	}
+	return nil
 }
 
 func downloadDeltaPatch(
@@ -394,7 +423,12 @@ func downloadDeltaPatch(
 				return 0, "", false, err
 			}
 		} else {
-			err = downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress)
+			err = downloadOneSource(ctx, cand, patchPartPath, delta.Size, expectedPatchSHA, onProgress, sel.checkPatchHeader)
+			if errors.Is(err, errDeltaBaseMismatch) {
+				// Another source can still supply the correct header.
+				lastErr = err
+				continue
+			}
 		}
 		elapsedMs := time.Since(started).Milliseconds()
 		if err == nil {
@@ -458,7 +492,7 @@ func downloadAndApplyDelta(
 	defer os.RemoveAll(tempDir)
 	patchPartPath := filepath.Join(tempDir, delta.Name)
 
-	applyBase := sel.BasePath
+	bases := sel.Bases
 	var prefixBytes int64
 	for _, d := range sel.Prefix {
 		prefixBytes += d.Size
@@ -482,17 +516,25 @@ func downloadAndApplyDelta(
 		_, _, _, to, _ := parseDeltaAssetName(d.Name)
 		intermediate := ReleaseEntry{Tag: "v" + to, Version: to, Channel: entry.Channel, Prerelease: entry.Prerelease}
 		path := filepath.Join(tempDir, d.Name)
-		_, _, verified, err := downloadDeltaPatch(ctx, intermediate, asset, &deltaSelection{Delta: d}, path,
+		step := deltaSelection{Delta: d, Bases: bases, ExpectedHdr: bpatch.Header{Kind: sel.ExpectedHdr.Kind}}
+		_, _, verified, err := downloadDeltaPatch(ctx, intermediate, asset, &step, path,
 			route, progress(offset))
 		if err != nil {
 			return nil, err
 		}
 		prefixVerified = prefixVerified && verified
-		applyBase, err = applyIntermediate(ctx, tempDir, applyBase, path, i, sel.ExpectedHdr.Kind)
+		bases, err = applyIntermediate(ctx, tempDir, bases, path, i, sel.ExpectedHdr.Kind)
 		if err != nil {
 			return nil, err
 		}
 		offset += d.Size
+	}
+	applyBase := sel.BasePath
+	if delta.Format != bpatch.FormatChunks {
+		applyBase = bases[delta.FromSHA256]
+		if applyBase == "" {
+			return nil, errDeltaBaseMismatch
+		}
 	}
 	transferSize, usedChannel, verified, err := downloadDeltaPatch(ctx, entry, asset, sel, patchPartPath,
 		route, progress(offset))

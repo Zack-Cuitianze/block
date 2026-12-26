@@ -2,6 +2,7 @@ package updater
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -620,7 +621,7 @@ func downloadAndStageInternal(
 		if len(entry.Deltas) == 0 && !entry.signedMirror && mode != SourceMirror {
 			entry.Deltas = recoverDeltaMetadata(ctx, entry, asset)
 		}
-		selections, skipReason := selectDeltasForDownload(entry, asset, CurrentVersion())
+		selections, skipReason := selectDeltasForDownload(dataDir, entry, asset, CurrentVersion())
 		for i := range selections {
 			sel := &selections[i]
 			rec, deltaErr := downloadAndApplyDelta(ctx, dataDir, entry, asset, sel, route, onProgress, commitGuard...)
@@ -630,6 +631,10 @@ func downloadAndStageInternal(
 			if ctx.Err() != nil || errors.Is(deltaErr, context.Canceled) {
 				logInfo("download.cancelled", "version", entry.Version, "asset", sel.Delta.Name)
 				return nil, nil, context.Canceled
+			}
+			if errors.Is(deltaErr, errDeltaBaseMismatch) {
+				logInfo("download.delta_skipped", "version", entry.Version, "reason", "no_baseline_match")
+				continue
 			}
 			logWarn("download.delta_fallback",
 				"version", entry.Version,
@@ -677,7 +682,7 @@ func downloadAndStageInternal(
 		_ = os.Remove(partPath)
 		started := time.Now()
 		logInfo("download.attempt", "version", entry.Version, "asset", asset.Name, "attempt", idx+1, "host", cand.Host)
-		err := downloadOneSource(ctx, cand, partPath, asset.Size, expectedSHA, onProgress)
+		err := downloadOneSource(ctx, cand, partPath, asset.Size, expectedSHA, onProgress, nil)
 		elapsedMs := time.Since(started).Milliseconds()
 		if err == nil {
 			usedChannel = cand.Channel
@@ -780,6 +785,7 @@ func downloadOneSource(
 	expectedSize int64,
 	expectedSHA string,
 	onProgress DownloadProgressCallback,
+	checkHeader func(io.Reader) error,
 ) error {
 	body, contentLen, err := openDownloadBytes(ctx, cand.URL, 0, 0, 0)
 	if err != nil {
@@ -798,6 +804,16 @@ func downloadOneSource(
 		total = contentLen
 	}
 
+	// Inspect the beginning of this same response before publishing progress.
+	// Replay every inspected byte through the regular size and digest checks.
+	var source io.Reader = body
+	if checkHeader != nil {
+		var prefix bytes.Buffer
+		if err := checkHeader(io.TeeReader(body, &prefix)); err != nil {
+			return err
+		}
+		source = io.MultiReader(&prefix, body)
+	}
 	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -815,7 +831,7 @@ func downloadOneSource(
 	}
 
 	for {
-		n, rErr := body.Read(buf)
+		n, rErr := source.Read(buf)
 		if n > 0 {
 			chunk := buf[:n]
 			if _, wErr := f.Write(chunk); wErr != nil {
@@ -1125,6 +1141,7 @@ func acknowledgeStartup(dataDir, runningVersion string) {
 					}
 				}
 			}
+			pinMacDeltaBase(dataDir, bundle)
 			canonicalBundle := filepath.Clean(bundle)
 			if realBundle, bErr := filepath.EvalSymlinks(canonicalBundle); bErr == nil {
 				canonicalBundle = realBundle

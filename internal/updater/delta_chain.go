@@ -43,18 +43,36 @@ func planDeltaChain(entry ReleaseEntry, asset ReleaseAsset, current string, fina
 	}
 }
 
+// Paths indexed by actual input digest. Only the verified output of the
+// previous step is eligible once a chain is under way.
+type deltaBases map[string]string
+
+var errDeltaBaseMismatch = errors.New("no matching input for delta patch")
+
+func (bases deltaBases) intermediateInput(h bpatch.Header, kind uint8) (string, error) {
+	if h.Kind != kind || (h.Codec != bpatch.CodecBrotli && h.Codec != bpatch.CodecXZ) {
+		return "", errors.New("unexpected intermediate patch format")
+	}
+	base := bases[h.FromHex()]
+	if base == "" {
+		return "", errDeltaBaseMismatch
+	}
+	return base, nil
+}
+
 // Keep intermediate files private and outside the install location. Nothing
 // is launched or marked ready until the final head patch has been applied.
-func applyIntermediate(ctx context.Context, dir, base, patch string, step int, kind uint8) (string, error) {
+func applyIntermediate(ctx context.Context, dir string, bases deltaBases, patch string, step int, kind uint8) (deltaBases, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	h, err := bpatch.ReadHeaderFile(patch)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if h.Kind != kind || (h.Codec != bpatch.CodecBrotli && h.Codec != bpatch.CodecXZ) {
-		return "", errors.New("unexpected intermediate patch format")
+	base, err := bases.intermediateInput(h, kind)
+	if err != nil {
+		return nil, err
 	}
 	next := filepath.Join(dir, fmt.Sprintf("step-%d", step))
 	apply := bpatch.ApplyFile
@@ -63,12 +81,18 @@ func applyIntermediate(ctx context.Context, dir, base, patch string, step int, k
 	}
 	// Apply verifies the installed base and the entire output. On macOS
 	// the next patch hashes the main executable, not the bundle digest.
-	if _, err := apply(patch, base, next, &h); err != nil {
-		return "", fmt.Errorf("apply intermediate patch: %w", err)
+	digest, err := apply(patch, base, next, &h)
+	if err != nil {
+		return nil, fmt.Errorf("apply intermediate patch: %w", err)
+	}
+	if kind == bpatch.KindMacBundle {
+		if _, digest, err = bpatch.HashMacBundleBase(next); err != nil {
+			return nil, err
+		}
 	}
 	_ = os.Remove(patch)
 	if step > 0 {
 		_ = os.RemoveAll(filepath.Join(dir, fmt.Sprintf("step-%d", step-1)))
 	}
-	return next, nil
+	return deltaBases{digest: next}, nil
 }
