@@ -439,6 +439,9 @@ func (s *TabSurface) jumpToSourceLine(line, col int, searchHit bool) {
 		s.HTMLShowSource = true
 	}
 	if s.csv != nil {
+		if !s.finishCSVEdit() {
+			return
+		}
 		s.csv.source = true
 	}
 	st := s.ensureCodeState()
@@ -629,6 +632,9 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 		return false
 	}
 	if s.csv != nil {
+		if !s.finishCSVEdit() {
+			return false
+		}
 		s.csv.source = true
 	}
 	if s.IsSVG && !s.SVGShowSource {
@@ -716,6 +722,13 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 		s.tabArrows.Observe(c, ed, st, find.bounds)
 	}
 
+	s.saveChangedBuffer()
+}
+
+// Source typing and spreadsheet edits share version tracking, save scheduling
+// and the transition to lightweight editing for long lines.
+func (s *TabSurface) saveChangedBuffer() {
+	st := s.code
 	if v := st.Buffer.Version(); v != s.codeVersion {
 		s.codeVersion = v
 		if s.Source.ReadOnly {
@@ -765,6 +778,11 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 func (s *TabSurface) saveSource() error {
 	if s == nil || s.Source.ReadOnly {
 		return nil
+	}
+	if s.csv != nil && s.csv.edit != nil {
+		if err := s.applyCSVEdit(); err != nil {
+			return err
+		}
 	}
 	s.cancelAndWaitAsyncSave()
 	if !s.IsDirty() {

@@ -1,0 +1,221 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"block/internal/theme"
+	bui "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+	codeed "github.com/egoist/mygo/ui/editor"
+)
+
+// Coordinates refer to the original record and field, never their sorted
+// row or the current display order of the columns.
+type csvCellEdit struct {
+	row, col                int
+	original, value         string
+	version                 uint64
+	tab                     int
+	focus, replace          bool
+	submit, cancel, refocus bool
+}
+
+func (g *csvSheet) activeCell() (int, int, bool) {
+	col, err := strconv.Atoi(g.list.Cells.Cursor)
+	if err != nil || col < 0 || col >= len(g.columns)-1 || g.cursor < 0 || g.cursor >= len(g.order) || !g.selected.Has(g.cursor) {
+		return 0, 0, false
+	}
+	return g.order[g.cursor], col, true
+}
+
+func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
+	v := s.csv
+	row, col, ok := g.activeCell()
+	if !ok || s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.version != v.buffer.Version() {
+		return nil
+	}
+	g.list.ScrollIntoView(g.cursor)
+	initial := g.value(row, col)
+	v.edit = &csvCellEdit{row: row, col: col, original: initial, value: initial, focus: true, version: v.version}
+	return v.edit
+}
+
+// Move in displayed order, including after dragging a column header.
+func (g *csvSheet) moveColumn(step int) {
+	ids := g.list.Columns.Order
+	if len(ids) == 0 {
+		for _, col := range g.columns[1:] {
+			ids = append(ids, col.ID)
+		}
+	}
+	i := slices.Index(ids, g.list.Cells.Cursor) + step
+	if i >= 0 && i < len(ids) && ids[i] != "row" {
+		g.list.Cells = ui.ColumnRange{Cursor: ids[i], Anchor: ids[i]}
+	}
+}
+
+func (v *csvView) clearEdit() {
+	v.edit = nil
+	v.dirty.Store(false)
+}
+
+func (e *csvCellEdit) render(c *ui.Context) {
+	addr := csvLetter(e.col) + strconv.Itoa(e.row+1)
+	field := bui.TextArea(c, &e.value, bui.TextAreaOptions{
+		ID: "csv-edit-" + addr, Label: theme.Tr("编辑单元格 ", "Edit cell ") + addr,
+		Height: theme.HeightControl,
+	}).Grow(1).MinWidth(0).MarginX(-theme.Space8).Padding(theme.Space4, theme.Space6)
+	field.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+		switch {
+		case k.Key == ui.KeyEscape && k.Mods == 0:
+			e.cancel = true
+		case k.Key == ui.KeyEnter && k.Mods == 0, k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
+			if k.Key == ui.KeyTab {
+				e.tab = 1
+				if k.Mods == ui.Shift {
+					e.tab = -1
+				}
+			}
+			e.value = k.Text()
+			e.submit, e.refocus = true, true
+		default:
+			return false
+		}
+		return true
+	}))
+	if e.focus {
+		e.focus = false
+		n := utf8.RuneCountInString(e.value)
+		start := 0
+		if e.replace {
+			start = n
+		}
+		field.Focus().SetTextSelection(start, n).ScrollIntoView()
+	} else if field.FocusLeft() && !field.Composing() {
+		e.submit = true
+	}
+}
+
+// Locate the exact byte range using the decoded field lengths and the
+// opening quote in the original record. LF normalization is shared with
+// the buffer. Inside a quoted field every literal quote occupies two bytes.
+func (g *csvSheet) replacement(snap codeed.Snapshot, e *csvCellEdit) codeed.Edit {
+	fields := g.rows[e.row]
+	start := g.starts[e.row]
+	for i, field := range fields {
+		quoted := start < snap.Len() && snap.Slice(start, start+1) == "\""
+		end := start + len(field)
+		if quoted {
+			end += 2 + strings.Count(field, "\"")
+		}
+		if i == e.col {
+			return codeed.Edit{Start: start, End: end, Text: encodeCSVField(e.value, quoted || len(fields) == 1 && e.value == "")}
+		}
+		start = end + 1
+	}
+	// A short record has visible empty cells beyond its last delimiter.
+	// Materialize only the missing columns up to the one being edited.
+	if len(fields) > 0 {
+		start--
+	}
+	padding := strings.Repeat(",", e.col-max(0, len(fields)-1))
+	return codeed.Edit{Start: start, End: start, Text: padding + encodeCSVField(e.value, false)}
+}
+
+func encodeCSVField(value string, quoted bool) string {
+	if quoted || strings.ContainsAny(value, ",\"\r\n") || strings.TrimSpace(value) != value {
+		return "\"" + strings.ReplaceAll(value, "\"", "\"\"") + "\""
+	}
+	return value
+}
+
+// This step is also used by explicit save, tab close and quit. It never
+// starts a second save while the workspace is already flushing the file.
+func (s *TabSurface) applyCSVEdit() error {
+	v := s.csv
+	e := v.edit
+	if !e.cancel && e.value != e.original {
+		if s.Source.ReadOnly || s.code == nil || s.code.Buffer != v.buffer || v.buffer.Version() != e.version {
+			return errors.New(theme.Tr("原文已变化，无法提交单元格。请先复制修改内容。", "Source changed. Copy your cell edit before continuing."))
+		}
+		v.buffer.Edit(v.sheet.replacement(v.buffer.Snapshot(), e))
+	}
+	v.clearEdit()
+	return nil
+}
+
+func (s *TabSurface) finishCSVEdit() bool {
+	if s.csv.edit == nil {
+		return true
+	}
+	if err := s.applyCSVEdit(); err != nil {
+		s.setSourceSaveStatus(err.Error())
+		return false
+	}
+	s.saveChangedBuffer()
+	return true
+}
+
+func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEvent) bool {
+	if s.Source.ReadOnly || !s.shortcutsAllowed {
+		return false
+	}
+	if e := s.csv.edit; e != nil {
+		// More than one text event can arrive before the inline field is built.
+		if e.focus && e.replace && ev.Kind == ui.InputText {
+			e.value += ev.Text
+			return true
+		}
+		return false
+	}
+	command := ""
+	switch ev.Kind {
+	case ui.InputCommand:
+		command = ev.Text
+	case ui.InputKeyDown:
+		switch {
+		case ev.Key == ui.KeyZ && ev.Mods == ui.Cmd:
+			command = "undo"
+		case ev.Key == ui.KeyZ && ev.Mods == ui.Cmd|ui.Shift, ev.Key == ui.KeyY && ev.Mods == ui.Cmd:
+			command = "redo"
+		case ev.Key == ui.KeyV && ev.Mods == ui.Cmd:
+			command = "paste"
+		case ev.Key == ui.KeyF2 && ev.Mods == 0:
+			return s.startCSVEdit(g) != nil
+		}
+	case ui.InputText:
+		if ev.Text != "" {
+			if e := s.startCSVEdit(g); e != nil {
+				e.value, e.replace = ev.Text, true
+				return true
+			}
+		}
+	}
+	switch command {
+	case "undo", "redo":
+		buf := s.csv.buffer
+		if command == "undo" {
+			buf.Undo()
+		} else {
+			buf.Redo()
+		}
+		s.saveChangedBuffer()
+		s.RequestFocus()
+		return true
+	case "paste", "pasteAndMatchStyle":
+		text := svc.ReadClipboard()
+		if text == "" {
+			return false
+		}
+		if e := s.startCSVEdit(g); e != nil {
+			e.value = text
+			e.submit, e.refocus = true, true
+			return true
+		}
+	}
+	return false
+}

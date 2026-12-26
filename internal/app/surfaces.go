@@ -464,6 +464,9 @@ func (s *TabSurface) IsDirty() bool {
 	}
 	// Callers may hold Workspace.mu, so a finished save is never applied here:
 	// until the UI applies it, the surface simply counts as dirty.
+	if s.csv != nil && s.csv.dirty.Load() {
+		return true
+	}
 	if s.hasUnsettledSave() {
 		return true
 	}
@@ -1035,6 +1038,9 @@ func (s *TabSurface) Render(
 				if !source && s.findOpen && s.code != nil {
 					s.code.Run(codeed.Cancel)
 					s.findOpen = false
+				}
+				if source && !s.finishCSVEdit() {
+					return
 				}
 				s.csv.source = source
 				s.persistViewState()

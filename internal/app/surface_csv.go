@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"block/internal/files"
@@ -26,10 +27,13 @@ type csvView struct {
 	buffer           *codeed.Buffer
 	pending          <-chan *csvSheet
 	sheet            *csvSheet
+	edit             *csvCellEdit
+	dirty            atomic.Bool
 }
 
 type csvSheet struct {
 	rows             [][]string
+	starts           []int // record starts in the normalized source buffer
 	columns          []ui.TableColumn
 	order            []int
 	header, expanded bool
@@ -43,56 +47,64 @@ type csvSheet struct {
 
 func (s *TabSurface) csvSnapshot() *csvSheet {
 	v := s.csv
-	var buf *codeed.Buffer
-	var version uint64
-	text := s.Source.Text
-	size := len(text)
-	if s.code != nil {
-		buf = s.code.Buffer
-		version, size = buf.Version(), buf.Len()
+	// CSV field offsets and Buffer.Edit must use the same LF-normalized bytes.
+	buf := s.ensureCodeState().Buffer
+	if v.edit != nil {
+		return v.sheet
 	}
-	if v.buffer != buf || v.version != version || v.sheet == nil && v.pending == nil {
-		v.buffer, v.version, v.pending = buf, version, nil
-		v.sheet = nil
-		if int64(size) > files.PreviewLimit {
-			v.sheet = &csvSheet{tooLarge: true}
-		} else {
-			var snap codeed.Snapshot
-			if buf != nil {
-				snap = buf.Snapshot()
-			}
-			parse := func() *csvSheet {
-				if buf != nil {
-					text = snap.Slice(0, snap.Len())
-				}
-				return parseCSVSheet(text)
-			}
-			if redraw := s.OnRedraw; size > files.HighlightLimit && redraw != nil {
-				// Each job owns its channel. A newer buffer cannot consume a stale result.
-				done := make(chan *csvSheet, 1)
-				v.pending = done
-				go func() { done <- parse(); redraw() }()
-			} else {
-				v.sheet = parse()
-			}
+	snap := buf.Snapshot()
+	var next *csvSheet
+	if v.buffer != buf || v.version != snap.Version() {
+		v.buffer, v.version, v.pending = buf, snap.Version(), nil
+		switch {
+		case int64(snap.Len()) > files.PreviewLimit:
+			next = &csvSheet{tooLarge: true}
+		case snap.Len() > files.HighlightLimit && s.OnRedraw != nil:
+			// Each job owns its channel. A new version drops any stale result.
+			done, redraw := make(chan *csvSheet, 1), s.OnRedraw
+			v.pending = done
+			go func() {
+				done <- parseCSVSheet(snap.Slice(0, snap.Len()))
+				redraw()
+			}()
+		default:
+			next = parseCSVSheet(snap.Slice(0, snap.Len()))
 		}
 	}
 	if v.pending != nil {
 		select {
-		case v.sheet = <-v.pending:
+		case next = <-v.pending:
 			v.pending = nil
 		default:
 			return nil
 		}
 	}
-	v.sheet.header = len(v.sheet.rows) > 1 && !v.noHeader
+	if next != nil {
+		next.header = len(next.rows) > 1 && !v.noHeader
+		if old := v.sheet; old != nil && len(next.columns) == len(old.columns) && len(next.rows) == len(old.rows) && len(next.rows) > 0 {
+			next.sort, next.list.Columns, next.expanded = old.sort, old.list.Columns, old.expanded
+			next.arrange()
+			if row, col, ok := old.activeCell(); ok {
+				if idx := slices.Index(next.order, row); idx >= 0 {
+					next.cursor = idx
+					next.selected.Add(idx)
+					id := strconv.Itoa(col)
+					next.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
+					next.list.ScrollIntoView(idx)
+				}
+			}
+		}
+		v.sheet = next
+	}
 	return v.sheet
 }
 
 // MyGo virtualizes rows, but creates every column of each visible row.
 // Reject an oversized projection as a whole, never show a partial file.
 func parseCSVSheet(text string) *csvSheet {
+	base := len(text)
 	text = strings.TrimPrefix(text, "\ufeff")
+	base -= len(text)
 	// An extremely wide record allocates field offsets before Read returns.
 	// Bound that allocation even for a file consisting entirely of commas.
 	const maxFields = 1_000_000
@@ -114,7 +126,10 @@ func parseCSVSheet(text string) *csvSheet {
 			if len(g.rows) >= maxRows {
 				return &csvSheet{tooLarge: true}
 			}
-			skipped = skipped[strings.IndexByte(skipped, '\n')+1:]
+			g.starts = append(g.starts, base+int(offset))
+			n := strings.IndexByte(skipped, '\n') + 1
+			offset += int64(n)
+			skipped = skipped[n:]
 			g.rows = append(g.rows, nil)
 			cols = max(cols, 1)
 		}
@@ -133,10 +148,14 @@ func parseCSVSheet(text string) *csvSheet {
 		if cols > 256 || fields > maxFields || len(g.rows) >= maxRows {
 			return &csvSheet{tooLarge: true}
 		}
+		g.starts = append(g.starts, base+int(offset))
 		g.rows = append(g.rows, row)
 	}
 	if len(g.rows) == 0 {
-		return g
+		// A first editable cell for an empty file. Opening it writes nothing.
+		g.starts = []int{base}
+		g.rows = [][]string{nil}
+		cols = 1
 	}
 	g.columns = append(g.columns, ui.TableColumn{ID: "row", Title: "#", RowHeader: true, Fixed: true, Width: 64, Align: ui.End})
 	for col := 0; col < cols; col++ {
@@ -191,11 +210,15 @@ func csvLine(value string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(value, "\r", " "), "\n", " ↵ ")
 }
 
-func (g *csvSheet) arrange() {
-	start := 0
+func (g *csvSheet) headerCount() int {
 	if g.header {
-		start = 1
+		return 1
 	}
+	return 0
+}
+
+func (g *csvSheet) arrange() {
+	start := g.headerCount()
 	if len(g.order) == len(g.rows)-start && g.applied == g.sort {
 		return
 	}
@@ -309,12 +332,23 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 	}
 	stage := ui.Column(c.Key("csv-sheet:" + s.Path)).Fill().MinWidth(0).Clip().Background(pal.Paper)
+	// A switch to an existing tab bypasses the input's usual blur frame.
+	stage.OnUnmount(func() {
+		if s.csv.edit != nil {
+			s.finishCSVEdit()
+		}
+	})
 	stage.Children(func() {
 		table := ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), func(row, col int) {
 			rec := g.order[row]
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
 			if col == 0 {
 				ui.Text(c, strconv.Itoa(rec+1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				return
+			}
+			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
+				e.render(c)
+				s.csv.dirty.Store(e.value != e.original)
 				return
 			}
 			ui.Text(c, csvLine(g.value(rec, col-1))).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
@@ -327,7 +361,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				g.copy(svc)
 				return true
 			}
-			return false
+			return s.csvTableInput(g, svc, ev)
 		})
 		if s.focusPending {
 			s.focusPending = false
@@ -336,33 +370,73 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 		}
 		if table.Submitted() {
-			g.expanded = !g.expanded
+			if s.Source.ReadOnly {
+				g.expanded = !g.expanded
+			} else {
+				s.startCSVEdit(g)
+			}
 			c.Invalidate()
 		}
 		if g.sort != g.applied {
 			c.Invalidate()
 		}
 		bui.Divider(c)
-		g.renderBar(c, stage.LayoutBounds().W)
+		s.renderCSVBar(c, g, stage.LayoutBounds().W)
+		if e := s.csv.edit; e != nil {
+			row, col, ok := g.activeCell()
+			switch {
+			case e.cancel:
+				s.csv.clearEdit()
+				table.Focus()
+				c.Invalidate()
+			case e.submit || !ok || row != e.row || col != e.col || g.sort != g.applied || len(g.order) != len(g.rows)-g.headerCount():
+				if !s.finishCSVEdit() {
+					e.submit = false
+					return
+				}
+				if e.tab != 0 {
+					g.moveColumn(e.tab)
+				}
+				if e.refocus {
+					s.RequestFocus()
+				}
+				c.Invalidate()
+			}
+		}
 		if len(g.rows) > 1 {
 			s.csv.noHeader = !g.header
 		}
 	})
 }
 
-func (g *csvSheet) renderBar(c *ui.Context, width float32) {
+func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 	pal := theme.Ocean()
 	value, address := "", ""
-	if col, err := strconv.Atoi(g.list.Cells.Cursor); err == nil && g.cursor >= 0 && g.cursor < len(g.order) && g.selected.Has(g.cursor) {
-		row := g.order[g.cursor]
+	if row, col, ok := g.activeCell(); ok {
 		address = csvLetter(col) + strconv.Itoa(row+1)
 		value = g.value(row, col)
+	}
+	if e := s.csv.edit; e != nil {
+		value = e.value
 	}
 	ui.Row(c).FillWidth().Height(theme.HeightControl + theme.Space4).Shrink(0).PaddingX(theme.Space10).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 		if address != "" {
 			ui.Text(c, address).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).Shrink(0)
 			bui.VDivider(c, theme.LineSmall)
 			ui.Text(c, csvLine(value)).FontSize(theme.FontBody).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if e := s.csv.edit; e != nil {
+				if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "csv-cancel", Tooltip: theme.Tr("取消编辑", "Cancel edit")}).KeepFocus().Clicked() {
+					e.cancel = true
+				}
+				if bui.IconButton(c, icons.Check, bui.IconButtonOptions{ID: "csv-commit", Tooltip: theme.Tr("确认修改", "Apply edit")}).KeepFocus().Clicked() {
+					e.submit, e.refocus = true, true
+				}
+				return
+			}
+			if !s.Source.ReadOnly && bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "csv-edit", Tooltip: theme.Tr("编辑单元格", "Edit cell")}).Clicked() {
+				s.startCSVEdit(g)
+				c.Invalidate()
+			}
 			glyph, tip := icons.ChevronUp, theme.Tr("展开单元格", "Expand cell")
 			if g.expanded {
 				glyph, tip = icons.ChevronDown, theme.Tr("收起单元格", "Collapse cell")
