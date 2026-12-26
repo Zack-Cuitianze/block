@@ -339,12 +339,16 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 	})
 	stage.Children(func() {
+		var activeBounds ui.Rect
 		table := ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), func(row, col int) {
 			rec := g.order[row]
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
+			box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
 			if col == 0 {
 				ui.Text(c, strconv.Itoa(rec+1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				return
+			}
+			if row == g.cursor && g.list.Cells.Cursor == g.columns[col].ID {
+				activeBounds = box.LayoutBounds()
 			}
 			if e := s.csv.edit; e != nil && e.row == rec && e.col == col-1 {
 				e.render(c)
@@ -353,6 +357,16 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 			ui.Text(c, csvLine(g.value(rec, col-1))).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
 		}).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Label(theme.Tr("CSV 表格", "CSV table"))
+		// Only a single selected cell accepts typing. Keep the IME candidate
+		// window at that cell until the committed text opens the editor.
+		if !s.Source.ReadOnly && s.csv.edit == nil && g.singleCell() {
+			b := table.LayoutBounds()
+			table.TextCaret(ui.Rect{
+				X: min(max(0, activeBounds.X-b.X+theme.Space8), max(0, b.W-1)),
+				Y: min(max(0, activeBounds.Y-b.Y), max(0, b.H-theme.HeightControl)),
+				W: 1, H: theme.HeightControl,
+			})
+		}
 		bui.Probe(table, "csv-grid")
 		svc := c.Services()
 		table.HandleInput(func(ev ui.InputEvent) bool {
@@ -397,7 +411,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				if e.tab != 0 {
 					g.moveColumn(e.tab)
 				}
-				if e.refocus {
+				if e.refocus || ok && (row != e.row || col != e.col) {
 					s.RequestFocus()
 				}
 				c.Invalidate()

@@ -32,6 +32,10 @@ func (g *csvSheet) activeCell() (int, int, bool) {
 	return g.order[g.cursor], col, true
 }
 
+func (g *csvSheet) singleCell() bool {
+	return g.selected.Len() == 1 && !g.list.Cells.All && g.list.Cells.Anchor == g.list.Cells.Cursor && g.selected.Has(g.cursor)
+}
+
 func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 	v := s.csv
 	row, col, ok := g.activeCell()
@@ -187,8 +191,10 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 		case ev.Key == ui.KeyF2 && ev.Mods == 0:
 			return s.startCSVEdit(g) != nil
 		}
+	case ui.InputCompose:
+		return g.singleCell()
 	case ui.InputText:
-		if ev.Text != "" {
+		if ev.Text != "" && g.singleCell() {
 			if e := s.startCSVEdit(g); e != nil {
 				e.value, e.replace = ev.Text, true
 				return true
@@ -207,6 +213,9 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 		s.RequestFocus()
 		return true
 	case "paste", "pasteAndMatchStyle":
+		if !g.singleCell() {
+			return false
+		}
 		text := svc.ReadClipboard()
 		if text == "" {
 			return false
