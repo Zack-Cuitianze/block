@@ -914,6 +914,7 @@ func (s *Session) aiEscape() {
 		return
 	}
 	s.aiClose()
+	s.restoreSelectionFocus()
 }
 
 func (s *Session) aiClose() {
@@ -1819,7 +1820,11 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 					}
 					bui.InputEditMenu(in)
 					bui.Probe(in, "inline-ai-input")
+					composing := in.Composing()
 					in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+						if composing {
+							return false
+						}
 						if k.Key == ui.KeyEscape && k.Mods == 0 {
 							s.aiEscape()
 							return true
@@ -1843,32 +1848,16 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						in.SetTextSelection(n, n)
 						ai.SelectEndPending = false
 					}
-					if in.Submitted() {
+					if !composing && in.Submitted() {
 						s.aiSubmitInput()
 					}
 
 					canSend := strings.TrimSpace(ai.InputText) != ""
-					sendBG := ui.Transparent
-					sendFG := pal.Placeholder
-					if canSend {
-						sendBG = pal.Hover
-						sendFG = pal.Accent
-					}
-					sendBtn := ui.ButtonBase(c.Key("ai-send")).Size(heightMicro, heightMicro).Center().Radius(bui.MenuPx(theme.RadiusSM)).
-						Disabled(!canSend).Cursor(ui.CursorPointer).Label(theme.Tr("发送（回车）", "Send (Enter)"))
-					if glassShell {
-						sendBtn.Shrink(0).Radius(theme.RadiusPill)
-						if canSend {
-							bui.GlassControlSurface(sendBtn, sendBtn.Hovered(), sendBtn.Pressed(), true)
-						}
-					} else {
-						sendBtn.Background(sendBG)
-					}
-					bui.WrappedTooltip(c, sendBtn, fmt.Sprintf(theme.Tr("在线 AI 服务会收到指令、选区或当前块的内容（空白时为草稿），以及紧邻其前的最多 %d 个字符。", "Online AI receives your instruction, the selection or current block (draft if empty), and up to %d characters immediately before it."), inlineAIContextRunes))
-					sendBtn.Children(func() {
-						icons.DrawAnimated(c, icons.ArrowUp, bui.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
+					sendBtn := bui.SendButton(c, bui.SendButtonOptions{
+						ID: "ai-send", Label: theme.Tr("发送（回车）", "Send (Enter)"),
+						Enabled: canSend, Size: heightMicro, IconSize: bui.MenuPx(theme.IconMicro),
 					})
-					bui.Probe(sendBtn, "ai-send")
+					bui.WrappedTooltip(c, sendBtn, fmt.Sprintf(theme.Tr("在线 AI 服务会收到指令、选区或当前块的内容（空白时为草稿），以及紧邻其前的最多 %d 个字符。", "Online AI receives your instruction, the selection or current block (draft if empty), and up to %d characters immediately before it."), inlineAIContextRunes))
 					if sendBtn.Clicked() && canSend {
 						s.aiSubmitInput()
 					}

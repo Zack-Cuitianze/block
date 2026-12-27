@@ -258,7 +258,7 @@ func (s *Session) outlinePanelCapturesNav(c *ui.Context) bool {
 	if s.HasMindMapFullscreen() || s.hasActiveMindMapLocalModalOrEdit() {
 		return false
 	}
-	if c != nil && s.HasAnnotationInputFocused(c) {
+	if c != nil && s.HasOverlayInputFocused(c) {
 		return false
 	}
 	return true

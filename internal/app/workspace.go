@@ -9558,7 +9558,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		mindMapAIRightInset = mindMapAIPanelW + pad
 	}
 	webPreviewPath := w.activeWebPreviewPath()
-	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
+	sessOwnsEsc := noteEditorLive && (activeSess.HasOverlayInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		if sup := w.Plugins(); sup != nil {
 			sup.CloseStage(activeStage.PluginID, activeStage.StageID)

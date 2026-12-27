@@ -191,7 +191,7 @@ func (s *Session) needsDetachedSelectionFocus() bool {
 	if s.isMouseDragging() {
 		return false
 	}
-	if s.toolbarPop == "link" || s.toolbarPop == "comment" || s.inlineAI != nil || s.editingAnnotID != "" {
+	if s.toolbarInputOpen() || s.inlineAI != nil || s.editingAnnotID != "" {
 		return false
 	}
 	// A cross-block drag leaves no individual text input to receive keys.

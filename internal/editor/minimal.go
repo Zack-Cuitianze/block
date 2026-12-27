@@ -72,6 +72,10 @@ func (s *Session) DismissTransientOverlay() bool {
 		s.aiEscape()
 		return true
 	}
+	if s.toolbarInputOpen() {
+		s.finishToolbarInput()
+		return true
+	}
 	if s.findOpen {
 		s.CloseFind()
 		return true

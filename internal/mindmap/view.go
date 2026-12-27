@@ -6632,7 +6632,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 	}
 
-	if !st.selectionBarInHeader && !st.DragActive && st.selectionBarVisible(cb) {
+	if !st.selectionBarInHeader && !st.FindOpen && !st.DragActive && st.selectionBarVisible(cb) {
 		barTop := st.floatingHeaderHeight(fullscreen) + theme.Space4
 		if st.Camera.Scale > 0 {
 			var top, bottom float32

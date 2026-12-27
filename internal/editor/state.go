@@ -305,6 +305,8 @@ type Session struct {
 	// Selection floating toolbar & format popovers
 	toolbarPop          string // "", "more", "palette", "link", "reactions", "comment"
 	toolbarMoreIndex    int
+	toolbarTarget       toolbarInputTarget
+	toolbarInputHidden  bool
 	linkDraft           string
 	linkInputHandle     ui.Handle
 	linkFocusPending    bool
@@ -566,7 +568,6 @@ type Session struct {
 	detachedFocus           ui.Handle
 	frameRoot               ui.Element
 	frameTabChildFocused    bool
-	toolbarRect             ui.Rect
 	overlayBtnRects         map[string]ui.Rect
 	overlayPanelRects       map[string]ui.Rect
 	annotRowHeights         map[string]float32
@@ -977,7 +978,6 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	clear(s.annotThreadExpanded)
 	s.annotInlineEditBlock = 0
 	clear(s.followupDrafts)
-	s.toolbarRect = ui.Rect{}
 	s.savedMarkdown = s.initialSavedMarkdown()
 	s.ensureAnnotationsLoaded()
 	if s.findOpen {
@@ -1780,6 +1780,9 @@ func (s *Session) RollbackHostEdit(rb HostEditRollback) bool {
 	s.editingAnnotText = rb.editingAnnotText
 	s.commentDraft = rb.commentDraft
 	s.toolbarPop = rb.toolbarPop
+	if s.toolbarInputOpen() {
+		s.toolbarTarget = s.currentToolbarTarget()
+	}
 	s.reactionPickerAnnotID = rb.reactionPickerAnnotID
 	s.annotFlashID = rb.annotFlashID
 	s.annotFlashAt = rb.annotFlashAt
@@ -1827,6 +1830,7 @@ func (s *Session) RevertLastUndo() bool {
 	s.commentDraft = prev.CommentDraft
 	if prev.ToolbarPop == "comment" {
 		s.toolbarPop = prev.ToolbarPop
+		s.toolbarTarget = s.currentToolbarTarget()
 	}
 	if s.editingAnnotID != "" {
 		s.editingFocusPending = true

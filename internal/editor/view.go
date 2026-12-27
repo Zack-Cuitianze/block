@@ -706,10 +706,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.maybePersistScrollY(c.Now())
 }
 
-// HasAnnotationInputFocused reports whether the floating annotation composer or
-// an in-place annotation card editor currently holds keyboard focus.
-func (s *Session) HasAnnotationInputFocused(c *ui.Context) bool {
-	return s.commentHandle.Focused(c) || s.editingHandle.Focused(c)
+// HasOverlayInputFocused reports whether Escape and text editing belong to
+// an editor popover instead of the document or the surrounding workspace.
+func (s *Session) HasOverlayInputFocused(c *ui.Context) bool {
+	return s.commentHandle.Focused(c) || s.editingHandle.Focused(c) || s.linkInputHandle.Focused(c) ||
+		(s.inlineAI != nil && s.inlineAI.InputHandle.Focused(c))
 }
 
 var findShortcut = func() *atomic.Value { v := &atomic.Value{}; v.Store("cmd-f"); return v }()
@@ -743,7 +744,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 		return
 	}
 	svc := c.Services()
-	annotInputFocused := s.HasAnnotationInputFocused(c)
+	overlayInputFocused := s.HasOverlayInputFocused(c)
 	mindMapFocused := s.HasMindMapFocus(c)
 	inlineTitleFocused := s.InlineTitleFocused(c)
 	if inlineTitleFocused {
@@ -752,7 +753,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	// Only register window-level clipboard/selectAll shortcuts when no editor input
 	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
 	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
-	canGlobalClip := !s.externalFocus && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
+	canGlobalClip := !s.externalFocus && !s.toolbarInputOpen() && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
 	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && (c.Shortcut(ui.Cmd, ui.KeyC) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyInsert))) {
 		s.CopySelection(svc)
 	}
@@ -787,13 +788,15 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	outlineInputFocused := s.outlineInputHandle.Focused(c)
 	mindMapOwnsEsc := s.HasMindMapEscapeOwner(c)
 	outlineOwnsEsc := s.outlinePanelCapturesNav(c) || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
-	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && !s.searchPickerFocused(c) && c.Shortcut(0, ui.KeyEscape) {
+	if !overlayInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && !s.searchPickerFocused(c) && c.Shortcut(0, ui.KeyEscape) {
 		if s.dragBlockID != 0 {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
 			s.cancelTableExtend()
 		} else if s.inlineAI != nil {
 			s.aiEscape()
+		} else if s.toolbarInputOpen() {
+			s.finishToolbarInput()
 		} else if s.searchPicker != nil {
 			s.cancelSearchPicker()
 		} else if s.findOpen {
@@ -829,14 +832,12 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			return
 		}
 	}
-	if !mindMapFocused && !inlineTitleFocused {
+	if !overlayInputFocused && !s.toolbarInputOpen() && !mindMapFocused && !inlineTitleFocused {
 		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
 			s.Redo()
 		} else if c.Shortcut(ui.Cmd, ui.KeyZ) {
 			s.Undo()
 		}
-	}
-	if !annotInputFocused && !mindMapFocused && !inlineTitleFocused {
 		for _, sc := range [...]struct {
 			mods ui.Modifiers
 			key  ui.Key
@@ -2003,7 +2004,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, line ui.Element, idx in
 	if (showEmptyHint || (b.Kind.IsHeading() && !s.notePreview)) && !st.Composing() {
 		hint = s.emptyHintFor(b, deleteArmed)
 	}
-	useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.toolbarPop == "comment"
+	useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.toolbarInputOpen()
 	bands := s.blockHighlightBands(idx, b, pal, useFrameSelection)
 	// Keep the writing surface independent of the placeholder, including IME preedit.
 	if showEmptyHint && !s.canvasSelectingElsewhere(idx) && c.WindowActive() && !s.minimal && !s.embedded && !s.notePreview &&
@@ -3036,12 +3037,14 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 							if !s.minimal && !s.annotationsDisabled {
 								commentBtn := bui.IconButton(c, icons.TbComment, bui.IconButtonOptions{
 									ID:         fmt.Sprintf("code-comment-%d", id),
+									Active:     s.toolbarPop == "comment",
 									Label:      theme.Tr("添加批注", "Add annotation"),
 									Size:       buttonH,
 									IconSize:   theme.IconInline,
 									Radius:     iconButtonRadius,
 									CardBorder: glassShell,
 								})
+								s.notePopTrigger("comment", commentBtn)
 								if commentBtn.Clicked() {
 									s.toggleToolbarPop("comment")
 								}
@@ -4154,7 +4157,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				s.selSyncPending = false
 			}
 			carryX, carry := s.takeCarryColumn(syncSel)
-			useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.hasMultiCellTableSelection()
+			useFrameSelection := s.canvasOwnsSelection() || s.hasMultiBlockSelection() || s.hasMultiCellTableSelection() || s.toolbarPop == "link"
 			var cellBands []bui.RichBand
 			var cellSelRange [2]int
 			if useFrameSelection && hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
@@ -5202,37 +5205,39 @@ func (s *Session) flushDeferredFlowMutations(c *ui.Context) {
 	c.Invalidate()
 }
 
-func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
-	if s.frameImageToolbarBlock == 0 || s.doc == nil {
-		return
+func (s *Session) imageToolbarAnchor(vp ui.Rect) (ui.Rect, bool) {
+	id := s.frameImageToolbarBlock
+	if id == 0 || s.doc == nil || s.focusedBlock < 0 || s.focusedBlock >= len(s.doc.Blocks) {
+		return ui.Rect{}, false
 	}
-	idx := s.blockIndexByID(s.frameImageToolbarBlock)
-	if idx < 0 || idx >= len(s.doc.Blocks) {
-		return
+	b := &s.doc.Blocks[s.focusedBlock]
+	if b.ID != id || b.Kind != model.BlockImage {
+		return ui.Rect{}, false
 	}
-	b := &s.doc.Blocks[idx]
-	if b.Kind != model.BlockImage {
-		return
+	r, ok := s.imageRect(id)
+	if !ok {
+		r = s.blockRectValue(id)
 	}
-	s.renderImageToolbar(c, idx, b)
+	return r, overlapsViewport(r, vp)
 }
 
-func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
-	glassShell := theme.GlassShellEnabled()
-	id := b.ID
+func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 	vp, winW, winH := s.overlayViewport(c)
-	trigger := s.imageRectValue(id)
-	if trigger.W <= 0 {
-		trigger = s.blockRectValue(id)
+	trigger, visible := s.imageToolbarAnchor(vp)
+	if !visible || s.toolbarInputOpen() {
+		delete(s.overlayPanelRects, "image-toolbar")
+		delete(s.overlayBtnRects, "img-tb-reaction")
+		return
 	}
-	if trigger.W <= 0 {
-		trigger = ui.Rect{X: vp.X + 120, Y: vp.Y + 120, W: 400, H: 120}
-	}
+	idx := s.focusedBlock
+	b := &s.doc.Blocks[idx]
+	id := b.ID
+	glassShell := theme.GlassShellEnabled()
 	margin := bui.MenuPx(8)
 	gap := bui.MenuPx(6)
 	maxBarW := max(vp.W-2*margin, 0)
 	spec := bui.PlaceAbove(trigger).WithViewport(vp).WithAlignX(bui.AlignX{Kind: bui.AlignCenter}).WithGap(gap).WithMargin(margin)
-	padX, barGap, iconButtonRadius := bui.MenuPx(theme.Space6), bui.MenuPx(theme.Space4), bui.MenuPx(theme.RadiusMD)
+	padX, barGap, iconButtonRadius := bui.MenuPx(theme.Space6), bui.MenuPx(theme.Space4), bui.MenuPx(theme.RadiusSM)
 	btnSize := bui.MenuPx(theme.HeightCompact)
 	iconActionSize := bui.MenuPx(theme.IconAction)
 	iconRowSize := bui.MenuPx(theme.IconRow)
@@ -5280,22 +5285,16 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 		}
 		bar.HandleInput(s.ForwardDocumentScroll)
 		bui.Probe(bar, "image-toolbar")
-		if !glassShell {
-			s.recordOverlayPanel("image-toolbar", bar)
-		}
+		s.recordOverlayPanel("image-toolbar", bar)
 
 		bar.Children(func() {
 			if !s.minimal && !s.annotationsDisabled {
 				commentLbl := theme.Tr("添加批注", "Add annotation")
 				commentBtn := bui.IconButton(c, icons.TbComment, bui.IconButtonOptions{
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,
-					Shortcut:    formatShortcutDisplay("⌥⌘M", "Ctrl+Alt+M"),
 					TooltipPill: true, TooltipAbove: true,
 					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius,
-					Active: s.toolbarPop == "comment",
 				})
-				s.recordOverlayBtn("img-tb-comment", commentBtn)
-				s.notePopTrigger("comment", commentBtn)
 				if commentBtn.Clicked() {
 					s.FocusBlock(idx)
 					s.toggleToolbarPop("comment")
