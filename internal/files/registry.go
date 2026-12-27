@@ -34,6 +34,7 @@ type RendererKind string
 const (
 	RendererMarkdown     RendererKind = "markdown"
 	RendererPDF          RendererKind = "pdf"
+	RendererWorkbook     RendererKind = "workbook"
 	RendererImage        RendererKind = "image"
 	RendererSVG          RendererKind = "svg"
 	RendererHTML         RendererKind = "html"
@@ -152,6 +153,18 @@ func registerBuiltinFormats(r *FileTypeRegistry) {
 			DefaultIcon:   "note",
 			Editable:      true,
 			Priority:      100,
+		},
+		{
+			ID:           "builtin.xlsx",
+			Name:         "Excel Workbook",
+			Source:       FormatSourceBuiltin,
+			Extensions:   []string{"xlsx"},
+			MIMETypes:    []string{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+			Category:     CategoryDocument,
+			RendererKind: RendererWorkbook,
+			Editable:     true,
+			// Keep existing file-viewer plugins in charge when installed.
+			Priority: -1001,
 		},
 		{
 			ID:            "builtin.pdf",

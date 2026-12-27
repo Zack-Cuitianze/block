@@ -384,6 +384,9 @@ func sourceTagForLanguage(name string) string {
 // ensureCodeState creates the editor state from the surface's source text once
 // and refreshes its syntax language whenever enabled language plugins change.
 func (s *TabSurface) ensureCodeState() *codeed.State {
+	if s.book != nil {
+		return s.code
+	}
 	langGen := plugins.LanguageGeneration()
 	if s.code != nil {
 		if !s.Source.ReadOnly && !s.Source.Lightweight && s.codeLangGen != langGen {
@@ -628,7 +631,7 @@ func handleCodeEditorFallbackShortcuts(c *ui.Context, ed ui.Element, st *codeed.
 // OpenFind opens the source editor's find (or find-and-replace) bar and focuses its query input.
 // Switch out of preview before focusing the query or a match.
 func (s *TabSurface) OpenFind(replace bool) bool {
-	if s == nil || (!s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
+	if s == nil || (s.book == nil && !s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
 		return false
 	}
 	if s.csv != nil {
@@ -642,6 +645,9 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 			s.focusPending = false
 			return true
 		}
+	}
+	if s.book != nil {
+		return false
 	}
 	if s.hasFilePreview() {
 		s.showFileSource = true
@@ -743,6 +749,10 @@ func (s *TabSurface) saveChangedBuffer() {
 		if s.Source.ReadOnly {
 			return
 		}
+		if s.book != nil {
+			_ = s.saveSource()
+			return
+		}
 		if !s.Source.BinaryPlist {
 			snap := st.Buffer.Snapshot()
 			longLine := sourceHasLongLine(snap)
@@ -792,6 +802,15 @@ func (s *TabSurface) saveSource() error {
 		if err := s.applyCSVEdit(); err != nil {
 			return err
 		}
+	}
+	if s.book != nil {
+		err := s.saveWorksheet()
+		if err != nil {
+			s.setSourceSaveStatus(sourceSaveErrorText(err))
+		} else {
+			s.setSourceSaveStatus("")
+		}
+		return err
 	}
 	s.cancelAndWaitAsyncSave()
 	if !s.IsDirty() {

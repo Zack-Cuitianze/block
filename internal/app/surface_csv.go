@@ -106,6 +106,11 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 	}
 	if next != nil {
 		next.header = len(next.rows) > 1 && !v.noHeader
+		if s.book != nil {
+			for i := range next.columns {
+				next.columns[i].Fixed = true
+			}
+		}
 		if old := v.sheet; old != nil && len(next.rows) > 0 {
 			next.expanded = old.expanded
 			if len(next.columns) == len(old.columns) {
@@ -403,8 +408,9 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 	}
 	stage := ui.Column(c.Key("csv-sheet:" + s.Path)).Fill().MinWidth(0).Clip().Background(pal.Paper)
 	// A switch to an existing tab bypasses the input's usual blur frame.
+	grid := s.csv
 	stage.OnUnmount(func() {
-		if s.csv.edit != nil {
+		if s.csv == grid && grid.edit != nil {
 			s.finishCSVEdit()
 		}
 	})
@@ -412,10 +418,12 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		s.renderCSVTools(c, g)
 		var activeBounds ui.Rect
 		hoverRow := -1
-		canDrag := !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
+		canDrag := s.book == nil && !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
 
 		label := theme.Tr("CSV 表格", "CSV table")
-		if g.separator == '\t' {
+		if s.book != nil {
+			label = theme.Tr("工作表 ", "Worksheet ") + s.book.active
+		} else if g.separator == '\t' {
 			label = theme.Tr("TSV 表格", "TSV table")
 		}
 		table := ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), func(row, col int) {
@@ -464,7 +472,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				c.Invalidate()
 			}
 		}
-		if table.Changed() && len(g.list.Columns.Order) > 0 && !s.Source.ReadOnly {
+		if table.Changed() && len(g.list.Columns.Order) > 0 && s.book == nil && !s.Source.ReadOnly {
 			s.csvMoveColumns(g)
 			c.Invalidate()
 		}
@@ -581,12 +589,15 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 				c.Invalidate()
 			}
 		}
-		if len(g.rows) > 1 && bui.Checkbox(c, "csv-header", theme.Tr("首行作表头", "First row as header"), &g.header, false) {
+		if s.book == nil && len(g.rows) > 1 && bui.Checkbox(c, "csv-header", theme.Tr("首行作表头", "First row as header"), &g.header, false) {
 			c.Invalidate()
 		}
-		if width >= 590 {
+		if width >= 590 && s.book == nil {
 			bui.VDivider(c, theme.LineSmall)
 			ui.Text(c, fmt.Sprintf(theme.Tr("%d 行  %d 列", "%d rows  %d columns"), len(g.rows), len(g.columns)-1)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+		}
+		if s.book != nil && s.Source.ReadOnly {
+			ui.Text(c, theme.Tr("工作表只读", "Read-only worksheet")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 		}
 	})
 	if g.expanded && address != "" {

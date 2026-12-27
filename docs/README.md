@@ -21,6 +21,14 @@ Drag a row handle or column heading to reorder the file. Clicking a heading sort
 
 CSV uses commas and TSV uses tabs. Quoted fields can contain separators, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 separators. CSV code blocks and plugin viewers retain their own preview rules.
 
+### Excel workbooks
+
+Open an `.xlsx` file and select a sheet by name. A picker replaces the tabs when they do not fit. Choose **+**, enter a name and press Enter to add a sheet. Double-click a cell to edit, press Enter to save or Esc to cancel. Each sheet keeps its selection and undo history. If another app changes the file, Block keeps local edits and stops the overwrite.
+
+Hidden sheets and values in hidden rows and columns stay out of view. Protected sheets and formulas are read-only. Edit a merged range at its top-left cell. Keep the existing date and currency formats. In a percentage cell, both `9` and `9%` mean 9%. Editing data clears cached results so Excel can recalculate on open. Use Excel to add formulas, change the sheet structure or work with legacy `.xls` files.
+
+The workbook limit is 16 MiB and 96 MiB uncompressed. The table limits above apply to each sheet. Enabled viewer plugins for this format take precedence. CSV and TSV remain single tables.
+
 ### Trees and changes
 
 Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting. JSONC and JSON5 open as code.

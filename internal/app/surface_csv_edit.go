@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -41,6 +42,14 @@ func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 	row, col, ok := g.activeCell()
 	if !ok || s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.version != v.buffer.Version() {
 		return nil
+	}
+	if s.book != nil {
+		if _, err := s.book.current().checkEdit(csvPoint{row, col}, ""); err != nil {
+			if s.OnNotify != nil {
+				s.OnNotify(err.Error(), "error")
+			}
+			return nil
+		}
 	}
 	g.list.ScrollIntoView(g.cursor)
 	initial := g.value(row, col)
@@ -149,7 +158,16 @@ func (s *TabSurface) applyCSVEdit() error {
 		if s.Source.ReadOnly || s.code == nil || s.code.Buffer != v.buffer || v.buffer.Version() != e.version {
 			return errors.New(theme.Tr("原文已变化，无法提交单元格。请先复制修改内容。", "Source changed. Copy your cell edit before continuing."))
 		}
-		v.buffer.Edit(v.sheet.replacement(v.buffer.Snapshot(), e))
+		edit := v.sheet.replacement(v.buffer.Snapshot(), e)
+		if s.book != nil {
+			if _, err := s.book.current().checkEdit(csvPoint{e.row, e.col}, e.value); err != nil {
+				return err
+			}
+			if int64(v.buffer.Len()+len(edit.Text)-(edit.End-edit.Start)) > files.PreviewLimit {
+				return worksheetLimit()
+			}
+		}
+		v.buffer.Edit(edit)
 	}
 	v.clearEdit()
 	return nil

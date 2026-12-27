@@ -122,6 +122,7 @@ type TabSurface struct {
 	videoMoved   bool
 
 	pdf            pdfViewerState
+	book           *workbookView
 	csv            *csvView
 	structureView  *structureView
 	mermaid        *mermaidView
@@ -256,6 +257,14 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 			s.changes = &patchView{}
 		}
 	}
+	if cf.Kind == model.OpenKindPreview && pluginViewerID == "" && strings.EqualFold(filepath.Ext(path), ".xlsx") {
+		if err := s.loadWorkbook(); err != nil {
+			s.book, s.PreviewBytes = nil, nil
+			s.Kind = model.OpenKindBlocked
+			s.BlockedReason = theme.Tr("无法完整打开工作簿，请用默认应用检查。", "Cannot open the complete workbook. Check it in the default app.")
+		}
+		return s
+	}
 	s.restoreViewState()
 	if isSVG {
 		if !hasSource {
@@ -381,7 +390,7 @@ func (s *TabSurface) IsPluginViewer() bool {
 
 // UsesWebViewPreview reports whether this surface renders its preview inside a WebView.
 func (s *TabSurface) UsesWebViewPreview() bool {
-	if s == nil || s.Kind == model.OpenKindBlocked {
+	if s == nil || s.Kind == model.OpenKindBlocked || s.book != nil {
 		return false
 	}
 	if s.IsPluginViewer() {
@@ -417,7 +426,7 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 	case model.OpenKindBlocked:
 		return SurfaceBlocked
 	case model.OpenKindPreview:
-		if s.IsPluginViewer() || s.IsVideo || s.IsAudio || s.IsPDF {
+		if s.IsPluginViewer() || s.IsVideo || s.IsAudio || s.IsPDF || s.book != nil {
 			return SurfaceMediaPreview
 		}
 		if s.IsSVG {
@@ -470,7 +479,7 @@ func (s *TabSurface) IsDirty() bool {
 	if s != nil && s.IsPluginViewer() {
 		return s.PluginViewerDirty.Load()
 	}
-	if !s.IsEditableSource() {
+	if s == nil || (s.book == nil && !s.IsEditableSource()) {
 		return false
 	}
 	// Callers may hold Workspace.mu, so a finished save is never applied here:
@@ -813,7 +822,7 @@ func (s *TabSurface) persistViewState() {
 
 // IsPreviewZoomActive reports whether this surface is currently displaying a zoomable image, SVG, or native PDF preview.
 func (s *TabSurface) IsPreviewZoomActive() bool {
-	if s == nil {
+	if s == nil || s.book != nil {
 		return false
 	}
 	if s.IsVideo || s.IsAudio || s.IsHTML {
@@ -978,6 +987,8 @@ func (s *TabSurface) Render(
 	case s.IsPDF:
 		s.renderPDFPreview(c, previewTop, onReveal, onOpenExternal)
 
+	case s.book != nil:
+		s.renderWorkbook(c)
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")

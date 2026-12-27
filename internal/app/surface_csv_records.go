@@ -123,6 +123,14 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 			s.csvLimit()
 			return
 		}
+		if s.book != nil {
+			if err := s.book.current().changes(g, sheet, nil); err != nil {
+				if s.OnNotify != nil {
+					s.OnNotify(err.Error(), "error")
+				}
+				return
+			}
+		}
 		// Leave unchanged physical lines outside the edit, including their
 		// individual line endings and the original BOM.
 		start, end, newEnd := g.starts[0], len(text), len(next)

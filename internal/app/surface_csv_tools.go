@@ -55,6 +55,12 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
 			s.pasteCSV(g, svc.ReadClipboard())
 		}
+		if s.book != nil {
+			if m.Item(theme.Tr("清空选区", "Clear contents")).Chosen() {
+				s.csvAction(g, csvClear, p, true)
+			}
+			return
+		}
 		for i, tool := range csvTools() {
 			if i%3 == 0 {
 				m.Separator()
@@ -79,6 +85,9 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			}
 			s.RequestFocus()
 		}
+		if s.book != nil {
+			return
+		}
 		if g.header && m.Item(theme.Tr("编辑表头", "Edit header")).Chosen() {
 			// HeaderMenu runs inside Table's own layout pass. Rebuilding its
 			// ListState there invalidates the columns the table is walking.
@@ -97,8 +106,11 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 	pal := theme.Ocean()
 	f := &s.csv.find
-	ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-		if !s.Source.ReadOnly {
+	tools := ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
+	tools.Children(func() {
+		if s.book != nil {
+			s.book.renderTabs(c, tools.LayoutBounds().W)
+		} else if !s.Source.ReadOnly {
 			for i, tool := range csvTools() {
 				if i > 0 && i%3 == 0 {
 					bui.VDivider(c, theme.LineSmall)
