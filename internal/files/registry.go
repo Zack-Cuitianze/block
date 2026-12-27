@@ -157,6 +157,16 @@ func registerBuiltinFormats(r *FileTypeRegistry) {
 			Priority:      100,
 		},
 		{
+			ID: "builtin.doc", Name: "Word 97–2003 Document", Source: FormatSourceBuiltin,
+			Extensions: []string{"doc"}, MIMETypes: []string{"application/msword"},
+			Category: CategoryDocument, RendererKind: RendererOffice, Priority: -1001,
+		},
+		{
+			ID: "builtin.ppt", Name: "PowerPoint 97–2003 Presentation", Source: FormatSourceBuiltin,
+			Extensions: []string{"ppt"}, MIMETypes: []string{"application/vnd.ms-powerpoint"},
+			Category: CategoryDocument, RendererKind: RendererOffice, Priority: -1001,
+		},
+		{
 			ID: "builtin.docx", Name: "Word Document", Source: FormatSourceBuiltin,
 			Extensions: []string{"docx"},
 			MIMETypes:  []string{"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},

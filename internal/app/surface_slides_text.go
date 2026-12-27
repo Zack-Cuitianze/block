@@ -175,10 +175,11 @@ func (v *slideCanvas) runStyle(span *ui.Span, pr *office.Node) {
 	}
 }
 
-func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, tx *slideParagraph, interactive bool) {
+func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, w *slideDeck, tx *slideParagraph, interactive bool) {
 	var line ui.Element
 	if interactive {
 		line = s.office.paragraph(c, tx.node)
+		w.track(c, s, line, o.object, tx.node, 0, 0, o.angle)
 	} else {
 		line = ui.Column(c)
 	}

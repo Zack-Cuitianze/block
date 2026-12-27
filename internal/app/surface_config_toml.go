@@ -1,7 +1,9 @@
 package app
 
 import (
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 	ast "github.com/pelletier/go-toml/v2/unstable"
@@ -50,8 +52,7 @@ func (r *configReader) readTOML() bool {
 		}
 		return false
 	}
-	// The syntax parser alone accepts redefined tables and keys. Check those
-	// separately without copying arbitrary values into an interface tree.
+	// Validate key and table definitions without retaining a decoded map.
 	if err := toml.Unmarshal(data, &struct{}{}); err != nil {
 		if e, ok := err.(*toml.DecodeError); ok {
 			r.badLine, _ = e.Position()
@@ -109,8 +110,38 @@ func (r *configReader) tomlValue(n *ast.Node, base, parent, depth int) bool {
 		}
 		r.pos++
 	} else {
+		if !validTOMLScalar(n) {
+			return false
+		}
 		r.pos = base + int(n.Raw.Offset+n.Raw.Length)
 	}
 	r.nodes[id].end = r.pos
+	return true
+}
+
+// Unknown fields in the empty struct above skip value decoding. Validate
+// ranges at the AST leaf so a large file never needs a second object tree.
+func validTOMLScalar(n *ast.Node) bool {
+	switch n.Kind {
+	case ast.Integer:
+		_, err := strconv.ParseInt(string(n.Data), 0, 64)
+		return err == nil
+	case ast.Float:
+		if string(n.Data) == "+nan" || string(n.Data) == "-nan" {
+			return true
+		}
+		_, err := strconv.ParseFloat(string(n.Data), 64)
+		return err == nil
+	case ast.LocalDate:
+		return new(toml.LocalDate).UnmarshalText(n.Data) == nil
+	case ast.LocalTime:
+		return new(toml.LocalTime).UnmarshalText(n.Data) == nil
+	case ast.LocalDateTime:
+		return new(toml.LocalDateTime).UnmarshalText(n.Data) == nil
+	case ast.DateTime:
+		// TOML also accepts offsets written with a space or lowercase t/z.
+		var stamp struct{ Value time.Time }
+		return toml.Unmarshal(append([]byte("value="), n.Data...), &stamp) == nil
+	}
 	return true
 }

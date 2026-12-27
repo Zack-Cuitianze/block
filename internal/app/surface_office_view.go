@@ -14,7 +14,7 @@ import (
 
 func (s *TabSurface) renderOffice(c *ui.Context) {
 	v := s.office
-	if s.shortcutsAllowed && !c.FocusTakesText() && v.active == nil {
+	if s.shortcutsAllowed && !c.FocusTakesText() && v.active == nil && !v.playing {
 		switch {
 		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY):
 			s.officeHistory(true)
@@ -26,6 +26,16 @@ func (s *TabSurface) renderOffice(c *ui.Context) {
 		s.renderOfficeTools(c)
 		v.content.render(c, s)
 	})
+	if v.historyStep != 0 {
+		redo := v.historyStep > 0
+		v.historyStep = 0
+		s.officeHistory(redo)
+		c.Invalidate()
+	}
+	if v.layout != nil {
+		s.commitOfficeLayout()
+		c.Invalidate()
+	}
 	// Finish handling input before replacing an editor or moving to another page.
 	if v.cancel {
 		v.endEdit()
@@ -37,6 +47,8 @@ func (s *TabSurface) renderOffice(c *ui.Context) {
 		v.next, v.submit = nil, false
 		if s.finishOfficeEdit() && next != nil && v.pkg.Editable(next) {
 			v.active, v.value, v.focus = next, v.text(next), true
+			v.selected = next
+			v.format.start, v.format.end = 0, 0
 			v.inlineActions = false
 			v.find.open = false
 		}
@@ -50,8 +62,8 @@ func (v *officeView) paragraph(c *ui.Context, p *office.Node) ui.Element {
 		el.Background(theme.Ocean().Accent.Alpha(0.12))
 		return el
 	}
-	selected := v.find.open && p == v.find.match()
-	if !v.pkg.Editable(p) {
+	selected := v.find.open && p == v.find.match() || !v.find.open && p == v.selected && !v.playing
+	if v.playing || !v.pkg.Editable(p) {
 		return bui.ListRowSurface(el, selected, false)
 	}
 	label := structureExcerpt(v.text(p))
@@ -66,16 +78,28 @@ func (v *officeView) paragraph(c *ui.Context, p *office.Node) ui.Element {
 	return el
 }
 
+func officeEditorHeight(value string, width float32) float32 {
+	if width >= theme.HeightControl*5 {
+		width -= 2 * (theme.HeightCompact + theme.Space4)
+	}
+	lines := min(5, 1+strings.Count(value, "\n")+utf8.RuneCountInString(value)/max(12, int(width/theme.FontBody)))
+	return float32(lines)*theme.LineBody + 2*theme.InputMultiLinePadY
+}
+
 func (v *officeView) editor(c *ui.Context, p *office.Node) {
 	row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4)
 	row.Children(func() {
-		lines := min(5, 1+strings.Count(v.value, "\n")+utf8.RuneCountInString(v.value)/max(12, int(row.LayoutBounds().W/theme.FontBody)))
 		field := bui.TextArea(c, &v.value, bui.TextAreaOptions{
 			ID: fmt.Sprintf("office-input-%p", p), Label: theme.Tr("编辑段落", "Edit paragraph"),
-			Height: float32(lines)*theme.LineBody + 2*theme.InputMultiLinePadY,
+			Height: officeEditorHeight(v.value, row.LayoutBounds().W),
 		}).Grow(1).MinWidth(0)
 		field.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			switch {
+			case k.Key == ui.KeyZ && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) && k.Text() == v.text(p):
+				v.historyStep = -1
+				if k.Mods&ui.Shift != 0 {
+					v.historyStep = 1
+				}
 			case k.Key == ui.KeyEscape && k.Mods == 0:
 				v.cancel = true
 			case k.Key == ui.KeyEnter && k.Mods == 0, k.Key == ui.KeyS && k.Mods == ui.Cmd:
@@ -87,8 +111,18 @@ func (v *officeView) editor(c *ui.Context, p *office.Node) {
 		}))
 		if v.focus {
 			end := utf8.RuneCountInString(v.value)
-			field.Focus().SetTextSelection(end, end).ScrollIntoView()
+			start := end
+			if v.format.start < v.format.end {
+				start, end = v.format.start, v.format.end
+			}
+			field.Focus().SetTextSelection(start, end).ScrollIntoView()
 			v.focus = false
+		}
+		if field.Focused() {
+			v.format.start, v.format.end = field.TextSelection()
+		}
+		if v.value != v.text(p) || v.dirty.Load() {
+			v.draft.Update(v.pkg, p, v.value, v.format.end)
 		}
 		v.dirty.Store(v.value != v.text(p))
 		v.inlineActions = row.LayoutBounds().W >= theme.HeightControl*5
@@ -132,17 +166,39 @@ func (s *TabSurface) renderOfficeTools(c *ui.Context) {
 		if word {
 			name, glyph = "Word", icons.FileWord
 		}
-		icons.Duo(c, glyph, theme.IconInline, true)
-		ui.Text(c, name).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-		hint := theme.Tr("点按文字即可编辑", "Click text to edit")
-		if v.pkg.ReadOnly {
-			hint = theme.Tr("只读", "Read-only")
-		} else if v.active != nil {
-			hint = theme.Tr("Enter 保存，Shift + Enter 换行", "Enter to save, Shift + Enter for a line break")
-		}
-		if width > 540 || v.pkg.ReadOnly {
+		if width >= 440 {
+			icons.Duo(c, glyph, theme.IconInline, true)
+			ui.Text(c, name).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
 			bui.VDivider(c, theme.LineSmall)
-			ui.Text(c, hint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		}
+		if v.legacy {
+			s.renderLegacyOfficeTools(c, width)
+		} else if v.pkg.ReadOnly {
+			ui.Text(c, theme.Tr("只读", "Read-only")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+		} else if !v.playing {
+			available := width - 86
+			if width >= 440 {
+				available -= 205
+			} else if width > 350 {
+				available -= 108
+			}
+			step := theme.HeightCompact + theme.Space4
+			tools := step
+			if !word {
+				available -= step
+				if width >= 585 {
+					tools *= 2
+				}
+				if width >= 805 {
+					tools += step
+				}
+			}
+			s.renderOfficeFormat(c, available-tools)
+			bui.VDivider(c, theme.LineSmall)
+			v.content.tools(c, s, tools)
+		}
+		if deck, ok := v.content.(*slideDeck); ok && !v.legacy {
+			deck.pageTools(c, s, width)
 		}
 		ui.Box(c).Grow(1)
 		if v.active != nil && !v.inlineActions {
@@ -152,25 +208,29 @@ func (s *TabSurface) renderOfficeTools(c *ui.Context) {
 			if officeButton(c, "office-discard", icons.Close, theme.Tr("放弃修改", "Discard changes")) {
 				v.cancel = true
 			}
-		} else if !v.pkg.ReadOnly && width > 300 {
-			if bui.ActionButton(c, "office-undo", theme.Tr("撤销", "Undo"), nil, bui.ButtonGhost, v.active != nil || len(v.undo) == 0).Clicked() {
+		} else if !v.pkg.ReadOnly && width > 350 && !v.playing {
+			if bui.ActionButton(c, "office-undo", theme.Tr("撤销", "Undo"), nil, bui.ButtonGhost, v.dirty.Load() || len(v.undo) == 0).Clicked() {
 				s.officeHistory(false)
 				c.Invalidate()
 			}
-			if bui.ActionButton(c, "office-redo", theme.Tr("重做", "Redo"), nil, bui.ButtonGhost, v.active != nil || len(v.redo) == 0).Clicked() {
+			if bui.ActionButton(c, "office-redo", theme.Tr("重做", "Redo"), nil, bui.ButtonGhost, v.dirty.Load() || len(v.redo) == 0).Clicked() {
 				s.officeHistory(true)
 				c.Invalidate()
 			}
 		}
-		if officeButton(c, "office-find", icons.FindSearch, theme.Tr("查找文字", "Find text")) {
+		if !v.playing && officeButton(c, "office-find", icons.FindSearch, theme.Tr("查找文字", "Find text")) {
 			s.OpenFind(false)
 			c.Invalidate()
 		}
-		tip := theme.Tr("可修改普通文字。复杂版式、图表和动画可能无法完整显示，原文件中的对象会保留。", "Edit ordinary text. Complex layouts, charts and animations may look different or be missing in the preview. Original objects are preserved.")
-		if v.pkg.ReadOnly {
+		tip := theme.Tr("点按文字编辑。选中部分文字后设置格式，未选时作用于整段。Enter 保存，Shift + Enter 换行。", "Click text to edit. Format a selection or the whole paragraph. Enter saves, Shift + Enter inserts a line break.")
+		if v.legacy {
+			tip = legacyCopyMessage()
+		} else if v.pkg.ReadOnly {
 			tip = theme.Tr("已签名、受保护或启用修订的文件仅可查看。", "Signed, protected or tracked documents are read-only.")
 		}
-		bui.IconButton(c, icons.HelpCircle, bui.IconButtonOptions{ID: "office-info", Tooltip: tip, Label: tip, Size: theme.HeightCompact})
+		if width >= 420 {
+			bui.IconButton(c, icons.HelpCircle, bui.IconButtonOptions{ID: "office-info", Tooltip: tip, Label: tip, Size: theme.HeightCompact})
+		}
 	})
 	bui.Divider(c)
 }

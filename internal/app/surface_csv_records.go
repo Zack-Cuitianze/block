@@ -99,6 +99,84 @@ func (s *TabSurface) csvLimit() {
 	}
 }
 
+// Record starts count LF-normalized bytes, but a quoted field can contain
+// its own CR, LF or CRLF. Keep those bytes in the field as it moves. Only
+// the separator between records should follow the destination row.
+func (g *csvSheet) splitRecords(raw string) (rows, ends []string) {
+	rows = make([]string, len(g.starts))
+	ends = make([]string, len(rows))
+	start := g.starts[0]
+	for i := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = start + g.starts[i+1] - g.starts[i]
+			for j := start; j < end; j++ {
+				if raw[j] == '\r' && j+1 < len(raw) && raw[j+1] == '\n' {
+					j++
+					end++
+				}
+			}
+		}
+		rec := raw[start:end]
+		switch {
+		case strings.HasSuffix(rec, "\r\n"):
+			ends[i] = "\r\n"
+		case strings.HasSuffix(rec, "\n"):
+			ends[i] = "\n"
+		case strings.HasSuffix(rec, "\r"):
+			ends[i] = "\r"
+		}
+		rows[i] = strings.TrimSuffix(rec, ends[i])
+		start = end
+	}
+	return rows, ends
+}
+
+func joinCSVRecords(prefix string, rows, ends []string) string {
+	var out strings.Builder
+	out.WriteString(prefix)
+	ending := "\n"
+	for i, line := range rows {
+		out.WriteString(line)
+		if i == len(rows)-1 && ends[len(ends)-1] == "" && (line != "" || i == 0) {
+			break
+		}
+		if i < len(ends) && ends[i] != "" {
+			ending = ends[i]
+		}
+		if line == "" && i > 0 && ending == "\n" && strings.HasSuffix(out.String(), "\r") {
+			// Adjacent CR and LF would collapse into one physical break.
+			out.WriteString("\r")
+		}
+		out.WriteString(ending)
+	}
+	return out.String()
+}
+
+// MyGo retains line endings by physical position on Edit, even if the
+// inserted string provides explicit endings. On mixed input, verify the
+// bytes that WriteTo will actually save. Reinsert from an empty buffer only
+// when necessary so it accepts the new ending sequence in one undo step.
+func editCSVRecords(buf *codeed.Buffer, edit codeed.Edit, before, raw string) {
+	if !strings.ContainsRune(before, '\r') && !strings.ContainsRune(raw, '\r') {
+		buf.Edit(edit)
+		return
+	}
+	buf.Transact(func() {
+		buf.Edit(edit)
+		if buf.LineCount() == 1 {
+			return
+		}
+		var actual strings.Builder
+		actual.Grow(len(raw))
+		_, _ = buf.WriteTo(&actual)
+		if actual.String() != raw {
+			buf.Set("")
+			buf.Set(raw)
+		}
+	})
+}
+
 // All structural changes go through the same version check and one undo
 // step. Slice by logical record, never by physical line (multiline cells).
 func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, change func([]string) []string) error {
@@ -106,37 +184,30 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 	if s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.buffer != s.code.Buffer || v.version != v.buffer.Version() {
 		return errors.New("table is not ready for editing")
 	}
-	text := v.buffer.Slice(0, v.buffer.Len())
-	rows := make([]string, len(g.starts))
-	for i, start := range g.starts {
-		end := len(text)
-		if i+1 < len(rows) {
-			end = g.starts[i+1]
-		}
-		rows[i] = strings.TrimSuffix(text[start:end], "\n")
-	}
+	var source strings.Builder
+	source.Grow(v.buffer.Len())
+	_, _ = v.buffer.WriteTo(&source)
+	raw := source.String()
+	rows, ends := g.splitRecords(raw)
 	rows = change(rows)
 	if rows == nil {
 		return nil
 	}
-	trailing := strings.HasSuffix(text, "\n")
-	if n := len(rows); n > 0 && !trailing && rows[n-1] == "" {
-		// An empty final record with no terminator would disappear on read.
-		rows[n-1] = `""`
-	}
-	next := text[:g.starts[0]] + strings.Join(rows, "\n")
-	if len(rows) > 0 && trailing {
-		next += "\n"
-	}
-	if int64(len(next)) > files.PreviewLimit {
+	nextRaw := joinCSVRecords(raw[:g.starts[0]], rows, ends)
+	if int64(len(nextRaw)) > files.PreviewLimit {
 		s.csvLimit()
 		return worksheetLimit()
 	}
-	if next != text {
+	if nextRaw != raw {
+		text := raw
+		if strings.ContainsRune(raw, '\r') {
+			text = v.buffer.Slice(0, v.buffer.Len())
+		}
+		next := strings.ReplaceAll(strings.ReplaceAll(nextRaw, "\r\n", "\n"), "\r", "\n")
 		// Validate the complete projection before committing. Reuse it on the
 		// next frame so no input can act on a partially updated selection.
 		sheet := parseDelimitedSheet(next, g.separator)
-		if sheet.tooLarge || sheet.badLine != 0 {
+		if sheet.tooLarge || sheet.badLine != 0 || len(sheet.rows) != max(1, len(rows)) {
 			s.csvLimit()
 			return worksheetLimit()
 		}
@@ -165,7 +236,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 			end++
 			newEnd++
 		}
-		v.buffer.Edit(codeed.Edit{Start: start, End: end, Text: next[start:newEnd]})
+		editCSVRecords(v.buffer, codeed.Edit{Start: start, End: end, Text: next[start:newEnd]}, raw, nextRaw)
 		v.ready = sheet
 		v.version = v.buffer.Version()
 		if s.pluginEditSource != "" {
@@ -254,6 +325,9 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		}
 		return s.changeCSV(g, p, true, func(lines []string) []string {
 			for i, line := range lines {
+				if line == "" && len(lines) > 1 {
+					continue
+				}
 				fields := g.tokens(line)
 				if action == csvDeleteCols {
 					for _, j := range slices.Backward(cols) {
@@ -273,10 +347,13 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 	case csvClear:
 		return s.changeCSV(g, p, false, func(lines []string) []string {
 			for _, i := range rows {
+				if lines[i] == "" {
+					continue
+				}
 				fields := g.tokens(lines[i])
 				for _, j := range cols {
 					if j < len(fields) {
-						fields[j] = ""
+						fields[j] = g.encodeField("", len(fields) == 1)
 					}
 				}
 				lines[i] = strings.Join(fields, string(g.separator))
@@ -323,6 +400,9 @@ func (s *TabSurface) csvMoveColumns(g *csvSheet) {
 	s.changeCSV(g, p, true, func(lines []string) []string {
 		dest := make([]string, len(indices))
 		for i, line := range lines {
+			if line == "" {
+				continue
+			}
 			fields := g.tokens(line)
 			clear(dest)
 			n := 0

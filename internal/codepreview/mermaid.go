@@ -91,11 +91,31 @@ type mermaidStatement struct {
 	line int
 }
 
+// MermaidFrontMatter returns the fenced metadata as written. Do not feed
+// it to the graph grammar, or apply any renderer configuration from it.
+func MermaidFrontMatter(src string) string {
+	first, rest, ok := strings.Cut(src, "\n")
+	if !ok || strings.TrimSpace(strings.TrimPrefix(first, "\ufeff")) != "---" {
+		return ""
+	}
+	for len(rest) > 0 {
+		line, next, _ := strings.Cut(rest, "\n")
+		switch strings.TrimRight(line, " \t\r") {
+		case "---", "...":
+			return src[:len(src)-len(next)]
+		}
+		rest = next
+	}
+	return ""
+}
+
 // Split semicolon-separated statements and remove comments only outside
 // node/edge labels. Literal brackets and arrows inside quoted labels remain text.
 func mermaidStatements(src string) []mermaidStatement {
 	var out []mermaidStatement
-	start, line, startLine := 0, 1, 1
+	meta := MermaidFrontMatter(src)
+	start, line := len(meta), 1+strings.Count(meta, "\n")
+	startLine := line
 	var quote bool
 	var stack []byte
 	var pipe bool
@@ -104,7 +124,7 @@ func mermaidStatements(src string) []mermaidStatement {
 			out = append(out, mermaidStatement{text, startLine})
 		}
 	}
-	for i := 0; i < len(src); i++ {
+	for i := start; i < len(src); i++ {
 		ch := src[i]
 		if ch == '\\' && quote && i+1 < len(src) {
 			i++

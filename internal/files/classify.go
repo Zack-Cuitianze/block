@@ -594,7 +594,7 @@ func ClassifyNotebookNote(root *os.Root, name string) (model.ClassifiedFile, os.
 
 func isOfficePath(path string) bool {
 	switch extOf(path) {
-	case "xls", "xlsx", "docx", "pptx":
+	case "xls", "xlsx", "doc", "docx", "ppt", "pptx":
 		return true
 	}
 	return false

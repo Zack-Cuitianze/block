@@ -23,11 +23,12 @@ const (
 )
 
 type structureView struct {
-	format  string
-	buffer  *codeed.Buffer
-	version uint64
-	pending <-chan *structureTree
-	tree    *structureTree
+	format   string
+	buffer   *codeed.Buffer
+	version  uint64
+	pending  <-chan *structureTree
+	tree     *structureTree
+	previous *structureTree
 }
 
 func newStructureView(path string) *structureView {
@@ -62,6 +63,11 @@ func (s *TabSurface) structureSnapshot() *structureTree {
 	buf := s.ensureCodeState().Buffer
 	snap := buf.Snapshot()
 	if buf != v.buffer || snap.Version() != v.version {
+		if v.buffer != buf {
+			v.previous = nil
+		} else if v.tree != nil && len(v.tree.roots) > 0 {
+			v.previous = v.tree
+		}
 		v.buffer, v.version, v.tree, v.pending = buf, snap.Version(), nil, nil
 		format := v.format
 		parse := func() *structureTree {
@@ -96,18 +102,70 @@ func (s *TabSurface) structureSnapshot() *structureTree {
 	}
 	t := v.tree
 	if t.outline.Generation == 0 {
-		if len(t.roots) == 1 || v.format == "XML" {
+		t.selected = -1
+		if v.previous != nil && len(t.roots) > 0 {
+			t.restoreOutline(v.previous)
+			v.previous = nil
+		} else if len(t.roots) == 1 || v.format == "XML" {
 			for _, id := range t.roots {
 				if len(t.nodes[id].children) > 0 {
 					t.outline.Open.Add(id)
 				}
 			}
 		}
-		t.selected = -1
 		t.outline.List.Selected = &t.selected
 		t.outline.Generation = 1
 	}
 	return t
+}
+
+// Node IDs are local to a parse. Match each sibling by name and occurrence
+// under the same parent, including array indices and repeated XML elements.
+func (t *structureTree) restoreOutline(old *structureTree) {
+	selected := -1
+	if old.selection() != nil {
+		selected = old.outline.Item(old.selected)
+	}
+	row := 0
+	var walk func([]int, []int, bool)
+	walk = func(before, after []int, visible bool) {
+		var byName map[string][]int
+		for i, id := range after {
+			n := &t.nodes[id]
+			prev := -1
+			if byName == nil && i < len(before) && old.nodes[before[i]].name == n.name {
+				prev = before[i]
+			} else if i < len(before) || byName != nil {
+				if byName == nil {
+					byName = make(map[string][]int)
+					for _, k := range before[i:] {
+						name := old.nodes[k].name
+						byName[name] = append(byName[name], k)
+					}
+				}
+				if matches := byName[n.name]; len(matches) > 0 {
+					prev, byName[n.name] = matches[0], matches[1:]
+				}
+			}
+			if visible {
+				if prev >= 0 && prev == selected {
+					t.selected = row
+				}
+				row++
+			}
+			if prev >= 0 && len(n.children) > 0 {
+				open := old.outline.Open.Has(prev)
+				if open {
+					t.outline.Open.Add(id)
+				}
+				walk(old.nodes[prev].children, n.children, visible && open)
+			}
+		}
+	}
+	walk(old.roots, t.roots, true)
+	if t.selected >= 0 {
+		t.outline.List.ScrollIntoView(t.selected)
+	}
 }
 
 func (t *structureTree) selection() *structureNode {

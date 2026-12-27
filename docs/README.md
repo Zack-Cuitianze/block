@@ -35,11 +35,13 @@ Block detects commas, tabs, semicolons and pipes. Override the separator in the 
 
 ### Word and PowerPoint
 
-Open a `.docx` and click a heading, paragraph or text in a table to edit it in place. In a `.pptx`, use thumbnails to switch slides. Click text on a slide to edit it below the canvas. **Outline** also lists text hidden behind other objects or outside the slide.
+In a `.docx`, click a heading, paragraph or table cell to edit text. Drag paragraph and table handles to reorder content or drag column dividers to adjust widths. Moving an inline picture makes it float. Drag a corner to resize it. **Paragraph and page layout** includes paragraph insertion and deletion, spacing, indents, page breaks, orientation and margins.
 
-Press Enter to save to the original file, Shift+Enter to insert a line break or Esc to cancel. Switching paragraphs or slides also saves. Use Undo and Redo to revisit edits. Press ⌘F or Ctrl+F to find matching paragraphs. If another app changes the file, Block keeps your input and stops the overwrite.
+In a `.pptx`, click text to edit it below the canvas. Drag objects to move them or drag the selection handles to resize. Hold Alt to bypass center snapping. Insert text boxes, shapes and tables, paste images, change layers or rotate objects. Drag thumbnails to reorder slides. **Slides and animations** lets you add or delete slides, apply fade transitions or object fades and preview basic effects. **Outline** also lists text hidden behind objects or outside the slide.
 
-Editing covers text only. Replacements across styles inherit the first affected run’s style. Pagination, floating objects, charts and animations may differ from the original. Signed, protected and revision-tracked documents open read-only. Use the original app for legacy `.doc` or `.ppt` files, encrypted files and files larger than 16 MiB or 96 MiB uncompressed. Enabled viewer plugins take precedence.
+Select text to change its font, size, color or emphasis. With no selection the whole paragraph changes. Replacements across styles inherit the first affected run’s style. Press Enter to save, Shift+Enter to insert a line break or Esc to cancel. Switching paragraphs or slides also saves. Dragging saves on release. Undo and redo are available. Press ⌘F or Ctrl+F to find matching paragraphs. If another app changes the file, Block keeps your input and stops the overwrite.
+
+Complex layouts, floating objects, charts and animations may differ from the original. Common charts use data stored in the file. Groups move as a unit. Existing complex animations have an approximate preview. Signed, protected and revision-tracked documents open read-only. Legacy `.doc` and `.ppt` files have text previews. Save an editable `.docx` or `.pptx` text copy to keep the original intact. Copies can include hidden text and omit pictures, charts, speaker notes, macros and original formatting. Use the original app for encrypted files and files larger than 16 MiB or 96 MiB uncompressed. Enabled viewer plugins take precedence.
 
 ### Excel workbooks
 
@@ -47,7 +49,9 @@ Signed workbooks open read-only. Open an `.xlsx` file and select a sheet by name
 
 Hidden sheets, rows and columns stay out of view. Protected sheets are read-only. Edit a merged range at its top-left cell. Click the pencil to rename or the trash button to delete a sheet after confirmation. The last visible sheet and sheets still referenced by formulas cannot be deleted.
 
-Type a common formula like `=SUM(B2:B5)` to see the result. Double-click to edit the expression. Currency, percentage and date formatting updates immediately. In a percentage cell, `9` and `9%` both mean 9%. Some formulas require recalculation in Excel. After cell edits, Block clears stale formula results and asks Excel to recalculate on open. Tools that read only cached results may show blanks until then.
+Type a common formula like `=SUM(B2:B5)` to see the result. Double-click to edit the expression. Currency, percentage and date formatting updates immediately. In a percentage cell, `9` and `9%` both mean 9%. If Block cannot evaluate a formula, it labels any cached result as the last calculation. After cell edits, Block clears stale formula results and asks Excel to recalculate on open. Tools that read only cached results may show blanks until then.
+
+Cut a single formula and paste it on the same sheet to move it. The original stays in place until the paste succeeds. Block keeps selections with multiple formulas or unsafe references intact. Common numeric limits and fixed lists are checked. Use Excel for complex validation rules.
 
 Browse legacy `.xls` sheets and choose **Save as XLSX** to edit a copy. The original stays intact. The copy carries values, cached results, basic formats and merges. Original formulas and macros do not transfer.
 
@@ -55,17 +59,17 @@ The workbook limit is 16 MiB and 96 MiB uncompressed. The table limits above app
 
 ### Trees and changes
 
-Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting.
+Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Internal entity references stay literal. Block does not load external entities. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting.
 
 Use Tree to locate values in configuration files and edit them in Source. YAML (`.yaml`, `.yml`) keeps documents separate and aliases intact. TOML (`.toml`) follows the file’s sections and key order. JSONC (`.jsonc`) accepts comments. JSON5 (`.json5`) also allows single quotes and unquoted keys, as in `{name: 'Pack',}`. Switching views leaves the file unchanged.
 
 Changes shows unified diffs in `.diff` and `.patch` files with old and new line numbers and signed additions and deletions. Double-click a row or press Enter to jump to the corresponding source line. Use Source for unsupported patches or files over 5 MiB, 200,000 lines or 200 KiB per line. Opening a patch never applies it.
 
-Switch from Tree, Changes or Diagram to Source in the title bar to edit. Press ⌘F or Ctrl+F to search the full text, including collapsed branches. If a preview exceeds a limit or the file cannot be parsed, choose **Open source**.
+Switch from Tree, Changes or Diagram to Source in the title bar to edit. Tree and Changes retain your place when they can match it after an edit. Press ⌘F or Ctrl+F to search the full text, including collapsed branches. If a preview exceeds a limit or the file cannot be parsed, choose **Open source**.
 
 ### Mermaid flowcharts
 
-Standalone `.mmd` and `.mermaid` files and fenced `mermaid` blocks in notes use the native flowchart preview, keeping one shape per node, branch labels and return connections. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.
+Standalone `.mmd` and `.mermaid` files and fenced `mermaid` blocks in notes use the native flowchart preview, keeping one shape per node, branch labels and return connections. Standalone diagrams display the title in YAML front matter and ignore renderer configuration. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.
 
 ### Icons and web pages
 

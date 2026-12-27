@@ -303,6 +303,33 @@ func (in worksheetInput) parse(value string) (any, error) {
 	return value, nil
 }
 
+// Capture rich runs lazily, before the first write turns them into plain
+// text. Undo can then restore their original boundaries and typefaces.
+func (part *workbookSheet) writeCell(f *excelize.File, sheet, cell string, p csvPoint, text string, value any) error {
+	in := part.input(p)
+	if in.kind == excelize.CellTypeInlineString || in.kind == excelize.CellTypeSharedString {
+		if _, seen := part.rich[p]; !seen && part.saved.value(p.row, p.col) == in.sample {
+			runs, err := f.GetCellRichText(sheet, cell)
+			if err != nil {
+				return err
+			}
+			if len(runs) > 1 || len(runs) == 1 && runs[0].Font != nil {
+				if part.rich == nil {
+					part.rich = make(map[csvPoint][]excelize.RichTextRun)
+				}
+				part.rich[p] = runs
+			}
+		}
+		if runs := part.rich[p]; part.replaying && text == in.sample && len(runs) > 0 {
+			if err := f.SetCellValue(sheet, cell, nil); err != nil {
+				return err
+			}
+			return f.SetCellRichText(sheet, cell, runs)
+		}
+	}
+	return writeWorksheetValue(f, sheet, cell, value)
+}
+
 // Excelize's time.Time path builds a new style even for a formatted cell.
 // It can change the date mask and add a second alpha prefix to an ARGB fill.
 // Write only the serial number so the workbook keeps its original style.

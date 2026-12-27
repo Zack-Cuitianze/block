@@ -15,27 +15,46 @@ import (
 // Word's paragraph nodes stay the source of truth. Indexing table rows along
 // with ordinary paragraphs lets the list reveal a match before it is laid out.
 type wordDocument struct {
-	list     ui.ListState
-	rows     []wordRow
-	order    []*office.Node
-	anchor   map[*office.Node]int
-	markers  map[*office.Node]string
-	styles   map[string]*office.Node
-	defaults *office.Node
-	normal   string
-	width    float32
-	margin   float32
+	list          ui.ListState
+	selection     wordSelection
+	rows          []wordRow
+	order         []*office.Node
+	anchor        map[*office.Node]int
+	markers       map[*office.Node]string
+	styles        map[string]*office.Node
+	defaults      *office.Node
+	normal        string
+	body          *office.Node
+	pages         []wordPage
+	cache         map[int]wordLine
+	editPage      int
+	width, zoom   float32
+	ink           ui.Color
+	scrollTarget  *office.Node
+	match         []ui.Rect
+	targetPage    int
+	epoch         uint64
+	pending       *office.Node
+	menu, confirm bool
+	menuCursor    int
+	menuReveal    bool
+	drag          wordObjectDrag
+	pointer       officePointer
+	picked        *office.Node
 }
 
 type wordRow struct {
-	para        *office.Node
-	cells       []wordCell
-	first, page bool
-	aside       string
+	para, block, section     *office.Node
+	pageIndex                int
+	cells                    []wordCell
+	gridWidth, minHeight     float32
+	first, page, breakBefore bool
+	aside                    string
 }
 
 type wordCell struct {
 	paras []*office.Node
+	node  *office.Node
 	width float32
 	fill  string
 }
@@ -43,8 +62,8 @@ type wordCell struct {
 func (w *wordDocument) paragraphs() []*office.Node { return w.order }
 
 func (w *wordDocument) reveal(p *office.Node) {
-	if i, ok := w.anchor[p]; ok {
-		w.list.ScrollIntoView(i)
+	if _, ok := w.anchor[p]; ok {
+		w.pending = p
 	}
 }
 
@@ -74,15 +93,7 @@ func newWordDocument(pkg *office.Package) (*wordDocument, error) {
 	}
 	w := &wordDocument{
 		anchor: make(map[*office.Node]int), markers: make(map[*office.Node]string),
-		styles: make(map[string]*office.Node), width: theme.EditorMaxOuterWidth,
-		margin: (theme.EditorMaxOuterWidth - theme.EditorStandardWidth) / 2,
-	}
-	section := body.Child("sectPr")
-	if x := wordInt(section.Child("pgSz"), "w"); x > 0 {
-		w.width = min(max(float32(x)/15, theme.EditorStandardWidth), 2*theme.EditorMaxOuterWidth)
-	}
-	if m := section.Child("pgMar"); m.Attr("left") != "" && m.Attr("right") != "" {
-		w.margin = max(theme.Space12, float32(wordInt(m, "left")+wordInt(m, "right"))/30)
+		styles: make(map[string]*office.Node), body: body,
 	}
 
 	// Styles and numbering are optional even in a valid DOCX.
@@ -133,6 +144,16 @@ func newWordDocument(pkg *office.Package) (*wordDocument, error) {
 		}
 	}
 
+	// Each section is described at its end. Even a new, empty document
+	// can omit the last sectPr and rely on Word's default paper.
+	section := body.Child("sectPr")
+	for i := len(w.rows) - 1; i >= 0; i-- {
+		row := &w.rows[i]
+		if n := row.para.Child("pPr").Child("sectPr"); n != nil && row.aside == "" {
+			section = n
+		}
+		row.section = section
+	}
 	w.index(wordNumbers(numbering))
 	return w, nil
 }
@@ -162,7 +183,8 @@ func (w *wordDocument) index(num wordNumbering) {
 			}
 			if row.para != nil {
 				before, after := wordPageBreaks(p)
-				row.page = row.page || before || wordOn(breakBefore)
+				row.breakBefore = before || wordOn(breakBefore)
+				row.page = row.page || row.breakBefore
 				page = after
 			}
 		}
@@ -225,7 +247,7 @@ func (w *wordDocument) collect(n *office.Node, aside string) {
 	wordWalk(n, func(block *office.Node) bool {
 		switch block.Local {
 		case "p":
-			w.rows = append(w.rows, wordRow{para: block, aside: aside})
+			w.rows = append(w.rows, wordRow{para: block, block: block, aside: aside})
 			// Some drawings have a separate text box. It owns its paragraphs.
 			wordWalk(block, func(n *office.Node) bool {
 				if n.Local != "txbxContent" {
@@ -246,11 +268,16 @@ func (w *wordDocument) collect(n *office.Node, aside string) {
 func (w *wordDocument) table(tbl *office.Node, aside string) {
 	grid := tbl.Child("tblGrid").All("gridCol")
 	first := true
+	var gridWidth float32
+	for _, n := range grid {
+		gridWidth += float32(max(0, wordInt(n, "w"))) / 15
+	}
 	wordWalk(tbl, func(tr *office.Node) bool {
 		if tr.Local != "tr" {
 			return false
 		}
-		row := wordRow{first: first, aside: aside}
+		row := wordRow{first: first, block: tbl, aside: aside, gridWidth: gridWidth}
+		row.minHeight = float32(max(0, wordInt(tr.Child("trPr").Child("trHeight"), "val"))) / 15
 		var total float32
 		known := 0
 		col := 0
@@ -260,7 +287,7 @@ func (w *wordDocument) table(tbl *office.Node, aside string) {
 			}
 			pr := tc.Child("tcPr")
 			span := max(1, wordInt(pr.Child("gridSpan"), "val"))
-			cell := wordCell{fill: pr.Child("shd").Attr("fill")}
+			cell := wordCell{node: tc, fill: pr.Child("shd").Attr("fill")}
 			for i := col; i < min(len(grid), col+span); i++ {
 				cell.width += float32(wordInt(grid[i], "w"))
 			}

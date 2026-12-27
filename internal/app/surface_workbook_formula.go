@@ -61,23 +61,58 @@ func worksheetTokens(expression string) (tokens []efp.Token) {
 	if len(tokens) == 0 || p.InString || p.InPath || p.InRange {
 		return nil
 	}
-	depth := 0
-	for _, t := range tokens {
-		if t.TType == efp.TokenTypeUnknown {
-			return nil
-		}
-		switch t.TSubType {
-		case efp.TokenSubTypeStart:
-			depth++
-		case efp.TokenSubTypeStop:
-			depth--
-		}
-		if depth < 0 {
+	// Tokenization alone accepts malformed operator sequences such as 1+*2.
+	// Empty function arguments are legal, empty parenthesized expressions are not.
+	var stack []string
+	expectValue := true
+	for i, t := range tokens {
+		emptyArg := i > 0 && (tokens[i-1].TType == efp.TokenTypeArgument || tokens[i-1].TSubType == efp.TokenSubTypeStart)
+
+		switch t.TType {
+		case efp.TokenTypeOperand:
+			if !expectValue {
+				return nil
+			}
+			expectValue = false
+		case efp.TokenTypeFunction, efp.TokenTypeSubexpression:
+			if t.TSubType == efp.TokenSubTypeStart {
+				if !expectValue {
+					return nil
+				}
+				stack = append(stack, t.TType)
+			} else {
+				if len(stack) == 0 || stack[len(stack)-1] != t.TType {
+					return nil
+				}
+				if expectValue && (t.TType != efp.TokenTypeFunction || !emptyArg) {
+					return nil
+				}
+				stack = stack[:len(stack)-1]
+				expectValue = false
+			}
+		case efp.TokenTypeArgument:
+			if len(stack) == 0 || stack[len(stack)-1] != efp.TokenTypeFunction || expectValue && !emptyArg {
+				return nil
+			}
+			expectValue = true
+		case efp.TokenTypeOperatorPrefix:
+			if !expectValue {
+				return nil
+			}
+		case efp.TokenTypeOperatorPostfix:
+			if expectValue {
+				return nil
+			}
+		case efp.TokenTypeOperatorInfix:
+			if expectValue && t.TValue != "+" && t.TValue != "-" {
+				return nil
+			}
+			expectValue = true
+		default:
 			return nil
 		}
 	}
-	last := tokens[len(tokens)-1]
-	if depth != 0 || last.TType == efp.TokenTypeOperatorInfix || last.TType == efp.TokenTypeOperatorPrefix || last.TType == efp.TokenTypeArgument {
+	if len(stack) != 0 || expectValue {
 		return nil
 	}
 	return tokens
@@ -146,15 +181,23 @@ func (calc *worksheetCalculation) result(sheet, cell string) (shown string) {
 			shown = unavailable
 		}
 	}()
-	if !calc.local(worksheetRef{sheet, cell}, 0) {
+	// An unsupported expression may still have a result calculated by Excel.
+	// UpdateLinkedValue discards the cache after any edit in this workbook.
+	fallback := func() string {
+		if cached, err := calc.f.GetCellValue(sheet, cell); err == nil && cached != "" {
+			return theme.Tr("上次计算 ", "Last calculated ") + cached
+		}
 		return unavailable
+	}
+	if !calc.local(worksheetRef{sheet, cell}, 0) {
+		return fallback()
 	}
 	result, err := calc.f.CalcCellValue(sheet, cell)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "#") {
 			return err.Error()
 		}
-		return unavailable
+		return fallback()
 	}
 	return result
 }

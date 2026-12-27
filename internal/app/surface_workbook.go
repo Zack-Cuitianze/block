@@ -24,6 +24,7 @@ import (
 // The XLSX is the document. Each visited sheet has its own undo history,
 // selection and grid buffer. The grid is never a text source for the file.
 type workbookView struct {
+	cut                                   *worksheetCut
 	next                                  string
 	data                                  []byte
 	names                                 []string
@@ -35,6 +36,7 @@ type workbookView struct {
 	legacy                                bool
 	undo, redo                            []*workbookView
 	newName                               string
+	positions                             map[string]csvPoint
 }
 
 type workbookSheet struct {
@@ -51,6 +53,8 @@ type workbookSheet struct {
 	inferred        map[csvPoint]worksheetFormat
 	display         map[csvPoint]string
 	formulas        map[csvPoint]bool
+	rich            map[csvPoint][]excelize.RichTextRun
+	validations     []worksheetValidation
 }
 
 type worksheetRange struct{ first, last csvPoint }
@@ -73,28 +77,44 @@ func worksheetBounds(start, end string) (worksheetRange, error) {
 
 // Merged cells all resolve to the top-left address in Excel. A paste or a
 // clear over a covered cell must never change the visible value by accident.
-func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
+func (part *workbookSheet) canEditCell(p csvPoint) error {
 	if part.readOnly {
-		return nil, errors.New(theme.Tr("工作表受保护，只能查看。", "This worksheet is protected."))
+		return errors.New(theme.Tr("工作表受保护，只能查看。", "This worksheet is protected."))
 	}
 	if part.hiddenRows[p.row] || part.hiddenCols[p.col] {
-		return nil, errors.New(theme.Tr("不能修改隐藏行或隐藏列。", "Cannot edit a hidden row or column."))
+		return errors.New(theme.Tr("不能修改隐藏行或隐藏列。", "Cannot edit a hidden row or column."))
 	}
 
 	for _, m := range part.merges {
 		if p != m.first && m.contains(p) {
-			return nil, errors.New(theme.Tr("请在合并区域的左上角编辑。", "Edit the top-left cell of the merged range."))
+			return errors.New(theme.Tr("请在合并区域的左上角编辑。", "Edit the top-left cell of the merged range."))
 		}
 	}
 	for _, span := range part.grouped {
 		if span.contains(p) {
-			return nil, errors.New(theme.Tr("请在 Excel 里编辑共享公式或数组公式区域。", "Edit shared and array formula ranges in Excel."))
+			return errors.New(theme.Tr("请在 Excel 里编辑共享公式或数组公式区域。", "Edit shared and array formula ranges in Excel."))
 		}
+	}
+	for _, validation := range part.validations {
+		if validation.unsupported && validation.span.contains(p) {
+			return errors.New(theme.Tr("此区域使用复杂的数据验证规则，请在 Excel 中编辑。", "Edit this range in Excel to apply its validation rule."))
+		}
+	}
+	return nil
+}
+
+func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
+	if err := part.canEditCell(p); err != nil {
+		return nil, err
 	}
 	if len(value) > 32767 && len(utf16.Encode([]rune(value))) > 32767 {
 		return nil, errors.New(theme.Tr("单元格内容超过 Excel 的长度限制。", "The value exceeds Excel’s cell length limit."))
 	}
-	return part.input(p).parse(value)
+	typed, err := part.input(p).parse(value)
+	if err == nil && !(part.replaying && value == part.input(p).sample) {
+		err = part.validate(p, value, typed)
+	}
+	return typed, err
 }
 
 func (b *workbookView) current() *workbookSheet { return b.sheets[b.active] }
@@ -121,7 +141,15 @@ func (s *TabSurface) loadWorkbook() error {
 	}
 	defer f.Close()
 	b := &workbookView{data: data, legacy: legacy, sheets: make(map[string]*workbookSheet)}
-	for _, name := range f.GetSheetList() {
+	links, err := workbookLinks(data)
+	if err != nil {
+		return err
+	}
+	for i, name := range f.GetSheetList() {
+		// A chart sheet may be active, but it has no editable grid.
+		if !strings.HasSuffix(links[f.WorkBook.Sheets.Sheet[i].ID].Type, "/worksheet") {
+			continue
+		}
 		visible, err := f.GetSheetVisible(name)
 		if err != nil {
 			return err
@@ -326,6 +354,10 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 			}
 		}
 		b.sheets[name] = part
+		if p, ok := b.positions[name]; ok {
+			part.grid.target = &p
+			delete(b.positions, name)
+		}
 	}
 	b.active = name
 	s.csv, s.code, s.Source.ReadOnly = part.grid, part.state, part.readOnly
@@ -428,7 +460,7 @@ func (part *workbookSheet) changes(prev, next *csvSheet, f *excelize.File) error
 					value, err = part.emptyWorksheetValue(f, name, cell, p, v)
 				}
 				if err == nil {
-					err = writeWorksheetValue(f, name, cell, value)
+					err = part.writeCell(f, name, cell, p, v, value)
 				}
 			}
 			if err != nil {
@@ -517,6 +549,7 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 		}
 		if cancelled || c.Shortcut(0, ui.KeyEscape) {
 			b.deleting = false
+			s.RequestFocus()
 			c.Invalidate()
 		}
 		return
@@ -533,6 +566,7 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 		in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEscape {
 				b.adding, b.renaming = false, false
+				s.RequestFocus()
 				c.Invalidate()
 				return true
 			}
@@ -548,6 +582,7 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 		}
 		if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "worksheet-cancel", Tooltip: theme.Tr("取消", "Cancel")}).Clicked() {
 			b.adding, b.renaming = false, false
+			s.RequestFocus()
 		}
 		return
 	}

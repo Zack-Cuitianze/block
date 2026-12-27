@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"path"
 	"slices"
 	"strings"
 )
@@ -22,8 +23,15 @@ func (p *Package) Bytes() ([]byte, error) {
 	if p.ReadOnly {
 		return nil, errInvalid
 	}
+	return p.rewrite(nil)
+}
+
+func (p *Package) rewrite(edit *Editor) ([]byte, error) {
 	changes := make(map[string][]patch)
 	for n, a := range p.changed {
+		if edit != nil && edit.parts[n.Part] {
+			continue
+		}
 		raw := p.parts[n.Part].raw
 		if len(a.runs) == 0 {
 			changes[n.Part] = append(changes[n.Part], insertRun(n, raw, a.value))
@@ -41,6 +49,17 @@ func (p *Package) Bytes() ([]byte, error) {
 			changes[n.Part] = append(changes[n.Part], patch{r.start, r.end, body})
 		}
 	}
+	if edit != nil {
+		for name := range edit.parts {
+			root := p.parts[name].root
+			var b bytes.Buffer
+			edit.write(&b, root, 0)
+			if edit.err != nil {
+				return nil, edit.err
+			}
+			changes[name] = []patch{{root.start, root.end, b.Bytes()}}
+		}
+	}
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)
 	if err := z.SetComment(p.archive.Comment); err != nil {
@@ -49,6 +68,9 @@ func (p *Package) Bytes() ([]byte, error) {
 	remaining := int64(maxExpanded)
 	count := p.nodes
 	for _, f := range p.archive.File {
+		if edit != nil && edit.removed[f.Name] {
+			continue
+		}
 		list := changes[f.Name]
 		if len(list) == 0 {
 			remaining -= int64(f.UncompressedSize64)
@@ -89,6 +111,26 @@ func (p *Package) Bytes() ([]byte, error) {
 		}
 		if _, err = writer.Write(buf.Bytes()); err != nil {
 			return nil, err
+		}
+	}
+	if edit != nil {
+		for name, data := range edit.added {
+			remaining -= int64(len(data))
+			switch strings.ToLower(path.Ext(name)) {
+			case ".png", ".jpg", ".jpeg", ".gif":
+				// Image bytes are validated by the importer, never decoded as XML.
+			default:
+				if _, err := parse(name, data, &count); err != nil {
+					return nil, err
+				}
+			}
+			writer, err := z.Create(name)
+			if err != nil {
+				return nil, err
+			}
+			if _, err = writer.Write(data); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if remaining < 0 {

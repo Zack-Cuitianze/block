@@ -131,9 +131,9 @@ func (y *yamlReader) value(n *yaml.Node, parent, depth int, name string) bool {
 			end = y.nodes[child].end
 		}
 		if flow {
-			end = y.skipConfigSpace(end)
+			end = y.skipSpace(end)
 			if end < len(y.text) && y.text[end] == ',' {
-				end = y.skipConfigSpace(end + 1)
+				end = y.skipSpace(end + 1)
 			}
 			close := byte('}')
 			if y.text[pos] == '[' {
@@ -158,7 +158,13 @@ func (y *yamlReader) value(n *yaml.Node, parent, depth int, name string) bool {
 // scalar after them. An empty anchored value ends at its last property.
 func (y *yamlReader) bodyStart(n *yaml.Node) int {
 	pos := y.pos
+	hasAnchor, hasTag := n.Anchor != "", n.Style&yaml.TaggedStyle != 0
 	for pos < len(y.text) && (y.text[pos] == '!' || y.text[pos] == '&') {
+		if y.text[pos] == '&' {
+			hasAnchor = false
+		} else {
+			hasTag = false
+		}
 		if strings.HasPrefix(y.text[pos:], "!<") {
 			i := strings.IndexByte(y.text[pos:], '>')
 			if i < 0 {
@@ -166,16 +172,16 @@ func (y *yamlReader) bodyStart(n *yaml.Node) int {
 			}
 			pos += i + 1
 		} else {
-			i := strings.IndexAny(y.text[pos:], " \n\r\t,[]{}")
+			i := strings.IndexAny(y.text[pos:], " \t,[]{}"+yamlBreaks)
 			if i < 0 {
 				return len(y.text)
 			}
 			pos += i
 		}
-		if n.Kind == yaml.ScalarNode && n.Value == "" && n.Style&^yaml.TaggedStyle == 0 {
+		if !hasAnchor && !hasTag && n.Kind == yaml.ScalarNode && n.Value == "" && n.Style&^yaml.TaggedStyle == 0 {
 			break
 		}
-		pos = y.skipConfigSpace(pos)
+		pos = y.skipSpace(pos)
 	}
 	return pos
 }
@@ -203,7 +209,7 @@ func (y *yamlReader) scalarEnd(n *yaml.Node, pos int) int {
 	block := n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
 	if block {
 		// The first line can contain a chomping indicator and a comment.
-		i := strings.IndexAny(y.text[pos:], "\r\n")
+		i := strings.IndexAny(y.text[pos:], yamlBreaks)
 		if i < 0 {
 			return len(y.text)
 		}
@@ -211,31 +217,61 @@ func (y *yamlReader) scalarEnd(n *yaml.Node, pos int) int {
 	}
 	// Plain and block scalars preserve non-whitespace verbatim. Folding,
 	// indentation, line endings and chomping can change the whitespace.
-	for i := 0; i < len(n.Value); i++ {
-		if yamlSpace(n.Value[i]) {
+	for _, c := range n.Value {
+		if yamlSpace(c) {
 			continue
 		}
-		for pos < len(y.text) && yamlSpace(y.text[pos]) {
-			pos++
+		for pos < len(y.text) {
+			r, size := utf8.DecodeRuneInString(y.text[pos:])
+			if !yamlSpace(r) {
+				break
+			}
+			pos += size
 		}
-		if pos >= len(y.text) || y.text[pos] != n.Value[i] {
+		r, size := utf8.DecodeRuneInString(y.text[pos:])
+		if pos == len(y.text) || r != c {
 			return -1
 		}
-		pos++
+		pos += size
 	}
 	if block {
 		// Include trailing spaces and empty lines, leaving the line break before
 		// the next field in place if the selected value is replaced.
-		for i := pos; i < len(y.text) && yamlSpace(y.text[i]); i++ {
-			if y.text[i] == '\r' || y.text[i] == '\n' && (i == 0 || y.text[i-1] != '\r') {
-				pos = i
+		end := pos
+		for i, c := range y.text[pos:] {
+			if !yamlSpace(c) {
+				break
 			}
-			if i+1 == len(y.text) {
-				pos = i + 1
+			if c != ' ' && c != '\t' && !(c == '\n' && i > 0 && y.text[pos+i-1] == '\r') {
+				end = pos + i
+			}
+			if pos+i+utf8.RuneLen(c) == len(y.text) {
+				return len(y.text)
 			}
 		}
+		return end
 	}
 	return pos
 }
 
-func yamlSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+const yamlBreaks = "\r\n\u0085\u2028\u2029"
+
+func yamlSpace(c rune) bool { return c == ' ' || c == '\t' || strings.ContainsRune(yamlBreaks, c) }
+
+func (y *yamlReader) skipSpace(pos int) int {
+	for pos < len(y.text) {
+		c, size := utf8.DecodeRuneInString(y.text[pos:])
+		if c == '#' {
+			i := strings.IndexAny(y.text[pos:], yamlBreaks)
+			if i < 0 {
+				return len(y.text)
+			}
+			pos += i
+		} else if yamlSpace(c) {
+			pos += size
+		} else {
+			break
+		}
+	}
+	return pos
+}

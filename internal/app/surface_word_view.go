@@ -2,120 +2,23 @@ package app
 
 import (
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"block/internal/office"
 	"block/internal/theme"
-	bui "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
 )
 
-func (w *wordDocument) render(c *ui.Context, s *TabSurface) {
-	pal, z := theme.Ocean(), theme.Zoom()
-	stage := ui.Column(c.Key("word:" + s.Path)).Fill().MinWidth(0).MinHeight(0).Clip().Background(pal.Shell)
-	stage.Children(func() {
-		viewport := stage.LayoutBounds().W
-		if viewport <= 0 {
-			viewport = w.width * z
-		}
-		gap := min(theme.Space16*z, viewport/50)
-		width := min(w.width*z, viewport-2*gap)
-		inset := min(w.margin*z, width/8, max(theme.Space16*z, (width-0.8*theme.EditorStandardWidth*z)/2))
-		body := width - 2*inset
-		if len(w.rows) == 0 {
-			bui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
-				bui.EmptyLead(c, theme.Tr("此文档没有可预览的段落。", "This document has no paragraphs to display.")).Wrap()
-			})
-			return
-		}
-		list := ui.List(c.Key("word-rows"), &w.list, len(w.rows), func(i int) {
-			row := &w.rows[i]
-			start := i == 0 || row.page
-			end := i == len(w.rows)-1 || w.rows[i+1].page
-			var top, bottom, before, after float32
-			if start {
-				top, before = min(inset, 2*theme.Space24*z), gap
-			}
-			if end {
-				bottom = min(inset, 2*theme.Space24*z)
-			}
-			if i == len(w.rows)-1 {
-				after = gap
-			}
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(before, 0, after, 0).Children(func() {
-				ui.Column(c).Width(width).MaxWidthPercent(100).MinWidth(0).Background(pal.Paper).Padding(top, inset, bottom, inset).Children(func() {
-					if row.aside != "" && (i == 0 || w.rows[i-1].aside != row.aside) {
-						w.aside(c, row.aside)
-					}
-					if row.para != nil {
-						w.paragraph(c, s, row.para, body, false, row.aside != "")
-					} else {
-						w.tableRow(c, s, row, body)
-						if !end && w.rows[i+1].para != nil {
-							ui.Box(c).Height(theme.Space6 * z)
-						}
-					}
-					if row.aside == "header" && (end || w.rows[i+1].aside != "header") {
-						bui.Divider(c).MarginY(theme.Space12 * z)
-					}
-				})
-			})
-		}).Fill().MinHeight(0).MinWidth(0).Label(theme.Tr("Word 文档", "Word document"))
-		bui.AutoHideScrollbars(c, list)
-	})
-}
-
-func (w *wordDocument) aside(c *ui.Context, kind string) {
-	var label string
-	switch kind {
-	case "header":
-		label = theme.Tr("页眉", "Header")
-	case "footer":
-		label = theme.Tr("页脚", "Footer")
-	case "footnote":
-		label = theme.Tr("脚注", "Footnotes")
-	case "endnote":
-		label = theme.Tr("尾注", "Endnotes")
-	}
-	if kind != "header" {
-		bui.Divider(c).MarginY(theme.Space12 * theme.Zoom())
-	}
-	ui.Text(c, label).FontSize(theme.FontSmall*theme.Zoom()).TextColor(theme.Ocean().TextSecondary).Margin(0, 0, theme.Space4*theme.Zoom(), 0)
-}
-
-func (w *wordDocument) tableRow(c *ui.Context, s *TabSurface, row *wordRow, width float32) {
-	pal, z := theme.Ocean(), theme.Zoom()
-	var top float32
-	if row.first {
-		top = 1
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(pal.BtnBorder).Children(func() {
-		for _, cell := range row.cells {
-			cellW := max(0, width-1) * cell.width
-			pad := min(theme.Space6*z, cellW/12)
-			col := ui.Column(c).Width(cellW).MinWidth(0).Padding(theme.Space4*z, pad).
-				BorderWidth(0, 1, 0, 0).BorderColor(pal.BtnBorder).Clip()
-			if bg, ok := wordColor(cell.fill, true); ok {
-				col.Background(bg)
-			}
-			col.Children(func() {
-				for _, p := range cell.paras {
-					w.paragraph(c, s, p, max(1, cellW-2*pad-1), true, row.aside != "")
-				}
-			})
-		}
-	})
-}
-
 type wordFormat struct {
-	span                             ui.Span
-	before, after, left, line, first float32
-	align                            ui.Align
+	span                                    ui.Span
+	before, after, left, right, line, first float32
+	justify                                 bool
+	align                                   ui.Align
 }
 
-func (w *wordDocument) paragraph(c *ui.Context, s *TabSurface, p *office.Node, width float32, cell, aside bool) {
-	pal, z := theme.Ocean(), theme.Zoom()
+func (w *wordDocument) format(p *office.Node, width, z float32, cell, aside bool) wordFormat {
+	pal := theme.Ocean()
 	f := wordFormat{span: ui.Span{Size: theme.FontEditor, Color: pal.Text}, after: theme.Space6, line: 1.45}
 	if aside {
 		f.span.Color = pal.TextSecondary
@@ -137,20 +40,14 @@ func (w *wordDocument) paragraph(c *ui.Context, s *TabSurface, p *office.Node, w
 		}
 	}
 	w.inherit(id, func(st *office.Node) { f.properties(st.Child("pPr")); wordRun(&f.span, st.Child("rPr")) })
-	f.properties(p.Child("pPr"))
-	f.before, f.after, f.left = min(f.before, 2*theme.Space24)*z, min(f.after, 2*theme.Space24)*z, min(f.left*z, width/3)
 	if cell {
 		f.before, f.after = 0, 0
 	}
-	el := s.office.paragraph(c, p).FillWidth().MinWidth(0).MinHeight(theme.LineBody*z).
-		Padding(f.before, 0, f.after, f.left)
-	el.Children(func() {
-		if s.office.editing(p) {
-			s.office.editor(c, p)
-			return
-		}
-		w.content(c, s, p, f, width-f.left)
-	})
+	f.properties(p.Child("pPr"))
+	f.before, f.after = min(f.before, 8*theme.Space24)*z, min(f.after, 8*theme.Space24)*z
+	f.left, f.right = min(f.left*z, width*.6), min(f.right*z, width*.3)
+	f.first = min(f.first*z, (width-f.left-f.right)*.6)
+	return f
 }
 
 func (f *wordFormat) properties(pr *office.Node) {
@@ -159,14 +56,16 @@ func (f *wordFormat) properties(pr *office.Node) {
 	}
 	switch wordVal(pr, "jc") {
 	case "center":
-		f.align = ui.Center
+		f.align, f.justify = ui.Center, false
 	case "end", "right":
-		f.align = ui.End
-	case "start", "left", "both":
+		f.align, f.justify = ui.End, false
+	case "start", "left", "both", "distribute":
 		f.align = ui.Start
+		f.justify = wordVal(pr, "jc") == "both" || wordVal(pr, "jc") == "distribute"
 	}
 	if ind := pr.Child("ind"); ind != nil {
 		f.left = max(0, float32(max(wordInt(ind, "start"), wordInt(ind, "left"))-wordInt(ind, "hanging"))/15)
+		f.right = max(0, float32(max(wordInt(ind, "end"), wordInt(ind, "right")))/15)
 		f.first = max(0, float32(wordInt(ind, "firstLine"))/15)
 	} else if num := pr.Child("numPr"); num != nil {
 		f.left = max(f.left, float32(wordInt(num.Child("ilvl"), "val"))*theme.Space16)
@@ -231,7 +130,7 @@ func wordRun(span *ui.Span, r *office.Node) {
 	}
 	if n := wordInt(r.Child("sz"), "val"); n > 0 {
 		// Word sizes are half points. One point is 96/72 DIPs.
-		span.Size = min(4*theme.FontDisplay, max(theme.FontSmall, float32(n)*2/3))
+		span.Size = float32(min(800, max(2, n))) * 2 / 3
 	}
 	if fonts := r.Child("rFonts"); fonts != nil {
 		name := fonts.Attr("ascii")
@@ -264,33 +163,56 @@ func wordRun(span *ui.Span, r *office.Node) {
 	}
 }
 
-// Keep run formatting and images in XML order. Build spans only while their
-// paragraph is visible, reading edited text from the shared Office session.
-func (w *wordDocument) content(c *ui.Context, s *TabSurface, p *office.Node, f wordFormat, width float32) {
-	z := theme.Zoom()
+// Each page uses the same shaped lines for pagination, drawing, image
+// handles and hit testing. Only the visible pages need to retain glyphs.
+type wordParagraph struct {
+	layout   *ui.TextLayout
+	format   wordFormat
+	graphics []wordGraphic
+	breaks   []int
+	extras   []ui.TextInputRange
+	height   float32
+}
+
+func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, cell, aside bool) wordParagraph {
+	f := w.format(p, width, z, cell, aside)
+	width = max(1, width-f.left-f.right)
+	result := wordParagraph{format: f}
 	var spans []ui.Span
-	var pictures map[int]ui.ImageSource
-	var counted, offset int
-	if f.first > 0 {
-		spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: min(f.first*z, width/3), ObjectHeight: 1})
+	var offset int
+	hasRun, hasText, pendingPage := false, false, false
+	extra := func(text string) {
+		result.extras = append(result.extras, ui.TextInputRange{Start: offset, End: offset + wordUnits(text)})
 	}
-	hasRun := false
-	lineBreak := false
+
 	add := func(span ui.Span, text string) {
 		if text == "" {
 			return
 		}
-		if lineBreak {
-			text = "\n" + text
-			lineBreak = false
-		}
+		offset += wordUnits(text)
 		span.Text = text
 		span.Size *= z
 		span.BaselineShift *= z
 		spans = append(spans, span)
 	}
+	// Markers, drawings and hard page breaks take up display space but are
+	// not editable characters in the source paragraph.
+	display := func(span ui.Span, text string) {
+		extra(text)
+		add(span, text)
+	}
+	// A page break that ends a paragraph is handled by the next row.
+	// Only split a shaped line when this paragraph actually continues.
+	begin := func(span ui.Span) {
+		if pendingPage {
+			display(span, "\n")
+			result.breaks = append(result.breaks, offset)
+			pendingPage = false
+		}
+		hasRun = true
+	}
 	if marker := w.markers[p]; marker != "" {
-		add(f.span, marker+"  ")
+		display(f.span, marker+"  ")
 	}
 	var visit func(*office.Node, ui.Span)
 	visit = func(parent *office.Node, span ui.Span) {
@@ -310,38 +232,47 @@ func (w *wordDocument) content(c *ui.Context, s *TabSurface, p *office.Node, f w
 				link.Color, link.Underline = theme.Ocean().Accent, true
 				visit(n, link)
 			case "ptab":
-				add(span, "\t")
+				begin(span)
+				display(span, "\t")
 			case "t", "tab", "br", "cr":
 				if n.Local == "br" && (n.Attr("type") == "page" || n.Attr("type") == "column") {
-					lineBreak = hasRun
-				} else {
-					hasRun = true
-					add(span, s.office.runText(n))
+					if n.Attr("type") == "page" {
+						pendingPage = hasRun
+					} else if hasRun {
+						display(span, "\n")
+					}
+				} else if text := s.office.runText(n); text != "" {
+					hasText = true
+					begin(span)
+					add(span, text)
 				}
 			case "noBreakHyphen":
-				add(span, "‑")
+				begin(span)
+				display(span, "‑")
 			case "drawing", "pict", "object":
-				obj, img := wordPicture(s, n, width, z)
-				if img == nil {
-					add(obj, obj.Text)
+				graphic, ok := wordGraphicFor(n, width, z)
+				if !ok {
+					if n.Find("txbxContent") == nil {
+						alt := n.Find("docPr").Attr("descr")
+						if alt == "" {
+							alt = theme.Tr("嵌入对象无法预览", "Embedded object unavailable")
+						}
+						display(span, alt)
+					}
 					continue
 				}
-				if pictures == nil {
-					pictures = make(map[int]ui.ImageSource)
+				result.graphics = append(result.graphics, graphic)
+				if graphic.inline {
+					begin(span)
+					spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: graphic.box.W, ObjectHeight: graphic.box.H})
+					extra("\uFFFC")
+					offset++
 				}
-				// DrawObjects uses rune indices. Count text only up to each
-				// image, and only on paragraphs that actually have one.
-				for counted < len(spans) {
-					offset += utf8.RuneCountInString(spans[counted].Text)
-					counted++
-				}
-				pictures[offset] = img
-				spans = append(spans, obj)
 			case "footnoteReference", "endnoteReference":
 				num := span
 				num.Size *= 0.8
 				num.BaselineShift = num.Size / 3
-				add(num, n.Attr("id"))
+				display(num, n.Attr("id"))
 			case "rPr", "pPr", "del", "moveFrom", "Fallback", "p":
 				continue
 			default:
@@ -350,45 +281,137 @@ func (w *wordDocument) content(c *ui.Context, s *TabSurface, p *office.Node, f w
 		}
 	}
 	visit(p, f.span)
-	if !hasRun {
+	if !hasText {
 		// An edited, formerly empty w:p may not contain a w:t yet.
 		add(f.span, s.office.text(p))
 	}
 	if len(spans) == 0 {
+		add(f.span, " ")
+	}
+	result.layout = ui.ShapeRichTextWith(spans, ui.Font{Family: theme.ResolvedEditorFont(), Size: f.span.Size * z, LineHeight: f.line}, ui.TextShape{Width: width, Align: f.align, Justify: f.justify, Indent: f.first})
+	_, textHeight := result.layout.Size()
+	result.height = max(textHeight+f.before+f.after, theme.LineBody*z)
+	if len(result.graphics) != 0 {
+		objects := result.layout.Objects()
+		for i, g := range result.graphics {
+			if g.inline && len(objects) > 0 {
+				result.graphics[i].box = objects[0].Rect
+				objects = objects[1:]
+			}
+		}
+	}
+	return result
+}
+
+// Find operates on paragraphs. A single paragraph may span dozens of pages.
+// Use the same UTF-16 coordinates as the shaper to reveal the matching line.
+func (w *wordDocument) locate(s *TabSurface) {
+	p := w.pending
+	if p == nil {
 		return
 	}
-	line := ui.RichText(c, spans...).FillWidth().MinWidth(0).Font(theme.ResolvedEditorFont()).
-		FontSize(f.span.Size * z).TextColor(f.span.Color).PreserveSpaces().Wrap().LineHeight(f.line).TextAlign(f.align).IgnoreInput(true)
-	if len(pictures) > 0 {
-		line.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
-			if img := pictures[at]; img != nil {
-				p.Image(img, r, ui.Contain)
+	w.pending, w.scrollTarget, w.match = nil, p, nil
+	row := w.anchor[p]
+	w.targetPage = w.rows[row].pageIndex
+	defer func() { w.list.ScrollIntoView(w.targetPage) }()
+	find := &s.office.find
+	if !find.open || find.match() != p || find.query == "" {
+		return
+	}
+	text, query := strings.ToLower(s.office.text(p)), strings.ToLower(find.query)
+	i := strings.Index(text, query)
+	if i < 0 {
+		return
+	}
+	from := wordUnits(text[:i])
+	to := from + wordUnits(query)
+	for _, b := range w.lineAt(s, row, w.pages[w.targetPage].wordPaper).boxes {
+		if b.node != p {
+			continue
+		}
+		for _, extra := range b.text.extras {
+			if from >= extra.Start {
+				from += extra.End - extra.Start
 			}
-		})
+			if to > extra.Start {
+				to += extra.End - extra.Start
+			}
+		}
+		w.match = b.text.layout.SelectionRects(ui.TextInputRange{Start: from, End: to})
+		if len(w.match) == 0 || w.rows[row].para == nil {
+			return
+		}
+		y := w.match[0].Y + b.text.format.before
+		for page := w.targetPage; page < len(w.pages); page++ {
+			for _, piece := range w.pages[page].pieces {
+				if piece.row > row {
+					return
+				}
+				if piece.row == row && piece.offset <= y && y < piece.offset+piece.height {
+					w.targetPage = page
+					return
+				}
+			}
+		}
 	}
 }
 
-func wordPicture(s *TabSurface, n *office.Node, width, z float32) (ui.Span, ui.ImageSource) {
-	id := n.Find("blip").Attr("embed")
-	if id == "" {
-		id = n.Find("imagedata").RelID()
-		if id == "" && n.Find("txbxContent") != nil {
-			return ui.Span{}, nil // its text is already present in the document
+func wordUnits(text string) int {
+	n := 0
+	for _, r := range text {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+type wordSelection struct {
+	p        *office.Node
+	from, to int
+	pressed  bool
+}
+
+func (sel *wordSelection) selectText(c *ui.Context, s *TabSurface, el ui.Element, p *office.Node, t wordParagraph, offset float32) []ui.Rect {
+	el.Focusable().Cursor(ui.CursorText)
+	_, _, dragging := el.Dragged()
+	_, _, ended := el.DragEnded()
+	if dragging || ended || el.Pressed() {
+		x, y, _ := el.PointerPosition()
+		at := t.layout.IndexAt(ui.Point{X: x - t.format.left, Y: y + offset - t.format.before})
+		if sel.p != p || !sel.pressed {
+			*sel = wordSelection{p: p, from: at, pressed: true}
+			el.Focus()
 		}
-	}
-	img := s.office.image(n.Part, id)
-	x, y := ui.ImageSize(img)
-	if x <= 0 || y <= 0 {
-		alt := n.Find("docPr").Attr("descr")
-		if alt == "" {
-			alt = theme.Tr("嵌入对象无法预览", "Embedded object unavailable")
+		sel.to = at
+		if ended {
+			sel.pressed = false
 		}
-		return ui.Span{Text: alt, Color: theme.Ocean().TextSecondary, Size: theme.FontSmall}, nil
+	} else if sel.p == p && el.Focused() {
+		sel.pressed = false
 	}
-	// A DrawingML extent is in EMUs (9,525 per DIP at 96 dpi).
-	if ext := n.Find("extent"); wordInt(ext, "cx") > 0 && wordInt(ext, "cy") > 0 {
-		x, y = float32(wordInt(ext, "cx"))/9525, float32(wordInt(ext, "cy"))/9525
+	if p != sel.p || sel.from == sel.to {
+		return nil
 	}
-	scale := min(z, width/x, 2*theme.EditorMaxOuterWidth*z/y)
-	return ui.Span{Text: "\uFFFC", ObjectWidth: x * scale, ObjectHeight: y * scale}, img
+	a, b := min(sel.from, sel.to), max(sel.from, sel.to)
+	svc := c.Services()
+	el.HandleInput(func(ev ui.InputEvent) bool {
+		if !filePreviewCopy(ev) {
+			return false
+		}
+		// List markers and drawing placeholders have layout offsets but no
+		// corresponding characters in the source text.
+		original := func(i int) int {
+			n := i
+			for _, extra := range t.extras {
+				n -= max(0, min(i, extra.End)-extra.Start)
+			}
+			return max(0, n)
+		}
+		units := utf16.Encode([]rune(s.office.text(p)))
+		text := utf16.Decode(units[min(original(a), len(units)):min(original(b), len(units))])
+		if len(text) > 0 {
+			svc.WriteClipboard(string(text))
+		}
+		return true
+	})
+	return t.layout.SelectionRects(ui.TextInputRange{Start: a, End: b})
 }

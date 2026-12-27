@@ -12,16 +12,17 @@ import (
 const csvSeparators = ",\t;|"
 
 func parseCSVProjection(text string, sep byte, detect bool) *csvSheet {
+	fallback := sep
 	if detect {
 		sep = guessCSVSeparator(text, sep)
 	}
 	sheet := parseDelimitedSheet(text, sep)
 	sheet.separator = sep
-	if !detect || sheet.tooLarge || sheet.badLine == 0 && sheet.uniformRecords() {
+	if !detect || sheet.tooLarge || sheet.badLine == 0 && (sheet.uniformRecords() || sep == fallback && sheet.repeatedSeparator()) {
 		return sheet
 	}
-	// A comma in the first field of a semicolon file can look like a
-	// delimiter until a later quoted field or uneven row disproves it.
+	// A comma in the title of a semicolon file can look like a
+	// delimiter until a later quoted field or single-column body disproves it.
 	// Switch only if a complete alternative parse gives a regular table.
 	for _, candidate := range csvSeparators {
 		if byte(candidate) == sep || !strings.ContainsRune(text, candidate) {
@@ -33,6 +34,21 @@ func parseCSVProjection(text string, sep byte, detect bool) *csvSheet {
 		}
 	}
 	return sheet
+}
+
+// Do not reinterpret a valid ragged CSV or TSV just because a punctuation
+// mark in its values happens to occur the same number of times on each row.
+func (g *csvSheet) repeatedSeparator() bool {
+	found := false
+	for _, row := range g.rows {
+		if len(row) > 1 {
+			if found {
+				return true
+			}
+			found = true
+		}
+	}
+	return false
 }
 
 func (g *csvSheet) uniformRecords() bool {

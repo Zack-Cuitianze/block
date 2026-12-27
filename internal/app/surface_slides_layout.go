@@ -21,9 +21,12 @@ type slideCanvas struct {
 	colors                     map[string]ui.Color
 	background                 slidePaint
 	shapes                     []slideShape
+	objects                    []*slideObject
 }
 
 type slideShape struct {
+	node       *office.Node
+	object     *slideObject
 	box        ui.Rect
 	angle      float32
 	geometry   string
@@ -137,10 +140,10 @@ func (w *slideDeck) layout(root *office.Node) *slideCanvas {
 	}
 	identity := slideTransform{sx: 1, sy: 1}
 	if showMaster(root) && showMaster(layout) {
-		canvas.collect(slideTree(master), identity, true)
+		canvas.collect(slideTree(master), identity, true, nil)
 	}
-	canvas.collect(slideTree(layout), identity, true)
-	canvas.collect(slideTree(root), identity, false)
+	canvas.collect(slideTree(layout), identity, true, nil)
+	canvas.collect(slideTree(root), identity, false, nil)
 	return canvas
 }
 
@@ -153,14 +156,14 @@ func (t slideTransform) apply(off, ext *office.Node) ui.Rect {
 	}
 }
 
-func (v *slideCanvas) collect(tree *office.Node, t slideTransform, template bool) {
+func (v *slideCanvas) collect(tree *office.Node, t slideTransform, template bool, group *slideObject) {
 	if tree == nil {
 		return
 	}
 	for _, n := range tree.Children {
 		switch n.Local {
 		case "AlternateContent":
-			v.collect(slideFirst(n.Child("Fallback"), n.Child("Choice")), t, template)
+			v.collect(slideFirst(n.Child("Fallback"), n.Child("Choice")), t, template, group)
 			continue
 		case "grpSp":
 			if slideOn(n.Child("nvGrpSpPr").Child("cNvPr").Attr("hidden")) {
@@ -176,8 +179,23 @@ func (v *slideCanvas) collect(tree *office.Node, t slideTransform, template bool
 				sy = r.H / ch
 			}
 			if sx > 0 && sy > 0 && sx < 1e6 && sy < 1e6 {
+				owner := group
+				if !template && owner == nil {
+					owner = v.addObject(n, xf, r)
+				}
+				first := len(v.shapes)
 				v.collect(n, slideTransform{r.X - sx*slidePoints(xf.Child("chOff"), "x", 0),
-					r.Y - sy*slidePoints(xf.Child("chOff"), "y", 0), sx, sy}, template)
+					r.Y - sy*slidePoints(xf.Child("chOff"), "y", 0), sx, sy}, template, owner)
+				// The group transform rotates the child centres about a single
+				// pivot. Apply inner groups first, then the outer group.
+				if angle := slideNumber(xf, "rot", 0) / 60000; angle != 0 {
+					for i := first; i < len(v.shapes); i++ {
+						child := &v.shapes[i]
+						dx, dy := r.X+(r.W-child.box.W)/2, r.Y+(r.H-child.box.H)/2
+						x, y := slideVector(child.box.X-dx, child.box.Y-dy, angle)
+						child.box.X, child.box.Y, child.angle = dx+x, dy+y, child.angle+angle
+					}
+				}
 			}
 			continue
 		case "sp", "pic", "graphicFrame", "cxnSp":
@@ -203,13 +221,17 @@ func (v *slideCanvas) collect(tree *office.Node, t slideTransform, template bool
 		if rect.W < 0 || rect.H < 0 || rect.W+rect.H <= 0 || rect.W+rect.H > 1e6 {
 			continue
 		}
+		owner := group
+		if !template && owner == nil {
+			owner = v.addObject(n, xf, rect)
+		}
 		if tbl := n.Find("tbl"); tbl != nil {
-			v.table(tbl, rect)
+			v.table(n, tbl, rect, owner)
 			continue
 		}
 		style := n.Child("style")
 		o := slideShape{
-			box: rect, angle: slideNumber(xf, "rot", 0) / 60000,
+			node: n, object: owner, box: rect, angle: slideNumber(xf, "rot", 0) / 60000,
 			geometry: props.Child("prstGeom").Attr("prst"),
 			flip:     slideOn(xf.Attr("flipH")) != slideOn(xf.Attr("flipV")),
 			paint:    v.fill(slideFirst(n.Child("blipFill"), props), style.Child("fillRef")),
@@ -238,7 +260,7 @@ func (v *slideCanvas) collect(tree *office.Node, t slideTransform, template bool
 
 // Use the grid dimensions rather than dividing the shape into equal cells.
 // Covered cells remain in the XML and in the outline, but are not painted.
-func (v *slideCanvas) table(tbl *office.Node, box ui.Rect) {
+func (v *slideCanvas) table(n, tbl *office.Node, box ui.Rect, owner *slideObject) {
 	cols, rows := tbl.Child("tblGrid").All("gridCol"), tbl.All("tr")
 	edges := func(nodes []*office.Node, key string, size float32) []float32 {
 		pos := make([]float32, len(nodes)+1)
@@ -259,7 +281,7 @@ func (v *slideCanvas) table(tbl *office.Node, box ui.Rect) {
 			props := cell.Child("tcPr")
 			right := min(j+max(1, int(slideNumber(cell, "gridSpan", 1))), len(cols))
 			bottom := min(i+max(1, int(slideNumber(cell, "rowSpan", 1))), len(rows))
-			o := slideShape{geometry: "cell", box: ui.Rect{X: box.X + x[j], Y: box.Y + y[i], W: x[right] - x[j], H: y[bottom] - y[i]},
+			o := slideShape{node: n, object: owner, geometry: "cell", box: ui.Rect{X: box.X + x[j], Y: box.Y + y[i], W: x[right] - x[j], H: y[bottom] - y[i]},
 				paint: v.fill(props, nil), stroke: v.colors["dk1"].Alpha(0.25), thickness: 0.6}
 			v.textBody(&o, cell, nil, nil, "other")
 			v.shapes = append(v.shapes, o)

@@ -19,21 +19,32 @@ func (w *slideDeck) drawPage(c *ui.Context, s *TabSurface, index int, scale floa
 	if !thumbnail {
 		bui.Elevate(frame, theme.ElevationCard)
 		bui.Probe(frame, "slides-paper")
+		if w.editEnabled(s) {
+			w.pointer = paperPointer(c, frame, scale)
+		}
 	}
 	frame.Children(func() {
 		sheet := ui.Column(c).Absolute().Left(0).Top(0).Size(w.width, w.height).
 			TransformOrigin(0, 0).Scale(scale, scale)
 		canvas.background.apply(sheet)
+		if !thumbnail && w.editEnabled(s) && sheet.Clicked() && s.finishOfficeEdit() {
+			w.clearObject()
+			s.office.selected = nil
+			c.Invalidate()
+		}
 		sheet.Children(func() {
 			canvas.background.picture(c, s, w.width, w.height)
 			for i := range canvas.shapes {
-				shape := &canvas.shapes[i]
+				shape := w.previewShape(&canvas.shapes[i])
 				r := shape.box
 				if shape.angle == 0 && (r.X >= w.width || r.Y >= w.height || r.X+r.W < 0 || r.Y+r.H < 0) {
 					continue // Still reachable in the outline.
 				}
-				live := !thumbnail && len(shape.paragraphs) != 0 && shape.paragraphs[0].node.Part == page.root.Part
-				shape.draw(c, s, live)
+				live := !thumbnail && shape.node.Part == page.root.Part
+				shape.draw(c, s, w, live)
+			}
+			if !thumbnail {
+				w.drawSelection(c, s)
 			}
 		})
 	})
@@ -64,15 +75,34 @@ func (paint slidePaint) picture(c *ui.Context, s *TabSurface, width, height floa
 	return true
 }
 
-func (o *slideShape) draw(c *ui.Context, s *TabSurface, interactive bool) {
+func (o *slideShape) draw(c *ui.Context, s *TabSurface, w *slideDeck, live bool) {
 	r := o.box
+	contentW := r.W - o.padding[1] - o.padding[3]
+	contentH := r.H - o.padding[0] - o.padding[2]
+	hasTextBox := len(o.paragraphs) > 0 && contentW > 0 && contentH > 0
 	box := ui.Column(c).Absolute().Left(r.X).Top(r.Y).Size(max(r.W, 1), max(r.H, 1)).Rotate(o.angle)
+	if live {
+		alpha := s.slideObjectOpacity(c, o.node)
+		if s.office.playing && o.object != nil && o.object.node != o.node {
+			alpha = min(alpha, s.slideObjectOpacity(c, o.object.node))
+		}
+		box.Opacity(alpha)
+	}
+	interactive := live && w.editEnabled(s)
 	if !interactive {
 		box.IgnoreInput(true)
+	} else if o.object != nil {
+		if !hasTextBox {
+			box.Role(ui.RoleButton).Label(o.object.name).Focusable()
+		}
+		w.track(c, s, box, o.object, nil, 0, 0, o.angle)
 	}
 	switch o.geometry {
 	case "line", "straightConnector1", "ellipse", "triangle", "diamond":
 		box.Draw(o.vector)
+		if interactive {
+			box.HitTest(o.contains)
+		}
 	default:
 		o.paint.apply(box)
 		if o.geometry == "roundRect" {
@@ -82,15 +112,45 @@ func (o *slideShape) draw(c *ui.Context, s *TabSurface, interactive bool) {
 			box.Border(o.thickness, o.stroke)
 		}
 	}
-	box.Clip().Justify(o.alignment).Padding(o.padding[:]...).Children(func() {
+	box.Clip().Children(func() {
+		if o.node.Local == "graphicFrame" && o.geometry != "cell" && s.drawOfficeChart(c, o.node, ui.Rect{W: r.W, H: r.H}) {
+			return
+		}
 		if !o.paint.picture(c, s, r.W, r.H) && o.fallback != "" {
 			ui.Text(c, o.fallback).FillWidth().Wrap().TextAlign(ui.Center).
 				FontSize(theme.FontBody).TextColor(slideBlack).IgnoreInput(true)
 		}
-		for i := range o.paragraphs {
-			o.drawParagraph(c, s, &o.paragraphs[i], interactive)
+		// Text insets belong to the contents, never to the shape geometry.
+		// Even a decorative rule often carries an empty txBody and the
+		// default 7.2 pt insets, wider than the rule itself.
+		if hasTextBox {
+			ui.Column(c).Absolute().Left(o.padding[3]).Top(o.padding[0]).Size(contentW, contentH).
+				Justify(o.alignment).PassThrough().Children(func() {
+				for i := range o.paragraphs {
+					o.drawParagraph(c, s, w, &o.paragraphs[i], interactive)
+				}
+			})
 		}
 	})
+}
+
+func (o *slideShape) contains(x, y float32, r ui.Rect) bool {
+	u, v := (x-r.X)/max(1, r.W), (y-r.Y)/max(1, r.H)
+	a, b := max(2*u-1, 1-2*u), max(2*v-1, 1-2*v)
+	switch o.geometry {
+	case "ellipse":
+		return a*a+b*b <= 1
+	case "triangle":
+		return a <= v
+	case "diamond":
+		return a+b <= 1
+	case "line", "straightConnector1":
+		if o.flip {
+			v = 1 - v
+		}
+		return max(u-v, v-u)*min(r.W, r.H) <= max(4, o.thickness/2)
+	}
+	return true
 }
 
 func (o *slideShape) vector(p *ui.Painter, r ui.Rect) {

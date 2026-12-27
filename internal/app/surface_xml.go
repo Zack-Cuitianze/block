@@ -44,6 +44,15 @@ func parseXMLTree(text string) *structureTree {
 				}
 				hasRoot = true
 			}
+			if len(v.Attr) > 1 {
+				seen := make(map[xml.Name]bool, len(v.Attr))
+				for _, attr := range v.Attr {
+					if seen[attr.Name] {
+						return invalid()
+					}
+					seen[attr.Name] = true
+				}
+			}
 			name, branch = xmlTag(v.Name), true
 		case xml.EndElement:
 			// RawToken leaves matching qualified names to the caller.
@@ -73,6 +82,9 @@ func parseXMLTree(text string) *structureTree {
 		case xml.ProcInst:
 			name = "?" + v.Target
 		case xml.Directive:
+			if !hasRoot && strings.HasPrefix(string(v), "DOCTYPE") {
+				d.Entity = literalXMLEntities(string(v))
+			}
 			name = "<!>"
 		}
 		id := len(t.nodes)
@@ -97,4 +109,46 @@ func xmlTag(n xml.Name) string {
 		return n.Space + ":" + n.Local
 	}
 	return n.Local
+}
+
+// Accept internal entity *names* without substituting their declarations.
+// The tree and clipboard always read their ranges from the original text.
+// The inner decoder handles quotes and comments without resolving a DTD.
+func literalXMLEntities(doctype string) map[string]string {
+	_, body, ok := strings.Cut(doctype, "[")
+	if !ok {
+		return nil
+	}
+	body, ok = strings.CutSuffix(strings.TrimSpace(body), "]")
+	if !ok {
+		return nil
+	}
+	d := xml.NewDecoder(strings.NewReader(body))
+	names := make(map[string]string)
+	for {
+		tok, err := d.RawToken()
+		if err != nil {
+			break
+		}
+		directive, ok := tok.(xml.Directive)
+		if !ok {
+			continue
+		}
+		rest, ok := strings.CutPrefix(string(directive), "ENTITY")
+		if !ok || len(rest) == 0 || !strings.ContainsRune(" \t\n\r", rune(rest[0])) {
+			continue
+		}
+		rest = strings.TrimSpace(rest)
+		i := strings.IndexAny(rest, " \t\n\r")
+		if i < 1 || rest[0] == '%' {
+			continue
+		}
+		literal := strings.TrimSpace(rest[i:])
+		if len(literal) < 2 || literal[0] != '"' && literal[0] != '\'' || literal[len(literal)-1] != literal[0] {
+			continue
+		}
+		name := rest[:i]
+		names[name] = "&" + name + ";"
+	}
+	return names
 }

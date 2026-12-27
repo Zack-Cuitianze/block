@@ -407,7 +407,17 @@ func (g *csvSheet) selectionText(rows, cols []int) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
+func (s *TabSurface) pasteClipboardCSV(g *csvSheet, svc ui.Services) {
+	if s.book != nil && s.pasteFormula(g, svc) {
+		return
+	}
+	s.pasteCSV(g, svc.ReadClipboard())
+}
+
 func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
+	if s.book != nil && s.cutFormula(g, svc) {
+		return
+	}
 	text := g.copy(svc)
 	if text == "" {
 		return

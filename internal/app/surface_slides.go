@@ -25,10 +25,15 @@ type slideDeck struct {
 	current, mode  int
 	rail, outline  ui.ListState
 	viewport       ui.Rect
+	pointer        officePointer
 	awaitingLayout bool
+	selected       string
+	gesture        slideGesture
+	scale          float32
 }
 
 type slidePage struct {
+	ref        *office.Node
 	root       *office.Node
 	paragraphs []*office.Node
 	canvas     *slideCanvas
@@ -53,7 +58,7 @@ func newSlideDeck(pkg *office.Package) (*slideDeck, error) {
 			return nil, fmt.Errorf(theme.Tr("无法读取第 %d 张幻灯片。", "Cannot read slide %d."), i+1)
 		}
 		seen[part] = true
-		page := slidePage{root: root}
+		page := slidePage{ref: id, root: root}
 		// Search and edit every DrawingML paragraph, including text that is
 		// hidden, outside the page, clipped or in an unsupported object.
 		for _, p := range root.Descendants("p") {
@@ -75,6 +80,7 @@ func (w *slideDeck) paragraphs() []*office.Node { return w.all }
 func (w *slideDeck) selectPage(index int) {
 	if index != w.current {
 		w.current = index
+		w.clearObject()
 		w.rail.ScrollIntoView(index)
 		w.outline = ui.ListState{}
 	}
@@ -97,6 +103,7 @@ func (w *slideDeck) reveal(p *office.Node) {
 
 func (w *slideDeck) navigate(c *ui.Context, s *TabSurface, index int) {
 	if index >= 0 && index < len(w.pages) && index != w.current && s.finishOfficeEdit() {
+		s.office.selected = nil
 		w.selectPage(index)
 		c.Invalidate()
 	}
@@ -104,6 +111,12 @@ func (w *slideDeck) navigate(c *ui.Context, s *TabSurface, index int) {
 
 func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 	pal := theme.Ocean()
+	if w.mode != 0 || !w.editEnabled(s) {
+		w.clearObject()
+	} else {
+		w.syncSelection(s.office.selected)
+		w.objectKeys(c, s)
+	}
 	body := ui.Row(c.Key("slides-body")).FillWidth().Grow(1).MinHeight(0).Clip().Background(pal.Shell)
 	body.Children(func() {
 		bounds := body.LayoutBounds()
@@ -140,6 +153,7 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 				return
 			}
 			scale := min((b.W-theme.Space24)/w.width, (b.H-theme.Space24)/w.height)
+			w.scale = scale
 			w.drawPage(c, s, w.current, scale, false)
 		})
 	})
@@ -204,6 +218,9 @@ func (w *slideDeck) renderRail(c *ui.Context, s *TabSurface) {
 					ui.Text(c, strconv.Itoa(i+1)).FontSize(theme.FontSmall).TextColor(color)
 				})
 			})
+			if w.editEnabled(s) {
+				w.slideDropTarget(c, s, button, i)
+			}
 			if button.Clicked() {
 				w.navigate(c, s, i)
 			}
@@ -228,7 +245,12 @@ func (w *slideDeck) renderOutline(c *ui.Context, s *TabSurface) {
 			if text == "" {
 				text, color = theme.Tr("空段落", "Empty paragraph"), pal.TextSecondary
 			}
-			ui.Text(c, text).FillWidth().FontSize(theme.FontBody).TextColor(color).FixedLineHeight(theme.LineBody).Wrap().IgnoreInput(true)
+			label := ui.Text(c, text).FillWidth().FontSize(theme.FontBody).TextColor(color).FixedLineHeight(theme.LineBody).Wrap()
+			if s.office.pkg.ReadOnly {
+				label.Selectable()
+			} else {
+				label.IgnoreInput(true)
+			}
 		})
 	}).Grow(1).MinWidth(0).FillHeight().Background(pal.Paper).Label(theme.Tr("幻灯片大纲", "Slide outline"))
 	bui.AutoHideScrollbars(c, list)

@@ -120,6 +120,27 @@ func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error
 	if next.book.active != active {
 		return errors.New("worksheet reload failed")
 	}
+	// A new history checkpoint must not share editable buffers with the
+	// preceding one. Restore each inactive sheet's cursor when first opened.
+	next.book.positions = make(map[string]csvPoint)
+	for name, p := range b.positions {
+		if name != active && slices.Contains(next.book.names, name) {
+			next.book.positions[name] = p
+		}
+	}
+	for name, sheet := range b.sheets {
+		if name == active || !slices.Contains(next.book.names, name) || sheet.grid.sheet == nil {
+			continue
+		}
+		if r, c, ok := sheet.grid.sheet.activeCell(); ok {
+			next.book.positions[name] = csvPoint{r, c}
+		}
+	}
+	if sheet := b.sheets[active]; sheet != nil && sheet.grid.sheet != nil {
+		if r, c, ok := sheet.grid.sheet.activeCell(); ok {
+			next.csv.target = &csvPoint{r, c}
+		}
+	}
 	if op != "delete" && op != "create" {
 		sel := b.current().grid.sheet
 		if sel != nil {
@@ -248,7 +269,7 @@ func (s *TabSurface) restoreWorkbook(redo bool) error {
 
 func (s *TabSurface) replaceWorkbook(next *workbookView, redo, newEdit bool) error {
 	b := s.book
-	prior := &workbookView{data: b.data, active: b.active, names: b.names, sheets: b.sheets, locked: b.locked}
+	prior := &workbookView{data: b.data, active: b.active, names: b.names, sheets: b.sheets, locked: b.locked, positions: b.positions}
 	if err := s.writeWorkbookBytes(next.data); err != nil {
 		return err
 	}
@@ -429,13 +450,13 @@ func renameFormulaReferences(formula, old, name string) string {
 	return b.String()
 }
 
-// Resolve the actual worksheet part via its relationship. IDs can have gaps,
-// and sheets larger than the XML cache limit are not in memory.
-func worksheetXML(data []byte, f *excelize.File, name string) ([]byte, error) {
-	idx, err := f.GetSheetIndex(name)
-	if err != nil || idx < 0 {
-		return nil, errors.New("worksheet unavailable")
-	}
+type workbookLink struct {
+	ID     string `xml:"Id,attr"`
+	Target string `xml:"Target,attr"`
+	Type   string `xml:"Type,attr"`
+}
+
+func workbookLinks(data []byte) (map[string]workbookLink, error) {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
@@ -446,29 +467,42 @@ func worksheetXML(data []byte, f *excelize.File, name string) ([]byte, error) {
 	}
 	defer rels.Close()
 	var links struct {
-		Items []struct {
-			ID     string `xml:"Id,attr"`
-			Target string `xml:"Target,attr"`
-		} `xml:"Relationship"`
+		Items []workbookLink `xml:"Relationship"`
 	}
 	if err = xml.NewDecoder(rels).Decode(&links); err != nil {
 		return nil, err
 	}
-	var target string
+	result := make(map[string]workbookLink)
 	for _, link := range links.Items {
-		if link.ID == f.WorkBook.Sheets.Sheet[idx].ID {
-			target = link.Target
-			if !path.IsAbs(target) {
-				target = path.Join("xl", target)
-			}
-			break
+		if !path.IsAbs(link.Target) {
+			link.Target = path.Join("xl", link.Target)
 		}
+		link.Target = strings.TrimPrefix(link.Target, "/")
+		result[link.ID] = link
 	}
-	target = strings.TrimPrefix(target, "/")
+	return result, nil
+}
+
+// Resolve the actual worksheet part via its relationship. IDs can have gaps,
+// and sheets larger than the XML cache limit are not in memory.
+func worksheetXML(data []byte, f *excelize.File, name string) ([]byte, error) {
+	idx, err := f.GetSheetIndex(name)
+	if err != nil || idx < 0 {
+		return nil, errors.New("worksheet unavailable")
+	}
+	links, err := workbookLinks(data)
+	if err != nil {
+		return nil, err
+	}
+	target := links[f.WorkBook.Sheets.Sheet[idx].ID].Target
 	if cached, ok := f.Pkg.Load(target); ok {
 		if raw, ok := cached.([]byte); ok {
 			return raw, nil
 		}
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
 	}
 	sheet, err := archive.Open(target)
 	if err != nil {
@@ -479,6 +513,9 @@ func worksheetXML(data []byte, f *excelize.File, name string) ([]byte, error) {
 }
 
 func (part *workbookSheet) readRestrictions(data []byte, f *excelize.File, name string) error {
+	if err := part.readValidations(f, name); err != nil {
+		return err
+	}
 	raw, err := worksheetXML(data, f, name)
 	if err != nil {
 		return err

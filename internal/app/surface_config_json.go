@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/tdewolff/parse/v2"
@@ -35,6 +36,9 @@ func (j *extendedJSON) next() {
 		j.kind, j.raw = j.lexer.Next()
 		switch j.kind {
 		case js.WhitespaceToken, js.LineTerminatorToken:
+			if !j.five && len(bytes.Trim(j.raw, " \t\r\n")) != 0 {
+				return
+			}
 		case js.CommentToken, js.CommentLineTerminatorToken:
 			if len(j.raw) == 0 || j.raw[0] != '/' {
 				return
@@ -69,7 +73,7 @@ func (j *extendedJSON) value(parent, depth int, name string) bool {
 					if inner := key[1 : len(key)-1]; !strings.Contains(inner, "\\") && strings.TrimSpace(inner) == inner {
 						key = inner
 					}
-				} else if !j.five || !js.IsIdentifierName(j.kind) {
+				} else if !j.five || !js.IsIdentifierName(j.kind) || !validJSON5Key(j.raw) {
 					return false
 				}
 				j.next()
@@ -154,4 +158,34 @@ func (j *extendedJSON) validString() bool {
 		}
 	}
 	return true
+}
+
+// The JavaScript lexer treats a backslash as a possible identifier character.
+// JSON5 accepts only fixed-length Unicode escapes here. Test the character
+// they stand for, retaining the original spelling in the tree.
+func validJSON5Key(raw []byte) bool {
+	first := true
+	for {
+		i := bytes.IndexByte(raw, '\\')
+		if i < 0 {
+			return true
+		}
+		if i+6 > len(raw) || raw[i+1] != 'u' {
+			return false
+		}
+		value, err := strconv.ParseUint(string(raw[i+2:i+6]), 16, 16)
+		if err != nil || value == '\\' {
+			return false
+		}
+		char := []byte(string(rune(value)))
+		if first && i == 0 {
+			if !js.IsIdentifierStart(char) {
+				return false
+			}
+		} else if !js.IsIdentifierContinue(char) {
+			return false
+		}
+		first = false
+		raw = raw[i+6:]
+	}
 }

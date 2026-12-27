@@ -43,10 +43,15 @@ func patchRange(start, count string) (int, int) {
 func parsePatch(text string, lines int) []patchRow {
 	rows := make([]patchRow, 0, lines)
 	var old, left, next, right int
+	// In format-patch mail, lines beginning with @@ can occur in
+	// the commit message. Keep the preamble in the list for source mapping.
+	mail := strings.HasPrefix(text, "From ") && strings.Contains(text, "\ndiff --git ")
 	found := false
 	for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
 		r := patchRow{text: line}
 		switch {
+		case mail:
+			mail = !strings.HasPrefix(line, "diff --git ")
 		case strings.HasPrefix(line, "@@"):
 			m := unifiedHeader.FindStringSubmatch(line)
 			if m == nil || left != 0 || right != 0 {
@@ -89,11 +94,17 @@ func (s *TabSurface) renderChanges(c *ui.Context) {
 	buf := s.ensureCodeState().Buffer
 	snap := buf.Snapshot()
 	if v.buffer != buf || v.version != snap.Version() {
-		*v = patchView{buffer: buf, version: snap.Version(), selected: -1}
-		v.list.Selected = &v.selected
+		if v.buffer != buf {
+			*v = patchView{buffer: buf, selected: -1}
+			v.list.Selected = &v.selected
+		}
+		v.version, v.rows = snap.Version(), nil
 		v.tooLarge = snap.Len() > files.RichTextBytes || snap.LineCount() > 200_000 || sourceHasLongLine(snap)
 		if !v.tooLarge {
 			v.rows = parsePatch(snap.Slice(0, snap.Len()), snap.LineCount())
+			if len(v.rows) > 0 && v.selected >= len(v.rows) {
+				v.selected = len(v.rows) - 1
+			}
 		}
 	}
 	if len(v.rows) == 0 {
@@ -111,7 +122,7 @@ func (s *TabSurface) renderChanges(c *ui.Context) {
 		switch {
 		case r.old == 0 && r.new == 0:
 			fg, bg = pal.TextSecondary, pal.Shell
-			if strings.HasPrefix(r.text, "@@") {
+			if unifiedHeader.MatchString(r.text) {
 				fg = pal.Accent
 			}
 		case r.old == 0:

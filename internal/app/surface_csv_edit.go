@@ -55,7 +55,7 @@ func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 		return nil
 	}
 	if s.book != nil {
-		if _, err := s.book.current().checkEdit(csvPoint{row, col}, ""); err != nil {
+		if err := s.book.current().canEditCell(csvPoint{row, col}); err != nil {
 			if s.OnNotify != nil {
 				s.OnNotify(err.Error(), "error")
 			}
@@ -271,7 +271,7 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 		}
 		return true
 	case "paste", "pasteAndMatchStyle":
-		s.pasteCSV(g, svc.ReadClipboard())
+		s.pasteClipboardCSV(g, svc)
 		return true
 	}
 	return false

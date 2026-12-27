@@ -17,6 +17,7 @@ import (
 	"block/internal/icons"
 	"block/internal/markdown"
 	"block/internal/model"
+	"block/internal/office"
 	"block/internal/pdf"
 	"block/internal/plugins"
 	"block/internal/theme"
@@ -107,6 +108,7 @@ type TabSurface struct {
 	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
 	OnOpenSiblingVideo func(from *TabSurface, path string)
 	OnConvertWorkbook  func(path string, data []byte)
+	OnConvertOffice    func(path string, data []byte)
 	// GetVideoPrefs / OnVideoPrefsChanged persist default video playback preferences.
 	GetVideoPrefs       func() (volume float64, hasVolume bool, muted bool, rate float64, fill bool)
 	OnVideoPrefsChanged func(volume float64, muted bool, rate float64, fill bool)
@@ -273,11 +275,14 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	}
 	if cf.Kind == model.OpenKindPreview && pluginViewerID == "" {
 		switch strings.ToLower(filepath.Ext(path)) {
-		case ".docx", ".pptx":
+		case ".docx", ".pptx", ".doc", ".ppt":
 			if err := s.loadOffice(); err != nil {
 				s.Kind = model.OpenKindBlocked
 				s.PreviewBytes = nil
 				s.BlockedReason = theme.Tr("无法完整打开此 Office 文件。请用默认应用检查文件是否损坏、加密或过大。", "Cannot read the complete Office file. Check for damage, encryption or size limits in the default app.")
+				if err == office.ErrNoSlideText {
+					s.BlockedReason = theme.Tr("未提取到幻灯片文字。请用默认应用查看原始画面。", "No slide text found. Use the default app to view the original slides.")
+				}
 			}
 			return s
 		}

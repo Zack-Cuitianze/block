@@ -56,7 +56,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			s.cutCSV(g, svc)
 		}
 		if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
-			s.pasteCSV(g, svc.ReadClipboard())
+			s.pasteClipboardCSV(g, svc)
 		}
 		if s.book != nil {
 			if m.Item(theme.Tr("清空选区", "Clear contents")).Chosen() {
@@ -237,9 +237,10 @@ func (f *csvFind) scan(g *csvSheet) {
 	if f.sheet == g && f.scanned == f.query && f.generation == g.generation {
 		return
 	}
-	// Opening Replace via a shortcut invalidates the scan. Keep the header
-	// the user navigated to if it still matches the same query.
-	keepHeader := g.headerSelected() && f.scanned == f.query
+	// A replacement or a mode switch invalidates the scan. The selected
+	// source cell can still identify the next hit even after a re-sort.
+	row, col, selected := g.activeCell()
+	keep := selected && f.scanned == f.query
 	f.sheet, f.scanned, f.generation = g, f.query, g.generation
 	f.index, f.matches = -1, f.matches[:0]
 	if f.query == "" {
@@ -254,7 +255,7 @@ func (f *csvFind) scan(g *csvSheet) {
 		for j, value := range g.rows[i] {
 			// A calculated result can be found but must not be replaced as literal text.
 			if f.pattern.MatchString(value) || !f.replace && g.display != nil && f.pattern.MatchString(g.displayValue(i, j)) {
-				if keepHeader && i == 0 && j+1 == g.selectedHeader {
+				if keep && i == row && j == col {
 					f.index = len(f.matches)
 				}
 				f.matches = append(f.matches, csvPoint{i, j})
@@ -282,8 +283,11 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 	hits := f.matches
 	if !all {
 		hits = []csvPoint{p}
+		// Use the next hit in the original display order. In particular, a
+		// replacement may itself contain the query and match again.
+		p = f.matches[(f.index+1)%len(f.matches)]
 	}
-	s.changeCSV(g, p, false, func(lines []string) []string {
+	err := s.changeCSV(g, p, false, func(lines []string) []string {
 		last, budget := -1, int(files.PreviewLimit)
 		var fields []string
 		for _, hit := range hits {
@@ -294,7 +298,11 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 				last = hit.row
 				fields = g.tokens(lines[last])
 			}
-			value := g.value(last, hit.col)
+			value := fields[hit.col]
+			quoted := strings.HasPrefix(value, "\"")
+			if quoted {
+				value = strings.ReplaceAll(value[1:len(value)-1], `""`, `"`)
+			}
 			var b strings.Builder
 			for {
 				loc := f.pattern.FindStringIndex(value)
@@ -311,11 +319,15 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 				value = value[loc[1]:]
 			}
 			b.WriteString(value)
-			fields[hit.col] = g.encodeField(b.String(), strings.HasPrefix(fields[hit.col], "\""))
+			fields[hit.col] = g.encodeField(b.String(), quoted)
 		}
 		lines[last] = strings.Join(fields, string(g.separator))
 		return lines
 	})
+	if err == nil && !all && s.csv.ready == nil {
+		// Replacing text by itself leaves the projection intact.
+		f.sheet = nil
+	}
 }
 
 type csvRowDrag struct {

@@ -83,34 +83,50 @@ func (p *Package) RunText(n *Node) string {
 	return runValue(n)
 }
 
-// Edit retains the original styling on the unchanged prefix and suffix.
-// Replacement text inherits the first affected run's style. A reverted edit
-// removes the patch entirely, including when the original paragraph was empty.
-func (p *Package) Edit(n *Node, value string) error {
-	if !p.Editable(n) || !utf8.ValidString(value) {
-		return errInvalid
-	}
-	if len(value) > maxXML || strings.Count(value, "\n")+strings.Count(value, "\t") > maxNodes {
-		return errLimit
-	}
-	for _, r := range value {
-		if r < 32 && r != '\t' && r != '\n' || r == 0xfffe || r == 0xffff {
-			return errInvalid
+// Draft tracks each input change against the previous displayed runs. A user
+// may edit both ends of a paragraph before saving. A single prefix/suffix
+// comparison at save time would erase the formatting between those edits.
+type Draft struct {
+	deletedRun, deletedAt int
+	node                  *Node
+	text                  string
+	values                []string
+}
+
+func (d *Draft) Update(p *Package, n *Node, value string, caret int) {
+	a := p.paragraph(n)
+	if d.node != n {
+		*d = Draft{node: n, text: a.value, values: make([]string, len(a.runs))}
+		for i, r := range a.runs {
+			d.values[i] = p.RunText(r)
 		}
 	}
-	a := p.paragraph(n)
-	a.value = value
-	for _, r := range a.runs {
-		delete(p.runs, r)
+	if d.text == value {
+		return
 	}
-	if value == a.original {
-		delete(p.changed, n)
-		return nil
+	before, after := d.text, value
+	d.text = value
+	if value == a.value {
+		d.deletedRun = 0
+		for i, r := range a.runs {
+			d.values[i] = p.RunText(r)
+		}
+		return
 	}
-	p.changed[n] = a
-	before, after := a.original, value
+	// The caret disambiguates deleting one of two identical characters
+	// that have different styles. Offsets in the editor count runes.
+	limit := len(after)
+	if caret >= 0 {
+		for i := range after {
+			if caret == 0 {
+				limit = i
+				break
+			}
+			caret--
+		}
+	}
 	start := 0
-	for start < min(len(before), len(after)) && before[start] == after[start] {
+	for start < min(len(before), limit) && before[start] == after[start] {
 		start++
 	}
 	for start > 0 && start < len(before) && !utf8.RuneStart(before[start]) {
@@ -125,23 +141,83 @@ func (p *Package) Edit(n *Node, value string) error {
 		end++
 		tail++
 	}
+	// A programmatic replacement may leave the old selection in place.
+	for start < min(end, tail) && before[start] == after[start] {
+		start++
+	}
+	for start > 0 && start < len(before) && !utf8.RuneStart(before[start]) {
+		start--
+	}
 	pos := 0
+	// A deletion followed by typing at the same boundary should retain
+	// the erased run's properties, not extend an adjacent hyperlink.
+	prefer := -1
+	if start == end && d.deletedAt == start {
+		prefer = d.deletedRun - 1
+	}
+	d.deletedRun = 0
 	inserted := false
 	for i, r := range a.runs {
-		old := runValue(r)
+		old := d.values[i]
 		next := pos + len(old)
 		left := min(len(old), max(0, start-pos))
 		right := min(len(old), max(0, end-pos))
 		v := old[:left]
-		if !inserted && (next > start || i == len(a.runs)-1 || next == start && r.Local == "t" && end == start) {
+		if !inserted && (i == prefer || prefer < 0 && (next > start || i == len(a.runs)-1 || next == start && r.Local == "t" && end == start)) {
+			if tail == start {
+				d.deletedRun, d.deletedAt = i+1, start
+			}
 			v += after[start:tail]
 			inserted = true
 		}
-		v += old[right:]
-		if v != old {
-			p.runs[r] = v
-		}
+		d.values[i] = v + old[right:]
 		pos = next
 	}
-	return nil
 }
+
+// Apply returns a rollback for failed validation or a conflicting disk write.
+// Keep the draft intact so that retrying it cannot collapse adjacent styles.
+func (d *Draft) Apply(p *Package) (func(), error) {
+	n, value := d.node, d.text
+	if !p.Editable(n) || !utf8.ValidString(value) {
+		return nil, errInvalid
+	}
+	if len(value) > maxXML || strings.Count(value, "\n")+strings.Count(value, "\t") > maxNodes {
+		return nil, errLimit
+	}
+	for _, r := range value {
+		if r < 32 && r != '\t' && r != '\n' || r == 0xfffe || r == 0xffff {
+			return nil, errInvalid
+		}
+	}
+	a := p.paragraph(n)
+	if len(d.values) != len(a.runs) {
+		return nil, errInvalid
+	}
+	prev := Draft{}
+	prev.Update(p, n, a.value, -1)
+	apply := func(d *Draft) {
+		a.value = d.text
+		delete(p.changed, n)
+		for i, r := range a.runs {
+			delete(p.runs, r)
+			if d.values[i] != runValue(r) {
+				p.runs[r] = d.values[i]
+				p.changed[n] = a
+			}
+		}
+		if len(a.runs) == 0 && d.text != a.original {
+			p.changed[n] = a
+		}
+	}
+	apply(d)
+	return func() { apply(&prev) }, nil
+}
+func (p *Package) Edit(n *Node, value string) error {
+	d := Draft{}
+	d.Update(p, n, value, -1)
+	_, err := d.Apply(p)
+	return err
+}
+
+func (p *Package) HasTextChanges() bool { return len(p.changed) > 0 }
