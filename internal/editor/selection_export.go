@@ -28,11 +28,7 @@ func (s *Session) HasAnyFocus(c *ui.Context) bool {
 		return false
 	}
 	return s.HasFocus(c) ||
-		s.linkInputHandle.Focused(c) ||
-		s.commentHandle.Focused(c) ||
-		s.editingHandle.Focused(c) ||
-		s.findInputHandle.Focused(c) ||
-		s.findReplaceHandle.Focused(c) ||
+		s.HasOverlayInputFocused(c) ||
 		s.outlineInputHandle.Focused(c) ||
 		s.imageAltHandle.Focused(c) ||
 		s.inlineTitleHandle.Focused(c) ||

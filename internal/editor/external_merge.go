@@ -66,10 +66,10 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 	s.clearAutoConvertState()
 	s.postEditCodeEdge = bui.RichCodeEdgeNone
 	s.blockMenu = nil
-	s.toolbarPop = ""
+	if !s.toolbarInputOpen() {
+		s.toolbarPop = ""
+	}
 	s.toolbarMoreIndex = 0
-	s.cancelInlineAI()
-	s.inlineAI = nil
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
 	s.calloutMenuBlock = 0
@@ -85,7 +85,9 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 	s.editingAnnotID = ""
 	s.editingAnnotText = ""
 	s.editingFocusPending = false
-	s.commentDraft = ""
+	if s.toolbarPop != "comment" {
+		s.commentDraft = ""
+	}
 	s.reactionPickerAnnotID = ""
 	s.annotFlashID = ""
 	s.annotFlashAt = time.Time{}
@@ -106,6 +108,7 @@ func (s *Session) ApplyExternalDoc(doc *model.Doc, diskMarkdown string) {
 			s.focusPreventScroll = true
 		}
 	}
+	s.remapSelectionDrafts(oldBlocks, newOf)
 	if s.findOpen {
 		s.recomputeFind(false)
 	}

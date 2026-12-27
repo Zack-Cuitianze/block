@@ -64,17 +64,27 @@ func (f FlexibleUint64) MarshalJSON() ([]byte, error) {
 	return json.Marshal(uint64(f))
 }
 
+// StoredImageAnchor identifies an image without duplicating its URL or data
+// URI. Occurrence is zero-based and is only meaningful for an unchanged count.
+type StoredImageAnchor struct {
+	Key        string `json:"key"`
+	Occurrence int    `json:"occurrence"`
+	Count      int    `json:"count"`
+}
+
 // StoredAnnotationAnchor matches thinkly-fast's AnnotationAnchor in src/editor/annotate_spans.rs.
 type StoredAnnotationAnchor struct {
-	BlockIndex int    `json:"block_index"`
-	Start      int    `json:"start"`
-	End        int    `json:"end"`
-	Quote      string `json:"quote"`
+	Image      *StoredImageAnchor `json:"image,omitempty"`
+	BlockIndex int                `json:"block_index"`
+	Start      int                `json:"start"`
+	End        int                `json:"end"`
+	Quote      string             `json:"quote"`
 }
 
 // StoredAnnotation matches thinkly-fast's Annotation schema in src/editor/annotate.rs.
 // Start and End are UTF-8 byte offsets in the block text.
 type StoredAnnotation struct {
+	Image       *StoredImageAnchor       `json:"image,omitempty"`
 	ID          FlexibleUint64           `json:"id"`
 	BlockIndex  int                      `json:"block_index"`
 	Start       int                      `json:"start"`

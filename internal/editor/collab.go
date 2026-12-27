@@ -610,6 +610,7 @@ func (s *Session) ApplyCollabRemoteDoc(doc *model.Doc, diskMarkdown string) {
 			s.focusPreventScroll = true
 		}
 	}
+	s.remapSelectionDrafts(oldBlocks, newOf)
 	if s.findOpen {
 		s.recomputeFind(false)
 	}

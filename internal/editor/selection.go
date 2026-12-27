@@ -235,11 +235,12 @@ func (s *Session) blockSelectionLen(idx int) int {
 // blockSelectionSpanRange returns the selected [lo, hi) rune range inside block idx,
 // whether the entire block is covered, and whether the block participates in the selection.
 func (s *Session) blockSelectionSpanRange(idx int) (lo, hi int, fullBlock, selected bool) {
-	if !s.hasNonEmptySelection() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
-		return 0, 0, false, false
-	}
 	a, b := s.orderedSelection()
-	if idx < a.Block || idx > b.Block {
+	return s.spanRangeAt(idx, a, b)
+}
+
+func (s *Session) spanRangeAt(idx int, a, b Position) (lo, hi int, fullBlock, selected bool) {
+	if s.doc == nil || a == b || a.Block < 0 || b.Block >= len(s.doc.Blocks) || idx < a.Block || idx > b.Block {
 		return 0, 0, false, false
 	}
 	rlen := s.blockSelectionLen(idx)

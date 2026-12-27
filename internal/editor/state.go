@@ -303,16 +303,18 @@ type Session struct {
 	SlashMenuRevision func() uint64
 
 	// Selection floating toolbar & format popovers
-	toolbarPop          string // "", "more", "palette", "link", "reactions", "comment"
-	toolbarMoreIndex    int
-	toolbarTarget       toolbarInputTarget
-	toolbarInputHidden  bool
-	linkDraft           string
-	linkInputHandle     ui.Handle
-	linkFocusPending    bool
-	commentDraft        string
-	commentHandle       ui.Handle
-	commentFocusPending bool
+	toolbarPop           string // "", "more", "palette", "link", "reactions", "comment"
+	toolbarMoreIndex     int
+	toolbarTarget        toolbarInputTarget
+	toolbarInputHidden   bool
+	toolbarTargetChanged bool
+	linkInvalid          bool
+	linkDraft            string
+	linkInputHandle      ui.Handle
+	linkFocusPending     bool
+	commentDraft         string
+	commentHandle        ui.Handle
+	commentFocusPending  bool
 	// popTriggerPressed names the toolbar popover whose trigger the pointer
 	// is pressing this frame, so the popover's outside-press dismissal does
 	// not close it just before the trigger's click toggles it open again.
@@ -1950,7 +1952,10 @@ func (s *Session) markDirty() {
 }
 
 func (s *Session) orderedSelection() (Position, Position) {
-	a, b := s.selAnchor, s.selHead
+	return orderedPositions(s.selAnchor, s.selHead)
+}
+
+func orderedPositions(a, b Position) (Position, Position) {
 	if a.Block > b.Block || (a.Block == b.Block && a.Offset > b.Offset) {
 		return b, a
 	}

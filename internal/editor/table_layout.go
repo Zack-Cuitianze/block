@@ -53,6 +53,7 @@ func tableWidthKey(spans []model.Span, weight int) uint64 {
 }
 
 type tableGridGeom struct {
+	scrollClip     ui.Rect // horizontal viewport of a wide table, in window coordinates
 	docY           float32
 	screenY        float32
 	hasScreenY     bool

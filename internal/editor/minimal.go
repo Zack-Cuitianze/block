@@ -68,16 +68,16 @@ func (s *Session) DismissTransientOverlay() bool {
 		s.cancelSearchPicker()
 		return true
 	}
+	if s.findOpen {
+		s.CloseFind()
+		return true
+	}
 	if s.inlineAI != nil {
 		s.aiEscape()
 		return true
 	}
 	if s.toolbarInputOpen() {
 		s.finishToolbarInput()
-		return true
-	}
-	if s.findOpen {
-		s.CloseFind()
 		return true
 	}
 	if s.blockMenu != nil ||

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/blockview"
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
@@ -153,11 +154,57 @@ func findSnippetInDocExcluding(doc *model.Doc, preferredIdx, preferredByteStart 
 	return bestIdx, byteOffsetToRuneOffset(text, bestBS), byteOffsetToRuneOffset(text, bestBE), true
 }
 
-func resolveAnchorPos(doc *model.Doc, blockIdx, byteStart, byteEnd int, quote string, exclude map[model.BlockID]bool) (model.BlockID, int, int, bool) {
+// Build the image index once per load/save, and only for image annotations.
+type annotationImages struct {
+	doc     *model.Doc
+	byKey   map[string][]int
+	byBlock map[int]*files.StoredImageAnchor
+}
+
+func (images *annotationImages) index() {
+	if images.byKey != nil {
+		return
+	}
+	images.byKey = make(map[string][]int)
+	images.byBlock = make(map[int]*files.StoredImageAnchor)
+	for i := range images.doc.Blocks {
+		b := &images.doc.Blocks[i]
+		if b.Kind == model.BlockImage {
+			key := blockview.AssetKey(b.ImageSrc)
+			images.byKey[key] = append(images.byKey[key], i)
+		}
+	}
+	for key, positions := range images.byKey {
+		for n, i := range positions {
+			images.byBlock[i] = &files.StoredImageAnchor{Key: key, Occurrence: n, Count: len(positions)}
+		}
+	}
+}
+
+func (images *annotationImages) at(idx int) *files.StoredImageAnchor {
+	if images.doc.Blocks[idx].Kind != model.BlockImage {
+		return nil
+	}
+	images.index()
+	return images.byBlock[idx]
+}
+
+func (images *annotationImages) resolveAnchorPos(blockIdx, byteStart, byteEnd int, quote string, image *files.StoredImageAnchor, exclude map[model.BlockID]bool) (model.BlockID, int, int, bool) {
+	doc := images.doc
 	if doc == nil || len(doc.Blocks) == 0 {
 		return 0, 0, 0, false
 	}
-	if quote != "" {
+	if image != nil {
+		images.index()
+		matches := images.byKey[image.Key]
+		if len(matches) != image.Count || image.Occurrence < 0 || image.Occurrence >= len(matches) {
+			return 0, 0, 0, false
+		}
+		blockIdx = matches[image.Occurrence]
+		if exclude[doc.Blocks[blockIdx].ID] {
+			return 0, 0, 0, false
+		}
+	} else if quote != "" {
 		if idx, rs, re, ok := findSnippetInDocExcluding(doc, blockIdx, byteStart, quote, exclude); ok {
 			return doc.Blocks[idx].ID, rs, re, true
 		}
@@ -172,13 +219,18 @@ func resolveAnchorPos(doc *model.Doc, blockIdx, byteStart, byteEnd int, quote st
 		return 0, 0, 0, false
 	}
 	text := doc.Blocks[blockIdx].PlainText()
+	// Legacy empty image quotes carry no evidence for a non-empty text block.
+	if image == nil && byteStart == 0 && byteEnd == 0 && text != "" && doc.Blocks[blockIdx].Kind != model.BlockImage {
+		return 0, 0, 0, false
+	}
 	rLen := utf8.RuneCountInString(text)
 	rs := clampInt(byteOffsetToRuneOffset(text, byteStart), 0, rLen)
 	re := clampInt(byteOffsetToRuneOffset(text, byteEnd), rs, rLen)
 	return doc.Blocks[blockIdx].ID, rs, re, true
 }
 
-func storedToModelAnnotation(doc *model.Doc, raw files.StoredAnnotation) *model.Annotation {
+func (images *annotationImages) storedToModelAnnotation(raw files.StoredAnnotation) *model.Annotation {
+	doc := images.doc
 	if doc == nil || len(doc.Blocks) == 0 {
 		return nil
 	}
@@ -194,7 +246,7 @@ func storedToModelAnnotation(doc *model.Doc, raw files.StoredAnnotation) *model.
 	if len(raw.Anchors) >= 2 {
 		used := make(map[model.BlockID]bool, len(raw.Anchors))
 		for i, a := range raw.Anchors {
-			bid, rs, re, ok := resolveAnchorPos(doc, a.BlockIndex, a.Start, a.End, a.Quote, used)
+			bid, rs, re, ok := images.resolveAnchorPos(a.BlockIndex, a.Start, a.End, a.Quote, a.Image, used)
 			if !ok {
 				return nil
 			}
@@ -210,12 +262,12 @@ func storedToModelAnnotation(doc *model.Doc, raw files.StoredAnnotation) *model.
 			startRune, endRune = endRune, startRune
 		}
 	} else {
-		bIdx, bStart, bEnd, quote := raw.BlockIndex, raw.Start, raw.End, raw.Quote
+		bIdx, bStart, bEnd, quote, image := raw.BlockIndex, raw.Start, raw.End, raw.Quote, raw.Image
 		if len(raw.Anchors) == 1 {
 			a := raw.Anchors[0]
-			bIdx, bStart, bEnd, quote = a.BlockIndex, a.Start, a.End, a.Quote
+			bIdx, bStart, bEnd, quote, image = a.BlockIndex, a.Start, a.End, a.Quote, a.Image
 		}
-		if applied && raw.AIRewritten != nil && *raw.AIRewritten != "" {
+		if image == nil && applied && raw.AIRewritten != nil && *raw.AIRewritten != "" {
 			if idx, rs, re, ok := findSnippetInDoc(doc, bIdx, bStart, *raw.AIRewritten); ok {
 				startID, startRune = doc.Blocks[idx].ID, rs
 				endID, endRune = doc.Blocks[idx].ID, re
@@ -223,7 +275,7 @@ func storedToModelAnnotation(doc *model.Doc, raw files.StoredAnnotation) *model.
 		}
 		if startID == 0 {
 			var ok bool
-			startID, startRune, endRune, ok = resolveAnchorPos(doc, bIdx, bStart, bEnd, quote, nil)
+			startID, startRune, endRune, ok = images.resolveAnchorPos(bIdx, bStart, bEnd, quote, image, nil)
 			if !ok {
 				return nil
 			}
@@ -286,7 +338,7 @@ func storedToModelAnnotation(doc *model.Doc, raw files.StoredAnnotation) *model.
 	}
 }
 
-func modelToStoredAnnotation(s *Session, ann *model.Annotation) (files.StoredAnnotation, bool) {
+func (images *annotationImages) modelToStoredAnnotation(s *Session, ann *model.Annotation) (files.StoredAnnotation, bool) {
 	if s.doc == nil || ann == nil {
 		return files.StoredAnnotation{}, false
 	}
@@ -363,6 +415,7 @@ func modelToStoredAnnotation(s *Session, ann *model.Annotation) (files.StoredAnn
 			bs := runeOffsetToByteOffset(txt, lo)
 			be := runeOffsetToByteOffset(txt, hi)
 			anchors = append(anchors, files.StoredAnnotationAnchor{
+				Image:      images.at(idx),
 				BlockIndex: idx,
 				Start:      bs,
 				End:        be,
@@ -372,6 +425,7 @@ func modelToStoredAnnotation(s *Session, ann *model.Annotation) (files.StoredAnn
 	}
 
 	return files.StoredAnnotation{
+		Image:       images.at(startIdx),
 		ID:          files.FlexibleUint64(numID),
 		BlockIndex:  startIdx,
 		Start:       firstStartByte,
@@ -464,8 +518,9 @@ func (s *Session) ensureAnnotationsLoaded() {
 		return
 	}
 	loaded := make([]*model.Annotation, 0, len(stored))
+	images := annotationImages{doc: s.doc}
 	for _, raw := range stored {
-		ann := storedToModelAnnotation(s.doc, raw)
+		ann := images.storedToModelAnnotation(raw)
 		if ann == nil {
 			// Anchor not found in this document (e.g. edited elsewhere): keep the
 			// entry verbatim so saving this note never drops it.
@@ -489,8 +544,9 @@ func (s *Session) persistAnnotations() {
 	}
 	s.annotLoadedPath = s.notePath
 	stored := make([]files.StoredAnnotation, 0, len(s.annotations)+len(s.annotUnresolved))
+	images := annotationImages{doc: s.doc}
 	for _, ann := range s.annotations {
-		if item, ok := modelToStoredAnnotation(s, ann); ok {
+		if item, ok := images.modelToStoredAnnotation(s, ann); ok {
 			stored = append(stored, item)
 		}
 	}

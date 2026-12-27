@@ -709,8 +709,12 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 // HasOverlayInputFocused reports whether Escape and text editing belong to
 // an editor popover instead of the document or the surrounding workspace.
 func (s *Session) HasOverlayInputFocused(c *ui.Context) bool {
-	return s.commentHandle.Focused(c) || s.editingHandle.Focused(c) || s.linkInputHandle.Focused(c) ||
-		(s.inlineAI != nil && s.inlineAI.InputHandle.Focused(c))
+	// An unmounted input may still own a focus handle. Escape must still
+	// be able to cancel its draft while the anchor is outside the viewport.
+	return s.editingHandle.Focused(c) ||
+		(s.hasVisibleFindBar() && (s.findInputHandle.Focused(c) || s.findReplaceHandle.Focused(c))) ||
+		(s.toolbarInputOpen() && !s.toolbarInputHidden && (s.commentHandle.Focused(c) || s.linkInputHandle.Focused(c))) ||
+		(s.inlineAI != nil && s.inlineAI.Status == aiStatusInput && !s.inlineAI.Hidden && s.inlineAI.InputHandle.Focused(c))
 }
 
 var findShortcut = func() *atomic.Value { v := &atomic.Value{}; v.Store("cmd-f"); return v }()
@@ -793,14 +797,14 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
 			s.cancelTableExtend()
+		} else if s.hasVisibleFindBar() {
+			s.CloseFind()
 		} else if s.inlineAI != nil {
 			s.aiEscape()
 		} else if s.toolbarInputOpen() {
 			s.finishToolbarInput()
 		} else if s.searchPicker != nil {
 			s.cancelSearchPicker()
-		} else if s.findOpen {
-			s.CloseFind()
 		} else if s.editingAnnotID != "" {
 			s.editingAnnotID = ""
 			s.editingFocusPending = false
@@ -3018,10 +3022,10 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
 				if showControls || previewable {
-					if !frontmatter && !previewOnly && !readOnly && isFocused && s.hasNonEmptySelection() {
+					if !frontmatter && !previewOnly && !readOnly && isFocused && s.canOpenCodeActions() {
 						selA, selB := s.orderedSelection()
 						if selA.Block == idx && selB.Block == idx && selB.Offset > selA.Offset {
-							if !s.aiDisabled && s.isMarkdownNote() && s.canReplaceSelection() {
+							if !s.aiDisabled && !s.toolbarInputOpen() && s.isMarkdownNote() && s.canReplaceSelection() {
 								aiBtn := bui.IconButton(c, icons.Sparkles, bui.IconButtonOptions{
 									ID:         fmt.Sprintf("code-ai-%d", id),
 									Label:      theme.Tr("AI 改写", "AI rewrite"),
@@ -3177,10 +3181,10 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				bui.AutoHideScrollbars(c, ta)
 				bui.ContextMenu(ta, func(m *ui.Menu) {
 					m.EditItems()
-					if !s.hasNonEmptySelection() {
+					if !s.canOpenCodeActions() {
 						return
 					}
-					canAI := !s.aiDisabled && !readOnly && s.isMarkdownNote() && s.canReplaceSelection()
+					canAI := !s.toolbarInputOpen() && !s.aiDisabled && !readOnly && s.isMarkdownNote() && s.canReplaceSelection()
 					canComment := !s.minimal && !s.annotationsDisabled
 					if !canAI && !canComment {
 						return
@@ -4010,13 +4014,17 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					}
 				})
 			}
+			var clip ui.Rect
 			if needHScroll {
 				hs := bui.ScrollHorizontal(c.Key("table-hscroll"), s.tableHScroll(id)).Grow(1).Shrink(1).MinWidth(0).HandleInput(s.scrollOverStrip)
-				hs.Children(func() {
-					buildGrid()
-				})
+				hs.Children(buildGrid)
+				clip = hs.Bounds()
 			} else {
 				buildGrid()
+			}
+			if g := s.tableGridGeoms[id]; g.scrollClip != clip {
+				g.scrollClip = clip
+				s.tableGridGeoms[id] = g
 			}
 
 			if showChrome {
@@ -5203,6 +5211,10 @@ func (s *Session) flushDeferredFlowMutations(c *ui.Context) {
 		fn()
 	}
 	c.Invalidate()
+}
+
+func (s *Session) canOpenCodeActions() bool {
+	return s.inlineAI == nil && !s.hasVisibleFindBar() && s.hasNonEmptySelection()
 }
 
 func (s *Session) imageToolbarAnchor(vp ui.Rect) (ui.Rect, bool) {

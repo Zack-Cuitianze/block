@@ -519,6 +519,9 @@ type aiAsyncResult struct {
 type inlineAISession struct {
 	TargetAnchor  Position
 	TargetHead    Position
+	TargetChanged bool
+	Hidden        bool
+	TargetRev     uint64
 	Parts         []aiTargetPart
 	Original      string
 	ContextBefore string
@@ -543,7 +546,6 @@ type inlineAISession struct {
 	StreamPartial string
 	StreamedAny   atomic.Bool
 	ResultCh      chan aiAsyncResult
-	AnchorRect    ui.Rect
 	PreviewRect   ui.Rect
 	Stream        inlineAIStreamPacer
 	BlockCache    inlineAIStreamBlockCache
@@ -637,12 +639,8 @@ func (s *Session) OpenInlineAIOnSelection() {
 		return
 	}
 	orig := s.SelectedMarkdown()
-	var anchor ui.Rect
-	lastID := parts[len(parts)-1].BlockID
-	if r, ok := s.blockRect(lastID); ok {
-		anchor = r
-	}
-	s.startInlineAI(a, b, parts, orig, s.precedingContext(a), anchor)
+	// Parts are in document order, but Escape must restore the original direction.
+	s.startInlineAI(s.selAnchor, s.selHead, parts, orig, s.precedingContext(a))
 }
 
 func (s *Session) OpenInlineAIOnBlock(idx int) {
@@ -664,11 +662,13 @@ func (s *Session) OpenInlineAIOnBlock(idx int) {
 	default:
 		orig = strings.TrimSpace(s.serializeBlocks([]model.Block{b.Clone()}))
 	}
-	s.startInlineAI(posA, posB, []aiTargetPart{{BlockID: b.ID, StartRune: 0, EndRune: rlen}}, orig, s.precedingContext(posA), s.blockRectValue(b.ID))
+	s.startInlineAI(posA, posB, []aiTargetPart{{BlockID: b.ID, StartRune: 0, EndRune: rlen}}, orig, s.precedingContext(posA))
 }
 
-func (s *Session) startInlineAI(anchor, head Position, parts []aiTargetPart, original, ctxBefore string, anchorRect ui.Rect) {
-	s.cancelInlineAI()
+func (s *Session) startInlineAI(anchor, head Position, parts []aiTargetPart, original, ctxBefore string) {
+	if s.inlineAI != nil || s.toolbarInputOpen() {
+		return
+	}
 	s.toolbarPop = ""
 	s.blockMenu = nil
 	s.calloutMenuBlock = 0
@@ -688,7 +688,7 @@ func (s *Session) startInlineAI(anchor, head Position, parts []aiTargetPart, ori
 		FocusPending:  true,
 		Status:        aiStatusInput,
 		Cancel:        &atomic.Bool{},
-		AnchorRect:    anchorRect,
+		TargetRev:     s.docRev,
 	}
 }
 
@@ -849,7 +849,7 @@ func (s *Session) handleInlineAIResult(res aiAsyncResult, now time.Time, immedia
 
 func (s *Session) aiSubmitInput() {
 	ai := s.inlineAI
-	if ai == nil || ai.Status == aiStatusThinking {
+	if ai == nil || ai.TargetChanged || ai.Status == aiStatusThinking {
 		return
 	}
 	scope := PromptScopeEdit
@@ -913,25 +913,26 @@ func (s *Session) aiEscape() {
 		s.aiStop()
 		return
 	}
-	s.aiClose()
-	s.restoreSelectionFocus()
+	if s.aiClose() {
+		s.restoreSelectionFocus()
+	}
 }
 
-func (s *Session) aiClose() {
+func (s *Session) aiClose() bool {
 	ai := s.inlineAI
 	if ai == nil {
-		return
+		return false
 	}
-	anchor, head := ai.TargetAnchor, ai.TargetHead
+	// A click elsewhere or a changed target is not an instruction to reselect
+	// the original range. Never restore a detached caret by old block index.
+	restore := !ai.Hidden && s.selAnchor == ai.TargetHead && s.selHead == ai.TargetHead && s.validateInlineAITarget()
 	s.cancelInlineAI()
 	s.inlineAI = nil
-	if s.doc != nil && anchor.Block >= 0 && anchor.Block < len(s.doc.Blocks) && head.Block >= 0 && head.Block < len(s.doc.Blocks) {
-		s.selAnchor = s.clampPos(anchor)
-		s.selHead = s.clampPos(head)
-		s.focusedBlock = s.selHead.Block
-		s.selSyncPending = true
+	if restore {
+		s.SelectRange(ai.TargetAnchor.Block, ai.TargetAnchor.Offset, ai.TargetHead.Block, ai.TargetHead.Offset)
+		s.focusPending = !s.multiSelFocusPending
 	}
-	s.focusPending = true
+	return restore
 }
 
 func (s *Session) aiRun(instruction, restoreInput string) {
@@ -1065,7 +1066,7 @@ func (s *Session) aiRun(instruction, restoreInput string) {
 
 func (s *Session) validateInlineAITarget() bool {
 	ai := s.inlineAI
-	if ai == nil || s.aiDisabled || s.readOnly || s.notePath != ai.NotePath || s.doc == nil || len(ai.Parts) == 0 {
+	if ai == nil || ai.TargetChanged || s.aiDisabled || s.readOnly || s.notePath != ai.NotePath || s.doc == nil || len(ai.Parts) == 0 {
 		return false
 	}
 	first := s.blockIndexByID(ai.Parts[0].BlockID)
@@ -1356,7 +1357,7 @@ func cleanInlineAIMarkdown(raw string) string {
 
 func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, topGap float32) {
 	ai := s.inlineAI
-	if ai == nil || ai.Status != aiStatusInput {
+	if ai == nil || ai.TargetChanged || ai.Status != aiStatusInput {
 		return
 	}
 	isPart := false
@@ -1690,27 +1691,40 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	emptyCtx := ai.isEmptyCtx()
 
 	vp, winW, winH := s.overlayViewport(c)
-	var trigger ui.Rect
-	if ai.PreviewRect.W > 0 && ai.PreviewRect.H > 0 {
-		trigger = ai.PreviewRect
-	} else {
-		for _, part := range ai.Parts {
-			if r, ok := s.blockRect(part.BlockID); ok && r.W > 0 && r.H > 0 {
-				content := ui.Rect{
-					X: r.X + s.leftContentGutter(),
-					Y: r.Y,
-					W: max(r.W-s.leftContentGutter()-s.rightContentInset(), 120),
-					H: r.H,
-				}
-				trigger = unionRect(trigger, content)
-			}
+	if !ai.TargetChanged && ai.TargetRev != s.docRev {
+		s.refreshInlineAITarget()
+		busy = ai.Status == aiStatusThinking
+	}
+	if !busy && s.hasVisibleFindBar() {
+		return
+	}
+	trigger := ai.PreviewRect
+	if ai.TargetChanged {
+		ai.Hidden = false
+		trigger = draftRecoveryAnchor(vp)
+	} else if !busy {
+		a, b := orderedPositions(ai.TargetAnchor, ai.TargetHead)
+		var visible bool
+		if a == b {
+			trigger = s.blockRectValue(ai.Parts[0].BlockID)
+			visible = overlapsViewport(trigger, vp)
+		} else {
+			trigger, _, visible = s.rangeAnchorRect(vp, a, b)
 		}
-	}
-	if trigger.W <= 0 || trigger.H <= 0 {
-		trigger = ai.AnchorRect
-	}
-	if trigger.W <= 0 || trigger.H <= 0 {
-		trigger = ui.Rect{X: max(vp.X+s.leftContentGutter(), 68), Y: vp.Y + 100, W: bui.MenuPx(inlineAIPanelWidth), H: 24}
+		if !visible {
+			if !ai.Hidden {
+				ai.InputHandle.CancelFocus()
+			}
+			ai.Hidden = true
+			return
+		}
+		if ai.Hidden {
+			ai.Hidden = false
+			ai.FocusPending = !s.externalFocus && (!c.FocusTakesText() || ai.InputHandle.Focused(c))
+		}
+	} else if !overlapsViewport(trigger, vp) {
+		// Even away from the rewrite, the Stop button must stay reachable.
+		trigger = draftRecoveryAnchor(vp)
 	}
 
 	margin := bui.MenuPx(theme.Space12)
@@ -1738,7 +1752,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 			scope = PromptScopeEmpty
 		}
 		entries := s.ensurePromptStore().list(scope)
-		if len(entries) == 0 {
+		if len(entries) == 0 || ai.TargetChanged {
 			estH = heightLarge
 		} else {
 			rows := chipRowIndices(entries)
@@ -1753,8 +1767,12 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	sizeKey := fmt.Sprintf("inline-ai-%d", ai.Status)
 	_, estH = s.measuredOrEstSize(sizeKey, panelW, estH)
 
+	align := bui.AlignPinLeft
+	if ai.TargetChanged {
+		align = bui.AlignCenter
+	}
 	spec := bui.PlaceBelow(trigger).WithViewport(vp).
-		WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}).WithGap(gap).WithMargin(margin)
+		WithAlignX(bui.AlignX{Kind: align}).WithGap(gap).WithMargin(margin)
 	maxH := max(vp.H-2*margin, 0)
 	estH = min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, panelW, estH, winW, winH)
@@ -1852,7 +1870,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						s.aiSubmitInput()
 					}
 
-					canSend := strings.TrimSpace(ai.InputText) != ""
+					canSend := !ai.TargetChanged && !composing && strings.TrimSpace(ai.InputText) != ""
 					sendBtn := bui.SendButton(c, bui.SendButtonOptions{
 						ID: "ai-send", Label: theme.Tr("发送（回车）", "Send (Enter)"),
 						Enabled: canSend, Size: heightMicro, IconSize: bui.MenuPx(theme.IconMicro),
@@ -1864,6 +1882,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				}
 			})
 
+			if ai.TargetChanged {
+				return
+			}
 			switch ai.Status {
 			case aiStatusInput:
 				scope := PromptScopeEdit

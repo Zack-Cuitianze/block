@@ -428,7 +428,7 @@ func (st *BlockState) HasFocus(c *ui.Context) bool {
 	if st == nil || c == nil {
 		return false
 	}
-	if st.Fullscreen || st.popup != "" || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
+	if st.Fullscreen || st.popup != "" || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() {
 		return true
 	}
 	if st.LinkNodeID != 0 || st.LinkFocusPending || st.LinkComposing || st.LinkHandle.Focused(c) || st.LinkPanelHandle.FocusWithin(c) {
@@ -475,7 +475,7 @@ func (st *BlockState) HasEscapeOwner(c *ui.Context) bool {
 		st.TutorialOpen ||
 		st.ShortcutsOpen ||
 		st.ExportMenuOpen ||
-		st.ImportResult != nil ||
+		st.showImportResult() ||
 		st.LinkNodeID != 0 ||
 		st.LinkFocusPending ||
 		(c != nil && (st.LinkHandle.Focused(c) || st.LinkPanelHandle.FocusWithin(c))) {
@@ -752,7 +752,7 @@ func (st *BlockState) DismissTransient(cb Callbacks) bool {
 		st.CloseTutorial(cb)
 		return true
 	}
-	if st.ImportResult != nil {
+	if st.showImportResult() {
 		st.ImportResult = nil
 		st.ImportUndoBefore = ""
 		st.ImportUndoAfter = ""
@@ -4895,7 +4895,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		}
 		overlay.IgnoreInput(!st.Fullscreen)
 		bui.Probe(overlay, "mm-fullscreen-"+id)
-		hadModalPopup := st.popup != "" || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
+		hadModalPopup := st.popup != "" || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult()
 		overlay.Children(func() {
 			st.renderHeader(c, id+"-fs", true, cb)
 			if !st.IsFullscreenOverlayActive() && !animatingOverlay {
@@ -5591,7 +5591,7 @@ func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, 
 		if st.ShortcutsOpen {
 			st.renderShortcutsPopover(c, id, cb)
 		}
-		if st.ImportResult != nil {
+		if st.showImportResult() {
 			st.renderImportResultCard(c, id, st.floatingHeaderHeight(fullscreen), cb)
 		}
 	})
@@ -5803,9 +5803,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			foldIDs := st.foldButtonIDs()
 			st.ExportMenuOpen = false
 			st.ShortcutsOpen = false
-			st.ImportResult = nil
-			st.ImportUndoBefore = ""
-			st.ImportUndoAfter = ""
+			if st.showImportResult() {
+				st.ImportResult = nil
+				st.ImportUndoBefore = ""
+				st.ImportUndoAfter = ""
+			}
 			st.LinkNodeID = 0
 			st.ComposeText = ""
 			st.lastKeyMod = 0
@@ -6130,7 +6132,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			return false
 
 		case ui.InputCompose:
-			if st.EditingID != 0 || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || cb.ReadOnly || st.DragActive {
+			if st.EditingID != 0 || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() || cb.ReadOnly || st.DragActive {
 				st.ComposeText = ""
 				return false
 			}
@@ -6151,7 +6153,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 		case ui.InputText:
 			st.ComposeText = ""
-			if st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || cb.ReadOnly || st.DragActive {
+			if st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() || cb.ReadOnly || st.DragActive {
 				return false
 			}
 			if st.EditingID != 0 {
@@ -6204,7 +6206,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.EditingID != 0 || st.LinkNodeID != 0) {
 				st.SpaceHeld = false
 				st.SpaceUsedForPan = false
-				if st.ImportResult != nil {
+				if st.showImportResult() {
 					st.ImportResult = nil
 					st.ImportUndoBefore = ""
 					st.ImportUndoAfter = ""
@@ -6262,7 +6264,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.ExportMenuOpen = false
 					return true
 				}
-				if st.ImportResult != nil {
+				if st.showImportResult() {
 					st.ImportResult = nil
 					st.ImportUndoBefore = ""
 					st.ImportUndoAfter = ""
@@ -6278,7 +6280,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					return true
 				}
 			}
-			if st.ComposeText != "" || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
+			if st.ComposeText != "" || st.ShortcutsOpen || st.ExportMenuOpen || st.showImportResult() {
 				return false
 			}
 			if !st.FindOpen && !st.BoxSelecting && !st.Panning && !st.DragActive && st.DragNodeID == 0 && cb.OnHostNavKey != nil && cb.OnHostNavKey(ev.Key, ev.Mods) {
@@ -6548,7 +6550,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		}
 		hoveredID := st.HoveredID
 		hoveredHit := st.HoveredHit
-		if !canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil || handReady || st.Panning || st.BoxSelecting {
+		if !canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.showImportResult() || handReady || st.Panning || st.BoxSelecting {
 			hoveredID = 0
 			hoveredHit = HitNone
 		}
@@ -6793,7 +6795,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				case ui.KeyEscape:
 					if k.Mods == 0 {
 						// Dismiss topmost popover first without discarding the active rename draft.
-						if st.ImportResult != nil {
+						if st.showImportResult() {
 							st.ImportResult = nil
 							st.ImportUndoBefore = ""
 							st.ImportUndoAfter = ""
@@ -7020,7 +7022,7 @@ func (st *BlockState) FitCanvas() {
 // and the single selected one. Hit-testing uses it so hidden buttons never trigger.
 func (st *BlockState) foldButtonIDs() [2]int {
 	if st.EditingID != 0 || st.DragNodeID != 0 || st.BoxSelecting || st.Panning ||
-		st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil {
+		st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.showImportResult() {
 		return [2]int{}
 	}
 	return [2]int{st.HoveredID, st.foldButtonID}
@@ -8922,6 +8924,12 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 }
 
 // --- Import Result Card (with one-click Undo Import) ---
+
+// Find temporarily owns the corner and Escape. Keep the import report and
+// its undo snapshot until the user can see the card again.
+func (st *BlockState) showImportResult() bool {
+	return st.ImportResult != nil && !st.FindOpen
+}
 
 func (st *BlockState) renderImportResultCard(c *ui.Context, id string, topInset float32, cb Callbacks) {
 	rep := st.ImportResult

@@ -3227,7 +3227,9 @@ func (s *Session) tryPasteURLOverSelection(raw string) bool {
 	if _, selIsURL := parseSingleClipboardURL(selTrim); selIsURL {
 		return false
 	}
-	s.ApplyLinkOnSelection(urlStr)
+	if !s.ApplyLinkOnSelection(urlStr) {
+		return false
+	}
 	s.focusPending = true
 	s.selSyncPending = true
 	return true
@@ -4145,17 +4147,17 @@ func (s *Session) selectionLinkURL() string {
 	return s.selectedFormat().link
 }
 
-func (s *Session) ApplyLinkOnSelection(url string) {
+func (s *Session) ApplyLinkOnSelection(url string) bool {
 	url = strings.TrimSpace(url)
 	if url != "" && media.WebLink(url) == "" {
 		if _, err := media.RelativePath(s.mediaDir(), url); err != nil {
-			return
+			return false
 		}
 	}
-	if !s.hasNonEmptySelection() || s.doc == nil {
-		return
+	if s.readOnly || !s.hasNonEmptySelection() {
+		return false
 	}
-	s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
+	return s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
 		*targetSpans = applySpanTransform(*targetSpans, lo, hi, func(sp model.Span) model.Span {
 			if sp.Link != url {
 				sp.LinkRef, sp.LinkTitle = "", ""
@@ -6355,7 +6357,9 @@ func (s *Session) OpenFind() {
 	s.findOpen = true
 	s.findFocusPending = true
 	s.blockMenu = nil
-	s.toolbarPop = ""
+	if !s.toolbarInputOpen() {
+		s.toolbarPop = ""
+	}
 	if seed := s.findSeedFromSelection(); seed != "" {
 		s.findQuery = seed
 	}
@@ -6390,6 +6394,9 @@ func (s *Session) CloseFind() {
 	s.findFocusPending, s.findReplaceFocusPending = false, false
 	s.findCompose, s.findComposing = "", false
 	delete(s.overlayPanelRects, "find-bar")
+	if s.resumeDraftAfterFind() {
+		return
+	}
 	s.selAnchor = s.selHead
 	s.focusPending = true
 	s.focusPreventScroll = true

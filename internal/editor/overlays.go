@@ -362,6 +362,9 @@ func (s *Session) renderFindInput(c *ui.Context, inputW float32, canReplace bool
 		s.findCompose = ""
 	}
 	in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+		if s.findComposing {
+			return false
+		}
 		if k.Key == ui.KeyEnter {
 			if k.Mods == ui.Shift {
 				s.FindPrev()
@@ -450,7 +453,11 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32, hug bool) 
 		}
 		bui.InputEditMenu(in)
 		bui.Probe(in, "find-replace-input")
+		composing := in.Composing()
 		in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
+			if composing {
+				return false
+			}
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == ui.Cmd:
 				s.ReplaceAllFind()
@@ -724,6 +731,15 @@ func (s *Session) runToolbarItem(kind toolbarItemKind, fromMore bool) {
 	}
 }
 
+func (s *Session) clipTableSelection(id model.BlockID, r ui.Rect) ui.Rect {
+	if clip := s.tableGridGeoms[id].scrollClip; clip.W > 0 {
+		right := min(r.X+r.W, clip.X+clip.W)
+		r.X = max(r.X, clip.X)
+		r.W = max(right-r.X, 0)
+	}
+	return r
+}
+
 func overlapsViewport(r, vp ui.Rect) bool {
 	return r.W > 0 && r.H > 0 && r.X+r.W > vp.X && r.X < vp.X+vp.W && r.Y+r.H > vp.Y && r.Y < vp.Y+vp.H
 }
@@ -731,11 +747,13 @@ func overlapsViewport(r, vp ui.Rect) bool {
 // Use the visible selection's full height so a toolbar that flips below it
 // clears the last selected line as well as the first.
 func (s *Session) selectionAnchorRect(vp ui.Rect) (rect ui.Rect, isWholeTable bool, visible bool) {
-	if s.doc == nil || !s.hasNonEmptySelection() {
-		return ui.Rect{}, false, false
-	}
 	a, b := s.orderedSelection()
-	if a.Block < 0 || a.Block >= len(s.doc.Blocks) {
+	return s.rangeAnchorRect(vp, a, b)
+}
+
+// Also used by the inline rewrite panel, whose target is independent of the live caret.
+func (s *Session) rangeAnchorRect(vp ui.Rect, a, b Position) (rect ui.Rect, isWholeTable, visible bool) {
+	if s.doc == nil || a == b || a.Block < 0 || b.Block >= len(s.doc.Blocks) {
 		return ui.Rect{}, false, false
 	}
 	hasVP := s.scrollRect.W > 0 && s.scrollRect.H > 0
@@ -762,30 +780,21 @@ func (s *Session) selectionAnchorRect(vp ui.Rect) (rect ui.Rect, isWholeTable bo
 		} else if blk.Table != nil {
 			if row, col, relLo, relHi, ok := s.tableCellRange(blk, a.Offset, b.Offset); ok {
 				if _, cPlain, lay, origin, okL := s.tableCellTextLayout(blk, row, col); okL && lay != nil {
-					if rects := lay.SelectionRects(ui.TextInputRange{
-						Start: utf8RuneToUTF16(cPlain, relLo),
-						End:   utf8RuneToUTF16(cPlain, relHi),
-					}); len(rects) > 0 {
-						sel := ui.Rect{
-							X: origin.X + rects[0].X,
-							Y: origin.Y + rects[0].Y,
-							W: rects[0].W,
-							H: rects[0].H,
-						}
-						for _, sr := range rects[1:] {
-							x0 := min(sel.X, origin.X+sr.X)
-							y0 := min(sel.Y, origin.Y+sr.Y)
-							x1 := max(sel.X+sel.W, origin.X+sr.X+sr.W)
-							y1 := max(sel.Y+sel.H, origin.Y+sr.Y+sr.H)
-							sel = ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
-						}
-						if sel.W > 0 && sel.H > 0 {
-							return sel, false, inVP(sel)
+					var sel ui.Rect
+					for _, sr := range lay.SelectionRects(ui.TextInputRange{
+						Start: utf8RuneToUTF16(cPlain, relLo), End: utf8RuneToUTF16(cPlain, relHi),
+					}) {
+						sr.X += origin.X
+						sr.Y += origin.Y
+						if clipped := s.clipTableSelection(blk.ID, sr); inVP(clipped) {
+							sel = unionRect(sel, clipped)
 						}
 					}
+					return sel, false, sel.W > 0 && sel.H > 0
 				}
 				cr, ok := s.tableCellRect(blk.ID, row, col)
-				return cr, false, ok && inVP(cr)
+				cr = s.clipTableSelection(blk.ID, cr)
+				return cr, false, ok && cr.W > 0 && inVP(cr)
 			}
 		}
 	}
@@ -826,7 +835,7 @@ func (s *Session) selectionAnchorRect(vp ui.Rect) (rect ui.Rect, isWholeTable bo
 		if r, ok := s.blockRect(s.doc.Blocks[idx].ID); ok && r.H > 0 && !inVP(r) {
 			continue
 		}
-		lo, hi, _, selOk := s.blockSelectionSpanRange(idx)
+		lo, hi, _, selOk := s.spanRangeAt(idx, a, b)
 		if !selOk || hi <= lo {
 			continue
 		}
@@ -1240,6 +1249,9 @@ func toolbarDivider(c *ui.Context) {
 }
 
 func (s *Session) toggleToolbarPop(name string) {
+	if s.inlineAI != nil {
+		return
+	}
 	if (name == "comment" || name == "reactions") && (s.minimal || s.annotationsDisabled) {
 		if s.toolbarPop == name {
 			s.toolbarPop = ""
@@ -1270,6 +1282,7 @@ func (s *Session) toggleToolbarPop(name string) {
 			s.commentDraft = ""
 		}
 		s.toolbarTarget, s.toolbarInputHidden = target, false
+		s.toolbarTargetChanged, s.linkInvalid = false, false
 	}
 }
 
@@ -1498,7 +1511,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, anchor ui.Rect) 
 func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.PlacementSpec) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	hasLink := s.selectionLinkURL() != ""
+	hasLink := !s.toolbarTargetChanged && s.selectionLinkURL() != ""
 	estW := bui.MenuPx(320)
 	if hasLink {
 		estW = bui.MenuPx(354)
@@ -1540,6 +1553,9 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 				well.Grow(1).MinWidth(0).Height(btnSize).Radius(bui.MenuPx(theme.RadiusSM))
 				bui.StyleInputFrame(well, in, theme.RadiusPill)
 				bui.InputEditMenu(in)
+				if in.Changed() {
+					s.linkInvalid = false
+				}
 				composing := in.Composing()
 				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 					if composing {
@@ -1559,17 +1575,22 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 					s.linkFocusPending = false
 				}
 				apply := func(url string) {
-					if s.toolbarPop == "link" {
-						s.ApplyLinkOnSelection(url)
-						s.finishToolbarInput()
+					if s.toolbarPop != "link" || s.toolbarTargetChanged || composing {
+						return
 					}
+					if strings.TrimSpace(url) == "" && !hasLink || !s.ApplyLinkOnSelection(url) {
+						s.linkInvalid = true
+						s.linkFocusPending = true
+						return
+					}
+					s.finishToolbarInput()
 				}
 				if !composing && in.Submitted() {
 					apply(s.linkDraft)
 				}
 
 				chkIc := icons.Check
-				applyOpts := bui.ActionButtonOptions{ID: "link-apply", Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: bui.ButtonPrimary}
+				applyOpts := bui.ActionButtonOptions{ID: "link-apply", Disabled: s.readOnly || s.toolbarTargetChanged, Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: bui.ButtonPrimary}
 				if glassShell {
 					applyOpts.Height, applyOpts.PaddingX = btnSize, space10
 				} else {
@@ -1589,6 +1610,11 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, spec bui.Plac
 					}
 				}
 			})
+			if s.toolbarTargetChanged {
+				renderDraftWarning(c, draftTargetChangedMessage())
+			} else if s.linkInvalid {
+				renderDraftWarning(c, theme.Tr("请输入有效的网址或相对路径", "Enter a valid URL or relative path"))
+			}
 		})
 		s.dismissToolbarPopOnOutsidePress("link", card)
 	})
@@ -1693,9 +1719,18 @@ func (s *Session) toolbarInputOpen() bool {
 }
 
 func (s *Session) finishToolbarInput() {
+	// Offscreen or unbound drafts must not activate an invisible selection.
+	restore := !s.toolbarInputHidden && !s.toolbarTargetChanged
 	s.toolbarPop = ""
 	s.linkDraft, s.commentDraft = "", ""
-	s.restoreSelectionFocus()
+	s.commentFocusPending, s.linkFocusPending = false, false
+	s.toolbarTargetChanged, s.toolbarInputHidden, s.linkInvalid = false, false, false
+	if restore {
+		s.restoreSelectionFocus()
+	} else {
+		s.selAnchor = s.selHead
+		s.ClearFocus()
+	}
 }
 
 // Call after closing the input so a multi-block selection or an image can
@@ -1712,20 +1747,31 @@ func (s *Session) restoreSelectionFocus() {
 }
 
 func (s *Session) renderSelectionInput(c *ui.Context, vp ui.Rect) {
+	if s.hasVisibleFindBar() {
+		return
+	}
 	// A hidden draft must never migrate to a new selection or a different image.
-	if s.toolbarTarget != s.currentToolbarTarget() {
+	if !s.toolbarTargetChanged && s.toolbarTarget != s.currentToolbarTarget() {
 		s.toolbarPop = ""
 		return
 	}
 	var spec bui.PlacementSpec
 	r, _, visible := s.selectionAnchorRect(vp)
-	if s.toolbarPop == "comment" && !s.hasNonEmptySelection() {
+	if s.toolbarTargetChanged {
+		s.toolbarInputHidden = false
+		visible = true
+		spec = bui.PlaceBelow(draftRecoveryAnchor(vp)).WithAlignX(bui.AlignX{Kind: bui.AlignCenter})
+	} else if s.toolbarPop == "comment" && !s.hasNonEmptySelection() {
 		r, visible = s.imageToolbarAnchor(vp)
 		spec = bui.PlaceAbove(r).WithAlignX(bui.AlignX{Kind: bui.AlignCenter})
 	} else {
 		spec = bui.PlaceBelow(r).WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft})
 	}
 	if !visible {
+		if !s.toolbarInputHidden {
+			s.linkInputHandle.CancelFocus()
+			s.commentHandle.CancelFocus()
+		}
 		// Keep the draft across a scroll, without leaving a clickable panel
 		// floating above unrelated content.
 		s.toolbarInputHidden = true
@@ -1733,7 +1779,7 @@ func (s *Session) renderSelectionInput(c *ui.Context, vp ui.Rect) {
 	}
 	if s.toolbarInputHidden {
 		s.toolbarInputHidden = false
-		resume := !s.externalFocus && !c.FocusTakesText()
+		resume := !s.externalFocus && (!c.FocusTakesText() || s.commentHandle.Focused(c) || s.linkInputHandle.Focused(c))
 		s.linkFocusPending = resume && s.toolbarPop == "link"
 		s.commentFocusPending = resume && s.toolbarPop == "comment"
 	}
@@ -1778,13 +1824,15 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, spec bui.Plac
 					if submitted || s.toolbarPop != "comment" {
 						return
 					}
-					if strings.TrimSpace(s.commentDraft) != "" {
-						submitted = true
-						s.AddAnnotation(s.commentDraft)
-						s.commentDraft = ""
-						s.toolbarPop = ""
-						s.selAnchor = s.selHead
-						s.selSyncPending = true
+					if s.toolbarTargetChanged || s.readOnly || strings.TrimSpace(s.commentDraft) == "" || s.AddAnnotation(s.commentDraft) == nil {
+						return
+					}
+					submitted = true
+					s.CollapseSelectionToEnd()
+					s.finishToolbarInput()
+					// A focused image has no insertion caret. Typing would replace it.
+					if s.hasFocusedAtomicBlock() {
+						s.ClearFocus()
 					}
 				}
 				in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
@@ -1816,7 +1864,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, spec bui.Plac
 					in.Focus()
 					s.commentFocusPending = false
 				}
-				hasText := strings.TrimSpace(s.commentDraft) != ""
+				hasText := !s.readOnly && !s.toolbarTargetChanged && strings.TrimSpace(s.commentDraft) != "" && !composing
 				btn := bui.SendButton(c, bui.SendButtonOptions{
 					ID:       "annotate-submit",
 					Label:    theme.Tr("保存", "Save"),
@@ -1828,6 +1876,9 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, spec bui.Plac
 					submit()
 				}
 			})
+			if s.toolbarTargetChanged {
+				renderDraftWarning(c, draftTargetChangedMessage())
+			}
 		})
 		s.dismissToolbarPopOnOutsidePress("comment", card)
 	})
