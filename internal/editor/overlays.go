@@ -884,9 +884,10 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 				}
 			} else if m, ok := s.paragraphAt(blk, tr.W); hasVP && ok {
 				top := vp.Y - tr.Y
-				if mergeText(tr, m.layout.SelectionRects(lo, hi, top-16, top+vp.H)) {
-					continue
-				}
+				// A paragraph can still be visible after its selected lines scroll away.
+				// Don't fall back to the whole block when we have the text layout.
+				mergeText(tr, m.layout.SelectionRects(lo, hi, top-16, top+vp.H))
+				continue
 			} else if blk.Kind != model.BlockTable && blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
 				plain = blk.PlainText()
 				fontSize, weight, lh := s.textMetrics(blk.Kind)
@@ -895,7 +896,8 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 			if layout != nil {
 				u0 := utf8RuneToUTF16(plain, lo)
 				u1 := utf8RuneToUTF16(plain, hi)
-				if mergeText(tr, layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1})) {
+				if rects := layout.SelectionRects(ui.TextInputRange{Start: u0, End: u1}); len(rects) > 0 {
+					mergeText(tr, rects)
 					continue
 				}
 			}
@@ -974,20 +976,23 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 	if s.annotationsDisabled && (s.toolbarPop == "comment" || s.toolbarPop == "reactions") {
 		s.toolbarPop = ""
 	}
-	if (!s.IsSelectionToolbarOpen() && s.toolbarPop == "") || s.isMouseDragging() {
+	if (s.toolbarPop == "" && !s.IsSelectionToolbarOpen()) || s.isMouseDragging() {
 		s.clearToolbarBtnRects()
+		return
+	}
+	vp, winW, winH := s.overlayViewport(c)
+	if s.toolbarPop == "comment" {
+		s.clearToolbarBtnRects()
+		ui.Overlay(c, func() { s.renderCommentComposer(c, vp) })
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, winH := s.overlayViewport(c)
 	margin := bui.MenuPx(theme.Space8)
 	room := max(vp.W-2*margin, 1)
 	barH, padX, buttonRadius := bui.MenuPx(38), bui.MenuPx(theme.Space6), bui.MenuPx(theme.RadiusSM)
-	iconButtonRadius := float32(0)
 	if glassShell {
 		barH, padX, buttonRadius = bui.MenuPx(theme.GlassCapsuleHeight), bui.MenuPx(theme.Space4), theme.RadiusPill
-		iconButtonRadius = theme.RadiusPill
 	}
 	btnSize := bui.MenuPx(theme.HeightCompact)
 	iconAction := bui.MenuPx(theme.IconAction)
@@ -1144,7 +1149,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 							TooltipAbove: true,
 							Size:         btnSize,
 							IconSize:     iconAction,
-							Radius:       iconButtonRadius,
+							Radius:       buttonRadius,
 							Active:       active,
 						})
 						s.recordOverlayBtn(it.ID, btn)
@@ -1174,7 +1179,7 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 					moreBtn := bui.IconButton(c, icons.More, bui.IconButtonOptions{
 						ID: "tb-more", Label: moreLbl, Tooltip: moreTip,
 						TooltipPill: true, TooltipAbove: true,
-						Size: btnSize, IconSize: iconAction, Radius: iconButtonRadius, Active: moreActive,
+						Size: btnSize, IconSize: iconAction, Radius: buttonRadius, Active: moreActive,
 					})
 					s.recordOverlayBtn("tb-more", moreBtn)
 					s.notePopTrigger("more", moreBtn)
@@ -1198,9 +1203,8 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 				s.renderReactionPicker(c, vp)
 			}
 		case "comment":
-			if !s.annotationsDisabled {
-				s.renderCommentComposer(c, vp)
-			}
+			// The click just built the toolbar. Replace it on the next frame.
+			c.Invalidate()
 		}
 	})
 }
@@ -1690,31 +1694,11 @@ func isAnnotationSubmitKey(k ui.TextKey) bool {
 	return k.Key == ui.KeyEnter && k.Mods == 0
 }
 
-func (s *Session) commentComposerSpec(vp ui.Rect, h float32) (bui.PlacementSpec, bool) {
-	gap := bui.MenuPx(theme.PopoverGap)
-	margin := bui.MenuPx(theme.PopoverMargin)
+func (s *Session) commentComposerSpec(vp ui.Rect) (bui.PlacementSpec, bool) {
 	if s.hasNonEmptySelection() {
 		selRect, ok := s.selectionComposerAnchorRect(vp)
 		if !ok {
 			return bui.PlacementSpec{}, false
-		}
-		tb := s.toolbarRect
-		// If the selection toolbar flipped below the selection (near the top edge of the viewport),
-		// stack the composer below the toolbar so it never covers the toolbar or selected text.
-		if tb.H > 0 && tb.Y >= selRect.Y+selRect.H-1 {
-			return bui.PlaceBelow(tb).WithViewport(vp).
-				WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}), true
-		}
-		// Normal case: place directly below the selection.
-		if selRect.Y+selRect.H+gap+h <= vp.Y+vp.H-margin {
-			return bui.PlaceBelow(selRect).WithViewport(vp).
-				WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}), true
-		}
-		// Tight bottom edge: if the toolbar is above the selection, place the composer above the toolbar
-		// instead of flipping into the toolbar's slot.
-		if tb.H > 0 && tb.Y+tb.H <= selRect.Y+1 {
-			return bui.PlaceAbove(tb).WithViewport(vp).
-				WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}), true
 		}
 		return bui.PlaceBelow(selRect).WithViewport(vp).
 			WithAlignX(bui.AlignX{Kind: bui.AlignPinLeft}), true
@@ -1727,7 +1711,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 	margin := bui.MenuPx(theme.PopoverMargin)
 	w := clampOverlayExtent(bui.MenuPx(annotationComposerWidth), vp.W, margin)
 	_, h := s.measuredOrEstSize("annotate-composer", w, bui.MenuPx(34))
-	spec, ok := s.commentComposerSpec(vp, h)
+	spec, ok := s.commentComposerSpec(vp)
 	if !ok {
 		s.commentFocusPending = true
 		return
@@ -1747,6 +1731,9 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 		Role:      ui.RoleDialog,
 		Inline:    true,
 	}, func(card ui.Element, _ bui.FloatingMenuLayout) {
+		if !theme.GlassShellEnabled() {
+			card.Radius(bui.MenuPx(theme.RadiusLG))
+		}
 		s.recordOverlayPanel("annotate-composer", card)
 
 		card.Children(func() {
@@ -1780,6 +1767,13 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect) {
 					case k.Key == ui.KeyEscape:
 						s.commentDraft = ""
 						s.toolbarPop = ""
+						if s.hasNonEmptySelection() {
+							s.EnsureEditorFocus()
+							if s.focusPending {
+								s.selSyncPending = true
+								s.focusPreventScroll = true
+							}
+						}
 						return true
 					case isAnnotationSubmitKey(k):
 						if submitted || s.toolbarPop != "comment" {
