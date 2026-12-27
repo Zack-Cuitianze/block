@@ -38,6 +38,9 @@ func (g *csvSheet) choose(p csvPoint) {
 		return
 	}
 	col := min(max(p.col, 0), len(g.columns)-2)
+	if g.canSelect != nil && !g.canSelect(csvPoint{min(max(p.row, 0), len(g.rows)-1), col}) {
+		return
+	}
 	id := strconv.Itoa(col)
 	g.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
 	if g.header && p.row == 0 {

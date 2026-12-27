@@ -114,7 +114,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 			continue
 		}
 		for i < len(page.pieces) && page.pieces[i].column == col && w.rows[page.pieces[i].row].block == block {
-			part.height += page.pieces[i].height
+			part.height = max(part.height, page.pieces[i].top+page.pieces[i].height-part.top)
 			i++
 		}
 		if block.Parent() != w.body {
@@ -203,6 +203,20 @@ func (w *wordDocument) tableHandles(c *ui.Context, s *TabSurface, page *wordPage
 	if table.Parent() != w.body || len(row.cells) < 2 {
 		return
 	}
+	height := part.height
+	for _, candidate := range page.pieces {
+		if candidate.row > part.row && candidate.column == part.column && w.rows[candidate.row].block == table {
+			height += candidate.height
+		}
+	}
+	x, width := row.tableBounds(part.area.paper(page.wordPaper))
+	x += part.area.left
+	w.gridHandles(c, s, row, ui.Rect{X: x, Y: part.top, W: width, H: height})
+}
+
+func (w *wordDocument) gridHandles(c *ui.Context, s *TabSurface, row *wordRow, frame ui.Rect) {
+	table := row.block
+	x, width := frame.X, frame.W
 	grid := table.Child("tblGrid").All("gridCol")
 	if len(grid) != len(row.cells) {
 		return
@@ -214,26 +228,18 @@ func (w *wordDocument) tableHandles(c *ui.Context, s *TabSurface, page *wordPage
 			return
 		}
 	}
-	height := part.height
-	for _, candidate := range page.pieces {
-		if candidate.row > part.row && candidate.column == part.column && w.rows[candidate.row].block == table {
-			height += candidate.height
-		}
-	}
-	x, width := row.tableBounds(part.area.paper(page.wordPaper))
-	x += part.area.left
 	for i := 1; i < len(row.cells); i++ {
 		a, b := row.cells[i-1].width*width, row.cells[i].width*width
 		x += a
 		if min(a, b) <= theme.Space16 {
 			continue
 		}
-		el := ui.Box(c).Absolute().Top(part.top).Left(x-theme.ResizeHitWidth/2).Size(theme.ResizeHitWidth, height).ZIndex(2).
+		el := ui.Box(c).Absolute().Top(frame.Y).Left(x-theme.ResizeHitWidth/2).Size(theme.ResizeHitWidth, frame.H).ZIndex(2).
 			Label(theme.Tr("调整列宽", "Resize column")).Cursor(ui.CursorResizeColumn).KeepFocus()
 		dx, _, commit := w.drag.update(c, el, w.pointer)
 		dx = max(theme.Space16-a, min(dx, b-theme.Space16))
 		if el.Hovered() || el.Pressed() {
-			ui.Box(c).Absolute().Left(x+dx).Top(part.top).Size(theme.Space2, height).Background(theme.Ocean().Accent).ZIndex(3).IgnoreInput(true)
+			ui.Box(c).Absolute().Left(x+dx).Top(frame.Y).Size(theme.Space2, frame.H).Background(theme.Ocean().Accent).ZIndex(3).IgnoreInput(true)
 		}
 		if commit && dx != 0 {
 			widths := make([]int, len(grid))

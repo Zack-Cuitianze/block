@@ -8,11 +8,16 @@ import (
 // Include a blank layout, master and theme so other presentation editors can
 // edit the resulting slides without depending on the source binary document.
 const pptNamespaces = ` xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="` + legacyRelNS + `"`
-const pptTree = `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`
+const pptTree = `<p:cSld>` + pptShapeTree
+const pptShapeTree = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`
 const pptEndTree = `</p:spTree></p:cSld>`
 
 func legacyPPTX(pages []pptPage, width, height int) ([]byte, error) {
 	var a legacyArchive
+	if len(pages) != 0 && pages[0].format != nil {
+		// Slide + relationships per page, plus nine fixed package parts.
+		pages[0].format.parts = 2*len(pages) + 9
+	}
 	const master = "slideMaster"
 	const layout = "slideLayout"
 	a.add("ppt/slideMasters/slideMaster1.xml", "presentationml.slideMaster", `<p:sldMaster`+pptNamespaces+`>`+pptTree+pptEndTree+
@@ -30,12 +35,21 @@ func legacyPPTX(pages []pptPage, width, height int) ([]byte, error) {
 		name := fmt.Sprintf("slide%d.xml", i+1)
 		fmt.Fprintf(&doc, `<p:sldId id="%d" r:id="rId%d"/>`, i+256, i+3)
 		rels.WriteString(legacyRel(i+3, "slide", "slides/"+name))
-		xml, err := page.slideXML(width, height)
+		links := legacyRel(1, layout, "../slideLayouts/slideLayout1.xml")
+		var xml string
+		var err error
+		if page.format == nil {
+			xml, err = page.slideXML(width, height)
+		} else {
+			var images string
+			xml, images, err = page.formattedSlide(&a, width, height, i)
+			links += images
+		}
 		if err != nil {
 			return nil, err
 		}
 		a.add("ppt/slides/"+name, "presentationml.slide", xml)
-		a.add("ppt/slides/_rels/"+name+".rels", "", legacyRels(legacyRel(1, layout, "../slideLayouts/slideLayout1.xml")))
+		a.add("ppt/slides/_rels/"+name+".rels", "", legacyRels(links))
 		if a.err != nil {
 			return nil, a.err
 		}
@@ -63,9 +77,16 @@ func legacyTheme() string {
 	return b.String()
 }
 
+func (p *pptPage) slideStart() string {
+	if p.layout.hidden {
+		return `<p:sld` + pptNamespaces + ` show="0"><p:cSld>`
+	}
+	return `<p:sld` + pptNamespaces + `><p:cSld>`
+}
+
 func (p *pptPage) slideXML(width, height int) (string, error) {
 	var out strings.Builder
-	out.WriteString(`<p:sld` + pptNamespaces + `>` + pptTree)
+	out.WriteString(p.slideStart() + pptShapeTree)
 	for i, b := range p.boxes {
 		// Grouped shapes may lack an absolute page anchor. Give those boxes
 		// individual rows without cutting any text from the outline.
@@ -77,7 +98,7 @@ func (p *pptPage) slideXML(width, height int) (string, error) {
 			`<a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`+
 			`<p:txBody><a:bodyPr wrap="square" anchor="t"><a:normAutofit/></a:bodyPr><a:lstStyle/>`, i+2, i+1, pptEMU(b.x), pptEMU(b.y), pptEMU(b.w), pptEMU(b.h))
 		size := 1800
-		if b.title {
+		if b.title() {
 			size = 2800
 		}
 		// Estimate a readable size in the original box. Text that overflows

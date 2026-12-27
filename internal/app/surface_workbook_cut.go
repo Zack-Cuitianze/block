@@ -39,16 +39,41 @@ func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
 	}
 	s.book.clipboard = nil
 	rows, cols := g.selectedCells()
+	if !s.book.current().canSelectCells(rows, cols) {
+		s.setSourceSaveStatus(protectedEditError().Error())
+		return
+	}
 	if len(rows) == 0 || len(cols) == 0 || len(rows)*len(cols) > csvMaxFields || !s.book.current().hasFormula(rows, cols) {
 		g.copy(svc)
 		return
+	}
+	part := s.book.current()
+	// The system clipboard always gets the visible values. Within this
+	// workbook, include each spill source only once and leave its results
+	// to the copied formula. A child copied without its source is a value.
+	selectedRows := make(map[int]bool)
+	var selectedCols [csvMaxColumns]bool
+	if len(part.spills) > 0 {
+		for _, r := range rows {
+			selectedRows[r] = true
+		}
+		for _, c := range cols {
+			selectedCols[c] = true
+		}
 	}
 	clip := &worksheetClipboard{cells: make([][]worksheetClipboardCell, len(rows))}
 	for i, r := range rows {
 		clip.cells[i] = make([]worksheetClipboardCell, len(cols))
 		for j, c := range cols {
 			p := csvPoint{r, c}
-			clip.cells[i][j] = worksheetClipboardCell{g.value(r, c), p, s.book.current().formulas[p]}
+			if src, spill := part.spills[p]; part.hiddenInput(p) || spill && src != p {
+				if spill && src != p && selectedRows[src.row] && selectedCols[src.col] && !part.hiddenInput(src) && part.formulas[src] {
+					continue
+				}
+				clip.cells[i][j] = worksheetClipboardCell{g.displayValue(r, c), p, false}
+			} else {
+				clip.cells[i][j] = worksheetClipboardCell{g.value(r, c), p, part.formulas[p]}
+			}
 		}
 	}
 	text := g.selectionText(rows, cols)

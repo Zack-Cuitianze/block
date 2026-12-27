@@ -15,6 +15,9 @@ type slideParagraph struct {
 	left, right, before, after float32
 	line                       float32
 	marker                     string
+	number                     *office.Node
+	bulletColor                ui.Color
+	indent                     float32
 	runs                       []slideRun
 	wrap                       bool
 }
@@ -58,9 +61,11 @@ func (v *slideCanvas) textBody(shape *slideShape, n, layout, master *office.Node
 			shape.padding[i] = max(0, slidePoints(pr, key, shape.padding[i]))
 		}
 	}
-	for i, p := range body.All("p") {
+	var lists [9]slideListLevel
+	for _, p := range body.All("p") {
 		props := p.Child("pPr")
-		level := "lvl" + strconv.Itoa(1+int(min(8, max(0, slideNumber(props, "lvl", 0))))) + "pPr"
+		depth := int(min(8, max(0, slideNumber(props, "lvl", 0))))
+		level := "lvl" + strconv.Itoa(1+depth) + "pPr"
 		tx := slideParagraph{node: p, wrap: wrap, line: 1.15, base: ui.Span{Size: 18, Color: v.colors["dk1"]}}
 		if kind == "title" {
 			tx.base.Size = 32
@@ -69,11 +74,17 @@ func (v *slideCanvas) textBody(shape *slideShape, n, layout, master *office.Node
 		// property (e.g. alignment) and inherit everything else.
 		for _, style := range []*office.Node{v.defaultStyle, v.masterStyles.Child(kind + "Style"),
 			master.Child("txBody").Child("lstStyle"), layout.Child("txBody").Child("lstStyle"), body.Child("lstStyle")} {
-			v.paragraphStyle(&tx, style.Child("defPPr"), i)
-			v.paragraphStyle(&tx, style.Child(level), i)
+			v.paragraphStyle(&tx, style.Child("defPPr"))
+			v.paragraphStyle(&tx, style.Child(level))
 		}
 		tx.base.Color = v.color(n.Child("style").Child("fontRef"), tx.base.Color)
-		v.paragraphStyle(&tx, props, i)
+		v.paragraphStyle(&tx, props)
+		clear(lists[depth+1:])
+		if tx.number != nil {
+			tx.marker = lists[depth].marker(tx.number)
+		} else {
+			lists[depth] = slideListLevel{}
+		}
 		for _, run := range p.Children {
 			var leaf *office.Node
 			switch run.Local {
@@ -108,7 +119,7 @@ func (v *slideCanvas) textBody(shape *slideShape, n, layout, master *office.Node
 	}
 }
 
-func (v *slideCanvas) paragraphStyle(tx *slideParagraph, pr *office.Node, index int) {
+func (v *slideCanvas) paragraphStyle(tx *slideParagraph, pr *office.Node) {
 	if pr == nil {
 		return
 	}
@@ -123,13 +134,19 @@ func (v *slideCanvas) paragraphStyle(tx *slideParagraph, pr *office.Node, index 
 	}
 	tx.left = max(0, slidePoints(pr, "marL", tx.left))
 	tx.right = max(0, slidePoints(pr, "marR", tx.right))
+	tx.indent = slidePoints(pr, "indent", tx.indent)
+	if pr.Child("buClrTx") != nil {
+		tx.bulletColor = ui.Transparent
+	} else if color := pr.Child("buClr"); color != nil {
+		tx.bulletColor = v.color(color, tx.bulletColor)
+	}
 	switch {
 	case pr.Child("buNone") != nil:
-		tx.marker = ""
+		tx.marker, tx.number = "", nil
 	case pr.Child("buChar") != nil:
-		tx.marker = pr.Child("buChar").Attr("char") + " "
+		tx.marker, tx.number = pr.Child("buChar").Attr("char")+" ", nil
 	case pr.Child("buAutoNum") != nil:
-		tx.marker = strconv.Itoa(index+int(slideNumber(pr.Child("buAutoNum"), "startAt", 1))) + ". "
+		tx.marker, tx.number = "", pr.Child("buAutoNum")
 	}
 	spacing := func(key string, fallback float32) float32 {
 		if val := pr.Child(key).Child("spcPts"); val != nil {
@@ -175,7 +192,7 @@ func (v *slideCanvas) runStyle(span *ui.Span, pr *office.Node) {
 	}
 }
 
-func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, w *slideDeck, tx *slideParagraph, interactive bool) {
+func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, w *slideDeck, tx *slideParagraph, interactive bool) ui.Element {
 	var line ui.Element
 	if interactive {
 		line = s.office.paragraph(c, tx.node)
@@ -186,13 +203,25 @@ func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, w *slideDeck, t
 	if o.geometry == "cell" && len(o.paragraphs) == 1 {
 		line.Grow(1).Justify(o.alignment)
 	}
-	line.FillWidth().MinWidth(0).Shrink(0).Padding(tx.before, tx.right, tx.after, tx.left).
+	left := tx.left
+	if tx.marker != "" {
+		left = max(0, left+tx.indent)
+	}
+	line.FillWidth().MinWidth(0).Shrink(0).Padding(tx.before, tx.right, tx.after, left).
 		Children(func() {
 			spans := make([]ui.Span, 0, len(tx.runs)+1)
+			marker := tx.base
+			hanging := tx.marker != "" && tx.align == ui.Start && left < tx.left
 			if tx.marker != "" {
-				span := tx.base
-				span.Text = tx.marker
-				spans = append(spans, span)
+				marker.Text = tx.marker
+				if tx.bulletColor.A != 0 {
+					marker.Color = tx.bulletColor
+				} else if len(tx.runs) > 0 {
+					marker.Color = tx.runs[0].span.Color
+				}
+				if !hanging {
+					spans = append(spans, marker)
+				}
 			}
 			for _, r := range tx.runs {
 				span := r.span
@@ -204,11 +233,30 @@ func (o *slideShape) drawParagraph(c *ui.Context, s *TabSurface, w *slideDeck, t
 				span.Text = s.office.text(tx.node)
 				spans = append(spans, span)
 			}
-			txt := ui.RichText(c, spans...).FillWidth().MinWidth(0).MinHeight(tx.base.Size).
-				FontSize(tx.base.Size).TextColor(tx.base.Color).PreserveSpaces().
-				TextAlign(tx.align).LineHeight(tx.line).IgnoreInput(true)
-			if tx.wrap {
-				txt.Wrap()
+			draw := func() {
+				txt := ui.RichText(c, spans...).MinWidth(0).MinHeight(tx.base.Size).
+					FontSize(tx.base.Size).TextColor(tx.base.Color).PreserveSpaces().
+					TextAlign(tx.align).LineHeight(tx.line).IgnoreInput(true)
+				if hanging {
+					txt.Grow(1)
+				} else {
+					txt.FillWidth()
+				}
+				if tx.wrap {
+					txt.Wrap()
+				}
+			}
+			if hanging {
+				// Keep wrapped lines under the first word. The marker belongs
+				// to the same paragraph click target, never the editable text.
+				ui.Row(c).FillWidth().AlignItems(ui.Start).IgnoreInput(true).Children(func() {
+					ui.RichText(c, marker).MinWidth(tx.left - left).Shrink(0).PreserveSpaces().
+						FontSize(marker.Size).TextColor(marker.Color).LineHeight(tx.line)
+					draw()
+				})
+			} else {
+				draw()
 			}
 		})
+	return line
 }

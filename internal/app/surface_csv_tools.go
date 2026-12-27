@@ -36,10 +36,14 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			return
 		}
 		p := csvPoint{g.order[row], max(0, col-1)}
+		if g.canSelect != nil && !g.canSelect(p) {
+			return
+		}
 		if !g.list.CellSelected(row, col) {
 			g.choose(p)
 		}
-		if !s.Source.ReadOnly && m.Item(theme.Tr("编辑单元格", "Edit cell")).Chosen() {
+		allowed := !s.Source.ReadOnly && (s.book == nil || s.book.current().formInput(p))
+		if allowed && m.Item(theme.Tr("编辑单元格", "Edit cell")).Chosen() {
 			g.choose(p)
 			s.startCSVEdit(g)
 		}
@@ -52,14 +56,14 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if s.Source.ReadOnly {
 			return
 		}
-		if m.Item(theme.Tr("剪切", "Cut")).Chosen() {
+		if allowed && m.Item(theme.Tr("剪切", "Cut")).Chosen() {
 			s.cutCSV(g, svc)
 		}
-		if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
+		if allowed && m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
 			s.pasteClipboardCSV(g, svc)
 		}
 		for i, tool := range csvTools() {
-			if s.book != nil && s.book.locked && tool.action != csvClear {
+			if !s.book.axisToolAllowed(tool.action, p) {
 				continue
 			}
 			if i%3 == 0 {
@@ -85,9 +89,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			}
 			s.RequestFocus()
 		}
-		if s.book != nil && s.book.locked {
-			return
-		}
+
 		if g.header && m.Item(theme.Tr("编辑表头", "Edit header")).Chosen() {
 			// HeaderMenu runs inside Table's own layout pass. Rebuilding its
 			// ListState there invalidates the columns the table is walking.
@@ -96,7 +98,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		}
 		m.Separator()
 		for _, tool := range csvTools()[3:6] {
-			if m.Item(tool.label).Chosen() {
+			if s.book.axisToolAllowed(tool.action, p) && m.Item(tool.label).Chosen() {
 				s.sheetAction(g, tool.action, p, false, svc)
 			}
 		}
@@ -111,7 +113,7 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 		canEdit := !s.Source.ReadOnly
 		if b := s.book; b != nil {
 			width := tools.LayoutBounds().W
-			canEdit = canEdit && !b.locked && !b.adding && !b.renaming && !b.deleting && width >= 640
+			canEdit = canEdit && !b.adding && !b.renaming && !b.deleting && width >= 640
 			if canEdit {
 				width -= 7*(theme.HeightCompact+theme.Space4) + theme.Space24
 			}
@@ -127,7 +129,7 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 						bui.VDivider(c, theme.LineSmall)
 					}
 					needsSelection := s.book != nil || tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear
-					disabled := s.csv.edit != nil || g.headerSelected() || g.selected.Len() == 0 && needsSelection
+					disabled := s.csv.edit != nil || !s.book.axisToolAllowed(tool.action, g.point()) || g.headerSelected() || g.selected.Len() == 0 && needsSelection
 					if bui.IconButton(c, tool.icon, bui.IconButtonOptions{ID: "csv-" + string(tool.action), Tooltip: tool.label, Disabled: disabled, Size: theme.HeightCompact}).KeepFocus().Clicked() {
 						s.sheetAction(g, tool.action, g.point(), true, c.Services())
 						c.Invalidate()
@@ -258,8 +260,22 @@ func (f *csvFind) scan(g *csvSheet) {
 	if err != nil {
 		return
 	}
+	// Spill results may extend beyond the last input on a sparse row.
+	var ends map[int]int
+	if !f.replace && len(g.display) > 0 {
+		ends = make(map[int]int)
+		for p := range g.display {
+			if p.row < len(g.rows) && p.col >= len(g.rows[p.row]) {
+				ends[p.row] = max(ends[p.row], p.col+1)
+			}
+		}
+	}
 	scanRow := func(i int) {
-		for j, value := range g.rows[i] {
+		for j := 0; j < max(len(g.rows[i]), ends[i]); j++ {
+			if g.canSelect != nil && !g.canSelect(csvPoint{i, j}) {
+				continue
+			}
+			value := g.value(i, j)
 			// A calculated result can be found but must not be replaced as literal text.
 			if f.pattern.MatchString(value) || !f.replace && g.display != nil && f.pattern.MatchString(g.displayValue(i, j)) {
 				if keep && i == row && j == col {
@@ -354,7 +370,7 @@ func (s *TabSurface) sheetAction(g *csvSheet, action csvAction, p csvPoint, sele
 		s.csvAction(g, action, p, selection)
 		return
 	}
-	if s.book.locked || s.Source.ReadOnly || s.csv.sheet != g || s.csv.edit != nil || s.book.axis != nil || s.csv.version != s.csv.buffer.Version() {
+	if !s.book.axisToolAllowed(action, p) || s.Source.ReadOnly || s.csv.sheet != g || s.csv.edit != nil || s.book.axis != nil || s.csv.version != s.csv.buffer.Version() {
 		return
 	}
 	if selection && (action == csvDeleteRows && len(g.selectedRows()) > 1 || action == csvDeleteCols && len(g.selectedCols()) > 1) {

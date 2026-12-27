@@ -10,16 +10,25 @@ import (
 // Animation keeps the original behavior tree. A reorder or timing change
 // must not rebuild the author's motion path, text range or filter parameters.
 type Animation struct {
+	AnimationClock
+	nested                                        AnimationClock
+	clockNode, triggerNode                        *Node
+	ParagraphStart, ParagraphEnd                  int // one-based inclusive, zero means the entire object
+	TimingEditable, PathEditable, TriggerEditable bool
+	Track                                         int // independent interactive sequence, zero for the main sequence
+
 	Target, Kind, Start string
 	Trigger             string // shape whose click starts this group, distinct from Target
+	Restart             string // containing interactive sequence restart policy
 	ClickGroup          int
 	Duration, Delay     int // milliseconds
 	Path, Direction     string
 	Amount              float32
 	Exit, Entrance      bool
 	// The start offset within the current click group, including wrapper delays.
-	Offset int
-	source *Node
+	Offset          int
+	WaitingForEvent bool
+	source          *Node
 }
 
 type Timeline struct {
@@ -74,6 +83,7 @@ func (p *Package) Animations(page *Node) Timeline {
 	if t.Space != page.Space || len(t.All("tnLst")) != 1 || len(t.All("bldLst")) > 1 {
 		result.Editable = false
 	}
+	trust := result.Editable
 	root := t.Child("tnLst").Child("par").Child("cTn")
 	seq := root.Child("childTnLst").Child("seq").Child("cTn")
 	result.sequence = seq
@@ -87,6 +97,7 @@ func (p *Package) Animations(page *Node) Timeline {
 	for _, n := range t.Descendants("cTn") {
 		id, err := strconv.ParseUint(n.Attr("id"), 10, 32)
 		if err != nil || id > 1<<31 || ids[id] {
+			trust = false
 			result.Editable = false
 		}
 		ids[id] = true
@@ -121,51 +132,107 @@ func (p *Package) Animations(page *Node) Timeline {
 		}
 	}
 	if !result.Editable {
-		// Still expose the order of recognizable effects for preview. Never
-		// drop a partial/unsupported timing tree when saving an unrelated edit.
+		// A complex timeline has to keep its timing tree intact. The direct
+		// behaviors are still editable without moving any node or ID.
 		result.Effects = nil
-		var walk func(*Node, int, string)
-		walk = func(n *Node, offset int, trigger string) {
-			if len(result.Effects) >= MaxSlideEffects {
-				return
-			}
-			if n.Local == "cTn" {
-				for _, cond := range n.Child("stCondLst").All("cond") {
-					if cond.Attr("evt") == "onClick" && cond.Child("tgtEl").Child("spTgt") != nil {
-						trigger = cond.Child("tgtEl").Child("spTgt").Attr("spid")
-						break
-					}
-				}
-				offset += effectTime(n.Child("stCondLst").Child("cond"), "delay")
-			}
-			if n.Local == "cTn" && n.Attr("presetClass") != "" {
-				fx := readAnimation(n)
-				if fx.Target != "" {
-					fx.Trigger, fx.Offset = trigger, offset
-					i := len(result.Effects)
-					if trigger != "" && (i == 0 || result.Effects[i-1].Trigger != trigger) {
-						fx.Start = OnClick
-					}
-					fx.Delay = effectDelay(result.Effects, fx)
-					result.Effects = append(result.Effects, fx)
-				}
-				return
-			}
-			for _, child := range n.Children {
-				walk(child, offset, trigger)
-			}
-		}
-		walk(t, 0, "")
+		result.collectNative(t.Child("tnLst"), trust)
 	}
-	group := 0
+	groups := make(map[int]int)
 	for i := range result.Effects {
 		fx := &result.Effects[i]
 		if fx.Start == OnClick {
-			group++
+			groups[fx.Track]++
 		}
-		fx.ClickGroup = group
+		fx.ClickGroup = groups[fx.Track]
+	}
+	if trust && t.Find("tn") != nil {
+		result.resolveTimeConditions()
 	}
 	return result
+}
+
+func (t *Timeline) collectNative(root *Node, trust bool) {
+	if root == nil {
+		return
+	}
+	tracks := 0
+	var walk func(*Node, int, *Node, int)
+	walk = func(n *Node, offset int, trigger *Node, track int) {
+		if n.Space != root.Space || n.Local == "extLst" || len(t.Effects) >= MaxSlideEffects {
+			return
+		}
+		if n.Local == "cTn" {
+			conds := n.Child("stCondLst").All("cond")
+			for _, cond := range conds {
+				if target := cond.Child("tgtEl").Child("spTgt"); cond.Attr("evt") == "onClick" && target.Attr("spid") != "" {
+					tracks++
+					track, trigger = tracks, target
+					break
+				}
+			}
+			offset += effectTime(n.Child("stCondLst").Child("cond"), "delay")
+			if n.Attr("presetClass") != "" {
+				fx := readAnimation(n)
+				if fx.Target != "" {
+					fx.triggerNode, fx.Trigger, fx.Track, fx.Offset = trigger, trigger.Attr("spid"), track, offset
+					if trigger != nil {
+						fx.Restart = trigger.Parent().Parent().Parent().Parent().Attr("restart")
+					}
+					if track != 0 && (len(t.Effects) == 0 || t.Effects[len(t.Effects)-1].Track != track) {
+						fx.Start = OnClick
+					}
+					// Keep the editable delay local. The wrapper may be shared
+					// with other effects or use an event-based dependency.
+					fx.TimingEditable = trust && patchableEffect(n)
+					fx.TriggerEditable = fx.TimingEditable && trigger != nil && trigger.Space == n.Space &&
+						len(trigger.Parent().Parent().Parent().All("cond")) == 1
+					t.Effects = append(t.Effects, fx)
+					return
+				}
+			}
+		}
+		for _, child := range n.Children {
+			walk(child, offset, trigger, track)
+		}
+	}
+	walk(root, 0, nil, 0)
+}
+
+// Only direct, finite behaviors can be scaled together. Leave nested media,
+// conditional subtrees and external control nodes entirely alone.
+func patchableEffect(n *Node) bool {
+	list := n.Child("childTnLst")
+	if list == nil || list.Space != n.Space || len(list.Children) == 0 || len(n.All("childTnLst")) != 1 || len(n.All("stCondLst")) > 1 {
+		return false
+	}
+	if start := n.Child("stCondLst"); start != nil {
+		if start.Space != n.Space || len(start.Children) != 1 || start.Child("cond") == nil || start.Child("cond").Space != n.Space || !finiteTiming(start.Child("cond"), "delay") {
+			return false
+		}
+	}
+	if !finiteTiming(n, "dur") {
+		return false
+	}
+	for _, b := range list.Children {
+		switch b.Local {
+		case "set", "anim", "animMotion", "animEffect", "animRot", "animScale", "animClr":
+		default:
+			return false
+		}
+		ct := b.Child("cBhvr").Child("cTn")
+		if ct == nil || ct.Space != n.Space || ct.Parent().Space != n.Space || b.Space != n.Space || !finiteTiming(ct, "dur") {
+			return false
+		}
+	}
+	return true
+}
+
+func finiteTiming(n *Node, name string) bool {
+	if n.Attr(name) == "" {
+		return true
+	}
+	ms, err := strconv.ParseUint(n.Attr(name), 10, 32)
+	return err == nil && ms < 3600000
 }
 
 // Group IDs refer to a build on one shape; another shape may reuse an ID.
@@ -222,6 +289,7 @@ func (t *Timeline) collect(par *Node, offset int, outer bool) bool {
 				return false
 			}
 		}
+		fx.TimingEditable = true
 		fx.Offset = offset + fx.Delay
 		// Some producers put the delay in an enclosing parallel group.
 		// Expose the effective delay so moving another row won't lose it.
@@ -258,7 +326,7 @@ func effectDelay(previous []Animation, fx Animation) int {
 		prev := previous[i-1]
 		delay -= prev.Offset
 		if fx.Start == AfterPrevious {
-			delay -= prev.Duration
+			delay -= prev.Span()
 		}
 	}
 	return delay
@@ -271,8 +339,7 @@ func simpleEffect(n *Node) bool {
 		}
 	}
 	list := n.Child("childTnLst")
-	if list == nil || len(n.Children) != 1+len(n.All("stCondLst")) || len(n.All("stCondLst")) > 1 ||
-		n.Attr("repeatCount") != "" || n.Attr("repeatDur") != "" || n.Attr("autoRev") == "1" || n.Attr("autoRev") == "true" {
+	if list == nil || len(n.Children) != 1+len(n.All("stCondLst")) || len(n.All("stCondLst")) > 1 {
 		return false
 	}
 	for _, child := range list.Children {
@@ -283,8 +350,7 @@ func simpleEffect(n *Node) bool {
 		}
 		b := child.Child("cBhvr")
 		ct := b.Child("cTn")
-		if ct == nil || child.Space != n.Space || b.Child("tgtEl").Child("spTgt") == nil || ct.Attr("presetClass") != "" ||
-			ct.Attr("repeatCount") != "" || ct.Attr("repeatDur") != "" || ct.Attr("autoRev") == "1" || ct.Attr("autoRev") == "true" ||
+		if ct == nil || ct.Space != n.Space || b.Space != n.Space || child.Space != n.Space || b.Child("tgtEl").Child("spTgt") == nil || ct.Attr("presetClass") != "" ||
 			ct.Child("endCondLst") != nil || ct.Child("childTnLst") != nil || ct.Child("iterate") != nil {
 			return false
 		}
@@ -307,14 +373,17 @@ func validStart(s string) bool { return s == OnClick || s == WithPrevious || s =
 
 func behaviorDuration(n *Node) int {
 	var duration int
-	for _, b := range n.Descendants("cBhvr") {
-		duration = max(duration, effectTime(b.Child("cTn"), "dur"))
+	for _, b := range n.Child("childTnLst").Children {
+		duration = max(duration, effectTime(b.Child("cBhvr").Child("cTn"), "dur"))
 	}
 	return duration
 }
 
 func readAnimation(n *Node) Animation {
 	target := n.Child("childTnLst").Find("cBhvr").Child("tgtEl").Child("spTgt")
+	if target == nil {
+		return Animation{}
+	}
 	fx := Animation{source: n, Target: target.Attr("spid"), Start: n.Attr("nodeType"), Delay: effectTime(n.Child("stCondLst").Child("cond"), "delay")}
 	if !validStart(fx.Start) {
 		fx.Start = OnClick
@@ -328,10 +397,20 @@ func readAnimation(n *Node) Animation {
 		fx.Duration = 500
 	}
 	fx.Offset = fx.Delay
+	fx.readClocks(n)
+	if tx := target.Child("txEl").Child("pRg"); tx != nil {
+		start, err1 := strconv.ParseUint(tx.Attr("st"), 10, 31)
+		end, err2 := strconv.ParseUint(tx.Attr("end"), 10, 31)
+		if err1 == nil && err2 == nil && start <= end {
+			fx.ParagraphStart, fx.ParagraphEnd = int(start)+1, int(end)+1
+		}
+	}
 	switch {
 	case n.Find("animMotion") != nil:
 		fx.Kind = "motion"
 		fx.Path = n.Find("animMotion").Attr("path")
+		m := n.Find("animMotion")
+		fx.PathEditable = m.Space == n.Space && m.Parent() == n.Child("childTnLst") && len(n.Descendants("animMotion")) == 1
 	case n.Find("animRot") != nil:
 		fx.Kind = "spin"
 		rot := n.Find("animRot")

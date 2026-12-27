@@ -116,6 +116,63 @@ func (r worksheetSpan) operand() string {
 	return r.coordinates()
 }
 func (r worksheetSpan) String() string { return qualifiedReference(r.sheet, r.coordinates()) }
+
+// Expand a 3-D argument such as Jan:Mar!B2 only in the temporary evaluator.
+// The workbook keeps the endpoints so later inserts remain part of the sum.
+// A sheet span used in arithmetic cannot be replaced by comma-separated args.
+func (c *worksheetCalculation) expandSheetRanges(tokens []efp.Token) ([]efp.Token, bool) {
+	var out []efp.Token
+	var stack []string
+	start := 0
+	for i, t := range tokens {
+		switch t.TSubType {
+		case efp.TokenSubTypeStart:
+			stack = append(stack, functionName(t))
+		case efp.TokenSubTypeStop:
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		case efp.TokenSubTypeRange:
+			name, addr := splitReference(t.TValue)
+			first, last, multi := strings.Cut(name, ":")
+			if !multi {
+				continue
+			}
+			if len(stack) == 0 || i == 0 || i+1 >= len(tokens) ||
+				tokens[i-1].TSubType != efp.TokenSubTypeStart && tokens[i-1].TType != efp.TokenTypeArgument ||
+				tokens[i+1].TSubType != efp.TokenSubTypeStop && tokens[i+1].TType != efp.TokenTypeArgument {
+				return nil, false
+			}
+			switch stack[len(stack)-1] {
+			case "SUM", "PRODUCT", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "STDEV", "STDEVP", "STDEV.S", "STDEV.P", "VAR", "VARP", "VAR.S", "VAR.P":
+			default:
+				return nil, false
+			}
+			a, err1 := c.f.GetSheetIndex(first)
+			b, err2 := c.f.GetSheetIndex(last)
+			if err1 != nil || err2 != nil || a < 0 || b < 0 {
+				return nil, false
+			}
+			out = append(out, tokens[start:i]...)
+			for j := min(a, b); j <= max(a, b); j++ {
+				if len(out) > 8190 {
+					return nil, false
+				}
+				if j != min(a, b) {
+					out = append(out, efp.Token{TType: efp.TokenTypeArgument, TValue: ","})
+				}
+				t.TValue = c.f.GetSheetName(j) + "!" + addr
+				out = append(out, t)
+			}
+			start = i + 1
+		}
+	}
+	if out == nil {
+		return nil, true
+	}
+	return append(out, tokens[start:]...), true
+}
+
 func (r worksheetSpan) coordinates() string {
 	s := r.first.String()
 	if r.multi {

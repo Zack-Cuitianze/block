@@ -57,13 +57,16 @@ func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 	if s.book != nil {
 		if err := s.book.current().canEditCell(csvPoint{row, col}); err != nil {
 			if s.OnNotify != nil {
-				s.OnNotify(err.Error(), "error")
+				s.OnNotify(err.Error(), "warning")
 			}
 			return nil
 		}
 	}
 	g.list.ScrollIntoView(g.cursor)
 	initial := g.editValue(row, col)
+	if s.book != nil && s.book.current().hiddenInput(csvPoint{row, col}) {
+		initial = g.displayValue(row, col)
+	}
 	v.edit = &csvCellEdit{row: row, col: col, original: initial, value: initial, focus: true, version: v.version}
 	return v.edit
 }
@@ -150,6 +153,7 @@ func (g *csvSheet) replacement(snap codeed.Snapshot, e *csvCellEdit) codeed.Edit
 		start--
 	}
 	padding := strings.Repeat(string(g.separator), e.col-max(0, len(fields)-1))
+	padding = g.spillPadding(e.row, snap.Len(), snap.Len() > 0 && snap.Slice(snap.Len()-1, snap.Len()) != "\n") + padding
 	return codeed.Edit{Start: start, End: start, Text: padding + g.encodeField(e.value, false)}
 }
 
@@ -216,6 +220,9 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 	case ui.InputCommand:
 		command = ev.Text
 	case ui.InputKeyDown:
+		if ev.Mods == 0 && g.canSelect != nil && g.navigateProtected(ev.Key) {
+			return true
+		}
 		switch {
 		case ev.Key == ui.KeyZ && ev.Mods == ui.Cmd:
 			command = "undo"
@@ -227,6 +234,12 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 			command = "cut"
 		case (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) && ev.Mods == 0:
 			command = "delete"
+		case ev.Key == ui.KeyTab && (ev.Mods == 0 || ev.Mods == ui.Shift) && s.book != nil && s.book.current().guard != nil:
+			step := 1
+			if ev.Mods == ui.Shift {
+				step = -1
+			}
+			return s.book.current().moveInput(g, step)
 		case ev.Key == ui.KeyF2 && ev.Mods == 0:
 			return s.startCSVEdit(g) != nil || g.editHeader > 0
 		}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,7 @@ type wordGraphic struct {
 	chart, inline bool
 	index         int
 	box           ui.Rect
+	contour       wordContour
 }
 
 // A DrawingML extent is in EMUs (9,525 per DIP at 96 dpi). Pagination
@@ -32,6 +34,7 @@ func wordGraphicFor(n *office.Node, width, z float32) (wordGraphic, bool) {
 	if a := n.Child("anchor"); a != nil {
 		g.frame = a
 		g.inline = false
+		g.contour = wordWrapContour(a)
 	}
 	ext := g.frame.Child("extent")
 	x, y := float32(wordInt(ext, "cx"))/9525, float32(wordInt(ext, "cy"))/9525
@@ -157,12 +160,26 @@ func (w *wordDocument) drawObject(c *ui.Context, s *TabSurface, page *wordPage, 
 		noSize = noSize || n.Attr("noResize") == "1" || n.Attr("noResize") == "true"
 		noMove = noMove || n.Attr("noMove") == "1" || n.Attr("noMove") == "true"
 	}
+	crop := g.crop()
 	el := ui.Box(c).Absolute().ZIndex(2).Label(label)
 	if v := g.frame.Attr("behindDoc"); v == "1" || v == "true" {
 		el.ZIndex(-1)
 	}
 	if editable {
 		el.Role(ui.RoleButton).KeepFocus()
+		if len(g.contour) != 0 {
+			mask := w.pictureAlpha(s.office, g)
+			el.HitTest(func(x, y float32, b ui.Rect) bool {
+				if g.contour.hit(x, y, b) {
+					return true
+				}
+				u, v := crop.X+(x-b.X)/b.W*crop.W, crop.Y+(y-b.Y)/b.H*crop.H
+				if u < 0 || v < 0 || u >= 1 || v >= 1 {
+					return false
+				}
+				return mask == nil || mask.ink(int(u*float32(mask.w)), int(v*float32(mask.h)))
+			})
+		}
 		if !noMove {
 			el.Cursor(ui.CursorGrab)
 			dx, dy, commit := w.drag.update(c, el, w.pointer)
@@ -221,7 +238,15 @@ func (w *wordDocument) drawObject(c *ui.Context, s *TabSurface, page *wordPage, 
 				return
 			}
 			if img := s.office.image(g.node.Part, g.image); img != nil {
-				ui.Image(c, img).Size(r.W, r.H).Fit(ui.Contain)
+				picture := ui.Image(c, img).Size(r.W, r.H).Fit(ui.Contain).IgnoreInput(true)
+				if crop != (ui.Rect{W: 1, H: 1}) {
+					frame.Clip()
+					sw, sh := r.W/crop.W, r.H/crop.H
+					picture.Absolute().Left(-crop.X*sw).Top(-crop.Y*sh).Size(sw, sh).Fit(ui.FillBox)
+				} else if len(g.contour) > 0 {
+					// Match the drawing extent used by the normalized polygon.
+					picture.Fit(ui.FillBox)
+				}
 			} else {
 				ui.Text(c, label).TextColor(theme.Ocean().TextSecondary).FontSize(theme.FontSmall).SingleLine().MaxWidth(r.W)
 			}
@@ -248,10 +273,13 @@ func (g wordGraphic) resize(e *office.Editor, r ui.Rect, z float32) {
 }
 
 func (g wordGraphic) move(e *office.Editor, r ui.Rect, z float32) {
-	g.position(e, r, z, "wrapNone")
+	if g.inline {
+		wordSetWrap(e, g.frame, "wrapNone", nil)
+	}
+	g.position(e, r, z)
 }
 
-func (g wordGraphic) position(e *office.Editor, r ui.Rect, z float32, wrap string) {
+func (g wordGraphic) position(e *office.Editor, r ui.Rect, z float32) {
 	a := g.frame
 	if a.Local == "inline" {
 		// Free placement in Word requires a floating anchor. Rename in place
@@ -264,7 +292,6 @@ func (g wordGraphic) position(e *office.Editor, r ui.Rect, z float32, wrap strin
 			e.SetAttr(a, name, "1")
 		}
 		e.SetAttr(a, "relativeHeight", "251658240")
-		wordSetWrap(e, a, wrap)
 	}
 	e.SetAttr(a, "simplePos", "0")
 	simple := e.Ensure(a, "wp:simplePos", "positionH", "positionV", "extent")
@@ -280,14 +307,89 @@ func (g wordGraphic) position(e *office.Editor, r ui.Rect, z float32, wrap strin
 	place("wp:positionV", r.Y)
 }
 
-func wordSetWrap(e *office.Editor, a *office.Node, wrap string) {
+func wordWrapping(frame *office.Node) *office.Node {
 	for _, key := range []string{"wrapNone", "wrapSquare", "wrapTopAndBottom", "wrapThrough", "wrapTight"} {
-		if key != wrap {
-			e.Delete(a.Child(key))
+		if mode := frame.Child(key); mode != nil {
+			return mode
 		}
 	}
+	return nil
+}
+
+func wordUseContour(mode string) bool {
+	return mode == "wrapTight" || mode == "wrapThrough"
+}
+
+// Keep the selection on the same drawing after a structural save: choosing
+// a wrap mode and then a side should not require finding the picture again.
+func (w *wordDocument) changeWrap(s *TabSurface, g wordGraphic, mode, side string) {
+	i := slices.Index(s.office.selected.Descendants("drawing"), g.node)
+	s.queueOfficeLayout(func(e *office.Editor) {
+		if side != "" {
+			e.SetAttr(g.frame.Child(mode), "wrapText", side)
+			return
+		}
+		if g.inline {
+			g.position(e, w.pickedAt, w.pickedScale)
+		}
+		var outline wordContour
+		if wordUseContour(mode) && len(g.contour) == 0 {
+			outline = g.outline(s.office.pkg)
+		}
+		wordSetWrap(e, g.frame, mode, outline)
+	}, func(content officeContent) {
+		if doc, ok := content.(*wordDocument); ok && i >= 0 && s.office.selected != nil {
+			if drawings := s.office.selected.Descendants("drawing"); i < len(drawings) {
+				doc.picked = drawings[i]
+				doc.pickedAt, doc.pickedScale = w.pickedAt, w.pickedScale
+			}
+		}
+	})
+}
+
+func wordSetWrap(e *office.Editor, a *office.Node, wrap string, outline wordContour) {
+	old := wordWrapping(a)
+	side := "bothSides"
+	if old != nil {
+		if old.Local == wrap {
+			return
+		}
+		if wordUseContour(wrap) && wordUseContour(old.Local) && old.Child("wrapPolygon") != nil {
+			// A rename keeps every point, including user changes and any
+			// extension metadata that Block does not interpret.
+			e.Rename(old, "wp:"+wrap)
+			return
+		}
+		if value := old.Attr("wrapText"); value != "" {
+			side = value
+		}
+		// The child overrides the anchor's distances. Carry these over
+		// when the new wrap method does not permit the same attributes.
+		for _, key := range []string{"distT", "distB", "distL", "distR"} {
+			if value := old.Attr(key); value != "" {
+				e.SetAttr(a, key, value)
+			}
+		}
+		e.Delete(old)
+	}
 	mode := e.Ensure(a, "wp:"+wrap, "docPr", "cNvGraphicFramePr", "graphic")
-	if wrap == "wrapSquare" {
-		e.SetAttr(mode, "wrapText", "bothSides")
+	if wrap == "wrapSquare" || wordUseContour(wrap) {
+		e.SetAttr(mode, "wrapText", side)
+	}
+	if wordUseContour(wrap) {
+		if len(outline) < 3 {
+			outline = wordContour{{}, {X: 1}, {X: 1, Y: 1}, {Y: 1}, {}}
+		}
+		polygon := e.Append(mode, "wp:wrapPolygon")
+		e.SetAttr(polygon, "edited", "0")
+		for i, p := range outline {
+			tag := "wp:lineTo"
+			if i == 0 {
+				tag = "wp:start"
+			}
+			point := e.Append(polygon, tag)
+			e.SetAttr(point, "x", strconv.Itoa(int(math.Round(float64(p.X)*wordWrapGrid))))
+			e.SetAttr(point, "y", strconv.Itoa(int(math.Round(float64(p.Y)*wordWrapGrid))))
+		}
 	}
 }

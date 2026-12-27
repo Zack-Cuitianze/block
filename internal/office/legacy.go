@@ -14,7 +14,17 @@ import (
 
 // ConvertLegacy creates a separate text-only OOXML document. Read only the
 // root OLE streams for the current document, never embedded objects or macros.
-func ConvertLegacy(data []byte, ext string) (out []byte, err error) {
+func ConvertLegacy(data []byte, ext string) ([]byte, error) {
+	return convertLegacy(data, ext, false)
+}
+
+// ConvertLegacyFormatted builds a separate editable OOXML file without
+// launching an external program. Read media only for a formatted copy.
+func ConvertLegacyFormatted(data []byte, ext string) ([]byte, error) {
+	return convertLegacy(data, ext, true)
+}
+
+func convertLegacy(data []byte, ext string, formatted bool) (out []byte, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = nil, errInvalid
@@ -25,30 +35,42 @@ func ConvertLegacy(data []byte, ext string) (out []byte, err error) {
 		return nil, err
 	}
 	parts := make(map[string][]byte)
+	budget := int64(len(data))
 	for _, f := range r.File {
 		if len(f.Path) != 0 {
 			continue
 		}
 		switch f.Name {
 		case "WordDocument", "0Table", "1Table", "PowerPoint Document", "Current User":
+		case "Pictures", "Data":
+			if !formatted {
+				continue
+			}
 		case "EncryptedPackage", "EncryptionInfo":
 			return nil, errInvalid
 		default:
 			continue
 		}
-		if f.Size < 0 || f.Size > int64(len(data)) || parts[f.Name] != nil {
+		if f.Size < 0 || f.Size > budget || parts[f.Name] != nil {
 			return nil, errInvalid
 		}
 		v, err := io.ReadAll(io.LimitReader(f, f.Size))
 		if err != nil || int64(len(v)) != f.Size {
 			return nil, errInvalid
 		}
+		budget -= f.Size
 		parts[f.Name] = v
 	}
 	switch strings.ToLower(ext) {
 	case ".doc":
+		if formatted {
+			return legacyFormattedWord(parts)
+		}
 		return legacyWord(parts)
 	case ".ppt":
+		if formatted {
+			return legacyFormattedPresentation(parts)
+		}
 		return legacyPresentation(parts["Current User"], parts["PowerPoint Document"])
 	}
 	return nil, errInvalid

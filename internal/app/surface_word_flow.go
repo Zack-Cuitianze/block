@@ -16,6 +16,8 @@ type wordFlow struct {
 	page                  *wordPage
 	section               *office.Node
 	sectionNumber, number int
+	total                 int
+	sectionPages          map[int]int
 	running               wordRunning
 	paper                 wordPaper
 	columns               []wordColumn
@@ -29,7 +31,7 @@ type wordFlow struct {
 }
 
 func (w *wordDocument) paginate(s *TabSurface, width, z float32) {
-	w.pages = nil
+	w.hasPageTotals = false
 	w.cache = make(map[wordLineKey]wordLine)
 	w.width = width
 	w.ink, w.zoom, w.epoch = theme.Ocean().Text, z, theme.FontEpoch()
@@ -37,33 +39,43 @@ func (w *wordDocument) paginate(s *TabSurface, width, z float32) {
 	if s.office.find.query != "" {
 		running = w.visibleRunning()
 	}
-	f := wordFlow{doc: w, s: s, number: 1}
-	f.layout(width, z)
-	if f.reflow {
-		// A page-relative picture can be dragged above its source run.
-		// Place its exclusion before reflowing the earlier text. Freeze
-		// the anchors on this pass so they cannot chase their own text.
-		plans := make(map[int][]wordPlacement)
-		for i := range w.pages {
-			if len(w.pages[i].placements) > 0 {
-				plans[i] = w.pages[i].placements
+	var total int
+	var counts map[int]int
+	var plans map[int][]wordPlacement
+	for pass := 0; ; pass++ {
+		w.pages = nil
+		f := wordFlow{doc: w, s: s, number: 1, total: total, sectionPages: counts, fixed: plans}
+		f.layout(width, z)
+		if f.reflow {
+			// A page-relative picture can be dragged above its source run.
+			// Freeze the anchors so they cannot chase their own text.
+			plans = make(map[int][]wordPlacement)
+			for i := range w.pages {
+				if len(w.pages[i].placements) > 0 {
+					plans[i] = w.pages[i].placements
+				}
 			}
 		}
-		w.pages = nil
-		f = wordFlow{doc: w, s: s, number: 1, fixed: plans}
-		f.layout(width, z)
+		total = len(w.pages)
+		counts = make(map[int]int)
+		for i := range w.pages {
+			counts[w.pages[i].folio.section]++
+		}
+		changed := false
+		for i := range w.pages {
+			folio := &w.pages[i].folio
+			changed = changed || folio.total != total || folio.sectionPages != counts[folio.section]
+			folio.total, folio.sectionPages = total, counts[folio.section]
+		}
+		// An uncached NUMPAGES can turn a narrow cell into a two-line
+		// cell. Measure it with the resolved total, allowing a further
+		// pass if that reflow changes pagination. Bound cyclic layouts.
+		if !f.reflow && (!w.hasPageTotals || !changed || pass >= 2) {
+			break
+		}
 	}
 	if s.office.find.query != "" && !slices.Equal(running, w.visibleRunning()) {
 		s.office.find.scanned = ""
-	}
-	counts := make(map[int]int)
-	for i := range w.pages {
-		counts[w.pages[i].folio.section]++
-	}
-	for i := range w.pages {
-		folio := &w.pages[i].folio
-		folio.total = len(w.pages)
-		folio.sectionPages = counts[folio.section]
 	}
 	if s.office.find.open && w.pending == nil {
 		w.pending = s.office.find.match()
@@ -192,25 +204,40 @@ func (f *wordFlow) paragraph(i int) {
 	var from float32
 	for {
 		col := f.columns[f.col]
-		part := wordPiece{row: i, column: col, area: col, start: t.start, offset: from}
-		area, limit := f.clearance()
-		if area.width <= 0 {
-			f.y = limit
-			f.maxY = max(f.maxY, f.y)
-			if limit >= f.limit {
-				f.advance(false)
-			}
+		if f.y >= f.limit {
+			f.advance(false)
 			continue
 		}
-		part.area = area
-		if width != area.width || t.windowEnd > 0 && k > 0 {
+		limit := f.nextFloat()
+		if limit <= f.y {
+			start := t.start
+			if k > 0 {
+				start += lines[k].Start
+			}
+			if br < len(t.breaks) && start-t.start >= t.breaks[br].at {
+				f.advance(t.breaks[br].page)
+				br++
+				continue
+			}
+			next := f.wrapLine(i, start, &anchors)
+			if next < 0 {
+				return
+			}
+			// The final gap may have a different width than the column.
+			// Resume from a source offset, never from an old visual line.
+			t = wordParagraph{start: next}
+			k, br, from, lines, width = 0, 0, 0, nil, -1
+			continue
+		}
+		part := wordPiece{row: i, column: col, area: col, start: t.start, offset: from}
+		if width != col.width || t.windowEnd > 0 && k > 0 {
 			if k > 0 {
 				part.start = t.start + lines[k].Start
 			}
 			part.offset = 0
 			line = f.doc.lineAt(f.s, f.page, part, true)
 			t = line.boxes[0].text
-			k, br, from, lines, width = 0, 0, 0, nil, area.width
+			k, br, from, lines, width = 0, 0, 0, nil, col.width
 		}
 		if len(anchors) == 0 && f.y+line.height-from <= limit+.01 && br == len(t.breaks) {
 			part.height = line.height - from
@@ -271,6 +298,9 @@ func (f *wordFlow) paragraph(i int) {
 // Split a row at a full line in each cell. Different font sizes need
 // different cut positions. A single horizontal clip would bisect glyphs.
 func wordCellEnds(line wordLine, cells int) [][]float32 {
+	if len(line.inner) != 0 {
+		return line.nestedCellEnds(cells)
+	}
 	ends := make([][]float32, cells)
 	for _, b := range line.boxes {
 		t := b.text

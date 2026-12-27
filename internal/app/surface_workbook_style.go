@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/xml"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -15,14 +16,16 @@ import (
 // Styles are a display projection. Formatting still belongs to the original
 // workbook, including formats the grid cannot draw.
 type worksheetStyles struct {
-	faces   []worksheetFace
-	cells   map[uint32]uint16
-	rows    map[int]uint16
-	columns [csvMaxColumns]uint16
+	height, width int
+	faces         []worksheetFace
+	cells         map[uint32]uint16
+	rows          map[int]uint16
+	columns       [csvMaxColumns]uint16
 }
 
 type worksheetFace struct {
 	fill, ink                       ui.Color
+	unlocked, hidden                bool
 	bold, italic, underline, strike bool
 	horizontal, vertical            string
 }
@@ -84,26 +87,31 @@ func worksheetFaceAt(f *excelize.File, id int) worksheetFace {
 // Rows.Columns omits trailing empty cells, even when they have a fill. Read
 // only actual cell references and row/column defaults. Probing the entire
 // rectangle through GetCellStyle would materialize each missing cell.
-func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name string) {
+func (part *workbookSheet) readCellStyles(raw []byte, f *excelize.File) error {
 	if f.Styles == nil || f.Styles.CellXfs == nil || len(f.Styles.CellXfs.Xf) == 0 {
-		return
+		return nil
 	}
 	s := &part.styles
 	s.faces = make([]worksheetFace, min(1<<16, len(f.Styles.CellXfs.Xf)))
-	custom := false
+	custom := part.guard != nil
 	for i := range s.faces {
 		s.faces[i] = worksheetFaceAt(f, i)
+		if part.guard != nil {
+			s.faces[i].unlocked, s.faces[i].hidden = worksheetAccessAt(f, i)
+		}
 		if s.faces[i] != s.faces[0] {
 			custom = true
 		}
 	}
 	if !custom {
-		return
+		return nil
 	}
-	raw, err := worksheetXML(data, f, name)
-	if err != nil {
-		return
+	recordInput := func(id uint16) {
+		if part.guard != nil && !part.guard.NoSelectUnlocked && s.faces[id].unlocked {
+			part.readOnly = false
+		}
 	}
+	recordInput(0)
 	s.cells = make(map[uint32]uint16)
 	s.rows = make(map[int]uint16)
 	d := xml.NewDecoder(bytes.NewReader(raw))
@@ -111,11 +119,14 @@ func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name st
 	var inSheet bool
 	for {
 		token, err := d.RawToken()
+		if err == io.EOF {
+			return nil
+		}
 		if err != nil {
-			return
+			return err
 		}
 		if end, ok := token.(xml.EndElement); ok && end.Name.Local == "sheetData" {
-			return
+			return nil
 		}
 		elem, ok := token.(xml.StartElement)
 		if !ok {
@@ -129,6 +140,7 @@ func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name st
 			}
 			return ""
 		}
+		badStyle := false
 		styleID := func(key string) uint16 {
 			raw := attr(key)
 			if raw == "" {
@@ -136,6 +148,7 @@ func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name st
 			}
 			n, err := strconv.ParseUint(raw, 10, 16)
 			if err != nil || n >= uint64(len(s.faces)) {
+				badStyle = true
 				return 0
 			}
 			return uint16(n)
@@ -145,6 +158,15 @@ func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name st
 			start, _ := strconv.Atoi(attr("min"))
 			end, _ := strconv.Atoi(attr("max"))
 			id := styleID("style")
+			if start > 0 && start <= csvMaxColumns && start <= end {
+				recordInput(id)
+				if s.faces[id].unlocked {
+					s.width = max(s.width, min(end, csvMaxColumns))
+				}
+			}
+			if part.guard != nil && end > csvMaxColumns {
+				part.guard.outside = true
+			}
 			for i := max(1, start); i <= min(end, csvMaxColumns); i++ {
 				s.columns[i-1] = id
 			}
@@ -156,24 +178,58 @@ func (part *workbookSheet) readCellStyles(data []byte, f *excelize.File, name st
 			if n, err := strconv.Atoi(attr("r")); err == nil {
 				r = n - 1
 			}
-			if id := styleID("s"); id != 0 && r >= 0 && r < len(part.saved.rows) {
+			if attr("hidden") == "1" || attr("hidden") == "true" {
+				part.hiddenRows[r] = true
+			}
+			if attr("s") != "" && attr("customFormat") != "0" && attr("customFormat") != "false" && r >= 0 && r < csvMaxRows {
+				id := styleID("s")
+				recordInput(id)
 				s.rows[r] = id
+				if part.guard != nil {
+					if s.faces[id].unlocked {
+						s.height = max(s.height, r+1)
+					} else {
+						part.guard.lockedRowStyle = true
+					}
+				}
 			}
 		case "c":
-			if !inSheet || r < 0 || r >= len(part.saved.rows) {
+			if !inSheet || r < 0 || r >= csvMaxRows {
+				if part.guard != nil {
+					part.guard.outside = true
+				}
 				continue
 			}
 			c++
 			if a := attr("r"); a != "" {
-				x, _, err := excelize.CellNameToCoordinates(a)
-				if err != nil {
+				x, y, err := excelize.CellNameToCoordinates(a)
+				if err != nil || y != r+1 {
+					if part.guard != nil {
+						return worksheetLimit()
+					}
 					continue
 				}
 				c = x - 1
 			}
-			if id := styleID("s"); id != 0 && c >= 0 && c < csvMaxColumns {
+			if part.guard != nil && (c < 0 || c >= csvMaxColumns) {
+				part.guard.outside = true
+			}
+			if c >= 0 && c < csvMaxColumns && attr("s") != "" {
+				// The dimension is optional. Explicitly styled blank cells
+				// can be the only inputs in a protected form.
+				s.height, s.width = max(s.height, r+1), max(s.width, c+1)
+				id := styleID("s")
+				recordInput(id)
+				if part.guard != nil && !s.faces[id].unlocked {
+					// Index exceptions once instead of walking the entire sheet on each redraw.
+					part.guard.lockedRows[r] = true
+					part.guard.lockedColumns[c] = true
+				}
 				s.cells[uint32(r*csvMaxColumns+c)] = id
 			}
+		}
+		if badStyle && part.guard != nil {
+			return worksheetLimit()
 		}
 	}
 }
@@ -182,11 +238,11 @@ func (s *worksheetStyles) face(p csvPoint) worksheetFace {
 	if len(s.faces) == 0 || p.col < 0 || p.col >= csvMaxColumns {
 		return worksheetFace{}
 	}
-	id := s.cells[uint32(p.row*csvMaxColumns+p.col)]
-	if id == 0 {
-		id = s.rows[p.row]
+	id, ok := s.cells[uint32(p.row*csvMaxColumns+p.col)]
+	if !ok {
+		id, ok = s.rows[p.row]
 	}
-	if id == 0 {
+	if !ok {
 		id = s.columns[p.col]
 	}
 	return s.faces[id]

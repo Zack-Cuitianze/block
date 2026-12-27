@@ -251,7 +251,6 @@ func (w *Workspace) bindSurfaceCallbacks(surf *TabSurface) {
 	surf.OnNotify = w.notify
 	surf.OnOpenSiblingVideo = w.openSiblingVideo
 	surf.OnFormatCopy = w.saveFormattedCopy
-	surf.OnConvertWorkbook = w.saveConvertedOffice
 	surf.OnConvertOffice = w.saveConvertedOffice
 	surf.GetVideoPrefs = w.videoPrefs
 	surf.OnVideoPrefsChanged = w.saveVideoPrefs

@@ -48,7 +48,7 @@ type officeView struct {
 	active, next, selected        *office.Node
 	draft                         office.Draft
 	historyStep                   int
-	legacy, playing               bool
+	legacy, textOnly, playing     bool
 	data                          []byte
 	layout                        *officeLayout
 	format                        officeFormatting
@@ -123,23 +123,29 @@ func (v *officeView) image(part, id string) ui.ImageSource {
 	if err != nil {
 		return nil
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 32768 || cfg.Height > 32768 {
+	var bitmap image.Image
+	if strings.EqualFold(filepath.Ext(name), ".wmf") {
+		bitmap = office.MetafilePreview(raw)
+	} else {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 32768 || cfg.Height > 32768 || int64(cfg.Width)*int64(cfg.Height) > 16<<20 {
+			return nil
+		}
+		bitmap, _, err = image.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil
+		}
+	}
+	if bitmap == nil {
 		return nil
 	}
-	pixels := int64(cfg.Width) * int64(cfg.Height)
-	if pixels > 16<<20 {
-		return nil
-	}
-	bitmap, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil
-	}
+	size := bitmap.Bounds().Size()
+	pixels := int64(size.X) * int64(size.Y)
 	// Bound the resident previews, not the number of images in a document.
 	// Leave enough room for the thumbnail rail alongside the current slide.
 	if pixels > 2<<20 {
 		scale := math.Sqrt(float64(2<<20) / float64(pixels))
-		w, h := max(1, int(float64(cfg.Width)*scale)), max(1, int(float64(cfg.Height)*scale))
+		w, h := max(1, int(float64(size.X)*scale)), max(1, int(float64(size.Y)*scale))
 		dst := image.NewRGBA(image.Rect(0, 0, w, h))
 		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), bitmap, bitmap.Bounds(), draw.Src, nil)
 		bitmap, pixels = dst, int64(w)*int64(h)

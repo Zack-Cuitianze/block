@@ -106,11 +106,10 @@ type TabSurface struct {
 	videoPrev, videoNext string
 	videoSiblingsAsked   bool
 	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
-	OnOpenSiblingVideo        func(from *TabSurface, path string)
-	OnConvertWorkbook         func(path string, data []byte)
-	OnFormatCopy              func(*TabSurface, string)
-	converterHelp, converting bool
-	OnConvertOffice           func(path string, data []byte)
+	OnOpenSiblingVideo func(from *TabSurface, path string)
+	OnFormatCopy       func(*TabSurface, string)
+	converting         bool
+	OnConvertOffice    func(*TabSurface)
 	// GetVideoPrefs / OnVideoPrefsChanged persist default video playback preferences.
 	GetVideoPrefs       func() (volume float64, hasVolume bool, muted bool, rate float64, fill bool)
 	OnVideoPrefsChanged func(volume float64, muted bool, rate float64, fill bool)

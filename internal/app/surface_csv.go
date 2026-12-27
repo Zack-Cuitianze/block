@@ -64,6 +64,7 @@ func newCSVView(path string) *csvView {
 
 type csvSheet struct {
 	focused          bool
+	canSelect        func(csvPoint) bool
 	display          map[csvPoint]string // XLSX results only. Source and edit offsets always use rows.
 	separator        byte
 	quoteSeparators  bool
@@ -137,7 +138,11 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 		// format on reopen, especially in a one-column or nonstandard file.
 		next.quoteSeparators = s.book == nil && !v.fixedSeparator && !v.manualSeparator &&
 			(v.separator != defaultCSVSeparator(s.Path) || len(next.columns) == 2)
-		if s.book != nil && (s.Source.ReadOnly || s.book.locked) {
+		if s.book != nil && (s.Source.ReadOnly || s.book.current().guard != nil) {
+			part := s.book.current()
+			if guard := part.guard; guard != nil && (guard.NoSelectLocked || guard.NoSelectUnlocked) {
+				next.canSelect = part.selectionAllowed
+			}
 			for i := range next.columns {
 				next.columns[i].Fixed = true
 			}
@@ -415,6 +420,17 @@ func (s *TabSurface) pasteClipboardCSV(g *csvSheet, svc ui.Services) {
 }
 
 func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
+	if s.book != nil && s.book.current().guard != nil {
+		rows, cols := g.selectedCells()
+		for _, r := range rows {
+			for _, c := range cols {
+				if err := s.book.current().canEditCell(csvPoint{r, c}); err != nil {
+					s.setSourceSaveStatus(err.Error())
+					return
+				}
+			}
+		}
+	}
 	if s.book != nil && s.cutFormula(g, svc) {
 		return
 	}
@@ -469,6 +485,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		g.editHeader = 0
 	}
 	g.arrange()
+	g.enforceCellSelection()
 	s.csvMenus(g, c.Services())
 	g.list.CellsStyle = ui.CellsStyle{Cell: pal.SelectionBG, CellText: pal.SelectionFG, Row: pal.Accent.Alpha(0.05), Stripe: pal.Text.Alpha(0.022)}
 	g.list.HeaderCell = func(cell ui.Element, col int) {
@@ -495,7 +512,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 		var activeBounds ui.Rect
 		hoverRow := -1
-		canDrag := (s.book == nil || !s.book.locked) && !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
+		canDrag := (s.book == nil || s.book.current().guard == nil) && !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
 
 		label := theme.Tr("CSV 表格", "CSV table")
 		if s.book != nil {
@@ -547,6 +564,9 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				s.book.current().paintCell(g, row, col, value, box, text, &pal)
 			}
 		}).Label(label)
+		if g.enforceCellSelection() {
+			c.Invalidate()
+		}
 		if canDrag {
 			old := g.dragTarget
 			g.dragTarget = -1
@@ -619,7 +639,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 					e.submit = false
 					return
 				}
-				if e.tab != 0 {
+				if e.tab != 0 && (s.book == nil || !s.book.current().moveInput(g, e.tab)) {
 					g.moveColumn(e.tab)
 				}
 				if e.refocus || ok && (row != e.row || col != e.col) {
@@ -661,9 +681,24 @@ func (s *TabSurface) csvGrid(c *ui.Context, g *csvSheet, cell func(int, int)) ui
 func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 	pal := theme.Ocean()
 	value, address := "", ""
+	editable := !s.Source.ReadOnly
+	var hint string
 	if row, col, ok := g.activeCell(); ok {
 		address = csvLetter(col) + strconv.Itoa(row+1)
 		value = g.editValue(row, col)
+		if s.book != nil {
+			part, p := s.book.current(), csvPoint{row, col}
+			if part.hiddenInput(p) || !part.selectionAllowed(p) {
+				value = ""
+			}
+			if part.guard != nil && editable {
+				editable = part.formInput(p)
+				hint = theme.Tr("已锁定", "Locked")
+				if editable {
+					hint = theme.Tr("可填写", "Unlocked")
+				}
+			}
+		}
 	}
 	if e := s.csv.edit; e != nil {
 		value = e.value
@@ -682,10 +717,13 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 				}
 				return
 			}
-			if s.book != nil && !s.Source.ReadOnly && g.singleCell() {
+			if hint != "" && width >= 430 {
+				ui.Text(c, hint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			}
+			if s.book != nil && editable && g.singleCell() {
 				s.renderWorksheetList(c, g, g.point())
 			}
-			if !s.Source.ReadOnly && bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "csv-edit", Tooltip: theme.Tr("编辑单元格", "Edit cell")}).Clicked() {
+			if editable && bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "csv-edit", Tooltip: theme.Tr("编辑单元格", "Edit cell")}).Clicked() {
 				s.startCSVEdit(g)
 				c.Invalidate()
 			}

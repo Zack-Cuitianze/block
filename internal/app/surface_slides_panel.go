@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,11 +18,14 @@ import (
 const animationPanelWidth float32 = 246
 
 type slideAnimationPanel struct {
-	open     bool
-	index    int
-	selected string
-	controls [8]bui.DropdownSelectState
-	list     ui.ListState
+	open              bool
+	index             int
+	selected          string
+	pathDrag          slidePathDrag
+	custom, customRow int
+	input             string
+	controls          [12]bui.DropdownSelectState
+	list              ui.ListState
 }
 
 func (a *slideAnimationPanel) dropdownOpen() bool {
@@ -110,6 +114,93 @@ func (a *slideAnimationPanel) choose(c *ui.Context, index int, title, current, p
 		bui.DropdownSelect(c, "ppt-anim-select-"+strconv.Itoa(index), &current, options, &a.controls[index], placeholder)
 	})
 	return current
+}
+
+// Keep presets one click away. An explicit custom choice opens an inline
+// editor, so partial input is never written to the slide on each keystroke.
+func (a *slideAnimationPanel) customChoice(c *ui.Context, index int, title, current, hint string, options []bui.SelectOption) string {
+	label := theme.Tr("自定义秒数…", "Custom seconds…")
+	if index == 1 {
+		label = theme.Tr("编辑路径坐标…", "Edit path coordinates…")
+	}
+	if index == 8 {
+		label = theme.Tr("自定义次数…", "Custom count…")
+	}
+	options = append(options, bui.SelectOption{Value: "custom", Label: label})
+	v := a.choose(c, index, title, current, hint, options)
+	if v == "custom" {
+		a.custom, a.customRow, a.input = index, a.index, current
+		if index != 1 {
+			ms, _ := strconv.Atoi(current)
+			a.input = strconv.FormatFloat(float64(max(0, ms))/1000, 'f', -1, 64)
+		}
+	} else if v != current {
+		a.custom = 0
+		return v
+	}
+	if a.custom != index {
+		return current
+	}
+	var invalid bool
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+		frame, in := bui.TextInput(c, &a.input, bui.TextInputOptions{ID: "ppt-anim-custom-" + strconv.Itoa(index), Label: label, AutoFocus: true})
+		frame.Grow(1).MinWidth(0)
+		value := strings.TrimSpace(a.input)
+		if index == 1 {
+			invalid = len(office.MotionPath(value)) < 2
+		} else {
+			n, err := strconv.ParseFloat(strings.ReplaceAll(value, ",", "."), 64)
+			ms := math.Round(n * 1000)
+			invalid = err != nil || !(ms >= 0 && ms < 3600000) || index != 4 && ms == 0 || n < 0
+			if !invalid {
+				value = strconv.Itoa(int(ms))
+			}
+		}
+		ok := theme.Tr("应用", "Apply")
+		if bui.IconButton(c, icons.Check, bui.IconButtonOptions{ID: "ppt-anim-confirm", Tooltip: ok, Label: ok, Disabled: invalid}).KeepFocus().Clicked() || in.Submitted() && !invalid {
+			current = value
+			a.custom = 0
+			c.Invalidate()
+		}
+		if officeButton(c, "ppt-anim-cancel", icons.Close, theme.Tr("取消", "Cancel")) || in.Focused() && c.Shortcut(0, ui.KeyEscape) {
+			a.custom = 0
+			c.Invalidate()
+		}
+	})
+	if invalid {
+		msg := theme.Tr("请输入小于 3600 的有效数值。", "Enter a valid number below 3600.")
+		if index == 1 {
+			msg = theme.Tr("示例 M 0 0 L 0.2 0 E", "Example M 0 0 L 0.2 0 E")
+		}
+		ui.Text(c, msg).FillWidth().FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary).Wrap()
+	}
+	return current
+}
+
+func (a *slideAnimationPanel) repeatControls(c *ui.Context, fx *office.Animation) {
+	options := []bui.SelectOption{animationOption("0", "不重复", "None")}
+	for _, n := range []int{2, 3, 4, 5, 10} {
+		options = append(options, bui.SelectOption{Value: strconv.Itoa(n * 1000), Label: fmt.Sprintf(theme.Tr("%d 次", "%d times"), n)})
+	}
+	options = append(options, animationOption("-1", "持续循环", "Loop"))
+	value := strconv.Itoa(fx.RepeatCount)
+	label := fmt.Sprintf(theme.Tr("%s 次", "%s times"), strconv.FormatFloat(float64(fx.RepeatCount)/1000, 'f', -1, 64))
+	if fx.RepeatDuration != 0 {
+		value = "duration"
+		label = animationSeconds(fx.RepeatDuration)
+		if fx.RepeatDuration < 0 {
+			label = theme.Tr("持续循环", "Loop")
+		}
+	}
+	if chosen := a.customChoice(c, 8, theme.Tr("重复", "Repeat"), value, label, options); chosen != value {
+		fx.RepeatCount, _ = strconv.Atoi(chosen)
+		fx.RepeatDuration = 0
+	}
+	title := theme.Tr("自动反向", "Auto-reverse")
+	ui.Row(c).FillWidth().Height(theme.HeightControl).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+		ui.Text(c, title).Grow(1).SingleLine().FontSize(theme.FontBody).TextColor(theme.Ocean().TextSecondary)
+		bui.Switch(c, "ppt-anim-reverse", title, &fx.AutoReverse)
+	})
 }
 
 func (w *slideDeck) saveTimeline(s *TabSurface, next []office.Animation, index int) {
@@ -212,7 +303,10 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 				if !t.Editable || !canAdd && len(effects) == 0 {
 					hint := theme.Tr("先在幻灯片中选择一个对象。", "Select an object on the slide.")
 					if !t.Editable {
-						hint = theme.Tr("本页含特殊动画设置，保留原时序，仅供预览。", "Advanced timing is preserved. Preview only.")
+						hint = theme.Tr("保留原动画分组，选择动画可调整时序。", "Select an effect to adjust timing. Original groups are preserved.")
+						if !has || !effects[a.index].TimingEditable {
+							hint = theme.Tr("该动画的原时序仅可预览。", "This timing is available for preview only.")
+						}
 					}
 					ui.Text(c, hint).FillWidth().FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Wrap()
 				}
@@ -257,11 +351,16 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 					}).FillWidth().Height(min(max(80, min(165, height*.26)), float32(len(effects))*theme.HeightCompact))
 					bui.AutoHideScrollbars(c, list)
 				}
-				if has && t.Editable {
+				if a.customRow != a.index {
+					a.custom = 0
+				}
+				if has && (t.Editable || effects[a.index].TimingEditable) {
 					i := a.index
 					fx := effects[i]
 					old := fx
-					fx.Kind = a.choose(c, 0, theme.Tr("效果", "Effect"), fx.Kind, animationName(fx.Kind, options), options)
+					if t.Editable {
+						fx.Kind = a.choose(c, 0, theme.Tr("效果", "Effect"), fx.Kind, animationName(fx.Kind, options), options)
+					}
 					if fx.Kind != old.Kind {
 						fx.Path, fx.Direction = "", ""
 						if fx.Kind == "motion" {
@@ -271,9 +370,12 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 							fx.Duration = 500
 						}
 					}
-					if fx.Kind == "motion" {
-						fx.Path = a.choose(c, 1, theme.Tr("路径", "Path"), fx.Path, theme.Tr("自定义路径", "Custom path"), motionOptions())
-					} else if fx.Kind == "fly" || fx.Kind == "flyOut" || fx.Kind == "wipe" || fx.Kind == "wipeOut" {
+					if fx.Kind == "motion" && (fx.PathEditable || fx.Kind != old.Kind) {
+						fx.Path = a.customChoice(c, 1, theme.Tr("路径", "Path"), fx.Path, theme.Tr("自定义路径", "Custom path"), motionOptions())
+						if points := office.MotionPath(fx.Path); len(points) >= 2 && len(points) <= 128 {
+							ui.Text(c, theme.Tr("拖动幻灯片上的圆点调整路径。", "Drag points on the slide to adjust the path.")).FillWidth().FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Wrap()
+						}
+					} else if t.Editable && (fx.Kind == "fly" || fx.Kind == "flyOut" || fx.Kind == "wipe" || fx.Kind == "wipeOut") {
 						title := theme.Tr("来源", "From")
 						if strings.HasSuffix(fx.Kind, "Out") {
 							title = theme.Tr("去向", "To")
@@ -283,13 +385,24 @@ func (w *slideDeck) renderAnimationPanel(c *ui.Context, s *TabSurface, compact b
 							animationOption("u", "顶部", "Top"), animationOption("d", "底部", "Bottom"),
 						})
 					}
-					fx.Start = a.choose(c, 2, theme.Tr("开始", "Start"), fx.Start, "", []bui.SelectOption{
-						animationOption(office.OnClick, "单击时", "On click"), animationOption(office.WithPrevious, "与上一动画同时", "With previous"), animationOption(office.AfterPrevious, "上一动画之后", "After previous"),
-					})
-					if !strings.HasPrefix(fx.Kind, "appear") {
-						fx.Duration, _ = strconv.Atoi(a.choose(c, 3, theme.Tr("持续时间", "Duration"), strconv.Itoa(fx.Duration), animationSeconds(fx.Duration), animationTimes(false)))
+					if t.Editable {
+						fx.Start = a.choose(c, 2, theme.Tr("开始", "Start"), fx.Start, "", []bui.SelectOption{
+							animationOption(office.OnClick, "单击时", "On click"), animationOption(office.WithPrevious, "与上一动画同时", "With previous"), animationOption(office.AfterPrevious, "上一动画之后", "After previous"),
+						})
+					} else if fx.TriggerEditable {
+						var choices []bui.SelectOption
+						for _, obj := range canvas.objects {
+							choices = append(choices, bui.SelectOption{Value: obj.id, Label: names[obj.id]})
+						}
+						fx.Trigger = a.choose(c, 10, theme.Tr("组触发器", "Trigger"), fx.Trigger, fx.Trigger, choices)
 					}
-					fx.Delay, _ = strconv.Atoi(a.choose(c, 4, theme.Tr("延迟", "Delay"), strconv.Itoa(fx.Delay), animationSeconds(fx.Delay), animationTimes(true)))
+					if !strings.HasPrefix(fx.Kind, "appear") {
+						fx.Duration, _ = strconv.Atoi(a.customChoice(c, 3, theme.Tr("持续时间", "Duration"), strconv.Itoa(fx.Duration), animationSeconds(fx.Duration), animationTimes(false)))
+					}
+					fx.Delay, _ = strconv.Atoi(a.customChoice(c, 4, theme.Tr("延迟", "Delay"), strconv.Itoa(fx.Delay), animationSeconds(fx.Delay), animationTimes(true)))
+					if !strings.HasPrefix(fx.Kind, "appear") {
+						a.repeatControls(c, &fx)
+					}
 					if fx != old {
 						next := slices.Clone(effects)
 						next[i] = fx

@@ -244,7 +244,7 @@ func (s *TabSurface) renderOfficeTools(c *ui.Context) {
 		}
 		tip := theme.Tr("点按文字编辑。选中部分文字后设置格式，未选时作用于整段。Enter 保存，Shift + Enter 换行。", "Click text to edit. Format a selection or the whole paragraph. Enter saves, Shift + Enter inserts a line break.")
 		if v.legacy {
-			tip = legacyCopyMessage()
+			tip = legacyPreviewMessage(v.textOnly)
 		} else if v.pkg.ReadOnly {
 			tip = theme.Tr("已签名、受保护或启用修订的文件仅可查看。", "Signed, protected or tracked documents are read-only.")
 		}

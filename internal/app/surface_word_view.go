@@ -169,9 +169,11 @@ func wordRun(span *ui.Span, r *office.Node) {
 // handles and hit testing. Only the visible pages need to retain glyphs.
 type wordParagraph struct {
 	layout           *ui.TextLayout
+	fieldText        string
 	format           wordFormat
 	graphics         []wordGraphic
 	breaks           []wordBreak
+	clear            map[int]string
 	afterBreak       bool
 	start, windowEnd int
 	extras           []ui.TextInputRange
@@ -193,8 +195,9 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, pap
 	hasRun, hasText := false, false
 	var pending string
 	var fields map[*office.Node]string
+	var fieldText strings.Builder
 	if folio.number > 0 {
-		fields = folio.fields(p)
+		fields = w.fields(folio, p)
 	}
 	extra := func(text string) {
 		result.extras = append(result.extras, ui.TextInputRange{Start: offset, End: offset + wordUnits(text)})
@@ -203,6 +206,9 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, pap
 	add := func(span ui.Span, text string) {
 		if text == "" {
 			return
+		}
+		if fields != nil {
+			fieldText.WriteString(text)
 		}
 		before := offset
 		offset += wordUnits(text)
@@ -288,6 +294,15 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, pap
 					hasText = true
 					begin(span)
 					add(span, text)
+					if n.Local == "br" && offset > start {
+						switch clear := n.Attr("clear"); clear {
+						case "left", "right", "all":
+							if result.clear == nil {
+								result.clear = make(map[int]string)
+							}
+							result.clear[offset-start] = clear
+						}
+					}
 				}
 			case "noBreakHyphen":
 				begin(span)
@@ -313,6 +328,9 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, pap
 					if offset >= start {
 						result.graphics = append(result.graphics, graphic)
 						spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: graphic.box.W, ObjectHeight: graphic.box.H})
+					}
+					if fields != nil {
+						fieldText.WriteString("\uFFFC")
 					}
 					extra("\uFFFC")
 					offset++
@@ -340,6 +358,7 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, pap
 		// An edited, formerly empty w:p may not contain a w:t yet.
 		add(f.span, s.office.text(p))
 	}
+	result.fieldText = fieldText.String()
 	if len(spans) == 0 {
 		add(f.span, " ")
 	}
@@ -491,6 +510,7 @@ func wordUnits(text string) int {
 
 type wordSelection struct {
 	p        *office.Node
+	instance uint64
 	from, to int
 	pressed  bool
 }
@@ -536,23 +556,26 @@ func (w *wordDocument) setCaret(el ui.Element, p *office.Node, t wordParagraph, 
 
 func (sel *wordSelection) selectText(c *ui.Context, s *TabSurface, el ui.Element, p *office.Node, t wordParagraph, offset float32) []ui.Rect {
 	el.Focusable().Cursor(ui.CursorText)
+	// One header node can appear on multiple pages with a different
+	// resolved value. Only the selected instance may handle Copy.
+	id := el.ID()
 	_, _, dragging := el.Dragged()
 	_, _, ended := el.DragEnded()
 	if dragging || ended || el.Pressed() {
 		x, y, _ := el.PointerPosition()
 		at := t.hit(x, y, offset)
-		if sel.p != p || !sel.pressed {
-			*sel = wordSelection{p: p, from: at, pressed: true}
+		if sel.instance != id || sel.p != p || !sel.pressed {
+			*sel = wordSelection{p: p, instance: id, from: at, pressed: true}
 			el.Focus()
 		}
 		sel.to = at
 		if ended {
 			sel.pressed = false
 		}
-	} else if sel.p == p && el.Focused() {
+	} else if sel.instance == id && sel.p == p && el.Focused() {
 		sel.pressed = false
 	}
-	if p != sel.p || sel.from == sel.to {
+	if sel.instance != id || p != sel.p || sel.from == sel.to {
 		return nil
 	}
 	a, b := min(sel.from, sel.to), max(sel.from, sel.to)
@@ -563,10 +586,20 @@ func (sel *wordSelection) selectText(c *ui.Context, s *TabSurface, el ui.Element
 		}
 		// List markers and drawing placeholders have layout offsets but no
 		// corresponding characters in the source text.
-		units := utf16.Encode([]rune(s.office.text(p)))
-		text := utf16.Decode(units[min(t.sourceUnits(a), len(units)):min(t.sourceUnits(b), len(units))])
-		if len(text) > 0 {
-			svc.WriteClipboard(string(text))
+		source := s.office.text(p)
+		from, to := t.sourceUnits(a), t.sourceUnits(b)
+		if t.fieldText != "" {
+			// Generated page numbers have no matching source range, and
+			// their cached text may belong to another page.
+			source, from, to = t.fieldText, a, b
+		}
+		units := utf16.Encode([]rune(source))
+		text := string(utf16.Decode(units[min(from, len(units)):min(to, len(units))]))
+		if t.fieldText != "" {
+			text = strings.ReplaceAll(text, "\uFFFC", "")
+		}
+		if text != "" {
+			svc.WriteClipboard(text)
 		}
 		return true
 	})

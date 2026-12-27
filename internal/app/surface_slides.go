@@ -105,7 +105,34 @@ func (w *slideDeck) reveal(p *office.Node) {
 	}
 }
 
+func (p *slidePage) hidden() bool {
+	switch p.root.Attr("show") {
+	case "0", "false", "off":
+		return true
+	}
+	return false
+}
+
+// Keep slide numbers, search hits and edit targets stable. Only playback
+// traverses the visible subset, including reverse and timed navigation.
+func (w *slideDeck) visiblePage(index, step int) int {
+	for index >= 0 && index < len(w.pages) {
+		if !w.pages[index].hidden() {
+			return index
+		}
+		index += step
+	}
+	return -1
+}
+
 func (w *slideDeck) navigate(c *ui.Context, s *TabSurface, index int) {
+	if s.office.playing && index != w.current {
+		step := 1
+		if index < w.current {
+			step = -1
+		}
+		index = w.visiblePage(index, step)
+	}
 	if index >= 0 && index < len(w.pages) && index != w.current && s.finishOfficeEdit() {
 		s.office.selected = nil
 		w.selectPage(index)
@@ -189,13 +216,13 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 	ui.Row(c.Key("slides-controls")).FillWidth().Shrink(0).Padding(theme.Space4, theme.Space8).
 		Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 		if bui.IconButton(c, icons.ChevronLeft, bui.IconButtonOptions{
-			ID: "slides-prev", Tooltip: theme.Tr("上一张", "Previous slide"), Disabled: w.current == 0,
+			ID: "slides-prev", Tooltip: theme.Tr("上一张", "Previous slide"), Disabled: w.current == 0 || s.office.playing && w.visiblePage(w.current-1, -1) < 0,
 		}).Clicked() {
 			w.navigate(c, s, w.current-1)
 		}
 		ui.Text(c, fmt.Sprintf("%d / %d", w.current+1, len(w.pages))).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 		if bui.IconButton(c, icons.ChevronRight, bui.IconButtonOptions{
-			ID: "slides-next", Tooltip: theme.Tr("下一张", "Next slide"), Disabled: w.current+1 == len(w.pages),
+			ID: "slides-next", Tooltip: theme.Tr("下一张", "Next slide"), Disabled: w.current+1 == len(w.pages) || s.office.playing && w.visiblePage(w.current+1, 1) < 0,
 		}).Clicked() {
 			w.navigate(c, s, w.current+1)
 		}
@@ -233,8 +260,15 @@ func (w *slideDeck) renderRail(c *ui.Context, s *TabSurface) {
 	list := ui.List(c.Key("slides-thumbnails"), &w.rail, len(w.pages), func(i int) {
 		id := "slides-page-" + strconv.Itoa(i+1)
 		ui.Column(c).FillWidth().Padding(theme.Space4, theme.Space6).Children(func() {
+			hidden := w.pages[i].hidden()
+			label := fmt.Sprintf(theme.Tr("第 %d 张幻灯片", "Slide %d"), i+1)
+			number := strconv.Itoa(i + 1)
+			if hidden {
+				label += theme.Tr("，放映时隐藏", ", hidden in slide show")
+				number += theme.Tr("  隐藏", "  Hidden")
+			}
 			button := ui.ButtonBase(c.Key(id)).FillWidth().Padding(theme.Space6).Radius(theme.RadiusSM).Center().
-				Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("第 %d 张幻灯片", "Slide %d"), i+1))
+				Cursor(ui.CursorPointer).Label(label).Disabled(hidden && s.office.playing)
 			bui.ListRowSurface(button, i == w.current, button.Hovered())
 			bui.Probe(button, id)
 			button.Children(func() {
@@ -248,7 +282,7 @@ func (w *slideDeck) renderRail(c *ui.Context, s *TabSurface) {
 					if i == w.current {
 						color = pal.Accent
 					}
-					ui.Text(c, strconv.Itoa(i+1)).FontSize(theme.FontSmall).TextColor(color)
+					ui.Text(c, number).FontSize(theme.FontSmall).TextColor(color)
 				})
 			})
 			if w.editEnabled(s) {

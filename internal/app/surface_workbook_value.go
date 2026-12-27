@@ -119,7 +119,7 @@ func (part *workbookSheet) emptyWorksheetValue(f *excelize.File, sheet, cell str
 	// Empty General cells can acquire a format from unambiguous input.
 	// Respect explicit text and other number formats, including empty fields.
 	if style == nil || style.NumFmt == 0 && (style.CustomNumFmt == nil || strings.EqualFold(*style.CustomNumFmt, "General")) {
-		if raw, format := inferWorksheetFormat(value); format != "" {
+		if raw, format := inferWorksheetFormat(value); format != "" && part.guard == nil {
 			prior, err := f.GetCellStyle(sheet, cell)
 			if err != nil {
 				return nil, err

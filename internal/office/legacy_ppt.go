@@ -97,18 +97,33 @@ func pptDirectory(user, stream []byte) (pptRecord, map[uint32]int, error) {
 	return root, index, nil
 }
 
-type pptBox struct {
-	x, y, w, h int
-	text       string
-	title      bool
-}
-type pptPage struct {
-	outline []pptBox
-	boxes   []pptBox
-	slide   pptRecord
+type pptRect struct{ x, y, w, h int }
+
+type pptText struct {
+	text   string
+	kind   uint32
+	units  int // UTF-16 code units, excluding the implicit last paragraph mark.
+	style  []byte
+	style9 []byte
 }
 
-func (b *pptBox) readText(r pptRecord) error {
+type pptBox struct {
+	pptRect
+	pptText
+	shape *pptShape
+}
+
+type pptPage struct {
+	outline []pptText
+	boxes   []pptBox
+	slide   pptRecord
+	slideID uint32
+	format  *pptFormat
+	layout  pptLayout
+	count   int
+}
+
+func (b *pptText) readText(r pptRecord) error {
 	if b == nil || b.text != "" {
 		return errInvalid
 	}
@@ -119,7 +134,8 @@ func (b *pptBox) readText(r pptRecord) error {
 	if len(r.data)%width != 0 {
 		return errInvalid
 	}
-	chars := make([]uint16, len(r.data)/width)
+	b.units = len(r.data) / width
+	chars := make([]uint16, b.units)
 	for i := range chars {
 		if width == 1 {
 			chars[i] = uint16(r.data[i])
@@ -135,18 +151,24 @@ func (b *pptBox) readText(r pptRecord) error {
 	return err
 }
 
-func pptTitle(r pptRecord) bool {
-	if len(r.data) != 4 {
-		return false
+func pptTextType(r pptRecord) uint32 {
+	if len(r.data) == 4 {
+		return legacyLE.Uint32(r.data)
 	}
-	switch legacyLE.Uint32(r.data) {
-	case 0, 6:
-		return true
-	}
-	return false
+	return 4 // Tx_TYPE_OTHER
 }
 
+func (b pptText) title() bool { return b.kind == 0 || b.kind == 6 }
+
 func legacyPresentation(user, stream []byte) ([]byte, error) {
+	return readPresentation(user, stream, nil)
+}
+
+func legacyFormattedPresentation(parts map[string][]byte) ([]byte, error) {
+	return readPresentation(parts["Current User"], parts["PowerPoint Document"], &pptFormat{pictures: parts["Pictures"]})
+}
+
+func readPresentation(user, stream []byte, format *pptFormat) ([]byte, error) {
 	root, index, err := pptDirectory(user, stream)
 	if err != nil {
 		return nil, err
@@ -172,7 +194,7 @@ func legacyPresentation(user, stream []byte) ([]byte, error) {
 	}
 	var pages []pptPage
 	var page *pptPage
-	var box *pptBox
+	var box *pptText
 	seen := make(map[int]bool)
 	budget := len(stream)
 	err = list.each(func(r pptRecord) error {
@@ -191,16 +213,20 @@ func legacyPresentation(user, stream []byte) ([]byte, error) {
 			if budget < 0 || len(pages) >= 4900 {
 				return errLimit
 			}
-			pages = append(pages, pptPage{slide: slide})
+			pages = append(pages, pptPage{slide: slide, slideID: legacyLE.Uint32(r.data[12:]), format: format})
 			page, box = &pages[len(pages)-1], nil
 		case 3999: // TextHeaderAtom
 			if page == nil || len(page.outline) >= 8 {
 				return errInvalid
 			}
-			page.outline = append(page.outline, pptBox{title: pptTitle(r)})
+			page.outline = append(page.outline, pptText{kind: pptTextType(r)})
 			box = &page.outline[len(page.outline)-1]
 		case 4000, 4008: // TextCharsAtom, TextBytesAtom
 			return box.readText(r)
+		case 4001: // StyleTextPropAtom belongs to this text body, not the slide.
+			if box != nil {
+				box.style = r.data
+			}
 		}
 		return nil
 	})
@@ -210,42 +236,91 @@ func legacyPresentation(user, stream []byte) ([]byte, error) {
 	if len(pages) == 0 {
 		return nil, errInvalid
 	}
+	if format != nil {
+		if err := format.read(root, index, stream, budget, pages); err != nil {
+			return nil, err
+		}
+	}
 	hasText := false
 	for i := range pages {
 		page := &pages[i]
-		if err := page.drawing(page.slide, 0); err != nil {
+		if err := page.drawing(page.slide, &page.boxes, 0); err != nil {
 			return nil, err
 		}
 		for _, b := range page.outline {
 			if b.text != "" {
-				page.boxes = append(page.boxes, b)
+				page.boxes = append(page.boxes, pptBox{pptText: b})
 			}
 		}
 		hasText = hasText || len(page.boxes) > 0
 	}
-	if !hasText {
+	if format == nil && !hasText {
 		return nil, ErrNoSlideText
 	}
 	return legacyPPTX(pages, width, height)
 }
 
-func (page *pptPage) drawing(r pptRecord, depth int) error {
+func (page *pptPage) drawing(r pptRecord, out *[]pptBox, depth int) error {
 	if depth > 64 {
 		return errLimit
 	}
+	leader := r.kind == 0xf003
 	return r.each(func(child pptRecord) error {
 		switch child.kind {
 		case 1036, 0xf002, 0xf003: // Drawing, OfficeArtDgContainer, OfficeArtSpgrContainer
-			return page.drawing(child, depth+1)
+			return page.drawing(child, out, depth+1)
 		case 0xf004: // OfficeArtSpContainer
-			return page.shape(child)
+			b, err := page.shape(child)
+			if err != nil {
+				return err
+			}
+			if page.format != nil {
+				s := b.shape
+				if s.flags&8 != 0 { // fDeleted
+					return nil
+				}
+				if s.flags&0x400 != 0 { // fBackground
+					page.layout.background = s.props
+					return nil
+				}
+				if page.layout.template && s.placeholder {
+					page.layout.placeholders[s.id] = b
+					if s.placement >= 7 && s.placement <= 9 {
+						page.layout.fields[s.placement-7] = b
+					}
+					return nil
+				}
+				if leader && s.flags&1 != 0 { // The root group has no page anchor.
+					leader = false
+					if b.w > 0 && b.h > 0 && s.group.w > 0 && s.group.h > 0 {
+						*out = append(*out, b)
+						out = &s.children
+					}
+					return nil
+				}
+				leader = false
+			}
+			if b.text != "" || page.format != nil && b.shape.visible() {
+				if page.count >= 10000 {
+					return errLimit
+				}
+				page.count++
+				*out = append(*out, b)
+			}
+		default:
+			if page.format != nil || child.kind == 1017 {
+				page.layout.read(child)
+			}
 		}
 		return nil
 	})
 }
 
-func (page *pptPage) shape(r pptRecord) error {
-	var b pptBox
+func (page *pptPage) shape(r pptRecord) (pptBox, error) {
+	b := pptBox{pptText: pptText{kind: 4}}
+	if page.format != nil {
+		b.shape = &pptShape{}
+	}
 	err := r.each(func(child pptRecord) error {
 		switch child.kind {
 		case 0xf010: // SmallRectStruct or RectStruct, in master units.
@@ -272,25 +347,28 @@ func (page *pptPage) shape(r pptRecord) error {
 					if i < 0 || i >= len(page.outline) || b.text != "" {
 						return errInvalid
 					}
-					b.text, b.title = page.outline[i].text, page.outline[i].title
+					b.pptText = page.outline[i]
 					page.outline[i].text = ""
 				case 3999:
-					b.title = pptTitle(text)
+					b.kind = pptTextType(text)
 				case 4000, 4008:
 					return b.readText(text)
+				case 4001:
+					b.style = text.data
 				}
 				return nil
 			})
+		default:
+			if b.shape != nil {
+				return b.shape.read(child, &b.pptRect)
+			}
 		}
 		return nil
 	})
-	if err == nil && b.text != "" {
-		if len(page.boxes) >= 10000 {
-			return errLimit
-		}
-		page.boxes = append(page.boxes, b)
+	if b.shape != nil && len(b.style9) == 0 {
+		b.style9 = b.shape.style9
 	}
-	return err
+	return b, err
 }
 
 // A presentation stores slide and text box geometry in 576ths of an inch.

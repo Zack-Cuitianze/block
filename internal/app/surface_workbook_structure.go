@@ -44,7 +44,8 @@ func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error
 
 func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from int) error {
 	b := s.book
-	if b == nil || b.locked || op != "create" && (s.Source.ReadOnly || b.current().readOnly) {
+	tab := op == "create" || op == "delete" || op == "rename"
+	if b == nil || tab && b.locked || op != "create" && (s.Source.ReadOnly || b.current().readOnly || tab && b.current().guard != nil || !tab && !b.current().axisAllowed(op, index)) {
 		return errors.New(theme.Tr("此工作簿或工作表受保护。", "Workbook or worksheet is protected."))
 	}
 	if err := s.saveSource(); err != nil {
@@ -119,7 +120,10 @@ func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from in
 	if err != nil {
 		return err
 	}
-	data := out.Bytes()
+	data, err := b.keepProtection(out.Bytes())
+	if err != nil {
+		return err
+	}
 	if op == "rename" || op == "delete" {
 		data, err = adjustWorkbookReferences(data, b.active, target)
 		if err != nil {
@@ -233,7 +237,7 @@ func unsafeWorksheetAxis() error {
 	return errors.New(theme.Tr("此工作簿包含引用或复杂结构，请在 Excel 中调整行列。", "Adjust rows or columns of this workbook in Excel to preserve references and layout."))
 }
 
-var complexWorksheet = regexp.MustCompile(`<(?:[\w.-]+:)?(?:mergeCell|hyperlink|conditionalFormatting|autoFilter|sheetProtection|drawing|legacyDrawing|extLst|rowBreaks|colBreaks|protectedRange)\b|\bhidden="(?:1|true)"`)
+var complexWorksheet = regexp.MustCompile(`<(?:[\w.-]+:)?(?:mergeCell|hyperlink|conditionalFormatting|autoFilter|drawing|legacyDrawing|extLst|rowBreaks|colBreaks|protectedRange)\b|\bhidden="(?:1|true)"`)
 
 func (s *TabSurface) restoreWorkbook(redo bool) error {
 	b := s.book
@@ -279,7 +283,7 @@ func (s *TabSurface) restoreWorkbook(redo bool) error {
 
 func (s *TabSurface) replaceWorkbook(next *workbookView, redo, newEdit bool) error {
 	b := s.book
-	prior := &workbookView{data: b.data, active: b.active, names: b.names, sheets: b.sheets, locked: b.locked, positions: b.positions}
+	prior := &workbookView{data: b.data, active: b.active, names: b.names, sheets: b.sheets, locked: b.locked, guards: b.guards, positions: b.positions}
 	if err := s.writeWorkbookBytes(next.data); err != nil {
 		return err
 	}
@@ -534,9 +538,7 @@ func (part *workbookSheet) readRestrictions(data []byte, f *excelize.File, name 
 	if err := part.readValidations(f, name, raw); err != nil {
 		return err
 	}
-	// GetSheetProtection also returns a zero value when every permission is
-	// disabled. Treat any remaining protection record as read-only.
-	if !bytes.Contains(raw, []byte("sheetProtection")) && !bytes.Contains(raw, []byte("shared")) && !bytes.Contains(raw, []byte("array")) && !bytes.Contains(raw, []byte("dataTable")) {
+	if !bytes.Contains(raw, []byte("shared")) && !bytes.Contains(raw, []byte("array")) && !bytes.Contains(raw, []byte("dataTable")) {
 		return nil
 	}
 	dec := xml.NewDecoder(bytes.NewReader(raw))
@@ -552,10 +554,7 @@ func (part *workbookSheet) readRestrictions(data []byte, f *excelize.File, name 
 		if !ok {
 			continue
 		}
-		if elem.Name.Local == "sheetProtection" {
-			part.readOnly, part.state.ReadOnly = true, true
-			return nil
-		}
+
 		// Excelize clears an entire shared formula when its first cell is edited.
 		if elem.Name.Local != "f" {
 			continue
@@ -571,6 +570,9 @@ func (part *workbookSheet) readRestrictions(data []byte, f *excelize.File, name 
 			span, err := worksheetBounds(start, end)
 			if err != nil {
 				return err
+			}
+			if part.isDynamicSpill(span) {
+				continue
 			}
 			part.grouped = append(part.grouped, span)
 		}

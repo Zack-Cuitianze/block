@@ -26,6 +26,9 @@ func (g *csvSheet) displayValue(row, col int) string {
 
 func (g *csvSheet) editValue(row, col int) string {
 	if v := g.value(row, col); strings.HasPrefix(v, "=") {
+		if g.display != nil {
+			return prettySpillFormula(v)
+		}
 		return v
 	}
 	return g.displayValue(row, col)
@@ -37,38 +40,22 @@ var worksheetString = regexp.MustCompile(`"(?:[^"]|"")*"`)
 var externalFormula = regexp.MustCompile(`(?i)(?:\b(?:WEBSERVICE|HYPERLINK|RTD|DDE|CALL|REGISTER\.ID|IMAGE|STOCKHISTORY)\s*\(|\||\][^!(),+*/]*!)`)
 
 func parseWorksheetFormula(expression string) (worksheetFormula, error) {
-	expression = strings.TrimSpace(expression)
+	expression = worksheetSpillReferences(strings.TrimSpace(expression))
 	if externalFormula.MatchString(worksheetString.ReplaceAllString(expression, "")) {
 		return "", errors.New(theme.Tr("不支持引用外部工作簿或在线资源。", "External workbooks and online resources are unsupported."))
 	}
 	if worksheetFormulaTooLong(expression) {
 		return "", worksheetFormulaLimit()
 	}
-	tokens := worksheetTokens(expression)
-	if len(tokens) == 0 {
+	if len(worksheetTokens(expression)) == 0 {
 		return "", errors.New(theme.Tr("公式不完整，请检查运算符、引号和括号。", "Check the formula’s operators, quotes and parentheses."))
 	}
 	// Excel stores newer worksheet functions in the _xlfn namespace. Add it
 	// only to newly typed calls, never to string literals or an existing XML
 	// expression read from the workbook.
-	prefix := false
-	for i, t := range tokens {
-		if t.TType != efp.TokenTypeFunction || t.TSubType != efp.TokenSubTypeStart {
-			continue
-		}
-		switch strings.ToUpper(t.TValue) {
-		case "ARRAY", "ARRAYROW":
-			return worksheetFormula(expression), nil
-		case "XLOOKUP", "XMATCH", "LET", "IFS", "SWITCH", "MAXIFS", "MINIFS", "CONCAT", "TEXTJOIN", "TEXTBEFORE", "TEXTAFTER", "IFNA", "FORECAST.LINEAR":
-			tokens[i].TValue = "_xlfn." + strings.ToUpper(t.TValue)
-			prefix = true
-		}
-	}
-	if prefix && !strings.Contains(expression, "@") {
-		expression = formulaText(tokens)
-		if worksheetFormulaTooLong(expression) {
-			return "", worksheetFormulaLimit()
-		}
+	expression = storedWorksheetFormula(expression)
+	if worksheetFormulaTooLong(expression) {
+		return "", worksheetFormulaLimit()
 	}
 	return worksheetFormula(expression), nil
 }
@@ -91,6 +78,7 @@ func worksheetTokens(expression string) (tokens []efp.Token) {
 	if expression == "" || len(expression) > 8192*4 || strings.HasPrefix(expression, "=") {
 		return nil
 	}
+	expression = worksheetSpillReferences(expression)
 	p := efp.ExcelParser()
 	tokens = p.Parse("=" + expression)
 	if len(tokens) == 0 || p.InString || p.InPath || p.InRange {
@@ -186,15 +174,19 @@ func newWorksheetCalculation(f *excelize.File) *worksheetCalculation {
 }
 
 func (part *workbookSheet) calculate(calc *worksheetCalculation) {
+	if len(part.formulas) == 0 && len(part.spills) == 0 {
+		return
+	}
+	part.showSpills(calc)
 	if len(part.formulas) == 0 {
 		return
 	}
 	// Visit cells in sheet order, so hitting the calculation budget never
 	// changes which results appear between redraws or reopens.
 	for row, values := range part.saved.rows {
-		for col, value := range values {
+		for col := range values {
 			p := csvPoint{row, col}
-			if !strings.HasPrefix(value, "=") || !part.formulas[p] {
+			if _, array := part.spills[p]; array || !part.formulas[p] {
 				continue
 			}
 			cell, _ := excelize.CoordinatesToCellName(col+1, row+1)
@@ -207,14 +199,16 @@ func (part *workbookSheet) calculate(calc *worksheetCalculation) {
 type worksheetRef struct{ sheet, cell string }
 
 type worksheetCalculation struct {
-	cache     *worksheetCacheCheck
-	scratch   string
-	f         *excelize.File
-	checked   map[worksheetRef]bool
-	remaining int
-	names     map[worksheetRef]string
-	tables    map[string]worksheetTable
-	used      map[string]worksheetAddress
+	spill           *worksheetSpillPlan
+	preservedSpills map[worksheetRef]bool
+	cache           *worksheetCacheCheck
+	scratch         string
+	f               *excelize.File
+	checked         map[worksheetRef]bool
+	remaining       int
+	names           map[worksheetRef]string
+	tables          map[string]worksheetTable
+	used            map[string]worksheetAddress
 }
 
 func (calc *worksheetCalculation) result(sheet, cell string) (shown string) {
@@ -310,7 +304,7 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 	if len(tokens) == 0 {
 		return "", false
 	}
-	changed, arrays := false, false
+	changed, arrays, spillError := false, false, false
 	for _, t := range tokens {
 		if t.TType == efp.TokenTypeFunction && t.TSubType == efp.TokenSubTypeStart {
 			name := functionName(t)
@@ -327,6 +321,15 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 		tokens = lowerWorksheetCalls(tokens, nil, &limit)
 		if len(tokens) == 0 {
 			return "", false
+		}
+	}
+	if strings.Contains(expr, "!") && strings.Contains(expr, ":") {
+		expanded, ok := calc.expandSheetRanges(tokens)
+		if !ok {
+			return "", false
+		}
+		if expanded != nil {
+			tokens, changed = expanded, true
 		}
 	}
 	var functions []string
@@ -432,17 +435,49 @@ func (calc *worksheetCalculation) prepare(ref worksheetRef, expr string, depth i
 		if x2 < x || y2 < y || int64(x2-x+1)*int64(y2-y+1) > int64(calc.remaining) {
 			return "", false
 		}
+		calc.resolveSpillInputs(sheet, y2, x2, depth)
 		for row := y; row <= y2; row++ {
 			for col := x; col <= x2; col++ {
 				cell, _ := excelize.CoordinatesToCellName(col, row)
-				if !calc.local(worksheetRef{sheet, cell}, depth+1) {
+				target := worksheetRef{sheet, cell}
+				if calc.spill != nil && calc.spill.projected[target].kind == 'e' {
+					spillError = true
+					continue
+				}
+				if !calc.local(target, depth+1) {
 					return "", false
+				}
+				if calc.spill != nil && calc.spill.projected[target].kind == 'e' {
+					spillError = true
 				}
 			}
 		}
 	}
 	if calc.cache != nil {
 		return expr, true
+	}
+	if spillError {
+		// The scalar engine silently ignores error cells inside aggregates.
+		// Resolve a supported consumer with typed operands, including IFERROR.
+		for _, t := range tokens {
+			if t.TType == efp.TokenTypeFunction && t.TSubType == efp.TokenSubTypeStart && !nativeArrayCall(functionName(t)) {
+				return "", false
+			}
+		}
+		a := calc.arrayEval(ref, tokens, depth+1)
+		if len(a.cells) != 1 {
+			return "", false
+		}
+		v := a.cells[0]
+		if v.kind == 'e' {
+			if original, _ := calc.f.GetCellFormula(ref.sheet, ref.cell); original == expr {
+				calc.spill.projected[ref] = v
+			}
+		}
+		if v.kind == 'e' || v.kind == 's' {
+			return `"` + strings.ReplaceAll(v.text, `"`, `""`) + `"`, true
+		}
+		return v.text, v.text != ""
 	}
 	expanded, ok := lowerWorksheetArrays(tokens)
 	if !ok {
@@ -507,7 +542,7 @@ func (c *worksheetCalculation) usedExtent(sheet string) worksheetAddress {
 }
 
 func functionName(t efp.Token) string {
-	return strings.TrimPrefix(strings.ToUpper(t.TValue), "_XLFN.")
+	return strings.TrimPrefix(strings.TrimPrefix(strings.ToUpper(t.TValue), "_XLFN."), "_XLWS.")
 }
 
 // LET uses lexical scope. Expand once within a token budget so a sequence
@@ -810,6 +845,9 @@ func (b *workbookView) invalidateChangedResults(f *excelize.File, next *csvSheet
 	check := worksheetCacheCheck{b.active, b.current().saved, next}
 	calc := newWorksheetCalculation(f)
 	calc.cache = &check
+	if err := b.clearSpillChildren(f, calc); err != nil {
+		return err
+	}
 	links, err := workbookLinks(b.data)
 	if err != nil {
 		return err
@@ -832,7 +870,7 @@ func (b *workbookView) invalidateChangedResults(f *excelize.File, next *csvSheet
 		}
 		err = visitWorkbookFormulas(raw, func(cell, expr string, grouped bool) error {
 			ref := worksheetRef{sheet, cell}
-			if check.changed(ref) {
+			if check.changed(ref) || calc.preservedSpills[ref] {
 				return nil
 			}
 			old, err := f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})

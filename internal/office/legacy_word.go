@@ -2,16 +2,23 @@ package office
 
 import (
 	"fmt"
-	"unicode/utf16"
-
 	"strings"
+	"unicode/utf16"
 
 	"golang.org/x/text/encoding/charmap"
 )
 
+func legacyWord(parts map[string][]byte) ([]byte, error) {
+	return convertLegacyWord(parts, false)
+}
+
+func legacyFormattedWord(parts map[string][]byte) ([]byte, error) {
+	return convertLegacyWord(parts, true)
+}
+
 // MS-DOC 2.4.1. The FIB's main-story character count excludes headers,
 // annotations, footnotes and text-box stories that follow it in the piece table.
-func legacyWord(parts map[string][]byte) ([]byte, error) {
+func convertLegacyWord(parts map[string][]byte, formatted bool) ([]byte, error) {
 	doc := parts["WordDocument"]
 	le := legacyLE
 	if len(doc) < 426 || le.Uint16(doc) != 0xa5ec || le.Uint16(doc[2:]) < 0xc1 ||
@@ -44,11 +51,15 @@ func legacyWord(parts map[string][]byte) ([]byte, error) {
 		return nil, errInvalid
 	}
 	clx := table[start : start+size]
+	w := docReader{doc: doc, table: table, data: parts["Data"]}
 	// CLX starts with optional property records, followed by one Pcdt.
 	for len(clx) >= 3 && clx[0] == 1 {
 		skip := 3 + int(le.Uint16(clx[1:]))
 		if skip > len(clx) {
 			return nil, errInvalid
+		}
+		if formatted && len(w.prcs) < 1<<15 {
+			w.prcs = append(w.prcs, clx[3:skip])
 		}
 		clx = clx[skip:]
 	}
@@ -61,6 +72,9 @@ func legacyWord(parts map[string][]byte) ([]byte, error) {
 	if le.Uint32(positions) != 0 {
 		return nil, errInvalid
 	}
+	if formatted && pieces > maxNodes {
+		return nil, errLimit
+	}
 	chars := make([]uint16, 0, count)
 	for i := 0; i < pieces && len(chars) < count; i++ {
 		end := min(count, int(le.Uint32(positions[4*(i+1):])))
@@ -70,7 +84,9 @@ func legacyWord(parts map[string][]byte) ([]byte, error) {
 		}
 		fc := le.Uint32(desc[8*i+2:])
 		off := int(fc & 0x3fffffff)
+		step := 2
 		if fc&0x40000000 != 0 {
+			step = 1
 			if off%2 != 0 {
 				return nil, errInvalid
 			}
@@ -94,78 +110,163 @@ func legacyWord(parts map[string][]byte) ([]byte, error) {
 				chars = append(chars, le.Uint16(doc[off+2*j:]))
 			}
 		}
+		if formatted && n > 0 {
+			w.pieces = append(w.pieces, docPiece{end - n, end, off, step, le.Uint16(desc[8*i+6:])})
+		}
 	}
 	if len(chars) != count {
 		return nil, errInvalid
 	}
 	var a legacyArchive
 	var rels strings.Builder
+	w.chars = chars
+	if formatted {
+		// The text-only copy explicitly excludes text boxes and macro stories.
+		// Never quietly discard a story in the formatted copy.
+		if starts[3] != starts[4] || le.Uint32(doc[100:]) != 0 || le.Uint32(doc[104:]) != 0 {
+			return nil, errInvalid
+		}
+		if err := w.loadFormatting(); err != nil {
+			return nil, err
+		}
+		if err := w.readPageFields(16, 0, starts[1]); err != nil {
+			return nil, err
+		}
+		if err := w.readPageFields(17, starts[2], starts[3]); err != nil {
+			return nil, err
+		}
+		if err := w.readAnchors(starts[1], starts[2], starts[3]); err != nil {
+			return nil, err
+		}
+	}
 	refs := make(map[int]string)
 	for i, notes := range []struct {
 		kind         string
 		field, story int
-	}{{"footnote", 2, 1}, {"endnote", 46, 5}} {
+	}{{"footnote", 2, 1}, {"endnote", 46, 5}, {"comment", 4, 4}} {
+		if notes.kind == "comment" && !formatted {
+			continue
+		}
 		first, last := starts[notes.story], starts[notes.story+1]
 		if first == last {
 			continue
 		}
-		field := 154 + 8*notes.field
-		if field+16 > len(doc) {
-			return nil, errInvalid
-		}
-		notesXML, err := legacyNotes(notes.kind, chars[first:last], doc[field:field+16], table, refs, starts[1])
+		notesXML, err := w.notes(notes.kind, notes.field, first, last, refs, starts[1])
 		if err != nil {
 			return nil, err
 		}
 		name := notes.kind + "s"
 		a.add("word/"+name+".xml", "wordprocessingml."+name, notesXML)
+		w.finishPart(&a, name, nil)
 		rels.WriteString(legacyRel(i+1, name, name+".xml"))
 	}
-	if rels.Len() != 0 {
-		a.add("word/_rels/document.xml.rels", "", legacyRels(rels.String()))
+	section, ns := "<w:sectPr/>", legacyWordNS
+	if formatted {
+		var err error
+		section, err = w.sections(&a, &rels, starts[1], starts[2], starts[3])
+		if err != nil {
+			return nil, err
+		}
+		ns += docDrawingNS
 	}
-	body, err := legacyWordText(chars[:starts[1]], refs)
+	body, err := w.render(0, starts[1], refs)
 	if err != nil {
 		return nil, err
 	}
-	a.add("word/document.xml", "wordprocessingml.document.main", `<w:document`+legacyWordNS+`><w:body>`+body+`<w:sectPr/></w:body></w:document>`)
+	if len(w.lists) > 0 {
+		numbering, err := w.numbering()
+		if err != nil {
+			return nil, err
+		}
+		a.add("word/numbering.xml", "wordprocessingml.numbering", numbering)
+		rels.WriteString(legacyRel(5, "numbering", "numbering.xml"))
+	}
+	a.add("word/document.xml", "wordprocessingml.document.main", `<w:document`+ns+`><w:body>`+body+section+`</w:body></w:document>`)
+	w.finishPart(&a, "document", &rels)
+	w.addImages(&a)
 	return a.finish("word/document.xml")
 }
 
 const legacyWordNS = ` xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
 
+func (w *docReader) render(first, last int, refs map[int]string) (string, error) {
+	if len(w.pieces) == 0 {
+		return legacyWordText(w.chars[first:last], refs)
+	}
+	return w.story(first, last, refs)
+}
+
 // PlcffndRef/PlcfendRef associate each main-story reference with a range in
 // the separate notes story. Its final extra sentinel is not another note.
-func legacyNotes(kind string, chars []uint16, fields, table []byte, refs map[int]string, mainSize int) (string, error) {
-	read := func(fc []byte) []byte {
-		off, n := int(legacyLE.Uint32(fc)), int(legacyLE.Uint32(fc[4:]))
-		if n < 0 || off < 0 || off > len(table)-n {
-			return nil
-		}
-		return table[off : off+n]
+func (w *docReader) notes(kind string, field, first, last int, refs map[int]string, mainSize int) (string, error) {
+	positions, err := w.field(field)
+	if err != nil {
+		return "", err
 	}
-	positions, ranges := read(fields), read(fields[8:])
-	n := (len(positions) - 4) / 6
-	if n <= 0 || len(positions) != 6*n+4 || len(ranges) != 4*(n+2) || legacyLE.Uint32(ranges) != 0 {
+	ranges, err := w.field(field + 1)
+	if err != nil {
+		return "", err
+	}
+	stride := 6 // CP and FRD
+	if kind == "comment" {
+		stride = 34 // CP and ATRDPre10
+	}
+	n := (len(positions) - 4) / stride
+	if n <= 0 || len(positions) != stride*n+4 || len(ranges) != 4*(n+2) || legacyLE.Uint32(ranges) != 0 {
 		return "", errInvalid
 	}
+	var comments []string
+	if kind == "comment" {
+		comments, err = w.commentAttrs(positions[4*(n+1):], mainSize)
+		if err != nil {
+			return "", err
+		}
+	}
 	var b strings.Builder
-	b.WriteString("<w:" + kind + "s" + legacyWordNS + ">")
+	ns := legacyWordNS
+	if len(w.pieces) > 0 {
+		ns += docDrawingNS
+		// Only trailing guard paragraphs may follow the final referenced note.
+		end := docU32(ranges[4*n:])
+		if end < 0 || end > last-first {
+			return "", errInvalid
+		}
+		for _, c := range w.chars[first+end : last] {
+			if c != '\r' {
+				return "", errInvalid
+			}
+		}
+	}
+	b.WriteString("<w:" + kind + "s" + ns + ">")
 	for i := range n {
 		if b.Len() > maxXML {
 			return "", errLimit
 		}
 		pos := int(legacyLE.Uint32(positions[4*i:]))
 		from, to := int(legacyLE.Uint32(ranges[4*i:])), int(legacyLE.Uint32(ranges[4*i+4:]))
-		if pos < 0 || pos >= mainSize || refs[pos] != "" || from < 0 || to <= from || to > len(chars) {
+		if pos < 0 || pos >= mainSize || refs[pos] != "" || from < 0 || to <= from || to > last-first {
 			return "", errInvalid
 		}
-		refs[pos] = fmt.Sprintf(`<w:%sReference w:id="%d"/>`, kind, i+1)
-		note, err := legacyWordText(chars[from:to], map[int]string{0: "<w:" + kind + "Ref/>"})
+		marker, attrs, custom := "<w:"+kind+"Ref/>", "", ""
+		if kind == "comment" {
+			if w.chars[pos] != 5 {
+				return "", errInvalid
+			}
+			marker, attrs = "<w:annotationRef/>", comments[i]
+		} else if len(w.pieces) > 0 && docU16(positions[4*(n+1)+2*i:]) == 0 && w.chars[pos] != 2 {
+			// The custom mark is already present in both stories.
+			marker, custom = "", ` w:customMarkFollows="1"`
+		}
+		refs[pos] = fmt.Sprintf(`<w:%sReference w:id="%d"%s/>`, kind, i+1, custom)
+		var marks map[int]string
+		if marker != "" {
+			marks = map[int]string{0: marker}
+		}
+		note, err := w.render(first+from, first+to, marks)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, `<w:%s w:id="%d">%s</w:%s>`, kind, i+1, note, kind)
+		fmt.Fprintf(&b, `<w:%s w:id="%d"%s>%s</w:%s>`, kind, i+1, attrs, note, kind)
 	}
 	b.WriteString("</w:" + kind + "s>")
 	return b.String(), nil

@@ -27,8 +27,10 @@ type wordDocument struct {
 	body                   *office.Node
 	pages                  []wordPage
 	cache                  map[wordLineKey]wordLine
+	alpha                  map[string]*wordAlpha
 	running                map[string][]int
 	even, mirror           bool
+	hasPageTotals          bool
 	editNode               *office.Node
 	caretNode              *office.Node
 	caretRune              int
@@ -57,16 +59,26 @@ type wordRow struct {
 	pageIndex                              int
 	cells                                  []wordCell
 	gridWidth, minHeight                   float32
-	first, page, column, breakBefore       bool
+	first, last, page, column, breakBefore bool
 	header, cantSplit, keepLines, keepNext bool
+	hasFields                              bool
 	aside                                  string
 }
 
 type wordCell struct {
 	paras []*office.Node
+	inner []wordInnerTable
 	node  *office.Node
 	width float32
 	fill  string
+}
+
+// Each nested table owns a range of the cell's source paragraphs. Keep
+// that flat index for find, editing and numbering, and use its row tree
+// only when measuring and painting the table.
+type wordInnerTable struct {
+	first, end int
+	rows       []wordRow
 }
 
 func (w *wordDocument) paragraphs() []*office.Node { return w.order }
@@ -201,6 +213,7 @@ func (w *wordDocument) index(num wordNumbering) {
 		visit := func(p *office.Node) {
 			w.order = append(w.order, p)
 			w.anchor[p] = i
+			row.hasFields = row.hasFields || p.Find("fldChar") != nil || p.Find("fldSimple") != nil
 			var np, breakBefore *office.Node
 			apply := func(pr *office.Node) {
 				if n := pr.Child("numPr"); n != nil {
@@ -295,7 +308,7 @@ func (w *wordDocument) collect(n *office.Node, aside string) {
 				return true
 			})
 		case "tbl":
-			w.table(block, aside)
+			w.rows = append(w.rows, wordTableRows(block, aside)...)
 		default:
 			return false
 		}
@@ -303,7 +316,8 @@ func (w *wordDocument) collect(n *office.Node, aside string) {
 	})
 }
 
-func (w *wordDocument) table(tbl *office.Node, aside string) {
+func wordTableRows(tbl *office.Node, aside string) []wordRow {
+	var rows []wordRow
 	grid := tbl.Child("tblGrid").All("gridCol")
 	first := true
 	var gridWidth float32
@@ -316,7 +330,7 @@ func (w *wordDocument) table(tbl *office.Node, aside string) {
 		}
 		row := wordRow{first: first, block: tbl, aside: aside, gridWidth: gridWidth}
 		pr := tr.Child("trPr")
-		row.header = wordOn(pr.Child("tblHeader")) && (first || w.rows[len(w.rows)-1].header)
+		row.header = wordOn(pr.Child("tblHeader")) && (first || rows[len(rows)-1].header)
 		row.cantSplit = wordOn(pr.Child("cantSplit"))
 		row.minHeight = float32(max(0, wordInt(pr.Child("trHeight"), "val"))) / 15
 		var total float32
@@ -341,8 +355,22 @@ func (w *wordDocument) table(tbl *office.Node, aside string) {
 			col += span
 			total += cell.width
 			wordWalk(tc, func(p *office.Node) bool {
-				if p.Local == "p" && p.Space == tc.Space {
+				if p.Space != tc.Space {
+					return false
+				}
+				switch p.Local {
+				case "p":
 					cell.paras = append(cell.paras, p)
+				case "tbl":
+					nested := wordInnerTable{first: len(cell.paras), rows: wordTableRows(p, aside)}
+					for _, child := range nested.rows {
+						for _, c := range child.cells {
+							cell.paras = append(cell.paras, c.paras...)
+						}
+					}
+					nested.end = len(cell.paras)
+					cell.inner = append(cell.inner, nested)
+					return true
 				}
 				return false
 			})
@@ -360,11 +388,15 @@ func (w *wordDocument) table(tbl *office.Node, aside string) {
 				}
 				row.cells[i].width /= total
 			}
-			w.rows = append(w.rows, row)
+			rows = append(rows, row)
 			first = false
 		}
 		return true
 	})
+	if len(rows) > 0 {
+		rows[len(rows)-1].last = true
+	}
+	return rows
 }
 
 func (w *wordDocument) styleID(p *office.Node) string {

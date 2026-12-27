@@ -99,7 +99,7 @@ type wordFolio struct{ number, total, section, sectionPages int }
 
 // Compute page fields for display only. Never write cached field text to
 // the shared XML, as one header part can serve several different pages.
-func (f wordFolio) fields(p *office.Node) map[*office.Node]string {
+func (w *wordDocument) fields(f wordFolio, p *office.Node) map[*office.Node]string {
 	if p.Find("fldChar") == nil && p.Find("fldSimple") == nil {
 		return nil
 	}
@@ -113,10 +113,12 @@ func (f wordFolio) fields(p *office.Node) map[*office.Node]string {
 		case "PAGE":
 			return f.number
 		case "NUMPAGES":
+			w.hasPageTotals = true
 			return f.total
 		case "SECTION":
 			return f.section
 		case "SECTIONPAGES":
+			w.hasPageTotals = true
 			return f.sectionPages
 		}
 		return 0
@@ -195,7 +197,11 @@ func (f *wordFlow) startPage(first, blank bool) {
 	if w.mirror && f.number%2 == 0 {
 		paper.left, paper.right = paper.right, paper.left
 	}
-	w.pages = append(w.pages, wordPage{wordPaper: paper, section: f.section, folio: wordFolio{number: f.number, section: f.sectionNumber}})
+	folio := wordFolio{
+		number: f.number, section: f.sectionNumber,
+		total: max(1, f.total), sectionPages: max(1, f.sectionPages[f.sectionNumber]),
+	}
+	w.pages = append(w.pages, wordPage{wordPaper: paper, section: f.section, folio: folio})
 	f.page = &w.pages[len(w.pages)-1]
 	f.number++
 	f.floats = nil

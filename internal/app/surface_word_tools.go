@@ -59,18 +59,34 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 		if ok && g.frame != nil && !wordOnAttr(g.frame, "locked") {
 			for _, item := range []struct{ key, label string }{
 				{"wrapSquare", theme.Tr("四周环绕", "Square wrapping")},
+				{"wrapTight", theme.Tr("紧密环绕", "Tight wrapping")},
+				{"wrapThrough", theme.Tr("穿越环绕", "Through wrapping")},
 				{"wrapTopAndBottom", theme.Tr("上下环绕", "Top and bottom wrapping")},
 				{"wrapNone", theme.Tr("不环绕", "No wrapping")},
 			} {
-				add(item.label, g.frame.Child(item.key) != nil, func() {
-					s.queueOfficeLayout(func(e *office.Editor) {
-						if g.inline {
-							g.position(e, w.pickedAt, w.pickedScale, item.key)
-						} else {
-							wordSetWrap(e, g.frame, item.key)
-						}
-					}, nil)
+				active := g.frame.Child(item.key) != nil
+				add(item.label, active, func() {
+					if active {
+						return
+					}
+					w.changeWrap(s, g, item.key, "")
 				})
+			}
+			if mode := wordWrapping(g.frame); mode != nil && mode.Attr("wrapText") != "" {
+				separator()
+				for _, side := range []struct{ key, label string }{
+					{"bothSides", theme.Tr("文字在两侧", "Text on both sides")},
+					{"left", theme.Tr("文字只在左侧", "Text on the left")},
+					{"right", theme.Tr("文字只在右侧", "Text on the right")},
+					{"largest", theme.Tr("文字在较宽一侧", "Text on the larger side")},
+				} {
+					active := mode.Attr("wrapText") == side.key
+					add(side.label, active, func() {
+						if !active {
+							w.changeWrap(s, g, mode.Local, side.key)
+						}
+					})
+				}
 			}
 			separator()
 		}

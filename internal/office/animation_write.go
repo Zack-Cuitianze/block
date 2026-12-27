@@ -9,8 +9,12 @@ import (
 // move intact with their original shape targets, attributes and behaviors.
 func (e *Editor) SetAnimations(page *Node, effects []Animation) {
 	t := e.pkg.Animations(page)
-	if !t.Editable || len(effects) > MaxSlideEffects || page.Space != e.namespace("p") {
+	if len(effects) > MaxSlideEffects || page.Space != e.namespace("p") {
 		e.Fail(errInvalid)
+		return
+	}
+	if !t.Editable {
+		e.patchAnimations(page, t, effects)
 		return
 	}
 	if builds := page.Child("timing").Child("bldLst"); builds != nil {
@@ -91,7 +95,7 @@ func (e *Editor) SetAnimations(page *Node, effects []Animation) {
 		}
 		batch := w.parallel(group, strconv.Itoa(start))
 		start += fx.Delay
-		end = start + fx.Duration
+		end = start + fx.Span()
 		if fx.source != nil {
 			orig, ok := sources[fx.source]
 			if !ok || orig.Target != fx.Target {
@@ -106,6 +110,69 @@ func (e *Editor) SetAnimations(page *Node, effects []Animation) {
 			}
 		}
 		w.newEffect(batch, fx)
+	}
+}
+
+// On a native timeline only properties of existing effects may change.
+// Reject reordered or copied rows rather than losing a reference or metadata.
+func (e *Editor) patchAnimations(page *Node, t Timeline, effects []Animation) {
+	if len(t.Effects) != len(effects) {
+		e.Fail(errInvalid)
+		return
+	}
+	w := animationWriter{Editor: e}
+	retargeted := map[*Node]string{}
+	for i, fx := range effects {
+		old := t.Effects[i]
+		if old == fx {
+			continue
+		}
+		allowed := old
+		allowed.Duration, allowed.Delay = fx.Duration, fx.Delay
+		allowed.RepeatCount, allowed.RepeatDuration, allowed.AutoReverse = fx.RepeatCount, fx.RepeatDuration, fx.AutoReverse
+		if old.PathEditable {
+			allowed.Path = fx.Path
+		}
+		if old.TriggerEditable {
+			allowed.Trigger = fx.Trigger
+		}
+		if !old.TimingEditable || allowed != fx || fx.Delay < 0 || fx.Delay >= 3600000 || fx.Duration < 1 || fx.Duration >= 3600000 {
+			e.Fail(errInvalid)
+			return
+		}
+		if fx.Trigger != old.Trigger {
+			// The next-click condition can repeat the start target. Keep
+			// both synchronized, but never retarget the animated shape.
+			if id := retargeted[old.triggerNode]; id != "" && id != fx.Trigger {
+				e.Fail(errInvalid)
+				return
+			}
+			retargeted[old.triggerNode] = fx.Trigger
+			valid := false
+			for _, meta := range page.Child("cSld").Child("spTree").Descendants("cNvPr") {
+				if meta.Attr("id") == fx.Trigger && fx.Trigger != "" {
+					valid = true
+					break
+				}
+			}
+			if !valid {
+				e.Fail(errInvalid)
+				return
+			}
+			e.SetAttr(old.triggerNode, "spid", fx.Trigger)
+			ct := old.triggerNode.Parent().Parent().Parent().Parent()
+			if seq := ct.Parent(); seq != nil && seq.Local == "seq" {
+				for _, name := range []string{"prevCondLst", "nextCondLst"} {
+					for _, cond := range seq.Child(name).All("cond") {
+						tgt := cond.Child("tgtEl").Child("spTgt")
+						if cond.Attr("evt") == "onClick" && tgt.Attr("spid") == old.Trigger {
+							e.SetAttr(tgt, "spid", fx.Trigger)
+						}
+					}
+				}
+			}
+		}
+		w.retime(old, fx)
 	}
 }
 
@@ -136,13 +203,14 @@ func (w *animationWriter) parallel(list *Node, delay string) *Node {
 
 func (w *animationWriter) retime(before, fx Animation) {
 	n := fx.source
+	w.writeClock(fx.clockNode, before, fx)
 	if before.Start != fx.Start {
 		w.SetAttr(n, "nodeType", fx.Start)
 	}
 	if effectTime(n.Child("stCondLst").Child("cond"), "delay") != fx.Delay {
 		cond := n.Child("stCondLst").Child("cond")
 		if cond == nil {
-			cond = w.Append(w.Ensure(n, "p:stCondLst", "childTnLst"), "p:cond")
+			cond = w.Append(w.Ensure(n, "p:stCondLst", "endCondLst", "endSync", "iterate", "childTnLst", "subTnLst"), "p:cond")
 		}
 		w.SetAttr(cond, "delay", strconv.Itoa(fx.Delay))
 	}
@@ -153,7 +221,8 @@ func (w *animationWriter) retime(before, fx Animation) {
 		// A finite parent can clip a longer behavior. Scale child intervals
 		// against their own extent, never against that clipping duration.
 		base := max(1, behaviorDuration(n))
-		for _, b := range n.Descendants("cBhvr") {
+		for _, child := range n.Child("childTnLst").Children {
+			b := child.Child("cBhvr")
 			ct := b.Child("cTn")
 			d := effectTime(ct, "dur")
 			if d <= 1 && b.Parent().Local == "set" {
@@ -167,18 +236,42 @@ func (w *animationWriter) retime(before, fx Animation) {
 		}
 	}
 	if before.Path != fx.Path {
-		if fx.Kind != "motion" || !validPath(fx.Path) {
+		path := writablePath(fx.Path)
+		if fx.Kind != "motion" || !before.PathEditable || path == "" {
 			w.Fail(errInvalid)
 			return
 		}
 		m := n.Find("animMotion")
-		w.SetAttr(m, "path", fx.Path)
+		w.SetAttr(m, "path", path)
 		w.RemoveAttr(m, "ptsTypes")
 	}
 }
 
-func validPath(path string) bool {
-	return len(path) > 0 && len(path) <= 1024 && strings.IndexFunc(path, func(r rune) bool { return !strings.ContainsRune("MLCEZ .-+0123456789", r) }) < 0
+func (w *animationWriter) writeClock(n *Node, before, fx Animation) {
+	set := func(key string, old, value int) {
+		if old == value {
+			return
+		}
+		switch {
+		case value == 0:
+			w.RemoveAttr(n, key)
+		case value == -1:
+			w.SetAttr(n, key, "indefinite")
+		case value < 0 || value > 1<<32-1:
+			w.Fail(errInvalid)
+		default:
+			w.SetAttr(n, key, strconv.Itoa(value))
+		}
+	}
+	set("repeatCount", before.RepeatCount, fx.RepeatCount)
+	set("repeatDur", before.RepeatDuration, fx.RepeatDuration)
+	if before.AutoReverse != fx.AutoReverse {
+		if fx.AutoReverse {
+			w.SetAttr(n, "autoRev", "1")
+		} else {
+			w.RemoveAttr(n, "autoRev")
+		}
+	}
 }
 
 func (w *animationWriter) newEffect(batch *Node, fx Animation) {
@@ -211,6 +304,7 @@ func (w *animationWriter) newEffect(batch *Node, fx Animation) {
 		}
 	}
 	n := w.timeNode(w.Append(batch, "p:par"))
+	w.writeClock(n, Animation{}, fx)
 	w.SetAttr(n, "presetID", preset)
 	w.SetAttr(n, "presetClass", class)
 	w.SetAttr(n, "presetSubtype", sub)
@@ -297,13 +391,14 @@ func (w *animationWriter) newEffect(batch *Node, fx Animation) {
 		w.SetAttr(by, "x", scale)
 		w.SetAttr(by, "y", scale)
 	case "motion":
-		if !validPath(fx.Path) {
+		path := writablePath(fx.Path)
+		if path == "" {
 			w.Fail(errInvalid)
 			return
 		}
 		b := behavior("animMotion", fx.Duration, "ppt_x", "ppt_y")
 		w.SetAttr(b, "origin", "layout")
-		w.SetAttr(b, "path", fx.Path)
+		w.SetAttr(b, "path", path)
 		w.SetAttr(b, "pathEditMode", "relative")
 	}
 }

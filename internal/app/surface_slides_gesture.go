@@ -162,6 +162,9 @@ func (w *slideDeck) objectKeys(c *ui.Context, s *TabSurface) {
 	if !s.shortcutsAllowed || w.panel.dropdownOpen() || s.office.format.menu != "" || s.office.find.open || s.office.show.confirm {
 		return
 	}
+	if w.panel.pathDrag.key != 0 {
+		return
+	}
 	if d := &w.gesture; d.target != 0 {
 		if d.started && c.Shortcut(0, ui.KeyEscape) {
 			d.canceled = true

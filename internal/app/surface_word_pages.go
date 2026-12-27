@@ -86,6 +86,13 @@ type wordLineKey struct {
 type wordLine struct {
 	height float32
 	boxes  []wordBox
+	inner  []wordInnerRow
+}
+
+type wordInnerRow struct {
+	ui.Rect
+	row  *wordRow
+	cell int
 }
 
 func (w *wordDocument) invalidate() { w.pages = nil; w.cache = nil }
@@ -126,56 +133,19 @@ func (row *wordRow) tableBounds(paper wordPaper) (x, width float32) {
 
 func (w *wordDocument) layoutRow(s *TabSurface, index int, paper wordPaper, start int, folio wordFolio) wordLine {
 	row := &w.rows[index]
-	width, z := paper.bodyWidth(), paper.scale
-	var out wordLine
-	if row.para != nil {
-		t := w.typeset(s, row.para, width, paper, false, row.aside != "", start, folio)
-		out.height = t.height
-		out.boxes = []wordBox{{ui.Rect{W: width, H: t.height}, row.para, t, 0}}
-		return out
+	if row.para == nil {
+		return w.tableLine(s, row, paper, folio)
 	}
-	x, width := row.tableBounds(paper)
-	out.height = min(row.minHeight*z, paper.bodyHeight())
-	for k, cell := range row.cells {
-		cw := cell.width * width
-		pad := min(theme.Space6*z, cw/12)
-		y := theme.Space4 * z
-		for _, p := range cell.paras {
-			inner := max(1, cw-2*pad)
-			t := w.typeset(s, p, inner, paper, true, row.aside != "", 0, folio)
-			out.boxes = append(out.boxes, wordBox{ui.Rect{X: x + pad, Y: y, W: inner, H: t.height}, p, t, k})
-			y += t.height
-		}
-		out.height = max(out.height, y+theme.Space4*z)
-		x += cw
-	}
-	j := 0
-	for _, cell := range row.cells {
-		j += len(cell.paras)
-		if len(cell.paras) == 0 {
-			continue
-		}
-		align := wordVal(cell.node.Child("tcPr"), "vAlign")
-		if align != "center" && align != "bottom" {
-			continue
-		}
-		last := out.boxes[j-1]
-		gap := out.height - last.Y - last.H - theme.Space4*z
-		if align == "center" {
-			gap *= .5
-		}
-		for k := j - len(cell.paras); k < j; k++ {
-			out.boxes[k].Y += gap
-		}
-	}
-	return out
+	width := paper.bodyWidth()
+	t := w.typeset(s, row.para, width, paper, false, row.aside != "", start, folio)
+	return wordLine{height: t.height, boxes: []wordBox{{ui.Rect{W: width, H: t.height}, row.para, t, 0}}}
 }
 
 // Use the same geometry for pagination and painting. Reflowed spans can
 // have different widths on either side of a picture or a column break.
 func (w *wordDocument) lineKey(page *wordPage, part wordPiece) wordLineKey {
 	var folio wordFolio
-	if w.rows[part.row].running() {
+	if w.rows[part.row].running() || w.rows[part.row].hasFields {
 		folio = page.folio
 	}
 	return wordLineKey{part.row, part.start, part.area.width, page.scale, folio}
@@ -289,12 +259,7 @@ func (w *wordDocument) editSpace(s *TabSurface, index int, page *wordPage) (*wor
 				p.cells = slices.Clone(p.cells)
 				p.cells[b.cell].to += extra
 			}
-			line.boxes = slices.Clone(line.boxes)
-			line.boxes[j].H += extra
-			for k := j + 1; k < len(line.boxes) && line.boxes[k].cell == b.cell; k++ {
-				line.boxes[k].Y += extra
-			}
-			line.height += extra
+			line.expandEditor(j, extra)
 			// Only push overlapping content below the editor. A neighbour in
 			// another column must not move with it.
 			adjusted.height = max(adjusted.height, p.top+p.height+page.bottom)
@@ -413,14 +378,12 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 	pal := theme.Ocean()
 	if row.para == nil {
 		x, width := row.tableBounds(paper)
-		x += paper.left
-		for _, cell := range row.cells {
-			cw := cell.width * width
-			el := ui.Box(c).Absolute().Top(part.top).Left(x).Size(cw, part.height).Border(1, pal.BtnBorder).IgnoreInput(true)
-			if colour, ok := wordColor(cell.fill, true); ok {
-				el.Background(colour)
+		drawWordCells(c, row, paper.scale, ui.Rect{X: x + paper.left, Y: part.top, W: width, H: part.height})
+		for _, nested := range line.inner {
+			y, _, height := part.clip(wordBox{Rect: nested.Rect, cell: nested.cell})
+			if height > 0 {
+				drawWordCells(c, nested.row, paper.scale, ui.Rect{X: paper.left + nested.X, Y: y, W: nested.W, H: height})
 			}
-			x += cw
 		}
 	}
 	if row.aside != "" && (index == 0 || w.rows[page.pieces[index-1].row].aside != row.aside) && part.offset == 0 {
@@ -461,7 +424,11 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 			w.scrollTarget = nil
 		}
 		if !s.office.pkg.Editable(p) {
-			el.Role(ui.RoleText).Label(structureExcerpt(s.office.text(p)))
+			label := s.office.text(p)
+			if t.fieldText != "" {
+				label = t.fieldText
+			}
+			el.Role(ui.RoleText).Label(structureExcerpt(label))
 			if s.office.pkg.ReadOnly {
 				marks = append(marks, w.selection.selectText(c, s, el, p, t, offset)...)
 			}
@@ -490,6 +457,9 @@ func (w *wordDocument) drawPiece(c *ui.Context, s *TabSurface, sheet ui.Element,
 				painter.TextLayout(t.layout, ox, oy, t.format.span.Color)
 			})
 		})
+	}
+	if !s.office.pkg.ReadOnly && !part.repeated && row.block.Parent() == w.body && len(line.inner) > 0 {
+		w.innerHandles(c, s, part, line.inner)
 	}
 	if !s.office.pkg.ReadOnly && part.start == 0 && part.offset == 0 {
 		if !part.repeated {

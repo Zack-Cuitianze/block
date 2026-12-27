@@ -24,6 +24,7 @@ import (
 // The XLSX is the document. Each visited sheet has its own undo history,
 // selection and grid buffer. The grid is never a text source for the file.
 type workbookView struct {
+	guards                                map[string][]byte
 	axis                                  *worksheetAxis
 	list                                  worksheetList
 	clipboard                             *worksheetClipboard
@@ -35,7 +36,7 @@ type workbookView struct {
 	menu                                  bui.DropdownSelectState
 	locked, signed                        bool
 	adding, renaming, deleting, focusName bool
-	legacy                                bool
+	legacy, binaryXLS                     bool
 	undo, redo                            []*workbookView
 	newName                               string
 	positions                             map[string]csvPoint
@@ -47,6 +48,9 @@ type workbookSheet struct {
 	saved           *csvSheet
 	inputs          [][]worksheetInput
 	styles          worksheetStyles
+	guard           *worksheetGuard
+	concealed       map[csvPoint]worksheetFormula
+	spills          map[csvPoint]csvPoint
 	merges, grouped []worksheetRange
 	hiddenRows      map[int]bool
 	hiddenCols      [csvMaxColumns]bool
@@ -84,6 +88,12 @@ func (part *workbookSheet) canEditCell(p csvPoint) error {
 	if part.readOnly {
 		return errors.New(theme.Tr("工作表受保护，只能查看。", "This worksheet is protected."))
 	}
+	if p.col < 0 || p.col >= csvMaxColumns || p.row < 0 || p.row >= csvMaxRows {
+		return worksheetLimit()
+	}
+	if !part.formInput(p) {
+		return protectedEditError()
+	}
 	if part.hiddenRows[p.row] || part.hiddenCols[p.col] {
 		return errors.New(theme.Tr("不能修改隐藏行或隐藏列。", "Cannot edit a hidden row or column."))
 	}
@@ -91,6 +101,14 @@ func (part *workbookSheet) canEditCell(p csvPoint) error {
 	for _, m := range part.merges {
 		if p != m.first && m.contains(p) {
 			return errors.New(theme.Tr("请在合并区域的左上角编辑。", "Edit the top-left cell of the merged range."))
+		}
+	}
+	// Undo can put the original input back into a cell that only became
+	// a calculated child when that input was deleted. It will block the
+	// array again on recalculation. All other edit checks still apply.
+	if !part.replaying {
+		if err := part.checkSpill(p); err != nil {
+			return err
 		}
 	}
 	for _, span := range part.grouped {
@@ -122,8 +140,14 @@ func openWorkbook(data []byte) (*excelize.File, error) {
 func (s *TabSurface) loadWorkbook() error {
 	data := s.PreviewBytes
 	legacy := strings.EqualFold(filepath.Ext(s.Path), ".xls")
-	if legacy && !bytes.HasPrefix(data, []byte("PK")) {
-		converted, err := convertLegacyWorkbook(data)
+	binaryXLS := legacy && !bytes.HasPrefix(data, []byte("PK"))
+	if binaryXLS {
+		// BIFF writers may omit cached results. Use the same formula reader
+		// for preview and the formatted copy so supported cells agree.
+		converted, _, err := convertFormattedXLS(data)
+		if err != nil {
+			converted, err = convertLegacyWorkbook(data)
+		}
 		if err != nil {
 			return err
 		}
@@ -134,9 +158,12 @@ func (s *TabSurface) loadWorkbook() error {
 		return err
 	}
 	defer f.Close()
-	b := &workbookView{data: data, legacy: legacy, sheets: make(map[string]*workbookSheet)}
+	b := &workbookView{data: data, legacy: legacy, binaryXLS: binaryXLS, sheets: make(map[string]*workbookSheet)}
 	links, err := workbookLinks(data)
 	if err != nil {
+		return err
+	}
+	if err = b.readProtection(f, links); err != nil {
 		return err
 	}
 	for i, name := range f.GetSheetList() {
@@ -200,7 +227,7 @@ func worksheetGridSize(f *excelize.File, name string) (int, int) {
 }
 
 // The editable buffer keeps expressions. The grid also owns a separate result view.
-func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
+func readWorksheet(data []byte, f *excelize.File, name string) (*workbookSheet, error) {
 	rows, err := f.Rows(name)
 	if err != nil {
 		return nil, err
@@ -222,16 +249,21 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 	if err := rows.Error(); err != nil {
 		return nil, err
 	}
-	protection, err := f.GetSheetProtection(name)
+	raw, err := worksheetXML(data, f, name)
 	if err != nil {
 		return nil, err
 	}
 	part := &workbookSheet{
-		readOnly:   protection != (excelize.SheetProtectionOptions{}),
 		inputs:     make([][]worksheetInput, len(records)),
 		hiddenRows: make(map[int]bool),
 		display:    make(map[csvPoint]string),
 		formulas:   make(map[csvPoint]bool),
+	}
+	if err = part.readGuard(raw); err != nil {
+		return nil, err
+	}
+	if err = part.readCellStyles(raw, f); err != nil {
+		return nil, err
 	}
 	// Keep worksheet addresses stable while excluding hidden values from
 	// the grid, clipboard and search, including blank cells reached by paste.
@@ -256,6 +288,11 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 	var text strings.Builder
 	writer := csv.NewWriter(&text)
 	height, width := worksheetGridSize(f, name)
+	height = max(height, part.styles.height)
+	width = max(width, part.styles.width)
+	if err := part.readSpillCells(data, f, name, records); err != nil {
+		return nil, err
+	}
 	for r := 0; r < max(height, len(records)); r++ {
 		var row []string
 		if r < len(records) {
@@ -284,6 +321,20 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 			}
 			if formula != "" {
 				row[c] = "=" + formula
+				// Keep protected expressions in the workbook, never in searchable text.
+				p := csvPoint{r, c}
+				if part.hiddenInput(p) {
+					row[c] = ""
+					if part.formInput(p) {
+						// An unlocked but hidden expression is replaceable. Keep its
+						// undo value private and distinguish it from a blank input.
+						if part.concealed == nil {
+							part.concealed = make(map[csvPoint]worksheetFormula)
+						}
+						part.concealed[p] = worksheetFormula(formula)
+						row[c] = hiddenFormulaMarker
+					}
+				}
 				part.inputs[r][c] = worksheetInput{kind: excelize.CellTypeFormula, sample: row[c]}
 				part.formulas[csvPoint{r, c}] = true
 			} else if row[c] != "" {
@@ -337,10 +388,10 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 			defer f.Close()
 		}
 		var err error
-		if part, err = readWorksheet(f, name); err != nil {
+		if part, err = readWorksheet(b.data, f, name); err != nil {
 			return err
 		}
-		part.readCellStyles(b.data, f, name)
+
 		if b.legacy || b.signed {
 			part.readOnly, part.state.ReadOnly = true, true
 		} else if !part.readOnly {
@@ -456,6 +507,9 @@ func (part *workbookSheet) changes(prev, next *csvSheet, f *excelize.File) error
 			value, err := part.checkEdit(p, v)
 			if err == nil && f != nil {
 				name := part.state.Label
+				if old, ok := part.concealed[p]; ok && part.replaying && v == hiddenFormulaMarker {
+					value = old
+				}
 				if prior, ok := part.inferred[p]; ok && part.replaying && prior.value == v {
 					if err = f.SetCellStyle(name, cell, cell, prior.id); err != nil {
 						return err
@@ -481,7 +535,15 @@ func (s *TabSurface) writeWorkbook(f *excelize.File) error {
 	if err != nil {
 		return err
 	}
-	return s.writeWorkbookBytes(out.Bytes())
+	data, err := s.book.writeSpillCells(out.Bytes())
+	if err != nil {
+		return err
+	}
+	data, err = s.book.keepProtection(data)
+	if err != nil {
+		return err
+	}
+	return s.writeWorkbookBytes(data)
 }
 
 func (s *TabSurface) writeWorkbookBytes(data []byte) error {
@@ -633,8 +695,8 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 	}
 	if b.legacy {
 		s.legacyFormatButton(c)
-		if bui.ActionButton(c, "xls-convert", theme.Tr("仅存值", "Values only"), nil, bui.ButtonGhost, s.OnConvertWorkbook == nil || s.converting).Clicked() && s.OnConvertWorkbook != nil {
-			s.OnConvertWorkbook(s.Path, b.data)
+		if b.binaryXLS && bui.ActionButton(c, "xls-convert", theme.Tr("仅存值", "Values only"), nil, bui.ButtonGhost, s.OnConvertOffice == nil || s.converting).Clicked() && s.OnConvertOffice != nil {
+			s.OnConvertOffice(s)
 		}
 		return
 	}
@@ -648,7 +710,7 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 		b.adding, b.focusName = true, true
 		c.Invalidate()
 	}
-	disabled := b.locked || s.Source.ReadOnly
+	disabled := b.locked || s.Source.ReadOnly || b.current().guard != nil
 	if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "worksheet-rename", Tooltip: theme.Tr("重命名工作表", "Rename worksheet"), Disabled: disabled}).Clicked() {
 		b.renaming, b.focusName, b.newName = true, true, b.active
 		c.Invalidate()

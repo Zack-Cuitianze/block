@@ -2,7 +2,6 @@ package app
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,10 +15,23 @@ import (
 
 type slideEffect struct {
 	office.Animation
-	path []ui.Point
+	path []slideMotionSample
+	key  string
+}
+
+type slideTrack struct {
+	id            int
+	restart       string
+	group, groups int
+	start         time.Time
 }
 
 type slidePreview struct {
+	tracks    map[int]*slideTrack
+	triggers  map[string][]*slideTrack
+	triggered int
+	order     []int // indices in activation order, independent of XML order
+
 	page                      *office.Node
 	entered, start            time.Time
 	effects                   []slideEffect
@@ -33,6 +45,18 @@ type slidePreview struct {
 }
 
 func (w *slideDeck) startPreview(c *ui.Context, v *officeView) {
+	if w.pages[w.current].hidden() {
+		index := w.visiblePage(w.current+1, 1)
+		if index < 0 {
+			index = w.visiblePage(0, 1)
+		}
+		if index < 0 {
+			v.playing = false
+			c.Invalidate()
+			return
+		}
+		w.selectPage(index)
+	}
 	w.mode = 0
 	page := w.pages[w.current].root
 	previous := -1
@@ -67,30 +91,109 @@ func (w *slideDeck) startPreview(c *ui.Context, v *officeView) {
 	if ms, err := strconv.ParseUint(tr.Attr("advTm"), 10, 32); err == nil {
 		p.advance = time.Duration(max(1, ms)) * time.Millisecond
 	}
-	t := w.timeline()
-	for _, a := range t.Effects {
-		p.groups = max(p.groups, a.ClickGroup)
-		f := slideEffect{Animation: a}
-		if a.Kind == "motion" {
-			f.path = slideMotionPath(a.Path)
-		}
-		p.effects = append(p.effects, f)
-	}
+	p.prepare(w.timeline().Effects, w.width, w.height)
 	p.beginGroup(0, p.entered.Add(p.duration))
 	v.show = p
 	c.Invalidate()
 }
 
+func (p *slidePreview) prepare(effects []office.Animation, width, height float32) {
+	p.tracks = make(map[int]*slideTrack)
+	p.triggers = make(map[string][]*slideTrack)
+	for _, a := range effects {
+		if a.Trigger == "" {
+			p.groups = max(p.groups, a.ClickGroup)
+		} else {
+			track := p.tracks[a.Track]
+			if track == nil {
+				track = &slideTrack{id: a.Track, restart: a.Restart}
+				p.tracks[a.Track] = track
+				p.triggers[a.Trigger] = append(p.triggers[a.Trigger], track)
+			}
+			track.groups = max(track.groups, a.ClickGroup)
+		}
+		f := slideEffect{Animation: a, key: a.Target}
+		if a.ParagraphStart != 0 {
+			f.key += "@" + strconv.Itoa(a.ParagraphStart) + "-" + strconv.Itoa(a.ParagraphEnd)
+		}
+		if a.Kind == "motion" {
+			f.path = motionSamples(office.MotionPath(a.Path), width, height)
+		}
+		p.order = append(p.order, len(p.effects))
+		p.effects = append(p.effects, f)
+	}
+	p.updateHint()
+}
+
+func (p *slidePreview) updateHint() {
+	p.waitFor = ""
+	for _, f := range p.effects {
+		if tr := p.tracks[f.Track]; tr != nil && tr.group < tr.groups {
+			p.waitFor = f.Trigger
+			return
+		}
+	}
+}
+
+// Interactive sequences have their own clock. Triggering one neither seeks
+// the main sequence nor stops the animations on another trigger.
+func (p *slidePreview) trigger(id string, now time.Time) {
+	for _, tr := range p.triggers[id] {
+		if tr.group == tr.groups {
+			if tr.restart == "never" || tr.restart == "whenNotActive" && p.trackPlaying(tr, now) {
+				continue
+			}
+			tr.group = 0
+		}
+		tr.group++
+		p.activate(tr.id, tr.group)
+		tr.start = maxTime(now, p.entered.Add(p.duration))
+	}
+	p.triggered++
+	p.updateHint()
+}
+
+func (p *slidePreview) trackPlaying(tr *slideTrack, now time.Time) bool {
+	for _, f := range p.effects {
+		if f.WaitingForEvent || f.Track != tr.id || f.ClickGroup != tr.group {
+			continue
+		}
+		elapsed := now.Sub(tr.start) - time.Duration(f.Offset)*time.Millisecond
+		if _, done := f.Progress(float64(elapsed) / float64(time.Millisecond)); !done {
+			return true
+		}
+	}
+	return false
+}
+
+// Preserve the order within a click group. A later click takes precedence
+// over held effects on the same object, even when it restarts an earlier
+// branch of the timeline and even if both clicks have the same timestamp.
+func (p *slidePreview) activate(track, group int) {
+	keep := p.order[:0]
+	for _, i := range p.order {
+		f := &p.effects[i]
+		if f.Track != track || f.ClickGroup != group {
+			keep = append(keep, i)
+		}
+	}
+	for i := range p.effects {
+		f := &p.effects[i]
+		if f.Track == track && f.ClickGroup == group {
+			keep = append(keep, i)
+		}
+	}
+	p.order = keep
+}
+
 func (p *slidePreview) beginGroup(index int, now time.Time) {
+	p.activate(0, index)
 	p.group = index
 	p.start = now
 	p.finish = 0
-	p.waitFor = ""
 	for _, f := range p.effects {
-		if f.ClickGroup == index {
-			p.finish = max(p.finish, time.Duration(f.Offset+f.Duration)*time.Millisecond)
-		} else if f.ClickGroup == index+1 && f.Trigger != "" {
-			p.waitFor = f.Trigger
+		if !f.WaitingForEvent && f.Trigger == "" && f.ClickGroup == index {
+			p.finish = max(p.finish, time.Duration(f.Offset+f.Span())*time.Millisecond)
 		}
 	}
 }
@@ -98,8 +201,6 @@ func (p *slidePreview) beginGroup(index int, now time.Time) {
 func (w *slideDeck) advance(c *ui.Context, s *TabSurface, forward bool) {
 	p := &s.office.show
 	switch {
-	case forward && p.waitFor != "":
-		return
 	case forward && p.group < p.groups:
 		p.beginGroup(p.group+1, maxTime(c.Now(), p.entered.Add(p.duration)))
 	case !forward && p.group > 0:
@@ -149,7 +250,7 @@ func (w *slideDeck) previewTools(c *ui.Context, s *TabSurface, width float32) {
 				}
 			}
 		}
-		bui.FadeText(c, theme.Tr("点击 ", "Click ")+name).MaxWidth(min(180, width-460)).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
+		bui.FadeText(c, theme.Tr("可点击 ", "Optional click ")+name).MaxWidth(min(180, width-460)).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
 	}
 	if officeButton(c, "ppt-previous-step", icons.ArrowLeft, theme.Tr("上一步", "Previous step")) || c.Shortcut(0, ui.KeyLeft) {
 		w.advance(c, s, false)
@@ -159,7 +260,7 @@ func (w *slideDeck) previewTools(c *ui.Context, s *TabSurface, width float32) {
 		w.advance(c, s, true)
 		return
 	}
-	if p.advance > 0 && p.group == p.groups && w.current+1 < len(w.pages) {
+	if p.advance > 0 && p.group == p.groups && w.visiblePage(w.current+1, 1) >= 0 {
 		left := p.advance + p.finish - c.Now().Sub(p.start)
 		if left <= 0 {
 			w.navigate(c, s, w.current+1)
@@ -169,7 +270,18 @@ func (w *slideDeck) previewTools(c *ui.Context, s *TabSurface, width float32) {
 	}
 }
 
+type paragraphPose struct {
+	first, last int
+	pose        slidePose
+}
+
+func neutralPose() slidePose {
+	return slidePose{alpha: 1, scale: 1, zoom: 1, mask: 1}
+}
+
 type slidePose struct {
+	paragraphs []paragraphPose
+
 	alpha, scale, zoom, mask, rotation, x, y, fly float32
 	direction                                     string
 }
@@ -178,28 +290,42 @@ type slidePose struct {
 // delayed effects attached to it. Previous groups hold their final values.
 func (p *slidePreview) poses(c *ui.Context) map[string]slidePose {
 	out := make(map[string]slidePose)
-	ms := float32(c.Now().Sub(p.start)) / float32(time.Millisecond)
+	now := c.Now()
+	// Before any activation the first declared build determines visibility.
+	// A pending trigger should never hide a result from a different track.
 	for _, f := range p.effects {
-		r, ok := out[f.Target]
-		if !ok {
-			r = slidePose{alpha: 1, scale: 1, zoom: 1, mask: 1}
+		if _, ok := out[f.key]; !ok {
+			initial := neutralPose()
+			if f.Entrance {
+				initial.alpha = 0
+			}
+			out[f.key] = initial
 		}
-		if f.ClickGroup > p.group || f.ClickGroup == p.group && ms < float32(f.Offset) {
-			if f.ClickGroup == p.group {
-				c.After(time.Duration(f.Offset)*time.Millisecond - c.Now().Sub(p.start))
-			}
-			if !ok && f.Entrance {
-				r.alpha = 0
-			}
-			out[f.Target] = r
+	}
+	for _, idx := range p.order {
+		f := &p.effects[idx]
+		if f.WaitingForEvent {
 			continue
 		}
-		u := float32(1)
-		if f.ClickGroup == p.group {
-			u = min(1, max(0, (ms-float32(f.Offset))/float32(max(1, f.Duration))))
-			if u < 1 {
-				c.AnimationFrame()
+		group, start := p.group, p.start
+		if tr := p.tracks[f.Track]; tr != nil {
+			group, start = tr.group, tr.start
+		}
+		r := out[f.key]
+		elapsed := now.Sub(start) - time.Duration(f.Offset)*time.Millisecond
+		if f.ClickGroup > group || f.ClickGroup == group && elapsed < 0 {
+			if f.ClickGroup == group {
+				c.After(-elapsed)
 			}
+			continue
+		}
+		ms := math.Inf(1)
+		if f.ClickGroup == group {
+			ms = float64(elapsed) / float64(time.Millisecond)
+		}
+		u, done := f.Progress(ms)
+		if !done {
+			c.AnimationFrame()
 		}
 		if f.Entrance || f.Exit {
 			r.alpha, r.mask, r.fly, r.zoom, r.direction = 1, 1, 0, 1, f.Direction
@@ -222,13 +348,9 @@ func (p *slidePreview) poses(c *ui.Context) map[string]slidePose {
 		} else {
 			switch f.Kind {
 			case "motion":
-				if len(f.path) > 1 {
-					k := u * float32(len(f.path)-1)
-					i := min(int(k), len(f.path)-2)
-					a, b := f.path[i], f.path[i+1]
-					r.x += a.X + (b.X-a.X)*(k-float32(i))
-					r.y += a.Y + (b.Y-a.Y)*(k-float32(i))
-				}
+				offset := motionAt(f.path, u)
+				r.x += offset.X
+				r.y += offset.Y
 			case "spin":
 				r.rotation += u * f.Amount
 			case "grow", "shrink":
@@ -237,7 +359,25 @@ func (p *slidePreview) poses(c *ui.Context) map[string]slidePose {
 				}
 			}
 		}
-		out[f.Target] = r
+		out[f.key] = r
+	}
+	// Text builds animate the indicated paragraph range, preserving the
+	// frame, other bullet points and the layout reserved by hidden lines.
+	for _, f := range p.effects {
+		if f.ParagraphStart == 0 {
+			continue
+		}
+		pose, ok := out[f.key]
+		if !ok {
+			continue
+		}
+		delete(out, f.key)
+		parent, ok := out[f.Target]
+		if !ok {
+			parent = neutralPose()
+		}
+		parent.paragraphs = append(parent.paragraphs, paragraphPose{f.ParagraphStart, f.ParagraphEnd, pose})
+		out[f.Target] = parent
 	}
 	return out
 }
@@ -275,88 +415,4 @@ func (pose slidePose) apply(box ui.Element, r, group ui.Rect, w *slideDeck, angl
 		}
 		box.MaskLinearGradient(mask)
 	}
-}
-
-var motionParts = regexp.MustCompile(`[MLCZEmclze]|[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`)
-
-// Parse PresentationML motion paths once per preview. Coordinates are fractions
-// of the slide size. A malformed or very large path never affects the file.
-func slideMotionPath(path string) []ui.Point {
-	if len(path) > 16384 || strings.IndexFunc(path, func(r rune) bool {
-		return !strings.ContainsRune("MLCZEmclze0123456789.-+, \n\r\t", r)
-	}) >= 0 {
-		return nil
-	}
-	parts := motionParts.FindAllString(path, 1025)
-	if len(parts) < 3 || len(parts) > 1024 || strings.ToUpper(parts[0]) != "M" {
-		return nil
-	}
-	var pts []ui.Point
-	var cur, start ui.Point
-	cmd := ""
-	for len(parts) > 0 {
-		if len(parts[0]) == 1 && strings.ContainsAny(parts[0], "MLCZEmclze") {
-			cmd, parts = parts[0], parts[1:]
-		}
-		a := strings.ToUpper(cmd)
-		switch a {
-		case "":
-			return nil
-		case "E":
-			return pts
-		case "Z":
-			pts = append(pts, start)
-			cur = start
-			cmd = ""
-			continue
-		}
-		count := 2
-		if a == "C" {
-			count = 6
-		}
-		if len(parts) < count {
-			return nil
-		}
-		var v [6]float32
-		for i, s := range parts[:count] {
-			x, err := strconv.ParseFloat(s, 32)
-			if err != nil || math.Abs(x) > 100 {
-				return nil
-			}
-			v[i] = float32(x)
-			if a != cmd {
-				if i%2 == 0 {
-					v[i] += cur.X
-				} else {
-					v[i] += cur.Y
-				}
-			}
-		}
-		parts = parts[count:]
-		if a == "C" {
-			for i := 1; i <= 20; i++ {
-				t := float32(i) / 20
-				u := 1 - t
-				pts = append(pts, ui.Point{
-					X: u*u*u*cur.X + 3*u*u*t*v[0] + 3*u*t*t*v[2] + t*t*t*v[4],
-					Y: u*u*u*cur.Y + 3*u*u*t*v[1] + 3*u*t*t*v[3] + t*t*t*v[5],
-				})
-			}
-		} else {
-			pts = append(pts, ui.Point{X: v[0], Y: v[1]})
-			if a == "M" {
-				start = pts[len(pts)-1]
-				if cmd == "M" {
-					cmd = "L"
-				} else {
-					cmd = "l"
-				}
-			}
-		}
-		cur = pts[len(pts)-1]
-		if len(pts) > 2048 || max(cur.X, cur.Y) > 100 || min(cur.X, cur.Y) < -100 {
-			return nil
-		}
-	}
-	return pts
 }

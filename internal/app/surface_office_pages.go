@@ -54,7 +54,7 @@ func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 		o := w.selectedObject()
 		label := theme.Tr("为对象添加淡入", "Fade in object")
 		if !editable {
-			label = theme.Tr("原动画仅可预览", "Preview existing effects only")
+			label = theme.Tr("在动画窗格调整原时序", "Adjust timing in the animation pane")
 		} else if o != nil && slices.Contains(ids, o.id) {
 			label = theme.Tr("移除此对象的淡入", "Remove object fade")
 		} else if o == nil {
