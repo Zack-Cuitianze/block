@@ -366,9 +366,7 @@ type Session struct {
 	externalFocus          bool
 	outlineHoverBlockID    model.BlockID
 	outlineCardBlockID     model.BlockID
-	outlinePreviewID       model.BlockID
-	outlinePreviewRev      uint64
-	outlinePreviewText     string
+	outlinePreviews        outlinePreviewCache
 	outlineLeaveAt         time.Time
 	outlineListScroll      ui.ScrollState
 	outlineFilter          string

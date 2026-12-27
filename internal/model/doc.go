@@ -552,7 +552,6 @@ const AnnotationReplyAnswer = "answer"
 type OutlineItem struct {
 	BlockIndex int
 	BlockID    BlockID
-	Level      int // 1..4
+	Level      int // 1..6
 	Title      string
-	Preview    string
 }

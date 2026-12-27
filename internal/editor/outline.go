@@ -136,7 +136,7 @@ func (s *Session) outlineRailBounds(vp ui.Rect) (ui.Rect, int) {
 // Inline annotations sit below the paragraph in full-width and narrower
 // layouts. Pick the nearest gap that can hold two title and three body lines.
 func (s *Session) outlinePreviewY(vp ui.Rect, right, target float32) (float32, bool) {
-	half := bui.MenuPx(theme.LineBody*2+theme.LineSmall*3+theme.Space24) / 2
+	half := bui.MenuPx(theme.LineBody*2+theme.LineSmall*3+theme.Space24+theme.Space4) / 2
 	gap := bui.MenuPx(theme.Space8)
 	top := vp.Y + gap + half
 	bottom := vp.Y + vp.H - gap - half
@@ -200,8 +200,7 @@ func (s *Session) clearOutlineOverlay(suppressBlockID model.BlockID) {
 	s.outlineMode = outlineModeClosed
 	s.outlineHoverBlockID = 0
 	s.outlineCardBlockID = 0
-	s.outlinePreviewID = 0
-	s.outlinePreviewText = ""
+	s.outlinePreviews = outlinePreviewCache{}
 	s.outlineLeaveAt = time.Time{}
 	s.outlineFocusPending = false
 	s.outlineFilter = ""
@@ -593,7 +592,7 @@ func headingOutlineItem(idx int, b *model.Block) model.OutlineItem {
 	return model.OutlineItem{
 		BlockIndex: idx,
 		BlockID:    b.ID,
-		Level:      min(b.Kind.HeadingLevel(), 4),
+		Level:      b.Kind.HeadingLevel(),
 		Title:      strings.TrimSpace(raw),
 	}
 }
@@ -1006,15 +1005,7 @@ func renderOutlinePeerDots(c *ui.Context, peers []CollabPeerOverlay, pal theme.P
 
 func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items []model.OutlineItem, cardIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
 	item := items[cardIdx]
-	// Limit work during the spring to the currently previewed section. In
-	// particular, don't rescan blank blocks or a large table on every frame.
-	if s.outlinePreviewID != item.BlockID || s.outlinePreviewRev != s.docRev {
-		s.outlinePreviewID, s.outlinePreviewRev = item.BlockID, s.docRev
-		s.outlinePreviewText = item.Preview
-		if s.outlinePreviewText == "" {
-			s.outlinePreviewText = s.outlinePreviewAfter(item.BlockIndex)
-		}
-	}
+	preview := s.outlinePreviewFor(item)
 
 	space4 := bui.MenuPx(theme.Space4)
 	space6 := bui.MenuPx(theme.Space6)
@@ -1045,9 +1036,17 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 						renderOutlinePeerDots(c, peers, pal, c.Now())
 					}
 				})
-				if s.outlinePreviewText != "" {
-					ui.Text(c, s.outlinePreviewText).
-						FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
+				lines := 3
+				if preview.detail != "" {
+					lines--
+				}
+				if preview.text != "" {
+					ui.Text(c, preview.text).
+						FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(lines)
+				}
+				if preview.detail != "" {
+					bui.FadeText(c.Key("outline-detail"), preview.detail).FillWidth().MinWidth(0).
+						FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary)
 				}
 			})
 		})
@@ -1556,14 +1555,5 @@ func (s *Session) updateOutlineHoverState(
 type outlineSelectionMatch struct{ session *Session }
 
 func outlinePanelIndent(level int) float32 {
-	switch {
-	case level <= 1:
-		return theme.Space8
-	case level == 2:
-		return theme.Space16
-	case level == 3:
-		return theme.Space24
-	default:
-		return theme.Space24 + theme.Space8
-	}
+	return float32(min(max(level, 1), 6)) * theme.Space8
 }
