@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"os"
@@ -151,6 +152,7 @@ type pluginFileViewerPageBinding struct {
 	filePath   string
 	editable   bool
 	canWrite   bool
+	version    *pluginViewerFileVersion
 	surf       *atomic.Pointer[TabSurface]
 }
 
@@ -164,6 +166,9 @@ var pluginFileViewerPages = struct {
 func registerPluginFileViewerPage(page *mygo.Page, b pluginFileViewerPageBinding) {
 	if page == nil {
 		return
+	}
+	if b.canWrite {
+		b.version = &pluginViewerFileVersion{}
 	}
 	pluginFileViewerPages.mu.Lock()
 	pluginFileViewerPages.m[page] = b
@@ -287,8 +292,8 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 }
 
 func openVerifiedBoundFile(b pluginFileViewerPageBinding) (*os.File, os.FileInfo, error) {
-	cleanPath := filepath.Clean(strings.TrimSpace(b.filePath))
-	if cleanPath == "" {
+	cleanPath := filepath.Clean(b.filePath)
+	if strings.TrimSpace(b.filePath) == "" {
 		return nil, nil, errors.New("bound file path unavailable")
 	}
 	linfo, err := os.Lstat(cleanPath)
@@ -298,16 +303,73 @@ func openVerifiedBoundFile(b pluginFileViewerPageBinding) (*os.File, os.FileInfo
 	if linfo.Mode()&os.ModeSymlink != 0 || !linfo.Mode().IsRegular() {
 		return nil, nil, errors.New("bound file must be a regular non-symlink file")
 	}
-	f, err := os.Open(cleanPath)
+	f, actual, err := files.OpenRegularNonBlockNoFollow(cleanPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	actual, err := f.Stat()
-	if err != nil || !os.SameFile(linfo, actual) || !actual.Mode().IsRegular() {
+	if !os.SameFile(linfo, actual) {
 		_ = f.Close()
 		return nil, nil, errors.New("bound file identity changed during open")
 	}
 	return f, actual, nil
+}
+
+// Only an editable viewer needs a baseline. Reading again after an external
+// change must not silently authorise overwriting that change. Only a successful
+// save advances this page's version. Never hold the controller lock over I/O.
+type pluginViewerFileVersion struct {
+	mu    sync.Mutex
+	known bool
+	fp    int64
+}
+
+func (b pluginFileViewerPageBinding) expectedFingerprint(f *os.File, info os.FileInfo, data []byte) (int64, error) {
+	v := b.version
+	if v == nil {
+		return 0, nil
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.known {
+		return v.fp, nil
+	}
+
+	// A viewer can save without first requesting the file contents. In
+	// that case check the opening identity and timestamps before hashing.
+	if f == nil {
+		file, disk, err := openVerifiedBoundFile(b)
+		if err != nil {
+			return 0, err
+		}
+		defer file.Close()
+		if !os.SameFile(info, disk) || info.Size() != disk.Size() || !info.ModTime().Equal(disk.ModTime()) {
+			return 0, errors.New(theme.Tr("磁盘上的文件已修改，未覆盖", "The file changed on disk and was not overwritten"))
+		}
+		f = file
+	}
+
+	// Match files.WriteBytesConditionalFingerprintChecked on the raw bytes.
+	// For Range clients scan once, without buffering the file or seeking it.
+	h := fnv.New64a()
+	n := int64(len(data))
+	if data != nil {
+		_, _ = h.Write(data)
+	} else {
+		var err error
+		n, err = io.Copy(h, io.NewSectionReader(f, 0, info.Size()))
+		if err != nil {
+			return 0, err
+		}
+	}
+	after, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if n != info.Size() || n != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+		return 0, errors.New(theme.Tr("读取时文件已变化，请重新打开", "File changed while reading. Reopen it."))
+	}
+	v.fp, v.known = int64(h.Sum64()), true
+	return v.fp, nil
 }
 
 func servePluginFileViewerBoundFile(w http.ResponseWriter, r *http.Request, b pluginFileViewerPageBinding) {
@@ -321,6 +383,12 @@ func servePluginFileViewerBoundFile(w http.ResponseWriter, r *http.Request, b pl
 		return
 	}
 	defer f.Close()
+	if r.Method == http.MethodGet {
+		if _, err := b.expectedFingerprint(f, info, nil); err != nil {
+			http.Error(w, "file changed while reading", http.StatusConflict)
+			return
+		}
+	}
 
 	name := filepath.Base(b.filePath)
 	w.Header().Set("Content-Type", stageContentType(name))
@@ -407,12 +475,19 @@ func (s *pluginFileViewerBridge) GetFileInfo(ctx context.Context) (map[string]an
 }
 
 func readVerifiedBoundFileBytes(b pluginFileViewerPageBinding) ([]byte, error) {
-	f, _, err := openVerifiedBoundFile(b)
+	f, info, err := openVerifiedBoundFile(b)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := b.expectedFingerprint(f, info, data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func (s *pluginFileViewerBridge) ReadText(ctx context.Context) (string, error) {
@@ -660,28 +735,20 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...u
 		return nil, errors.New("save content must be a UTF-8 string or {base64: string}")
 	}
 
-	cleanPath := filepath.Clean(strings.TrimSpace(b.filePath))
-	if cleanPath == "" {
-		return nil, errors.New("bound file path unavailable")
+	cleanPath := filepath.Clean(b.filePath)
+	if surf.GetBinding == nil || b.version == nil {
+		return nil, errors.New("bound file target unavailable")
 	}
-	if surf.GetBinding != nil {
-		target, boundOK := surf.GetBinding()
-		if !boundOK || filepath.Clean(target.AbsPath) != cleanPath {
-			return nil, errors.New("bound file target mismatch")
-		}
+	// The second result means confinement or enforced identity. An ordinary
+	// file opened from Finder also has a verified path and file identity.
+	target, _ := surf.GetBinding()
+	if target.FileInfo == nil || filepath.Clean(target.AbsPath) != cleanPath ||
+		(target.ConfineRoot != "" && filepath.Join(target.ConfineRoot, target.ConfineRel) != cleanPath) {
+		return nil, errors.New("bound file target mismatch")
 	}
-
-	// Verify the bound file is a regular non-symlink file before atomic write.
-	existingInfo, statErr := os.Lstat(cleanPath)
-	if statErr != nil {
-		return nil, statErr
-	}
-	if existingInfo.Mode()&os.ModeSymlink != 0 || !existingInfo.Mode().IsRegular() {
-		return nil, errors.New("refusing to write non-regular or symlink file")
-	}
-	perm := existingInfo.Mode().Perm()
-	if perm == 0 {
-		perm = 0o644
+	expected, err := b.expectedFingerprint(nil, target.FileInfo, nil)
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	current := c.boundEntryLocked(b, surf) == entry && ctx.Err() == nil
@@ -692,28 +759,30 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any, seq ...u
 	if info, ok := plugins.ResolvePluginFileViewer(b.pluginID, b.viewerID); !ok || !info.Editable || !info.CanWrite {
 		return nil, errors.New("file viewer does not have write permission")
 	}
-	if err := files.WriteFileAtomic(cleanPath, data, perm); err != nil {
+	var newFP int64
+	var newInfo os.FileInfo
+	var newID string
+	if target.ConfineRoot != "" {
+		newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintInRoot(
+			target.ConfineRoot, target.ConfineRel, data, expected, target.ConfineRootInfo, target.FileInfo)
+	} else {
+		newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintChecked(cleanPath, data, expected, target.FileInfo)
+	}
+	if err != nil {
 		return nil, err
 	}
-
-	if newInfo, err := os.Lstat(cleanPath); err == nil && newInfo.Mode().IsRegular() {
-		var newID string
-		if surf.OnSavedIdentity != nil {
-			if f, openErr := os.Open(cleanPath); openErr == nil {
-				newID = files.FileIdentityToken(newInfo, f)
-				_ = f.Close()
-			}
-		}
-		c.mu.Lock()
-		current = c.boundEntryLocked(b, surf) == entry
-		if current {
-			surf.FileSize = newInfo.Size()
-			surf.BumpHTMLPreviewRev()
-		}
-		c.mu.Unlock()
-		if current && surf.OnSavedIdentity != nil {
-			surf.OnSavedIdentity(newInfo, newID)
-		}
+	b.version.mu.Lock()
+	b.version.fp = newFP
+	b.version.mu.Unlock()
+	c.mu.Lock()
+	current = c.boundEntryLocked(b, surf) == entry
+	if current {
+		surf.FileSize = newInfo.Size()
+		surf.BumpHTMLPreviewRev()
+	}
+	c.mu.Unlock()
+	if current && surf.OnSavedIdentity != nil {
+		surf.OnSavedIdentity(newInfo, newID)
 	}
 	saved = true
 	return map[string]any{"ok": true, "size": len(data)}, nil
