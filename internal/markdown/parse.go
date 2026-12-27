@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"html"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,7 +61,11 @@ func ParseMarkdown(src string) *model.Doc {
 	decoded := decodeRawBlockGuard(src)
 	cleaned := strings.TrimPrefix(decoded, "\uFEFF")
 	lines := splitLinesInclusive(cleaned)
-	blocks, _, _, _ := parseBlocksAndRefDefs(cleaned, lines, false)
+	blocks, _, _, hidden := parseBlocksAndRefDefs(cleaned, lines, true)
+	var refs *model.ReferenceSource
+	if len(hidden) != 0 {
+		refs = &model.ReferenceSource{Markdown: cleaned, Lines: hidden}
+	}
 	hadLegacyEmptyBlock := strings.Contains(cleaned, "empty-block=paragraph") && stripLegacyEmptyBlockComments(blocks)
 	normalizeImportedStarts(blocks)
 
@@ -73,6 +78,7 @@ func ParseMarkdown(src string) *model.Doc {
 	}
 	return &model.Doc{
 		Blocks:        blocks,
+		References:    refs,
 		CleanRaw:      cleanRaw,
 		CleanVerified: cleanRaw != "",
 		TrailingLine:  trailing,
@@ -667,6 +673,23 @@ func parseRefDefLines(lines []string) (label string, def refDef, count int, ok b
 	}
 	if dest == "" {
 		return "", refDef{}, 0, false
+	}
+	// A title may occupy the line after the URL. Only consume a complete
+	// title, leaving blank lines, indented code and trailing prose alone.
+	if tail == "" && consumed < len(lines) {
+		line := strings.TrimRight(trimLineEnding(lines[consumed]), " \t")
+		next := strings.TrimLeft(line, " ")
+		if len(line)-len(next) <= 3 && len(next) >= 2 {
+			close := next[0]
+			if close == '(' {
+				close = ')'
+			}
+			if (next[0] == '"' || next[0] == '\'' || next[0] == '(') &&
+				findUnescapedByte(next[1:], close) == len(next)-2 {
+				tail = next
+				consumed++
+			}
+		}
 	}
 	var title string
 	if tail != "" {
@@ -1768,15 +1791,34 @@ func htmlTableLineCount(lines []string) int {
 	return len(lines)
 }
 
-func parseHTMLTable(src string) (model.TableData, bool) {
-	return parseHTMLTableCells(src, nil)
+func rawHTMLBlock(src string) model.Block {
+	return model.Block{
+		ID: model.NewBlockID(), Kind: model.BlockRawHTML,
+		Code: trimLineEnding(src), CleanSource: src,
+	}
+}
+
+func htmlTableBlock(src, prefix string, meta tableMeta) model.Block {
+	td, ok := parseHTMLTableCells(src, nil)
+	if !ok {
+		return rawHTMLBlock(prefix + src)
+	}
+	if prefix != "" {
+		applyTableMeta(&td, meta)
+	}
+	return model.Block{ID: model.NewBlockID(), Kind: model.BlockTable, Table: &td, CleanSource: prefix + src}
+}
+
+func mergedHTMLCell(attrs [][2]string) bool {
+	for _, attr := range attrs {
+		if (attr[0] == "rowspan" || attr[0] == "colspan") && strings.TrimSpace(attr[1]) != "1" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (model.TableData, bool) {
-	lower := strings.ToLower(src)
-	if !strings.Contains(lower, "<table") {
-		return model.TableData{}, false
-	}
 	var widths []float32
 	var aligns []model.ColAlign
 	var rows [][]model.TableCell
@@ -1787,20 +1829,35 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 	headerCol := false
 	inRow := false
 	inThead := false
+	closedTable := false
 	anyRow0Header := false
 	row0AllHeader := true
 	i := 0
 	for i < len(src) {
 		if src[i] != '<' {
+			// A source-position lookup can include quote or metadata
+			// prefixes. During import, never discard text outside cells.
+			if visit == nil && !isInlineSpaceByte(src[i]) {
+				return model.TableData{}, false
+			}
 			i++
 			continue
 		}
 		name, attrs, closed, empty, consumed, ok := parseTagRaw(src[i:])
 		if !ok {
+			if visit == nil {
+				return model.TableData{}, false
+			}
 			i++
 			continue
 		}
 		if closed {
+			if name == "table" {
+				closedTable = true
+				if !isBlankLineFast(src[i+consumed:]) {
+					return model.TableData{}, false
+				}
+			}
 			if name == "thead" {
 				inThead = false
 			}
@@ -1855,6 +1912,10 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 			inRow = true
 			i += consumed
 		case "td", "th":
+			// TableData has one value per grid position and no merged cells.
+			if mergedHTMLCell(attrs) {
+				return model.TableData{}, false
+			}
 			if !inRow {
 				inRow = true
 			}
@@ -1872,7 +1933,10 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 				continue
 			}
 			bodyStart := i + consumed
-			bodyEnd, nextIdx := findHTMLCellClose(src, bodyStart, name)
+			bodyEnd, nextIdx, ok := findHTMLCellClose(src, bodyStart, name)
+			if !ok {
+				return model.TableData{}, false
+			}
 			if visit != nil {
 				visit(len(rows), len(curRow), bodyStart, bodyEnd)
 			}
@@ -1902,14 +1966,17 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 			}
 			curRow = append(curRow, model.TableCell{Spans: spans, Align: cellAlign, Header: isHdr})
 			i = nextIdx
-		default:
+		case "tbody", "tfoot", "colgroup":
 			i += consumed
+		default:
+			// A caption or another unmodelled element would vanish on save.
+			return model.TableData{}, false
 		}
 	}
 	if inRow && len(curRow) > 0 {
 		rows = append(rows, curRow)
 	}
-	if len(rows) == 0 {
+	if !closedTable || len(rows) == 0 {
 		return model.TableData{}, false
 	}
 	if (!anyRow0Header || !row0AllHeader) && !isThinklyV1 && !explicitHeaderAttr {
@@ -1942,8 +2009,7 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 	}, true
 }
 
-func findHTMLCellClose(src string, start int, cellTag string) (bodyEnd, nextIdx int) {
-	depth := 0
+func findHTMLCellClose(src string, start int, cellTag string) (bodyEnd, nextIdx int, ok bool) {
 	i := start
 	for i < len(src) {
 		if src[i] != '<' {
@@ -1955,30 +2021,20 @@ func findHTMLCellClose(src string, start int, cellTag string) (bodyEnd, nextIdx 
 			i++
 			continue
 		}
+		if closed && name == cellTag {
+			return i, i + consumed, true
+		}
+		if closed && (name == "tr" || name == "thead" || name == "tbody" || name == "tfoot" || name == "table") ||
+			!closed && (name == "td" || name == "th" || name == "tr") {
+			return i, i, true
+		}
 		if name == "table" {
-			if closed {
-				if depth > 0 {
-					depth--
-				} else {
-					return i, i
-				}
-			} else {
-				depth++
-			}
-		} else if depth == 0 {
-			if closed && (name == cellTag || name == "tr" || name == "thead" || name == "tbody" || name == "tfoot") {
-				if name == cellTag {
-					return i, i + consumed
-				}
-				return i, i
-			}
-			if !closed && (name == "td" || name == "th" || name == "tr") {
-				return i, i
-			}
+			// A nested table cannot be flattened into a single inline cell.
+			return 0, 0, false
 		}
 		i += consumed
 	}
-	return len(src), len(src)
+	return 0, 0, false
 }
 
 func parseColAlign(s string) model.ColAlign {
@@ -3001,7 +3057,6 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 	capHint = min(capHint, 16)
 	result := make([]model.Block, 0, capHint)
 	i := 0
-	unusedRefDefEnd := -1
 	appendBlock := func(b model.Block, count int) {
 		b.SourceLine = startLine + i
 		b.SourceEndLine = b.SourceLine + count - 1
@@ -3032,7 +3087,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			i++
 			continue
 		}
-		if i >= unusedRefDefEnd && startsProse(lines, i, line) {
+		if startsProse(lines, i, line) {
 			appendBlock(model.Block{
 				ID: model.NewBlockID(), Kind: model.BlockParagraph,
 				Spans: parseInlineWithDefsAndUsed(line, defs, usedOut), CleanSource: rawLine,
@@ -3128,21 +3183,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			if hasASCIIPrefixFold(trimmedLeft, "<table") {
 				count := htmlTableLineCount(lines[i:])
 				orig := strings.Join(lines[i:i+count], "")
-				if td, ok := parseHTMLTable(orig); ok {
-					appendBlock(model.Block{
-						ID:          model.NewBlockID(),
-						Kind:        model.BlockTable,
-						Table:       &td,
-						CleanSource: orig,
-					}, count)
-				} else {
-					appendBlock(model.Block{
-						ID:          model.NewBlockID(),
-						Kind:        model.BlockRawHTML,
-						Code:        trimLineEnding(orig),
-						CleanSource: orig,
-					}, count)
-				}
+				appendBlock(htmlTableBlock(orig, "", tableMeta{}), count)
 				i += count
 				continue
 			}
@@ -3151,17 +3192,9 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				if hasASCIIPrefixFold(nextTrim, "<table") {
 					count := htmlTableLineCount(lines[i+1:])
 					orig := strings.Join(lines[i+1:i+1+count], "")
-					if td, tOK := parseHTMLTable(orig); tOK {
-						applyTableMeta(&td, meta)
-						appendBlock(model.Block{
-							ID:          model.NewBlockID(),
-							Kind:        model.BlockTable,
-							Table:       &td,
-							CleanSource: lines[i] + orig,
-						}, 1+count)
-						i += 1 + count
-						continue
-					}
+					appendBlock(htmlTableBlock(orig, lines[i], meta), 1+count)
+					i += 1 + count
+					continue
 				} else if isPipeCandidate(lines, i+1) {
 					if b, count, pOK := parsePipeTable(lines[i+1:], defs, usedOut); pOK {
 						applyTableMeta(b.Table, meta)
@@ -3174,21 +3207,15 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			}
 			if count, ok := rawHTMLLineCount(lines[i:]); ok {
 				orig := strings.Join(lines[i:i+count], "")
-				trimmed := strings.TrimSpace(orig)
-				if hasASCIIPrefixFold(trimmed, "<pre") {
+				if code, ok := parseHTMLPre(strings.TrimSpace(orig)); ok {
 					appendBlock(model.Block{
 						ID:          model.NewBlockID(),
 						Kind:        model.BlockCode,
-						Code:        stripPreTags(trimmed),
+						Code:        code,
 						CleanSource: orig,
 					}, count)
 				} else {
-					appendBlock(model.Block{
-						ID:          model.NewBlockID(),
-						Kind:        model.BlockRawHTML,
-						Code:        trimLineEnding(orig),
-						CleanSource: orig,
-					}, count)
+					appendBlock(rawHTMLBlock(orig), count)
 				}
 				i += count
 				continue
@@ -3318,13 +3345,22 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			i++
 			continue
 		}
-		isUnusedRefDef := i < unusedRefDefEnd
-		if !isUnusedRefDef && indentCols <= 3 && len(bodyTrimmed) > 0 && bodyTrimmed[0] == '[' && !strings.HasPrefix(bodyTrimmed, "[^") {
-			if _, _, refConsumed, okRef := parseRefDefLines(lines[i:]); okRef {
-				isUnusedRefDef = true
-				if i+refConsumed > unusedRefDefEnd {
-					unusedRefDefEnd = i + refConsumed
+		if indentCols <= 3 && strings.HasPrefix(bodyTrimmed, "[") {
+			if _, _, count, ok := parseRefDefLines(lines[i:]); ok {
+				// Keep the label, URL and optional title together on save.
+				for _, continuation := range lines[i+1 : i+count] {
+					bodyTrimmed += "\n" + trimLineEnding(continuation)
+					rawLine += continuation
 				}
+				appendBlock(model.Block{
+					ID:          model.NewBlockID(),
+					Kind:        model.BlockParagraph,
+					Indent:      indentCols,
+					Spans:       ParseInline(bodyTrimmed),
+					CleanSource: rawLine,
+				}, count)
+				i += count
+				continue
 			}
 		}
 		if indentCols <= 3 && i+1 < len(lines) {
@@ -3340,17 +3376,15 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 						setextKind = model.BlockHeading2
 					}
 					if setextKind != 0 {
-						if !isUnusedRefDef {
-							orig := lines[i] + lines[i+1]
-							appendBlock(model.Block{
-								ID:          model.NewBlockID(),
-								Kind:        setextKind,
-								Spans:       parseInlineWithDefsAndUsed(bodyTrimmed, defs, usedOut),
-								CleanSource: orig,
-							}, 2)
-							i += 2
-							continue
-						}
+						orig := lines[i] + lines[i+1]
+						appendBlock(model.Block{
+							ID:          model.NewBlockID(),
+							Kind:        setextKind,
+							Spans:       parseInlineWithDefsAndUsed(bodyTrimmed, defs, usedOut),
+							CleanSource: orig,
+						}, 2)
+						i += 2
+						continue
 					}
 				}
 			}
@@ -3358,19 +3392,11 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 		if indentCols > 12 {
 			indentCols = 12
 		}
-		var paraSpans []model.Span
-		if isUnusedRefDef {
-			// Unused link reference definitions remain literal paragraphs and must not resolve
-			// other reference definitions inside their URL or title.
-			paraSpans = parseInlineWithDefs(bodyTrimmed, nil)
-		} else {
-			paraSpans = parseInlineWithDefsAndUsed(bodyTrimmed, defs, usedOut)
-		}
 		appendBlock(model.Block{
 			ID:          model.NewBlockID(),
 			Kind:        model.BlockParagraph,
 			Indent:      indentCols,
-			Spans:       paraSpans,
+			Spans:       parseInlineWithDefsAndUsed(bodyTrimmed, defs, usedOut),
 			CleanSource: rawLine,
 		}, 1)
 		i++
@@ -3409,46 +3435,38 @@ func htmlListLineCount(lines []string) int {
 	return 0
 }
 
+func orderedHTMLStart(attrs [][2]string) (int, bool) {
+	for _, attr := range attrs {
+		if attr[0] == "reversed" || attr[0] == "type" && attr[1] != "1" {
+			return 1, false
+		}
+	}
+	if sv := strings.TrimSpace(attrVal(attrs, "start")); sv != "" {
+		if n, err := strconv.Atoi(sv); err == nil && n > 0 && n <= 999_999_999 {
+			return n, true
+		}
+		return 1, false
+	}
+	return 1, true
+}
+
 func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine int) ([]model.Block, int, bool) {
-	if len(lines) == 0 {
-		return nil, 0, false
-	}
-	depth := 0
-	lineCount := 0
-	for idx, l := range lines {
-		pos := 0
-		for pos < len(l) {
-			lt := strings.IndexByte(l[pos:], '<')
-			if lt < 0 {
-				break
-			}
-			pos += lt
-			name, _, closed, empty, consumed, ok := parseTagRaw(l[pos:])
-			if !ok {
-				pos++
-				continue
-			}
-			if (name == "ul" || name == "ol") && !empty {
-				if closed {
-					depth--
-					if depth == 0 {
-						lineCount = idx + 1
-						break
-					}
-				} else {
-					depth++
-				}
-			}
-			pos += consumed
-		}
-		if lineCount > 0 {
-			break
-		}
-	}
+	lineCount := htmlListLineCount(lines)
 	if lineCount == 0 {
 		return nil, 0, false
 	}
 	src := strings.Join(lines[:lineCount], "")
+	rawList := func() ([]model.Block, int, bool) {
+		b := rawHTMLBlock(src)
+		b.SourceLine, b.SourceEndLine = startLine, startLine+lineCount-1
+		return []model.Block{b}, lineCount, true
+	}
+	// A partially parsed list must not hide reference definitions if we
+	// ultimately keep the HTML verbatim.
+	var used map[string]bool
+	if usedOut != nil {
+		used = make(map[string]bool)
+	}
 	type listFrame struct {
 		ordered bool
 		nextNum int
@@ -3491,7 +3509,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			SourceLine:    liLine,
 			SourceEndLine: line,
 			Checked:       liChecked,
-			Spans:         parseInlineWithDefsAndUsed(raw, defs, usedOut),
+			Spans:         parseInlineWithDefsAndUsed(raw, defs, used),
 		})
 		liTodo = false
 		liChecked = false
@@ -3500,24 +3518,31 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 	for pos < len(src) {
 		lt := strings.IndexByte(src[pos:], '<')
 		if lt < 0 {
-			if inLI {
-				curBuf.WriteString(src[pos:])
-			}
-			break
+			lt = len(src) - pos
 		}
-		if inLI && lt > 0 {
+		if inLI {
 			curBuf.WriteString(src[pos : pos+lt])
+		} else if !isBlankLineFast(src[pos : pos+lt]) {
+			// Text after a nested list or the closing list tag would be lost.
+			return rawList()
 		}
 		pos += lt
+		if pos == len(src) {
+			break
+		}
 		line += strings.Count(src[lineCursor:pos], "\n")
 		lineCursor = pos
 		name, attrs, closed, empty, consumed, ok := parseTagRaw(src[pos:])
 		if !ok {
-			if inLI {
-				curBuf.WriteByte(src[pos])
+			if !inLI {
+				return rawList()
 			}
+			curBuf.WriteByte(src[pos])
 			pos++
 			continue
+		}
+		if !inLI && name != "ul" && name != "ol" && name != "li" {
+			return rawList()
 		}
 		switch name {
 		case "ul", "ol":
@@ -3526,10 +3551,10 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 				inLI = false
 				startNum := 1
 				if name == "ol" {
-					if sv := strings.TrimSpace(attrVal(attrs, "start")); sv != "" {
-						if n, err := strconv.Atoi(sv); err == nil && n > 0 {
-							startNum = n
-						}
+					var supported bool
+					startNum, supported = orderedHTMLStart(attrs)
+					if !supported {
+						return rawList()
 					}
 				}
 				stack = append(stack, listFrame{ordered: name == "ol", nextNum: startNum})
@@ -3540,6 +3565,10 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 			}
 		case "li":
 			if !closed && !empty {
+				// Keep explicit HTML item numbering intact on file import.
+				if attrVal(attrs, "value") != "" || attrVal(attrs, "type") != "" {
+					return rawList()
+				}
 				flushLI()
 				inLI = true
 				liLine = line
@@ -3579,6 +3608,7 @@ func parseHTMLListLines(lines []string, defs map[string]refDef, usedOut map[stri
 	if len(out) == 1 {
 		out[0].CleanSource = src
 	}
+	maps.Copy(usedOut, used)
 	return out, lineCount, true
 }
 
@@ -3608,25 +3638,36 @@ func lastIndexHTMLMarker(s, marker string) int {
 	return -1
 }
 
-func stripPreTags(s string) string {
-	_, _, _, _, consumed, ok := parseTagRaw(s)
-	if ok {
-		s = s[consumed:]
+func parseHTMLPre(s string) (string, bool) {
+	if !hasASCIIPrefixFold(s, "<pre") {
+		return "", false
 	}
-	if idx := lastIndexHTMLMarker(s, "</pre>"); idx >= 0 {
-		s = s[:idx]
+	name, attrs, closed, empty, consumed, ok := parseTagRaw(s)
+	if !ok || name != "pre" || closed || empty || len(attrs) > 0 {
+		return "", false
 	}
-	// Strip inner <code>...</code> wrapper if present.
+	s = s[consumed:]
+	end := indexHTMLMarker(s, "</pre>")
+	if end < 0 || end+len("</pre>") != len(s) {
+		return "", false
+	}
+	s = s[:end]
+	// Unwrap code only when the entire pre body belongs to it.
 	trimmed := strings.TrimSpace(s)
 	if hasASCIIPrefixFold(trimmed, "<code") {
-		if _, _, _, _, c2, ok2 := parseTagRaw(trimmed); ok2 {
-			inner := trimmed[c2:]
-			if idx := lastIndexHTMLMarker(inner, "</code>"); idx >= 0 {
-				s = inner[:idx]
+		if name, attrs, _, _, n, ok := parseTagRaw(trimmed); ok && name == "code" {
+			if len(attrs) > 0 {
+				return "", false
 			}
+			inner := trimmed[n:]
+			end := indexHTMLMarker(inner, "</code>")
+			if end < 0 || end+len("</code>") != len(inner) {
+				return "", false
+			}
+			s = inner[:end]
 		}
 	}
-	return html.UnescapeString(trimLineEnding(s))
+	return html.UnescapeString(trimLineEnding(s)), true
 }
 
 func isBlankBlock(b *model.Block) bool {
@@ -3679,7 +3720,9 @@ func optionalSeparator(this *model.Block, next *model.Block) bool {
 		return false
 	}
 	if this.Kind == model.BlockTable {
-		return false
+		// A blank after an HTML table is optional. Restore the separator
+		// that appendParsedBlocks consumed, without adding one to tight input.
+		return this.SourceEndLine > 0 && next.SourceLine > this.SourceEndLine+1
 	}
 	if this.Kind.IsList() && next.Kind.IsList() {
 		return false
@@ -3776,11 +3819,7 @@ func (n *listNumbering) advance(b *model.Block) (num int, continued bool, isNumb
 }
 
 func (n *listNumbering) next(b *model.Block) int {
-	num, _, ok := n.advance(b)
-	if !ok {
-		return 0
-	}
-	return num
+	return n.nextWithAfterBlank(b, false)
 }
 
 func (n *listNumbering) nextWithAfterBlank(b *model.Block, afterBlank bool) int {
@@ -3788,7 +3827,7 @@ func (n *listNumbering) nextWithAfterBlank(b *model.Block, afterBlank bool) int 
 	if !isOrd {
 		return 0
 	}
-	if afterBlank && continued && b.ListIndex > 0 && b.ListIndex != val {
+	if continued && (b.ListIndex > 1 || afterBlank && b.ListIndex == 1) && b.ListIndex != val {
 		n.levels[len(n.levels)-1].num = b.ListIndex
 		return b.ListIndex
 	}
@@ -3806,12 +3845,10 @@ func normalizeImportedStarts(blocks []model.Block) {
 		}
 		val, continued, isOrd := num.advance(b)
 		if isOrd {
-			if afterBlank {
-				if b.ListIndex == 1 && !continued {
-					b.ListIndex = 0
-				} else if continued && b.ListIndex > 0 && b.ListIndex != val {
-					num.levels[len(num.levels)-1].num = b.ListIndex
-				}
+			// Repeated "1." markers and consecutive numbers stay automatic.
+			// A deliberate jump starts a new run at that exact number.
+			if continued && b.ListIndex != val && (b.ListIndex > 1 || afterBlank && b.ListIndex == 1) {
+				num.levels[len(num.levels)-1].num = b.ListIndex
 			} else if continued || b.ListIndex == 1 {
 				b.ListIndex = 0
 			}

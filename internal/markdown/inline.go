@@ -20,6 +20,7 @@ type refSpanEdit struct {
 	start int
 	end   int
 	repl  string
+	label string
 }
 
 type refScanHooks struct {
@@ -679,6 +680,7 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 							*hooks.edits = append(*hooks.edits, refSpanEdit{
 								start: suffixStart,
 								end:   suffixEnd,
+								label: refKey,
 								repl:  formatRefDefInline(defs[refKey], hooks.escapePipe, inLink),
 							})
 						}
@@ -740,6 +742,7 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 							*hooks.edits = append(*hooks.edits, refSpanEdit{
 								start: suffixStart,
 								end:   suffixEnd,
+								label: refKey,
 								repl:  formatRefDefInline(defs[refKey], hooks.escapePipe, inLink),
 							})
 						}

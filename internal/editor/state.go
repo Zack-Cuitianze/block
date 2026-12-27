@@ -1920,7 +1920,7 @@ func (s *Session) markDirty() {
 	s.setDirty(true)
 	s.bumpDocRev()
 	if s.doc != nil {
-		if s.doc.CleanRaw != "" && strings.Contains(s.doc.CleanRaw, "]:") && s.codec != nil {
+		if s.doc.References == nil && s.doc.CleanRaw != "" && strings.Contains(s.doc.CleanRaw, "]:") && s.codec != nil {
 			if exp, ok := s.codec.(interface{ ExpandBlockRefCleanSources([]model.Block, string) }); ok {
 				exp.ExpandBlockRefCleanSources(s.doc.Blocks, s.doc.CleanRaw)
 			}
@@ -2136,6 +2136,9 @@ func (s *Session) numberedListIndex(idx int) int {
 	if target.Kind != model.BlockNumbered {
 		return 1
 	}
+	if target.ListIndex > 1 {
+		return target.ListIndex
+	}
 	n := 1
 	for i := idx - 1; i >= 0; i-- {
 		b := &s.doc.Blocks[i]
@@ -2155,9 +2158,6 @@ func (s *Session) numberedListIndex(idx int) int {
 		if b.ListIndex > 1 {
 			return n + b.ListIndex - 1
 		}
-	}
-	if target.ListIndex > 1 {
-		return target.ListIndex
 	}
 	return n
 }

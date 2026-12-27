@@ -35,6 +35,12 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 		return s.writeTableCellsClipboard(svc, table.plain, md, table.grid)
 	}
 	a, b := s.orderedSelection()
+	// A complete Markdown copy can carry its own definitions. Partial
+	// selections keep their self-contained inline links.
+	if s.doc.References != nil && a.Block == 0 && a.Offset == 0 && b.Block == len(s.doc.Blocks)-1 &&
+		b.Offset == s.blockSelectionLen(b.Block) && s.tableExtend == nil && !s.isSingleCellTableActive(&s.doc.Blocks[0]) {
+		md = s.Markdown()
+	}
 	if a.Block == b.Block && a.Block >= 0 && a.Block < len(s.doc.Blocks) {
 		blk := &s.doc.Blocks[a.Block]
 
@@ -324,8 +330,15 @@ func (s *Session) clipboardHTMLForDoc(doc *model.Doc, assets *clipboardAssets) s
 			} else {
 				sb.WriteString("<" + tag + ">")
 			}
+			expected := max(1, b.ListIndex)
 			for i < len(doc.Blocks) && doc.Blocks[i].Kind == b.Kind {
-				sb.WriteString("<li>")
+				if value := doc.Blocks[i].ListIndex; tag == "ol" && value > 1 && value != expected {
+					fmt.Fprintf(&sb, `<li value="%d">`, value)
+					expected = value
+				} else {
+					sb.WriteString("<li>")
+				}
+				expected++
 				if doc.Blocks[i].Kind == model.BlockTodo {
 					if doc.Blocks[i].Checked {
 						sb.WriteString(`<input type="checkbox" checked disabled> `)

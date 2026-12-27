@@ -39,8 +39,15 @@ func ConvertClipboardHTML(htmlRaw, plainFallback string) (string, bool) {
 	if conv.overBudget {
 		return "", false
 	}
-	out := strings.TrimSpace(NormalizePasteText(conv.output.String()))
-	if out == "" {
+	out := conv.output.String()
+	if conv.hasTable {
+		if conv.pendingBlank > 0 {
+			out += strings.Repeat("\n", conv.pendingBlank+1)
+		}
+	} else {
+		out = strings.TrimSpace(NormalizePasteText(out))
+	}
+	if strings.TrimSpace(out) == "" || len(out) > media.MaxPasteBytes {
 		return "", false
 	}
 	return out, true
@@ -75,6 +82,11 @@ func looksLikeAuthoredMarkdown(plain string) bool {
 		return false
 	}
 	s := strings.ReplaceAll(strings.ReplaceAll(plain, "\r\n", "\n"), "\r", "\n")
+	if strings.Contains(s, "]:") {
+		if defs, _ := collectRefDefs(s); len(defs) > 0 {
+			return true
+		}
+	}
 	lines := strings.Split(s, "\n")
 	pipeRows := 0
 	hasTableSep := false
@@ -424,6 +436,9 @@ type htmlTableCtx struct {
 type htmlPasteConverter struct {
 	dataImages   map[string]bool
 	output       strings.Builder
+	hasTable     bool
+	paraStart    int
+	pendingBlank int
 	sharedQuote  int // Quote levels still open since the last emitted block.
 	lastWasList  bool
 	lastWasAlert bool
@@ -674,6 +689,10 @@ func (c *htmlPasteConverter) emitBlockLine(blockMD string) {
 		default:
 			sep = "\n\n"
 		}
+	}
+	if c.pendingBlank > 0 {
+		sep += strings.Repeat("\n", c.pendingBlank)
+		c.pendingBlank = 0
 	}
 	_, c.lastWasAlert = parseAlertTag(blockMD)
 	if c.quoteDepth > 0 {
@@ -1334,6 +1353,60 @@ func (c *htmlPasteConverter) flushTable() {
 	c.emitBlockLine(strings.Join(outRows, "\n"))
 }
 
+// Keep a whole element when the grid or numbering cannot be represented
+// natively. The input has already passed through stripIgnoredHTMLRegions.
+func rawClipboardElementEnd(src string, pos int, root string, preserve bool) int {
+	depth := 1
+	for pos < len(src) {
+		lt := strings.IndexByte(src[pos:], '<')
+		if lt < 0 {
+			break
+		}
+		pos += lt
+		name, attrs, closed, empty, n, ok := parseClipboardTag(src, pos)
+		if !ok {
+			pos++
+			continue
+		}
+		pos += n
+		switch {
+		case name == root:
+			if closed {
+				depth--
+				if depth == 0 {
+					if preserve {
+						return pos
+					}
+					return 0
+				}
+			} else if !empty {
+				depth++
+				if root == "table" {
+					preserve = true
+				} else if _, supported := orderedHTMLStart(attrs); !supported {
+					preserve = true
+				}
+			}
+		case root == "table":
+			if name == "caption" || (name == "td" || name == "th") && mergedHTMLCell(attrs) {
+				preserve = true
+			}
+		case name == "li" && !closed:
+			if attrVal(attrs, "type") != "" {
+				preserve = true
+			}
+			if raw := strings.TrimSpace(attrVal(attrs, "value")); raw != "" {
+				// A repeated "1." is automatic in Markdown, but value=1
+				// explicitly resets an HTML list.
+				if n, err := strconv.Atoi(raw); err != nil || n <= 1 || n > 999_999_999 {
+					preserve = true
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func (c *htmlPasteConverter) parse(src string) {
 	const maxDepth = 64
 	pos := 0
@@ -1366,10 +1439,7 @@ func (c *htmlPasteConverter) parse(src string) {
 				code := strings.ReplaceAll(c.preBuf.String(), "\r\n", "\n")
 				code = strings.TrimPrefix(code, "\n")
 				code = strings.TrimRight(code, "\n")
-				fence := "```"
-				if strings.Contains(code, "```") {
-					fence = "````"
-				}
+				fence := codeFence(c.preLang, code)
 				c.emitBlockLine(fence + c.preLang + "\n" + code + "\n" + fence)
 				c.preBuf.Reset()
 				c.preLang = ""
@@ -1572,12 +1642,16 @@ func (c *htmlPasteConverter) parse(src string) {
 			}
 			if !closed && !empty {
 				c.inPara++
+				c.paraStart = c.output.Len()
 				al := parseImageAlign(attrVal(attrs, "align"))
 				if al == "" {
 					al = parseImageAlign(cssProp(attrs, "text-align"))
 				}
 				c.paraAlignStk = append(c.paraAlignStk, al)
 			} else if closed && c.inPara > 0 {
+				if c.paraStart == c.output.Len() && len(c.liStk) == 0 && c.quoteDepth == 0 {
+					c.pendingBlank++
+				}
 				c.inPara--
 				if len(c.paraAlignStk) > 0 {
 					c.paraAlignStk = c.paraAlignStk[:len(c.paraAlignStk)-1]
@@ -1634,9 +1708,13 @@ func (c *htmlPasteConverter) parse(src string) {
 				c.flushCurrentBlock()
 				startNum := 1
 				if name == "ol" {
-					if sv := strings.TrimSpace(attrVal(attrs, "start")); sv != "" {
-						if n, err := strconv.Atoi(sv); err == nil && n > 0 {
-							startNum = n
+					var supported bool
+					startNum, supported = orderedHTMLStart(attrs)
+					if len(c.listStk) == 0 {
+						if end := rawClipboardElementEnd(src, pos, name, !supported); end > pos {
+							c.emitBlockLine(src[pos-consumed : end])
+							pos = end
+							continue
 						}
 					}
 				}
@@ -1649,6 +1727,11 @@ func (c *htmlPasteConverter) parse(src string) {
 		case "li":
 			if !closed && !empty {
 				c.flushCurrentBlock()
+				if n := len(c.listStk); n > 0 && c.listStk[n-1].ordered {
+					if value, err := strconv.Atoi(strings.TrimSpace(attrVal(attrs, "value"))); err == nil && value > 0 && value <= 999_999_999 {
+						c.listStk[n-1].nextNum = value
+					}
+				}
 				st := htmlLIState{
 					extraIndent: extractHTMLListExtraIndent(attrs, len(c.listStk)),
 				}
@@ -1678,6 +1761,12 @@ func (c *htmlPasteConverter) parse(src string) {
 		case "table":
 			if !closed && !empty {
 				c.flushCurrentBlock()
+				c.hasTable = true
+				if end := rawClipboardElementEnd(src, pos, name, false); end > pos {
+					c.emitBlockLine(src[pos-consumed : end])
+					pos = end
+					continue
+				}
 				c.table = &htmlTableCtx{}
 			}
 

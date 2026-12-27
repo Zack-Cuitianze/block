@@ -15,6 +15,7 @@ import (
 	"block/internal/codepreview"
 	"block/internal/files"
 	"block/internal/fuzzy"
+	"block/internal/markdown"
 	"block/internal/media"
 	"block/internal/model"
 	"block/internal/theme"
@@ -259,12 +260,22 @@ func (s *Session) SelectedDoc() *model.Doc {
 		return nil
 	}
 	normalizeCopiedBlocks(blocks)
-	if s.doc != nil && s.doc.CleanRaw != "" && s.codec != nil {
+	s.expandSelectionReferences(blocks)
+	return &model.Doc{Blocks: blocks, TrailingLine: "\n"}
+}
+
+// A selection must be self-contained even after the first edit has cleared
+// CleanRaw. Expand only the copied blocks, never the live document.
+func (s *Session) expandSelectionReferences(blocks []model.Block) {
+	source := s.doc.CleanRaw
+	if s.doc.References != nil {
+		source = s.doc.References.Markdown
+	}
+	if source != "" {
 		if exp, ok := s.codec.(interface{ ExpandBlockRefCleanSources([]model.Block, string) }); ok {
-			exp.ExpandBlockRefCleanSources(blocks, s.doc.CleanRaw)
+			exp.ExpandBlockRefCleanSources(blocks, source)
 		}
 	}
-	return &model.Doc{Blocks: blocks, TrailingLine: "\n"}
 }
 
 func (s *Session) SelectedMarkdown() string {
@@ -368,14 +379,9 @@ func (s *Session) SelectedMarkdownForPlugin() string {
 		whole := a.Offset == 0 && b.Offset >= rlen
 		if whole && blk.Kind == model.BlockParagraph && !blk.Dirty {
 			if strings.TrimSpace(blk.CleanSource) != "" {
-				cp := blk.Clone()
-				if s.doc.CleanRaw != "" && s.codec != nil {
-					if exp, ok := s.codec.(interface{ ExpandBlockRefCleanSources([]model.Block, string) }); ok {
-						one := []model.Block{cp}
-						exp.ExpandBlockRefCleanSources(one, s.doc.CleanRaw)
-						cp = one[0]
-					}
-				}
+				one := []model.Block{blk.Clone()}
+				s.expandSelectionReferences(one)
+				cp := one[0]
 				if !cp.Dirty && strings.TrimSpace(cp.CleanSource) != "" {
 					return strings.TrimRight(cp.CleanSource, "\r\n")
 				}
@@ -385,14 +391,9 @@ func (s *Session) SelectedMarkdownForPlugin() string {
 			blk.Kind != model.BlockRawHTML && blk.Kind != model.BlockTable &&
 			blk.Kind != model.BlockImage && blk.Kind != model.BlockDivider {
 			if !blk.Dirty && strings.TrimSpace(blk.CleanSource) != "" {
-				cp := blk.Clone()
-				if s.doc.CleanRaw != "" && s.codec != nil {
-					if exp, ok := s.codec.(interface{ ExpandBlockRefCleanSources([]model.Block, string) }); ok {
-						one := []model.Block{cp}
-						exp.ExpandBlockRefCleanSources(one, s.doc.CleanRaw)
-						cp = one[0]
-					}
-				}
+				one := []model.Block{blk.Clone()}
+				s.expandSelectionReferences(one)
+				cp := one[0]
 				if !cp.Dirty && strings.TrimSpace(cp.CleanSource) != "" {
 					return strings.TrimRight(cp.CleanSource, "\r\n")
 				}
@@ -957,6 +958,9 @@ func (s *Session) PasteText(raw string) {
 	if s.tryPasteURLOverSelection(raw) {
 		return
 	}
+	if s.pasteMarkdownSource(raw) {
+		return
+	}
 
 	cleanRaw := normalizeTablePasteRaw(raw)
 	norm := cleanRaw
@@ -1093,6 +1097,71 @@ func (s *Session) PasteText(raw string) {
 	}
 
 	s.splicePastedBlocksAtSelection(idx, filtered)
+}
+
+// Paste self-contained source blocks before the generic clipboard cleanup
+// can flatten references, interpret code tabs as TSV or discard blank lines.
+func (s *Session) pasteMarkdownSource(raw string) bool {
+	if s.codec == nil || !s.isMarkdownNote() || s.isTablePasteTarget() || !s.canReplaceSelection() {
+		return false
+	}
+	a, b := s.orderedSelection()
+	left, right := &s.doc.Blocks[a.Block], &s.doc.Blocks[b.Block]
+	whole := a.Block == 0 && a.Offset == 0 && b.Block == len(s.doc.Blocks)-1 &&
+		b.Offset == s.blockSelectionLen(b.Block) && (s.hasNonEmptySelection() || left.Kind == model.BlockParagraph)
+	// Don't split a nested item, table cell, media item or other atomic block.
+	// At either edge of a heading we can keep the entire heading intact.
+	canSplit := func(block *model.Block, pos Position) bool {
+		return block.Indent == 0 && block.QuoteDepth == 0 && (block.Kind == model.BlockParagraph ||
+			block.Kind.IsHeading() && len(block.Spans) > 0 && (pos.Offset == 0 || pos.Offset == s.blockSelectionLen(pos.Block)))
+	}
+	if !whole && (!canSplit(left, a) || !canSplit(right, b)) {
+		return false
+	}
+	pasted := markdown.ParseSourcePaste(raw)
+	if pasted == nil || !whole && !markdown.MergePasteReferences(s.doc, pasted) {
+		return false
+	}
+	inserted := make([]model.Block, 0, len(pasted.Blocks)+2)
+	if a.Offset > 0 {
+		prefix := left.Clone()
+		if a.Offset < s.blockSelectionLen(a.Block) {
+			prefix.Spans = sliceSpans(left.Spans, 0, a.Offset)
+			prefix.CleanSource, prefix.Dirty = "", true
+		}
+		inserted = append(inserted, prefix)
+	}
+	inserted = append(inserted, pasted.Blocks...)
+	focus := a.Block + len(inserted) - 1
+	if length := s.blockSelectionLen(b.Block); b.Offset < length {
+		suffix := right.Clone()
+		if a.Block == b.Block && a.Offset > 0 {
+			suffix.ID = model.NewBlockID()
+		}
+		if b.Offset > 0 {
+			suffix.Spans = sliceSpans(right.Spans, b.Offset, length)
+			suffix.CleanSource, suffix.Dirty = "", true
+		}
+		inserted = append(inserted, suffix)
+	}
+	if !whole && s.wouldSpliceCorruptBoundaries(a.Block, b.Block+1, inserted) {
+		return false
+	}
+	s.pushUndo()
+	s.spliceBlocks(a.Block, b.Block+1, inserted)
+	if whole || pasted.References != nil {
+		s.doc.References = pasted.References
+	}
+	if whole && s.doc.TrailingLine == "" {
+		s.doc.TrailingLine = pasted.TrailingLine
+	}
+	s.focusedBlock = focus
+	s.selAnchor = Position{Block: focus, Offset: s.blockSelectionLen(focus)}
+	s.selHead = s.selAnchor
+	s.focusPending, s.selSyncPending, s.multiSelFocusPending = true, true, false
+	s.firstLineDeleteArmed = false
+	s.markDirty()
+	return true
 }
 
 // extractHTMLComments collects real inline HTML comments ("<!-- ... -->") in order

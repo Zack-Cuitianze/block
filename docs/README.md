@@ -13,6 +13,12 @@ This directory is the single source of truth for **Block** documentation, servin
 - **[Project Overview (README.md)](../README.md)** · **[中文 README](../README.zh-CN.md)**: Features, cross-platform downloads, and Apache 2.0 license notice.
 - **[Privacy Policy](https://block.cooool.top/en/privacy/)**
 
+### Pasting and editing Markdown
+
+Tables with captions, merged cells or nested tables stay editable as HTML. Block keeps text after nested lists, intentional gaps in list numbering and the outer fence around Markdown examples. Simple tables remain directly editable.
+
+To update every `[guide][source]` link, edit `[source]: https://example.org` in Source. A title can follow the URL or appear on the next line. If a label is defined more than once, the first definition supplies the link and later definitions stay in the note. When you paste into an existing note, conflicting labels get a numeric suffix to keep existing links intact. Copying only part of a note may convert references to self-contained inline links.
+
 ### CSV and TSV files
 
 Standalone `.csv` and `.tsv` files open as tables. Double-click or press Enter to edit a cell, or type to overwrite it. Enter saves, Shift+Enter inserts a line break, and Esc cancels. Insert or delete rows and columns from the toolbar or context menu. Drag to select a range to copy, cut, paste or clear. Right-click a column heading to edit its name.

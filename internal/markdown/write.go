@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ func SerializeMarkdown(doc *model.Doc) string {
 // compares plain paragraphs against disk. Fall back to the writer for
 // references, formatting or layouts whose separators depend on context.
 func (c *Codec) MatchesSerialized(doc *model.Doc, saved string) bool {
-	if doc == nil || doc.CleanRaw != "" || len(doc.Blocks) < 2 {
+	if doc == nil || doc.CleanRaw != "" || doc.References != nil || len(doc.Blocks) < 2 {
 		return c.Serialize(doc) == saved
 	}
 	eol := "\n"
@@ -109,8 +110,8 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		*sourceRanges = make([]sourceLineRange, len(blocks))
 	}
 
-	// When rewriting a modified document block-by-block, reference definitions from doc.CleanRaw
-	// are not emitted at the bottom, so untouched blocks must not keep CleanSource that depends on defs.
+	// Only trust a source that resolves to the current block with the
+	// definitions that will actually be written to this document.
 	var rewriteCleanValid []int8
 	if len(defs) > 0 {
 		rewriteCleanValid = make([]int8, len(doc.Blocks))
@@ -118,6 +119,14 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		rewriteCleanValid = cleanValid
 	}
 	survivingDefs, capacity := planMarkdownWrite(blocks)
+	references := planReferenceWrite(doc)
+	if len(references.defs) != 0 {
+		if survivingDefs == nil {
+			survivingDefs = references.defs
+		} else {
+			maps.Copy(survivingDefs, references.defs)
+		}
+	}
 	if doc.CleanRaw != "" {
 		capacity = len(doc.CleanRaw) + 64
 	}
@@ -171,7 +180,9 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 				wantSep = needsSeparator(&blocks[i-1], b)
 			}
 		}
-		if wantSep {
+		if gap, preserved := references.before[i]; preserved {
+			out.WriteString(gap)
+		} else if wantSep {
 			prevQ := effectiveQuoteDepth(&blocks[i-1])
 			curQ := effectiveQuoteDepth(b)
 			if prevQ > 0 && curQ > 0 {
@@ -201,9 +212,11 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		}
 
 		blockStart := out.Len()
-		if canUseCleanSourceCached(b, i == 0, n, nil, rewriteCleanValid, i) {
+		if src := references.edited[i]; src != "" {
+			out.WriteString(src)
+		} else if !references.conflict(b) && canUseCleanSourceCached(b, i == 0, n, references.defs, rewriteCleanValid, i) {
 			out.WriteString(b.CleanSource)
-		} else if len(defs) > 0 && canUseCleanSourceCached(b, i == 0, n, defs, cleanValid, i) {
+		} else if len(defs) > 0 && doc.References == nil && canUseCleanSourceCached(b, i == 0, n, defs, cleanValid, i) {
 			if expanded, ok := expandRefLinksInBlockCleanSource(b, defs, i == 0, n); ok {
 				out.WriteString(expanded)
 			} else if extraQ := extraQuotePrefixCount(b); extraQ > 0 {
@@ -232,9 +245,15 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		}
 	}
 
+	if gap := references.before[len(blocks)]; gap != "" {
+		if !strings.HasSuffix(out.String(), "\n") {
+			out.WriteByte('\n')
+		}
+		out.WriteString(gap)
+	}
 	res := out.String()
 	// Respect explicit lack of trailing newline if original file had none.
-	if doc.CleanRaw != "" && doc.TrailingLine == "" && !isBlankBlock(&blocks[len(blocks)-1]) {
+	if (doc.CleanRaw != "" || doc.References != nil) && doc.TrailingLine == "" && !isBlankBlock(&blocks[len(blocks)-1]) {
 		res = strings.TrimSuffix(res, "\n")
 	} else if doc.TrailingLine == "\r\n" {
 		res = strings.ReplaceAll(strings.ReplaceAll(res, "\r\n", "\n"), "\n", "\r\n")
@@ -402,6 +421,184 @@ func expandRefLinksInBlockCleanSource(b *model.Block, defs map[string]refDef, is
 		}
 	}
 	return "", false
+}
+
+type referenceWritePlan struct {
+	defs   map[string]refDef
+	before map[int]string // original separators around references
+	edited map[int]string // verified inline text edits beside unchanged links
+}
+
+// A literal definition pasted from another note must not shadow a link
+// already in this note. Serialize its visible text with bracket escaping.
+func (p referenceWritePlan) conflict(b *model.Block) bool {
+	if len(p.defs) == 0 || b.Kind != model.BlockParagraph || !strings.Contains(b.CleanSource, "]:") {
+		return false
+	}
+	label, _, _, _ := parseRefDefLines(splitLinesInclusive(b.CleanSource))
+	_, conflict := p.defs[label]
+	return conflict
+}
+
+func planReferenceWrite(doc *model.Doc) referenceWritePlan {
+	refs := doc.References
+	if refs == nil || len(refs.Lines) == 0 {
+		return referenceWritePlan{}
+	}
+	lines := splitLinesInclusive(refs.Markdown)
+	defs := make(map[string]refDef)
+	labels := make([]string, 0, len(refs.Lines))
+	for i := 0; i < len(refs.Lines); {
+		label, def, count, ok := parseRefDefLines(lines[refs.Lines[i]-1:])
+		if !ok {
+			return referenceWritePlan{}
+		}
+		if _, exists := defs[label]; !exists {
+			defs[label] = def
+		}
+		for range count {
+			labels = append(labels, label)
+		}
+		i += count
+	}
+
+	used := make(map[string]bool)
+	plan := referenceWritePlan{defs: defs, before: make(map[int]string)}
+	var num listNumbering
+	afterBlank := false
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		if isBlankBlock(b) {
+			afterBlank = true
+			continue
+		}
+		n := num.nextWithAfterBlank(b, afterBlank)
+		afterBlank = false
+		src := b.CleanSource
+		if b.Dirty {
+			src = editedReferenceParagraph(b, lines, defs)
+			if src == "" {
+				continue
+			}
+			if plan.edited == nil {
+				plan.edited = make(map[int]string)
+			}
+			plan.edited[i] = src
+		} else if !strings.ContainsRune(src, '[') || !canUseCleanSource(b, i == 0, n, defs) {
+			continue
+		}
+		parseBlocksWithDefsAndUsedAt(src, defs, nil, used, 1, 0)
+		// Consecutive lines of references may deliberately form one
+		// paragraph. Don't introduce blank lines between those lines.
+		if i > 0 && isPlainTextBlock(b) && isPlainTextBlock(&doc.Blocks[i-1]) &&
+			doc.Blocks[i-1].SourceEndLine > 0 && b.SourceLine == doc.Blocks[i-1].SourceEndLine+1 {
+			plan.before[i] = ""
+		}
+	}
+	if len(used) == 0 {
+		return referenceWritePlan{}
+	}
+	// Keep repeated definitions in their exact order and positions. Do
+	// not restore any text the user deleted between two original blocks.
+	pos := 0
+	if len(used) == len(defs) {
+		for i := 0; i <= len(doc.Blocks) && pos < len(refs.Lines); i++ {
+			start, end := 1, len(lines)+1
+			if i > 0 {
+				start = doc.Blocks[i-1].SourceEndLine + 1
+			}
+			if i < len(doc.Blocks) {
+				end = doc.Blocks[i].SourceLine
+			}
+			if start < 1 || end > len(lines)+1 || start > refs.Lines[pos] || refs.Lines[pos] >= end {
+				continue
+			}
+			gap := strings.Join(lines[start-1:end-1], "")
+			if !isIgnorableCleanGap(gap, defs, true) {
+				break
+			}
+			plan.before[i] = gap
+			for pos < len(refs.Lines) && refs.Lines[pos] < end {
+				pos++
+			}
+		}
+		if pos == len(refs.Lines) {
+			return plan
+		}
+	}
+	// After a structural edit the original gaps may no longer be safe.
+	// Keep only definitions still referenced by surviving source blocks.
+	maps.DeleteFunc(defs, func(label string, _ refDef) bool { return !used[label] })
+	var tail strings.Builder
+	tail.WriteByte('\n')
+	for i, line := range refs.Lines {
+		if used[labels[i]] {
+			tail.WriteString(lines[line-1])
+		}
+	}
+	plan.before = map[int]string{len(doc.Blocks): tail.String()}
+	return plan
+}
+
+// Retain the original reference spelling for a simple edit beside a
+// link. Never infer a label from a URL or rewrite a changed link.
+func editedReferenceParagraph(b *model.Block, lines []string, defs map[string]refDef) string {
+	if b.Kind != model.BlockParagraph || b.SourceLine < 1 || b.SourceLine > len(lines) || b.SourceLine != b.SourceEndLine {
+		return ""
+	}
+	src := lines[b.SourceLine-1]
+	if !strings.ContainsRune(src, '[') {
+		return ""
+	}
+	used := make(map[string]bool)
+	orig := parseBlocksWithDefsAndUsedAt(src, defs, nil, used, 1, 0)
+	if len(used) == 0 || len(orig) != 1 || orig[0].Kind != b.Kind || len(orig[0].Spans) == 0 {
+		return ""
+	}
+	old, current := orig[0].Spans, b.Spans
+	plain := func(s model.Span) bool { return s == (model.Span{Text: s.Text}) }
+	if len(current) > len(old) && plain(current[0]) && !plain(old[0]) {
+		src = serializeInlineWithDefs(current[:1], defs) + src
+		current = current[1:]
+	}
+	if len(current) > len(old) && plain(current[len(current)-1]) && !plain(old[len(old)-1]) {
+		body := trimLineEnding(src)
+		src = body + serializeInlineWithDefs(current[len(current)-1:], defs) + src[len(body):]
+		current = current[:len(current)-1]
+	}
+	if len(current) != len(old) {
+		return ""
+	}
+	var edited strings.Builder
+	cursor := 0
+	for i, span := range old {
+		next := current[i]
+		if !plain(span) || !plain(next) {
+			if span != next {
+				return ""
+			}
+			continue
+		}
+		offset := strings.Index(src[cursor:], span.Text)
+		if offset < 0 {
+			return ""
+		}
+		offset += cursor
+		edited.WriteString(src[cursor:offset])
+		if span == next {
+			edited.WriteString(span.Text)
+		} else {
+			edited.WriteString(serializeInlineWithDefs(current[i:i+1], defs))
+		}
+		cursor = offset + len(span.Text)
+	}
+	edited.WriteString(src[cursor:])
+	candidate := *b
+	candidate.CleanSource, candidate.Dirty = edited.String(), false
+	if !blockMatchesCleanSource(&candidate, defs) {
+		return ""
+	}
+	return candidate.CleanSource
 }
 
 // Find surviving literal reference definitions, so newly serialized text
@@ -666,6 +863,23 @@ func tablesEqual(a, b *model.TableData) bool {
 	return true
 }
 
+func codeFence(lang, code string) string {
+	var marker byte = '`'
+	if strings.ContainsRune(lang, '`') {
+		marker = '~'
+	}
+	longest, run := 2, 0
+	for i := 0; i < len(code); i++ {
+		if code[i] == marker {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	return strings.Repeat(string(marker), longest+1)
+}
+
 func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inListChild bool, reservedDefs map[string]refDef, out *strings.Builder) {
 	switch b.Kind {
 	case model.BlockDivider:
@@ -743,27 +957,7 @@ func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inList
 		if lang == "yaml-frontmatter" {
 			lang = "yaml"
 		}
-		var marker byte = '`'
-		if strings.ContainsRune(lang, '`') {
-			marker = '~'
-		}
-		longest := 0
-		run := 0
-		for i := 0; i < len(b.Code); i++ {
-			if b.Code[i] == marker {
-				run++
-				if run > longest {
-					longest = run
-				}
-			} else {
-				run = 0
-			}
-		}
-		fenceLen := 3
-		if longest+1 > fenceLen {
-			fenceLen = longest + 1
-		}
-		fence := strings.Repeat(string(marker), fenceLen)
+		fence := codeFence(lang, b.Code)
 		pad := strings.Repeat(" ", minInt(b.Indent, 3))
 		if b.Indent > 3 {
 			pad = strings.Repeat(" ", b.Indent)
