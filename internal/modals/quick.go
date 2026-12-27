@@ -274,6 +274,9 @@ type QuickNoteController struct {
 	CreateNote                       func(path, content string) error
 	OnSavedNote                      func(path string)
 	OnSummonSearch                   func()
+	OnShowRequested                  func()
+	OnHidden                         func()
+	GetGlobalSearchShortcut          func() string
 	GetQuickShortcut                 func() string
 	GetQuickZoom                     func() float32
 	OnQuickZoomChanged               func(zoom float32)
@@ -1148,6 +1151,9 @@ func (q *QuickNoteController) IsFocused() bool {
 
 // Show displays and focuses the Quick Note panel, restoring/clamping its cross-screen bounds.
 func (q *QuickNoteController) Show() {
+	if q.OnShowRequested != nil {
+		q.OnShowRequested()
+	}
 	q.mu.Lock()
 	q.ensureInitializedLocked()
 	q.visible = true
@@ -1223,6 +1229,9 @@ func (q *QuickNoteController) Hide() {
 		}
 	}
 	q.mu.Unlock()
+	if wasVisible && q.OnHidden != nil {
+		q.OnHidden()
+	}
 }
 
 // Flush supersedes unconfirmed writes, including callbacks still queued on
@@ -2087,7 +2096,13 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			return
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyP) ||
+	globalSearch := false
+	if q.GetGlobalSearchShortcut != nil {
+		if mods, key, ok := bui.ParseShortcut(q.GetGlobalSearchShortcut()); ok {
+			globalSearch = c.Shortcut(mods, key)
+		}
+	}
+	if globalSearch || c.Shortcut(ui.Cmd, ui.KeyP) ||
 		c.Shortcut(ui.Cmd|ui.Alt, ui.KeyK) ||
 		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyK) ||
 		c.Shortcut(ui.Cmd, ui.KeyK) {

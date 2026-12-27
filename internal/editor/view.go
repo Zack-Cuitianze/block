@@ -2633,10 +2633,8 @@ type cachedCodePreview struct {
 	csvTruncated bool
 	mathText     string
 	mathErr      string
-	mmdNodes     []string
-	mmdLabels    map[string]string
-	mmdEdges     []codepreview.MermaidEdge
-	mmdLayout    *mermaidNodeLayout
+	mmdGraph     codepreview.MermaidGraph
+	mmdPreview   *nativeMermaidCache
 	mmdErr       string
 	mdPreview    *markdownCodePreviewData
 }
@@ -3125,7 +3123,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			s.renderPluginPreview(c, idx, b, custom, readOnly)
 		} else if showMarkdownPreview {
 			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
-		} else if previewable && canon != "markdown" && !forceSource {
+		} else if previewable && canon != "markdown" && !forceSource && (canon != "mermaid" || !b.ShowSource && strings.TrimSpace(b.Code) != "") {
 			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
 		}
 
@@ -3461,10 +3459,8 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 	case "latex":
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
 	case "mermaid":
-		entry.mmdNodes, entry.mmdLabels, entry.mmdEdges, entry.mmdErr = codepreview.ParseMermaid(src)
-		if len(entry.mmdEdges) >= 48 || len(entry.mmdEdges) == 0 && len(entry.mmdNodes) >= 512 {
-			entry.mmdLayout = &mermaidNodeLayout{}
-		}
+		entry.mmdGraph, entry.mmdErr = codepreview.ParseMermaidGraph(src)
+		entry.mmdPreview = &nativeMermaidCache{}
 	case "markdown":
 		entry.mdPreview = buildMarkdownCodePreview(src)
 	}
@@ -3527,9 +3523,6 @@ func (s *Session) renderFoldedCollabPeersBar(c *ui.Context, headingID model.Bloc
 }
 
 func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, canon, src string, readOnly bool) {
-	const (
-		maxPreviewMermaidEdges = 120
-	)
 	id := b.ID
 	pal := theme.Ocean()
 	now := time.Now()
@@ -3642,89 +3635,9 @@ func (s *Session) renderCodePreview(c *ui.Context, idx int, b *model.Block, cano
 				ui.Text(c, errMsg).FontSize(f14).TextColor(pal.Danger)
 			}
 		case "mermaid":
-			nodes, labels, edges, errMsg := prev.mmdNodes, prev.mmdLabels, prev.mmdEdges, prev.mmdErr
-			if errMsg != "" {
-				ui.Text(c, errMsg).FontSize(f14).TextColor(pal.Danger)
-				return
-			}
-			edgePeers := make(map[int][]CollabPeerOverlay)
-			nodePeers := make(map[string][]CollabPeerOverlay)
-			for _, pp := range previewPeers {
-				if pp.hasOff {
-					eIdx, nID := mermaidTargetAtOffset(src, pp.runeOff, nodes, edges)
-					if eIdx >= 0 {
-						edgePeers[eIdx] = append(edgePeers[eIdx], pp.peer)
-					} else if nID != "" {
-						nodePeers[nID] = append(nodePeers[nID], pp.peer)
-					}
-				}
-			}
-			if len(edges) > 0 {
-				renderEdges := edges
-				omitted := 0
-				if len(renderEdges) > maxPreviewMermaidEdges {
-					omitted = len(renderEdges) - maxPreviewMermaidEdges
-					renderEdges = renderEdges[:maxPreviewMermaidEdges]
-				}
-				drawEdges := func(first, end int, measure []ui.Element) {
-					for eIdx := first; eIdx < end; eIdx++ {
-						e := renderEdges[eIdx]
-						row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap().Padding(theme.Space2, theme.Space4)
-						if measure != nil {
-							measure[eIdx] = row
-						}
-						if eps := edgePeers[eIdx]; len(eps) > 0 {
-							row.FillWidth().DrawOver(func(p *ui.Painter, r ui.Rect) {
-								paintCollabPreviewRow(p, r, eps, pal, now)
-							})
-						}
-						row.Children(func() {
-							mermaidNodeBox(c, labels[e.From], f14, nodePeers[e.From], pal, now)
-							ui.Text(c, mermaidArrowLabel(e.Label)).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
-							mermaidNodeBox(c, labels[e.To], f14, nodePeers[e.To], pal, now)
-						})
-					}
-				}
-				if prev.mmdLayout == nil {
-					drawEdges(0, len(renderEdges), nil)
-				} else {
-					column := ui.Column(c.Key("mmd-edges")).FillWidth().Gap(s.scale(8))
-					first, end, measure := s.mermaidWindow(c, column, b, prev, len(renderEdges))
-					column.Children(func() { drawEdges(first, end, measure) })
-				}
-				if omitted > 0 {
-					ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 条连接", "%d more connections omitted"), omitted)).
-						FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
-				}
-			} else {
-				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()
-				first, end, measure := s.mermaidWindow(c, row, b, prev, len(nodes))
-				row.Children(func() {
-					for i := first; i < end; i++ {
-						n := nodes[i]
-						el := mermaidNodeBox(c, labels[n], f14, nodePeers[n], pal, now)
-						if measure != nil {
-							measure[i] = el
-						}
-					}
-				})
-			}
+			s.renderNativeMermaid(c, prev, idx, src, previewPeers, pal, now)
 		}
 	})
-}
-
-func mermaidNodeBox(c *ui.Context, label string, fontSize float32, peers []CollabPeerOverlay, pal theme.Palette, now time.Time) ui.Element {
-	el := ui.Box(c).Padding(theme.Space6, theme.Space12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent)
-	if len(peers) > 0 {
-		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			paintCollabCardFrame(p, r, theme.RadiusSM, peers, pal, now, true)
-			paintCollabBadgeRow(p, r.X, r.Y-19, ui.Rect{}, peers, nil, pal, now, false)
-		})
-	}
-	el.Children(func() {
-		ui.Text(c, label).FontSize(fontSize).FontWeight(theme.WeightControl).TextColor(pal.Text)
-	})
-	return el
 }
 
 // syntaxColorKey is the resolved highlight color set; it doubles as a cache key.

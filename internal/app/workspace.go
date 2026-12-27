@@ -1148,18 +1148,12 @@ func (w *Workspace) wireQuickNoteCallbacks() {
 		_ = w.OpenNote(path, 0)
 	}
 	w.quick.OnSummonSearch = func() {
-		if w.OnRevealMainWindow != nil {
-			w.OnRevealMainWindow()
-		} else if w.win != nil {
-			w.win.Restore()
-			w.win.Show()
-			w.win.Focus()
+		if w.searchWin != nil && modals.MarkSearchTriggered() {
+			w.searchWin.Toggle()
 		}
-		if w.searchWin != nil {
-			w.searchWin.Hide()
-		}
-		w.modals.OpenSearch(false)
-		w.RequestRedraw()
+	}
+	w.quick.GetGlobalSearchShortcut = func() string {
+		return modals.EffectiveShortcut(w.State(), "global_summon")
 	}
 	w.quick.GetQuickZoom = func() float32 {
 		w.mu.RLock()
@@ -8698,7 +8692,8 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		}
 		if matchAction("global_summon") {
 			if modals.MarkSearchTriggered() {
-				w.modals.OpenSearch(true)
+				w.modals.CloseSearch()
+				w.searchWin.Toggle()
 			}
 			return
 		}
@@ -8728,7 +8723,7 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 	}
 	if matchAction("global_summon") {
 		if modals.MarkSearchTriggered() {
-			w.modals.OpenSearch(true)
+			w.searchWin.Toggle()
 		}
 		return
 	}

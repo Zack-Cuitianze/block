@@ -21,6 +21,10 @@ Drag a row handle or column heading to reorder the file. Clicking a heading sort
 
 Fields use comma separators. Quotes can enclose commas, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 commas. CSV code blocks and plugin viewers retain their own preview rules.
 
+### Mermaid flowcharts
+
+A `mermaid` fenced code block previews as a native flowchart, keeping one shape per node, branch labels and return connections. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.
+
 ### Built-in AI and local agents
 
 The custom prompt and MCP servers in Settings → AI Agent → Built-in AI apply only to built-in chats. Paste a Streamable HTTP URL such as `https://example.com/mcp`. Expand Headers to add `Authorization` or `X-API-Key` when required. Headers go in the OS keychain. URLs go in local settings, so keep secrets out of URLs. Enabled servers expose all their tools without further prompts. Tool arguments go to the server and results go to the model provider.

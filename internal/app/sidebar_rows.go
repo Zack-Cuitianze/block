@@ -11,9 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// A typical sidebar shows about 20–30 rows. Keep animation for short trees,
+// but virtualize once the tree exceeds a few viewports to bound layout work.
 const (
-	treeVirtEnterRows = 200
-	treeVirtExitRows  = 140
+	treeVirtEnterRows = 64
+	treeVirtExitRows  = 48
 )
 
 // syncVirtTree decides whether the tree should use virtualized flat rendering,

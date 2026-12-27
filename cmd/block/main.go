@@ -388,9 +388,17 @@ func main() {
 		},
 		OnQuickNote: func() {
 			dismissSearch()
-			ws.QuickNote().Toggle()
+			ws.QuickNote().TriggerHotkey()
 		},
 		OnSearch: func() {
+			// A search shortcut in either small window must stay there.
+			mainWin := ws.Window()
+			if mainWin == nil || !mainWin.IsFocused() || !mainWin.IsVisible() {
+				if modals.MarkSearchTriggered() {
+					ws.SearchWindow().Toggle()
+				}
+				return
+			}
 			ws.SearchWindow().Hide()
 			revealMainWindow()
 			ws.Modals().OpenSearch(false)
@@ -401,7 +409,7 @@ func main() {
 			ws.OpenExportStage()
 		},
 		OnCloseTab: func(win *mygo.Window) {
-			if ws.SearchWindow().IsFocused() || ws.SearchWindow().IsVisible() {
+			if ws.SearchWindow().IsFocused() {
 				ws.SearchWindow().Hide()
 				return
 			}
@@ -541,15 +549,37 @@ func main() {
 		mygo.App.SetMenu(app.BuildMenuBar(buildShortcutsMap(cur), actions))
 	}
 	// AppKit may unhide Block asynchronously even for a nonactivating panel.
-	// Remember the shortcut until the workspace is explicitly shown again.
-	var hiddenByApp, panelRequested bool
-	preparePanel := func() bool {
-		if hiddenByApp || (runtime.GOOS == "darwin" && mygo.App.IsHidden()) {
+	// Keep that activation owned by the small-window session, even if it is
+	// dismissed before a native notification arrives. When the main workspace
+	// was hidden by Hide App, restore that native hidden state after the last
+	// small window closes, so the next explicit app switch can restore it.
+	var hiddenByApp, panelRequested, hidingApp bool
+	preparePanel := func() {
+		if hiddenByApp || (runtime.GOOS == "darwin" && mygo.App.IsReady() && mygo.App.IsHidden()) {
 			panelRequested = true
-			return true
 		}
-		return false
 	}
+	finishPanel := func() {
+		if runtime.GOOS != "darwin" || !mygo.App.IsReady() || isQuitting || hidingApp ||
+			!hiddenByApp || !panelRequested || ws.QuickNote().IsVisible() || ws.SearchWindow().IsVisible() {
+			return
+		}
+		if mygo.App.IsHidden() {
+			panelRequested = false
+			return
+		}
+		// Do not hide an unrelated visible or minimized workspace. This only
+		// undoes AppKit's incidental unhide while the workspace was orderOut.
+		mainWin := ws.Window()
+		if mainWin != nil && !mainWin.IsDestroyed() && (mainWin.IsVisible() || mainWin.IsMinimized()) {
+			return
+		}
+		mygo.App.Hide()
+	}
+	ws.SearchWindow().OnShowRequested = preparePanel
+	ws.SearchWindow().OnHidden = finishPanel
+	ws.QuickNote().OnShowRequested = preparePanel
+	ws.QuickNote().OnHidden = finishPanel
 
 	syncMenuAndHotkeys := func(cur model.AppState) {
 		syncMenu(cur)
@@ -563,7 +593,6 @@ func main() {
 					return
 				}
 				dismissSearch()
-				preparePanel()
 				ws.QuickNote().TriggerHotkey()
 			})
 		}
@@ -572,25 +601,8 @@ func main() {
 				if ws.Modals().IsRecordingShortcut() || !modals.MarkSearchTriggered() {
 					return
 				}
-				if preparePanel() {
-					ws.SearchWindow().Toggle()
-					return
-				}
-				mainWin := ws.Window()
-				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !mygo.App.IsHidden() && mainWin.IsVisible() && !mainWin.IsMinimized()
-				if !mainVisible {
-					ws.SearchWindow().Hide()
-					revealMainWindow()
-					ws.Modals().OpenSearch(true)
-					ws.RequestRedraw()
-					return
-				}
-				if mainWin.IsFocused() && mygo.App.IsActive() {
-					ws.SearchWindow().Hide()
-					ws.Modals().OpenSearch(true)
-					ws.RequestRedraw()
-					return
-				}
+				// Global summon belongs to the floating search window even when
+				// the main workspace is hidden, minimized, closed or focused.
 				ws.SearchWindow().Toggle()
 			})
 		}
@@ -868,7 +880,7 @@ func main() {
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hiddenFlag {
 			mainWin := ws.Window()
-			if !hasVisibleWindows || mainWin == nil || mainWin.IsDestroyed() || !mainWin.IsVisible() {
+			if !hasVisibleWindows || mainWin == nil || mainWin.IsDestroyed() || !mainWin.IsVisible() || mainWin.IsMinimized() {
 				openMainWindow()
 			}
 		}
@@ -1047,7 +1059,9 @@ func main() {
 			// Order the workspace out before macOS hides the app. Otherwise
 			// ordering either floating window front restores the workspace too.
 			modals.ObserveAppVisibility(func() {
+				hidingApp = true
 				panelRequested = false
+				defer func() { hidingApp = false }()
 				w := ws.Window()
 				if w != nil && !w.IsDestroyed() && w.IsVisible() && !w.IsMinimized() {
 					hiddenByApp = true
@@ -1067,7 +1081,7 @@ func main() {
 			// Cmd-Tab can activate Block without another unhide after a panel
 			// was dismissed. Quick Note itself activates Block to receive input.
 			mygo.App.OnDidBecomeActive(func() {
-				if hiddenByApp && !ws.QuickNote().IsVisible() && !ws.SearchWindow().IsVisible() {
+				if hiddenByApp && !panelRequested && !hidingApp && !mygo.App.IsHidden() && !ws.QuickNote().IsVisible() && !ws.SearchWindow().IsVisible() {
 					openMainWindow()
 				}
 			})

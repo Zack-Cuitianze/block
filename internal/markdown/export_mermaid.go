@@ -58,7 +58,11 @@ func isMermaidCodeBlock(b *model.Block) bool {
 }
 
 func mermaidFallbackTable(src string) *model.TableData {
-	nodes, labels, edges, _ := codepreview.ParseMermaid(src)
+	g, err := codepreview.ParseMermaidGraph(src)
+	if err != "" || !legacyMermaidCompatible(g) {
+		return nil
+	}
+	nodes, labels, edges := g.Nodes, g.Labels, g.Edges
 	var rows [][]string
 	for _, edge := range edges {
 		arrow := "→"
@@ -105,9 +109,29 @@ func buildPaintedMermaidDiagram(b *model.Block, bx, by, avail float32, pal Paper
 	}, true
 }
 
+// The native editor supports more Mermaid semantics than the print/SVG
+// layout. For those charts retain the original code in exports and shared
+// views instead of drawing a misleading arrow or dropping grouping/style.
+func legacyMermaidCompatible(g codepreview.MermaidGraph) bool {
+	if len(g.Groups) != 0 || len(g.Warnings) != 0 {
+		return false
+	}
+	for _, e := range g.Edges {
+		if e.Arrow != codepreview.MermaidArrowForward || e.Style != (codepreview.MermaidStyle{}) {
+			return false
+		}
+	}
+	for _, st := range g.Styles {
+		if st != (codepreview.MermaidStyle{}) {
+			return false
+		}
+	}
+	return true
+}
+
 func layoutMermaidDiagram(code string, avail float32, pal PaperThemeSpec) (*paintedDiagram, float32, float32, bool) {
 	g, errMsg := codepreview.ParseMermaidGraph(code)
-	if errMsg != "" || len(g.Nodes) == 0 || len(g.Nodes) > maxMermaidDiagramNodes {
+	if errMsg != "" || len(g.Nodes) == 0 || len(g.Nodes) > maxMermaidDiagramNodes || !legacyMermaidCompatible(g) {
 		return nil, 0, 0, false
 	}
 
@@ -1191,4 +1215,11 @@ func writeSVGCenteredText(out *strings.Builder, text string, cx, cy float32, fon
 		out.WriteString(fmt.Sprintf(`<tspan x="%.1f" y="%.1f">%s</tspan>`, cx, startY+float32(i)*lineH, escapeHTMLText(line)))
 	}
 	out.WriteString(`</text>`)
+}
+
+// MermaidTopology is the same acyclic ordering used by exports. The editor
+// retains its own native routing/appearance without a second graph parser.
+func MermaidTopology(g codepreview.MermaidGraph) (layers [][]int, layerOf []int, backEdges []bool) {
+	t := computeMermaidLayers(g)
+	return t.layers, t.layerOf, t.isBack
 }

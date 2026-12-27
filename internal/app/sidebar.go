@@ -502,7 +502,22 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, allRows []flatTreeRow, ent
 			continue
 		}
 
-		progress, settled := bui.TreeDrawerProgress(rowEl, "drawerOpen", exp)
+		// The flat renderer only displays logical visible rows. When it hands
+		// control back to the recursive renderer, inherit that settled state
+		// rather than animating closed drawers from their old open value.
+		// Otherwise collapsing a large folder rebuilds all its hidden children.
+		var progress float32
+		var settled bool
+		if suppressArrival {
+			if exp {
+				progress = rowEl.Jump("drawerOpen", 1)
+			} else {
+				progress = rowEl.Jump("drawerOpen", 0)
+			}
+			settled = true
+		} else {
+			progress, settled = bui.TreeDrawerProgress(rowEl, "drawerOpen", exp)
+		}
 		if !exp && (settled || progress <= 0.001) {
 			continue
 		}

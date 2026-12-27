@@ -65,32 +65,21 @@ func csvCellAtOffset(src string, runeOff int) (row, col int, ok bool) {
 }
 
 // mermaidTargetAtOffset projects a source cursor rune offset to the matching Mermaid edge index or node ID.
-func mermaidTargetAtOffset(src string, runeOff int, nodes []string, edges []codepreview.MermaidEdge) (edgeIdx int, nodeID string) {
-	edgeIdx = -1
+func mermaidTargetAtOffset(src string, runeOff int, g codepreview.MermaidGraph) (edgeIdx int, nodeID string) {
 	if src == "" {
 		return -1, ""
 	}
 	lineNum := codeLineAtOffset(src, max(runeOff, 0))
-	cur := 1
-	var targetLine string
-	for line := range strings.SplitSeq(src, "\n") {
-		if cur == lineNum {
-			targetLine = strings.TrimSpace(line)
-			break
-		}
-		cur++
-	}
-	if targetLine == "" || strings.HasPrefix(targetLine, "%%") {
-		return -1, ""
-	}
-	for i, e := range edges {
-		if e.From != "" && e.To != "" && strings.Contains(targetLine, e.From) && strings.Contains(targetLine, e.To) {
+	for i, e := range g.Edges {
+		if e.Line == lineNum {
 			return i, ""
 		}
 	}
-	for _, n := range nodes {
-		if n != "" && strings.Contains(targetLine, n) {
-			return -1, n
+	for _, id := range g.Nodes {
+		for _, line := range g.NodeLines[id] {
+			if line == lineNum {
+				return -1, id
+			}
 		}
 	}
 	return -1, ""

@@ -16,7 +16,7 @@ import (
 )
 
 // SearchWindowController manages the standalone resizable floating search panel
-// summoned by the global hotkey when the main window is visible but inactive.
+// summoned by the global hotkey independently of the main window.
 type SearchWindowController struct {
 	host model.WorkspaceHost
 
@@ -28,15 +28,17 @@ type SearchWindowController struct {
 	OnSearchListWidthChanged func(width float32)
 	SearchFn                 func(query string, allNotebooks bool) ([]model.SearchHit, error)
 	OnOpenHit                func(hit model.SearchHit)
+	OnShowRequested          func()
+	OnHidden                 func()
 	RecentNotesFn            func() []string // 最近打开的笔记，新的在前；还没输入时列出来
 
-	mu          sync.Mutex
-	win         *mygo.Window
-	visible     bool
-	shownAt     time.Time
-	zoom        float32
-	savedBounds *model.SavedWindowBounds
-	boundsTimer *time.Timer
+	mu               sync.Mutex
+	win              *mygo.Window
+	visible          bool
+	shownAt          time.Time
+	zoom             float32
+	savedBounds      *model.SavedWindowBounds
+	boundsTimer      *time.Timer
 	query            string
 	lastQuery        string
 	hits             []model.SearchHit
@@ -302,6 +304,9 @@ func (s *SearchWindowController) IsFocused() bool {
 // Open shows the standalone floating search window, keeping the previous query
 // (selected for immediate overwrite) for up to 5 minutes after hiding.
 func (s *SearchWindowController) Open() {
+	if s.OnShowRequested != nil {
+		s.OnShowRequested()
+	}
 	RecordSearchTriggered()
 	s.AttachDesktop()
 
@@ -409,6 +414,7 @@ func (s *SearchWindowController) Hide() {
 		s.boundsTimer.Stop()
 		s.boundsTimer = nil
 	}
+	wasVisible := s.visible
 	s.visible = false
 	s.selectAllOnFocus = false
 	s.st.scopeMenuOpen = false
@@ -437,6 +443,9 @@ func (s *SearchWindowController) Hide() {
 	if win != nil {
 		s.persistBoundsNow(win)
 		win.Hide()
+	}
+	if wasVisible && s.OnHidden != nil {
+		s.OnHidden()
 	}
 }
 

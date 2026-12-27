@@ -141,23 +141,19 @@ func projectExportPreviewsWith(blocks []model.Block, keepMermaid bool) []model.B
 				aligns = []model.ColAlign{model.ColAlignCenter}
 			}
 		case "mermaid":
-			nodes, labels, edges, _ := codepreview.ParseMermaid(b.Code)
-			for _, edge := range edges {
-				arrow := "→"
-				if edge.Label != "" {
-					arrow = "— " + edge.Label + " →"
-				}
-				rows = append(rows, []string{labels[edge.From], arrow, labels[edge.To]})
+			// The native graph parser can describe semantics the legacy editable
+			// export table cannot represent. Reuse the safe fallback and retain
+			// source instead of silently changing arrow direction or grouping.
+			table := mermaidFallbackTable(b.Code)
+			if table != nil {
+				projected = append(projected, model.Block{
+					Kind: model.BlockTable, Table: table, Indent: b.Indent, QuoteDepth: b.QuoteDepth,
+				})
 			}
-			if len(edges) == 0 {
-				for _, node := range nodes {
-					rows = append(rows, []string{labels[node]})
-				}
+			if table == nil || b.ShowSource {
+				projected = append(projected, b)
 			}
-			aligns = []model.ColAlign{model.ColAlignCenter}
-			if len(edges) > 0 {
-				aligns = append(aligns, model.ColAlignCenter, model.ColAlignCenter)
-			}
+			continue
 		}
 		if len(rows) == 0 {
 			projected = append(projected, b)
