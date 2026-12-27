@@ -1,0 +1,395 @@
+package app
+
+import (
+	"errors"
+	"path"
+	"strconv"
+	"strings"
+
+	"block/internal/office"
+	"block/internal/theme"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Word's paragraph nodes stay the source of truth. Indexing table rows along
+// with ordinary paragraphs lets the list reveal a match before it is laid out.
+type wordDocument struct {
+	list     ui.ListState
+	rows     []wordRow
+	order    []*office.Node
+	anchor   map[*office.Node]int
+	markers  map[*office.Node]string
+	styles   map[string]*office.Node
+	defaults *office.Node
+	normal   string
+	width    float32
+	margin   float32
+}
+
+type wordRow struct {
+	para        *office.Node
+	cells       []wordCell
+	first, page bool
+	aside       string
+}
+
+type wordCell struct {
+	paras []*office.Node
+	width float32
+	fill  string
+}
+
+func (w *wordDocument) paragraphs() []*office.Node { return w.order }
+
+func (w *wordDocument) reveal(p *office.Node) {
+	if i, ok := w.anchor[p]; ok {
+		w.list.ScrollIntoView(i)
+	}
+}
+
+func wordInt(n *office.Node, attr string) int {
+	v, _ := strconv.ParseInt(n.Attr(attr), 10, 32)
+	return int(v)
+}
+
+func wordVal(n *office.Node, field string) string { return n.Child(field).Attr("val") }
+
+func wordOn(n *office.Node) bool {
+	switch strings.ToLower(n.Attr("val")) {
+	case "false", "0", "off", "none":
+		return false
+	}
+	return n != nil
+}
+
+func newWordDocument(pkg *office.Package) (*wordDocument, error) {
+	main, err := pkg.XML(pkg.Main)
+	if err != nil {
+		return nil, err
+	}
+	body := main.Child("body")
+	if body == nil {
+		return nil, errors.New(theme.Tr("Word 文件缺少正文。", "The Word document has no body."))
+	}
+	w := &wordDocument{
+		anchor: make(map[*office.Node]int), markers: make(map[*office.Node]string),
+		styles: make(map[string]*office.Node), width: theme.EditorMaxOuterWidth,
+		margin: (theme.EditorMaxOuterWidth - theme.EditorStandardWidth) / 2,
+	}
+	section := body.Child("sectPr")
+	if x := wordInt(section.Child("pgSz"), "w"); x > 0 {
+		w.width = min(max(float32(x)/15, theme.EditorStandardWidth), 2*theme.EditorMaxOuterWidth)
+	}
+	if m := section.Child("pgMar"); m.Attr("left") != "" && m.Attr("right") != "" {
+		w.margin = max(theme.Space12, float32(wordInt(m, "left")+wordInt(m, "right"))/30)
+	}
+
+	// Styles and numbering are optional even in a valid DOCX.
+	optional := func(name string) *office.Node {
+		part := pkg.RelType(pkg.Main, name)
+		if part == "" {
+			part = path.Join(path.Dir(pkg.Main), name+".xml")
+		}
+		if pkg.Has(part) {
+			xml, _ := pkg.XML(part)
+			return xml
+		}
+		return nil
+	}
+	styles := optional("styles")
+	w.defaults = styles.Child("docDefaults")
+	for _, st := range styles.All("style") {
+		id := st.Attr("styleId")
+		w.styles[id] = st
+		if st.Attr("type") == "paragraph" && (st.Attr("default") == "1" || st.Attr("default") == "true") {
+			w.normal = id
+		}
+	}
+	numbering := optional("numbering")
+	seen := map[string]bool{pkg.Main: true}
+	// A header/footer may be shared by many sections. Show its actual editable
+	// text once rather than making a copy for every simulated page.
+	appendPart := func(ref, label string) {
+		for _, n := range body.Descendants(ref) {
+			part := pkg.Rel(pkg.Main, n.RelID())
+			if part == "" || seen[part] {
+				continue
+			}
+			seen[part] = true
+			if xml, err := pkg.XML(part); err == nil {
+				w.collect(xml, label)
+			}
+		}
+	}
+	appendPart("headerReference", "header")
+	w.collect(body, "")
+	appendPart("footerReference", "footer")
+	for _, name := range []string{"footnote", "endnote"} {
+		for _, n := range optional(name + "s").All(name) {
+			if typ := n.Attr("type"); typ == "" || typ == "normal" {
+				w.collect(n, name)
+			}
+		}
+	}
+
+	w.index(wordNumbers(numbering))
+	return w, nil
+}
+
+func (w *wordDocument) index(num wordNumbering) {
+	page := false
+	for i := range w.rows {
+		row := &w.rows[i]
+		row.page = page
+		page = false
+		visit := func(p *office.Node) {
+			w.order = append(w.order, p)
+			w.anchor[p] = i
+			var np, breakBefore *office.Node
+			apply := func(pr *office.Node) {
+				if n := pr.Child("numPr"); n != nil {
+					np = n
+				}
+				if n := pr.Child("pageBreakBefore"); n != nil {
+					breakBefore = n
+				}
+			}
+			w.inherit(w.styleID(p), func(style *office.Node) { apply(style.Child("pPr")) })
+			apply(p.Child("pPr"))
+			if np != nil {
+				w.markers[p] = num.marker(np)
+			}
+			if row.para != nil {
+				before, after := wordPageBreaks(p)
+				row.page = row.page || before || wordOn(breakBefore)
+				page = after
+			}
+		}
+		if row.para != nil {
+			visit(row.para)
+		}
+		for _, cell := range row.cells {
+			for _, p := range cell.paras {
+				visit(p)
+			}
+		}
+	}
+}
+
+// Word can put a page break at the end of a paragraph, before its first
+// run or in a standalone empty paragraph. Mid-paragraph breaks flow inline.
+func wordPageBreaks(p *office.Node) (before, after bool) {
+	if p.Find("br") != nil {
+		content := false
+		wordWalk(p, func(n *office.Node) bool {
+			switch n.Local {
+			case "br":
+				if n.Attr("type") == "page" {
+					after = true
+				}
+			case "t", "drawing", "pict", "object":
+				if n.Local == "t" && n.Text == "" {
+					return true
+				}
+				if after && !content {
+					before = true
+				}
+				content, after = true, false
+				return true
+			}
+			return n.Local == "p"
+		})
+	}
+	if sect := p.Child("pPr").Child("sectPr"); sect != nil && wordVal(sect, "type") != "continuous" {
+		after = true
+	}
+	return
+}
+
+// Keep content controls and tracked insertions in reading order. Alternate
+// representations and deleted revisions are still kept in the original part.
+func wordWalk(n *office.Node, visit func(*office.Node) bool) {
+	for _, child := range n.Children {
+		switch child.Local {
+		case "del", "moveFrom", "Fallback", "pPr", "rPr", "tblPr", "tcPr", "trPr", "sectPr":
+			continue
+		}
+		if !visit(child) {
+			wordWalk(child, visit)
+		}
+	}
+}
+
+func (w *wordDocument) collect(n *office.Node, aside string) {
+	wordWalk(n, func(block *office.Node) bool {
+		switch block.Local {
+		case "p":
+			w.rows = append(w.rows, wordRow{para: block, aside: aside})
+			// Some drawings have a separate text box. It owns its paragraphs.
+			wordWalk(block, func(n *office.Node) bool {
+				if n.Local != "txbxContent" {
+					return false
+				}
+				w.collect(n, aside)
+				return true
+			})
+		case "tbl":
+			w.table(block, aside)
+		default:
+			return false
+		}
+		return true
+	})
+}
+
+func (w *wordDocument) table(tbl *office.Node, aside string) {
+	grid := tbl.Child("tblGrid").All("gridCol")
+	first := true
+	wordWalk(tbl, func(tr *office.Node) bool {
+		if tr.Local != "tr" {
+			return false
+		}
+		row := wordRow{first: first, aside: aside}
+		var total float32
+		known := 0
+		col := 0
+		wordWalk(tr, func(tc *office.Node) bool {
+			if tc.Local != "tc" {
+				return false
+			}
+			pr := tc.Child("tcPr")
+			span := max(1, wordInt(pr.Child("gridSpan"), "val"))
+			cell := wordCell{fill: pr.Child("shd").Attr("fill")}
+			for i := col; i < min(len(grid), col+span); i++ {
+				cell.width += float32(wordInt(grid[i], "w"))
+			}
+			if cell.width <= 0 {
+				cell.width = float32(max(0, wordInt(pr.Child("tcW"), "w")))
+			}
+			if cell.width > 0 {
+				known++
+			}
+			col += span
+			total += cell.width
+			wordWalk(tc, func(p *office.Node) bool {
+				if p.Local == "p" && p.Space == tc.Space {
+					cell.paras = append(cell.paras, p)
+				}
+				return false
+			})
+			row.cells = append(row.cells, cell)
+			return true
+		})
+		if len(row.cells) > 0 {
+			// With no table grid, auto widths are often zero alongside
+			// explicitly sized cells. Give those cells their fair share.
+			auto := max(1, total/float32(max(1, known)))
+			total += auto * float32(len(row.cells)-known)
+			for i := range row.cells {
+				if row.cells[i].width == 0 {
+					row.cells[i].width = auto
+				}
+				row.cells[i].width /= total
+			}
+			w.rows = append(w.rows, row)
+			first = false
+		}
+		return true
+	})
+}
+
+func (w *wordDocument) styleID(p *office.Node) string {
+	if id := wordVal(p.Child("pPr"), "pStyle"); id != "" {
+		return id
+	}
+	return w.normal
+}
+
+func (w *wordDocument) inherit(id string, apply func(*office.Node)) {
+	// Bound broken or cyclic basedOn chains.
+	var chain [24]*office.Node
+	n := 0
+	for id != "" && n < len(chain) {
+		st := w.styles[id]
+		if st == nil {
+			break
+		}
+		chain[n], n = st, n+1
+		id = wordVal(st, "basedOn")
+	}
+	for i := n - 1; i >= 0; i-- {
+		apply(chain[i])
+	}
+}
+
+// Numbering is computed once in document order. Scrolling into a list midway
+// must not start its items at one again.
+type wordList struct {
+	definition, instance *office.Node
+	count                [9]int
+}
+
+type wordNumbering map[string]*wordList
+
+func wordNumbers(root *office.Node) wordNumbering {
+	defs := make(map[string]*office.Node)
+	for _, n := range root.All("abstractNum") {
+		defs[n.Attr("abstractNumId")] = n
+	}
+	out := make(wordNumbering)
+	for _, n := range root.All("num") {
+		out[n.Attr("numId")] = &wordList{definition: defs[wordVal(n, "abstractNumId")], instance: n}
+	}
+	return out
+}
+
+func (nums wordNumbering) marker(np *office.Node) string {
+	id, level := wordVal(np, "numId"), min(8, max(0, wordInt(np.Child("ilvl"), "val")))
+	if id == "" || id == "0" {
+		return ""
+	}
+	list := nums[id]
+	if list == nil {
+		return "•"
+	}
+	var def, override *office.Node
+	for _, n := range list.definition.All("lvl") {
+		if wordInt(n, "ilvl") == level {
+			def = n
+			break
+		}
+	}
+	for _, n := range list.instance.All("lvlOverride") {
+		if wordInt(n, "ilvl") == level {
+			override = n
+			break
+		}
+	}
+	if d := override.Child("lvl"); d != nil {
+		def = d
+	}
+	if list.count[level] == 0 {
+		list.count[level] = max(1, wordInt(def.Child("start"), "val"))
+		if v := wordInt(override.Child("startOverride"), "val"); v > 0 {
+			list.count[level] = v
+		}
+	} else {
+		list.count[level]++
+	}
+	clear(list.count[level+1:])
+	switch wordVal(def, "numFmt") {
+	case "none":
+		return ""
+	case "bullet", "":
+		return "•"
+	}
+	text := wordVal(def, "lvlText")
+	if text == "" || len(text) > 512 {
+		return strconv.Itoa(list.count[level]) + "."
+	}
+	for i := 0; i <= level; i++ {
+		text = strings.ReplaceAll(text, "%"+strconv.Itoa(i+1), strconv.Itoa(max(1, list.count[i])))
+	}
+	return text
+}

@@ -127,6 +127,7 @@ type TabSurface struct {
 
 	pdf            pdfViewerState
 	book           *workbookView
+	office         *officeView
 	csv            *csvView
 	structureView  *structureView
 	mermaid        *mermaidView
@@ -270,6 +271,17 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 			s.changes = &patchView{}
 		}
 	}
+	if cf.Kind == model.OpenKindPreview && pluginViewerID == "" {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".docx", ".pptx":
+			if err := s.loadOffice(); err != nil {
+				s.Kind = model.OpenKindBlocked
+				s.PreviewBytes = nil
+				s.BlockedReason = theme.Tr("无法完整打开此 Office 文件。请用默认应用检查文件是否损坏、加密或过大。", "Cannot read the complete Office file. Check for damage, encryption or size limits in the default app.")
+			}
+			return s
+		}
+	}
 	if ext := strings.ToLower(filepath.Ext(path)); cf.Kind == model.OpenKindPreview && pluginViewerID == "" && (ext == ".xlsx" || ext == ".xls") {
 		if err := s.loadWorkbook(); err != nil {
 			s.book, s.PreviewBytes = nil, nil
@@ -403,7 +415,7 @@ func (s *TabSurface) IsPluginViewer() bool {
 
 // UsesWebViewPreview reports whether this surface renders its preview inside a WebView.
 func (s *TabSurface) UsesWebViewPreview() bool {
-	if s == nil || s.Kind == model.OpenKindBlocked || s.book != nil {
+	if s == nil || s.Kind == model.OpenKindBlocked || s.book != nil || s.office != nil {
 		return false
 	}
 	if s.IsPluginViewer() {
@@ -439,7 +451,7 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 	case model.OpenKindBlocked:
 		return SurfaceBlocked
 	case model.OpenKindPreview:
-		if s.IsPluginViewer() || s.IsVideo || s.IsAudio || s.IsPDF || s.book != nil {
+		if s.IsPluginViewer() || s.IsVideo || s.IsAudio || s.IsPDF || s.book != nil || s.office != nil {
 			return SurfaceMediaPreview
 		}
 		if s.IsSVG {
@@ -489,6 +501,9 @@ func (s *TabSurface) ShowsSource() bool {
 
 // IsDirty reports whether an editable source surface differs from its saved disk text.
 func (s *TabSurface) IsDirty() bool {
+	if s != nil && s.office != nil {
+		return s.office.dirty.Load()
+	}
 	if s != nil && s.IsPluginViewer() {
 		return s.PluginViewerDirty.Load()
 	}
@@ -835,7 +850,7 @@ func (s *TabSurface) persistViewState() {
 
 // IsPreviewZoomActive reports whether this surface is currently displaying a zoomable image, SVG, or native PDF preview.
 func (s *TabSurface) IsPreviewZoomActive() bool {
-	if s == nil || s.book != nil {
+	if s == nil || s.book != nil || s.office != nil {
 		return false
 	}
 	if s.IsVideo || s.IsAudio || s.IsHTML {
@@ -1000,6 +1015,8 @@ func (s *TabSurface) Render(
 	case s.IsPDF:
 		s.renderPDFPreview(c, previewTop, onReveal, onOpenExternal)
 
+	case s.office != nil:
+		s.renderOffice(c)
 	case s.book != nil:
 		s.renderWorkbook(c)
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:

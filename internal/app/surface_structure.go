@@ -32,7 +32,9 @@ type structureView struct {
 
 func newStructureView(path string) *structureView {
 	switch ext := strings.ToLower(filepath.Ext(path)); ext {
-	case ".json", ".jsonl", ".ndjson", ".xml":
+	case ".yml":
+		return &structureView{format: "YAML"}
+	case ".json", ".jsonl", ".ndjson", ".xml", ".yaml", ".toml", ".jsonc", ".json5":
 		return &structureView{format: strings.ToUpper(ext[1:])}
 	}
 	return nil
@@ -42,6 +44,7 @@ type structureNode struct {
 	name       string
 	start, end int
 	children   []int
+	array      bool
 }
 
 type structureTree struct {
@@ -63,7 +66,10 @@ func (s *TabSurface) structureSnapshot() *structureTree {
 		format := v.format
 		parse := func() *structureTree {
 			text := snap.Slice(0, snap.Len())
-			if format == "XML" {
+			switch format {
+			case "YAML", "TOML", "JSONC", "JSON5":
+				return parseConfigTree(text, format)
+			case "XML":
 				return parseXMLTree(text)
 			}
 			return parseJSONTree(text, format != "JSON")
@@ -128,6 +134,9 @@ func (s *TabSurface) renderStructure(c *ui.Context) {
 	}
 	if len(t.roots) == 0 {
 		msg := theme.Tr("文件内容为空", "The file is empty.")
+		if strings.TrimSpace(strings.TrimPrefix(t.text, "\ufeff")) != "" {
+			msg = theme.Tr("文件中没有可显示的结构。", "No structured values to show.")
+		}
 		if t.tooLarge {
 			msg = theme.Tr("文件大小或嵌套结构超出预览范围。", "The document exceeds the structure preview limits.")
 		}
@@ -238,7 +247,7 @@ func (t *structureTree) renderRow(c *ui.Context, id int, width, z float32, xml b
 		if count := len(n.children); count > 0 {
 			label := strconv.Itoa(count)
 			if !xml {
-				if strings.HasPrefix(raw, "[") {
+				if n.array {
 					label = "[" + label + "]"
 				} else {
 					label = "{" + label + "}"

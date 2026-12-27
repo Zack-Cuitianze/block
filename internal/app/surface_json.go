@@ -69,6 +69,7 @@ func (t *structureTree) readJSONValue(d *json.Decoder, base int, name string, de
 	if open != '{' && open != '[' {
 		return false
 	}
+	t.nodes[id].array = open == '['
 	for d.More() {
 		var key string
 		if open == '{' {

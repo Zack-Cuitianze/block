@@ -631,6 +631,14 @@ func handleCodeEditorFallbackShortcuts(c *ui.Context, ed ui.Element, st *codeed.
 // OpenFind opens the source editor's find (or find-and-replace) bar and focuses its query input.
 // Switch out of preview before focusing the query or a match.
 func (s *TabSurface) OpenFind(replace bool) bool {
+	if s != nil && s.office != nil {
+		if !s.finishOfficeEdit() {
+			return false
+		}
+		s.office.find.open, s.office.find.focus = true, true
+		s.office.find.scanned = ""
+		return true
+	}
 	if s == nil || (s.book == nil && !s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
 		return false
 	}
@@ -796,6 +804,9 @@ func (s *TabSurface) saveChangedBuffer() {
 }
 
 func (s *TabSurface) saveSource() error {
+	if s != nil && s.office != nil {
+		return s.saveOffice()
+	}
 	if s == nil || s.Source.ReadOnly {
 		return nil
 	}

@@ -30,7 +30,7 @@ type workbookView struct {
 	active                                string
 	sheets                                map[string]*workbookSheet
 	menu                                  bui.DropdownSelectState
-	locked                                bool
+	locked, signed                        bool
 	adding, renaming, deleting, focusName bool
 	legacy                                bool
 	undo, redo                            []*workbookView
@@ -133,7 +133,14 @@ func (s *TabSurface) loadWorkbook() error {
 	if len(b.names) == 0 {
 		return errors.New(theme.Tr("没有可显示的工作表。", "No visible worksheets."))
 	}
-	b.locked = legacy || f.WorkBook.WorkbookProtection != nil && f.WorkBook.WorkbookProtection.LockStructure
+	// Saving a workbook would invalidate the package signature, even if
+	// the change were confined to a single cell.
+	f.Pkg.Range(func(key, _ any) bool {
+		name, _ := key.(string)
+		b.signed = strings.HasPrefix(strings.ToLower(name), "_xmlsignatures/")
+		return !b.signed
+	})
+	b.locked = legacy || b.signed || f.WorkBook.WorkbookProtection != nil && f.WorkBook.WorkbookProtection.LockStructure
 	name := f.GetSheetName(f.GetActiveSheetIndex())
 	if !slices.Contains(b.names, name) {
 		name = b.names[0]
@@ -311,7 +318,7 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 		if part, err = readWorksheet(f, name); err != nil {
 			return err
 		}
-		if b.legacy {
+		if b.legacy || b.signed {
 			part.readOnly, part.state.ReadOnly = true, true
 		} else if !part.readOnly {
 			if err = part.readRestrictions(b.data, f, name); err != nil {
@@ -444,6 +451,14 @@ func (s *TabSurface) writeWorkbookBytes(data []byte) error {
 	if int64(len(data)) > files.PreviewLimit {
 		return worksheetLimit()
 	}
+	if err := s.writeOfficeBytes(data); err != nil {
+		return err
+	}
+	s.book.data = data
+	return nil
+}
+
+func (s *TabSurface) writeOfficeBytes(data []byte) error {
 	p := s.captureWriteParams()
 	var err error
 	var fp int64
@@ -457,7 +472,7 @@ func (s *TabSurface) writeWorkbookBytes(data []byte) error {
 	if err != nil {
 		return err
 	}
-	s.book.data, s.DiskFingerprint, s.FileSize = data, fp, info.Size()
+	s.DiskFingerprint, s.FileSize = fp, info.Size()
 	if s.OnSavedIdentity != nil {
 		s.OnSavedIdentity(info, id)
 	}

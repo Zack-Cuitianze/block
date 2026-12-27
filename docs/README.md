@@ -33,9 +33,17 @@ Drag a row handle or column heading to reorder the file. Clicking a heading sort
 
 Block detects commas, tabs, semicolons and pipes. Override the separator in the toolbar if needed. The choice is remembered per file. Quoted fields can contain separators, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 separators. CSV code blocks and plugin viewers retain their own preview rules.
 
+### Word and PowerPoint
+
+Open a `.docx` and click a heading, paragraph or text in a table to edit it in place. In a `.pptx`, use thumbnails to switch slides. Click text on a slide to edit it below the canvas. **Outline** also lists text hidden behind other objects or outside the slide.
+
+Press Enter to save to the original file, Shift+Enter to insert a line break or Esc to cancel. Switching paragraphs or slides also saves. Use Undo and Redo to revisit edits. Press ⌘F or Ctrl+F to find matching paragraphs. If another app changes the file, Block keeps your input and stops the overwrite.
+
+Editing covers text only. Replacements across styles inherit the first affected run’s style. Pagination, floating objects, charts and animations may differ from the original. Signed, protected and revision-tracked documents open read-only. Use the original app for legacy `.doc` or `.ppt` files, encrypted files and files larger than 16 MiB or 96 MiB uncompressed. Enabled viewer plugins take precedence.
+
 ### Excel workbooks
 
-Open an `.xlsx` file and select a sheet by name. A picker replaces the tabs when they do not fit. Choose **+**, enter a name and press Enter to add a sheet. Double-click a cell to edit, press Enter to save or Esc to cancel. Each sheet keeps its selection and undo history. If another app changes the file, Block keeps local edits and stops the overwrite.
+Signed workbooks open read-only. Open an `.xlsx` file and select a sheet by name. A picker replaces the tabs when they do not fit. Choose **+**, enter a name and press Enter to add a sheet. Double-click a cell to edit, press Enter to save or Esc to cancel. Each sheet keeps its selection and undo history. If another app changes the file, Block keeps local edits and stops the overwrite.
 
 Hidden sheets, rows and columns stay out of view. Protected sheets are read-only. Edit a merged range at its top-left cell. Click the pencil to rename or the trash button to delete a sheet after confirmation. The last visible sheet and sheets still referenced by formulas cannot be deleted.
 
@@ -47,7 +55,9 @@ The workbook limit is 16 MiB and 96 MiB uncompressed. The table limits above app
 
 ### Trees and changes
 
-Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting. JSONC and JSON5 open as code.
+Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting.
+
+Use Tree to locate values in configuration files and edit them in Source. YAML (`.yaml`, `.yml`) keeps documents separate and aliases intact. TOML (`.toml`) follows the file’s sections and key order. JSONC (`.jsonc`) accepts comments. JSON5 (`.json5`) also allows single quotes and unquoted keys, as in `{name: 'Pack',}`. Switching views leaves the file unchanged.
 
 Changes shows unified diffs in `.diff` and `.patch` files with old and new line numbers and signed additions and deletions. Double-click a row or press Enter to jump to the corresponding source line. Use Source for unsupported patches or files over 5 MiB, 200,000 lines or 200 KiB per line. Opening a patch never applies it.
 

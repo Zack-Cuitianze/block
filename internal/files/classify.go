@@ -466,12 +466,12 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 			RawSize: rawSize,
 		}, nil
 	}
-	if ext := extOf(path); ext == "xls" || ext == "xlsx" {
+	if isOfficePath(path) {
 		data, err := io.ReadAll(io.LimitReader(f, PreviewLimit+1))
 		if err != nil {
 			return model.ClassifiedFile{}, err
 		}
-		return classifyWorkbook(data, rawSize), nil
+		return classifyOffice(data, rawSize), nil
 	}
 
 	if IsImagePath(path) && !IsSVGPath(path) {
@@ -592,10 +592,18 @@ func ClassifyNotebookNote(root *os.Root, name string) (model.ClassifiedFile, os.
 	return cf, info, err
 }
 
-func classifyWorkbook(data []byte, size int64) model.ClassifiedFile {
+func isOfficePath(path string) bool {
+	switch extOf(path) {
+	case "xls", "xlsx", "docx", "pptx":
+		return true
+	}
+	return false
+}
+
+func classifyOffice(data []byte, size int64) model.ClassifiedFile {
 	if size > PreviewLimit || int64(len(data)) > PreviewLimit {
 		return model.ClassifiedFile{Kind: model.OpenKindBlocked, RawSize: size,
-			Reason: theme.Tr("工作簿超过 16 MiB，请用默认应用打开。", "This workbook exceeds 16 MiB. Open it in the default app.")}
+			Reason: theme.Tr("Office 文件超过 16 MiB，请用默认应用打开。", "This Office file exceeds 16 MiB. Open it in the default app.")}
 	}
 	return model.ClassifiedFile{Kind: model.OpenKindPreview, PreviewBytes: data, RawSize: size}
 }
@@ -608,8 +616,8 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 			RawSize: rawSize,
 		}
 	}
-	if ext := extOf(path); ext == "xls" || ext == "xlsx" {
-		return classifyWorkbook(data, rawSize)
+	if isOfficePath(path) {
+		return classifyOffice(data, rawSize)
 	}
 	markdown := IsMarkdown(filepath.Base(path))
 	if markdown && utf8.Valid(data) && !hasBinaryControls(data) {

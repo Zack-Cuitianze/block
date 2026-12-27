@@ -34,6 +34,7 @@ type RendererKind string
 const (
 	RendererMarkdown     RendererKind = "markdown"
 	RendererPDF          RendererKind = "pdf"
+	RendererOffice       RendererKind = "office"
 	RendererWorkbook     RendererKind = "workbook"
 	RendererImage        RendererKind = "image"
 	RendererSVG          RendererKind = "svg"
@@ -154,6 +155,18 @@ func registerBuiltinFormats(r *FileTypeRegistry) {
 			DefaultIcon:   "note",
 			Editable:      true,
 			Priority:      100,
+		},
+		{
+			ID: "builtin.docx", Name: "Word Document", Source: FormatSourceBuiltin,
+			Extensions: []string{"docx"},
+			MIMETypes:  []string{"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+			Category:   CategoryDocument, RendererKind: RendererOffice, Editable: true, Priority: -1001,
+		},
+		{
+			ID: "builtin.pptx", Name: "PowerPoint Presentation", Source: FormatSourceBuiltin,
+			Extensions: []string{"pptx"},
+			MIMETypes:  []string{"application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+			Category:   CategoryDocument, RendererKind: RendererOffice, Editable: true, Priority: -1001,
 		},
 		{
 			ID:           "builtin.xls",
