@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -13,7 +14,6 @@ func (w *slideDeck) drawPage(c *ui.Context, s *TabSurface, index int, scale floa
 	if page.canvas == nil {
 		page.canvas = w.layout(page.root)
 	}
-	canvas := page.canvas
 	frame := ui.Column(c.Key("slide-frame-"+strconv.Itoa(index))).Size(w.width*scale, w.height*scale).Shrink(0).
 		Clip().Background(slideWhite)
 	if !thumbnail {
@@ -23,30 +23,100 @@ func (w *slideDeck) drawPage(c *ui.Context, s *TabSurface, index int, scale floa
 			w.pointer = paperPointer(c, frame, scale)
 		}
 	}
+	playing := !thumbnail && s.office.playing
+	group := s.office.show.group
 	frame.Children(func() {
-		sheet := ui.Column(c).Absolute().Left(0).Top(0).Size(w.width, w.height).
-			TransformOrigin(0, 0).Scale(scale, scale)
-		canvas.background.apply(sheet)
-		if !thumbnail && w.editEnabled(s) && sheet.Clicked() && s.finishOfficeEdit() {
-			w.clearObject()
-			s.office.selected = nil
-			c.Invalidate()
-		}
-		sheet.Children(func() {
-			canvas.background.picture(c, s, w.width, w.height)
-			for i := range canvas.shapes {
-				shape := w.previewShape(&canvas.shapes[i])
-				r := shape.box
-				if shape.angle == 0 && (r.X >= w.width || r.Y >= w.height || r.X+r.W < 0 || r.Y+r.H < 0) {
-					continue // Still reachable in the outline.
+		var poses map[string]slidePose
+		x, y, z, alpha, mask := float32(0), float32(0), float32(1), float32(1), float32(1)
+		reverse := false
+		if playing {
+			p := &s.office.show
+			poses = p.poses(c)
+			if elapsed := c.Now().Sub(p.entered); elapsed < p.duration && p.duration > 0 {
+				c.AnimationFrame()
+				t := max(0, float32(elapsed)/float32(p.duration))
+				var dx, dy float32
+				switch p.transition {
+				case "fade":
+					alpha = t
+				case "push-l", "push-r", "push-u", "push-d":
+					switch p.transition {
+					case "push-l":
+						dx = w.width
+					case "push-r":
+						dx = -w.width
+					case "push-u":
+						dy = w.height
+					case "push-d":
+						dy = -w.height
+					}
+					x, y = dx*(1-t), dy*(1-t)
+				case "wipe-l", "wipe-r":
+					mask, reverse = t, strings.HasSuffix(p.transition, "-l")
+				case "zoom-in":
+					z = t
+					x, y = w.width*(1-t)/2, w.height*(1-t)/2
+				default:
+					alpha = t
 				}
-				live := !thumbnail && shape.node.Part == page.root.Part
-				shape.draw(c, s, w, live)
+				if p.previous >= 0 && p.previous < len(w.pages) {
+					back := &w.pages[p.previous]
+					if back.canvas == nil {
+						back.canvas = w.layout(back.root)
+					}
+					w.paintCanvas(c, s, back, scale, -dx*t, -dy*t, 1, 1, false, true, p.backdrop)
+				}
 			}
-			if !thumbnail {
-				w.drawSelection(c, s)
+		}
+		w.paintCanvas(c, s, page, scale*z, x, y, alpha, mask, reverse, !thumbnail, poses)
+	})
+	if playing && frame.Clicked() {
+		p := &s.office.show
+		if p.group == group && (p.group < p.groups || !p.manualDisabled) {
+			w.advance(c, s, true)
+		}
+	}
+}
+
+func (w *slideDeck) paintCanvas(c *ui.Context, s *TabSurface, page *slidePage, scale, x, y, alpha, mask float32, reverse, live bool, poses map[string]slidePose) {
+	if scale <= 0 || alpha <= 0 || mask <= 0 {
+		return
+	}
+	canvas := page.canvas
+	sheet := ui.Column(c.Key(page.root)).Absolute().Left(x*w.scale).Top(y*w.scale).Size(w.width, w.height).TransformOrigin(0, 0).Scale(scale, scale).Opacity(alpha)
+	if mask < 1 {
+		g := theme.TailFadeMaskX(1, max(0, mask-.002), mask, 0)
+		if reverse {
+			g.Angle = 270
+		}
+		sheet.MaskLinearGradient(g)
+	}
+	canvas.background.apply(sheet)
+	if live && w.editEnabled(s) && sheet.Clicked() && s.finishOfficeEdit() {
+		w.clearObject()
+		s.office.selected = nil
+		c.Invalidate()
+	}
+	if s.office.playing {
+		if s.office.show.waitFor != "" && page.root == s.office.show.page {
+			sheet.PassThrough()
+		} else {
+			sheet.IgnoreInput(true)
+		}
+	}
+	sheet.Children(func() {
+		canvas.background.picture(c, s, w.width, w.height)
+		for i := range canvas.shapes {
+			shape := w.previewShape(&canvas.shapes[i])
+			r := shape.box
+			if poses == nil && shape.angle == 0 && (r.X >= w.width || r.Y >= w.height || r.X+r.W < 0 || r.Y+r.H < 0) {
+				continue
 			}
-		})
+			shape.draw(c, s, w, live && shape.node.Part == page.root.Part, poses)
+		}
+		if live {
+			w.drawSelection(c, s)
+		}
 	})
 }
 
@@ -75,21 +145,35 @@ func (paint slidePaint) picture(c *ui.Context, s *TabSurface, width, height floa
 	return true
 }
 
-func (o *slideShape) draw(c *ui.Context, s *TabSurface, w *slideDeck, live bool) {
+func (o *slideShape) draw(c *ui.Context, s *TabSurface, w *slideDeck, live bool, poses map[string]slidePose) {
 	r := o.box
 	contentW := r.W - o.padding[1] - o.padding[3]
 	contentH := r.H - o.padding[0] - o.padding[2]
 	hasTextBox := len(o.paragraphs) > 0 && contentW > 0 && contentH > 0
 	box := ui.Column(c).Absolute().Left(r.X).Top(r.Y).Size(max(r.W, 1), max(r.H, 1)).Rotate(o.angle)
-	if live {
-		alpha := s.slideObjectOpacity(c, o.node)
-		if s.office.playing && o.object != nil && o.object.node != o.node {
-			alpha = min(alpha, s.slideObjectOpacity(c, o.object.node))
+	visible := true
+	if live && len(poses) > 0 {
+		if pose, ok := poses[o.node.Find("cNvPr").Attr("id")]; ok {
+			pose.apply(box, r, r, w, o.angle)
+			visible = pose.alpha > 0
+		} else if o.object != nil {
+			if pose, ok := poses[o.object.id]; ok {
+				pose.apply(box, r, o.object.box, w, o.angle)
+				visible = pose.alpha > 0
+			}
 		}
-		box.Opacity(alpha)
 	}
 	interactive := live && w.editEnabled(s)
-	if !interactive {
+	p := &s.office.show
+	trigger := visible && live && s.office.playing && p.waitFor != "" && p.page.Part == o.node.Part &&
+		(o.node.Find("cNvPr").Attr("id") == p.waitFor || o.object != nil && o.object.id == p.waitFor)
+	if trigger {
+		box.Cursor(ui.CursorPointer)
+		if box.Clicked() {
+			p.beginGroup(p.group+1, maxTime(c.Now(), p.entered.Add(p.duration)))
+			c.Invalidate()
+		}
+	} else if !interactive {
 		box.IgnoreInput(true)
 	} else if o.object != nil {
 		if !hasTextBox {
@@ -100,7 +184,7 @@ func (o *slideShape) draw(c *ui.Context, s *TabSurface, w *slideDeck, live bool)
 	switch o.geometry {
 	case "line", "straightConnector1", "ellipse", "triangle", "diamond":
 		box.Draw(o.vector)
-		if interactive {
+		if interactive || trigger {
 			box.HitTest(o.contains)
 		}
 	default:
@@ -163,7 +247,7 @@ func (o *slideShape) vector(p *ui.Painter, r ui.Rect) {
 		if o.flip {
 			top, bottom = bottom, top
 		}
-		p.Line(left, top, right, bottom, o.thickness, o.stroke)
+		p.StrokePath(path.MoveTo(left, top).LineTo(right, bottom), o.thickness, o.stroke)
 		return
 	case "ellipse":
 		// Four cubic arcs approximate an ellipse inside the bounding box.

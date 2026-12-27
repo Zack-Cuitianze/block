@@ -93,6 +93,25 @@ type Draft struct {
 	values                []string
 }
 
+// PreferRunStart keeps the first insertion after a page or column break
+// on the clicked side. Both sides share a caret offset in the plain input.
+// Like a replacement, this preference expires on the first edit.
+func (d *Draft) PreferRunStart(p *Package, n *Node, caret int) {
+	d.Update(p, n, p.Text(n), -1)
+	offset := 0
+	for i, text := range d.values {
+		if caret == 0 && text != "" {
+			d.deletedRun, d.deletedAt = i+1, offset
+			return
+		}
+		caret -= utf8.RuneCountInString(text)
+		if caret < 0 {
+			return
+		}
+		offset += len(text)
+	}
+}
+
 func (d *Draft) Update(p *Package, n *Node, value string, caret int) {
 	a := p.paragraph(n)
 	if d.node != n {

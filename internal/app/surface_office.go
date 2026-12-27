@@ -42,6 +42,7 @@ func paperPointer(c *ui.Context, frame ui.Element, scale float32) officePointer 
 
 type officeView struct {
 	charts                        map[string]*officeChart
+	chartEdit                     *chartEditor
 	pkg                           *office.Package
 	content                       officeContent
 	active, next, selected        *office.Node
@@ -170,6 +171,14 @@ func (s *TabSurface) finishOfficeEdit() bool { return s.saveOffice() == nil }
 
 func (s *TabSurface) saveOffice() error {
 	v := s.office
+	if edit := v.chartEdit; edit != nil && edit.table != nil && edit.table.Changed() {
+		if err := s.applyOfficeLayout(&officeLayout{apply: edit.table.Apply}); err != nil {
+			return err
+		}
+		v.chartEdit = nil
+		v.dirty.Store(false)
+		return nil
+	}
 	if v.active == nil {
 		return nil
 	}
@@ -199,6 +208,10 @@ func (s *TabSurface) saveOffice() error {
 }
 
 func (s *TabSurface) officeError(err error) error {
+	if edit := s.office.chartEdit; edit != nil {
+		edit.message = chartEditError(err)
+		return err
+	}
 	s.setSourceSaveStatus(sourceSaveErrorText(err))
 	return err
 }
@@ -257,9 +270,14 @@ func (s *TabSurface) commitOfficeLayout() {
 	v := s.office
 	job := v.layout
 	v.layout = nil
-	if job == nil || !s.finishOfficeEdit() {
+	if job == nil || v.chartEdit != nil || !s.finishOfficeEdit() {
 		return
 	}
+	_ = s.applyOfficeLayout(job)
+}
+
+func (s *TabSurface) applyOfficeLayout(job *officeLayout) error {
+	v := s.office
 	source, anchor := v.pkg, v.selected
 	if job.format != nil {
 		// A soft break creates new drawing runs when saved. Split and format
@@ -268,8 +286,7 @@ func (s *TabSurface) commitOfficeLayout() {
 			i := slices.Index(v.content.paragraphs(), anchor)
 			fresh, doc, err := readOffice(v.data, strings.ToLower(filepath.Ext(s.Path)))
 			if err != nil || i < 0 || i >= len(doc.paragraphs()) || fresh.Text(doc.paragraphs()[i]) != v.text(anchor) {
-				s.officeError(errors.New(theme.Tr("未找到原来的文字选区。", "The text selection is no longer available.")))
-				return
+				return s.officeError(errors.New(theme.Tr("未找到原来的文字选区。", "The text selection is no longer available.")))
 			}
 			source, anchor = fresh, doc.paragraphs()[i]
 		}
@@ -277,19 +294,17 @@ func (s *TabSurface) commitOfficeLayout() {
 	}
 	data, resolve, err := source.Layout(anchor, job.apply)
 	if err != nil {
-		s.officeError(err)
-		return
+		return s.officeError(err)
 	}
 	if bytes.Equal(data, v.data) {
-		return
+		return nil
 	}
 	pkg, content, err := readOffice(data, strings.ToLower(filepath.Ext(s.Path)))
 	if err == nil {
 		err = s.persistOffice(data)
 	}
 	if err != nil {
-		s.officeError(err)
-		return
+		return s.officeError(err)
 	}
 	v.record(data)
 	v.restore(pkg, content, resolve(pkg))
@@ -297,9 +312,12 @@ func (s *TabSurface) commitOfficeLayout() {
 		job.after(content)
 	}
 	s.setSourceSaveStatus("")
+	return nil
 }
+
 func (v *officeView) restore(pkg *office.Package, content officeContent, selected *office.Node) {
 	v.charts = nil
+	v.chartEdit = nil
 	previous := v.content
 	v.pkg, v.content, v.selected, v.next = pkg, content, selected, nil
 	v.find = officeFind{}
@@ -315,7 +333,7 @@ func (s *TabSurface) officeHistory(redo bool) {
 	if redo {
 		from, to = to, from
 	}
-	if v.active != nil && v.value != v.text(v.active) || v.pkg.ReadOnly || v.playing || len(*from) == 0 {
+	if v.chartEdit != nil || v.active != nil && v.value != v.text(v.active) || v.pkg.ReadOnly || v.playing || len(*from) == 0 {
 		return
 	}
 	i := len(*from) - 1

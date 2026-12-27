@@ -26,6 +26,7 @@ var (
 type Package struct {
 	Main                string
 	ReadOnly            bool
+	TracksChanges       bool
 	data                []byte
 	archive             *zip.Reader
 	files               map[string]*zip.File
@@ -43,7 +44,7 @@ type part struct {
 
 type relation struct{ id, kind, target string }
 
-func Open(data []byte, ext string) (*Package, error) {
+func openArchive(data []byte) (*Package, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
@@ -83,10 +84,19 @@ func Open(data []byte, ext string) (*Package, error) {
 	if p.Main == "" {
 		return nil, errInvalid
 	}
-	root, err := p.XML(p.Main)
+	_, err = p.XML(p.Main)
 	if err != nil {
 		return nil, err
 	}
+	return p, nil
+}
+
+func Open(data []byte, ext string) (*Package, error) {
+	p, err := openArchive(data)
+	if err != nil {
+		return nil, err
+	}
+	root := p.parts[p.Main].root
 	switch strings.ToLower(ext) {
 	case ".docx":
 		if root.Local != "document" || !isWord(root.Space) || root.Child("body") == nil {
@@ -105,7 +115,7 @@ func Open(data []byte, ext string) (*Package, error) {
 				p.ReadOnly = true
 			}
 			if changes := n.Find("trackRevisions"); changes != nil && !off(changes.Attr("val")) {
-				p.ReadOnly = true
+				p.ReadOnly, p.TracksChanges = true, true
 			}
 			if n.Find("writeProtection") != nil {
 				p.ReadOnly = true

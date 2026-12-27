@@ -146,6 +146,16 @@ func (part *workbookSheet) emptyWorksheetValue(f *excelize.File, sheet, cell str
 }
 
 func inferWorksheetFormat(value string) (any, string) {
+	for _, layout := range []string{"15:04", time.TimeOnly} {
+		if t, err := time.Parse(layout, value); err == nil {
+			mask := "hh:mm"
+			if layout == time.TimeOnly {
+				mask = "hh:mm:ss"
+			}
+			h, m, s := t.Clock()
+			return float64(h*3600+m*60+s) / 86400, mask
+		}
+	}
 	for _, layout := range []string{"2006-1-2", "2006/1/2", "2006年1月2日"} {
 		if date, err := time.Parse(layout, value); err == nil && date.Year() >= 1900 {
 			return date, "yyyy-mm-dd"
@@ -335,6 +345,10 @@ func (part *workbookSheet) writeCell(f *excelize.File, sheet, cell string, p csv
 // Write only the serial number so the workbook keeps its original style.
 func writeWorksheetValue(f *excelize.File, sheet, cell string, value any) error {
 	if formula, ok := value.(worksheetFormula); ok {
+		// SetCellFormula alone leaves the old literal or formula cache in <v>.
+		if err := f.SetCellValue(sheet, cell, nil); err != nil {
+			return err
+		}
 		return f.SetCellFormula(sheet, cell, string(formula))
 	}
 	date, ok := value.(time.Time)

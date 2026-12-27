@@ -14,6 +14,11 @@ import (
 
 func (s *TabSurface) renderOffice(c *ui.Context) {
 	v := s.office
+	if v.chartEdit != nil {
+		saved := s.shortcutsAllowed
+		s.shortcutsAllowed = false
+		defer func() { s.shortcutsAllowed = saved }()
+	}
 	if s.shortcutsAllowed && !c.FocusTakesText() && v.active == nil && !v.playing {
 		switch {
 		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY):
@@ -26,6 +31,9 @@ func (s *TabSurface) renderOffice(c *ui.Context) {
 		s.renderOfficeTools(c)
 		v.content.render(c, s)
 	})
+	if v.chartEdit != nil {
+		s.renderChartEditor(c)
+	}
 	if v.historyStep != 0 {
 		redo := v.historyStep > 0
 		v.historyStep = 0
@@ -114,6 +122,10 @@ func (v *officeView) editor(c *ui.Context, p *office.Node) {
 			start := end
 			if v.format.start < v.format.end {
 				start, end = v.format.start, v.format.end
+			} else if w, ok := v.content.(*wordDocument); ok {
+				if at, clicked := w.takeCaret(p); clicked {
+					start, end = at, at
+				}
 			}
 			field.Focus().SetTextSelection(start, end).ScrollIntoView()
 			v.focus = false
@@ -193,7 +205,15 @@ func (s *TabSurface) renderOfficeTools(c *ui.Context) {
 					tools += step
 				}
 			}
-			s.renderOfficeFormat(c, available-tools)
+			if chart := v.selectedChart(); chart != nil {
+				icon := icons.Table
+				if bui.ActionButton(c, "edit-chart-data", theme.Tr("编辑数据", "Edit data"), &icon, bui.ButtonSecondary, false).Clicked() {
+					s.openChartEditor(chart)
+					c.Invalidate()
+				}
+			} else {
+				s.renderOfficeFormat(c, available-tools)
+			}
 			bui.VDivider(c, theme.LineSmall)
 			v.content.tools(c, s, tools)
 		}
@@ -289,6 +309,9 @@ func (v *officeView) renderFind(c *ui.Context, width float32) {
 		f.index = 0
 		if q := strings.ToLower(f.query); q != "" {
 			for _, p := range v.content.paragraphs() {
+				if w, ok := v.content.(*wordDocument); ok && !w.searchable(p) {
+					continue
+				}
 				if strings.Contains(strings.ToLower(v.text(p)), q) {
 					f.hits = append(f.hits, p)
 				}

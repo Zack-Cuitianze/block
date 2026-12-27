@@ -44,7 +44,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			s.startCSVEdit(g)
 		}
 		if m.Item(theme.Tr("复制", "Copy")).Chosen() {
-			g.copy(svc)
+			s.copyCSV(g, svc)
 		}
 		if s.pluginMenu != nil {
 			s.pluginMenu(m)
@@ -58,18 +58,15 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
 			s.pasteClipboardCSV(g, svc)
 		}
-		if s.book != nil {
-			if m.Item(theme.Tr("清空选区", "Clear contents")).Chosen() {
-				s.csvAction(g, csvClear, p, true)
-			}
-			return
-		}
 		for i, tool := range csvTools() {
+			if s.book != nil && s.book.locked && tool.action != csvClear {
+				continue
+			}
 			if i%3 == 0 {
 				m.Separator()
 			}
 			if m.Item(tool.label).Chosen() {
-				s.csvAction(g, tool.action, p, true)
+				s.sheetAction(g, tool.action, p, true, svc)
 			}
 		}
 	}
@@ -88,7 +85,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 			}
 			s.RequestFocus()
 		}
-		if s.book != nil {
+		if s.book != nil && s.book.locked {
 			return
 		}
 		if g.header && m.Item(theme.Tr("编辑表头", "Edit header")).Chosen() {
@@ -100,7 +97,7 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		m.Separator()
 		for _, tool := range csvTools()[3:6] {
 			if m.Item(tool.label).Chosen() {
-				s.csvAction(g, tool.action, p, false)
+				s.sheetAction(g, tool.action, p, false, svc)
 			}
 		}
 	}
@@ -111,18 +108,28 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 	f := &s.csv.find
 	tools := ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
 	tools.Children(func() {
-		if s.book != nil {
-			s.renderWorksheetTabs(c, tools.LayoutBounds().W)
-		} else if !s.Source.ReadOnly {
+		canEdit := !s.Source.ReadOnly
+		if b := s.book; b != nil {
+			width := tools.LayoutBounds().W
+			canEdit = canEdit && !b.locked && !b.adding && !b.renaming && !b.deleting && width >= 640
+			if canEdit {
+				width -= 7*(theme.HeightCompact+theme.Space4) + theme.Space24
+			}
+			s.renderWorksheetTabs(c, width)
+			if canEdit {
+				bui.VDivider(c, theme.LineSmall)
+			}
+		}
+		if canEdit {
 			bui.ScrollHorizontal(c).MinWidth(0).Shrink(1).FillHeight().Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				for i, tool := range csvTools() {
 					if i > 0 && i%3 == 0 {
 						bui.VDivider(c, theme.LineSmall)
 					}
-					needsSelection := tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear
+					needsSelection := s.book != nil || tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear
 					disabled := s.csv.edit != nil || g.headerSelected() || g.selected.Len() == 0 && needsSelection
 					if bui.IconButton(c, tool.icon, bui.IconButtonOptions{ID: "csv-" + string(tool.action), Tooltip: tool.label, Disabled: disabled, Size: theme.HeightCompact}).KeepFocus().Clicked() {
-						s.csvAction(g, tool.action, g.point(), true)
+						s.sheetAction(g, tool.action, g.point(), true, c.Services())
 						c.Invalidate()
 					}
 				}
@@ -333,4 +340,40 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 type csvRowDrag struct {
 	sheet *csvSheet
 	row   int
+}
+
+// Table menus run while the grid is laying out. Replacing its workbook
+// inside the callback would discard the ListState still in use.
+type worksheetAxis struct {
+	op       string
+	at, from int
+}
+
+func (s *TabSurface) sheetAction(g *csvSheet, action csvAction, p csvPoint, selection bool, svc ui.Services) {
+	if s.book == nil || action == csvClear {
+		s.csvAction(g, action, p, selection)
+		return
+	}
+	if s.book.locked || s.Source.ReadOnly || s.csv.sheet != g || s.csv.edit != nil || s.book.axis != nil || s.csv.version != s.csv.buffer.Version() {
+		return
+	}
+	if selection && (action == csvDeleteRows && len(g.selectedRows()) > 1 || action == csvDeleteCols && len(g.selectedCols()) > 1) {
+		s.setSourceSaveStatus(theme.Tr("请每次删除一行或一列。", "Select one row or column to delete."))
+		return
+	}
+	switch action {
+	case csvAbove:
+		s.book.axis = &worksheetAxis{op: "insert_row", at: p.row + 1}
+	case csvBelow:
+		s.book.axis = &worksheetAxis{op: "insert_row", at: p.row + 2}
+	case csvDeleteRows:
+		s.book.axis = &worksheetAxis{op: "delete_row", at: p.row + 1}
+	case csvLeft:
+		s.book.axis = &worksheetAxis{op: "insert_column", at: p.col + 1}
+	case csvRight:
+		s.book.axis = &worksheetAxis{op: "insert_column", at: p.col + 2}
+	case csvDeleteCols:
+		s.book.axis = &worksheetAxis{op: "delete_column", at: p.col + 1}
+	}
+	svc.Invalidate()
 }

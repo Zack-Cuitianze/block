@@ -39,6 +39,10 @@ func (s *TabSurface) changeWorksheetAxis(op string, index int) error {
 }
 
 func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error {
+	return s.changeWorkbookStructureAt(op, target, index, 0)
+}
+
+func (s *TabSurface) changeWorkbookStructureAt(op, target string, index, from int) error {
 	b := s.book
 	if b == nil || b.locked || op != "create" && (s.Source.ReadOnly || b.current().readOnly) {
 		return errors.New(theme.Tr("此工作簿或工作表受保护。", "Workbook or worksheet is protected."))
@@ -90,7 +94,19 @@ func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error
 			active = b.names[i+1]
 		}
 	default:
-		if err = s.editWorksheetAxis(f, op, index); err != nil {
+		if from > 0 {
+			shift := worksheetShift{sheet: active, row: op == "move_row", at: index, from: from}
+			moved, err := shift.move(b.data, f)
+			if err != nil {
+				return err
+			}
+			f, err = openWorkbook(moved)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+		}
+		if err = s.editWorksheetAxis(f, op, index, from); err != nil {
 			return err
 		}
 	}
@@ -157,7 +173,7 @@ func (s *TabSurface) changeWorkbookStructure(op, target string, index int) error
 	return s.replaceWorkbook(next.book, false, true)
 }
 
-func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index int) error {
+func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index, from int) error {
 	b := s.book
 	sheet := b.current().saved
 	height, width := len(sheet.rows), 0
@@ -173,27 +189,18 @@ func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index int) e
 	if index < 1 || index > n && !(insert && index == n+1) || index > limit || insert && n == limit {
 		return worksheetLimit()
 	}
-	// Excelize cannot repair all pivots, drawings or formula references when an
-	// axis shifts. Refuse complex workbooks before changing the original.
-	archive, err := zip.NewReader(bytes.NewReader(b.data), int64(len(b.data)))
+	if from > n || from < 0 {
+		return worksheetLimit()
+	}
+	plan, err := (worksheetShift{sheet: b.active, row: row, insert: insert, at: index, from: from}).plan(b.data, f)
 	if err != nil {
 		return err
 	}
-	for _, entry := range archive.File {
-		n := entry.Name
-		if strings.HasPrefix(n, "xl/worksheets/") || n == "xl/workbook.xml" {
-			data, err := workbookPart(entry)
-			if err != nil {
-				return err
-			}
-			if complexWorksheet.Match(data) {
-				return unsafeWorksheetAxis()
-			}
-		} else if strings.HasPrefix(n, "xl/") && (strings.Contains(n, "/tables/") || strings.Contains(n, "/pivot") || strings.Contains(n, "/drawing") || strings.Contains(n, "/chart") || strings.Contains(n, "/comment")) {
+	switch op {
+	case "move_row", "move_column":
+		if from == 0 {
 			return unsafeWorksheetAxis()
 		}
-	}
-	switch op {
 	case "insert_row":
 		err = f.InsertRows(b.active, index, 1)
 		height++
@@ -212,6 +219,9 @@ func (s *TabSurface) editWorksheetAxis(f *excelize.File, op string, index int) e
 	if err != nil {
 		return err
 	}
+	if err = plan.apply(f); err != nil {
+		return err
+	}
 	last, err := excelize.CoordinatesToCellName(max(worksheetMinColumns, width), max(worksheetMinRows, height))
 	if err != nil {
 		return err
@@ -223,7 +233,7 @@ func unsafeWorksheetAxis() error {
 	return errors.New(theme.Tr("此工作簿包含引用或复杂结构，请在 Excel 中调整行列。", "Adjust rows or columns of this workbook in Excel to preserve references and layout."))
 }
 
-var complexWorksheet = regexp.MustCompile(`<(?:[\w.-]+:)?(?:f|mergeCell|definedName|hyperlink|dataValidation|conditionalFormatting|autoFilter|sheetProtection|drawing|legacyDrawing|tablePart)\b|\bhidden="(?:1|true)"`)
+var complexWorksheet = regexp.MustCompile(`<(?:[\w.-]+:)?(?:mergeCell|hyperlink|conditionalFormatting|autoFilter|sheetProtection|drawing|legacyDrawing|extLst|rowBreaks|colBreaks|protectedRange)\b|\bhidden="(?:1|true)"`)
 
 func (s *TabSurface) restoreWorkbook(redo bool) error {
 	b := s.book
@@ -312,6 +322,10 @@ func workbookPart(entry *zip.File) ([]byte, error) {
 // SetSheetName does not adjust formulas. Work at the XML token boundary to
 // preserve shared/array formula attributes, chart series and unrelated parts.
 func adjustWorkbookReferences(data []byte, old, name string) ([]byte, error) {
+	return rewriteWorkbookXML(data, "", func(raw []byte) ([]byte, error) { return adjustWorksheetXML(raw, old, name) })
+}
+
+func rewriteWorkbookXML(data []byte, target string, rewrite func([]byte) ([]byte, error)) ([]byte, error) {
 	if int64(len(data)) > files.PreviewLimit {
 		return nil, worksheetLimit()
 	}
@@ -323,12 +337,12 @@ func adjustWorkbookReferences(data []byte, old, name string) ([]byte, error) {
 	zipOut := zip.NewWriter(&out)
 	changed := false
 	for _, entry := range archive.File {
-		if strings.HasPrefix(entry.Name, "xl/") && strings.HasSuffix(entry.Name, ".xml") && entry.Name != "xl/sharedStrings.xml" {
+		if (target == "" || target == entry.Name) && strings.HasPrefix(entry.Name, "xl/") && strings.HasSuffix(entry.Name, ".xml") && entry.Name != "xl/sharedStrings.xml" {
 			raw, err := workbookPart(entry)
 			if err != nil {
 				return nil, err
 			}
-			rewritten, err := adjustWorksheetXML(raw, old, name)
+			rewritten, err := rewrite(raw)
 			if err != nil {
 				return nil, err
 			}
@@ -513,11 +527,11 @@ func worksheetXML(data []byte, f *excelize.File, name string) ([]byte, error) {
 }
 
 func (part *workbookSheet) readRestrictions(data []byte, f *excelize.File, name string) error {
-	if err := part.readValidations(f, name); err != nil {
-		return err
-	}
 	raw, err := worksheetXML(data, f, name)
 	if err != nil {
+		return err
+	}
+	if err := part.readValidations(f, name, raw); err != nil {
 		return err
 	}
 	// GetSheetProtection also returns a zero value when every permission is

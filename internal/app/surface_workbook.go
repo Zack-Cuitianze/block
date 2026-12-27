@@ -24,7 +24,9 @@ import (
 // The XLSX is the document. Each visited sheet has its own undo history,
 // selection and grid buffer. The grid is never a text source for the file.
 type workbookView struct {
-	cut                                   *worksheetCut
+	axis                                  *worksheetAxis
+	list                                  worksheetList
+	clipboard                             *worksheetClipboard
 	next                                  string
 	data                                  []byte
 	names                                 []string
@@ -44,6 +46,7 @@ type workbookSheet struct {
 	state           *codeed.State
 	saved           *csvSheet
 	inputs          [][]worksheetInput
+	styles          worksheetStyles
 	merges, grouped []worksheetRange
 	hiddenRows      map[int]bool
 	hiddenCols      [csvMaxColumns]bool
@@ -95,11 +98,6 @@ func (part *workbookSheet) canEditCell(p csvPoint) error {
 			return errors.New(theme.Tr("请在 Excel 里编辑共享公式或数组公式区域。", "Edit shared and array formula ranges in Excel."))
 		}
 	}
-	for _, validation := range part.validations {
-		if validation.unsupported && validation.span.contains(p) {
-			return errors.New(theme.Tr("此区域使用复杂的数据验证规则，请在 Excel 中编辑。", "Edit this range in Excel to apply its validation rule."))
-		}
-	}
 	return nil
 }
 
@@ -110,11 +108,7 @@ func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
 	if len(value) > 32767 && len(utf16.Encode([]rune(value))) > 32767 {
 		return nil, errors.New(theme.Tr("单元格内容超过 Excel 的长度限制。", "The value exceeds Excel’s cell length limit."))
 	}
-	typed, err := part.input(p).parse(value)
-	if err == nil && !(part.replaying && value == part.input(p).sample) {
-		err = part.validate(p, value, typed)
-	}
-	return typed, err
+	return part.input(p).parse(value)
 }
 
 func (b *workbookView) current() *workbookSheet { return b.sheets[b.active] }
@@ -326,7 +320,7 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 	part.state = &codeed.State{Buffer: buf, Label: name, ReadOnly: part.readOnly}
 	part.grid = &csvView{separator: ',', buffer: buf, version: buf.Version(), ready: sheet, noHeader: true}
 	part.saved = &csvSheet{rows: sheet.rows}
-	part.calculate(f)
+	part.calculate(newWorksheetCalculation(f))
 	sheet.display = part.display
 	return part, nil
 }
@@ -346,6 +340,7 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 		if part, err = readWorksheet(f, name); err != nil {
 			return err
 		}
+		part.readCellStyles(b.data, f, name)
 		if b.legacy || b.signed {
 			part.readOnly, part.state.ReadOnly = true, true
 		} else if !part.readOnly {
@@ -401,15 +396,7 @@ func (s *TabSurface) saveWorksheet() error {
 	if err := part.changes(part.saved, next, f); err != nil {
 		return err
 	}
-	// A cached result may depend on an edit in any sheet. Excelize clears
-	// calculation preferences along with the cache, so restore the user's
-	// settings and request a fresh calculation on open.
-	calc := f.WorkBook.CalcPr
-	if err := f.UpdateLinkedValue(); err != nil {
-		return err
-	}
-	f.WorkBook.CalcPr = calc
-	if err := f.SetCalcProps(&excelize.CalcPropsOptions{FullCalcOnLoad: new(true)}); err != nil {
+	if err := b.invalidateChangedResults(f, next); err != nil {
 		return err
 	}
 	if err := s.writeWorkbook(f); err != nil {
@@ -421,12 +408,30 @@ func (s *TabSurface) saveWorksheet() error {
 	}
 	part.refreshValues(f, next)
 	part.saved = &csvSheet{rows: next.rows}
-	for _, cached := range b.sheets {
-		cached.calculate(f)
+	// A prepared formula may be reached from two different sheets. Lower
+	// it only once, including the date epoch of a Mac workbook.
+	calc := newWorksheetCalculation(f)
+	part.calculate(calc)
+	for _, name := range b.names {
+		if sheet := b.sheets[name]; sheet != nil && sheet != part {
+			sheet.calculate(calc)
+		}
 	}
 	next.display = part.display
 	buf.MarkSaved()
 	return nil
+}
+
+func invalidateWorksheetResults(f *excelize.File) error {
+	// A cached result may depend on an edit in any sheet. Excelize clears
+	// calculation preferences along with the cache, so restore the user's
+	// settings and request a fresh calculation on open.
+	calc := f.WorkBook.CalcPr
+	if err := f.UpdateLinkedValue(); err != nil {
+		return err
+	}
+	f.WorkBook.CalcPr = calc
+	return f.SetCalcProps(&excelize.CalcPropsOptions{FullCalcOnLoad: new(true)})
 }
 
 func (part *workbookSheet) changes(prev, next *csvSheet, f *excelize.File) error {
@@ -487,6 +492,7 @@ func (s *TabSurface) writeWorkbookBytes(data []byte) error {
 		return err
 	}
 	s.book.data = data
+	s.book.list = worksheetList{}
 	return nil
 }
 
@@ -515,6 +521,16 @@ func (s *TabSurface) writeOfficeBytes(data []byte) error {
 func (s *TabSurface) renderWorkbook(c *ui.Context) {
 	b := s.book
 	s.renderCSV(c.Key("workbook:" + b.active))
+	if axis := b.axis; axis != nil {
+		b.axis = nil
+		if err := s.changeWorkbookStructureAt(axis.op, "", axis.at, axis.from); err != nil {
+			s.setSourceSaveStatus(err.Error())
+		} else {
+			s.setSourceSaveStatus("")
+		}
+		c.Invalidate()
+		return
+	}
 	if name := b.next; name != "" {
 		b.next = ""
 		var err error
@@ -591,7 +607,11 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 	for _, name := range b.names {
 		need += max(2*theme.HeightCompact, theme.Space24+float32(len([]rune(name)))*theme.FontBody)
 	}
-	if need+194 <= width && !b.menu.Open {
+	reserve := float32(194)
+	if b.legacy {
+		reserve += theme.Space16 * 6
+	}
+	if need+reserve <= width && !b.menu.Open {
 		opts := make([]bui.SegmentOption, len(b.names))
 		for i, name := range b.names {
 			opts[i] = bui.SegmentOption{ID: "worksheet-" + strconv.Itoa(i), Label: name}
@@ -612,7 +632,8 @@ func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
 		}
 	}
 	if b.legacy {
-		if bui.ActionButton(c, "xls-convert", theme.Tr("另存为 XLSX", "Save as XLSX"), nil, bui.ButtonGhost, s.OnConvertWorkbook == nil).Clicked() && s.OnConvertWorkbook != nil {
+		s.legacyFormatButton(c)
+		if bui.ActionButton(c, "xls-convert", theme.Tr("仅存值", "Values only"), nil, bui.ButtonGhost, s.OnConvertWorkbook == nil || s.converting).Clicked() && s.OnConvertWorkbook != nil {
 			s.OnConvertWorkbook(s.Path, b.data)
 		}
 		return

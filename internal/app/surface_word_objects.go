@@ -14,6 +14,7 @@ type wordGraphic struct {
 	node, frame   *office.Node
 	image         string
 	chart, inline bool
+	index         int
 	box           ui.Rect
 }
 
@@ -30,7 +31,7 @@ func wordGraphicFor(n *office.Node, width, z float32) (wordGraphic, bool) {
 	g.frame = n.Child("inline")
 	if a := n.Child("anchor"); a != nil {
 		g.frame = a
-		g.inline = a.Child("wrapNone") == nil
+		g.inline = false
 	}
 	ext := g.frame.Child("extent")
 	x, y := float32(wordInt(ext, "cx"))/9525, float32(wordInt(ext, "cy"))/9525
@@ -39,7 +40,7 @@ func wordGraphicFor(n *office.Node, width, z float32) (wordGraphic, bool) {
 	}
 	scale := z
 	if g.inline {
-		scale = min(z, width/x, theme.EditorMaxOuterWidth*z/y)
+		scale = min(z, width/x)
 	}
 	g.box = ui.Rect{W: x * scale, H: y * scale}
 	return g, true
@@ -53,8 +54,14 @@ func wordAnchorPosition(n *office.Node, origin, margin, total, near, far, extent
 	switch n.Attr("relativeFrom") {
 	case "page":
 		origin, size = 0, total
-	case "margin", "column":
+	case "margin":
 		origin = margin
+	case "column":
+		origin = near
+	case "leftMargin", "topMargin":
+		origin, size = 0, near
+	case "rightMargin", "bottomMargin":
+		origin, size = total-far, far
 	}
 	if a := n.Child("align"); a != nil {
 		switch a.Text {
@@ -116,19 +123,14 @@ func (d *wordObjectDrag) update(c *ui.Context, el ui.Element, point officePointe
 func (w *wordDocument) drawObject(c *ui.Context, s *TabSurface, page *wordPage, part wordPiece, box wordBox, g wordGraphic) {
 	r := g.box
 	y := box.Y + box.text.format.before + r.Y
-	if g.inline && (y < part.offset || y >= part.offset+part.height) || !g.inline && part.offset > 0 {
+	if g.inline && (y < part.offset || y >= part.offset+part.height) || !g.inline && (part.offset > 0 || part.start > 0) {
 		return
 	}
 	row := &w.rows[part.row]
-	r.X += page.left + box.X + box.text.format.left
+	r.X += part.area.left + box.X + box.text.format.left
 	r.Y = part.top + y - part.offset
-	if a := g.frame; a != nil && a.Local == "anchor" && row.para != nil {
-		r.X = wordAnchorPosition(a.Child("positionH"), r.X, page.left, page.width, page.left, page.right, r.W, page.scale)
-		r.Y = wordAnchorPosition(a.Child("positionV"), part.top-part.offset, page.top, page.height, page.top, page.bottom, r.H, page.scale)
-	}
 	if !g.inline {
-		fit := min(1, page.width/r.W, page.height/r.H)
-		r.W, r.H = r.W*fit, r.H*fit
+		r = g.at(page, part.column, part.anchorY)
 	}
 	r.X = max(0, min(r.X, page.width-r.W))
 	r.Y = max(0, min(r.Y, page.height-r.H))
@@ -179,6 +181,7 @@ func (w *wordDocument) drawObject(c *ui.Context, s *TabSurface, page *wordPage, 
 			// the last piece has been drawn, like clicks on another paragraph.
 			s.office.submit = true
 			w.picked = g.node
+			w.pickedAt, w.pickedScale = r, page.scale
 			s.office.selected = box.node
 			c.Invalidate()
 		}
@@ -245,6 +248,10 @@ func (g wordGraphic) resize(e *office.Editor, r ui.Rect, z float32) {
 }
 
 func (g wordGraphic) move(e *office.Editor, r ui.Rect, z float32) {
+	g.position(e, r, z, "wrapNone")
+}
+
+func (g wordGraphic) position(e *office.Editor, r ui.Rect, z float32, wrap string) {
 	a := g.frame
 	if a.Local == "inline" {
 		// Free placement in Word requires a floating anchor. Rename in place
@@ -257,7 +264,7 @@ func (g wordGraphic) move(e *office.Editor, r ui.Rect, z float32) {
 			e.SetAttr(a, name, "1")
 		}
 		e.SetAttr(a, "relativeHeight", "251658240")
-		e.Ensure(a, "wp:wrapNone", "docPr", "cNvGraphicFramePr", "graphic")
+		wordSetWrap(e, a, wrap)
 	}
 	e.SetAttr(a, "simplePos", "0")
 	simple := e.Ensure(a, "wp:simplePos", "positionH", "positionV", "extent")
@@ -271,4 +278,16 @@ func (g wordGraphic) move(e *office.Editor, r ui.Rect, z float32) {
 	}
 	place("wp:positionH", r.X)
 	place("wp:positionV", r.Y)
+}
+
+func wordSetWrap(e *office.Editor, a *office.Node, wrap string) {
+	for _, key := range []string{"wrapNone", "wrapSquare", "wrapTopAndBottom", "wrapThrough", "wrapTight"} {
+		if key != wrap {
+			e.Delete(a.Child(key))
+		}
+	}
+	mode := e.Ensure(a, "wp:"+wrap, "docPr", "cNvGraphicFramePr", "graphic")
+	if wrap == "wrapSquare" {
+		e.SetAttr(mode, "wrapText", "bothSides")
+	}
 }

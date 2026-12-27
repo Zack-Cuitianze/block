@@ -1,8 +1,10 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"block/internal/office"
 	"block/internal/theme"
@@ -166,21 +168,34 @@ func wordRun(span *ui.Span, r *office.Node) {
 // Each page uses the same shaped lines for pagination, drawing, image
 // handles and hit testing. Only the visible pages need to retain glyphs.
 type wordParagraph struct {
-	layout   *ui.TextLayout
-	format   wordFormat
-	graphics []wordGraphic
-	breaks   []int
-	extras   []ui.TextInputRange
-	height   float32
+	layout           *ui.TextLayout
+	format           wordFormat
+	graphics         []wordGraphic
+	breaks           []wordBreak
+	afterBreak       bool
+	start, windowEnd int
+	extras           []ui.TextInputRange
+	height           float32
 }
 
-func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, cell, aside bool) wordParagraph {
+type wordBreak struct {
+	at   int
+	page bool
+}
+
+func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width float32, paper wordPaper, cell, aside bool, start int, folio wordFolio) wordParagraph {
+	z := paper.scale
 	f := w.format(p, width, z, cell, aside)
 	width = max(1, width-f.left-f.right)
-	result := wordParagraph{format: f}
+	result := wordParagraph{format: f, start: start}
 	var spans []ui.Span
 	var offset int
-	hasRun, hasText, pendingPage := false, false, false
+	hasRun, hasText := false, false
+	var pending string
+	var fields map[*office.Node]string
+	if folio.number > 0 {
+		fields = folio.fields(p)
+	}
 	extra := func(text string) {
 		result.extras = append(result.extras, ui.TextInputRange{Start: offset, End: offset + wordUnits(text)})
 	}
@@ -189,7 +204,21 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 		if text == "" {
 			return
 		}
+		before := offset
 		offset += wordUnits(text)
+		if offset <= start {
+			return
+		}
+		if before < start {
+			// The previous column ended on a shaped line boundary.
+			for i, r := range text {
+				if before >= start {
+					text = text[i:]
+					break
+				}
+				before += utf16.RuneLen(r)
+			}
+		}
 		span.Text = text
 		span.Size *= z
 		span.BaselineShift *= z
@@ -204,10 +233,14 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 	// A page break that ends a paragraph is handled by the next row.
 	// Only split a shaped line when this paragraph actually continues.
 	begin := func(span ui.Span) {
-		if pendingPage {
+		if pending != "" {
 			display(span, "\n")
-			result.breaks = append(result.breaks, offset)
-			pendingPage = false
+			if offset > start {
+				result.breaks = append(result.breaks, wordBreak{at: offset - start, page: pending == "page"})
+			} else if offset == start {
+				result.afterBreak = true
+			}
+			pending = ""
 		}
 		hasRun = true
 	}
@@ -234,12 +267,22 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 			case "ptab":
 				begin(span)
 				display(span, "\t")
+			case "fldChar", "fldSimple":
+				if field, ok := fields[n]; ok {
+					hasText = true
+					begin(span)
+					display(span, field)
+				} else if n.Local == "fldSimple" {
+					visit(n, span)
+				}
 			case "t", "tab", "br", "cr":
-				if n.Local == "br" && (n.Attr("type") == "page" || n.Attr("type") == "column") {
-					if n.Attr("type") == "page" {
-						pendingPage = hasRun
-					} else if hasRun {
-						display(span, "\n")
+				if field, ok := fields[n]; ok {
+					hasText = true
+					begin(span)
+					add(span, field)
+				} else if n.Local == "br" && (n.Attr("type") == "page" || n.Attr("type") == "column") {
+					if hasRun {
+						pending = n.Attr("type")
 					}
 				} else if text := s.office.runText(n); text != "" {
 					hasText = true
@@ -261,12 +304,24 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 					}
 					continue
 				}
-				result.graphics = append(result.graphics, graphic)
+				graphic.inline = graphic.inline || cell
 				if graphic.inline {
+					scale := min(1, width/graphic.box.W, paper.bodyHeight()/graphic.box.H)
+					graphic.box.W *= scale
+					graphic.box.H *= scale
 					begin(span)
-					spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: graphic.box.W, ObjectHeight: graphic.box.H})
+					if offset >= start {
+						result.graphics = append(result.graphics, graphic)
+						spans = append(spans, ui.Span{Text: "\uFFFC", ObjectWidth: graphic.box.W, ObjectHeight: graphic.box.H})
+					}
 					extra("\uFFFC")
 					offset++
+				} else {
+					begin(span)
+					graphic.index = offset
+					if start == 0 {
+						result.graphics = append(result.graphics, graphic)
+					}
 				}
 			case "footnoteReference", "endnoteReference":
 				num := span
@@ -288,7 +343,31 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 	if len(spans) == 0 {
 		add(f.span, " ")
 	}
-	result.layout = ui.ShapeRichTextWith(spans, ui.Font{Family: theme.ResolvedEditorFont(), Size: f.span.Size * z, LineHeight: f.line}, ui.TextShape{Width: width, Align: f.align, Justify: f.justify, Indent: f.first})
+	if start > 0 {
+		f.first, f.before = 0, 0
+		result.format = f
+	}
+	font := ui.Font{Family: theme.ResolvedEditorFont(), Size: f.span.Size * z, LineHeight: f.line}
+	shape := ui.TextShape{Width: width, Align: f.align, Justify: f.justify, Indent: f.first}
+	// A long paragraph in unequal columns can change width hundreds of
+	// times. Shape enough lines for this sheet plus lookahead, instead of
+	// reshaping every remaining glyph for every column.
+	if start > 0 && len(result.graphics) == 0 {
+		for size := 2048; size < 4*(offset-start); size *= 2 {
+			window, end := wordSpanWindow(spans, size)
+			if end == 0 {
+				break
+			}
+			layout := ui.ShapeRichTextWith(window, font, shape)
+			if _, height := layout.Size(); height > paper.height*2 && len(layout.Lines()) > 1 {
+				result.layout, result.windowEnd = layout, start+end
+				break
+			}
+		}
+	}
+	if result.layout == nil {
+		result.layout = ui.ShapeRichTextWith(spans, font, shape)
+	}
 	_, textHeight := result.layout.Size()
 	result.height = max(textHeight+f.before+f.after, theme.LineBody*z)
 	if len(result.graphics) != 0 {
@@ -303,6 +382,26 @@ func (w *wordDocument) typeset(s *TabSurface, p *office.Node, width, z float32, 
 	return result
 }
 
+func wordSpanWindow(spans []ui.Span, budget int) ([]ui.Span, int) {
+	var units int
+	for i, span := range spans {
+		if len(span.Text) > budget {
+			for budget > 0 && !utf8.RuneStart(span.Text[budget]) {
+				budget--
+			}
+			if budget == 0 {
+				return spans[:i], units
+			}
+			out := slices.Clone(spans[:i+1])
+			out[i].Text = span.Text[:budget]
+			return out, units + wordUnits(out[i].Text)
+		}
+		units += wordUnits(span.Text)
+		budget -= len(span.Text)
+	}
+	return spans, 0
+}
+
 // Find operates on paragraphs. A single paragraph may span dozens of pages.
 // Use the same UTF-16 coordinates as the shaper to reveal the matching line.
 func (w *wordDocument) locate(s *TabSurface) {
@@ -310,52 +409,78 @@ func (w *wordDocument) locate(s *TabSurface) {
 	if p == nil {
 		return
 	}
-	w.pending, w.scrollTarget, w.match = nil, p, nil
-	row := w.anchor[p]
-	w.targetPage = w.rows[row].pageIndex
-	defer func() { w.list.ScrollIntoView(w.targetPage) }()
+	w.pending, w.scrollTarget, w.match = nil, nil, nil
+	row, ok := w.anchor[p]
+	if !ok || w.rows[row].pageIndex < 0 {
+		return
+	}
 	find := &s.office.find
-	if !find.open || find.match() != p || find.query == "" {
-		return
-	}
-	text, query := strings.ToLower(s.office.text(p)), strings.ToLower(find.query)
-	i := strings.Index(text, query)
-	if i < 0 {
-		return
-	}
-	from := wordUnits(text[:i])
-	to := from + wordUnits(query)
-	for _, b := range w.lineAt(s, row, w.pages[w.targetPage].wordPaper).boxes {
-		if b.node != p {
-			continue
+	from, to := -1, -1
+	if find.open && find.match() == p && find.query != "" {
+		text, query := strings.ToLower(s.office.text(p)), strings.ToLower(find.query)
+		if start := strings.Index(text, query); start >= 0 {
+			from = wordUnits(text[:start])
+			to = from + wordUnits(query)
 		}
-		for _, extra := range b.text.extras {
-			if from >= extra.Start {
-				from += extra.End - extra.Start
+	}
+	var last *ui.TextLayout
+	var marks []ui.Rect
+	for idx := w.rows[row].pageIndex; idx < len(w.pages); idx++ {
+		page := &w.pages[idx]
+		found := false
+		for i, part := range page.pieces {
+			if part.row != row {
+				continue
 			}
-			if to > extra.Start {
-				to += extra.End - extra.Start
+			found = true
+			for _, box := range w.lineAt(s, page, part, false).boxes {
+				if box.node != p {
+					continue
+				}
+				_, offset, h := part.clip(box)
+				if h <= 0 {
+					continue
+				}
+				if w.scrollTarget == nil {
+					w.targetPage, w.targetPiece, w.scrollTarget = idx, i, p
+					w.list.ScrollIntoView(idx)
+				}
+				if from < 0 {
+					return
+				}
+				t := box.text
+				if last != t.layout {
+					last = t.layout
+					a, b := from, to
+					for _, e := range t.extras {
+						if a >= e.Start {
+							a += e.End - e.Start
+						}
+						if b > e.Start {
+							b += e.End - e.Start
+						}
+					}
+					marks = nil
+					if b > t.start && (t.windowEnd == 0 || a < t.windowEnd) {
+						marks = t.layout.SelectionRects(ui.TextInputRange{Start: max(0, a-t.start), End: max(0, b-t.start)})
+					}
+				}
+				if len(marks) == 0 {
+					continue
+				}
+				y := marks[0].Y + t.format.before
+				if y+.01 >= offset && y < offset+h {
+					w.targetPage, w.targetPiece, w.scrollTarget, w.match = idx, i, p, marks
+					w.list.ScrollIntoView(idx)
+					return
+				}
 			}
 		}
-		w.match = b.text.layout.SelectionRects(ui.TextInputRange{Start: from, End: to})
-		if len(w.match) == 0 || w.rows[row].para == nil {
+		if !found && w.scrollTarget != nil {
 			return
-		}
-		y := w.match[0].Y + b.text.format.before
-		for page := w.targetPage; page < len(w.pages); page++ {
-			for _, piece := range w.pages[page].pieces {
-				if piece.row > row {
-					return
-				}
-				if piece.row == row && piece.offset <= y && y < piece.offset+piece.height {
-					w.targetPage = page
-					return
-				}
-			}
 		}
 	}
 }
-
 func wordUnits(text string) int {
 	n := 0
 	for _, r := range text {
@@ -370,13 +495,52 @@ type wordSelection struct {
 	pressed  bool
 }
 
+// Layout offsets are UTF-16 and include synthetic symbols such as list
+// markers and column breaks. The paragraph input uses source rune indexes.
+func (t wordParagraph) sourceUnits(at int) int {
+	n := at
+	for _, e := range t.extras {
+		n -= max(0, min(at, e.End)-e.Start)
+	}
+	return max(0, n)
+}
+
+func (t wordParagraph) hit(x, y, offset float32) int {
+	return t.start + t.layout.IndexAt(ui.Point{X: x - t.format.left, Y: y + offset - t.format.before})
+}
+
+func (w *wordDocument) setCaret(el ui.Element, p *office.Node, t wordParagraph, text string, offset float32) {
+	w.caretNode = nil
+	x, y, ok := el.PointerPosition()
+	if !ok {
+		return
+	}
+	at := t.hit(x, y, offset)
+	n := t.sourceUnits(at)
+	w.caretAfterBreak = t.afterBreak && t.start == at
+	for _, br := range t.breaks {
+		if t.start+br.at == at {
+			w.caretAfterBreak = true
+			break
+		}
+	}
+	w.caretNode, w.caretRune = p, 0
+	for _, r := range text {
+		n -= utf16.RuneLen(r)
+		if n < 0 {
+			break
+		}
+		w.caretRune++
+	}
+}
+
 func (sel *wordSelection) selectText(c *ui.Context, s *TabSurface, el ui.Element, p *office.Node, t wordParagraph, offset float32) []ui.Rect {
 	el.Focusable().Cursor(ui.CursorText)
 	_, _, dragging := el.Dragged()
 	_, _, ended := el.DragEnded()
 	if dragging || ended || el.Pressed() {
 		x, y, _ := el.PointerPosition()
-		at := t.layout.IndexAt(ui.Point{X: x - t.format.left, Y: y + offset - t.format.before})
+		at := t.hit(x, y, offset)
 		if sel.p != p || !sel.pressed {
 			*sel = wordSelection{p: p, from: at, pressed: true}
 			el.Focus()
@@ -399,19 +563,12 @@ func (sel *wordSelection) selectText(c *ui.Context, s *TabSurface, el ui.Element
 		}
 		// List markers and drawing placeholders have layout offsets but no
 		// corresponding characters in the source text.
-		original := func(i int) int {
-			n := i
-			for _, extra := range t.extras {
-				n -= max(0, min(i, extra.End)-extra.Start)
-			}
-			return max(0, n)
-		}
 		units := utf16.Encode([]rune(s.office.text(p)))
-		text := utf16.Decode(units[min(original(a), len(units)):min(original(b), len(units))])
+		text := utf16.Decode(units[min(t.sourceUnits(a), len(units)):min(t.sourceUnits(b), len(units))])
 		if len(text) > 0 {
 			svc.WriteClipboard(string(text))
 		}
 		return true
 	})
-	return t.layout.SelectionRects(ui.TextInputRange{Start: a, End: b})
+	return t.layout.SelectionRects(ui.TextInputRange{Start: max(0, a-t.start), End: max(0, b-t.start)})
 }

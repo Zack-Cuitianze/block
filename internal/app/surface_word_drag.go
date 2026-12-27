@@ -40,7 +40,7 @@ func (w *wordDocument) blockGrip(c *ui.Context, s *TabSurface, sheet ui.Element,
 	if row.first {
 		tip = theme.Tr("拖动表格", "Move table")
 	}
-	grip := ui.Box(c.Key("word-grip-"+strconv.Itoa(part.row))).Absolute().Left(max(0, page.left-size-theme.Space4)).Top(part.top).Size(size, size).Center().ZIndex(3).
+	grip := ui.Box(c.Key("word-grip-"+strconv.Itoa(part.row))).Absolute().Left(max(0, part.column.left-size-theme.Space4)).Top(part.top).Size(size, size).Center().ZIndex(3).
 		Label(tip).Cursor(ui.CursorGrab).Drag(wordBlockDrag{w, part.row})
 	selected := false
 	if k, ok := w.anchor[s.office.selected]; ok {
@@ -50,8 +50,8 @@ func (w *wordDocument) blockGrip(c *ui.Context, s *TabSurface, sheet ui.Element,
 		if !sheet.Hovered() {
 			return
 		}
-		_, y, ok := sheet.PointerPosition()
-		if !ok || y < part.top || y >= part.top+part.height {
+		x, y, ok := sheet.PointerPosition()
+		if !ok || y < part.top || y >= part.top+part.height || x < part.column.left-size-theme.Space4 || x > part.column.left+part.column.width {
 			return
 		}
 	}
@@ -72,7 +72,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		return
 	}
 	src := &w.rows[drag.row]
-	_, y, _ := sheet.PointerPosition()
+	x, y, _ := sheet.PointerPosition()
 	if !dropped {
 		// A page can be much taller than its viewport. Reveal a point just
 		// beyond the edge instead of jumping by an entire page.
@@ -91,6 +91,18 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 	}
 	var before *office.Node
 	var line float32
+	var col wordColumn
+	distance := float32(1e9)
+	for _, p := range page.pieces {
+		if w.rows[p.row].block.Parent() != w.body || p.repeated {
+			continue
+		}
+		dx := max(0, p.column.left-x, x-p.column.left-p.column.width)
+		dy := max(0, p.top-y, y-p.top-p.height)
+		if d := dx*dx + dy*dy; d < distance {
+			distance, col = d, p.column
+		}
+	}
 	found := false
 	// A table moves as one block. Never promise an insertion point
 	// between two rows of a different table.
@@ -98,7 +110,10 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		part := page.pieces[i]
 		block := w.rows[part.row].block
 		i++
-		for i < len(page.pieces) && w.rows[page.pieces[i].row].block == block {
+		if part.repeated || part.column != col {
+			continue
+		}
+		for i < len(page.pieces) && page.pieces[i].column == col && w.rows[page.pieces[i].row].block == block {
 			part.height += page.pieces[i].height
 			i++
 		}
@@ -109,7 +124,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		// A continuation, or a break carried by the destination itself,
 		// has no editable gap at its top on this sheet.
 		row := &w.rows[part.row]
-		if part.offset == 0 && !row.breakBefore && (row.para != nil || row.first) && y < part.top+part.height/2 {
+		if part.offset == 0 && part.start == 0 && !row.breakBefore && (row.para != nil || row.first) && y < part.top+part.height/2 {
 			before, line = block, part.top
 			break
 		}
@@ -136,7 +151,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		c.Invalidate()
 		return
 	}
-	ui.Box(c).Absolute().Left(page.left).Top(line).Size(page.bodyWidth(), theme.Space2).Background(theme.Ocean().Accent).ZIndex(4).IgnoreInput(true)
+	ui.Box(c).Absolute().Left(col.left).Top(line).Size(col.width, theme.Space2).Background(theme.Ocean().Accent).ZIndex(4).IgnoreInput(true)
 }
 
 // Paired markers contained wholly in a moved paragraph or table travel
@@ -201,12 +216,12 @@ func (w *wordDocument) tableHandles(c *ui.Context, s *TabSurface, page *wordPage
 	}
 	height := part.height
 	for _, candidate := range page.pieces {
-		if candidate.row > part.row && w.rows[candidate.row].block == table {
+		if candidate.row > part.row && candidate.column == part.column && w.rows[candidate.row].block == table {
 			height += candidate.height
 		}
 	}
-	x, width := row.tableBounds(page.wordPaper)
-	x += page.left
+	x, width := row.tableBounds(part.area.paper(page.wordPaper))
+	x += part.area.left
 	for i := 1; i < len(row.cells); i++ {
 		a, b := row.cells[i-1].width*width, row.cells[i].width*width
 		x += a

@@ -224,7 +224,7 @@ func (e *Editor) namespace(prefix string) string {
 		return "http://www.w3.org/XML/1998/namespace"
 	}
 	strict := strings.HasPrefix(e.pkg.parts[e.pkg.Main].root.Space, "http://purl.oclc.org/")
-	space := map[string]string{"w": "wordprocessingml/main", "p": "presentationml/main", "a": "drawingml/main", "wp": "drawingml/wordprocessingDrawing", "r": "officeDocument/relationships", "pic": "drawingml/picture"}[prefix]
+	space := map[string]string{"c": "drawingml/chart", "x": "spreadsheetml/main", "w": "wordprocessingml/main", "p": "presentationml/main", "a": "drawingml/main", "wp": "drawingml/wordprocessingDrawing", "r": "officeDocument/relationships", "pic": "drawingml/picture"}[prefix]
 	if strict {
 		return "http://purl.oclc.org/ooxml/" + space
 	}

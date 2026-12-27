@@ -29,14 +29,17 @@ type slideDeck struct {
 	awaitingLayout bool
 	selected       string
 	gesture        slideGesture
+	panel          slideAnimationPanel
 	scale          float32
 }
 
 type slidePage struct {
-	ref        *office.Node
-	root       *office.Node
-	paragraphs []*office.Node
-	canvas     *slideCanvas
+	ref              *office.Node
+	root             *office.Node
+	paragraphs       []*office.Node
+	canvas           *slideCanvas
+	timeline         *office.Timeline
+	transitionLocked bool
 }
 
 func newSlideDeck(pkg *office.Package) (*slideDeck, error) {
@@ -80,6 +83,7 @@ func (w *slideDeck) paragraphs() []*office.Node { return w.all }
 func (w *slideDeck) selectPage(index int) {
 	if index != w.current {
 		w.current = index
+		w.panel = slideAnimationPanel{open: w.panel.open}
 		w.clearObject()
 		w.rail.ScrollIntoView(index)
 		w.outline = ui.ListState{}
@@ -105,24 +109,35 @@ func (w *slideDeck) navigate(c *ui.Context, s *TabSurface, index int) {
 	if index >= 0 && index < len(w.pages) && index != w.current && s.finishOfficeEdit() {
 		s.office.selected = nil
 		w.selectPage(index)
+		if s.office.playing {
+			w.startPreview(c, s.office)
+		}
 		c.Invalidate()
 	}
 }
 
 func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 	pal := theme.Ocean()
-	if w.mode != 0 || !w.editEnabled(s) {
+	if s.office.playing {
+		w.gesture = slideGesture{}
+	} else if w.mode != 0 || !w.editEnabled(s) {
 		w.clearObject()
 	} else {
 		w.syncSelection(s.office.selected)
 		w.objectKeys(c, s)
 	}
 	body := ui.Row(c.Key("slides-body")).FillWidth().Grow(1).MinHeight(0).Clip().Background(pal.Shell)
+	showPanel := w.panel.open && w.mode == 0 && w.editEnabled(s)
+	compact := false
 	body.Children(func() {
 		bounds := body.LayoutBounds()
 		if bounds.W == 0 || bounds.H == 0 {
 			bounds.W, bounds.H = c.Size()
 			bounds.W = min(bounds.W, theme.EditorStandardWidth)
+		}
+		compact = showPanel && bounds.W < 550
+		if showPanel && !compact {
+			bounds.W -= animationPanelWidth
 		}
 		if len(w.pages) > 1 && bounds.W >= 540 {
 			bounds.W -= slideRailWidth
@@ -156,7 +171,15 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 			w.scale = scale
 			w.drawPage(c, s, w.current, scale, false)
 		})
+		if showPanel && !compact {
+			bui.VDivider(c, bounds.H)
+			w.renderAnimationPanel(c, s, false, bounds.H)
+		}
 	})
+	if compact {
+		bui.Divider(c)
+		w.renderAnimationPanel(c, s, true, body.Bounds().H)
+	}
 	if p := s.office.active; p != nil {
 		ui.Column(c.Key("slides-edit")).FillWidth().Shrink(0).Padding(theme.Space8).Children(func() {
 			s.office.editor(c, p)
@@ -177,6 +200,16 @@ func (w *slideDeck) render(c *ui.Context, s *TabSurface) {
 			w.navigate(c, s, w.current+1)
 		}
 		ui.Box(c).Grow(1)
+		if s.office.playing {
+			return
+		}
+		if w.editEnabled(s) {
+			if bui.ActionButton(c, "ppt-toggle-animations", theme.Tr("动画", "Animations"), nil, bui.ButtonGhost, false).KeepFocus().Clicked() {
+				w.panel.open = !showPanel
+				w.mode = 0
+				c.Invalidate()
+			}
+		}
 		mode := w.mode
 		if bui.SegmentedControl(c, "slides-mode", &mode, []bui.SegmentOption{
 			{ID: "slides-canvas", Label: theme.Tr("幻灯片", "Slide")},

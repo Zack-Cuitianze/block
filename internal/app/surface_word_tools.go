@@ -50,6 +50,42 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 	if selected {
 		block = w.rows[idx].block
 		section = w.rows[idx].section
+		if w.rows[idx].running() && w.editPage >= 0 && w.editPage < len(w.pages) {
+			section = w.pages[w.editPage].section
+		}
+	}
+	if selected && block.Parent() == w.body && w.picked != nil && w.rows[idx].para == p && s.office.pkg.Editable(p) && slices.Contains(p.Descendants("drawing"), w.picked) {
+		g, ok := wordGraphicFor(w.picked, w.width, w.pickedScale)
+		if ok && g.frame != nil && !wordOnAttr(g.frame, "locked") {
+			for _, item := range []struct{ key, label string }{
+				{"wrapSquare", theme.Tr("四周环绕", "Square wrapping")},
+				{"wrapTopAndBottom", theme.Tr("上下环绕", "Top and bottom wrapping")},
+				{"wrapNone", theme.Tr("不环绕", "No wrapping")},
+			} {
+				add(item.label, g.frame.Child(item.key) != nil, func() {
+					s.queueOfficeLayout(func(e *office.Editor) {
+						if g.inline {
+							g.position(e, w.pickedAt, w.pickedScale, item.key)
+						} else {
+							wordSetWrap(e, g.frame, item.key)
+						}
+					}, nil)
+				})
+			}
+			separator()
+		}
+	}
+	if selected && block.Local == "tbl" && block.Parent() == w.body && w.rows[idx].first {
+		if first := block.Child("tr"); first != nil {
+			enabled := wordOn(first.Child("trPr").Child("tblHeader"))
+			add(theme.Tr("跨页重复表头", "Repeat header row"), enabled, func() {
+				s.queueOfficeLayout(func(e *office.Editor) {
+					pr := e.Ensure(first, "w:trPr", "tc", "sdt")
+					e.SetAttr(e.Ensure(pr, "w:tblHeader", "tblCellSpacing", "jc", "hidden", "trPrChange"), "w:val", strconv.FormatBool(!enabled))
+				}, nil)
+			})
+			separator()
+		}
 	}
 	if block == nil || block.Parent() == w.body {
 		add(theme.Tr("插入段落", "Insert paragraph"), false, func() { w.addParagraph(s, block) })
@@ -164,6 +200,31 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 	add(theme.Tr("横向纸张", "Landscape"), wide, func() { setPaper(wordInt(size, "w"), wordInt(size, "h"), true) })
 	add(theme.Tr("A4 纸张", "A4 paper"), false, func() { setPaper(11906, 16838, wide) })
 	add(theme.Tr("Letter 纸张", "Letter paper"), false, func() { setPaper(12240, 15840, wide) })
+	separator()
+	count := len(wordColumns(section, wordPaperFor(section, w.width, 1)))
+	for i, label := range []string{theme.Tr("单栏", "One column"), theme.Tr("双栏", "Two columns"), theme.Tr("三栏", "Three columns")} {
+		add(label, count == i+1, func() {
+			if count == i+1 {
+				return
+			}
+			s.queueOfficeLayout(func(e *office.Editor) {
+				sec := section
+				if sec == nil {
+					sec = e.Ensure(w.body, "w:sectPr")
+				}
+				cols := e.Ensure(sec, "w:cols", "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi", "rtlGutter", "docGrid", "printerSettings", "sectPrChange")
+				for _, col := range cols.All("col") {
+					e.Delete(col)
+				}
+				e.SetAttr(cols, "w:num", strconv.Itoa(i+1))
+				e.SetAttr(cols, "w:equalWidth", "1")
+				if cols.Attr("space") == "" {
+					e.SetAttr(cols, "w:space", "720")
+				}
+			}, nil)
+		})
+	}
+	separator()
 	for _, m := range []struct {
 		n     int
 		label string

@@ -137,7 +137,7 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 		// format on reopen, especially in a one-column or nonstandard file.
 		next.quoteSeparators = s.book == nil && !v.fixedSeparator && !v.manualSeparator &&
 			(v.separator != defaultCSVSeparator(s.Path) || len(next.columns) == 2)
-		if s.book != nil {
+		if s.book != nil && (s.Source.ReadOnly || s.book.locked) {
 			for i := range next.columns {
 				next.columns[i].Fixed = true
 			}
@@ -495,7 +495,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		}
 		var activeBounds ui.Rect
 		hoverRow := -1
-		canDrag := s.book == nil && !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
+		canDrag := (s.book == nil || !s.book.locked) && !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
 
 		label := theme.Tr("CSV 表格", "CSV table")
 		if s.book != nil {
@@ -541,7 +541,11 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				s.csv.dirty.Store(e.value != e.original)
 				return
 			}
-			ui.Text(c, csvLine(g.displayValue(rec, col-1))).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
+			value := csvLine(g.displayValue(rec, col-1))
+			text := ui.Text(c, value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
+			if s.book != nil {
+				s.book.current().paintCell(g, row, col, value, box, text, &pal)
+			}
 		}).Label(label)
 		if canDrag {
 			old := g.dragTarget
@@ -557,8 +561,12 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 			}
 		}
 		g.focused = table.Focused()
-		if table.Changed() && len(g.list.Columns.Order) > 0 && s.book == nil && !s.Source.ReadOnly {
-			s.csvMoveColumns(g)
+		if table.Changed() && len(g.list.Columns.Order) > 0 && !s.Source.ReadOnly {
+			if s.book == nil || canDrag {
+				s.csvMoveColumns(g)
+			} else {
+				g.list.Columns.Order = nil
+			}
 			c.Invalidate()
 		}
 		// Only a single selected cell accepts typing. Keep the IME candidate
@@ -575,7 +583,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		svc := c.Services()
 		table.HandleInput(func(ev ui.InputEvent) bool {
 			if filePreviewCopy(ev) {
-				g.copy(svc)
+				s.copyCSV(g, svc)
 				return true
 			}
 			return s.csvTableInput(g, svc, ev)
@@ -674,6 +682,9 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 				}
 				return
 			}
+			if s.book != nil && !s.Source.ReadOnly && g.singleCell() {
+				s.renderWorksheetList(c, g, g.point())
+			}
 			if !s.Source.ReadOnly && bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "csv-edit", Tooltip: theme.Tr("编辑单元格", "Edit cell")}).Clicked() {
 				s.startCSVEdit(g)
 				c.Invalidate()
@@ -687,7 +698,7 @@ func (s *TabSurface) renderCSVBar(c *ui.Context, g *csvSheet, width float32) {
 				c.Invalidate()
 			}
 			if bui.IconButton(c, icons.Copy, bui.IconButtonOptions{ID: "csv-copy", Tooltip: theme.Tr("复制选区", "Copy selection")}).Clicked() {
-				g.copy(c.Services())
+				s.copyCSV(g, c.Services())
 			}
 		} else {
 			ui.Box(c).Grow(1)

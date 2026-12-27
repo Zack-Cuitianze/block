@@ -56,6 +56,8 @@ func (w *slideDeck) restore(previous officeContent) {
 		return
 	}
 	w.mode = old.mode
+	w.panel.open = old.panel.open
+	w.panel.index = old.panel.index
 	next := min(old.current, len(w.pages)-1)
 	for i, p := range w.pages {
 		if p.root.Part == old.pages[old.current].root.Part {
@@ -105,6 +107,10 @@ func (w *slideDeck) selectObject(s *TabSurface, o *slideObject, p *office.Node) 
 			return
 		}
 		p = o.node.Find("p")
+		if w.panel.open && p != nil && s.office.text(p) == "" {
+			// A shape's empty text placeholder is not the animation target.
+			p = nil
+		}
 	}
 	w.selected = o.id
 	s.office.selected = p
@@ -285,7 +291,7 @@ func (w *slideDeck) deleteObject(s *TabSurface, o *slideObject) {
 					if slideInside(ref, o.node) {
 						continue
 					}
-					e.Fail(errors.New(theme.Tr("此对象被动画或连接线引用，请先在 PowerPoint 中解除关联。", "Remove linked animations or connectors in PowerPoint before deleting this object.")))
+					e.Fail(errors.New(theme.Tr("请先在动画窗格移除对象动画，或解除连接线关联。", "Remove the effects in the animation pane or disconnect the attached lines first.")))
 					return
 				}
 			}

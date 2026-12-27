@@ -212,7 +212,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 			return worksheetLimit()
 		}
 		if s.book != nil {
-			if err := s.book.current().changes(g, sheet, nil); err != nil {
+			if err := s.book.validateChanges(sheet); err != nil {
 				if s.OnNotify != nil {
 					s.OnNotify(err.Error(), "error")
 				}
@@ -368,6 +368,10 @@ func (s *TabSurface) csvMoveRow(g *csvSheet, from, to int) {
 	if from == to || g.sort.Column != "" {
 		return
 	}
+	if s.book != nil {
+		s.book.axis = &worksheetAxis{op: "move_row", at: to + 1, from: from + 1}
+		return
+	}
 	s.changeCSV(g, csvPoint{to, g.point().col}, true, func(lines []string) []string {
 		line := lines[from]
 		return slices.Insert(slices.Delete(lines, from, from+1), to, line)
@@ -394,6 +398,32 @@ func (s *TabSurface) csvMoveColumns(g *csvSheet) {
 	}
 	p.col = slices.Index(indices, p.col)
 	if slices.IsSorted(indices) {
+		return
+	}
+	if s.book != nil {
+		// MyGo reports the final order, not the dragged ID. Recover the one
+		// interval rotated by this gesture; reject any other permutation.
+		first, last := 0, len(indices)-1
+		for first < len(indices) && indices[first] == first {
+			first++
+		}
+		for last >= 0 && indices[last] == last {
+			last--
+		}
+		if first >= last {
+			return
+		}
+		from, to := first, last
+		if indices[first] == last {
+			from, to = last, first
+		}
+		a := worksheetShift{from: from + 1, at: to + 1}
+		for i, old := range indices {
+			if old < 0 || old >= len(indices) || a.moveIndex(old+1) != i+1 {
+				return
+			}
+		}
+		s.book.axis = &worksheetAxis{op: "move_column", from: from + 1, at: to + 1}
 		return
 	}
 	layout.Widths = widths
@@ -444,6 +474,11 @@ func (s *TabSurface) pasteCSV(g *csvSheet, text string) {
 			}
 		}
 	}
+	p, first := g.pasteOrigin()
+	s.pasteCells(g, p, first, data)
+}
+
+func (g *csvSheet) pasteOrigin() (csvPoint, int) {
 	p := g.point()
 	first := g.cursor
 	for i := range g.selected.All() {
@@ -453,6 +488,10 @@ func (s *TabSurface) pasteCSV(g *csvSheet, text string) {
 	if cols := g.selectedCols(); len(cols) > 0 {
 		p.col = cols[0]
 	}
+	return p, first
+}
+
+func (s *TabSurface) pasteCells(g *csvSheet, p csvPoint, first int, data [][]string) {
 	width := 0
 	for _, record := range data {
 		width = max(width, len(record))

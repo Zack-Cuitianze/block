@@ -159,7 +159,7 @@ func (w *slideDeck) track(c *ui.Context, s *TabSurface, el ui.Element, o *slideO
 }
 
 func (w *slideDeck) objectKeys(c *ui.Context, s *TabSurface) {
-	if !s.shortcutsAllowed || s.office.format.menu != "" || s.office.find.open || s.office.show.confirm {
+	if !s.shortcutsAllowed || w.panel.dropdownOpen() || s.office.format.menu != "" || s.office.find.open || s.office.show.confirm {
 		return
 	}
 	if d := &w.gesture; d.target != 0 {

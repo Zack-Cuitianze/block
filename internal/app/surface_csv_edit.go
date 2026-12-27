@@ -174,7 +174,7 @@ func (s *TabSurface) applyCSVEdit() error {
 		}
 		edit := v.sheet.replacement(v.buffer.Snapshot(), e)
 		if s.book != nil {
-			if _, err := s.book.current().checkEdit(csvPoint{e.row, e.col}, e.value); err != nil {
+			if err := s.book.validateEdit(csvPoint{e.row, e.col}, e.value); err != nil {
 				return err
 			}
 			if int64(v.buffer.Len()+len(edit.Text)-(edit.End-edit.Start)) > files.PreviewLimit {

@@ -3,8 +3,6 @@ package app
 import (
 	"errors"
 	"slices"
-	"strconv"
-	"time"
 
 	"block/internal/icons"
 	"block/internal/office"
@@ -13,42 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type slideEffect struct {
-	id              string
-	exit, appear    bool
-	start, duration time.Duration
-}
-type slidePreview struct {
-	page    *office.Node
-	start   time.Time
-	effects []slideEffect
-	fade    bool
-	confirm bool
-}
-
 func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 	v := s.office
 	preview := &v.show
 	if v.playing {
-		if preview.page != w.pages[w.current].root {
-			w.startPreview(c, v)
-		}
-		if officeButton(c, "ppt-stop", icons.Close, theme.Tr("退出预览", "Stop preview")) || c.Shortcut(0, ui.KeyEscape) {
-			v.playing = false
-			c.Invalidate()
-		}
-		if width > 395 {
-			ui.Text(c, theme.Tr("动画预览", "Animation preview")).FontSize(theme.FontSmall).TextColor(theme.Ocean().TextSecondary)
-			if officeButton(c, "ppt-replay", icons.Refresh, theme.Tr("重新播放", "Replay")) {
-				w.startPreview(c, v)
-			}
-		}
-		if c.Shortcut(0, ui.KeyRight) {
-			w.navigate(c, s, w.current+1)
-		}
-		if c.Shortcut(0, ui.KeyLeft) {
-			w.navigate(c, s, w.current-1)
-		}
+		w.previewTools(c, s, width)
 		return
 	}
 	if v.pkg.ReadOnly {
@@ -77,6 +44,11 @@ func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 				w.startPreview(c, v)
 			}
 		})
+		add("ppt-timeline", theme.Tr("动画窗格", "Animation pane"), false, func() {
+			w.mode = 0
+			w.panel.open = true
+			c.Invalidate()
+		})
 		page := w.pages[w.current].root
 		ids, editable := v.pkg.FadeSequence(page)
 		o := w.selectedObject()
@@ -96,8 +68,8 @@ func (w *slideDeck) pageTools(c *ui.Context, s *TabSurface, width float32) {
 		if locked {
 			name = theme.Tr("原切换效果受保护", "Protected transition")
 		}
-		add("ppt-fade", name, locked, func() { w.transition(s, true) })
-		add("ppt-no-effect", theme.Tr("取消切换效果", "Remove transition"), locked || page.Child("transition") == nil, func() { w.transition(s, false) })
+		add("ppt-fade", name, locked, func() { w.transition(s, "fade", "") })
+		add("ppt-no-effect", theme.Tr("取消切换效果", "Remove transition"), locked || page.Child("transition") == nil, func() { w.transition(s, "", "") })
 		items = append(items, bui.MenuItemSpec{Separator: true})
 		add("ppt-new", theme.Tr("新建幻灯片", "New slide"), false, func() { w.editPage(s, false) })
 		add("ppt-delete", theme.Tr("删除幻灯片…", "Delete slide…"), len(w.pages) < 2, func() { preview.confirm = true })
@@ -123,108 +95,29 @@ func (w *slideDeck) editPage(s *TabSurface, remove bool) {
 		s.office.selected = nil
 	})
 }
+
 func protectedTransition(page *office.Node) bool {
+	if len(page.All("transition")) > 1 {
+		return true
+	}
 	for _, n := range page.Descendants("transition") {
-		if n.Parent() != page || n.Find("sndAc") != nil {
+		if n.Space != page.Space || n.Parent() != page || n.Find("sndAc") != nil || n.Find("extLst") != nil {
+			return true
+		}
+		for _, child := range n.Children {
+			switch child.Local {
+			case "blinds", "checker", "circle", "dissolve", "comb", "cover", "cut", "diamond", "fade",
+				"newsflash", "plus", "pull", "push", "random", "randomBar", "split", "strips", "wedge", "wheel", "wipe", "zoom":
+			default:
+				return true
+			}
+			if child.Space != page.Space || len(child.Children) > 0 {
+				return true
+			}
+		}
+		if len(n.Children) > 1 {
 			return true
 		}
 	}
 	return false
-}
-func (w *slideDeck) transition(s *TabSurface, fade bool) {
-	page := w.pages[w.current].root
-	s.queueOfficeLayout(func(e *office.Editor) {
-		t := page.Child("transition")
-		if protectedTransition(page) {
-			e.Fail(errors.New(theme.Tr("请在 PowerPoint 中编辑声音或兼容模式切换效果。", "Edit sound or compatibility transitions in PowerPoint.")))
-			return
-		}
-		if !fade {
-			e.Delete(t)
-			return
-		}
-		t = e.Ensure(page, "p:transition", "timing", "extLst")
-		for _, child := range t.Children {
-			if child.Local != "extLst" {
-				e.Delete(child)
-			}
-		}
-		e.Insert(t, t.Child("extLst"), "p:fade")
-	}, nil)
-}
-
-func (w *slideDeck) startPreview(c *ui.Context, v *officeView) {
-	w.mode = 0
-	v.playing = true
-	root := w.pages[w.current].root
-	v.selected = nil
-	v.show = slidePreview{start: c.Now(), page: root, fade: root.Child("transition").Child("fade") != nil}
-	var elapsed time.Duration
-	for _, n := range root.Child("timing").Descendants("cTn") {
-		kind := n.Attr("presetClass")
-		if kind != "entr" && kind != "exit" {
-			continue
-		}
-		if len(v.show.effects) >= 256 {
-			break
-		}
-		id := n.Find("spTgt").Attr("spid")
-		if id == "" {
-			continue
-		}
-		effect := n.Find("animEffect")
-		dur, _ := strconv.Atoi(effect.Find("cTn").Attr("dur"))
-		if dur <= 0 {
-			dur = 400
-		}
-		duration := time.Duration(min(5000, dur)) * time.Millisecond
-		v.show.effects = append(v.show.effects, slideEffect{id: id, exit: kind == "exit", appear: effect == nil, start: elapsed, duration: duration})
-		elapsed += duration
-	}
-	c.Invalidate()
-}
-func (s *TabSurface) slideObjectOpacity(c *ui.Context, n *office.Node) float32 {
-	if !s.office.playing {
-		return 1
-	}
-	p := &s.office.show
-	elapsed := c.Now().Sub(p.start)
-	alpha := float32(1)
-	if p.fade && elapsed < 500*time.Millisecond {
-		c.AnimationFrame()
-		alpha = max(0, float32(elapsed)/float32(500*time.Millisecond))
-	}
-	if len(p.effects) == 0 {
-		return alpha
-	}
-	id := n.Find("cNvPr").Attr("id")
-	opacity, seen := float32(1), false
-	for _, fx := range p.effects {
-		if fx.id != id {
-			continue
-		}
-		if elapsed < fx.start {
-			c.AnimationFrame()
-			if !seen && !fx.exit {
-				opacity = 0
-			}
-			break
-		}
-		seen = true
-		progress := float32(elapsed-fx.start) / float32(fx.duration)
-		if progress < 1 {
-			c.AnimationFrame()
-		}
-		if fx.appear && progress > 0 {
-			progress = 1
-		}
-		if fx.exit {
-			progress = 1 - progress
-		}
-		opacity = max(0, min(1, progress))
-		if elapsed < fx.start+fx.duration {
-			break
-		}
-	}
-	return min(alpha, opacity)
 }

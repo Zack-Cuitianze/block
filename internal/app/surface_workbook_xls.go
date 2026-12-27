@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
-	"strings"
+	"slices"
+	"unicode/utf8"
 
 	"block/internal/files"
 	"block/internal/theme"
-	"github.com/egoist/mygo"
 	"github.com/extrame/xls"
 	"github.com/richardlehane/mscfb"
 	"github.com/xuri/excelize/v2"
@@ -44,7 +43,11 @@ func convertLegacyWorkbook(data []byte) (converted []byte, err error) {
 	if err = dst.SetWorkbookProps(&excelize.WorkbookPropsOptions{Date1904: &date1904}); err != nil {
 		return nil, err
 	}
-	styles := map[string]int{}
+	colors, err := legacyPalette(stream)
+	if err != nil {
+		return nil, err
+	}
+	styles := map[uint16]int{}
 	visible := -1
 	hidden := map[string]bool{}
 	total := 0
@@ -95,22 +98,24 @@ func convertLegacyWorkbook(data []byte) (converted []byte, err error) {
 					if err = dst.SetCellValue(sheet.Name, addr, raw); err != nil {
 						return nil, err
 					}
-					if style, ok := row.Style(c); ok && style.Format != "" && style.Format != "General" {
-						id, exists := styles[style.Format]
-						if !exists {
-							id, err = dst.NewStyle(&excelize.Style{CustomNumFmt: &style.Format})
-							if err != nil {
-								return nil, err
-							}
-							styles[style.Format] = id
-						}
-						if err = dst.SetCellStyle(sheet.Name, addr, addr, id); err != nil {
-							return nil, err
-						}
-					}
 				} else if value := row.Col(c); value != "" {
 					if err = dst.SetCellStr(sheet.Name, addr, value); err != nil {
 						return nil, err
+					}
+				}
+				if style, ok := row.Style(c); ok {
+					id, exists := styles[style.Index]
+					if !exists {
+						id, err = legacyStyle(src, dst, colors, style)
+						if err != nil {
+							return nil, err
+						}
+						styles[style.Index] = id
+					}
+					if id != 0 {
+						if err = dst.SetCellStyle(sheet.Name, addr, addr, id); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}
@@ -259,34 +264,73 @@ func legacyCellValues(stream []byte, dst *excelize.File, sheet string) (map[csvP
 	return values, err
 }
 
-func (w *Workspace) saveConvertedWorkbook(original string, data []byte) {
-	win := w.Window()
-	go func() {
-		path, err := files.SaveDialog(win, mygo.SaveDialogOptions{
-			Title:       theme.Tr("另存 XLSX 副本", "Save an XLSX copy"),
-			Message:     theme.Tr("副本只保存值。缺少结果的公式会标注“公式无缓存结果”。原 XLS 保持不变。", "Only values are copied. Missing results are marked “No cached formula result”. The original XLS stays unchanged."),
-			DefaultPath: strings.TrimSuffix(original, filepath.Ext(original)) + ".xlsx",
-			Filters:     []mygo.FileFilter{{Name: "Excel", Extensions: []string{"xlsx"}}}, CreateDirectories: true,
-		})
-		if err == nil && path == "" {
-			return
+// BIFF8's custom palette replaces entries starting at 8. The eight system
+// colors and the remainder use the same indices as an OOXML workbook.
+func legacyPalette(stream []byte) ([]string, error) {
+	colors := slices.Clone(excelize.IndexedColorMapping[:64])
+	err := readBIFF(stream, func(code uint16, b []byte) error {
+		if code != 0x0092 {
+			return nil
 		}
-		if err == nil {
-			if !strings.EqualFold(filepath.Ext(path), ".xlsx") {
-				path += ".xlsx"
-			}
-			err = files.WriteRecoveryCopy(path, bytes.NewReader(data))
+		if len(b) < 2 {
+			return errLegacyWorkbook
 		}
-		if errors.Is(err, os.ErrExist) {
-			err = errors.New(theme.Tr("文件已存在，请另选文件名。", "File exists. Choose another name."))
+		n := int(binary.LittleEndian.Uint16(b))
+		if n > 56 || len(b) < 2+4*n {
+			return errLegacyWorkbook
 		}
-		w.RunOnMain(func() {
-			if err == nil {
-				err = w.OpenNote(path, 0)
+		for i := range n {
+			at := 2 + 4*i
+			colors[i+8] = fmt.Sprintf("%02X%02X%02X", b[at], b[at+1], b[at+2])
+		}
+		return nil
+	})
+	return colors, err
+}
+
+func legacyStyle(src *xls.WorkBook, dst *excelize.File, colors []string, style xls.CellStyle) (int, error) {
+	out := excelize.Style{}
+	if style.Format != "" && style.Format != "General" {
+		out.CustomNumFmt = &style.Format
+	}
+	if int(style.Index) < len(src.Xfs) {
+		if xf, ok := src.Xfs[style.Index].(*xls.Xf8); ok {
+			font := int(xf.Font)
+			// FONT 4 is reserved and omitted in the BIFF record stream.
+			if font > 4 {
+				font--
 			}
-			if err != nil {
-				w.notify(err.Error(), "error")
+			if xf.Font != 4 && font < len(src.Fonts) {
+				in := src.Fonts[font]
+				if info := in.Info; info != nil {
+					f := &excelize.Font{Bold: info.Bold >= 700, Italic: info.Flag&2 != 0, Strike: info.Flag&8 != 0}
+					if info.Underline != 0 {
+						f.Underline = "single"
+					}
+					if int(info.Color) < len(colors) {
+						f.Color = colors[info.Color]
+					}
+					if f.Bold || f.Italic || f.Strike || f.Underline != "" || f.Color != "" {
+						if info.Height > 0 && info.Height <= 8180 {
+							f.Size = float64(info.Height) / 20
+						}
+						if utf8.RuneCountInString(in.Name) <= 31 {
+							f.Family = in.Name
+						}
+						out.Font = f
+					}
+				}
 			}
-		})
-	}()
+			if fg := int(xf.Groundcolor & 127); xf.Linecolor>>26 == 1 && fg < len(colors) {
+				out.Fill = excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{colors[fg]}}
+			}
+			if h := xf.Align & 7; h >= 1 && h <= 3 {
+				out.Alignment = &excelize.Alignment{Horizontal: []string{"", "left", "center", "right"}[h], WrapText: xf.Align&8 != 0}
+			}
+		}
+	}
+	if out.CustomNumFmt == nil && out.Font == nil && out.Alignment == nil && out.Fill.Type == "" {
+		return 0, nil
+	}
+	return dst.NewStyle(&out)
 }

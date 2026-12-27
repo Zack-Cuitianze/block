@@ -2,8 +2,8 @@ package app
 
 import (
 	"math"
+	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"block/internal/office"
@@ -17,14 +17,19 @@ type officeChart struct {
 	kind, title string
 	categories  []string
 	series      []officeSeries
-	lo, hi      float64
+	axis        [2]chartAxis
+	xAxis       chartAxis
+	nAxes, bars int
 	count       int
 	horizontal  bool
 }
 type officeSeries struct {
-	name   string
-	values map[int]float64
-	color  ui.Color
+	name, kind string
+	axis, slot int
+	floor, xs  map[int]float64
+	connect    bool
+	values     map[int]float64
+	color      ui.Color
 }
 
 func (s *TabSurface) drawOfficeChart(c *ui.Context, frame *office.Node, bounds ui.Rect) bool {
@@ -65,66 +70,105 @@ func readOfficeChart(root *office.Node) *officeChart {
 		data.title += text.Text
 	}
 	plot := ch.Child("plotArea")
-	if plot == nil || plot.Find("logBase") != nil {
+	if plot == nil {
 		return nil
 	}
+	axes := map[string]*office.Node{}
+	for _, n := range plot.All("valAx") {
+		axes[n.Child("axId").Attr("val")] = n.Child("scaling")
+	}
+	var axisIDs []string
 	for _, kind := range plot.Children {
 		if kind.Child("ser") == nil {
 			continue
 		}
-		// Avoid drawing a different chart for combination/stacked charts.
-		if data.kind != "" || strings.Contains(strings.ToLower(kind.Child("grouping").Attr("val")), "stacked") {
-			return nil
-		}
 		switch kind.Local {
-		case "lineChart", "barChart", "pieChart", "doughnutChart":
-			data.kind = kind.Local
+		case "lineChart", "barChart", "areaChart", "scatterChart", "pieChart", "doughnutChart":
 		default:
 			return nil
 		}
-		data.horizontal = kind.Child("barDir").Attr("val") == "bar"
-		for i, ser := range kind.All("ser") {
-			if i >= 64 {
+		horizontal := kind.Child("barDir").Attr("val") == "bar"
+		if data.kind == "" {
+			data.kind = kind.Local
+			data.horizontal = horizontal
+		} else if data.horizontal != horizontal || data.kind != kind.Local && (data.round() || kind.Local == "pieChart" || kind.Local == "doughnutChart" || kind.Local == "scatterChart" || data.kind == "scatterChart") {
+			return nil
+		}
+		grouping := kind.Child("grouping").Attr("val")
+		stacked := grouping == "stacked" || grouping == "percentStacked"
+		var axisID string
+		for i, id := range kind.All("axId") {
+			key := id.Attr("val")
+			if axes[key] != nil {
+				if kind.Local == "scatterChart" && i == 0 {
+					data.xAxis.spec = axes[key]
+				} else {
+					axisID = key
+				}
+			}
+		}
+		axis := slices.Index(axisIDs, axisID)
+		if axis < 0 {
+			axis = len(axisIDs)
+			if axis >= len(data.axis) {
 				return nil
 			}
-			v := officeSeries{color: chartInk(i), values: map[int]float64{}}
+			axisIDs = append(axisIDs, axisID)
+			data.axis[axis].spec = axes[axisID]
+			data.nAxes++
+		}
+		start := len(data.series)
+		for i, ser := range kind.All("ser") {
+			if len(data.series) >= 64 {
+				return nil
+			}
+			v := officeSeries{kind: kind.Local, axis: axis, color: chartInk(len(data.series))}
 			if name := ser.Child("tx").Find("v"); name != nil {
 				v.name = name.Text
 			}
-			if rgb := ser.Child("spPr").Find("srgbClr").Attr("val"); len(rgb) == 6 {
+			sp := ser.Child("spPr")
+			if kind.Local == "lineChart" && sp.Child("ln") != nil {
+				sp = sp.Child("ln")
+			}
+			if rgb := sp.Find("srgbClr").Attr("val"); len(rgb) == 6 {
 				if ink, err := theme.ParseHexColor("#" + rgb); err == nil {
 					v.color = ink
 				}
 			}
-			for _, pt := range ser.Child("val").Descendants("pt") {
-				idx, err := strconv.Atoi(pt.Attr("idx"))
-				if err != nil || idx < 0 || idx > 8191 {
+			values := ser.Child("val")
+			if kind.Local == "scatterChart" {
+				values = ser.Child("yVal")
+				v.xs = chartNumbers(ser.Child("xVal"))
+				if v.xs == nil {
 					return nil
 				}
-				value := pt.Child("v")
-				if value == nil {
-					continue
-				}
-				y, err := strconv.ParseFloat(value.Text, 64)
-				if err != nil || math.IsNaN(y) || math.IsInf(y, 0) || math.Abs(y) > 1e100 {
-					continue
-				}
-				data.count = max(data.count, idx+1)
-				data.lo = min(data.lo, y)
-				data.hi = max(data.hi, y)
-				v.values[idx] = y
+				style := kind.Child("scatterStyle").Attr("val")
+				v.connect = style != "marker" && style != "none" && style != ""
 			}
-			if len(v.values) == 0 {
+			v.values = chartNumbers(values)
+			if v.values == nil || values == nil {
 				return nil
 			}
-			if i == 0 {
+			for _, src := range []*office.Node{values, ser.Child("cat"), ser.Child("xVal")} {
+				if limit := src.Find("ptCount"); limit != nil {
+					n, err := strconv.Atoi(limit.Attr("val"))
+					if err != nil || n < 0 || n > 8192 {
+						return nil
+					}
+					data.count = max(data.count, n)
+				}
+			}
+			for idx := range v.values {
+				data.count = max(data.count, idx+1)
+			}
+			if i == 0 && len(data.categories) == 0 {
 				categories := ser.Child("cat")
 				if leaf := categories.Find("lvl"); leaf != nil {
 					categories = leaf
 				}
 				for _, pt := range categories.Descendants("pt") {
 					idx, err := strconv.Atoi(pt.Attr("idx"))
-					if err != nil || idx < 0 || idx > 8191 {
+					if err != nil || idx < 0 || idx >= 8192 {
 						return nil
 					}
 					for len(data.categories) <= idx {
@@ -135,22 +179,61 @@ func readOfficeChart(root *office.Node) *officeChart {
 					}
 				}
 			}
+			data.count = max(data.count, len(data.categories))
+			if kind.Local == "barChart" {
+				if !stacked || i == 0 {
+					data.bars++
+				}
+				v.slot = data.bars - 1
+			}
 			data.series = append(data.series, v)
+			if data.count*len(data.series) > 16384 {
+				return nil
+			}
+		}
+		if stacked {
+			if data.axis[axis].spec.Child("logBase") != nil {
+				return nil
+			}
+			data.axis[axis].percent = grouping == "percentStacked"
+			stackChart(data.series[start:], data.count, data.axis[axis].percent)
 		}
 	}
-	if data.count == 0 || data.count*len(data.series) > 16384 {
+	if data.count == 0 {
 		return nil
 	}
-	if data.kind == "pieChart" || data.kind == "doughnutChart" {
-		if len(data.series) != 1 || data.lo < 0 || data.hi == 0 {
+	if data.round() && len(data.series) != 1 {
+		return nil
+	}
+	for _, s := range data.series {
+		for i, y := range s.values {
+			if data.round() && y < 0 {
+				return nil
+			}
+			if data.kind == "scatterChart" {
+				x, ok := s.xs[i]
+				if !ok {
+					continue
+				}
+				data.xAxis.include(x)
+			}
+			data.axis[s.axis].include(y)
+		}
+	}
+	for i := range data.nAxes {
+		if !data.axis[i].seen {
+			data.axis[i].include(0)
+		}
+		if !data.axis[i].finish(false) {
 			return nil
 		}
 	}
-	if data.lo == data.hi {
-		data.hi = 1
+	if data.kind == "scatterChart" && !data.xAxis.finish(true) {
+		return nil
 	}
 	return data
 }
+
 func chartLabel(text string, limit int) string {
 	if limit < 1 {
 		return ""
@@ -172,12 +255,15 @@ func (ch *officeChart) draw(p *ui.Painter, r ui.Rect) {
 		p.Text(r.X+font, r.Y+font*.4, chartLabel(ch.title, int(r.W/font)-2), font, ink)
 		top += font * 1.6
 	}
-	if ch.kind == "pieChart" || ch.kind == "doughnutChart" {
+	if ch.round() {
 		ch.drawPie(p, r, top, font)
 		return
 	}
 	if ch.horizontal {
 		left = r.X + r.W*.26
+	}
+	if ch.nAxes == 2 {
+		right -= font * 3
 	}
 	space := r.W - font*2
 	if ch.series[0].name != "" && space > font*4*float32(len(ch.series)) {
@@ -192,17 +278,16 @@ func (ch *officeChart) draw(p *ui.Painter, r ui.Rect) {
 	if top >= bottom || right <= left {
 		return
 	}
-	xy := func(x float32, y float64) (float32, float32) {
-		f := float32((y - ch.lo) / (ch.hi - ch.lo))
+	xy := func(x, y float32) (float32, float32) {
 		if ch.horizontal {
-			return left + f*(right-left), top + x*(bottom-top)
+			return left + y*(right-left), bottom - x*(bottom-top)
 		}
-		return left + x*(right-left), bottom - f*(bottom-top)
+		return left + x*(right-left), bottom - y*(bottom-top)
 	}
 	for i := 0; i <= 4; i++ {
-		value := ch.lo + (ch.hi-ch.lo)*float64(i)/4
-		a, b := xy(0, value)
-		d, f := xy(1, value)
+		t := float32(i) / 4
+		a, b := xy(0, t)
+		d, f := xy(1, t)
 		p.Line(a, b, d, f, max(.5, font*.06), slideBlack.Alpha(.12))
 		if ch.horizontal {
 			b = bottom + font*.3
@@ -211,7 +296,13 @@ func (ch *officeChart) draw(p *ui.Painter, r ui.Rect) {
 			a = r.X + font*.4
 			b -= font * .45
 		}
-		p.Text(a, b, strconv.FormatFloat(value, 'g', 3, 64), font*.78, ink)
+		p.Text(a, b, ch.axis[0].label(t), font*.78, ink)
+		if ch.nAxes == 2 && !ch.horizontal {
+			p.Text(right+font*.3, b, ch.axis[1].label(t), font*.78, ink)
+		}
+		if ch.kind == "scatterChart" {
+			p.Text(left+t*(right-left)-font*.5, bottom+font*.4, ch.xAxis.label(t), font*.78, ink)
+		}
 	}
 	step := 1 / float32(ch.count)
 	every := max(1, int(math.Ceil(float64(font*4/((right-left)*step)))))
@@ -232,28 +323,58 @@ func (ch *officeChart) draw(p *ui.Painter, r ui.Rect) {
 		}
 		p.Text(x, y, chartLabel(cat, 5), font*.78, ink)
 	}
-	for j, s := range ch.series {
-		var prevX, prevY float32
-		connected := false
-		for i := 0; i < ch.count; i++ {
-			value, present := s.values[i]
-			if !present {
-				connected = false
+	// Draw filled regions below bars and markers, even in mixed charts.
+	for _, kind := range []string{"areaChart", "barChart", "lineChart", "scatterChart"} {
+		for _, s := range ch.series {
+			if s.kind != kind {
 				continue
 			}
-			if ch.kind == "lineChart" {
-				x, y := xy((float32(i)+.5)*step, value)
-				if connected {
-					p.Line(prevX, prevY, x, y, font*.15, s.color)
+			a := ch.axis[s.axis]
+			var prevX, prevY, prevBase float32
+			connected := false
+			for i := 0; i < ch.count; i++ {
+				y, ok := s.values[i]
+				if !ok || a.log && y <= 0 {
+					connected = false
+					continue
 				}
-				p.Fill(ui.Rect{X: x - font*.15, Y: y - font*.15, W: font * .3, H: font * .3}, s.color, font*.15)
-				prevX, prevY, connected = x, y, true
-			} else {
-				w := step * .72 / float32(len(ch.series))
-				x := (float32(i)+.14)*step + float32(j)*w
-				a, b := xy(x, 0)
-				d, f := xy(x+w*.94, value)
-				p.Fill(ui.Rect{X: min(a, d), Y: min(b, f), W: max(a, d) - min(a, d), H: max(b, f) - min(b, f)}, s.color, 0)
+				top, base := a.ratio(y), a.ratio(s.floor[i])
+				if kind == "barChart" {
+					w := step * .72 / float32(ch.bars)
+					x := (float32(i)+.14)*step + float32(s.slot)*w
+					x0, y0 := xy(x, base)
+					x1, y1 := xy(x+w*.94, top)
+					p.Fill(ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: max(x0, x1) - min(x0, x1), H: max(y0, y1) - min(y0, y1)}, s.color, 0)
+					continue
+				}
+				position := (float32(i) + .5) * step
+				if kind == "scatterChart" {
+					xv, present := s.xs[i]
+					if !present || ch.xAxis.log && xv <= 0 {
+						connected = false
+						continue
+					}
+					position = ch.xAxis.ratio(xv)
+				}
+				x, y1 := xy(position, top)
+				_, bottomY := xy(position, base)
+				if connected {
+					if kind == "areaChart" {
+						path := &ui.Path{}
+						path.MoveTo(prevX, prevBase)
+						path.LineTo(prevX, prevY)
+						path.LineTo(x, y1)
+						path.LineTo(x, bottomY)
+						p.FillPath(path.Close(), s.color.Alpha(.68))
+					}
+					if kind != "scatterChart" || s.connect {
+						p.StrokePath(new(ui.Path).MoveTo(prevX, prevY).LineTo(x, y1), font*.15, s.color)
+					}
+				}
+				if kind != "areaChart" || ch.count == 1 {
+					p.Fill(ui.Rect{X: x - font*.16, Y: y1 - font*.16, W: font * .32, H: font * .32}, s.color, font*.16)
+				}
+				prevX, prevY, prevBase, connected = x, y1, bottomY, true
 			}
 		}
 	}
@@ -263,6 +384,9 @@ func (ch *officeChart) drawPie(p *ui.Painter, r ui.Rect, top, font float32) {
 	var total float64
 	for _, val := range series.values {
 		total += val
+	}
+	if total <= 0 {
+		return
 	}
 	radius := min(r.W*.28, (r.Y+r.H-top)*.42)
 	cx, cy := r.X+r.W*.35, (top+r.Y+r.H)/2

@@ -106,9 +106,11 @@ type TabSurface struct {
 	videoPrev, videoNext string
 	videoSiblingsAsked   bool
 	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
-	OnOpenSiblingVideo func(from *TabSurface, path string)
-	OnConvertWorkbook  func(path string, data []byte)
-	OnConvertOffice    func(path string, data []byte)
+	OnOpenSiblingVideo        func(from *TabSurface, path string)
+	OnConvertWorkbook         func(path string, data []byte)
+	OnFormatCopy              func(*TabSurface, string)
+	converterHelp, converting bool
+	OnConvertOffice           func(path string, data []byte)
 	// GetVideoPrefs / OnVideoPrefsChanged persist default video playback preferences.
 	GetVideoPrefs       func() (volume float64, hasVolume bool, muted bool, rate float64, fill bool)
 	OnVideoPrefsChanged func(volume float64, muted bool, rate float64, fill bool)
@@ -277,6 +279,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".docx", ".pptx", ".doc", ".ppt":
 			if err := s.loadOffice(); err != nil {
+				s.DiskFingerprint = files.TextFingerprint(string(previewBytes), false)
 				s.Kind = model.OpenKindBlocked
 				s.PreviewBytes = nil
 				s.BlockedReason = theme.Tr("无法完整打开此 Office 文件。请用默认应用检查文件是否损坏、加密或过大。", "Cannot read the complete Office file. Check for damage, encryption or size limits in the default app.")
@@ -289,6 +292,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	}
 	if ext := strings.ToLower(filepath.Ext(path)); cf.Kind == model.OpenKindPreview && pluginViewerID == "" && (ext == ".xlsx" || ext == ".xls") {
 		if err := s.loadWorkbook(); err != nil {
+			s.DiskFingerprint = files.TextFingerprint(string(previewBytes), false)
 			s.book, s.PreviewBytes = nil, nil
 			s.Kind = model.OpenKindBlocked
 			s.BlockedReason = theme.Tr("无法完整打开工作簿，请用默认应用检查。", "Cannot open the complete workbook. Check it in the default app.")
@@ -942,6 +946,12 @@ func (s *TabSurface) Render(
 				bui.GroupCardSurface(actions).Padding(theme.Space8)
 			}
 			actions.Children(func() {
+				if s.DiskFingerprint != 0 && s.FileSize <= files.PreviewLimit {
+					switch strings.ToLower(filepath.Ext(s.Path)) {
+					case ".doc", ".ppt", ".xls":
+						s.legacyFormatButton(c)
+					}
+				}
 				icRev := icons.FolderReveal
 				revBtn := bui.ActionButton(c, "blocked-reveal", revealFileLabel(), &icRev, bui.ButtonSecondary, false)
 				if revBtn.Clicked() && onReveal != nil {

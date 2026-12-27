@@ -15,41 +15,51 @@ import (
 // Word's paragraph nodes stay the source of truth. Indexing table rows along
 // with ordinary paragraphs lets the list reveal a match before it is laid out.
 type wordDocument struct {
-	list          ui.ListState
-	selection     wordSelection
-	rows          []wordRow
-	order         []*office.Node
-	anchor        map[*office.Node]int
-	markers       map[*office.Node]string
-	styles        map[string]*office.Node
-	defaults      *office.Node
-	normal        string
-	body          *office.Node
-	pages         []wordPage
-	cache         map[int]wordLine
-	editPage      int
-	width, zoom   float32
-	ink           ui.Color
-	scrollTarget  *office.Node
-	match         []ui.Rect
-	targetPage    int
-	epoch         uint64
-	pending       *office.Node
-	menu, confirm bool
-	menuCursor    int
-	menuReveal    bool
-	drag          wordObjectDrag
-	pointer       officePointer
-	picked        *office.Node
+	list                   ui.ListState
+	selection              wordSelection
+	rows                   []wordRow
+	order                  []*office.Node
+	anchor                 map[*office.Node]int
+	markers                map[*office.Node]string
+	styles                 map[string]*office.Node
+	defaults               *office.Node
+	normal                 string
+	body                   *office.Node
+	pages                  []wordPage
+	cache                  map[wordLineKey]wordLine
+	running                map[string][]int
+	even, mirror           bool
+	editNode               *office.Node
+	caretNode              *office.Node
+	caretRune              int
+	caretAfterBreak        bool
+	editPiece, targetPiece int
+	editPage               int
+	width, zoom            float32
+	ink                    ui.Color
+	scrollTarget           *office.Node
+	match                  []ui.Rect
+	targetPage             int
+	epoch                  uint64
+	pending                *office.Node
+	menu, confirm          bool
+	menuCursor             int
+	menuReveal             bool
+	drag                   wordObjectDrag
+	pointer                officePointer
+	picked                 *office.Node
+	pickedAt               ui.Rect
+	pickedScale            float32
 }
 
 type wordRow struct {
-	para, block, section     *office.Node
-	pageIndex                int
-	cells                    []wordCell
-	gridWidth, minHeight     float32
-	first, page, breakBefore bool
-	aside                    string
+	para, block, section                   *office.Node
+	pageIndex                              int
+	cells                                  []wordCell
+	gridWidth, minHeight                   float32
+	first, page, column, breakBefore       bool
+	header, cantSplit, keepLines, keepNext bool
+	aside                                  string
 }
 
 type wordCell struct {
@@ -60,6 +70,19 @@ type wordCell struct {
 }
 
 func (w *wordDocument) paragraphs() []*office.Node { return w.order }
+
+func (w *wordDocument) takeCaret(p *office.Node) (int, bool) {
+	if w.caretNode != p || p == nil {
+		return 0, false
+	}
+	w.caretNode = nil
+	return w.caretRune, true
+}
+
+func (w *wordDocument) searchable(p *office.Node) bool {
+	i, ok := w.anchor[p]
+	return ok && (!w.rows[i].running() || w.rows[i].pageIndex >= 0)
+}
 
 func (w *wordDocument) reveal(p *office.Node) {
 	if _, ok := w.anchor[p]; ok {
@@ -118,19 +141,30 @@ func newWordDocument(pkg *office.Package) (*wordDocument, error) {
 		}
 	}
 	numbering := optional("numbering")
-	seen := map[string]bool{pkg.Main: true}
-	// A header/footer may be shared by many sections. Show its actual editable
-	// text once rather than making a copy for every simulated page.
+	settings := optional("settings")
+	w.even = wordOn(settings.Child("evenAndOddHeaders"))
+	w.mirror = wordOn(settings.Child("mirrorMargins"))
+	w.running = make(map[string][]int)
+	// Repeated copies share the same source nodes, including across sections.
+	parts := map[string][]int{pkg.Main: nil}
 	appendPart := func(ref, label string) {
 		for _, n := range body.Descendants(ref) {
 			part := pkg.Rel(pkg.Main, n.RelID())
-			if part == "" || seen[part] {
+			if part == "" {
 				continue
 			}
-			seen[part] = true
-			if xml, err := pkg.XML(part); err == nil {
-				w.collect(xml, label)
+			rows, found := parts[part]
+			if !found {
+				if xml, err := pkg.XML(part); err == nil {
+					start := len(w.rows)
+					w.collect(xml, label)
+					for i := start; i < len(w.rows); i++ {
+						rows = append(rows, i)
+					}
+				}
+				parts[part] = rows
 			}
+			w.running[n.RelID()] = rows
 		}
 	}
 	appendPart("headerReference", "header")
@@ -159,11 +193,11 @@ func newWordDocument(pkg *office.Package) (*wordDocument, error) {
 }
 
 func (w *wordDocument) index(num wordNumbering) {
-	page := false
+	var carry string
 	for i := range w.rows {
 		row := &w.rows[i]
-		row.page = page
-		page = false
+		row.page, row.column = carry == "page", carry == "column"
+		carry = ""
 		visit := func(p *office.Node) {
 			w.order = append(w.order, p)
 			w.anchor[p] = i
@@ -175,17 +209,24 @@ func (w *wordDocument) index(num wordNumbering) {
 				if n := pr.Child("pageBreakBefore"); n != nil {
 					breakBefore = n
 				}
+				if n := pr.Child("keepNext"); n != nil {
+					row.keepNext = wordOn(n)
+				}
+				if n := pr.Child("keepLines"); n != nil {
+					row.keepLines = wordOn(n)
+				}
 			}
 			w.inherit(w.styleID(p), func(style *office.Node) { apply(style.Child("pPr")) })
 			apply(p.Child("pPr"))
 			if np != nil {
 				w.markers[p] = num.marker(np)
 			}
-			if row.para != nil {
-				before, after := wordPageBreaks(p)
-				row.breakBefore = before || wordOn(breakBefore)
-				row.page = row.page || row.breakBefore
-				page = after
+			if row.para != nil && row.aside == "" {
+				before, after := wordFlowBreaks(p)
+				row.breakBefore = before != "" || wordOn(breakBefore)
+				row.page = row.page || before == "page" || wordOn(breakBefore)
+				row.column = row.column || before == "column"
+				carry = after
 			}
 		}
 		if row.para != nil {
@@ -201,30 +242,27 @@ func (w *wordDocument) index(num wordNumbering) {
 
 // Word can put a page break at the end of a paragraph, before its first
 // run or in a standalone empty paragraph. Mid-paragraph breaks flow inline.
-func wordPageBreaks(p *office.Node) (before, after bool) {
+func wordFlowBreaks(p *office.Node) (before, after string) {
 	if p.Find("br") != nil {
 		content := false
 		wordWalk(p, func(n *office.Node) bool {
 			switch n.Local {
 			case "br":
-				if n.Attr("type") == "page" {
-					after = true
+				if kind := n.Attr("type"); kind == "page" || kind == "column" {
+					after = kind
 				}
 			case "t", "drawing", "pict", "object":
 				if n.Local == "t" && n.Text == "" {
 					return true
 				}
-				if after && !content {
-					before = true
+				if !content {
+					before = after
 				}
-				content, after = true, false
+				content, after = true, ""
 				return true
 			}
 			return n.Local == "p"
 		})
-	}
-	if sect := p.Child("pPr").Child("sectPr"); sect != nil && wordVal(sect, "type") != "continuous" {
-		after = true
 	}
 	return
 }
@@ -277,7 +315,10 @@ func (w *wordDocument) table(tbl *office.Node, aside string) {
 			return false
 		}
 		row := wordRow{first: first, block: tbl, aside: aside, gridWidth: gridWidth}
-		row.minHeight = float32(max(0, wordInt(tr.Child("trPr").Child("trHeight"), "val"))) / 15
+		pr := tr.Child("trPr")
+		row.header = wordOn(pr.Child("tblHeader")) && (first || w.rows[len(w.rows)-1].header)
+		row.cantSplit = wordOn(pr.Child("cantSplit"))
+		row.minHeight = float32(max(0, wordInt(pr.Child("trHeight"), "val"))) / 15
 		var total float32
 		known := 0
 		col := 0

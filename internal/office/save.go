@@ -117,6 +117,13 @@ func (p *Package) rewrite(edit *Editor) ([]byte, error) {
 		for name, data := range edit.added {
 			remaining -= int64(len(data))
 			switch strings.ToLower(path.Ext(name)) {
+			case ".xlsx":
+				if !edit.removed[name] {
+					return nil, errInvalid
+				}
+				if _, err := openEmbeddedSheet(data); err != nil {
+					return nil, err
+				}
 			case ".png", ".jpg", ".jpeg", ".gif":
 				// Image bytes are validated by the importer, never decoded as XML.
 			default:
