@@ -478,7 +478,7 @@ func TooltipFadeTransition() ui.ElementTransition {
 }
 
 // OutlinePopoverTransition blooms the outline card/panel smoothly
-// from its right-hand rail origin without vertical jump or overshoot.
+// from its left-hand rail origin without vertical jump or overshoot.
 func OutlinePopoverTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
@@ -489,8 +489,8 @@ func OutlinePopoverTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{X: 6, Opacity: 0.01},
-		Exit:         &ui.Motion{X: 4, Opacity: 0},
+		Enter:        &ui.Motion{X: -6, Opacity: 0.01},
+		Exit:         &ui.Motion{X: -4, Opacity: 0},
 	}
 }
 

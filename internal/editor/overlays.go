@@ -2487,6 +2487,7 @@ type annotationFrame struct {
 	railLeft, railWidth float32
 	right               []anchoredAnnotation
 	below               map[model.BlockID][]*model.Annotation
+	footBounds          []ui.Rect
 	hovered             string
 	pickerAnn           *model.Annotation
 	pickerAnchor        ui.Element
@@ -3522,6 +3523,9 @@ func (s *Session) renderBlockAnnotationsFoot(c *ui.Context, b *model.Block) {
 
 	strip := ui.Column(c.Key(fmt.Sprintf("annotate-foot-%d", b.ID))).FillWidth().MinWidth(0).
 		Padding(theme.Space6, 0, botPad, 0).Gap(theme.Space6).AlignItems(ui.Start)
+	if r := strip.Bounds(); r.H > 0 && r.Y < s.editorRect.Y+s.editorRect.H && r.Y+r.H > s.editorRect.Y {
+		s.frameAnnotations.footBounds = append(s.frameAnnotations.footBounds, r)
+	}
 	bui.DisableContextMenu(strip)
 	strip.Children(func() {
 		if slices.ContainsFunc(anchored, func(ann *model.Annotation) bool { return len(ann.Reactions) > 0 }) {

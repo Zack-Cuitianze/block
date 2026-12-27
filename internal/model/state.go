@@ -356,7 +356,7 @@ func (s AppState) WindowGlassOn() bool { return s.WindowGlass == nil || *s.Windo
 // editor; unset means on.
 func (s AppState) ShowNoteTitleOn() bool { return s.ShowNoteTitle == nil || *s.ShowNoteTitle }
 
-// OutlineViewMode controls the preferred right-rail outline overlay view.
+// OutlineViewMode controls the preferred outline overlay view.
 type OutlineViewMode string
 
 const (

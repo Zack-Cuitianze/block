@@ -252,17 +252,20 @@ const (
 	AIHistoryDrawerRowHeight float32 = 36
 
 	// Left-side Orca outline rail, hover card, and directory panel metrics.
-	OutlineIdleOpacity        float32 = 0.40
-	OutlineMaxTicks                   = 20
-	OutlineTickHeight         float32 = 3
-	OutlineTickWidthIdle      float32 = 12
-	OutlineTickWidthLit       float32 = 20
+	OutlineIdleOpacity        float32 = 0.60
+	OutlineMaxTicks                   = 40
+	OutlineTickHeight         float32 = 2
+	OutlineTickWidthIdle      float32 = 10
+	OutlineTickWidthLit       float32 = 16
+	OutlineTickWidthNear      float32 = 20
+	OutlineTickWidthHover     float32 = 32
 	OutlineTickHitHeight      float32 = 12
 	OutlineTickHitPadX        float32 = 4
-	OutlineRailWidth          float32 = OutlineTickWidthLit + OutlineTickHitPadX*2
+	OutlineRailWidth          float32 = OutlineTickWidthHover + OutlineTickHitPadX*2
 	OutlineRailLeftOffset             = EdgeHotZoneWidth + Space8
 	OutlineRailMinLeftMargin  float32 = 36
-	OutlineBridgeWidth        float32 = 12
+	OutlineBridgeWidth        float32 = 8
+	OutlineHoverCardMinWidth  float32 = 208
 	OutlineHoverCardWidth     float32 = 272
 	OutlinePanelWidth         float32 = 288
 	OutlinePanelMaxHeight     float32 = 460
@@ -272,7 +275,6 @@ const (
 	OutlineScrollWakeMs               = 450
 	OutlineIdleFadeDelayMs            = 700
 	OutlineCardLeaveCloseMs           = 100
-	OutlineListDwellOpenMs            = 200
 	OutlineListLeaveCloseMs           = 150
 	OutlineFadeDurationMs             = 180
 

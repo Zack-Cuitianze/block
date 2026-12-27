@@ -410,23 +410,12 @@ func drawBackdropGlyph(p *ui.Painter, fillSVG, strokeSVG, accentSVG *ui.SVG, rec
 }
 
 func (s *Session) outlineBackdropExcludeRect(r ui.Rect) ui.Rect {
-	if !s.outlineVisible() || r.W <= 0 || r.H <= 0 {
+	rail, count := s.outlineRailBounds(r)
+	if count == 0 {
 		return ui.Rect{}
 	}
-	items := s.Outline()
-	if len(items) == 0 {
-		return ui.Rect{}
-	}
-	maxTicks := min(theme.OutlineMaxTicks, max(1, int((r.H-theme.Space24)/theme.OutlineTickHitHeight)))
-	tickCount := min(len(items), maxTicks)
-	railH := float32(tickCount) * theme.OutlineTickHitHeight
-	const pad float32 = 6
-	// Same anchor as renderOutlineRail: the right edge of the editor pane.
-	exX := r.X + r.W - theme.OutlineRailLeftOffset - theme.OutlineRailWidth - pad
-	exW := theme.OutlineRailWidth + pad*2
-	exH := min(r.H, railH+pad*2)
-	exY := r.Y + (r.H-exH)*0.5
-	return ui.Rect{X: exX, Y: exY, W: exW, H: exH}
+	const pad = theme.Space6
+	return ui.Rect{X: rail.X - pad, Y: rail.Y - pad, W: rail.W + pad*2, H: rail.H + pad*2}
 }
 
 func (s *Session) paintVectorBackdrop(p *ui.Painter, r ui.Rect, pal theme.Palette, edgeL, edgeR float32, bd *BackdropSpec) {
@@ -597,7 +586,7 @@ func (s *Session) paintGridOrDotsBackground(p *ui.Painter, r ui.Rect, pal theme.
 	}
 
 	// Confine editor-scoped background strictly to the centered text column so
-	// it never intrudes on the top-left outline rail or outer shell margins.
+	// it never intrudes on the left outline rail or outer shell margins.
 	canvasLeft := r.X + edgeL
 	canvasWidth := max(r.W-edgeL-edgeR, 0)
 	if canvasWidth <= 0 {

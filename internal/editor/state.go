@@ -355,7 +355,7 @@ type Session struct {
 	findReplaceHandle       ui.Handle
 	findReplaceFocusPending bool
 
-	// Outline rail (Scheme B: right-side vertical-centered dual-threshold rail)
+	// Outline rail and preview in the editor's left margin.
 	outlineMode     outlineOverlayMode
 	outlineViewMode model.OutlineViewMode
 	// externalFocus is true while an outer pane (such as the sidebar file tree
@@ -364,6 +364,9 @@ type Session struct {
 	externalFocus          bool
 	outlineHoverBlockID    model.BlockID
 	outlineCardBlockID     model.BlockID
+	outlinePreviewID       model.BlockID
+	outlinePreviewRev      uint64
+	outlinePreviewText     string
 	outlineLeaveAt         time.Time
 	outlineListScroll      ui.ScrollState
 	outlineFilter          string

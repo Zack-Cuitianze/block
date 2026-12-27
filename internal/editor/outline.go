@@ -16,6 +16,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Critically damped retargeting preserves velocity across adjacent ticks.
+var outlineFollowAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 165 * time.Millisecond}}
+
 var outlineFadeAnim = ui.Animation{
 	Duration:  theme.OutlineFadeDurationMs * time.Millisecond,
 	Ease:      ui.CubicBezier(0.2, 0.8, 0.25, 1),
@@ -107,11 +110,59 @@ func (s *Session) outlineLeftMargin() float32 {
 	return max((editorW-theme.ScrollGutter-s.outerFlowWidth())*0.5, 0)
 }
 
-func (s *Session) outlineVisible() bool {
-	if s == nil || s.minimal || s.embedded || s.outlineLeftMargin() < theme.OutlineRailMinLeftMargin {
-		return false
+// The rail, its pointer targets and the backdrop cutout share the same bounds.
+// Use the spare margin outside the block handles, never resize the text column.
+func (s *Session) outlineRailBounds(vp ui.Rect) (ui.Rect, int) {
+	if s == nil || s.minimal || s.embedded || vp.H <= 0 || vp.W <= 0 {
+		return ui.Rect{}, 0
 	}
-	return len(s.Outline()) > 0
+	// The last text handle can retain its focus after a save. Let the open
+	// composer, editor or reaction picker own the pointer only while visible.
+	if s.toolbarPop == "comment" || s.toolbarPop == "reactions" || s.editingAnnotID != "" || s.reactionPickerAnnotID != "" {
+		return ui.Rect{}, 0
+	}
+	margin := s.outlineLeftMargin()
+	if margin < theme.OutlineRailMinLeftMargin {
+		return ui.Rect{}, 0
+	}
+	limit := max(1, int(vp.H*theme.OutlinePanelViewportRatio/theme.OutlineTickHitHeight))
+	count := min(len(s.Outline()), theme.OutlineMaxTicks, limit)
+	inset := max(theme.EdgeHotZoneWidth+theme.Space4, min(theme.OutlineRailLeftOffset, margin-theme.OutlineRailWidth))
+	w := min(theme.OutlineRailWidth, margin-inset)
+	h := float32(count) * theme.OutlineTickHitHeight
+	return ui.Rect{X: vp.X + inset, Y: vp.Y + (vp.H-h)/2, W: w, H: h}, count
+}
+
+// Inline annotations sit below the paragraph in full-width and narrower
+// layouts. Pick the nearest gap that can hold two title and three body lines.
+func (s *Session) outlinePreviewY(vp ui.Rect, right, target float32) (float32, bool) {
+	half := bui.MenuPx(theme.LineBody*2+theme.LineSmall*3+theme.Space24) / 2
+	gap := bui.MenuPx(theme.Space8)
+	top := vp.Y + gap + half
+	bottom := vp.Y + vp.H - gap - half
+	if bottom < top {
+		return 0, false
+	}
+	target = clampFloat32(target, top, bottom)
+	best, distance := target, float32(math.MaxFloat32)
+	consider := func(end float32) {
+		if end < top {
+			return
+		}
+		y := clampFloat32(target, top, end)
+		if d := float32(math.Abs(float64(y - target))); d < distance {
+			best, distance = y, d
+		}
+	}
+	for _, foot := range s.frameAnnotations.footBounds {
+		if foot.X >= right+gap {
+			continue
+		}
+		consider(foot.Y - gap - half)
+		top = max(top, foot.Y+foot.H+gap+half)
+	}
+	consider(bottom)
+	return best, distance != math.MaxFloat32
 }
 
 func (s *Session) resetOutlineState(clearAll bool) {
@@ -149,6 +200,8 @@ func (s *Session) clearOutlineOverlay(suppressBlockID model.BlockID) {
 	s.outlineMode = outlineModeClosed
 	s.outlineHoverBlockID = 0
 	s.outlineCardBlockID = 0
+	s.outlinePreviewID = 0
+	s.outlinePreviewText = ""
 	s.outlineLeaveAt = time.Time{}
 	s.outlineFocusPending = false
 	s.outlineFilter = ""
@@ -470,20 +523,6 @@ func (s *Session) closeOutline(suppressBlockID model.BlockID) {
 	s.clearOutlineOverlay(suppressBlockID)
 }
 
-func (s *Session) outlinePrefersList(itemCount int) bool {
-	if s == nil {
-		return false
-	}
-	switch s.outlineViewMode {
-	case model.OutlineViewCard:
-		return false
-	case model.OutlineViewList:
-		return true
-	default:
-		return itemCount > theme.OutlineMaxTicks
-	}
-}
-
 func (s *Session) switchOutlineView(c *ui.Context, next model.OutlineViewMode, now time.Time) {
 	if s == nil {
 		return
@@ -769,7 +808,9 @@ func (s *Session) outlineOpacity(c *ui.Context, el ui.Element, now time.Time) fl
 }
 
 func (s *Session) renderOutlineRail(c *ui.Context) {
-	if !s.outlineVisible() {
+	vp, _, winH := s.overlayViewport(c)
+	bounds, tickCount := s.outlineRailBounds(vp)
+	if tickCount == 0 {
 		s.closeOutline(0)
 		s.outlineRailHovered = false
 		s.outlineWasAwake = false
@@ -777,14 +818,6 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 		return
 	}
 	items := s.Outline()
-	if len(items) == 0 {
-		s.closeOutline(0)
-		s.outlineRailHovered = false
-		s.outlineWasAwake = false
-		s.outlineIdleFadeAt = time.Time{}
-		return
-	}
-
 	now := c.Now()
 	s.syncOutlineTracking(c, now)
 
@@ -792,13 +825,9 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	hoverIdx := outlineIndexByBlockID(items, s.outlineHoverBlockID)
 
 	pal := theme.Ocean()
-	vp, _, winH := s.overlayViewport(c)
-	maxTicks := theme.OutlineMaxTicks
-	if vp.H > 0 {
-		maxTicks = min(theme.OutlineMaxTicks, max(1, int((vp.H-theme.Space24)/theme.OutlineTickHitHeight)))
-	}
-	ticks := sampleOutlineTicks(items, activeIdx, hoverIdx, maxTicks)
-	preferList := s.outlinePrefersList(len(items))
+	ticks := sampleOutlineTicks(items, activeIdx, hoverIdx, tickCount)
+	// Long notes keep the same preview. Only an explicit choice opens the list.
+	preferList := s.outlineViewMode == model.OutlineViewList
 
 	panelMargin := bui.MenuPx(theme.Space8)
 	panelMinH := bui.MenuPx(theme.OutlinePanelMinHeight)
@@ -807,8 +836,6 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 	if vp.H > 0 {
 		panelMaxH = min(panelMaxH, max(vp.H-2*panelMargin, 0))
 	}
-
-	railH := float32(len(ticks)) * theme.OutlineTickHitHeight
 
 	var (
 		popupEl            ui.Element
@@ -824,52 +851,38 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 		switchTarget       model.OutlineViewMode
 	)
 
-	// Anchor to the editor pane, not the window: docked panels on the right
-	// (AI, plugins, feedback) must not get the rail drawn over them.
-	paneLeft, paneRight := max(vp.X, 0), vp.X+vp.W
-	leftEdge := max(paneRight-theme.OutlineRailWidth-theme.OutlineRailLeftOffset, paneLeft)
+	// Keep both popup modes inside the editor, even with a docked sidebar.
 	bottomEdge := max(winH-(vp.Y+vp.H), 0)
-	bridgeW := bui.MenuPx(theme.OutlineBridgeWidth)
-	availPopupW := max(min(leftEdge-bridgeW-panelMargin-paneLeft, vp.W-2*panelMargin), 0)
-	hoverCardW := min(bui.MenuPx(theme.OutlineHoverCardWidth), availPopupW)
+	railRight := bounds.X + bounds.W
+	popupLeft := railRight + bui.MenuPx(theme.OutlineBridgeWidth)
+	availPopupW := max(vp.X+vp.W-panelMargin-popupLeft, 0)
+	// Fit in the margin whenever it leaves enough room for readable text.
+	textLeft := vp.X + s.outlineLeftMargin() + theme.ScrollGutter/2 + s.leftContentGutter()
+	cardW := clampFloat32(textLeft-popupLeft-panelMargin, bui.MenuPx(theme.OutlineHoverCardMinWidth), bui.MenuPx(theme.OutlineHoverCardWidth))
+	hoverCardW := min(cardW, availPopupW)
 	panelW := min(bui.MenuPx(theme.OutlinePanelWidth), availPopupW)
-	popupStageW := max(hoverCardW, panelW)
-	popupLeft := max(leftEdge-bridgeW-popupStageW, paneLeft+panelMargin)
-	if popupLeft+popupStageW > paneRight-panelMargin {
-		popupLeft = max(paneRight-panelMargin-popupStageW, paneLeft)
-	}
 
 	ui.Overlay(c, func() {
-		outer := ui.Column(c.Key("outline-overlay-root")).
-			Absolute().
-			Top(vp.Y).
-			Bottom(bottomEdge).
-			Left(leftEdge).
-			Justify(ui.Center).
-			AlignItems(ui.Start).
-			PassThrough()
-		outer.Children(func() {
-			rail, railHovered, hoveredTickID = s.renderOutlineTicks(c, pal, items, ticks, activeIdx, hoverIdx)
-			rail.Opacity(s.outlineOpacity(c, rail, now))
-		})
+		rail, railHovered, hoveredTickID = s.renderOutlineTicks(c, pal, items, ticks, activeIdx, hoverIdx, bounds)
+		rail.Opacity(s.outlineOpacity(c, rail, now))
 
 		if s.outlineMode != outlineModeClosed {
-			bridgeH := max(railH, bui.MenuPx(96))
+			bridgeH := max(bounds.H, bui.MenuPx(96))
 			if s.outlineMode == outlineModePanel {
 				estPanelH := min(panelMaxH, float32(len(items))*bui.MenuPx(theme.HeightCompact)+bui.MenuPx(60))
-				bridgeH = max(railH, estPanelH*0.5)
+				bridgeH = max(bounds.H, estPanelH*0.5)
 			}
 			bridgeStage := ui.Column(c.Key("outline-bridge-stage")).
 				Absolute().
 				Top(vp.Y).
 				Bottom(bottomEdge).
-				Left(max(leftEdge-bridgeW, 0)).
-				Width(bridgeW).
+				Left(railRight).
+				Width(popupLeft - railRight).
 				Justify(ui.Center).
 				AlignItems(ui.Center).
 				PassThrough()
 			bridgeStage.Children(func() {
-				bridge := ui.Box(c.Key("outline-bridge")).Width(bridgeW).Height(bridgeH).PassThrough()
+				bridge := ui.Box(c.Key("outline-bridge")).Width(popupLeft - railRight).Height(bridgeH).PassThrough()
 				bridgeHovered = s.pointerInElement(bridge)
 			})
 		}
@@ -879,15 +892,33 @@ func (s *Session) renderOutlineRail(c *ui.Context) {
 			Top(vp.Y).
 			Bottom(bottomEdge).
 			Left(popupLeft).
-			Width(popupStageW).
+			Width(max(hoverCardW, panelW)).
 			Justify(ui.Center).
-			AlignItems(ui.End).
+			AlignItems(ui.Start).
 			PassThrough()
 		bui.Probe(popupStage, "outline-popup-stage")
 		popupStage.Children(func() {
 			switch s.outlineMode {
 			case outlineModeHoverCard:
-				card := s.renderOutlineHoverCard(c, pal, items, activeIdx, hoverCardW, &switchRequested, &switchTarget)
+				// Track the displayed slot, not the heading number in a sampled note.
+				if hoveredTickID != 0 {
+					s.outlineCardBlockID = hoveredTickID
+				}
+				cardIdx := outlineIndexByBlockID(items, s.outlineCardBlockID)
+				if cardIdx < 0 {
+					cardIdx = activeIdx
+					s.outlineCardBlockID = items[cardIdx].BlockID
+				}
+				slot, _ := slices.BinarySearch(ticks, cardIdx)
+				tickY := bounds.Y + (float32(min(slot, len(ticks)-1))+0.5)*theme.OutlineTickHitHeight
+				center, fits := s.outlinePreviewY(vp, popupLeft+hoverCardW, tickY)
+				if !fits {
+					// The ticks still jump when inline comments fill the viewport.
+					return
+				}
+				card := s.renderOutlineHoverCard(c, pal, items, cardIdx, hoverCardW, &switchRequested, &switchTarget)
+				dy := center - (vp.Y + vp.H/2)
+				card.Translate(0, card.AnimateTo("outline-y", dy, outlineFollowAnim))
 				popupEl = card
 				popupPendingLayout = card.Bounds().W <= 0
 				popupHovered = card.Hovered() || s.pointerInElement(card)
@@ -973,95 +1004,70 @@ func renderOutlinePeerDots(c *ui.Context, peers []CollabPeerOverlay, pal theme.P
 	})
 }
 
-func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
-	cardIdx := outlineIndexByBlockID(items, s.outlineCardBlockID)
-	if cardIdx < 0 {
-		cardIdx = max(activeIdx, 0)
-		s.outlineCardBlockID = items[cardIdx].BlockID
+func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items []model.OutlineItem, cardIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
+	item := items[cardIdx]
+	// Limit work during the spring to the currently previewed section. In
+	// particular, don't rescan blank blocks or a large table on every frame.
+	if s.outlinePreviewID != item.BlockID || s.outlinePreviewRev != s.docRev {
+		s.outlinePreviewID, s.outlinePreviewRev = item.BlockID, s.docRev
+		s.outlinePreviewText = item.Preview
+		if s.outlinePreviewText == "" {
+			s.outlinePreviewText = s.outlinePreviewAfter(item.BlockIndex)
+		}
 	}
-	cardItem := items[cardIdx]
 
-	space2 := bui.MenuPx(theme.Space2)
 	space4 := bui.MenuPx(theme.Space4)
 	space6 := bui.MenuPx(theme.Space6)
 	space8 := bui.MenuPx(theme.Space8)
-	space10 := bui.MenuPx(theme.Space10)
-	space12 := bui.MenuPx(theme.Space12)
-	fontMeta := bui.MenuPx(theme.FontMeta)
-
+	buttonSize := bui.MenuPx(theme.HeightMicro)
 	card := bui.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
-		Width(cardW).
-		Padding(space10, space12, space10, space12).
-		Gap(space6)).
-		TransformOrigin(1, 0.5).
+		Width(cardW).Padding(space4)).
+		TransformOrigin(0, 0.5).
 		Transition(bui.OutlinePopoverTransition()).
 		HandleInput(s.ForwardDocumentScroll)
-	glassShell := theme.GlassShellEnabled()
-	if glassShell {
-		card.Padding(space6, space8)
-	}
 	bui.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space6).Children(func() {
-			ui.Box(c).Padding(space2, space6).Radius(bui.MenuPx(theme.RadiusXS)).Background(pal.Selected).Children(func() {
-				ui.Text(c, fmt.Sprintf("H%d", cardItem.Level)).
-					FontSize(fontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
-			})
-			ui.Text(c, fmt.Sprintf("%d / %d", cardIdx+1, len(items))).
-				FontSize(fontMeta).TextColor(pal.TextSecondary).Grow(1).SingleLine()
-			if secPeers := s.collabOutlinePeersByItem(items)[cardIdx]; len(secPeers) > 0 {
-				renderOutlinePeerDots(c, secPeers, pal, time.Now())
-			}
-
-			expandBtn := bui.IconButton(c, icons.AiList, bui.IconButtonOptions{
-				ID:       "outline-expand-btn",
-				Label:    theme.Tr("切换为目录视图", "Switch to outline list"),
-				Tooltip:  theme.Tr("切换为目录视图", "Switch to outline list"),
-				Size:     bui.MenuPx(theme.HeightMicro),
-				IconSize: bui.MenuPx(theme.IconInline),
-				Radius:   bui.MenuPx(theme.RadiusMD),
-			})
-			if expandBtn.Clicked() {
-				*switchTarget = model.OutlineViewList
-				*switchRequested = true
-			}
-		})
-
 		body := ui.ButtonBase(c.Key("outline-hovercard-body")).
-			FillWidth().Padding(space4, space6).Radius(bui.MenuPx(theme.RadiusMD)).
-			Cursor(ui.CursorPointer).KeepFocus().FocusRing(false).Label(cardItem.Title)
-		bodyBG, hoverBG := ui.Transparent, pal.Hover
-		if glassShell {
-			body.Radius(bui.MenuPx(theme.RadiusListG))
-			hoverBG = pal.Glass(false).MenuHoverBG
-		}
+			FillWidth().Padding(space6, space8).Radius(bui.MenuPx(theme.RadiusMD)).
+			Cursor(ui.CursorPointer).KeepFocus().FocusRing(false).Label(item.Title)
 		if body.Pressed() {
-			bodyBG = pal.Selected
+			body.Background(pal.Selected)
 		} else if body.Hovered() {
-			bodyBG = hoverBG
+			body.Background(pal.Hover)
 		}
-		bui.AnimateSurfaceColors(body, bodyBG, ui.Transparent, false)
 		body.Children(func() {
 			ui.Column(c).FillWidth().MinWidth(0).Gap(space4).Children(func() {
-				ui.Text(c, cardItem.Title).
-					FontSize(bui.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
-				preview := cardItem.Preview
-				if preview == "" {
-					preview = s.outlinePreviewAfter(cardItem.BlockIndex)
-				}
-				if preview != "" {
-					ui.Text(c, preview).
+				ui.Row(c).FillWidth().MinHeight(buttonSize).AlignItems(ui.Center).Padding(0, buttonSize, 0, 0).Gap(space4).Children(func() {
+					ui.Text(c, item.Title).Grow(1).MinWidth(0).
+						FontSize(bui.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
+					if peers := s.collabOutlinePeersByItem(items)[cardIdx]; len(peers) > 0 {
+						renderOutlinePeerDots(c, peers, pal, c.Now())
+					}
+				})
+				if s.outlinePreviewText != "" {
+					ui.Text(c, s.outlinePreviewText).
 						FontSize(bui.MenuPx(theme.FontSmall)).FixedLineHeight(bui.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
 				}
 			})
 		})
 		if body.Clicked() {
-			s.JumpToBlock(cardItem.BlockIndex)
+			s.JumpToBlock(item.BlockIndex)
 			c.Invalidate()
 		}
+		label := theme.Tr("切换为目录视图", "Switch to outline list")
+		expandBtn := bui.IconButton(c, icons.AiList, bui.IconButtonOptions{
+			ID: "outline-expand-btn", Label: label,
+			TooltipSpec: &bui.TooltipSpec{Rows: []bui.TooltipRow{{
+				Trigger: label, Badge: fmt.Sprintf("H%d", item.Level), Detail: fmt.Sprintf("%d / %d", cardIdx+1, len(items)),
+			}}},
+			Size: buttonSize, IconSize: bui.MenuPx(theme.IconInline), Radius: bui.MenuPx(theme.RadiusMD),
+		}).Absolute().Top(space4 + space6).Right(space4 + space6)
+		if expandBtn.Clicked() {
+			*switchTarget = model.OutlineViewList
+			*switchRequested = true
+		}
 	})
-
 	return card
 }
 
@@ -1078,7 +1084,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 
 	panel := bui.MenuShellSurface(ui.Column(c.Key("outline-popover")).
 		Width(panelW).MaxHeight(panelMaxH)).
-		TransformOrigin(1, 0.5).
+		TransformOrigin(0, 0.5).
 		Transition(bui.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
 	bui.Probe(panel, "outline-popover")
@@ -1315,23 +1321,44 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 	return panel, listHoveredID, inputFocused
 }
 
-func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []model.OutlineItem, ticks []int, activeIdx, hoverIdx int) (ui.Element, bool, model.BlockID) {
+func outlineTickWidth(distance float32) float32 {
+	// Smoothstep on either side of a neighbour keeps the centre and tail flat.
+	start, end := theme.OutlineTickWidthHover, theme.OutlineTickWidthNear
+	if distance >= 1 {
+		start, end = theme.OutlineTickWidthNear, theme.OutlineTickWidthIdle
+		distance = min(distance-1, 1)
+	}
+	return start + (end-start)*distance*distance*(3-2*distance)
+}
+
+func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []model.OutlineItem, ticks []int, activeIdx, hoverIdx int, bounds ui.Rect) (ui.Element, bool, model.BlockID) {
 	rail := ui.Column(c.Key("outline-rail")).
-		Width(theme.OutlineRailWidth).
+		Absolute().Left(bounds.X).Top(bounds.Y).Width(bounds.W).
 		AlignItems(ui.Start).
 		Gap(0).
 		HandleInput(s.ForwardDocumentScroll)
 	bui.Probe(rail, "outline-rail")
 
+	// Keep the hit rows still. Only the ink follows the pointer, continuously
+	// between adjacent rows, including in a downsampled outline.
+	_, pointerY, over := rail.PointerPosition()
+	hot := pointerY/theme.OutlineTickHitHeight - 0.5
+	if !over {
+		hot = -2
+		if hoverIdx >= 0 {
+			if slot, ok := slices.BinarySearch(ticks, hoverIdx); ok {
+				hot = float32(slot)
+			}
+		}
+	}
 	var hoveredBlockID model.BlockID
 	tickPeers := s.collabOutlinePeersByItem(items)
 	tickNow := time.Now()
 	tickPulse := collabPulseFactor(tickNow)
 	rail.Children(func() {
-		for _, origIdx := range ticks {
+		for slot, origIdx := range ticks {
 			item := items[origIdx]
 			isActive := origIdx == activeIdx
-			isHover := origIdx == hoverIdx
 			secPeers := tickPeers[origIdx]
 			tickBtn := ui.ButtonBase(c.Key(origIdx)).
 				FillWidth().
@@ -1345,27 +1372,28 @@ func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []m
 				FocusRing(false).
 				Label(item.Title)
 
-			btnHovered := tickBtn.Hovered()
-			if btnHovered {
+			if tickBtn.Hovered() {
 				hoveredBlockID = item.BlockID
-				isHover = true
 			}
 
-			barW := theme.OutlineTickWidthIdle
+			distance := float32(math.Abs(float64(float32(slot) - hot)))
+			barW := outlineTickWidth(distance)
 			barCol := pal.OutlineBarDim
-			if isHover {
-				barW = theme.OutlineTickWidthLit
-				barCol = pal.Text
-			} else if isActive {
-				barW = theme.OutlineTickWidthLit
+			if isActive {
+				barW = max(barW, theme.OutlineTickWidthLit)
 				barCol = pal.OutlineBarLit
 			}
-
+			barCol = barCol.Mix(pal.Text, max(0, 1-distance))
 			tickBtn.Children(func() {
 				barBox := ui.Box(c).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
-				w := bui.SpringTo(barBox, "w", barW)
-				barBox.Width(w)
-				bui.AnimateSurfaceColors(barBox, barCol, ui.Transparent, false)
+				ink := bounds.W - 2*theme.OutlineTickHitPadX
+				if len(secPeers) > 0 {
+					ink -= 2 * theme.Space4
+				}
+				idle := min(theme.OutlineTickWidthIdle, ink/2)
+				width := idle + (ink-idle)*(barW-theme.OutlineTickWidthIdle)/(theme.OutlineTickWidthHover-theme.OutlineTickWidthIdle)
+				barBox.Width(barBox.AnimateTo("w", width, outlineFollowAnim))
+				barBox.Background(barBox.AnimateColor("ink", barCol, bui.FadeColor))
 				if len(secPeers) > 0 {
 					p0 := secPeers[0]
 					pCol := theme.CollabColor(p0.ColorHex, pal)
@@ -1478,7 +1506,9 @@ func (s *Session) updateOutlineHoverState(
 			return
 		}
 		if s.outlineSuppressBlockID != 0 {
-			if hoveredTickID == 0 || hoveredTickID == s.outlineSuppressBlockID {
+			// A diagonal exit after a click can cross the next tick. Leaving
+			// the rail clears suppression immediately for a deliberate re-entry.
+			if s.outlineJumpLockID != 0 || hoveredTickID == 0 || hoveredTickID == s.outlineSuppressBlockID {
 				return
 			}
 			s.outlineSuppressBlockID = 0
@@ -1504,10 +1534,6 @@ func (s *Session) updateOutlineHoverState(
 			s.outlineRevealPending = true
 			c.Invalidate()
 			return
-		}
-		if hoveredTickID != 0 && hoveredTickID != s.outlineCardBlockID {
-			s.outlineCardBlockID = hoveredTickID
-			c.Invalidate()
 		}
 
 	case outlineModePanel:
