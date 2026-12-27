@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/blockview"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/plugins/wasmrt"
@@ -36,6 +37,8 @@ const (
 	PermUIAppearance Permission = "ui:appearance" // custom vector editor canvas backdrops
 	PermEditorRead   Permission = "editor:read"
 	PermEditorEdit   Permission = "editor:write"
+	PermTableRead    Permission = "table:read"
+	PermTableWrite   Permission = "table:write"
 	PermEventsUI     Permission = "events:workspace" // note.opened / theme.changed / locale.changed
 	PermNotesPath    Permission = "notes:path"       // absolute file path in plugin.command context
 )
@@ -43,7 +46,8 @@ const (
 func init() {
 	for _, p := range []Permission{
 		PermUITitlebar, PermUISettings, PermUICommands, PermUIPanels, PermUIStatus, PermUINotify,
-		PermUISidebar, PermUIAppearance, PermEditorRead, PermEditorEdit, PermEventsUI, PermNotesPath,
+		PermUISidebar, PermUIAppearance, PermEditorRead, PermEditorEdit, PermTableRead, PermTableWrite, PermEventsUI, PermNotesPath,
+		PermCommandsExecute,
 	} {
 		validPermissions[p] = true
 	}
@@ -51,19 +55,22 @@ func init() {
 
 func contribPermissionLabel(p Permission, en bool) (string, bool) {
 	labels := map[Permission][2]string{
-		PermUITitlebar:   {"顶栏按钮", "Titlebar"},
-		PermUISettings:   {"设置项", "Settings items"},
-		PermUICommands:   {"命令与菜单", "Commands & menus"},
-		PermUIPanels:     {"侧边面板", "Side panels"},
-		PermUIStatus:     {"状态栏", "Status bar"},
-		PermUINotify:     {"提示与弹窗", "Notices & dialogs"},
-		PermUISidebar:    {"左侧栏扩展", "Sidebar extensions"},
-		PermUIAppearance: {"编辑区背景", "Editor backdrops"},
-		PermEditorRead:   {"读取选区", "Read selection"},
-		PermEditorEdit:   {"编辑正文", "Edit note text"},
-		PermEventsUI:     {"界面事件", "Workspace events"},
-		PermNotesPath:    {"文件路径", "File paths"},
-		PermUIMenubar:    {"菜单栏图标", "Menu bar icon"},
+		PermCommandsExecute: {"执行命令", "Run commands"},
+		PermUITitlebar:      {"顶栏按钮", "Titlebar"},
+		PermUISettings:      {"设置项", "Settings items"},
+		PermUICommands:      {"命令与菜单", "Commands & menus"},
+		PermUIPanels:        {"侧边面板", "Side panels"},
+		PermUIStatus:        {"状态栏", "Status bar"},
+		PermUINotify:        {"提示与弹窗", "Notices & dialogs"},
+		PermUISidebar:       {"左侧栏扩展", "Sidebar extensions"},
+		PermUIAppearance:    {"编辑区背景", "Editor backdrops"},
+		PermEditorRead:      {"读取选区", "Read selection"},
+		PermEditorEdit:      {"编辑选区", "Edit selection"},
+		PermTableRead:       {"读取表格", "Read tables"},
+		PermTableWrite:      {"编辑表格", "Edit tables"},
+		PermEventsUI:        {"界面事件", "Workspace events"},
+		PermNotesPath:       {"文件路径", "File paths"},
+		PermUIMenubar:       {"菜单栏图标", "Menu bar icon"},
 	}
 	l, ok := labels[p]
 	if !ok {
@@ -77,6 +84,10 @@ func contribPermissionLabel(p Permission, en bool) (string, bool) {
 
 func contribPermissionDescription(p Permission, en bool) (string, bool) {
 	descs := map[Permission][2]string{
+		PermCommandsExecute: {
+			"列出受支持的内置命令和其他插件明确开放的命令，并在你触发操作时执行。",
+			"List and run supported Block commands and commands shared by other plugins when you trigger an action.",
+		},
 		PermUITitlebar: {
 			"在窗口顶栏右侧添加图标按钮。",
 			"Add icon buttons to the titlebar right rail.",
@@ -110,16 +121,18 @@ func contribPermissionDescription(p Permission, en bool) (string, bool) {
 			"Render custom vector watermarks or tiled patterns behind the editor canvas with safe opacity limits.",
 		},
 		PermEditorRead: {
-			"读取当前编辑中的笔记选中文本与光标上下文。",
-			"Read the active selection and cursor context in the current editor.",
+			"读取当前笔记、源码或表格中的选区与光标位置，以及导图选区和布局。",
+			"Read the active selection and cursor context in the current editor, and mind map selections and layouts.",
 		},
 		PermEditorEdit: {
-			"向当前编辑器光标位置或选区插入、替换正文内容。",
-			"Insert or replace text at the active cursor or selection in the editor.",
+			"在当前笔记、源码或表格选区插入或替换内容，调整导图选区和布局。",
+			"Insert or replace content in notes, source or tables, and change mind map selections and layouts.",
 		},
+		PermTableRead:  {"读取当前表格中的可见单元格和公式。", "Read visible cells and formulas in the active table."},
+		PermTableWrite: {"改写当前表格的单元格，插入或删除行列。", "Change cells and insert or delete rows and columns in the active table."},
 		PermEventsUI: {
-			"监听切换笔记、切换深浅色主题或切换界面语言等工作区事件。",
-			"Listen for workspace events such as note open, theme change, or locale change.",
+			"监听切换笔记、保存文件、切换主题或界面语言等工作区事件。",
+			"Listen for workspace events such as opening notes, saving files, or changing theme or language.",
 		},
 		PermNotesPath: {
 			"在你触发插件命令时，获取目标文件在本机上的完整路径（含笔记本外打开的文件），不读取文件内容。",
@@ -175,6 +188,7 @@ type Contributes struct {
 	FileIcons        []FileIconPackContrib    `json:"file_icons,omitempty"`
 	IgnoredDirs      ignoredDirsList          `json:"ignored_dirs,omitempty"`
 	Backdrops        []BackdropContrib        `json:"backdrops,omitempty"`
+	BlockTypes       []BlockTypeContrib       `json:"block_types,omitempty"`
 	BlockDecorators  []BlockDecoratorContrib  `json:"block_decorators,omitempty"`
 	Themes           []ThemeContrib           `json:"themes,omitempty"`
 	Stages           []StageContrib           `json:"stages,omitempty"`
@@ -219,11 +233,12 @@ type SettingsSectionContrib struct {
 // command palette and shortcut settings; Hidden commands are callable from
 // menus, buttons, or menubar items without surfacing in the palette or shortcuts.
 type CommandContrib struct {
-	ID       string        `json:"id"`
-	Title    LocalizedText `json:"title"`
-	Shortcut string        `json:"shortcut,omitempty"`
-	Hidden   bool          `json:"hidden,omitempty"`
-	Icon     *DuoIconSpec  `json:"icon,omitempty"`
+	ID               string        `json:"id"`
+	Title            LocalizedText `json:"title"`
+	Shortcut         string        `json:"shortcut,omitempty"`
+	Hidden           bool          `json:"hidden,omitempty"`
+	AllowPluginCalls bool          `json:"allow_plugin_calls,omitempty"`
+	Icon             *DuoIconSpec  `json:"icon,omitempty"`
 }
 
 // MenuContrib exposes a declared command in a host menu.
@@ -241,18 +256,18 @@ type MenuContrib struct {
 }
 
 func (it MenuContrib) validateSlashOptions(kind string) error {
-	if kind != "slash_menu" && (it.Order != 0 || it.Keywords != nil) {
-		return fmt.Errorf("contributes.%s %q: order and keywords are only allowed in slash_menu", kind, it.ID)
+	if kind != "slash_menu" && kind != "block_types" && (it.Order != 0 || it.Keywords != nil) {
+		return fmt.Errorf("contributes.%s %q: order and keywords are only allowed in slash_menu or block_types", kind, it.ID)
 	}
 	if it.Order < -1000 || it.Order > 1000 {
-		return fmt.Errorf("contributes.slash_menu %q order must be between -1000 and 1000", it.ID)
+		return fmt.Errorf("contributes.%s %q order must be between -1000 and 1000", kind, it.ID)
 	}
 	if len(it.Keywords) > 24 {
-		return fmt.Errorf("contributes.slash_menu %q allows at most 24 keywords", it.ID)
+		return fmt.Errorf("contributes.%s %q allows at most 24 keywords", kind, it.ID)
 	}
 	for _, keyword := range it.Keywords {
 		if strings.TrimSpace(keyword) == "" || len(keyword) > 64 || strings.ContainsAny(keyword, "\r\n\x00") {
-			return fmt.Errorf("contributes.slash_menu %q needs non-blank, single-line keywords of at most 64 bytes", it.ID)
+			return fmt.Errorf("contributes.%s %q needs non-blank, single-line keywords of at most 64 bytes", kind, it.ID)
 		}
 	}
 	return nil
@@ -371,7 +386,7 @@ func (c *Contributes) hasRuntimeContributions() bool {
 }
 
 func (c *Contributes) empty() bool {
-	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0)
+	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0 && len(c.BlockTypes) == 0)
 }
 
 func (c *Contributes) hasURIHandler(action string) bool {
@@ -711,6 +726,7 @@ var contribLimits = []struct {
 	{"file_badges", 4, func(c Contributes) int { return len(c.FileBadges) }},
 	{"file_icons", 1, func(c Contributes) int { return len(c.FileIcons) }},
 	{"backdrops", 8, func(c Contributes) int { return len(c.Backdrops) }},
+	{"block_types", 8, func(c Contributes) int { return len(c.BlockTypes) }},
 	{"block_decorators", 8, func(c Contributes) int { return len(c.BlockDecorators) }},
 	{"themes", 8, func(c Contributes) int { return len(c.Themes) }},
 	{"stages", 8, func(c Contributes) int { return len(c.Stages) }},
@@ -834,6 +850,9 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		}
 		if cmd.Hidden && strings.TrimSpace(cmd.Shortcut) != "" {
 			return warnings, fmt.Errorf("contributes.commands %q cannot set shortcut when hidden is true", cmd.ID)
+		}
+		if cmd.Hidden && cmd.AllowPluginCalls {
+			return warnings, fmt.Errorf("contributes.commands %q cannot allow plugin calls when hidden", cmd.ID)
 		}
 		if cmd.Icon != nil {
 			if err := validateContribIcon("contributes.commands.icon", *cmd.Icon); err != nil {
@@ -959,6 +978,15 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		}
 	}
 	renderers := map[string]bool{}
+	for _, bt := range c.BlockTypes {
+		if err := id("block_types", bt.ID); err != nil {
+			return warnings, err
+		}
+		if err := bt.validate(renderers, checkText); err != nil {
+			return warnings, err
+		}
+		renderers[bt.Language] = true
+	}
 	for _, bd := range c.BlockDecorators {
 		if err := id("block_decorators", bd.ID); err != nil {
 			return warnings, err
@@ -1532,6 +1560,11 @@ func TitlebarPillSlots(group string) []string {
 
 // EditorSelection is the editor state returned by host.editor.selection.
 type EditorSelection struct {
+	Kind     string `json:"kind,omitempty"`
+	Sheet    string `json:"sheet,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+	Row      int    `json:"row,omitempty"`
+	Column   int    `json:"column,omitempty"`
 	Note     string `json:"note"`
 	Text     string `json:"text"`
 	Token    string `json:"selection_token"`
@@ -2248,8 +2281,9 @@ type ResolvedMenuItem struct {
 	Command    string
 	Shortcut   string
 	Icon       DuoIconSpec
-	OnNote     bool // sidebar_menu: shown on note rows
-	OnFolder   bool // sidebar_menu: shown on folder rows
+	Block      *blockview.Fence // slash action owned by the host
+	OnNote     bool             // sidebar_menu: shown on note rows
+	OnFolder   bool             // sidebar_menu: shown on folder rows
 	Order      int
 	Keywords   string
 }
@@ -2612,6 +2646,16 @@ func (s *Supervisor) EditorMenuItems() []ResolvedMenuItem {
 // SlashMenuItems preserves install and manifest order for equal ranks.
 func (s *Supervisor) SlashMenuItems() []ResolvedMenuItem {
 	items := s.menuItems(func(c *Contributes) []MenuContrib { return c.SlashMenu })
+	loc := s.Locale()
+	for app, bt := range s.activeBlockTypes {
+		items = append(items, ResolvedMenuItem{
+			PluginID: app.Manifest.ID, PluginName: app.Manifest.Name.Resolve(loc),
+			ID: "block:" + bt.ID + ":" + bt.Language, Title: bt.Title.Resolve(loc),
+			Icon: resolveContribIcon(bt.Icon, app.Manifest.Icon), Order: bt.Order,
+			Keywords: strings.Join([]string{bt.ID, bt.Language, bt.Title.Zh, bt.Title.En, strings.Join(bt.Keywords, " ")}, " "),
+			Block:    &blockview.Fence{Language: bt.Language, Code: bt.initialText(loc)},
+		})
+	}
 	slices.SortStableFunc(items, func(a, b ResolvedMenuItem) int { return a.Order - b.Order })
 	return items
 }
@@ -2803,11 +2847,12 @@ func (s *Supervisor) StatusItems() []ResolvedStatusItem {
 
 // CommandContext is sent with plugin.command.
 type CommandContext struct {
-	Note      string `json:"note,omitempty"`
-	Folder    string `json:"folder,omitempty"` // sidebar_menu on a folder row: notebook-relative folder path
-	File      string `json:"file,omitempty"`   // absolute path of the target file or folder; only sent with notes:path
-	Selection string `json:"selection,omitempty"`
-	Source    string `json:"source"` // palette | shortcut | titlebar | page_menu | editor_menu | slash_menu | sidebar_menu | tab_menu | status | menubar | menubar_drop
+	Note           string `json:"note,omitempty"`
+	Folder         string `json:"folder,omitempty"` // sidebar_menu on a folder row: notebook-relative folder path
+	File           string `json:"file,omitempty"`   // absolute path of the target file or folder; only sent with notes:path
+	Selection      string `json:"selection,omitempty"`
+	Source         string `json:"source"`                     // palette | shortcut | titlebar | page_menu | editor_menu | slash_menu | sidebar_menu | tab_menu | status | menubar | menubar_drop | plugin
+	CallerPluginID string `json:"caller_plugin_id,omitempty"` // Set by the host for explicit plugin-to-plugin calls only.
 	// Pin slash insertions to the caret at activation, including in untitled drafts.
 	InsertSelection string `json:"-"`
 	// Menu bar sources: the item, a dynamic entry's payload, and what was
@@ -2925,6 +2970,7 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 			report(approval.expired, "", "warning", "", nil, nil, nil)
 			return
 		}
+		commandFile := cc.File
 		if !rt.manifest.HasPermission(PermEditorRead) {
 			cc.Selection = ""
 		}
@@ -2950,7 +2996,7 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 				}
 				s.mu.Unlock()
 			}()
-			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch, insertSelection: cc.InsertSelection}
+			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch, insertSelection: cc.InsertSelection, commandFile: commandFile}
 			cmdCtx := context.WithValue(ctx, systemActionKey{}, scope)
 			return rt.Command(cmdCtx, commandID, cc)
 		}()
@@ -3128,6 +3174,22 @@ func (s *Supervisor) TriggerToastActionAsync(pluginID, actionID string, payload 
 // EmitWorkspaceEvent delivers note.opened / theme.changed / locale.changed to
 // already-running plugins that hold events:workspace. It never starts a plugin.
 func (s *Supervisor) EmitWorkspaceEvent(event string, data map[string]any) {
+	s.emitWorkspaceEvent(event, data, "")
+}
+
+// NotifyFileSaved only reports committed saves, without document contents
+// or absolute paths. Do not echo a plugin edit to its own event handler.
+func (s *Supervisor) NotifyFileSaved(source, path, kind string) {
+	data := map[string]any{"kind": kind, "extension": strings.ToLower(filepath.Ext(path))}
+	if root := s.NotebookRoot(); root != "" {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			data["path"] = filepath.ToSlash(rel)
+		}
+	}
+	s.emitWorkspaceEvent("file.saved", data, source)
+}
+
+func (s *Supervisor) emitWorkspaceEvent(event string, data map[string]any, source string) {
 	if s == nil {
 		return
 	}
@@ -3137,7 +3199,7 @@ func (s *Supervisor) EmitWorkspaceEvent(event string, data map[string]any) {
 	s.mu.RLock()
 	targets := make([]*Runtime, 0, len(s.runtimes))
 	for _, rt := range s.runtimes {
-		if rt != nil && !rt.closed.Load() && rt.initialized.Load() && rt.manifest.HasPermission(PermEventsUI) {
+		if rt != nil && rt.manifest.ID != source && !rt.closed.Load() && rt.initialized.Load() && rt.manifest.HasPermission(PermEventsUI) {
 			targets = append(targets, rt)
 		}
 	}
@@ -3200,7 +3262,7 @@ func missingPerm(p Permission) *rpcError {
 // host.sidebar.* and host.editor.*. ok=false means the method is not a contrib method.
 func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, params json.RawMessage, action *systemAction) (res any, rerr *rpcError, ok bool) {
 	if !strings.HasPrefix(method, "host.titlebar.") && !strings.HasPrefix(method, "host.status.") &&
-		!strings.HasPrefix(method, "host.ui.") && !strings.HasPrefix(method, "host.editor.") &&
+		!strings.HasPrefix(method, "host.ui.") && !strings.HasPrefix(method, "host.editor.") && !strings.HasPrefix(method, "host.table.") &&
 		!strings.HasPrefix(method, "host.sidebar.") && !strings.HasPrefix(method, "host.stage.") &&
 		method != "host.menubar.set" {
 		return nil, nil, false
@@ -4019,6 +4081,10 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 	case "host.sidebar.set_file_icons":
 		return s.handleSidebarSetFileIcons(m, rt, decode)
 
+	case "host.table.read", "host.table.edit":
+		value, err := s.dispatchTableMethod(rt, method, params, action)
+		return value, err, true
+
 	case "host.editor.selection":
 		if !m.HasPermission(PermEditorRead) {
 			return nil, missingPerm(PermEditorRead), true
@@ -4029,6 +4095,9 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		sel, err := ui.EditorSelection()
 		if err != nil {
 			return nil, rpcErr(-32005, err.Error()), true
+		}
+		if action != nil && action.insertSelection != "" && sel.Token != action.insertSelection {
+			return nil, rpcErr(-32006, "command selection changed"), true
 		}
 		return sel, nil, true
 
@@ -4064,7 +4133,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		}
 		if action != nil && action.insertSelection != "" {
 			if p.ExpectedSelection != "" && p.ExpectedSelection != action.insertSelection {
-				return nil, rpcErr(-32006, "slash command selection changed"), true
+				return nil, rpcErr(-32006, "command selection changed"), true
 			}
 			p.ExpectedSelection = action.insertSelection
 		}

@@ -2024,15 +2024,56 @@ func (m *blockMenuState) alignSlashScroll(c *ui.Context, entries []blockMenuItem
 	m.snapAt = time.Time{}
 }
 
-func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
-	if s.blockMenu == nil {
-		return
-	}
-	entries := s.slashMenuEntries()
-	if len(entries) == 0 {
-		return
-	}
+func (s *Session) liveBlockMenuEntries() []blockMenuItem {
 	menu := s.blockMenu
+	entries := s.slashMenuEntries()
+	if menu.Mode != menuSlash || menu.slashBlock == 0 || s.SlashMenuRevision == nil || s.SlashExtensions == nil {
+		return entries
+	}
+	revision, lang := s.SlashMenuRevision(), theme.Language()
+	if revision == menu.slashRevision && lang == menu.slashLanguage {
+		return entries
+	}
+	menu.slashRevision, menu.slashLanguage = revision, lang
+	menu.extensions = slices.Clone(s.SlashExtensions())
+	updated := s.slashMenuEntries()
+	// Keep the command under the pointer selected by identity. A stationary
+	// pointer must not select the replacement row when the list moves.
+	menu.PointerActive = false
+	if i := menu.ActiveIndex; i >= 0 && i < len(entries) {
+		selected := entries[i]
+		if selected.Extension != nil {
+			menu.slashRestore = selected.Extension.ID
+		} else {
+			menu.slashRestore = ""
+			menu.ActiveIndex = slices.IndexFunc(updated, func(item blockMenuItem) bool {
+				return !item.Separator && item.Kind == selected.Kind
+			})
+		}
+	}
+	if menu.slashRestore != "" {
+		menu.ActiveIndex = slices.IndexFunc(updated, func(item blockMenuItem) bool {
+			return item.Extension != nil && item.Extension.ID == menu.slashRestore
+		})
+	}
+	menu.revealActive = menu.ActiveIndex >= 0
+	return updated
+}
+
+func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
+	menu := s.blockMenu
+	if menu == nil {
+		return
+	}
+	if menu.Mode == menuSlash && (s.readOnly || s.IsCollabReadOnly()) {
+		s.blockMenu = nil
+		return
+	}
+	entries := s.liveBlockMenuEntries()
+	if len(entries) == 0 {
+		s.blockMenu = nil
+		return
+	}
 	vp, winW, winH := s.overlayViewport(c)
 	margin := bui.MenuPx(theme.Space8)
 	menuW := bui.MenuPx(224)
@@ -2231,6 +2272,8 @@ func cmdIcon(cmd blockCmdKind) icons.Icon {
 		return icons.Heading2
 	case cmdTurnH3:
 		return icons.Heading3
+	case cmdTurnH4, cmdTurnH5, cmdTurnH6:
+		return icons.Heading
 	case cmdTurnBullet:
 		return icons.ListBullet
 	case cmdTurnNumbered:
@@ -2297,7 +2340,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 		return
 	}
 	idx := s.blockIndexByID(s.codeLangMenuBlock)
-	if idx < 0 {
+	if idx < 0 || s.readOnly || s.IsCollabReadOnly() {
 		s.codeLangMenuBlock = 0
 		return
 	}
@@ -2318,8 +2361,19 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	capH := clampOverlayExtent(bui.MenuPx(304), vp.H, margin)
 	spec := bui.PlaceBelow(trigger).WithViewport(vp).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithReserveHeight(capH)
 
-	specs := make([]bui.MenuItemSpec, 0, len(codeLanguages))
-	for i, lang := range codeLanguages {
+	// Existing fences can switch to a plugin type without replacing their body.
+	var options []codeLangOption
+	for tag, renderer := range s.blockViews.renderers {
+		if renderer.NativeTitle != "" {
+			options = append(options, codeLangOption{Tag: tag, Label: renderer.NativeTitle})
+		}
+	}
+	slices.SortFunc(options, func(a, b codeLangOption) int {
+		return cmp.Or(cmp.Compare(a.Label, b.Label), cmp.Compare(a.Tag, b.Tag))
+	})
+	options = append(options, codeLanguages...)
+	specs := make([]bui.MenuItemSpec, 0, len(options))
+	for i, lang := range options {
 		opt := lang
 		item := bui.MenuItemSpec{
 			ID:      fmt.Sprintf("code-lang-item-%d", i),
@@ -2362,7 +2416,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 			ID:           "code-lang-menu",
 			Spec:         spec,
 			Width:        menuW,
-			EstHeight:    estimateEditorMenuHeight(len(codeLanguages), 0),
+			EstHeight:    estimateEditorMenuHeight(len(options), 0),
 			MaxHeightCap: capH,
 			Role:         ui.RoleMenu,
 			Focusable:    true,

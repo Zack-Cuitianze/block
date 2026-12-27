@@ -6,6 +6,16 @@
 ---
 <!-- ai-guide:skip-end -->
 
+## Open a custom format in the built-in grid
+
+Add this object to `contributes.file_viewers`. Each `.prices` file opens with pipe-separated columns. A comma, semicolon or tab (`"\t"`) also works. Omit `editable` for read-only access. This requires no HTML, script entry or permissions. Enabling user edits grants no script access to the file.
+
+```json
+{"id":"prices","title":{"zh":"价目表","en":"Prices"},"extensions":[".prices"],"renderer":"table","separator":"|","editable":true,"os_assoc":false}
+```
+
+## Use an offline web viewer
+
 Follow this template whenever you want Block to open any custom file format in a tab (docx, xlsx, epub, PDF, images, audio/video, 3D models—small or multi-GB), with one golden rule: **never Base64-buffer large files in JS memory—stream them zero-copy over Block's same-origin HTTP Range protocol**.
 
 This template shows both end-to-end patterns:

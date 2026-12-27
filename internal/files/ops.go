@@ -911,9 +911,13 @@ func TextFingerprint(text string, bom bool) int64 {
 }
 
 // SourceTextFingerprint identifies the exact disk bytes of a source file
-// including its BOM and UTF-8 / UTF-16 encoding.
+// including its original encoding and optional BOM.
 func SourceTextFingerprint(text string, bom bool, enc model.TextEncoding) int64 {
-	return fingerprintBytes(EncodeSourceText(text, bom, enc))
+	data := EncodeSourceText(text, bom, enc)
+	if data == nil {
+		return 0
+	}
+	return fingerprintBytes(data)
 }
 
 // CheckTextVersion detects an external modification before replacing a file.
@@ -984,10 +988,13 @@ func WriteRawFileAtomic(path, text string, bom bool) (int64, error) {
 }
 
 // WriteSourceFileAtomic atomically writes text to path preserving its original
-// BOM and text encoding (UTF-8, UTF-16 LE, or UTF-16 BE), returning the new
+// BOM and text encoding, returning the new
 // fingerprint and exact written byte size.
 func WriteSourceFileAtomic(path, text string, bom bool, enc model.TextEncoding) (int64, int64, error) {
-	data := EncodeSourceText(text, bom, enc)
+	data, err := encodeSourceText(text, bom, enc)
+	if err != nil {
+		return 0, 0, err
+	}
 	fp, err := WriteBytesAtomic(path, data)
 	if err != nil {
 		return 0, 0, err
@@ -1413,7 +1420,7 @@ func LatestPendingRecovery() *RecoveryDraft {
 		}
 		var draft RecoveryDraft
 		if utf8.Valid(data) && json.Unmarshal(data, &draft) == nil && filepath.IsAbs(draft.Path) {
-			if draft.Encoding > model.TextEncodingUTF16BE {
+			if draft.Encoding > model.TextEncodingGBK {
 				continue
 			}
 			if draft.SHA256 != "" {

@@ -72,11 +72,11 @@ func (m SourceMap) Locate(line, column int, query string) (SourceTarget, bool) {
 			}
 			line = index + 1
 		}
-		if strings.HasPrefix(source, "\uFEFF") {
-			source = strings.TrimPrefix(source, "\uFEFF")
-			if line == 1 {
-				column -= len("\uFEFF")
-			}
+	}
+	if strings.HasPrefix(source, "\uFEFF") {
+		source = strings.TrimPrefix(source, "\uFEFF")
+		if line == 1 {
+			column -= len("\uFEFF")
 		}
 	}
 
@@ -144,7 +144,7 @@ func (m SourceMap) Locate(line, column int, query string) (SourceTarget, bool) {
 		for _, precedingLine := range lines[blockRange.start-1 : line-1] {
 			offset += len(precedingLine)
 		}
-		parseHTMLTableCells(tableSource, func(row, col, start, end int) {
+		parseHTMLTableCells(tableSource, nil, nil, func(row, col, start, end int) {
 			if start <= offset && offset < end {
 				target.Row, target.Column = row, col
 			}
@@ -371,7 +371,7 @@ func mapInlineSourceColToVisibleCol(rawLine string, srcRuneCol1 int, defs map[st
 	for _, tok := range toks {
 		var txt string
 		switch tok.kind {
-		case tokText, tokCode, tokMath, tokImage:
+		case tokText, tokCode, tokMath, tokImage, tokFootnote:
 			txt = tok.text
 		case tokDelim:
 			if tok.count > 0 {
@@ -389,6 +389,9 @@ func mapInlineSourceColToVisibleCol(rawLine string, srcRuneCol1 int, defs map[st
 		}
 		if targetByte >= tok.srcStart && targetByte < tok.srcEnd {
 			switch tok.kind {
+			case tokFootnote:
+				rel := utf8.RuneCountInString(rawLine[tok.srcStart:targetByte])
+				return visRunes + max(0, rel-1) + 1
 			case tokText:
 				if len(txt) == tok.srcEnd-tok.srcStart {
 					rel := utf8.RuneCountInString(rawLine[tok.srcStart:targetByte])
@@ -484,7 +487,7 @@ func (m SourceMap) TableCellVisibleColumn(blockIdx, line, col int) (visCol int, 
 			byteOff += len(preceding)
 		}
 		foundStart, foundEnd := -1, -1
-		parseHTMLTableCells(tableSource, func(_, _, start, end int) {
+		parseHTMLTableCells(tableSource, nil, nil, func(_, _, start, end int) {
 			if start <= byteOff && byteOff < end {
 				foundStart, foundEnd = start, end
 			}

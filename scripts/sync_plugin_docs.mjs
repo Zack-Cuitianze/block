@@ -87,6 +87,7 @@ const CONTRIBUTES_GLOSSARY = {
   languages: { zh: "语法高亮", en: "syntax highlighting" },
   themes: { zh: "主题皮肤", en: "theme skin" },
   backdrops: { zh: "编辑区背景", en: "editor background" },
+  block_types: { zh: "原生内容块与斜杠模板", en: "native blocks and slash templates" },
   block_decorators: { zh: "特殊块装饰与跨端渲染", en: "block decorators and cross-platform rendering" },
   uri_handlers: { zh: "入站链接路由", en: "inbound URI route" },
 };

@@ -191,7 +191,8 @@ func (s *Session) ClearFormattingOnSelection() {
 			mid[i].Marks = 0
 			mid[i].FGColor = ""
 			mid[i].BGColor = ""
-			mid[i].Link = ""
+			mid[i].Link, mid[i].LinkTitle, mid[i].LinkRef = "", "", ""
+			mid[i].Footnote = false
 		}
 		var merged []model.Span
 		merged = append(merged, left...)

@@ -1482,7 +1482,10 @@ func (st *BlockState) commitChange(cb Callbacks) {
 			*n.Task = n.progress == 1
 		}
 	})
-	source := SerializeMarkdown(st.Root)
+	st.commitSheetSource(SerializeMarkdown(st.Root), cb)
+}
+
+func (st *BlockState) commitSheetSource(source string, cb Callbacks) {
 	if len(st.sheets) > 0 {
 		st.sheets[st.active].Source = source
 	}

@@ -125,6 +125,10 @@ func (st *BlockState) ToggleLayout(cb Callbacks) {
 // A click is one history entry. Hover only changes layout/paint inputs, never
 // document annotations, shared previews, or export state.
 func (st *BlockState) applyAppearance(a appearance, cb Callbacks) bool {
+	return st.applyAppearanceWith(a, cb, st.commitChange)
+}
+
+func (st *BlockState) applyAppearanceWith(a appearance, cb Callbacks, commit func(Callbacks)) bool {
 	if cb.ReadOnly || st.Root == nil || !a.layout.Valid() {
 		return false
 	}
@@ -156,7 +160,7 @@ func (st *BlockState) applyAppearance(a appearance, cb Callbacks) bool {
 		}
 		st.refitMap()
 	}
-	st.commitChange(cb)
+	commit(cb)
 	return true
 }
 

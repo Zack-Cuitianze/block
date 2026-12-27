@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,15 +37,25 @@ func (g *csvSheet) choose(p csvPoint) {
 	if len(g.order) == 0 {
 		return
 	}
+	col := min(max(p.col, 0), len(g.columns)-2)
+	id := strconv.Itoa(col)
+	g.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
+	if g.header && p.row == 0 {
+		g.cursor = -1
+		g.selected.Clear()
+		g.selectedHeader = col + 1
+		g.list.ScrollIntoView(0)
+		g.reveal = true
+		return
+	}
 	i := slices.Index(g.order, min(max(p.row, g.headerCount()), len(g.rows)-1))
 	if i < 0 {
 		return
 	}
 	g.cursor = i
+	g.selectedHeader = 0
 	g.selected.Clear()
 	g.selected.Add(i)
-	id := strconv.Itoa(min(max(p.col, 0), len(g.columns)-2))
-	g.list.Cells = ui.ColumnRange{Cursor: id, Anchor: id}
 	g.list.ScrollIntoView(i)
 	g.reveal = true
 }
@@ -67,6 +78,12 @@ func (g *csvSheet) selectedRows() []int {
 }
 
 func (g *csvSheet) selectedCols() []int {
+	// A search or programmatic selection can precede the next grid layout.
+	if g.singleCell() {
+		if _, col, ok := g.activeCell(); ok {
+			return []int{col}
+		}
+	}
 	var cols []int
 	for _, id := range g.list.SelectedColumns() {
 		if col, err := strconv.Atoi(id); err == nil {
@@ -84,10 +101,10 @@ func (s *TabSurface) csvLimit() {
 
 // All structural changes go through the same version check and one undo
 // step. Slice by logical record, never by physical line (multiline cells).
-func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, change func([]string) []string) {
+func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, change func([]string) []string) error {
 	v := s.csv
 	if s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.buffer != s.code.Buffer || v.version != v.buffer.Version() {
-		return
+		return errors.New("table is not ready for editing")
 	}
 	text := v.buffer.Slice(0, v.buffer.Len())
 	rows := make([]string, len(g.starts))
@@ -100,7 +117,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 	}
 	rows = change(rows)
 	if rows == nil {
-		return
+		return nil
 	}
 	trailing := strings.HasSuffix(text, "\n")
 	if n := len(rows); n > 0 && !trailing && rows[n-1] == "" {
@@ -113,7 +130,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 	}
 	if int64(len(next)) > files.PreviewLimit {
 		s.csvLimit()
-		return
+		return worksheetLimit()
 	}
 	if next != text {
 		// Validate the complete projection before committing. Reuse it on the
@@ -121,14 +138,14 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 		sheet := parseDelimitedSheet(next, g.separator)
 		if sheet.tooLarge || sheet.badLine != 0 {
 			s.csvLimit()
-			return
+			return worksheetLimit()
 		}
 		if s.book != nil {
 			if err := s.book.current().changes(g, sheet, nil); err != nil {
 				if s.OnNotify != nil {
 					s.OnNotify(err.Error(), "error")
 				}
-				return
+				return err
 			}
 		}
 		// Leave unchanged physical lines outside the edit, including their
@@ -151,7 +168,15 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 		v.buffer.Edit(codeed.Edit{Start: start, End: end, Text: next[start:newEnd]})
 		v.ready = sheet
 		v.version = v.buffer.Version()
-		s.saveChangedBuffer()
+		if s.pluginEditSource != "" {
+			if err := s.savePluginBuffer(); err != nil {
+				v.ready = nil
+				v.version = v.buffer.Version()
+				return err
+			}
+		} else {
+			s.saveChangedBuffer()
+		}
 	}
 	if len(g.rows) == 1 && len(rows) > 1 {
 		v.noHeader = true
@@ -168,6 +193,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 	if s.OnRedraw != nil {
 		s.OnRedraw()
 	}
+	return nil
 }
 
 type csvAction string
@@ -182,7 +208,7 @@ const (
 	csvClear      csvAction = "clear"
 )
 
-func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, selection bool) {
+func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, selection bool) error {
 	rows, cols := []int{p.row}, []int{p.col}
 	if selection && g.selected.Len() > 0 {
 		if action == csvDeleteRows || action == csvClear {
@@ -191,7 +217,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		if action == csvDeleteCols || action == csvClear {
 			cols = g.selectedCols()
 			if len(cols) == 0 {
-				return
+				return errors.New("no selected column")
 			}
 		}
 	}
@@ -204,10 +230,10 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		if line == "" {
 			line = `""`
 		}
-		s.changeCSV(g, p, true, func(lines []string) []string { return slices.Insert(lines, p.row, line) })
+		return s.changeCSV(g, p, true, func(lines []string) []string { return slices.Insert(lines, p.row, line) })
 	case csvDeleteRows:
 		p.row = rows[0]
-		s.changeCSV(g, p, true, func(lines []string) []string {
+		return s.changeCSV(g, p, true, func(lines []string) []string {
 			dst := lines[:0]
 			for i, line := range lines {
 				if _, remove := slices.BinarySearch(rows, i); !remove {
@@ -224,9 +250,9 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 			p.col = cols[0]
 		} else if len(g.columns) > csvMaxColumns {
 			s.csvLimit()
-			return
+			return worksheetLimit()
 		}
-		s.changeCSV(g, p, true, func(lines []string) []string {
+		return s.changeCSV(g, p, true, func(lines []string) []string {
 			for i, line := range lines {
 				fields := g.tokens(line)
 				if action == csvDeleteCols {
@@ -245,7 +271,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 			return lines
 		})
 	case csvClear:
-		s.changeCSV(g, p, false, func(lines []string) []string {
+		return s.changeCSV(g, p, false, func(lines []string) []string {
 			for _, i := range rows {
 				fields := g.tokens(lines[i])
 				for _, j := range cols {
@@ -258,6 +284,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 			return lines
 		})
 	}
+	return errors.New("invalid table operation")
 }
 
 func (s *TabSurface) csvMoveRow(g *csvSheet, from, to int) {

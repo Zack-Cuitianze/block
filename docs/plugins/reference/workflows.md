@@ -2,6 +2,13 @@
 
 Use the first word of a section heading as a `get_plugin_guide` topic. These are implementation options for Block. Names in parentheses refer to other tools. Check `catalog` for store entries and `list_installed_plugins` for local availability.
 
+## Work with the active file or mind map
+
+- Add a context menu via `contributes.editor_menu`. Check `kind`, `read_only` and `selection_token` from `host.editor.selection`. Pass literal source, one cell string or matching TSV to `host.editor.insert`, with the token as `expected_selection`. Ask the user to reselect on `-32006`.
+- For formulas, edit values or structural changes use `host.table.read` and `host.table.edit` from a user command. One-based coordinates include the header and keep file order after sorting. In workbooks with formulas, merges or other complex structures, update editable cells in place and use Excel to insert or delete rows and columns.
+- With `events:workspace`, running plugins receive `plugin.event` after a successful source or grid save. A sample payload is `{"event":"file.saved","kind":"table","extension":".csv","path":"orders/prices.csv"}` plus `timestamp`. Paths are omitted outside notebooks. No contents or echoes of the plugin’s own writes are sent. Use `events:note_saved` for note saves.
+- Read a canvas with `host.mindmap.selection` and supply the token to `host.mindmap.select` or `host.mindmap.layout`. Use `host.commands.list` for available commands. A visible command opts in to `host.commands.execute` via `allow_plugin_calls: true`. The recipient sees `context.source` set to `plugin` and a `caller_plugin_id`.
+
 ## lifecycle Runtime and recovery
 
 1. Check `installed`, `enabled`, `needs_update`. Declarative assets can work without a runtime. Plugins may warm up or start on a command, view or event. Handle `plugin.initialize` on each new sandbox, return `{ready:true}` and check `host_version` and `ui_capabilities` before offering features.
@@ -70,7 +77,7 @@ On `refresh`, `-32006` or `-32008`, refresh and ask for a new selection. Update 
 
 ## patterns/canvas AI whiteboard layout, folding and card links (Advanced Canvas, Excalidraw)
 
-> Build an independent board in a stage. Controlling native mind map nodes, selection or layout needs host changes.
+> Use `host.mindmap.selection`, `host.mindmap.select` and `host.mindmap.layout` to read nodes, select nodes and change the layout in an inline or fullscreen canvas. Build independent boards in a stage.
 
 - For a tree, generate a built-in `mindmap` fence. For free layout, open an offline stage via `host.stage.open`. Store stable node IDs, positions, locks, parent links and sources separately. On a card click, use `window.blockView.invoke` to have the plugin call `host.notes.open` with the source notebook and path.
 - Inline and fullscreen maps accept XMind files from More. The first sheet replaces the active sheet and the rest are appended in order. Preserve every `<!-- @sheet ... -->` separator and node metadata when editing a map. Keep the original file because relationships, images and notes may be omitted.

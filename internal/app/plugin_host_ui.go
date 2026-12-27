@@ -1258,12 +1258,20 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 			return
 		}
 		activeTab := h.w.ActiveNotePath()
-		if activeTab == "" || h.w.noteSourceActive(activeTab) || h.w.SurfaceFor(activeTab) != nil {
+		if h.w.noteSourceActive(activeTab) || h.w.SurfaceFor(activeTab) != nil {
+			var target pluginFileTarget
+			target, err = h.w.pluginFileTarget()
+			if err == nil {
+				out, err = target.selection()
+			}
+			return
+		}
+		if activeTab == "" {
 			err = errors.New("no active note editor")
 			return
 		}
 		sess := h.w.SessionFor(activeTab)
-		if sess == nil || !sess.IsMarkdownNote() {
+		if sess == nil || !sess.IsMarkdownNote() || sess.HasMindMapFullscreen() {
 			err = errors.New("no active note editor")
 			return
 		}
@@ -1275,6 +1283,7 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 		hasFocus := h.editorHasFocus && h.editorFocusNote == activeTab
 		h.mu.Unlock()
 		out = plugins.EditorSelection{
+			Kind:     "markdown",
 			Note:     noteRel,
 			Token:    pluginSelectionToken(sess),
 			Text:     sess.SelectedMarkdownForPlugin(),
@@ -1288,23 +1297,7 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 }
 
 func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, text, expectedSelection string, checkValid func() error) error {
-	type insertOutcome struct {
-		err                  error
-		activeTab            string
-		sess                 *editor.Session
-		docRev               uint64
-		rollback             editor.HostEditRollback
-		saveGen              uint64
-		batch                []pendingSessionSave
-		inFlight             bool
-		stoppedAutoSaveTimer bool
-		syncErr              error
-		rolledBack           bool
-	}
-	ch := make(chan insertOutcome, 1)
-	if cerr := h.onMainWait(func() {
-		var out insertOutcome
-		defer func() { ch <- out }()
+	return h.applyPluginEditorEdit(pluginID, func(out *pluginEditOutcome) {
 		if checkValid != nil {
 			if verr := checkValid(); verr != nil {
 				out.err = verr
@@ -1320,19 +1313,8 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 			return
 		}
 		activeTab := h.w.ActiveNotePath()
-		// The block session still holds its old selection while the user
-		// edits Markdown source. Even a previously valid token is stale here.
-		if activeTab == "" || h.w.noteSourceActive(activeTab) {
-			out.err = errors.New("no active note editor")
-			return
-		}
-		if h.w.SurfaceFor(activeTab) != nil {
-			out.err = errors.New("active note is read-only")
-			return
-		}
-		sess := h.w.SessionFor(activeTab)
-		if sess == nil || !sess.IsMarkdownNote() {
-			out.err = errors.New("no active note editor")
+		if activeTab == "" {
+			out.err = errors.New("no active editor")
 			return
 		}
 		activeRoot := strings.TrimSpace(h.w.State().Folder)
@@ -1356,6 +1338,21 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 				return
 			}
 		}
+		// Source and table views have their own selection. Never consult
+		// the hidden block session, even if a caller still holds its token.
+		if h.w.noteSourceActive(activeTab) || h.w.SurfaceFor(activeTab) != nil {
+			target, err := h.w.pluginFileTarget()
+			if err == nil {
+				err = target.insert(h, pluginID, mode, text, expectedSelection)
+			}
+			out.err = err
+			return
+		}
+		sess := h.w.SessionFor(activeTab)
+		if sess == nil || !sess.IsMarkdownNote() || sess.HasMindMapFullscreen() {
+			out.err = errors.New("no active note editor")
+			return
+		}
 		if expectedSelection != "" && expectedSelection != pluginSelectionToken(sess) {
 			out.err = fmt.Errorf("selection changed: %w", plugins.ErrNoteConflict)
 			return
@@ -1368,8 +1365,37 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 		}
 		out.activeTab = activeTab
 		out.sess = sess
-		out.docRev = sess.DocRev()
 		out.rollback = rb
+	})
+}
+
+type pluginEditOutcome struct {
+	err                  error
+	activeTab            string
+	sess                 *editor.Session
+	docRev               uint64
+	rollback             editor.HostEditRollback
+	saveGen              uint64
+	batch                []pendingSessionSave
+	inFlight             bool
+	stoppedAutoSaveTimer bool
+	syncErr              error
+	rolledBack           bool
+}
+
+// Only changes that set out.sess need a Markdown save. Selection changes
+// and no-ops never flush unrelated edits or change save attribution.
+func (h *pluginHostUI) applyPluginEditorEdit(pluginID string, edit func(*pluginEditOutcome)) error {
+	ch := make(chan pluginEditOutcome, 1)
+	if cerr := h.onMainWait(func() {
+		var out pluginEditOutcome
+		defer func() { ch <- out }()
+		edit(&out)
+		if out.err != nil || out.sess == nil {
+			return
+		}
+		activeTab, sess := out.activeTab, out.sess
+		out.docRev = sess.DocRev()
 		h.mu.Lock()
 		h.insertSource[filepath.Clean(activeTab)] = pluginID
 		h.mu.Unlock()

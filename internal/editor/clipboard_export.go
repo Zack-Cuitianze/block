@@ -35,8 +35,7 @@ func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 		return s.writeTableCellsClipboard(svc, table.plain, md, table.grid)
 	}
 	a, b := s.orderedSelection()
-	// A complete Markdown copy can carry its own definitions. Partial
-	// selections keep their self-contained inline links.
+	// Preserve original spacing and definition placement in a complete copy.
 	if s.doc.References != nil && a.Block == 0 && a.Offset == 0 && b.Block == len(s.doc.Blocks)-1 &&
 		b.Offset == s.blockSelectionLen(b.Block) && s.tableExtend == nil && !s.isSingleCellTableActive(&s.doc.Blocks[0]) {
 		md = s.Markdown()
@@ -232,6 +231,10 @@ func serializeTableMultiCellMarkdown(tbl *model.TableData, startRune, endRune in
 }
 
 func (s *Session) pasteTableCellsGrid(srcRows [][]model.TableCell) bool {
+	return s.pasteTableCells(srcRows, s.pushUndo)
+}
+
+func (s *Session) pasteTableCells(srcRows [][]model.TableCell, beginPaste func()) bool {
 	if s.readOnly || s.doc == nil || len(s.doc.Blocks) == 0 || len(srcRows) == 0 {
 		return false
 	}
@@ -273,7 +276,8 @@ func (s *Session) pasteTableCellsGrid(srcRows [][]model.TableCell) bool {
 	}
 
 	s.clearAutoConvertState()
-	s.pushUndo()
+	beginPaste()
+	blk = &s.doc.Blocks[idx] // Appending footnotes can move the block slice.
 	if multiCell {
 		clearTableRangeAt(tbl, a.Offset, b.Offset, "")
 	}

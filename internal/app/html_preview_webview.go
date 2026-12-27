@@ -244,9 +244,13 @@ func previewDocumentContentType(ext string, isSVG bool, encoding model.TextEncod
 	} else if strings.EqualFold(ext, ".xhtml") {
 		mediaType = "application/xhtml+xml"
 	}
-	// On disk the original UTF-16 BOM specifies the byte order.
-	if encoding == model.TextEncodingUTF16LE || encoding == model.TextEncodingUTF16BE {
-		return mediaType + "; charset=utf-16"
+	switch encoding {
+	case model.TextEncodingUTF16LE:
+		return mediaType + "; charset=utf-16le"
+	case model.TextEncodingUTF16BE:
+		return mediaType + "; charset=utf-16be"
+	case model.TextEncodingGBK:
+		return mediaType + "; charset=gbk"
 	}
 	return mediaType + "; charset=utf-8"
 }

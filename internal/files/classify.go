@@ -2,7 +2,6 @@ package files
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 
@@ -359,7 +357,7 @@ func ClassifyFileWithInfo(path string) (model.ClassifiedFile, os.FileInfo, strin
 // ClassifyFileInRoot opens and classifies confineRel strictly inside confineRoot via os.Root,
 // verifying both the root directory identity and the target regular file identity.
 func ClassifyFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
-	return inspectFileInRoot(confineRoot, confineRel, expectedRootInfo, expectedRootID, expectedFileInfo, expectedFileID, true)
+	return inspectFileInRoot(confineRoot, confineRel, expectedRootInfo, expectedRootID, expectedFileInfo, expectedFileID, ClassifyFileHandle)
 }
 
 // VerifyFileInRoot checks a restored tab against its original root and file
@@ -369,7 +367,7 @@ func VerifyFileInRoot(binding model.PersistedTabBinding) (model.VerifiedFileTarg
 	if binding.RootIdentity == "" || binding.FileIdentity == "" {
 		return model.VerifiedFileTarget{}, errors.New("missing persisted file identity")
 	}
-	_, info, id, rootInfo, rootID, err := inspectFileInRoot(binding.ConfineRoot, binding.ConfineRel, nil, binding.RootIdentity, nil, binding.FileIdentity, false)
+	_, info, id, rootInfo, rootID, err := inspectFileInRoot(binding.ConfineRoot, binding.ConfineRel, nil, binding.RootIdentity, nil, binding.FileIdentity, nil)
 	if err != nil {
 		return model.VerifiedFileTarget{}, err
 	}
@@ -381,7 +379,9 @@ func VerifyFileInRoot(binding model.PersistedTabBinding) (model.VerifiedFileTarg
 	}, nil
 }
 
-func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string, classify bool) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
+type classifyHandle func(string, *os.File, os.FileInfo) (model.ClassifiedFile, error)
+
+func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileInfo, expectedRootID string, expectedFileInfo os.FileInfo, expectedFileID string, classify classifyHandle) (cf model.ClassifiedFile, fInfo os.FileInfo, fID string, rInfo os.FileInfo, rID string, err error) {
 	if strings.TrimSpace(confineRoot) == "" {
 		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("无效的受限目录", "Invalid confined directory"))
 	}
@@ -431,8 +431,8 @@ func inspectFileInRoot(confineRoot, confineRel string, expectedRootInfo os.FileI
 	if expectedFileID != "" && fID != expectedFileID {
 		return model.ClassifiedFile{}, nil, "", nil, "", errors.New(theme.Tr("目标文件身份已变化", "Target file identity changed"))
 	}
-	if classify {
-		cf, err = ClassifyFileHandle(filepath.Join(confineRoot, cleanRel), f, fInfo)
+	if classify != nil {
+		cf, err = classify(filepath.Join(confineRoot, cleanRel), f, fInfo)
 		if err != nil {
 			return model.ClassifiedFile{}, nil, "", nil, "", err
 		}
@@ -466,7 +466,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 			RawSize: rawSize,
 		}, nil
 	}
-	if extOf(path) == "xlsx" {
+	if ext := extOf(path); ext == "xls" || ext == "xlsx" {
 		data, err := io.ReadAll(io.LimitReader(f, PreviewLimit+1))
 		if err != nil {
 			return model.ClassifiedFile{}, err
@@ -508,7 +508,7 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 		if _, err := f.ReadAt(head[:], 0); err != nil {
 			return model.ClassifiedFile{}, err
 		}
-		if !bytes.HasPrefix(head[:], utf16LEBOM) && !bytes.HasPrefix(head[:], utf16BEBOM) && !IsBinaryPlist(head[:]) && hasBinaryControls(head[:]) {
+		if binarySourcePrefix(head[:], rawSize) {
 			return model.ClassifiedFile{Kind: model.OpenKindBlocked, RawSize: rawSize, Reason: theme.Tr("包含二进制内容", "File contains binary data")}, nil
 		}
 	}
@@ -608,7 +608,7 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 			RawSize: rawSize,
 		}
 	}
-	if extOf(path) == "xlsx" {
+	if ext := extOf(path); ext == "xls" || ext == "xlsx" {
 		return classifyWorkbook(data, rawSize)
 	}
 	markdown := IsMarkdown(filepath.Base(path))
@@ -618,8 +618,16 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 			return model.ClassifiedFile{Kind: model.OpenKindMarkdown, Text: text, RawSize: rawSize}
 		}
 	}
+	return classifySource(path, data, nil)
+}
+
+func classifySource(path string, data []byte, forced *model.TextEncoding) model.ClassifiedFile {
+	rawSize := int64(len(data))
 	svg, html := IsSVGPath(path), IsHTMLPath(path)
-	src, errMsg := decodeSource(path, data, svg)
+	src, uncertain, errMsg := decodeSource(path, data, svg, forced)
+	if uncertain || forced != nil && errMsg != "" {
+		return model.ClassifiedFile{Kind: model.OpenKindBlocked, Reason: errMsg, RawSize: rawSize, UncertainEncoding: uncertain}
+	}
 	if errMsg != "" {
 		if (svg || html) && rawSize <= RichTextBytes {
 			cf := model.ClassifiedFile{Kind: model.OpenKindPreview, RawSize: rawSize}
@@ -628,7 +636,7 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 			}
 			return cf
 		}
-		if !markdown && !knownTextExts[extOf(path)] {
+		if !IsMarkdown(path) && !knownTextExts[extOf(path)] {
 			errMsg = theme.Tr("此文件类型暂不支持", "This file type is not supported")
 		}
 		return model.ClassifiedFile{Kind: model.OpenKindBlocked, Reason: errMsg, RawSize: rawSize}
@@ -649,11 +657,11 @@ func IsEditableMarkdown(path string, cf model.ClassifiedFile) bool {
 		(cf.Kind == model.OpenKindSource && cf.Source != nil && !cf.Source.BinaryPlist && !cf.Source.ReadOnly))
 }
 
-func decodeSource(path string, data []byte, svg bool) (model.SourceFile, string) {
+func decodeSource(path string, data []byte, svg bool, forced *model.TextEncoding) (model.SourceFile, bool, string) {
 	if !svg && !IsMarkdown(path) && IsBinaryPlist(data) {
 		xmlText, err := DecodeBinaryPlist(data)
 		if err != nil {
-			return model.SourceFile{}, theme.Tr("无法解析二进制 Plist 文件", "Failed to decode binary plist")
+			return model.SourceFile{}, false, theme.Tr("无法解析二进制 Plist 文件", "Failed to decode binary plist")
 		}
 		lang := LanguageTagForPath(path)
 		if lang == "plaintext" {
@@ -665,174 +673,17 @@ func decodeSource(path string, data []byte, svg bool) (model.SourceFile, string)
 			DiskFingerprint: fingerprintBytes(data),
 			Language:        lang,
 			Highlight:       len(xmlText) <= HighlightLimit,
-		}, ""
+		}, false, ""
 	}
-	bom := false
-	enc := model.TextEncodingUTF8
-	rest := data
-	var text string
-	if utf16Text, utf16Enc, hasUTF16BOM, utf16Err := decodeUTF16BOM(data); hasUTF16BOM {
-		if utf16Err != "" {
-			return model.SourceFile{}, utf16Err
-		}
-		bom = true
-		enc = utf16Enc
-		text = utf16Text
-	} else {
-		if bytes.HasPrefix(data, utf8BOM) {
-			bom = true
-			rest = data[len(utf8BOM):]
-		}
-		if hasBinaryControls(rest) {
-			return model.SourceFile{}, theme.Tr("包含二进制内容", "File contains binary data")
-		}
-		if !utf8.Valid(rest) {
-			return model.SourceFile{}, theme.Tr("不是有效的 UTF-8", "Not valid UTF-8")
-		}
-		text = ownedText(rest)
+	src, uncertain, errMsg := decodeText(data, forced)
+	if errMsg != "" {
+		return model.SourceFile{}, uncertain, errMsg
 	}
-	ext := extOf(path)
-	return model.SourceFile{
-		Text:            text,
-		BOM:             bom,
-		Encoding:        enc,
-		DiskFingerprint: fingerprintBytes(data),
-		Language:        LanguageTagForPath(path),
-		Highlight:       len(text) <= HighlightLimit,
-		HTML:            ext == "html" || ext == "htm" || ext == "xhtml",
-		SVG:             svg,
-	}, ""
-}
-
-// decodeUTF16BOM decodes UTF-16 LE (0xFF 0xFE) or UTF-16 BE (0xFE 0xFF) text
-// with strict surrogate validation and binary-control rejection.
-func decodeUTF16BOM(data []byte) (string, model.TextEncoding, bool, string) {
-	var enc model.TextEncoding
-	var order binary.ByteOrder
-	switch {
-	case bytes.HasPrefix(data, utf16LEBOM):
-		// Reject UTF-32 LE BOM (0xFF 0xFE 0x00 0x00) explicitly as binary.
-		if len(data) >= 4 && data[2] == 0 && data[3] == 0 {
-			return "", model.TextEncodingUTF8, true, theme.Tr("包含二进制内容", "File contains binary data")
-		}
-		enc = model.TextEncodingUTF16LE
-		order = binary.LittleEndian
-	case bytes.HasPrefix(data, utf16BEBOM):
-		enc = model.TextEncodingUTF16BE
-		order = binary.BigEndian
-	default:
-		return "", model.TextEncodingUTF8, false, ""
-	}
-	rest := data[2:]
-	if len(rest)%2 != 0 {
-		return "", enc, true, theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
-	}
-	var b strings.Builder
-	b.Grow(len(rest))
-	for i := 0; i < len(rest); i += 2 {
-		u := order.Uint16(rest[i:])
-		var r rune
-		switch {
-		case u >= 0xD800 && u <= 0xDBFF:
-			if i+2 >= len(rest) {
-				return "", enc, true, theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
-			}
-			low := order.Uint16(rest[i+2:])
-			if low < 0xDC00 || low > 0xDFFF {
-				return "", enc, true, theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
-			}
-			r = utf16.DecodeRune(rune(u), rune(low))
-			i += 2
-		case u >= 0xDC00 && u <= 0xDFFF:
-			return "", enc, true, theme.Tr("不是有效的 UTF-16", "Not valid UTF-16")
-		default:
-			r = rune(u)
-		}
-		if r == 0 || (r < 0x20 && r != '\t' && r != '\n' && r != '\r') {
-			return "", enc, true, theme.Tr("包含二进制内容", "File contains binary data")
-		}
-		b.WriteRune(r)
-	}
-	return b.String(), enc, true, ""
-}
-
-// EncodedSourceByteLen returns the exact byte size that EncodeSourceText would
-// produce for (text, bom, enc) without allocating the encoded buffer.
-func EncodedSourceByteLen(text string, bom bool, enc model.TextEncoding) int64 {
-	switch enc {
-	case model.TextEncodingUTF16LE, model.TextEncodingUTF16BE:
-		var total int64 = 2 // UTF-16 BOM
-		for _, r := range text {
-			if r >= 0x10000 && r <= 0x10FFFF {
-				total += 4
-			} else {
-				total += 2
-			}
-		}
-		return total
-	default:
-		total := int64(len(text))
-		if bom {
-			total += int64(len(utf8BOM))
-		}
-		return total
-	}
-}
-
-// EncodeSourceText serializes UTF-8 text back to disk bytes preserving the
-// original BOM and UTF-8 / UTF-16 LE / UTF-16 BE encoding.
-func EncodeSourceText(text string, bom bool, enc model.TextEncoding) []byte {
-	switch enc {
-	case model.TextEncodingUTF16LE, model.TextEncodingUTF16BE:
-		units := utf16.Encode([]rune(text))
-		out := make([]byte, 2+len(units)*2)
-		var order binary.ByteOrder
-		if enc == model.TextEncodingUTF16LE {
-			copy(out, utf16LEBOM)
-			order = binary.LittleEndian
-		} else {
-			copy(out, utf16BEBOM)
-			order = binary.BigEndian
-		}
-		for i, u := range units {
-			order.PutUint16(out[2+i*2:], u)
-		}
-		return out
-	default:
-		if bom {
-			out := make([]byte, len(utf8BOM)+len(text))
-			copy(out, utf8BOM)
-			copy(out[len(utf8BOM):], text)
-			return out
-		}
-		return []byte(text)
-	}
-}
-
-// DetectFileTextEncoding inspects the leading BOM bytes of path on disk so
-// out-of-band saves preserve UTF-8 BOM and UTF-16 LE/BE encodings.
-func DetectFileTextEncoding(path string) (bool, model.TextEncoding) {
-	f, err := os.Open(path)
-	if err != nil {
-		return false, model.TextEncodingUTF8
-	}
-	defer func() { _ = f.Close() }()
-	var head [4]byte
-	n, err := f.Read(head[:])
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, model.TextEncodingUTF8
-	}
-	b := head[:n]
-	if bytes.HasPrefix(b, utf8BOM) {
-		return true, model.TextEncodingUTF8
-	}
-	if bytes.HasPrefix(b, utf16LEBOM) && !(len(b) >= 4 && b[2] == 0 && b[3] == 0) {
-		return true, model.TextEncodingUTF16LE
-	}
-	if bytes.HasPrefix(b, utf16BEBOM) {
-		return true, model.TextEncodingUTF16BE
-	}
-	return false, model.TextEncodingUTF8
+	src.DiskFingerprint = fingerprintBytes(data)
+	src.Language = LanguageTagForPath(path)
+	src.Highlight = len(src.Text) <= HighlightLimit
+	src.HTML, src.SVG = IsHTMLPath(path), svg
+	return src, false, ""
 }
 
 // PreferSourceEditor keeps expensive block parsing and previews off the

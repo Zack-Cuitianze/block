@@ -518,6 +518,9 @@ func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlin
 	if len(richData.Items()) > 0 {
 		mdStr := string(mdRaw)
 		inTable := s.isTablePasteTarget()
+		if inTable && hasRichMD && strings.Contains(mdStr, "]:") && s.pasteMarkdownSource(mdStr) {
+			return true
+		}
 		if inTable && htmlErr == nil && len(htmlRaw) > 0 {
 			if grid, ok := decodeBlockTableCellsHTML(string(htmlRaw)); ok {
 				s.pasteTableCellsGrid(grid)

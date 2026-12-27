@@ -25,7 +25,14 @@ type csvCellEdit struct {
 	submit, cancel, refocus bool
 }
 
+func (g *csvSheet) headerSelected() bool {
+	return g.header && g.selectedHeader > 0 && g.cursor < 0 && g.selected.Len() == 0
+}
+
 func (g *csvSheet) activeCell() (int, int, bool) {
+	if g.headerSelected() {
+		return 0, g.selectedHeader - 1, true
+	}
 	col, err := strconv.Atoi(g.list.Cells.Cursor)
 	if err != nil || col < 0 || col >= len(g.columns)-1 || g.cursor < 0 || g.cursor >= len(g.order) || !g.selected.Has(g.cursor) {
 		return 0, 0, false
@@ -43,6 +50,10 @@ func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 	if !ok || s.Source.ReadOnly || v.edit != nil || v.sheet != g || v.ready != nil || v.pending != nil || v.version != v.buffer.Version() {
 		return nil
 	}
+	if g.headerSelected() {
+		g.editHeader = g.selectedHeader
+		return nil
+	}
 	if s.book != nil {
 		if _, err := s.book.current().checkEdit(csvPoint{row, col}, ""); err != nil {
 			if s.OnNotify != nil {
@@ -52,7 +63,7 @@ func (s *TabSurface) startCSVEdit(g *csvSheet) *csvCellEdit {
 		}
 	}
 	g.list.ScrollIntoView(g.cursor)
-	initial := g.value(row, col)
+	initial := g.editValue(row, col)
 	v.edit = &csvCellEdit{row: row, col: col, original: initial, value: initial, focus: true, version: v.version}
 	return v.edit
 }
@@ -143,6 +154,9 @@ func (g *csvSheet) replacement(snap codeed.Snapshot, e *csvCellEdit) codeed.Edit
 }
 
 func (g *csvSheet) encodeField(value string, quoted bool) string {
+	if g.quoteSeparators && strings.ContainsAny(value, csvSeparators) {
+		quoted = true
+	}
 	if quoted || strings.IndexByte(value, g.separator) >= 0 || strings.ContainsAny(value, "\"\r\n") || strings.TrimSpace(value) != value {
 		return "\"" + strings.ReplaceAll(value, "\"", "\"\"") + "\""
 	}
@@ -186,7 +200,7 @@ func (s *TabSurface) finishCSVEdit() bool {
 }
 
 func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEvent) bool {
-	if s.Source.ReadOnly || !s.shortcutsAllowed {
+	if !s.shortcutsAllowed || s.Source.ReadOnly && (s.book == nil || len(s.book.undo)+len(s.book.redo) == 0) {
 		return false
 	}
 	if e := s.csv.edit; e != nil {
@@ -214,10 +228,10 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 		case (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) && ev.Mods == 0:
 			command = "delete"
 		case ev.Key == ui.KeyF2 && ev.Mods == 0:
-			return s.startCSVEdit(g) != nil
+			return s.startCSVEdit(g) != nil || g.editHeader > 0
 		}
 	case ui.InputCompose:
-		return g.singleCell()
+		return !s.Source.ReadOnly && g.singleCell()
 	case ui.InputText:
 		if ev.Text != "" && g.singleCell() {
 			if e := s.startCSVEdit(g); e != nil {
@@ -225,6 +239,15 @@ func (s *TabSurface) csvTableInput(g *csvSheet, svc ui.Services, ev ui.InputEven
 				return true
 			}
 		}
+	}
+	if s.book != nil && (command == "undo" || command == "redo") {
+		if err := s.restoreWorkbook(command == "redo"); err != nil && s.OnNotify != nil {
+			s.OnNotify(err.Error(), "error")
+		}
+		return true
+	}
+	if s.Source.ReadOnly {
+		return false
 	}
 	switch command {
 	case "undo", "redo":

@@ -195,6 +195,7 @@ type Supervisor struct {
 	noteTransfers      noteTransfers
 	notePages          *notePaging
 	viewEpoch          atomic.Uint64
+	contributionEpoch  atomic.Uint64 // installed manifests, enabled state and visibility
 	notebookEpoch      atomic.Uint64
 	catalog            *StoreIndex
 	display            atomic.Pointer[displayPreferences]
@@ -532,7 +533,7 @@ func hasHydrateVisibleChrome(installed []InstalledApp, hadStartupIcons bool) boo
 		c := a.Manifest.Contributes
 		if len(c.TitlebarButtons) > 0 || len(c.StatusItems) > 0 ||
 			len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 ||
-			len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 ||
+			len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.BlockTypes) > 0 || len(c.SlashMenu) > 0 ||
 			len(c.Languages) > 0 || (!hadStartupIcons && len(c.FileIcons) > 0) {
 			return true
 		}
@@ -1266,6 +1267,7 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 	}
 	if changed {
 		s.installEpoch[pluginID]++
+		s.contributionEpoch.Add(1)
 	}
 	if !enabled {
 		rt = s.runtimes[pluginID]
@@ -2102,6 +2104,7 @@ func (s *Supervisor) applyUpdatedPluginLocked(app InstalledApp) (affectsDirs, af
 		s.installed[i] = app
 	}
 	s.store.refreshEnabled(s.installed[i : i+1])
+	s.contributionEpoch.Add(1)
 	s.invalidateInstalledPluginLocked(id)
 	return affectsDirs, affectsFormats
 }
@@ -2141,6 +2144,7 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, removedID string, 
 			})
 		}
 	}
+	s.contributionEpoch.Add(1)
 	return slices.Clone(s.installed)
 }
 

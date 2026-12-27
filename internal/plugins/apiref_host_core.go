@@ -213,9 +213,10 @@ var hostMethodSpecsCore = []HostMethodSpec{
 	{
 		Method:     "host.editor.selection",
 		Permission: "editor:read",
-		Summary:    APIText{Zh: "读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。", En: "Read the Markdown block selection, note path and focus state. Source view does not expose the block selection."},
-		Returns:    "{ note: string; text: string; has_focus: boolean; selection_token: string }",
+		Summary:    APIText{Zh: "读取当前 Markdown 正文、源码或表格选区。", En: "Read the active selection in a note, source editor or grid."},
+		Returns:    "{ kind: 'markdown' | 'source' | 'table'; note: string; text: string; has_focus: boolean; selection_token: string; read_only?: boolean; row?: number; column?: number; sheet?: string }",
 		Notes: []APIText{
+			{Zh: "检查 file_editor。源码返回所选原文。表格单格直接返回显示值，多格按显示顺序组成 TSV。活动单元格的 row、column 按文件顺序从 1 起算。工作簿另有 sheet。", En: "Check file_editor. Source selections are literal text. Grids return one displayed value verbatim or multiple cells as TSV in view order. Active row and column use one-based file order. Workbooks also return sheet."},
 			{Zh: "异步改写前保存 selection_token，替换时作为 host.editor.insert 的 expected_selection 传回。没有令牌时只预览。", En: "Keep selection_token before asynchronous work and pass it as expected_selection to host.editor.insert. Preview only when missing."},
 			{Zh: "editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。", En: "editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available."},
 		},
@@ -224,10 +225,10 @@ var hostMethodSpecsCore = []HostMethodSpec{
 	{
 		Method:     "host.editor.insert",
 		Permission: "editor:write",
-		Summary:    APIText{Zh: "在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。", En: "Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view."},
+		Summary:    APIText{Zh: "在笔记中插入原生块，或修改当前源码和表格选区。", En: "Insert native note blocks or edit the current source or table selection."},
 		Params: []APIFieldSpec{
-			{Name: "text", Type: "string", Required: true, Note: APIText{Zh: "必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。", En: "Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null."}},
-			{Name: "expected_selection", Type: "string", Note: APIText{Zh: "传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串时仅 slash_menu 命令自动校验触发时的插入位置。旧宿主缺少令牌时请只展示生成结果。", En: "Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens."}},
+			{Name: "text", Type: "string", Required: true, Note: APIText{Zh: "必填字符串，上限 4 MiB。源码按原文写入，表格单格传字符串，多格传形状完全一致的 TSV。", En: "Required string up to 4 MiB. Pass literal source, one cell value or a TSV matching the selected grid."}},
+			{Name: "expected_selection", Type: "string", Note: APIText{Zh: "使用上次读取的 selection_token。源码和表格必须有令牌，斜杠和文件右键命令可使用触发时绑定的令牌。目标变化报 -32006。", En: "Pass the previous selection_token. Source and grid edits require a token. Slash and file context menus can supply the original token automatically. Stale targets return -32006."}},
 			{Name: "note", Type: "string", Note: APIText{Zh: "目标笔记相对路径；省略时默认指向触发当前命令的笔记。", En: "Target note relative path; defaults to the note targeted by the running command."}},
 			{Name: "mode", Type: `"replace" | "insert"`, Note: APIText{Zh: "默认 \"replace\" 替换选区；\"insert\" 折叠到选区末尾插入。", En: "\"replace\" (default) replaces selection; \"insert\" collapses to selection end and inserts."}},
 		},

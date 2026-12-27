@@ -804,6 +804,7 @@ func runtimeCapabilities(contributions, system bool) []string {
 		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline", "store_changelog", "menubar",
 	}
 	if contributions {
+		capabilities = append(capabilities, "host_commands", "mindmap_selection", "file_editor", "table_editor", "block_types")
 		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token", "slash_menu")
 	}
 	if system {
@@ -1564,7 +1565,7 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		return nil, &rpcError{Code: -32602, Message: "params must be valid UTF-8"}
 	}
 	switch method {
-	case "host.ui.open_settings", "host.ui.open_panel", "host.ui.toggle_panel", "host.ui.open_dialog", "host.stage.open", "host.ai.open_with_prompt", "host.notes.open", "host.workspace.open_file", "host.editor.insert":
+	case "host.ui.open_settings", "host.ui.open_panel", "host.ui.toggle_panel", "host.ui.open_dialog", "host.stage.open", "host.ai.open_with_prompt", "host.notes.open", "host.workspace.open_file", "host.table.edit", "host.editor.insert":
 		if rt.cfg.AllowPresentation != nil && !rt.cfg.AllowPresentation(rt, action, method) {
 			return nil, rpcErr(-32007, "this UI action requires an active user request and an enabled plugin control")
 		}
@@ -3081,6 +3082,12 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 	cfg.ContribHost = func(rt *Runtime, method string, params json.RawMessage, _ *systemAction) (any, *rpcError, bool) {
 		m := rt.manifest
 		switch method {
+		case "host.commands.list", "host.commands.execute":
+			res, err := (*Supervisor)(nil).dispatchCommandMethod(rt, method, params, nil)
+			return res, err, true
+		case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout":
+			res, err := (*Supervisor)(nil).dispatchMindMapMethod(rt, method, params, nil)
+			return res, err, true
 		case "host.titlebar.set_button":
 			if !m.HasPermission(PermUITitlebar) {
 				return nil, missingPerm(PermUITitlebar), true
@@ -3283,6 +3290,15 @@ func AttachHeadlessCheckHost(cfg *HostConfig) {
 				return nil, missingPerm(PermUISidebar), true
 			}
 			return map[string]any{"ok": true}, nil, true
+
+		case "host.table.read", "host.table.edit":
+			if !m.HasPermission(PermTableRead) {
+				return nil, missingPerm(PermTableRead), true
+			}
+			if method == "host.table.edit" && !m.HasPermission(PermTableWrite) {
+				return nil, missingPerm(PermTableWrite), true
+			}
+			return nil, rpcErr(-32005, "no active table"), true
 
 		case "host.editor.selection":
 			if !m.HasPermission(PermEditorRead) {

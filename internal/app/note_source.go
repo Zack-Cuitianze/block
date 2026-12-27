@@ -397,6 +397,7 @@ func (w *Workspace) renderNoteSource(c *ui.Context, sess *editor.Session, findHo
 	st.LineHeight = 1.54
 	st.SoftWrap = true
 	st.Theme = sourceEditorTheme(pal)
+	st.ContextMenu = w.pluginFileMenu
 	find := sourceFindFrame{inCapsule: findHost != nil}
 	st.Bindings = sourceFindBindings(st.Bindings)
 	st.RenderFindBar = find.render

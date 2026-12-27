@@ -1,6 +1,7 @@
 package model
 
 import (
+	"net/url"
 	"strings"
 	"sync/atomic"
 )
@@ -169,11 +170,50 @@ type Span struct {
 	Marks         Mark   `json:"marks,omitempty"`
 	Link          string `json:"link,omitempty"`
 	LinkTitle     string `json:"linkTitle,omitempty"`
+	LinkRef       string `json:"-"` // The defining label survives inline edits and selection slicing.
+	ImageRef      string `json:"-"`
 	ImageSrc      string `json:"imageSrc,omitempty"`
 	ImageTitle    string `json:"imageTitle,omitempty"`
 	ImageAltEmpty bool   `json:"imageAltEmpty,omitempty"`
+	Footnote      bool   `json:"footnote,omitempty"`
 	FGColor       string `json:"fgColor,omitempty"`
 	BGColor       string `json:"bgColor,omitempty"`
+}
+
+// The editor displays [label] as a linked superscript or a return link at
+// the start of the definition. Ordinary links to these anchors remain links.
+func FootnoteMarker(label string, definition bool) Span {
+	if label == "" || strings.ContainsAny(label, " \t\r\n[]") {
+		return Span{}
+	}
+	sp := Span{Text: "[" + label + "]", Footnote: true}
+	if definition {
+		sp.Link = "#fnref-" + url.PathEscape(label)
+	} else {
+		sp.Link = "#fn-" + url.PathEscape(label)
+		sp.Marks = MarkSuperscript
+	}
+	return sp
+}
+
+func (s Span) FootnoteLabel() string {
+	if !s.Footnote || len(s.Text) < 3 || s.Text[0] != '[' || s.Text[len(s.Text)-1] != ']' {
+		return ""
+	}
+	return s.Text[1 : len(s.Text)-1]
+}
+
+// FootnoteAnchor identifies this end of the link, in the decoded form
+// used by both the rich editor and the HTML export.
+func (s Span) FootnoteAnchor() string {
+	label := s.FootnoteLabel()
+	if label == "" {
+		return ""
+	}
+	if strings.HasPrefix(s.Link, "#fnref-") {
+		return "fn-" + label
+	}
+	return "fnref-" + label
 }
 
 func PlainTextOfSpans(spans []Span) string {
@@ -321,6 +361,7 @@ type Block struct {
 	ImageSrc         string      `json:"imageSrc,omitempty"`
 	ImageAlt         string      `json:"imageAlt,omitempty"`
 	ImageTitle       string      `json:"imageTitle,omitempty"`
+	ImageRef         string      `json:"-"`
 	ImageWidth       float32     `json:"imageWidth,omitempty"` // Percentage 10..100 or 0 for auto
 	ImageAlign       ImageAlign  `json:"imageAlign,omitempty"`
 	ImageCrop        ImageCrop   `json:"imageCrop,omitempty"`
@@ -388,6 +429,13 @@ func (b *Block) SetText(text string) {
 	b.Spans = []Span{{Text: text}}
 }
 
+func (b *Block) FootnoteDefinition() string {
+	if b.Kind == BlockParagraph && len(b.Spans) > 1 && b.Spans[0].Footnote && strings.HasPrefix(b.Spans[1].Text, ":") {
+		return b.Spans[0].FootnoteLabel()
+	}
+	return ""
+}
+
 func (b *Block) Clone() Block {
 	cp := *b
 	if len(b.Spans) > 0 {
@@ -409,9 +457,11 @@ type ReferenceSource struct {
 
 type Doc struct {
 	Blocks        []Block          `json:"blocks"`
+	BOM           bool             `json:"-"`
 	References    *ReferenceSource `json:"-"`
 	CleanRaw      string           `json:"-"` // Full original file if completely untouched
 	CleanVerified bool             `json:"-"` // True when parsed directly from CleanRaw with no subsequent mutations
+	LineEnding    string           `json:"-"` // Source line separator, independent of the last line's terminator.
 	TrailingLine  string           `json:"-"` // Original trailing newline style ("\n", "\r\n", or "")
 }
 
@@ -427,9 +477,11 @@ func (d *Doc) Clone() *Doc {
 		return NewEmptyDoc()
 	}
 	out := &Doc{
+		BOM:           d.BOM,
 		References:    d.References,
 		CleanRaw:      d.CleanRaw,
 		CleanVerified: d.CleanVerified,
+		LineEnding:    d.LineEnding,
 		TrailingLine:  d.TrailingLine,
 		Blocks:        make([]Block, len(d.Blocks)),
 	}

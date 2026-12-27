@@ -61,9 +61,12 @@ type TabSurface struct {
 	DiskFingerprint      int64
 	FileSize             int64
 	BlockedReason        string
+	uncertainEncoding    bool
 	StatusMsg            string
 	GetBinding           func() (model.VerifiedFileTarget, bool)
 	OnSavedIdentity      func(newInfo os.FileInfo, newID string)
+	pluginMenu           func(*ui.Menu)
+	pluginEditSource     string
 
 	SVGShowSource  bool
 	HTMLShowSource bool
@@ -103,6 +106,7 @@ type TabSurface struct {
 	videoSiblingsAsked   bool
 	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
 	OnOpenSiblingVideo func(from *TabSurface, path string)
+	OnConvertWorkbook  func(path string, data []byte)
 	// GetVideoPrefs / OnVideoPrefsChanged persist default video playback preferences.
 	GetVideoPrefs       func() (volume float64, hasVolume bool, muted bool, rate float64, fill bool)
 	OnVideoPrefsChanged func(volume float64, muted bool, rate float64, fill bool)
@@ -191,10 +195,16 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	isPDF := files.IsPDFPath(path)
 	var pluginViewerPluginID, pluginViewerID string
 	var pluginViewerEditable bool
-	if spec, ok := files.MatchPath(path); ok && spec.RendererKind == files.RendererPluginViewer {
+	spec, matched := files.MatchPath(path)
+	if matched && spec.RendererKind == files.RendererPluginViewer {
 		pluginViewerPluginID = spec.PluginID
 		pluginViewerID = spec.ViewerID
 		pluginViewerEditable = spec.Editable
+	}
+	nativeTable := matched && len(spec.TableSeparator) == 1 && hasSource && cf.Kind == model.OpenKindSource && !src.BinaryPlist
+	if nativeTable {
+		src.ReadOnly = src.ReadOnly || !spec.Editable
+		isHTML, isSVG = false, false
 	}
 	fileSize := cf.RawSize
 	if fileSize == 0 {
@@ -243,11 +253,14 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		DiskFingerprint:      diskFP,
 		FileSize:             fileSize,
 		BlockedReason:        cf.Reason,
+		uncertainEncoding:    cf.UncertainEncoding,
 		Zoom:                 1.0,
 		ZoomFitMode:          true,
 		PreviewBytes:         previewBytes,
 	}
-	if hasSource && cf.Kind == model.OpenKindSource && !isHTML && !isSVG && pluginViewerID == "" {
+	if nativeTable {
+		s.csv = &csvView{separator: spec.TableSeparator[0], fixedSeparator: true}
+	} else if hasSource && cf.Kind == model.OpenKindSource && !isHTML && !isSVG && pluginViewerID == "" {
 		s.csv = newCSVView(path)
 		s.structureView = newStructureView(path)
 		switch strings.ToLower(filepath.Ext(path)) {
@@ -257,7 +270,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 			s.changes = &patchView{}
 		}
 	}
-	if cf.Kind == model.OpenKindPreview && pluginViewerID == "" && strings.EqualFold(filepath.Ext(path), ".xlsx") {
+	if ext := strings.ToLower(filepath.Ext(path)); cf.Kind == model.OpenKindPreview && pluginViewerID == "" && (ext == ".xlsx" || ext == ".xls") {
 		if err := s.loadWorkbook(); err != nil {
 			s.book, s.PreviewBytes = nil, nil
 			s.Kind = model.OpenKindBlocked

@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 23 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 24 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Syntax highlighting for files/blocks | `languages` | No host API (declarative) | `permissions: []`, no `main.js` |
 | Custom light/dark app skin | `themes` | `ui.set_theme_skin`/`theme_skin_state` | Exempt (`ui:appearance`) |
 | Dot/grid paper behind editor | `backdrops` | `ui.set_backdrop`/`backdrop` | Exempt (`ui:appearance`) |
+| Editable checklists and forms | `block_types` | Native blocks and slash menu | None |
 | Code blocks and comment-tagged callouts | `block_decorators` | Renderer or comment signature | Insertion requires `editor:write` |
 | Inbound `blockmd://plugin/<id>/<action>` link | `uri_handlers` | `plugin.uri` | Sensitive permission `events:uri` |
 
@@ -140,7 +141,7 @@ return{ok:true};
 <!-- recipe:start editor_menu -->
 ## `editor_menu` · Editor Context Menu
 **Users say**: "Right-click selected text in the editor to highlight it."
-**Key points**: Mounts **only in the Markdown block editor** context menu (cap: 16); scales with editor zoom. `editor:read` populates `context.selection`; `host.editor.insert` requires `editor:write`.
+Add up to 16 entries to the context menus of Markdown, source and grid editors. Reading the selection requires `editor:read` and inserting requires `editor:write`. This example only highlights Markdown.
 
 File: `manifest.json`
 ```json
@@ -160,9 +161,11 @@ let en=0;const tr=(z,e)=>en?e:z;
 serve((m,p)=>{
 if(m==="plugin.initialize"){en=/^en/i.test(p?.locale||"");return{ready:true};}
 if(m==="plugin.command"&&p?.command_id==="wrap"){
-const s=p?.context?.selection||callHost("host.editor.selection",{})?.text||"";
+const sel=callHost("host.editor.selection",{});
+if(sel.kind!=="markdown")return{ok:true,tone:"warning",status:tr("请在笔记正文使用","Select text in a note")};
+const s=sel.text||"";
 if(!s.trim())return{ok:true,tone:"warning",status:tr("请先选字","Select text")};
-callHost("host.editor.insert",{text:"=="+s+"==",mode:"replace"});
+callHost("host.editor.insert",{text:"=="+s+"==",mode:"replace",expected_selection:sel.selection_token});
 return{ok:true,tone:"success",status:tr("已高亮","Highlighted")};
 }
 return{ok:true};
@@ -824,6 +827,30 @@ return{ok:true};
 });
 ```
 <!-- recipe:end backdrops -->
+
+<!-- recipe:start block_types -->
+## `block_types` Meeting checklist
+
+Type `/mtg` on an empty line and select Meeting checklist. Tick items in the note. A negative `order` places the item above built-ins. Disabling the plugin leaves an editable `meeting-tasks` fence.
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-block-types","category":"edit","version":"1.0.0","author":"Block",
+  "name":{"zh":"会议清单","en":"Meeting checklist"},
+  "summary":{"zh":"从斜杠菜单插入可勾选的清单。","en":"Insert a checklist from the slash menu."},
+  "permissions":[],
+  "contributes":{"block_types":[{
+    "id":"meeting","language":"meeting-tasks","style":"checklist","order":-100,"keywords":["mtg"],
+    "title":{"zh":"会议清单","en":"Meeting checklist"},
+    "template":{"zh":"- [ ] 归档合同\n- [ ] 通知仓库","en":"- [ ] File contract\n- [ ] Notify warehouse"}
+  }]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 4H20V20H4Z","M8 12L11 15L16 9"]}
+}
+```
+
+Declare up to eight types. Supply `id`, a lowercase `language` distinct from built-ins and a bilingual `title`. Optional fields include `template`, `icon`, `keywords` and `order`. The default `style` is `card`. Use `fields` for editable lines like `Client: Ocean`. No entry point is needed for a declarative plugin.
+<!-- recipe:end block_types -->
 
 <!-- recipe:start block_decorators -->
 ## `block_decorators` · Block Decorators

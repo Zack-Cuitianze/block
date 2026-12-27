@@ -890,6 +890,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
+	sess.SlashMenuRevision = w.Plugins().ContributionRevision
 	sess.SlashExtensions = func() []editor.SlashExtension {
 		sup := w.Plugins()
 		if sup == nil || w.ActiveSession() != sess || w.noteSourceActive(w.ActiveNotePath()) {
@@ -903,6 +904,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 				Label:          item.Title,
 				Keywords:       item.Keywords,
 				BeforeBuiltins: item.Order < 0,
+				Block:          item.Block,
 				CustomIcon: func(c *ui.Context, size float32, colors theme.IconColors) {
 					pluginui.DrawDuoSpec(c, item.Icon, size, colors)
 				},
@@ -2221,6 +2223,11 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 
 func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *model.VerifiedFileTarget) {
 	w.bindSurfaceCallbacks(surf)
+	surf.pluginMenu = func(m *ui.Menu) {
+		if w.ActiveSurface() == surf {
+			w.pluginFileMenu(m)
+		}
+	}
 	surf.onSaveStatus = func(msg string) { w.showSourceSaveStatus(surf, msg) }
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
@@ -2230,6 +2237,9 @@ func (w *Workspace) installTabSurface(clean string, surf *TabSurface, verified *
 	}
 	surf.OnSavedIdentity = func(newInfo os.FileInfo, newID string) {
 		w.updateTabBindingIdentity(surf.Path, newInfo, newID)
+		if sup := w.Plugins(); sup != nil && !files.IsMarkdown(surf.Path) {
+			sup.NotifyFileSaved(surf.pluginEditSource, surf.Path, surf.pluginEditKind())
+		}
 		if files.IsMarkdown(surf.Path) {
 			w.bumpDiskWriteSeq(surf.Path)
 			w.notifyPluginNoteSaved(surf.Path)
@@ -2577,15 +2587,32 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 				return err
 			}
 		} else {
-			var bom bool
-			var enc model.TextEncoding
+			target, _ := w.tabBinding(clean)
+			target.AbsPath = clean
+			var src *model.SourceFile
 			if existingSurf != nil {
-				bom = existingSurf.Source.BOM
-				enc = existingSurf.Source.Encoding
+				if existingSurf.IsEditableSource() {
+					src = &existingSurf.Source
+				}
 			} else {
-				bom, enc = files.DetectFileTextEncoding(clean)
+				cf, info, id, err := files.ClassifyFileWithInfo(clean)
+				switch {
+				case errors.Is(err, os.ErrNotExist):
+					src = &model.SourceFile{}
+				case err != nil:
+					return err
+				default:
+					src = cf.Source
+					target.FileInfo, target.FileIdentity = info, id
+				}
 			}
-			if _, _, err := files.WriteSourceFileAtomic(clean, content, bom, enc); err != nil {
+			if src == nil || src.ReadOnly || src.BinaryPlist {
+				return errors.New(theme.Tr("无法确定原文件编码，未覆盖", "Cannot determine the original encoding. File not overwritten."))
+			}
+			if src.Encoding != model.TextEncodingUTF8 {
+				return w.writeEncodedSource(target, content, src)
+			}
+			if _, _, err := files.WriteSourceFileAtomic(clean, content, src.BOM, src.Encoding); err != nil {
 				files.LogErrorf("note save failed: path=%s bytes=%d err=%v", clean, len(content), err)
 				return err
 			}
@@ -2665,6 +2692,9 @@ func (w *Workspace) notifyPluginNoteSaved(absPath string) {
 			source = w.pluginUI.takeInsertSource(absPath)
 		}
 		sup.NotifyNoteSavedFrom(source, absPath)
+		if w.noteSourceActive(absPath) || w.SurfaceFor(absPath) != nil {
+			sup.NotifyFileSaved(source, absPath, "source")
+		}
 	}
 }
 
@@ -8644,6 +8674,17 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 	}
 }
 
+func (w *Workspace) handleCommandPaletteShortcut(c *ui.Context) bool {
+	mods, key, ok := bui.ParseShortcut(bui.DefaultCommandPaletteShortcut)
+	if !(ok && c.Shortcut(mods, key)) && (theme.IsMacOS() || !c.Shortcut(0, ui.KeyF1)) {
+		return false
+	}
+	if !c.ShortcutRepeated() {
+		w.ToggleCommandPalette()
+	}
+	return true
+}
+
 func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 	w.pluginChordArmed.Store(false)
 	w.pluginChordFrame = w.pluginChordPending.Swap(nil)
@@ -8657,12 +8698,23 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		return
 	}
 	if sess := w.ActiveSession(); sess != nil && sess.HasMindMapFullscreen() {
-		if w.ai.Enabled() && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() {
-			st := w.State()
-			if mods, key, ok := bui.ParseShortcut(modals.EffectiveShortcut(st, "toggle_ai")); ok && c.Shortcut(mods, key) && !c.ShortcutRepeated() {
-				files.LogActionf("shortcut toggle_ai")
-				w.ToggleAIPanel()
+		if w.modals.IsRecordingShortcut() || w.modals.HasActiveModal() || w.hasActivePluginModal() || w.HasCollabModalOpen() ||
+			w.modals.IsSettingsOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() || w.ai.IsLightboxOpen() {
+			return
+		}
+		if w.ai.Enabled() {
+			if mods, key, ok := bui.ParseShortcut(modals.EffectiveShortcut(w.State(), "toggle_ai")); ok && c.Shortcut(mods, key) {
+				if !c.ShortcutRepeated() {
+					files.LogActionf("shortcut toggle_ai")
+					w.ToggleAIPanel()
+				}
+				return
 			}
+		}
+		// Leave normal app navigation disabled over the canvas. The plugin
+		// router also yields to shortcuts owned by the active map.
+		if !sess.MindMapBlocksPluginCommands() && !w.handleCommandPaletteShortcut(c) {
+			w.handlePluginCommandShortcuts(c)
 		}
 		return
 	}
@@ -8789,10 +8841,7 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		}
 		return
 	}
-	if matchRaw(bui.DefaultCommandPaletteShortcut) || (!theme.IsMacOS() && c.Shortcut(0, ui.KeyF1)) {
-		if !c.ShortcutRepeated() {
-			w.ToggleCommandPalette()
-		}
+	if w.handleCommandPaletteShortcut(c) {
 		return
 	}
 	if matchAction("performance") {
@@ -9698,6 +9747,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				SourceWrap:      activeSurf.sourceWrap(),
 				HasCopyableText: activeSurf != nil && activeSurf.HasCopyableText(),
 				CanFormatJSON:   activeSurf != nil && activeSurf.CanFormatJSON(),
+				sourceEncodingMenu: func() []bui.MenuItemSpec {
+					return w.sourceEncodingMenu(activeSurf)
+				},
 				CanBack:         w.nav.CanBack() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoBack(webPreviewPath)),
 				CanForward:      w.nav.CanForward() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoForward(webPreviewPath)),
 				AnnotDrafts:     annDrafts,
@@ -10548,9 +10600,13 @@ func (w *Workspace) hasActivePluginModal() bool {
 
 func (w *Workspace) activeSelectionText() string {
 	if w.noteSourceActive(w.ActiveNotePath()) || w.ActiveSurface() != nil {
+		if t, err := w.pluginFileTarget(); err == nil {
+			sel, _ := t.selection()
+			return sel.Text
+		}
 		return ""
 	}
-	if sess := w.ActiveSession(); sess != nil && sess.IsMarkdownNote() {
+	if sess := w.ActiveSession(); sess != nil && sess.IsMarkdownNote() && !sess.HasMindMapFullscreen() {
 		return sess.SelectedMarkdownForPlugin()
 	}
 	return ""

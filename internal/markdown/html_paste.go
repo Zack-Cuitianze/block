@@ -27,16 +27,21 @@ func ConvertClipboardHTML(htmlRaw, plainFallback string) (string, bool) {
 	if strings.TrimSpace(fragment) == "" {
 		return "", false
 	}
-	if !containsMathHTML(fragment) && looksLikeAuthoredMarkdown(plainFallback) {
-		return "", false
-	}
 	conv := &htmlPasteConverter{}
+	if !containsMathHTML(fragment) && looksLikeAuthoredMarkdown(plainFallback) {
+		if indexHTMLMarker(fragment, "<pre") < 0 {
+			return "", false
+		}
+		// A code comment such as "# title" can look like Markdown.
+		// Only override this fallback when the pre contains the same text.
+		conv.mdFallback = strings.TrimRight(strings.ReplaceAll(plainFallback, "\r\n", "\n"), "\n")
+	}
 	if isCodeEditorHTMLDump(fragment) || !conv.hasSemanticHTMLFeatures(fragment) {
 		return "", false
 	}
 
 	conv.parse(fragment)
-	if conv.overBudget {
+	if conv.overBudget || conv.mdFallback != "" {
 		return "", false
 	}
 	out := conv.output.String()
@@ -44,7 +49,7 @@ func ConvertClipboardHTML(htmlRaw, plainFallback string) (string, bool) {
 		if conv.pendingBlank > 0 {
 			out += strings.Repeat("\n", conv.pendingBlank+1)
 		}
-	} else {
+	} else if !conv.hasPre {
 		out = strings.TrimSpace(NormalizePasteText(out))
 	}
 	if strings.TrimSpace(out) == "" || len(out) > media.MaxPasteBytes {
@@ -423,6 +428,7 @@ type htmlTableCell struct {
 type htmlTableCtx struct {
 	rows        [][]htmlTableCell
 	curRow      []htmlTableCell
+	cellLists   []htmlListCtx
 	rowSpans    []int
 	inCell      bool
 	cellSpans   []model.Span
@@ -453,8 +459,12 @@ type htmlPasteConverter struct {
 	soloImgWidth float32
 	soloImgAlign model.ImageAlign
 	inPre        bool
+	hasPre       bool
 	preLang      string
 	preBuf       strings.Builder
+	preCodeStart int
+	preCodeEnd   int
+	mdFallback   string
 	table        *htmlTableCtx
 	overBudget   bool
 }
@@ -1183,6 +1193,7 @@ func (c *htmlPasteConverter) finishTableCell() {
 		rowspan = 1
 	}
 	c.table.cellSpans = nil
+	c.table.cellLists = nil
 	c.table.inCell = false
 	c.table.cellHeader = false
 	c.table.cellColspan = 1
@@ -1190,13 +1201,13 @@ func (c *htmlPasteConverter) finishTableCell() {
 
 	var parts []string
 	for _, grp := range splitSpansOnNewline(spans) {
-		if s := strings.TrimSpace(SerializeInline(grp)); s != "" {
+		if s := strings.TrimRight(SerializeInline(grp), " \t"); s != "" {
 			if strings.Contains(s, `\|`) {
-				s = strings.ReplaceAll(strings.TrimSpace(serializeInlineWithModeDefs(grp, true, false, nil)), "|", "&#124;")
+				s = strings.ReplaceAll(strings.TrimRight(serializeInlineWithModeDefs(grp, true, false, nil), " \t"), "|", "&#124;")
 			} else {
 				s = strings.ReplaceAll(s, "|", `\|`)
 			}
-			parts = append(parts, s)
+			parts = append(parts, preserveEdgeWhitespace(s))
 		}
 	}
 	startCol := len(c.table.curRow)
@@ -1407,6 +1418,21 @@ func rawClipboardElementEnd(src string, pos int, root string, preserve bool) int
 	return 0
 }
 
+// Keep the actual contents of <code>, including its first and last
+// newlines. A label or visible fence in an exported <pre> is decoration.
+// Keep other surrounding text, e.g. inline <code> in a transcript.
+func (c *htmlPasteConverter) preText() string {
+	text := c.preBuf.String()
+	if start, end := c.preCodeStart, c.preCodeEnd; start >= 0 && end >= start {
+		before, after := strings.TrimSpace(text[:start]), strings.TrimSpace(text[end:])
+		if after == "" && (before == "" || strings.EqualFold(before, c.preLang)) ||
+			after == "```" && strings.EqualFold(before, "```"+c.preLang) {
+			text = text[start:end]
+		}
+	}
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
 func (c *htmlPasteConverter) parse(src string) {
 	const maxDepth = 64
 	pos := 0
@@ -1436,17 +1462,27 @@ func (c *htmlPasteConverter) parse(src string) {
 		if c.inPre {
 			if name == "pre" && closed {
 				c.inPre = false
-				code := strings.ReplaceAll(c.preBuf.String(), "\r\n", "\n")
-				code = strings.TrimPrefix(code, "\n")
-				code = strings.TrimRight(code, "\n")
+				c.hasPre = true
+				code := c.preText()
+				if c.mdFallback != "" && strings.TrimRight(code, "\n") == c.mdFallback {
+					c.mdFallback = ""
+				}
 				fence := codeFence(c.preLang, code)
+				// Only this additional LF separates the closing Markdown fence.
 				c.emitBlockLine(fence + c.preLang + "\n" + code + "\n" + fence)
 				c.preBuf.Reset()
 				c.preLang = ""
 				continue
 			}
-			if name == "code" && !closed && c.preLang == "" {
-				c.preLang = extractCodeLangFromAttrs(attrs)
+			if name == "code" {
+				if closed {
+					c.preCodeEnd = c.preBuf.Len()
+				} else if !empty && c.preCodeStart < 0 {
+					c.preCodeStart = c.preBuf.Len()
+					if c.preLang == "" {
+						c.preLang = extractCodeLangFromAttrs(attrs)
+					}
+				}
 				continue
 			}
 			if name == "br" && !closed {
@@ -1460,6 +1496,42 @@ func (c *htmlPasteConverter) parse(src string) {
 		}
 
 		if c.table != nil {
+			// A cell owns inline spans. Keep list items on separate lines,
+			// with their own numbering independent of any enclosing list.
+			if c.table.inCell {
+				switch name {
+				case "ol", "ul":
+					if !closed && !empty {
+						if len(c.table.cellLists) >= maxDepth {
+							c.overBudget = true
+							return
+						}
+						start, _ := orderedHTMLStart(attrs)
+						c.table.cellLists = append(c.table.cellLists, htmlListCtx{ordered: name == "ol", nextNum: start})
+					} else if n := len(c.table.cellLists); closed && n > 0 {
+						c.table.cellLists = c.table.cellLists[:n-1]
+					}
+					continue
+				case "li":
+					if spans := c.table.cellSpans; len(spans) > 0 && !strings.HasSuffix(spans[len(spans)-1].Text, "\n") {
+						c.pushBreak()
+					}
+					if !closed {
+						n := len(c.table.cellLists)
+						marker := "- "
+						if n > 0 && c.table.cellLists[n-1].ordered {
+							list := &c.table.cellLists[n-1]
+							if value, err := strconv.Atoi(attrVal(attrs, "value")); err == nil && value > 0 && value <= 999_999_999 {
+								list.nextNum = value
+							}
+							marker = strconv.Itoa(list.nextNum) + ". "
+							list.nextNum++
+						}
+						c.table.cellSpans = append(c.table.cellSpans, model.Span{Text: strings.Repeat("  ", max(n-1, 0)) + marker})
+					}
+					continue
+				}
+			}
 			if c.table.nestedDepth > 0 {
 				switch name {
 				case "table":
@@ -1700,6 +1772,7 @@ func (c *htmlPasteConverter) parse(src string) {
 				c.flushCurrentBlock()
 				c.inPre = true
 				c.preLang = extractCodeLangFromAttrs(attrs)
+				c.preCodeStart, c.preCodeEnd = -1, -1
 				c.preBuf.Reset()
 			}
 

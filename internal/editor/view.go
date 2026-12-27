@@ -2879,6 +2879,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		return
 	}
 	custom := s.pluginPreview(canon, b.Code)
+	nativeTitle := s.blockViews.renderers[canon].NativeTitle
 	previewable := s.isCodeBlockPreviewable(canon, b.Code)
 	forceSource := s.codeBlockForceSourceForReadOnlySearch(idx, b)
 	previewOnly := s.isPreviewOnlyCodeBlock(idx)
@@ -3051,9 +3052,13 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if s.codeCopiedBlock == id {
 						copyGlyph = icons.Check
 					}
+					copyLabel := theme.Tr("复制代码", "Copy code")
+					if nativeTitle != "" {
+						copyLabel = theme.Tr("复制内容", "Copy content")
+					}
 					copyBtn := bui.IconButton(c, copyGlyph, bui.IconButtonOptions{
 						ID:         fmt.Sprintf("code-copy-%d", id),
-						Label:      theme.Tr("复制代码", "Copy code"),
+						Label:      copyLabel,
 						Size:       buttonH,
 						IconSize:   theme.IconInline,
 						Radius:     iconButtonRadius,
@@ -3072,10 +3077,14 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					pillHoverFG := codeCols.PillHoverFG
 					pillBG := codeCols.PillBG
 					pillHoverBG := codeCols.PillHoverBG
+					languageLabel := languageDisplayLabel(b.Language)
+					if nativeTitle != "" && (b.ShowSource || custom == nil) {
+						languageLabel = nativeTitle
+					}
 					langID := fmt.Sprintf("code-lang-%d", id)
 					langBtn := ui.ButtonBase(c.Key(langID)).Height(buttonH).PaddingX(theme.Space8).
 						Radius(theme.RadiusSM).Center().
-						Cursor(ui.CursorPointer).Label(languageDisplayLabel(b.Language))
+						Cursor(ui.CursorPointer).Label(languageLabel)
 					langHovered := langBtn.Hovered()
 					langPressed := langBtn.Pressed()
 					langActive := s.codeLangMenuBlock == id
@@ -3084,6 +3093,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if langHovered || langPressed || langActive {
 						langBG = pillHoverBG
 						langFG = pillHoverFG
+					}
+					if nativeTitle != "" {
+						langBtn.MaxWidth(s.scale(200))
 					}
 					if glassShell {
 						bui.GlassControlSurface(langBtn.MinWidth(0).Shrink(1), langHovered, langPressed, langActive)
@@ -3096,9 +3108,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 					bui.TactileCard(langBtn, langHovered, langPressed, langActive, false)
 					langBtn.Children(func() {
-						label := ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						label := ui.Text(c, languageLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							FontWeight(theme.WeightRegular).TextColor(langFG).SingleLine()
-						if glassShell {
+						if glassShell || nativeTitle != "" {
 							label.MinWidth(0).Shrink(1).Ellipsis("…")
 						}
 					})
@@ -3120,7 +3132,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 
 		showMarkdownPreview := canon == "markdown" && previewable && !b.ShowSource && strings.TrimSpace(b.Code) != "" && !forceSource
 		if custom != nil {
-			s.renderPluginPreview(c, idx, b, custom, readOnly)
+			if nativeTitle == "" || previewOnly {
+				s.renderPluginPreview(c, idx, b, custom, readOnly)
+			}
 		} else if showMarkdownPreview {
 			s.renderCodePreview(c, idx, b, canon, b.Code, readOnly)
 		} else if previewable && canon != "markdown" && !forceSource && (canon != "mermaid" || !b.ShowSource && strings.TrimSpace(b.Code) != "") {
@@ -3134,6 +3148,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			codeMinLineH := s.scale(21)
 			codeSelMinH := s.scale(19)
 			codePlaceholder := theme.Tr("// 输入代码…", "// Write code…")
+			if nativeTitle != "" {
+				codePlaceholder = theme.Tr("输入内容…", "Enter content…")
+			}
 			peerBands := s.collabHighlightBands(idx, b, pal)
 			codeText := b.Code
 			drawCodeOverlay := func(p *ui.Painter, r ui.Rect) {
@@ -3333,6 +3350,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 					s.scheduleRebuild(c)
 				} else if ta.Changed() && !codeInput.synced {
+					if nativeTitle != "" && !b.ShowSource {
+						b.ShowSource = true
+					}
 					_, selEnd := ta.TextSelection()
 					s.applyBlockTextEdit(idx, draft, selEnd)
 				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block &&

@@ -171,6 +171,14 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for i, b := range m.Contributes.BlockTypes {
+		if err := check(fmt.Sprintf("manifest.contributes.block_types[%d].title.en", i), b.Title.En); err != nil {
+			return err
+		}
+		if err := check(fmt.Sprintf("manifest.contributes.block_types[%d].template.en", i), b.Template.En); err != nil {
+			return err
+		}
+	}
 	for i, bd := range m.Contributes.BlockDecorators {
 		if err := check(fmt.Sprintf("manifest.contributes.block_decorators[%d].empty_placeholder.en", i), bd.EmptyPlaceholder.En); err != nil {
 			return err

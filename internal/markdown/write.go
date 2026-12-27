@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,11 +19,18 @@ func SerializeMarkdown(doc *model.Doc) string {
 	return serializeMarkdown(doc, nil)
 }
 
+// Adjacent source lines can be separate editor blocks. An edit elsewhere
+// must not turn their original line break into a paragraph break.
+func adjacentCleanBlocks(prev, next *model.Block) bool {
+	return prev.SourceEndLine > 0 && next.SourceLine == prev.SourceEndLine+1 &&
+		!prev.Dirty && !next.Dirty && prev.CleanSource != "" && next.CleanSource != ""
+}
+
 // MatchesSerialized avoids a second document-sized string when undo
 // compares plain paragraphs against disk. Fall back to the writer for
 // references, formatting or layouts whose separators depend on context.
 func (c *Codec) MatchesSerialized(doc *model.Doc, saved string) bool {
-	if doc == nil || doc.CleanRaw != "" || doc.References != nil || len(doc.Blocks) < 2 {
+	if doc == nil || doc.BOM || doc.CleanRaw != "" || doc.References != nil || doc.TrailingLine == "" || len(doc.Blocks) < 2 {
 		return c.Serialize(doc) == saved
 	}
 	eol := "\n"
@@ -35,7 +43,7 @@ func (c *Codec) MatchesSerialized(doc *model.Doc, saved string) bool {
 		if b.Kind != model.BlockParagraph || b.Indent != 0 || b.QuoteDepth != 0 || len(b.Spans) != 1 {
 			return c.Serialize(doc) == saved
 		}
-		if i > 0 {
+		if i > 0 && !adjacentCleanBlocks(&doc.Blocks[i-1], b) {
 			var ok bool
 			if rest, ok = strings.CutPrefix(rest, eol); !ok {
 				return false
@@ -81,8 +89,12 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	if doc == nil || len(doc.Blocks) == 0 {
 		return ""
 	}
+	prefix := ""
+	if doc.BOM {
+		prefix = "\uFEFF"
+	}
 	if len(doc.Blocks) == 1 && isBlankBlock(&doc.Blocks[0]) && !doc.Blocks[0].Dirty && doc.CleanRaw == "" {
-		return ""
+		return prefix
 	}
 
 	var defs map[string]refDef
@@ -98,7 +110,7 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 		}
 	}
 	if len(doc.Blocks) == 1 && isBlankBlock(&doc.Blocks[0]) {
-		return ""
+		return prefix
 	}
 
 	var out strings.Builder
@@ -177,7 +189,7 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 				}
 				wantSep = swallowableSeparator(&blocks[i-1], next)
 			} else {
-				wantSep = needsSeparator(&blocks[i-1], b)
+				wantSep = !adjacentCleanBlocks(&blocks[i-1], b) && needsSeparator(&blocks[i-1], b)
 			}
 		}
 		if gap, preserved := references.before[i]; preserved {
@@ -253,12 +265,13 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	}
 	res := out.String()
 	// Respect explicit lack of trailing newline if original file had none.
-	if (doc.CleanRaw != "" || doc.References != nil) && doc.TrailingLine == "" && !isBlankBlock(&blocks[len(blocks)-1]) {
-		res = strings.TrimSuffix(res, "\n")
-	} else if doc.TrailingLine == "\r\n" {
+	if (doc.BOM || doc.LineEnding != "" || doc.CleanRaw != "" || doc.References != nil) && doc.TrailingLine == "" && !isBlankBlock(&blocks[len(blocks)-1]) {
+		res = trimOneLineEnding(res)
+	}
+	if doc.LineEnding == "\r\n" || doc.TrailingLine == "\r\n" {
 		res = strings.ReplaceAll(strings.ReplaceAll(res, "\r\n", "\n"), "\n", "\r\n")
 	}
-	return res
+	return prefix + res
 }
 
 func isDocUntouchedWithCache(doc *model.Doc, defs map[string]refDef, cleanValid []int8) bool {
@@ -440,6 +453,33 @@ func (p referenceWritePlan) conflict(b *model.Block) bool {
 	return conflict
 }
 
+// A rich-text edit, a partial copy or a list conversion can leave no clean
+// source. Follow the actual labels on surviving spans, never infer a label
+// from two links sharing a URL.
+func collectBlockBindings(b *model.Block, defs map[string]refDef, used map[string]bool) {
+	mark := func(key, url, title string) {
+		if boundLabel(defs, key, url, title) != "" {
+			used[key] = true
+		}
+	}
+	mark(b.ImageRef, b.ImageSrc, b.ImageTitle)
+	visit := func(spans []model.Span) {
+		for i := range spans {
+			sp := &spans[i]
+			mark(sp.LinkRef, sp.Link, sp.LinkTitle)
+			mark(sp.ImageRef, sp.ImageSrc, sp.ImageTitle)
+		}
+	}
+	visit(b.Spans)
+	if b.Table != nil {
+		for _, row := range b.Table.Rows {
+			for i := range row {
+				visit(row[i].Spans)
+			}
+		}
+	}
+}
+
 func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 	refs := doc.References
 	if refs == nil || len(refs.Lines) == 0 {
@@ -474,6 +514,7 @@ func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 		}
 		n := num.nextWithAfterBlank(b, afterBlank)
 		afterBlank = false
+		collectBlockBindings(b, defs, used)
 		src := b.CleanSource
 		if b.Dirty {
 			src = editedReferenceParagraph(b, lines, defs)
@@ -530,7 +571,9 @@ func planReferenceWrite(doc *model.Doc) referenceWritePlan {
 	// Keep only definitions still referenced by surviving source blocks.
 	maps.DeleteFunc(defs, func(label string, _ refDef) bool { return !used[label] })
 	var tail strings.Builder
-	tail.WriteByte('\n')
+	if len(doc.Blocks) > 0 && !isBlankBlock(&doc.Blocks[len(doc.Blocks)-1]) {
+		tail.WriteByte('\n')
+	}
 	for i, line := range refs.Lines {
 		if used[labels[i]] {
 			tail.WriteString(lines[line-1])
@@ -887,7 +930,7 @@ func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inList
 		out.WriteString("***\n")
 
 	case model.BlockImage:
-		serializeImageBlock(b, out)
+		serializeImageBlock(b, reservedDefs, out)
 
 	case model.BlockCallout, model.BlockQuote:
 		indentStr := strings.Repeat(" ", b.Indent)
@@ -1040,10 +1083,25 @@ func serializeBlockWithCtxDefs(b *model.Block, isFirst bool, listNum int, inList
 			out.WriteByte('\n')
 			return
 		}
+		if label := b.FootnoteDefinition(); label != "" {
+			// Formatting the paragraph must not move the marker or colon
+			// inside emphasis delimiters, which would break the return link.
+			out.WriteString("[^" + label + "]:")
+			body := slices.Clone(b.Spans[1:])
+			body[0].Text = strings.TrimPrefix(body[0].Text, ":")
+			for i, line := range splitSpansByNewline(body) {
+				if i > 0 && len(line) != 0 {
+					out.WriteString("    ")
+				}
+				out.WriteString(serializeInlineWithDefs(line, reservedDefs))
+				out.WriteByte('\n')
+			}
+			return
+		}
 		if b.Indent > 0 && !inListChild {
 			ind := minInt(b.Indent, 12)
 			out.WriteString(fmt.Sprintf(`<p data-indent="%d">`, ind))
-			serializeInlineHTML(b.Spans, out)
+			out.WriteString(serializeInlineWithModeDefs(b.Spans, true, false, reservedDefs))
 			out.WriteString("</p>\n")
 			return
 		}
@@ -1165,7 +1223,7 @@ func serializeStandaloneImageAlt(alt string) string {
 	return buf.String()
 }
 
-func serializeImageBlock(b *model.Block, out *strings.Builder) {
+func serializeImageBlock(b *model.Block, defs map[string]refDef, out *strings.Builder) {
 	out.WriteString(strings.Repeat(" ", b.Indent))
 	align := b.ImageAlign
 	if align == "" {
@@ -1215,6 +1273,23 @@ func serializeImageBlock(b *model.Block, out *strings.Builder) {
 		return
 	}
 
+	if ref := boundLabel(defs, b.ImageRef, b.ImageSrc, b.ImageTitle); ref != "" && !hasNewlineAlt {
+		if hasWidth || hasAlign || hasCrop {
+			out.WriteString("<!-- thinkly:image")
+			if hasWidth {
+				out.WriteString(" width=" + formatFloat(b.ImageWidth))
+			}
+			if hasAlign {
+				out.WriteString(" align=" + string(align))
+			}
+			if hasCrop {
+				fmt.Fprintf(out, " crop=%s,%s,%s,%s", formatFloat(b.ImageCrop.Top), formatFloat(b.ImageCrop.Right), formatFloat(b.ImageCrop.Bottom), formatFloat(b.ImageCrop.Left))
+			}
+			out.WriteString(" -->\n" + strings.Repeat(" ", b.Indent))
+		}
+		fmt.Fprintf(out, "![%s][%s]\n", serializeStandaloneImageAlt(b.ImageAlt), ref)
+		return
+	}
 	if !hasWidth && !hasAlign && !hasCrop && !hasNewlineAlt {
 		out.WriteString(fmt.Sprintf("![%s]%s\n", serializeStandaloneImageAlt(b.ImageAlt), formatRefDefInline(refDef{dest: b.ImageSrc, title: b.ImageTitle}, false, false)))
 		return
@@ -1523,9 +1598,8 @@ func serializeTableWithDefs(t *model.TableData, reservedDefs map[string]refDef, 
 					out.WriteByte('"')
 				}
 				out.WriteByte('>')
-				var cellBuf strings.Builder
-				serializeInlineHTML(cell.Spans, &cellBuf)
-				out.WriteString(preserveEdgeWhitespace(cellBuf.String()))
+				cellText := serializeInlineWithModeDefs(cell.Spans, true, false, reservedDefs)
+				out.WriteString(preserveEdgeWhitespace(cellText))
 				out.WriteString("</")
 				out.WriteString(tag)
 				out.WriteByte('>')

@@ -352,7 +352,7 @@ func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
 	cp.CleanSource = ""
 	single := []model.Block{cp}
 	normalizeCopiedBlocks(single)
-	if md := strings.TrimSuffix(s.serializeBlocks(single), "\n"); md != "" {
+	if md := s.serializeSelection(single); md != "" {
 		return s.writeRichClipboard(svc, md, &model.Doc{Blocks: single, TrailingLine: "\n"})
 	}
 	return false

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,29 +24,52 @@ import (
 // The XLSX is the document. Each visited sheet has its own undo history,
 // selection and grid buffer. The grid is never a text source for the file.
 type workbookView struct {
-	next              string
-	data              []byte
-	names             []string
-	active            string
-	sheets            map[string]*workbookSheet
-	menu              bui.DropdownSelectState
-	locked            bool
-	adding, focusName bool
-	newName           string
+	next                                  string
+	data                                  []byte
+	names                                 []string
+	active                                string
+	sheets                                map[string]*workbookSheet
+	menu                                  bui.DropdownSelectState
+	locked                                bool
+	adding, renaming, deleting, focusName bool
+	legacy                                bool
+	undo, redo                            []*workbookView
+	newName                               string
 }
 
 type workbookSheet struct {
-	grid       *csvView
-	state      *codeed.State
-	saved      *csvSheet
-	inputs     [][]worksheetInput
-	merges     []worksheetMerge
-	hiddenRows map[int]bool
-	hiddenCols [csvMaxColumns]bool
-	readOnly   bool
+	grid            *csvView
+	state           *codeed.State
+	saved           *csvSheet
+	inputs          [][]worksheetInput
+	merges, grouped []worksheetRange
+	hiddenRows      map[int]bool
+	hiddenCols      [csvMaxColumns]bool
+	readOnly        bool
+	cellRedos       int
+	replaying       bool
+	inferred        map[csvPoint]worksheetFormat
+	display         map[csvPoint]string
+	formulas        map[csvPoint]bool
 }
 
-type worksheetMerge struct{ first, last csvPoint }
+type worksheetRange struct{ first, last csvPoint }
+
+func (r worksheetRange) contains(p csvPoint) bool {
+	return p.row >= r.first.row && p.row <= r.last.row && p.col >= r.first.col && p.col <= r.last.col
+}
+
+func worksheetBounds(start, end string) (worksheetRange, error) {
+	x, y, err := excelize.CellNameToCoordinates(start)
+	if err != nil {
+		return worksheetRange{}, err
+	}
+	endX, endY, err := excelize.CellNameToCoordinates(end)
+	if err != nil {
+		return worksheetRange{}, err
+	}
+	return worksheetRange{csvPoint{y - 1, x - 1}, csvPoint{endY - 1, endX - 1}}, nil
+}
 
 // Merged cells all resolve to the top-left address in Excel. A paste or a
 // clear over a covered cell must never change the visible value by accident.
@@ -56,12 +80,15 @@ func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
 	if part.hiddenRows[p.row] || part.hiddenCols[p.col] {
 		return nil, errors.New(theme.Tr("不能修改隐藏行或隐藏列。", "Cannot edit a hidden row or column."))
 	}
-	if part.input(p).kind == excelize.CellTypeFormula {
-		return nil, errors.New(theme.Tr("公式单元格只读。", "Formula cells are read-only."))
-	}
+
 	for _, m := range part.merges {
-		if p != m.first && p.row >= m.first.row && p.row <= m.last.row && p.col >= m.first.col && p.col <= m.last.col {
+		if p != m.first && m.contains(p) {
 			return nil, errors.New(theme.Tr("请在合并区域的左上角编辑。", "Edit the top-left cell of the merged range."))
+		}
+	}
+	for _, span := range part.grouped {
+		if span.contains(p) {
+			return nil, errors.New(theme.Tr("请在 Excel 里编辑共享公式或数组公式区域。", "Edit shared and array formula ranges in Excel."))
 		}
 	}
 	if len(value) > 32767 && len(utf16.Encode([]rune(value))) > 32767 {
@@ -80,12 +107,20 @@ func openWorkbook(data []byte) (*excelize.File, error) {
 
 func (s *TabSurface) loadWorkbook() error {
 	data := s.PreviewBytes
+	legacy := strings.EqualFold(filepath.Ext(s.Path), ".xls")
+	if legacy && !bytes.HasPrefix(data, []byte("PK")) {
+		converted, err := convertLegacyWorkbook(data)
+		if err != nil {
+			return err
+		}
+		data = converted
+	}
 	f, err := openWorkbook(data)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	b := &workbookView{data: data, sheets: make(map[string]*workbookSheet)}
+	b := &workbookView{data: data, legacy: legacy, sheets: make(map[string]*workbookSheet)}
 	for _, name := range f.GetSheetList() {
 		visible, err := f.GetSheetVisible(name)
 		if err != nil {
@@ -98,14 +133,14 @@ func (s *TabSurface) loadWorkbook() error {
 	if len(b.names) == 0 {
 		return errors.New(theme.Tr("没有可显示的工作表。", "No visible worksheets."))
 	}
-	b.locked = f.WorkBook.WorkbookProtection != nil && f.WorkBook.WorkbookProtection.LockStructure
+	b.locked = legacy || f.WorkBook.WorkbookProtection != nil && f.WorkBook.WorkbookProtection.LockStructure
 	name := f.GetSheetName(f.GetActiveSheetIndex())
 	if !slices.Contains(b.names, name) {
 		name = b.names[0]
 	}
 	s.book = b
+	s.DiskFingerprint = files.TextFingerprint(string(s.PreviewBytes), false)
 	s.PreviewBytes = nil
-	s.DiskFingerprint = files.TextFingerprint(string(data), false)
 	return s.activateWorksheet(f, name)
 }
 
@@ -113,7 +148,29 @@ func worksheetLimit() error {
 	return errors.New(theme.Tr("工作表超过可编辑范围，请用默认应用打开。", "Worksheet exceeds the editing limits. Open it in the default app."))
 }
 
-// Read a complete grid or reject it. Keep formulas visible without evaluating them.
+const (
+	worksheetMinRows    = 32
+	worksheetMinColumns = 12
+)
+
+// Rows() omits empty trailing cells. Use the native dimension to retain
+// explicitly added blank space without writing placeholder cells. A stale
+// dimension must never truncate data or allocate an entire Excel grid.
+func worksheetGridSize(f *excelize.File, name string) (int, int) {
+	ref, err := f.GetSheetDimension(name)
+	if err == nil && ref != "" {
+		if _, last, multi := strings.Cut(ref, ":"); multi {
+			ref = last
+		}
+		col, row, err := excelize.CellNameToCoordinates(ref)
+		if err == nil && row <= csvMaxRows && col <= csvMaxColumns {
+			return max(worksheetMinRows, row), max(worksheetMinColumns, col)
+		}
+	}
+	return worksheetMinRows, worksheetMinColumns
+}
+
+// The editable buffer keeps expressions. The grid also owns a separate result view.
 func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 	rows, err := f.Rows(name)
 	if err != nil {
@@ -144,6 +201,8 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 		readOnly:   protection != (excelize.SheetProtectionOptions{}),
 		inputs:     make([][]worksheetInput, len(records)),
 		hiddenRows: make(map[int]bool),
+		display:    make(map[csvPoint]string),
+		formulas:   make(map[csvPoint]bool),
 	}
 	// Keep worksheet addresses stable while excluding hidden values from
 	// the grid, clipboard and search, including blank cells reached by paste.
@@ -159,19 +218,16 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 		return nil, err
 	}
 	for _, merge := range merges {
-		x, y, err := excelize.CellNameToCoordinates(merge.GetStartAxis())
+		bounds, err := worksheetBounds(merge.GetStartAxis(), merge.GetEndAxis())
 		if err != nil {
 			return nil, err
 		}
-		endX, endY, err := excelize.CellNameToCoordinates(merge.GetEndAxis())
-		if err != nil {
-			return nil, err
-		}
-		part.merges = append(part.merges, worksheetMerge{csvPoint{y - 1, x - 1}, csvPoint{endY - 1, endX - 1}})
+		part.merges = append(part.merges, bounds)
 	}
 	var text strings.Builder
 	writer := csv.NewWriter(&text)
-	for r := 0; r < max(32, len(records)); r++ {
+	height, width := worksheetGridSize(f, name)
+	for r := 0; r < max(height, len(records)); r++ {
 		var row []string
 		if r < len(records) {
 			row = records[r]
@@ -199,7 +255,8 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 			}
 			if formula != "" {
 				row[c] = "=" + formula
-				part.inputs[r][c].kind = excelize.CellTypeFormula
+				part.inputs[r][c] = worksheetInput{kind: excelize.CellTypeFormula, sample: row[c]}
+				part.formulas[csvPoint{r, c}] = true
 			} else if row[c] != "" {
 				part.inputs[r][c], err = readWorksheetInput(f, name, address, row[c])
 				if err != nil {
@@ -208,8 +265,8 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 			}
 		}
 		// Leave room to type on a new sheet. No empty cells are written.
-		if r == 0 && len(row) < 12 {
-			row = append(row, make([]string, 12-len(row))...)
+		if r == 0 && len(row) < width {
+			row = append(row, make([]string, width-len(row))...)
 		}
 		if err := writer.Write(row); err != nil {
 			return nil, err
@@ -234,6 +291,8 @@ func readWorksheet(f *excelize.File, name string) (*workbookSheet, error) {
 	part.state = &codeed.State{Buffer: buf, Label: name, ReadOnly: part.readOnly}
 	part.grid = &csvView{separator: ',', buffer: buf, version: buf.Version(), ready: sheet, noHeader: true}
 	part.saved = &csvSheet{rows: sheet.rows}
+	part.calculate(f)
+	sheet.display = part.display
 	return part, nil
 }
 
@@ -252,6 +311,13 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 		if part, err = readWorksheet(f, name); err != nil {
 			return err
 		}
+		if b.legacy {
+			part.readOnly, part.state.ReadOnly = true, true
+		} else if !part.readOnly {
+			if err = part.readRestrictions(b.data, f, name); err != nil {
+				return err
+			}
+		}
 		b.sheets[name] = part
 	}
 	b.active = name
@@ -262,39 +328,13 @@ func (s *TabSurface) activateWorksheet(f *excelize.File, name string) error {
 }
 
 func (s *TabSurface) switchWorksheet(name string, create bool) error {
-	b := s.book
-	if err := s.saveSource(); err != nil {
-		return err
-	}
 	if !create {
+		if err := s.saveSource(); err != nil {
+			return err
+		}
 		return s.activateWorksheet(nil, name)
 	}
-	f, err := openWorkbook(b.data)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if b.locked {
-		return errors.New(theme.Tr("工作簿结构受保护。", "Workbook structure is protected."))
-	}
-	for _, old := range f.GetSheetList() {
-		if strings.EqualFold(old, name) {
-			return errors.New(theme.Tr("已有同名工作表。", "This worksheet name is in use."))
-		}
-	}
-	if _, err := f.NewSheet(name); err != nil {
-		return err
-	}
-	part, err := readWorksheet(f, name)
-	if err != nil {
-		return err
-	}
-	if err := s.writeWorkbook(f); err != nil {
-		return err
-	}
-	b.names = append(b.names, name)
-	b.sheets[name] = part
-	return s.activateWorksheet(f, name)
+	return s.changeWorkbookStructure("create", name, 0)
 }
 
 // A failed save leaves both the last disk image and the editable buffer
@@ -336,7 +376,16 @@ func (s *TabSurface) saveWorksheet() error {
 	if err := s.writeWorkbook(f); err != nil {
 		return err
 	}
+	if !part.replaying {
+		b.redo = nil
+		part.cellRedos = 0
+	}
+	part.refreshValues(f, next)
 	part.saved = &csvSheet{rows: next.rows}
+	for _, cached := range b.sheets {
+		cached.calculate(f)
+	}
+	next.display = part.display
 	buf.MarkSaved()
 	return nil
 }
@@ -363,8 +412,13 @@ func (part *workbookSheet) changes(prev, next *csvSheet, f *excelize.File) error
 			value, err := part.checkEdit(p, v)
 			if err == nil && f != nil {
 				name := part.state.Label
-				if v != "" && part.input(p).kind == excelize.CellTypeUnset {
-					value, err = emptyWorksheetValue(f, name, cell, v)
+				if prior, ok := part.inferred[p]; ok && part.replaying && prior.value == v {
+					if err = f.SetCellStyle(name, cell, cell, prior.id); err != nil {
+						return err
+					}
+				}
+				if _, formula := value.(worksheetFormula); !formula && v != "" && (part.input(p).kind == excelize.CellTypeUnset || part.input(p).kind == excelize.CellTypeFormula) {
+					value, err = part.emptyWorksheetValue(f, name, cell, p, v)
 				}
 				if err == nil {
 					err = writeWorksheetValue(f, name, cell, value)
@@ -383,22 +437,27 @@ func (s *TabSurface) writeWorkbook(f *excelize.File) error {
 	if err != nil {
 		return err
 	}
-	if int64(out.Len()) > files.PreviewLimit {
+	return s.writeWorkbookBytes(out.Bytes())
+}
+
+func (s *TabSurface) writeWorkbookBytes(data []byte) error {
+	if int64(len(data)) > files.PreviewLimit {
 		return worksheetLimit()
 	}
 	p := s.captureWriteParams()
+	var err error
 	var fp int64
 	var info os.FileInfo
 	var id string
 	if p.hasBind && p.binding.ConfineRoot != "" {
-		fp, info, id, err = files.WriteBytesConditionalFingerprintInRoot(p.binding.ConfineRoot, p.binding.ConfineRel, out.Bytes(), p.expectedFP, p.binding.ConfineRootInfo, p.binding.FileInfo)
+		fp, info, id, err = files.WriteBytesConditionalFingerprintInRoot(p.binding.ConfineRoot, p.binding.ConfineRel, data, p.expectedFP, p.binding.ConfineRootInfo, p.binding.FileInfo)
 	} else {
-		fp, info, id, err = files.WriteBytesConditionalFingerprintChecked(p.path, out.Bytes(), p.expectedFP, p.binding.FileInfo)
+		fp, info, id, err = files.WriteBytesConditionalFingerprintChecked(p.path, data, p.expectedFP, p.binding.FileInfo)
 	}
 	if err != nil {
 		return err
 	}
-	s.book.data, s.DiskFingerprint, s.FileSize = out.Bytes(), fp, info.Size()
+	s.book.data, s.DiskFingerprint, s.FileSize = data, fp, info.Size()
 	if s.OnSavedIdentity != nil {
 		s.OnSavedIdentity(info, id)
 	}
@@ -411,20 +470,43 @@ func (s *TabSurface) renderWorkbook(c *ui.Context) {
 	s.renderCSV(c.Key("workbook:" + b.active))
 	if name := b.next; name != "" {
 		b.next = ""
-		if err := s.switchWorksheet(name, b.adding); err != nil {
+		var err error
+		switch {
+		case b.renaming:
+			err = s.renameWorksheet(name)
+		case b.deleting:
+			err = s.deleteWorksheet()
+		default:
+			err = s.switchWorksheet(name, b.adding)
+		}
+		if err != nil {
 			if s.OnNotify != nil && s.StatusMsg != err.Error() {
 				s.OnNotify(sourceSaveErrorText(err), "error")
 			}
-			b.focusName = b.adding
+			b.focusName = b.adding || b.renaming
+			b.deleting = false
 		} else {
-			b.adding = false
+			b.adding, b.renaming = false, false
 		}
 		c.Invalidate()
 	}
 }
 
-func (b *workbookView) renderTabs(c *ui.Context, width float32) {
-	if b.adding {
+func (s *TabSurface) renderWorksheetTabs(c *ui.Context, width float32) {
+	b := s.book
+	if b.deleting {
+		ui.Text(c, fmt.Sprintf(theme.Tr("删除工作表“%s”？", "Delete worksheet “%s”?"), b.active)).FontSize(theme.FontBody).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
+		confirmed, cancelled := bui.InlineConfirm(c, bui.InlineConfirmOptions{ID: "worksheet-remove", ConfirmLabel: theme.Tr("确认删除", "Delete"), Danger: true})
+		if confirmed {
+			b.next = b.active
+		}
+		if cancelled || c.Shortcut(0, ui.KeyEscape) {
+			b.deleting = false
+			c.Invalidate()
+		}
+		return
+	}
+	if b.adding || b.renaming {
 		frame, in := bui.TextInput(c, &b.newName, bui.TextInputOptions{
 			ID: "worksheet-name", Label: theme.Tr("工作表名称", "Worksheet name"),
 		})
@@ -435,18 +517,22 @@ func (b *workbookView) renderTabs(c *ui.Context, width float32) {
 		}
 		in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEscape {
-				b.adding = false
+				b.adding, b.renaming = false, false
 				c.Invalidate()
 				return true
 			}
 			return false
 		}))
 		name := strings.TrimSpace(b.newName)
-		if bui.IconButton(c, icons.Check, bui.IconButtonOptions{ID: "worksheet-create", Tooltip: theme.Tr("创建工作表", "Create worksheet"), Disabled: name == ""}).Clicked() || in.Submitted() {
+		label := theme.Tr("创建工作表", "Create worksheet")
+		if b.renaming {
+			label = theme.Tr("确认重命名", "Confirm rename")
+		}
+		if bui.IconButton(c, icons.Check, bui.IconButtonOptions{ID: "worksheet-create", Tooltip: label, Disabled: name == ""}).Clicked() || in.Submitted() {
 			b.next = name
 		}
 		if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "worksheet-cancel", Tooltip: theme.Tr("取消", "Cancel")}).Clicked() {
-			b.adding = false
+			b.adding, b.renaming = false, false
 		}
 		return
 	}
@@ -455,7 +541,7 @@ func (b *workbookView) renderTabs(c *ui.Context, width float32) {
 	for _, name := range b.names {
 		need += max(2*theme.HeightCompact, theme.Space24+float32(len([]rune(name)))*theme.FontBody)
 	}
-	if need+112 <= width && !b.menu.Open {
+	if need+194 <= width && !b.menu.Open {
 		opts := make([]bui.SegmentOption, len(b.names))
 		for i, name := range b.names {
 			opts[i] = bui.SegmentOption{ID: "worksheet-" + strconv.Itoa(i), Label: name}
@@ -475,6 +561,12 @@ func (b *workbookView) renderTabs(c *ui.Context, width float32) {
 			b.next = current
 		}
 	}
+	if b.legacy {
+		if bui.ActionButton(c, "xls-convert", theme.Tr("另存为 XLSX", "Save as XLSX"), nil, bui.ButtonGhost, s.OnConvertWorkbook == nil).Clicked() && s.OnConvertWorkbook != nil {
+			s.OnConvertWorkbook(s.Path, b.data)
+		}
+		return
+	}
 	if bui.IconButton(c, icons.Plus, bui.IconButtonOptions{ID: "worksheet-add", Tooltip: theme.Tr("新建工作表", "New worksheet"), Disabled: b.locked}).Clicked() {
 		for i := len(b.names) + 1; ; i++ {
 			b.newName = theme.Tr("工作表", "Sheet") + strconv.Itoa(i)
@@ -483,6 +575,15 @@ func (b *workbookView) renderTabs(c *ui.Context, width float32) {
 			}
 		}
 		b.adding, b.focusName = true, true
+		c.Invalidate()
+	}
+	disabled := b.locked || s.Source.ReadOnly
+	if bui.IconButton(c, icons.Pencil, bui.IconButtonOptions{ID: "worksheet-rename", Tooltip: theme.Tr("重命名工作表", "Rename worksheet"), Disabled: disabled}).Clicked() {
+		b.renaming, b.focusName, b.newName = true, true, b.active
+		c.Invalidate()
+	}
+	if bui.IconButton(c, icons.Trash, bui.IconButtonOptions{ID: "worksheet-delete", Tooltip: theme.Tr("删除工作表", "Delete worksheet"), Disabled: disabled || len(b.names) < 2}).Clicked() {
+		b.deleting = true
 		c.Invalidate()
 	}
 }

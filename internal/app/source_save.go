@@ -17,7 +17,6 @@ import (
 	"block/internal/theme"
 	"github.com/egoist/mygo"
 	codeed "github.com/egoist/mygo/ui/editor"
-	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
 
@@ -137,18 +136,18 @@ func (w *countedOutput) WriteString(text string) (int, error) {
 
 func (o sourceOutput) WriteTo(w io.Writer) (int64, error) {
 	dst := &countedOutput{Writer: w}
-	if header := files.EncodeSourceText("", o.bom, o.encoding); len(header) != 0 {
+	header, encoder, err := files.SourceTextEncoder(o.encoding, o.bom)
+	if err != nil {
+		return 0, err
+	}
+	if len(header) != 0 {
 		if _, err := dst.Write(header); err != nil {
 			return dst.n, err
 		}
 	}
-	if o.encoding == model.TextEncodingUTF16LE || o.encoding == model.TextEncodingUTF16BE {
-		order := unicode.LittleEndian
-		if o.encoding == model.TextEncodingUTF16BE {
-			order = unicode.BigEndian
-		}
-		utf16 := transform.NewWriter(dst, unicode.UTF16(order, unicode.IgnoreBOM).NewEncoder())
-		input := &countedOutput{Writer: utf16}
+	if encoder != nil {
+		encoded := transform.NewWriter(dst, encoder)
+		input := &countedOutput{Writer: encoded}
 		n, err := o.body.WriteTo(input)
 		if err != nil {
 			return dst.n, err
@@ -156,7 +155,7 @@ func (o sourceOutput) WriteTo(w io.Writer) (int64, error) {
 		if n != input.n {
 			return dst.n, io.ErrShortWrite
 		}
-		err = utf16.Close()
+		err = encoded.Close()
 		return dst.n, err
 	}
 	headerLen := dst.n

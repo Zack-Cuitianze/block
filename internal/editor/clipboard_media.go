@@ -569,6 +569,9 @@ func (s *Session) pasteMediaSnapshot(clip *clipboardSnapshot) bool {
 		}
 	}
 	if len(rows) > 0 && s.isTablePasteTarget() {
+		if strings.Contains(md, "]:") && s.pasteMarkdownSource(md) {
+			return true
+		}
 		s.pasteTableCellsGrid(rows)
 	} else {
 		s.PasteText(md)

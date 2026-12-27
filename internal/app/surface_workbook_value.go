@@ -84,7 +84,14 @@ func worksheetDateLayout(style *excelize.Style) string {
 	return dateSymbols.Replace(code)
 }
 
-func emptyWorksheetValue(f *excelize.File, sheet, cell, value string) (any, error) {
+// A new number format is part of the initiating cell edit. On undo the
+// previous General style (including any existing colors) must return too.
+type worksheetFormat struct {
+	id    int
+	value string
+}
+
+func (part *workbookSheet) emptyWorksheetValue(f *excelize.File, sheet, cell string, p csvPoint, value string) (any, error) {
 	style, err := worksheetStyle(f, sheet, cell)
 	if err != nil {
 		return nil, err
@@ -109,7 +116,63 @@ func emptyWorksheetValue(f *excelize.File, sheet, cell, value string) (any, erro
 			in.kind, in.sample = excelize.CellTypeNumber, code
 		}
 	}
+	// Empty General cells can acquire a format from unambiguous input.
+	// Respect explicit text and other number formats, including empty fields.
+	if style == nil || style.NumFmt == 0 && (style.CustomNumFmt == nil || strings.EqualFold(*style.CustomNumFmt, "General")) {
+		if raw, format := inferWorksheetFormat(value); format != "" {
+			prior, err := f.GetCellStyle(sheet, cell)
+			if err != nil {
+				return nil, err
+			}
+			if style == nil {
+				style = &excelize.Style{}
+			}
+			style.CustomNumFmt = &format
+			id, err := f.NewStyle(style)
+			if err != nil {
+				return nil, err
+			}
+			if err = f.SetCellStyle(sheet, cell, cell, id); err != nil {
+				return nil, err
+			}
+			if part.inferred == nil {
+				part.inferred = make(map[csvPoint]worksheetFormat)
+			}
+			part.inferred[p] = worksheetFormat{id: prior, value: part.saved.value(p.row, p.col)}
+			return raw, nil
+		}
+	}
 	return in.parse(value)
+}
+
+func inferWorksheetFormat(value string) (any, string) {
+	for _, layout := range []string{"2006-1-2", "2006/1/2", "2006年1月2日"} {
+		if date, err := time.Parse(layout, value); err == nil && date.Year() >= 1900 {
+			return date, "yyyy-mm-dd"
+		}
+	}
+	percentage := strings.HasSuffix(value, "%")
+	i := strings.IndexAny(value, "¥￥$€£")
+	if percentage && i >= 0 || !percentage && i < 0 {
+		return nil, ""
+	}
+	n, ok := workbookNumber(value, value)
+	if !ok {
+		return nil, ""
+	}
+	decimal := ""
+	if _, fraction, has := strings.Cut(value, "."); has {
+		decimal = "." + strings.Repeat("0", len(strings.TrimRight(fraction, "%)")))
+	}
+	if percentage {
+		return n, "0" + decimal + "%"
+	}
+	symbol := strings.SplitN(value[i:], "", 2)[0]
+	format := `"` + symbol + `"#,##0` + decimal
+	if strings.HasPrefix(value, "(") {
+		format += ";(" + format + ")"
+	}
+	return n, format
 }
 
 func readWorksheetInput(f *excelize.File, sheet, cell, shown string) (worksheetInput, error) {
@@ -177,8 +240,16 @@ func (in worksheetInput) parse(value string) (any, error) {
 	if value == "" {
 		return nil, nil
 	}
-	if strings.HasPrefix(value, "=") && !strings.HasPrefix(in.sample, "=") {
-		return nil, errors.New(theme.Tr("暂不支持新增公式，请用 Excel 编辑。", "Use Excel to enter new formulas."))
+	if strings.HasPrefix(value, "=") {
+		// Undo must restore the original type and expression, including
+		// existing formulas that Block does not evaluate.
+		if value == in.sample {
+			if in.kind == excelize.CellTypeFormula {
+				return worksheetFormula(value[1:]), nil
+			}
+			return value, nil
+		}
+		return parseWorksheetFormula(value[1:])
 	}
 	// Undo of a rounded display value must restore the unrounded source.
 	if in.kind == excelize.CellTypeNumber && value == in.sample {
@@ -221,11 +292,11 @@ func (in worksheetInput) parse(value string) (any, error) {
 			return strings.EqualFold(value, "true"), nil
 		}
 		return nil, errors.New(theme.Tr("请输入 TRUE 或 FALSE。", "Enter TRUE or FALSE."))
-	case excelize.CellTypeNumber, excelize.CellTypeUnset, excelize.CellTypeDate:
+	case excelize.CellTypeNumber, excelize.CellTypeUnset, excelize.CellTypeDate, excelize.CellTypeFormula:
 		if n, ok := workbookNumber(in.sample, value); ok {
 			return n, nil
 		}
-		if in.kind != excelize.CellTypeUnset {
+		if in.kind != excelize.CellTypeUnset && in.kind != excelize.CellTypeFormula {
 			return nil, errors.New(theme.Tr("无法按原格式保存数值，请使用数字或在 Excel 中编辑。", "Cannot preserve this number format. Enter a number or edit it in Excel."))
 		}
 	}
@@ -236,6 +307,9 @@ func (in worksheetInput) parse(value string) (any, error) {
 // It can change the date mask and add a second alpha prefix to an ARGB fill.
 // Write only the serial number so the workbook keeps its original style.
 func writeWorksheetValue(f *excelize.File, sheet, cell string, value any) error {
+	if formula, ok := value.(worksheetFormula); ok {
+		return f.SetCellFormula(sheet, cell, string(formula))
+	}
 	date, ok := value.(time.Time)
 	if !ok {
 		return f.SetCellValue(sheet, cell, value)

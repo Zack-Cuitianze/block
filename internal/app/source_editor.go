@@ -695,6 +695,7 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context, findHost *TitlebarProps) 
 	st.LineHeight = 1.54
 	st.SoftWrap = s.sourceWrap()
 	st.Theme = sourceEditorTheme(pal)
+	st.ContextMenu = s.pluginMenu
 	find := sourceFindFrame{inCapsule: findHost != nil}
 	st.Bindings = sourceFindBindings(st.Bindings)
 	st.RenderFindBar = find.render

@@ -667,15 +667,9 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 			if prefs.Hidden[displayKey(m.ID, "viewers", fv.ID)] || !fv.OSAssocEnabled() {
 				continue
 			}
-			cleanEntry, entryErr := validateFileViewerEntryPath(fv.Entry)
-			if entryErr != nil {
+			if _, err := fv.checkedEntry(root); err != nil {
 				continue
 			}
-			f, _, openFileErr := openPluginFile(root, cleanEntry)
-			if openFileErr != nil {
-				continue
-			}
-			_ = f.Close()
 			for _, bare := range fv.NormalizedExtensions() {
 				addSafeExt("." + bare)
 			}

@@ -749,7 +749,7 @@ func rebaseSnapshotForRemote(snapshot, prevDoc, newDoc *model.Doc, prevToNew []i
 	if len(blocks) == 0 {
 		blocks = append(blocks, model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph})
 	}
-	return &model.Doc{Blocks: blocks, TrailingLine: newDoc.TrailingLine}, snapToPrev
+	return &model.Doc{Blocks: blocks, BOM: newDoc.BOM, References: newDoc.References, LineEnding: newDoc.LineEnding, TrailingLine: newDoc.TrailingLine}, snapToPrev
 }
 
 func (s *Session) collabPeersSnapshot() []CollabPeerOverlay {

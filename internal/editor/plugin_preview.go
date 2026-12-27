@@ -95,7 +95,7 @@ func (s *Session) sharedLayout(code string) mindmap.LayoutMode {
 // Render off the UI thread and publish immutable results to the next frame.
 var blockRenderSlots = make(chan struct{}, 3)
 
-func (s *Session) lookupPreview(key string, load func(context.Context) *blockview.View) *previewEntry {
+func (s *Session) lookupPreview(key string, native bool, load func(context.Context) *blockview.View) *previewEntry {
 	s.blockViews.access++
 	entries := s.blockViews.entries
 	if e := entries[key]; e != nil {
@@ -122,14 +122,27 @@ func (s *Session) lookupPreview(key string, load func(context.Context) *blockvie
 		entries = make(map[string]*previewEntry)
 		s.blockViews.entries = entries
 	}
-	select {
-	case blockRenderSlots <- struct{}{}:
-	default:
-		return nil
+	if !native {
+		select {
+		case blockRenderSlots <- struct{}{}:
+		default:
+			return nil
+		}
 	}
 	s.trimPreviews()
 	entry := &previewEntry{done: make(chan struct{}), lastUsed: s.blockViews.access, frame: s.imageFrameGen}
 	entries[key] = entry
+	if native {
+		// Native fields must stay mounted between keystrokes. Only the bounded
+		// host-only text projector runs here, never JS, network or image work.
+		entry.view = load(context.Background())
+		close(entry.done)
+		if entry.view == nil {
+			return nil
+		}
+		entry.shown = true
+		return entry
+	}
 	remote, decode := s.blockViews.remote != nil, s.blockViews.decode
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -197,7 +210,7 @@ func (s *Session) pluginPreview(lang, code string) *previewEntry {
 	if r.Render == nil || len(code) > blockview.MaxCode || code == "" {
 		return nil
 	}
-	return s.lookupPreview(r.ID+blockview.CodeKey(lang, code), func(ctx context.Context) *blockview.View { return r.Render(ctx, code) })
+	return s.lookupPreview(r.ID+blockview.CodeKey(lang, code), r.NativeTitle != "", func(ctx context.Context) *blockview.View { return r.Render(ctx, code) })
 }
 
 func remoteImageKey(src string) string {
@@ -222,7 +235,7 @@ func (s *Session) remoteImagePending(src string) bool {
 func (s *Session) remoteImage(src string) (ui.ImageSource, bool) {
 	fetch := s.blockViews.remote
 	key := remoteImageKey(src)
-	e := s.lookupPreview(key, func(ctx context.Context) *blockview.View {
+	e := s.lookupPreview(key, false, func(ctx context.Context) *blockview.View {
 		if isDataImageURI(src) {
 			raw, mime, err := decodeDataURIImageBytes(src)
 			if err != nil {
@@ -308,16 +321,34 @@ func (s *Session) renderPluginPreview(c *ui.Context, idx int, b *model.Block, e 
 					paintCollabPreviewRow(p, r, rowPeers, pal, now)
 				})
 			}
+			if row.ValueStart > 0 && row.Line > 0 && row.Line <= len(lines) && !readOnly {
+				line := lines[row.Line-1]
+				el.Children(func() {
+					ui.Text(c, row.Label).FontSize(s.scale(theme.FontBody)).TextColor(pal.Text).Shrink(1).MinWidth(0)
+					value := row.Value
+					frame, in := bui.TextInput(c, &value, bui.TextInputOptions{ID: id + "-field", Label: row.Label})
+					frame.Grow(1).Shrink(1).MinWidth(0)
+					if in.Focused() {
+						s.frameTabChildFocused = true
+					}
+					if in.Changed() && value != row.Value && row.ValueStart <= len(line) {
+						lines[row.Line-1] = line[:row.ValueStart] + value
+						off := len([]rune(strings.Join(lines[:row.Line], "\n")))
+						s.applyBlockTextEdit(idx, strings.Join(lines, "\n"), off)
+					}
+				})
+				continue
+			}
 			if row.Line > 0 && !readOnly {
 				el.Cursor(ui.CursorPointer)
 			}
 			el.Children(func() {
 				ui.Text(c, row.Label).FontSize(s.scale(theme.FontBody)).TextColor(pal.Text).Grow(1).Shrink(1).MinWidth(0)
 				value := row.Value
-				if row.Line > 0 && row.Line <= len(lines) && value == "" {
+				if row.Line > 0 && row.Line <= len(lines) && value == "" && row.ValueStart == 0 {
 					value = lines[row.Line-1]
 				}
-				if value != "" && value != row.Label {
+				if value != "" && (value != row.Label || row.ValueStart > 0) {
 					ui.Text(c, value).FontSize(s.scale(theme.FontBody)).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0)
 				}
 			})

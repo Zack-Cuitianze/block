@@ -6,6 +6,8 @@
 
 | 用户需求 | 首选实现 | 限制与替代 |
 | --- | --- | --- |
+| 清单、字段、卡片 | `block_types` | [原生块模板](templates/06-contributes-recipes.md#block-types-会议清单) |
+| 用内置表格打开文本格式 | `file_viewers` | [原生表格](templates/04-large-file-viewer.md) |
 | 让 AI 找到并操作新插件 | `ai.capabilities` 描述用途与副作用 | 指向可见 `commands` 的 ID，或用 `entry: "settings"` 引导用户。声明不会授权执行 |
 | 现成的同步、标签、协作 | `catalog` 查 ID | `run_plugin_command` 仅请求 `available_commands` 中的命令，等待用户点击。设置动作如 `sync_now` 用 `open_plugin_settings` 后手动触发 |
 | 设置表单、常驻助手、树下卡片 | `settings_page` + `UIPage`、`panels`、`sidebar_sections` | 表单改动触发 `plugin.render`，按钮和自动保存走 `plugin.action` |

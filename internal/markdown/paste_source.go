@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,8 +26,18 @@ func ParseSourcePaste(raw string) *model.Doc {
 	if doc.References != nil {
 		return doc
 	}
+	if indexHTMLMarker(src, "<pre") >= 0 || indexHTMLMarker(src, "<ol") >= 0 {
+		for _, b := range doc.Blocks {
+			if b.Kind == model.BlockCode || b.Kind.IsList() {
+				return doc
+			}
+		}
+	}
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
+		if b.FootnoteDefinition() != "" {
+			return doc
+		}
 		switch b.Kind {
 		case model.BlockTable, model.BlockRawHTML:
 			return doc
@@ -77,6 +88,144 @@ func protectMarkdownExample(src string) string {
 	return fence + first[width:] + "\n" + body + fence + "\n"
 }
 
+// Only visit parsed markers. Code, escaped examples and ordinary links to
+// headings must never participate in footnote copying or renumbering.
+func visitFootnotes(blocks []model.Block, visit func(*model.Block, *model.Span)) {
+	for i := range blocks {
+		b := &blocks[i]
+		walk := func(spans []model.Span) {
+			for j := range spans {
+				if spans[j].Footnote {
+					visit(b, &spans[j])
+				}
+			}
+		}
+		walk(b.Spans)
+		if b.Table != nil {
+			for _, row := range b.Table.Rows {
+				for j := range row {
+					walk(row[j].Spans)
+				}
+			}
+		}
+	}
+}
+
+// Include only definitions reachable from the selected text, in order
+// of first use. A definition may itself refer to another footnote.
+func CopyFootnotes(src *model.Doc, selection []model.Block) []model.Block {
+	var queue []string
+	seen := make(map[string]bool)
+	collect := func(_ *model.Block, sp *model.Span) {
+		if label := sp.FootnoteLabel(); label != "" && !seen[label] && strings.HasPrefix(sp.Link, "#fn-") {
+			seen[label] = true
+			queue = append(queue, label)
+		}
+	}
+	for i := range selection {
+		if label := selection[i].FootnoteDefinition(); label != "" {
+			seen[label] = true
+		}
+	}
+	visitFootnotes(selection, collect)
+	if len(queue) == 0 {
+		return selection
+	}
+	defs := make(map[string]*model.Block)
+	for i := range src.Blocks {
+		if label := src.Blocks[i].FootnoteDefinition(); label != "" && defs[label] == nil {
+			defs[label] = &src.Blocks[i]
+		}
+	}
+	for i := 0; i < len(queue); i++ {
+		if def := defs[queue[i]]; def != nil {
+			cp := def.Clone()
+			cp.ID = model.NewBlockID()
+			selection = append(selection, cp)
+			visitFootnotes(selection[len(selection)-1:], collect)
+		}
+	}
+	return selection
+}
+
+// Split a self-contained selection into its body and trailing footnotes.
+// The caller inserts the body at the caret and appends definitions to the
+// document in the same undo step.
+func MergePasteFootnotes(dst, pasted *model.Doc) []model.Block {
+	end := len(pasted.Blocks)
+	for end > 1 && pasted.Blocks[end-1].FootnoteDefinition() != "" {
+		end--
+	}
+	if end == len(pasted.Blocks) {
+		return nil
+	}
+	incoming := make(map[string]bool)
+	visitFootnotes(pasted.Blocks, func(_ *model.Block, sp *model.Span) {
+		if strings.HasPrefix(sp.Link, "#fn-") {
+			incoming[sp.FootnoteLabel()] = true
+		}
+	})
+	unique := make(map[string]bool)
+	for i := end; i < len(pasted.Blocks); i++ {
+		label := pasted.Blocks[i].FootnoteDefinition()
+		if !incoming[label] || unique[label] {
+			return nil
+		}
+		unique[label] = true
+	}
+	// Reserve dangling references too. Attaching a new definition to one
+	// of them would silently change text already in the destination.
+	reserved := make(map[string]bool)
+	existing := make(map[string]*model.Block)
+	visitFootnotes(dst.Blocks, func(b *model.Block, sp *model.Span) {
+		label := sp.FootnoteLabel()
+		reserved[label] = true
+		if b.FootnoteDefinition() == label && existing[label] == nil {
+			existing[label] = b
+		}
+	})
+	rename := make(map[string]string)
+	var notes []model.Block
+	for i := end; i < len(pasted.Blocks); i++ {
+		b := &pasted.Blocks[i]
+		label := b.FootnoteDefinition()
+		next := label
+		number, _ := strconv.Atoi(label)
+		// Nested references can have the same spelling but point to
+		// different notes in the two documents. Keep that chain together.
+		nested := slices.ContainsFunc(b.Spans[1:], func(sp model.Span) bool { return sp.Footnote })
+		for n := 2; reserved[next] || next != label && incoming[next]; n++ {
+			if old := existing[next]; old != nil && !nested && (next == label || !incoming[next]) && spansEqual(old.Spans[1:], b.Spans[1:]) {
+				break
+			}
+			next = label + "-" + strconv.Itoa(n)
+			if number > 0 {
+				next = strconv.Itoa(n)
+			}
+		}
+		if next != label {
+			rename[label] = next
+		}
+		if !reserved[next] {
+			notes = append(notes, *b)
+			reserved[next] = true
+		}
+	}
+	pasted.Blocks = pasted.Blocks[:end]
+	if len(rename) > 0 {
+		update := func(b *model.Block, sp *model.Span) {
+			if next := rename[sp.FootnoteLabel()]; next != "" {
+				marker := model.FootnoteMarker(next, strings.HasPrefix(sp.Link, "#fnref-"))
+				sp.Text, sp.Link = marker.Text, marker.Link
+				b.Dirty, b.CleanSource = true, ""
+			}
+		}
+		visitFootnotes(pasted.Blocks, update)
+		visitFootnotes(notes, update)
+	}
+	return notes
+}
+
 // MergePasteReferences gives pasted source lines their own range in the
 // immutable snapshot. Never mutate the destination or its undo snapshots.
 func MergePasteReferences(dst, pasted *model.Doc) bool {
@@ -85,13 +234,30 @@ func MergePasteReferences(dst, pasted *model.Doc) bool {
 	}
 	var base string
 	var hidden []int
+	var reuse map[string]bool
 	if dst.References != nil {
 		base = dst.References.Markdown
 		hidden = append(hidden, dst.References.Lines...)
+		// Copying another occurrence of the same link must keep the
+		// original binding. A visible, unused definition is not eligible.
+		reuse = make(map[string]bool)
+		baseLines := splitLinesInclusive(base)
+		incoming := collectCandidateRefDefsFromLines(pasted.References.Markdown, nil)
+		for _, n := range hidden {
+			label, def, _, ok := parseRefDefLines(baseLines[n-1:])
+			if _, seen := reuse[label]; ok && !seen {
+				reuse[label] = boundLabel(incoming, label, def.dest, def.title) != ""
+			}
+		}
 	} else {
 		base = SerializeMarkdown(dst)
 	}
 	if reserved := collectCandidateRefDefsFromLines(base, nil); len(reserved) > 0 {
+		for name, same := range reuse {
+			if same {
+				delete(reserved, name)
+			}
+		}
 		if !renamePastedReferences(pasted, reserved) {
 			return false
 		}
@@ -101,10 +267,27 @@ func MergePasteReferences(dst, pasted *model.Doc) bool {
 		pasted.Blocks[i].SourceLine += offset
 		pasted.Blocks[i].SourceEndLine += offset
 	}
-	for _, line := range pasted.References.Lines {
-		hidden = append(hidden, offset+line)
+	lines := splitLinesInclusive(pasted.References.Markdown)
+	for i := 0; i < len(pasted.References.Lines); {
+		line := pasted.References.Lines[i]
+		label, _, count, ok := parseRefDefLines(lines[line-1:])
+		if !ok {
+			return false
+		}
+		for j := range count {
+			if reuse[label] {
+				lines[line-1+j] = "\n"
+			} else {
+				hidden = append(hidden, offset+line+j)
+			}
+		}
+		i += count
 	}
-	pasted.References = &model.ReferenceSource{Markdown: base + "\n\n" + pasted.References.Markdown, Lines: hidden}
+	if dst.References != nil && len(hidden) == len(dst.References.Lines) {
+		pasted.References = dst.References
+	} else {
+		pasted.References = &model.ReferenceSource{Markdown: base + "\n\n" + strings.Join(lines, ""), Lines: hidden}
+	}
 	return true
 }
 

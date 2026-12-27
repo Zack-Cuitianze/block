@@ -6,6 +6,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"block/internal/blockview"
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
@@ -22,6 +23,7 @@ type SlashExtension struct {
 	Icon           icons.Icon
 	CustomIcon     func(*ui.Context, float32, theme.IconColors)
 	BeforeBuiltins bool
+	Block          *blockview.Fence
 	OnChoose       func(blockIdx int, triggerRect ui.Rect)
 }
 
@@ -35,7 +37,7 @@ func mergeSlashExtensions(builtins []blockMenuItem, extensions []SlashExtension)
 		}
 		for i := range extensions {
 			ext := &extensions[i]
-			if ext.BeforeBuiltins == before && ext.ID != "" && strings.TrimSpace(ext.Label) != "" && ext.OnChoose != nil {
+			if ext.BeforeBuiltins == before && ext.ID != "" && strings.TrimSpace(ext.Label) != "" && (ext.Block != nil || ext.OnChoose != nil) {
 				items = append(items, blockMenuItem{Kind: cmdExtension, Extension: ext, Label: ext.Label, Keywords: ext.Keywords, Hint: ext.Hint})
 			}
 		}
@@ -138,8 +140,19 @@ func (s *Session) executeSlashExtension(menu *blockMenuState, id string, trigger
 		return
 	}
 	for _, ext := range s.SlashExtensions() {
-		if ext.ID != id || strings.TrimSpace(ext.Label) == "" || ext.OnChoose == nil {
+		if ext.ID != id || strings.TrimSpace(ext.Label) == "" || (ext.Block == nil && ext.OnChoose == nil) {
 			continue
+		}
+		if block := ext.Block; block != nil {
+			// Replace the trigger and insert the template together, so one undo
+			// restores the original paragraph, including the search text.
+			s.changeBlock(idx, func(b *model.Block) {
+				b.Kind, b.Language, b.Code, b.Spans = model.BlockCode, block.Language, block.Code, nil
+				b.ShowSource = strings.TrimSpace(block.Code) == ""
+			})
+			delete(s.richInputs, b.ID)
+			s.FocusBlock(idx)
+			return
 		}
 		if menu.slashText != "" {
 			s.changeBlock(idx, func(b *model.Block) {

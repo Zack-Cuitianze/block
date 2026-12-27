@@ -6,6 +6,16 @@
 ---
 <!-- ai-guide:skip-end -->
 
+## 让自定义格式使用内置表格
+
+将下面的对象放入 `contributes.file_viewers`。每个 `.prices` 文件会按竖线分列。还可指定逗号、分号或制表符（`"\t"`）。省略 `editable` 时只读。无需 HTML、脚本入口或读写权限。启用编辑只允许用户操作表格，脚本访问仍需单独授权。
+
+```json
+{"id":"prices","title":{"zh":"价目表","en":"Prices"},"extensions":[".prices"],"renderer":"table","separator":"|","editable":true,"os_assoc":false}
+```
+
+## 使用离线网页查看器
+
 想让 Block 在标签页里打开任意自定义格式（如 docx、xlsx、epub、PDF、图片、音视频、3D 模型等，无论小文件还是 GB 级大文件），都照这份模板做；核心原则只有一条：**绝不把大文件 Base64 塞进 JS 内存，而是走同源 HTTP Range 流零拷贝直出**。
 
 本模板提供两种完整范例：

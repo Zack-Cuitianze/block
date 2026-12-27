@@ -17,21 +17,31 @@ This directory is the single source of truth for **Block** documentation, servin
 
 Tables with captions, merged cells or nested tables stay editable as HTML. Block keeps text after nested lists, intentional gaps in list numbering and the outer fence around Markdown examples. Simple tables remain directly editable.
 
-To update every `[guide][source]` link, edit `[source]: https://example.org` in Source. A title can follow the URL or appear on the next line. If a label is defined more than once, the first definition supplies the link and later definitions stay in the note. When you paste into an existing note, conflicting labels get a numeric suffix to keep existing links intact. Copying only part of a note may convert references to self-contained inline links.
+To update every `[guide][source]` link, edit `[source]: https://example.org` in Source. A title can follow the URL or appear on the next line. If a label is defined more than once, the first definition supplies the link and later definitions stay in the note. When you paste into an existing note, conflicting labels get a numeric suffix to keep existing links intact. Copying a selection keeps its references and their definitions.
+
+Type `/h4`, `/h5` or `/h6` to add a heading. Write `text[^1]` and a separate `[^1]: Details` paragraph. While editing, hold ⌘ or Ctrl and click the superscript or footnote number to jump between them.
+
+### Text encoding and custom extensions
+
+The quick editor opens GBK and BOM-less UTF-16 LE and BE files and preserves the encoding when saving. Short files can be ambiguous. If text looks wrong, use **Page actions → Reopen with encoding** for the current tab. Files with extensions registered by a language plugin can be dropped onto the sidebar and opened with syntax highlighting.
 
 ### CSV and TSV files
 
 Standalone `.csv` and `.tsv` files open as tables. Double-click or press Enter to edit a cell, or type to overwrite it. Enter saves, Shift+Enter inserts a line break, and Esc cancels. Insert or delete rows and columns from the toolbar or context menu. Drag to select a range to copy, cut, paste or clear. Right-click a column heading to edit its name.
 
-Drag a row handle or column heading to reorder the file. Clicking a heading sorts the view only. Restore the original order to drag rows again. Press ⌘F or Ctrl+F to find and replace cells. Turn off **First row as header** to include the first row. Table and Source share undo and redo.
+Drag a row handle or column heading to reorder the file. Clicking a heading sorts the view only. Restore the original order to drag rows again. Press ⌘F or Ctrl+F to find and replace cells. The header is included by default. Table and Source share undo and redo.
 
-CSV uses commas and TSV uses tabs. Quoted fields can contain separators, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 separators. CSV code blocks and plugin viewers retain their own preview rules.
+Block detects commas, tabs, semicolons and pipes. Override the separator in the toolbar if needed. The choice is remembered per file. Quoted fields can contain separators, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 separators. CSV code blocks and plugin viewers retain their own preview rules.
 
 ### Excel workbooks
 
 Open an `.xlsx` file and select a sheet by name. A picker replaces the tabs when they do not fit. Choose **+**, enter a name and press Enter to add a sheet. Double-click a cell to edit, press Enter to save or Esc to cancel. Each sheet keeps its selection and undo history. If another app changes the file, Block keeps local edits and stops the overwrite.
 
-Hidden sheets and values in hidden rows and columns stay out of view. Protected sheets and formulas are read-only. Edit a merged range at its top-left cell. Keep the existing date and currency formats. In a percentage cell, both `9` and `9%` mean 9%. Editing data clears cached results so Excel can recalculate on open. Use Excel to add formulas, change the sheet structure or work with legacy `.xls` files.
+Hidden sheets, rows and columns stay out of view. Protected sheets are read-only. Edit a merged range at its top-left cell. Click the pencil to rename or the trash button to delete a sheet after confirmation. The last visible sheet and sheets still referenced by formulas cannot be deleted.
+
+Type a common formula like `=SUM(B2:B5)` to see the result. Double-click to edit the expression. Currency, percentage and date formatting updates immediately. In a percentage cell, `9` and `9%` both mean 9%. Some formulas require recalculation in Excel. After cell edits, Block clears stale formula results and asks Excel to recalculate on open. Tools that read only cached results may show blanks until then.
+
+Browse legacy `.xls` sheets and choose **Save as XLSX** to edit a copy. The original stays intact. The copy carries values, cached results, basic formats and merges. Original formulas and macros do not transfer.
 
 The workbook limit is 16 MiB and 96 MiB uncompressed. The table limits above apply to each sheet. Enabled viewer plugins for this format take precedence. CSV and TSV remain single tables.
 

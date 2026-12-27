@@ -77,13 +77,15 @@ func (ic FileViewerIcon) MarshalJSON() ([]byte, error) {
 	return []byte("null"), nil
 }
 
-// FileViewerContrib declares a plugin-provided per-tab offline WebView file
-// viewer (and optional editor) bound to one or more file extensions.
+// FileViewerContrib chooses an offline WebView or Block's table editor.
+// A native table declaration never gives plugin code access to file bytes.
 type FileViewerContrib struct {
 	ID         string          `json:"id"`
 	Title      LocalizedText   `json:"title"`
 	Extensions []string        `json:"extensions"`
-	Entry      string          `json:"entry"`
+	Entry      string          `json:"entry,omitempty"`
+	Renderer   string          `json:"renderer,omitempty"`
+	Separator  string          `json:"separator,omitempty"`
 	Icon       *FileViewerIcon `json:"icon,omitempty"`
 	Editable   bool            `json:"editable,omitempty"`
 	OSAssoc    *bool           `json:"os_assoc,omitempty"`
@@ -197,13 +199,32 @@ func validateFileViewerContribWithOptions(fv FileViewerContrib, opts ValidateOpt
 		if !isSafeAssocExtension("." + bare) {
 			return warn, fmt.Errorf("contributes.file_viewers %q forbids unsafe system extension %q", fv.ID, "."+bare)
 		}
+		if fv.Renderer == "table" {
+			p := "data." + bare
+			if files.IsMarkdown(p) || files.IsHTMLPath(p) || files.IsImagePath(p) || files.IsSVGPath(p) ||
+				files.IsPDFPath(p) || files.IsAudioPath(p) || files.IsVideoPath(p) || bare == "xls" || bare == "xlsx" {
+				return warn, fmt.Errorf("table viewer %q requires delimited text, not .%s", fv.ID, bare)
+			}
+		}
 		if _, dup := seenExt[bare]; dup {
 			return warn, fmt.Errorf("contributes.file_viewers %q duplicates extension %q", fv.ID, "."+bare)
 		}
 		seenExt[bare] = struct{}{}
 	}
-	if _, err := validateFileViewerEntryPath(fv.Entry); err != nil {
-		return warn, fmt.Errorf("contributes.file_viewers %q: %w", fv.ID, err)
+	switch fv.Renderer {
+	case "table":
+		if fv.Entry != "" || len(fv.Separator) != 1 || !strings.Contains(",;|\t", fv.Separator) {
+			return warn, fmt.Errorf("table viewer %q requires a comma, semicolon, pipe or tab separator and no entry", fv.ID)
+		}
+	case "", "web":
+		if fv.Separator != "" {
+			return warn, fmt.Errorf("contributes.file_viewers %q: separator requires renderer table", fv.ID)
+		}
+		if _, err := validateFileViewerEntryPath(fv.Entry); err != nil {
+			return warn, fmt.Errorf("contributes.file_viewers %q: %w", fv.ID, err)
+		}
+	default:
+		return warn, fmt.Errorf("contributes.file_viewers %q: unknown renderer %q", fv.ID, fv.Renderer)
 	}
 	if fv.Icon != nil {
 		hasRef := strings.TrimSpace(fv.Icon.Ref) != ""
@@ -227,7 +248,25 @@ func validateFileViewerContribWithOptions(fv FileViewerContrib, opts ValidateOpt
 	return warn, nil
 }
 
-// ValidatePluginFileViewers verifies that every file_viewer entry exists inside
+func (fv FileViewerContrib) checkedEntry(root *os.Root) (string, error) {
+	if err := validateFileViewerContrib(fv); err != nil {
+		return "", err
+	}
+	if fv.Renderer == "table" {
+		return "", nil
+	}
+	clean, err := validateFileViewerEntryPath(fv.Entry)
+	if err != nil {
+		return "", err
+	}
+	f, _, err := openPluginFile(root, clean)
+	if err != nil {
+		return "", fmt.Errorf("file_viewers %q entry %s: %w", fv.ID, clean, err)
+	}
+	return clean, f.Close()
+}
+
+// ValidatePluginFileViewers verifies that every WebView entry exists inside
 // a real non-symlink web/ directory. Offline isolation is enforced by WebView
 // CSP and ContentRules rather than raw byte scanning.
 func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
@@ -240,6 +279,16 @@ func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
 	}
 	defer root.Close()
 
+	web := false
+	for _, fv := range m.Contributes.FileViewers {
+		if _, err := fv.checkedEntry(root); err != nil {
+			return err
+		}
+		web = web || fv.Renderer != "table"
+	}
+	if !web {
+		return nil
+	}
 	webInfo, err := root.Lstat("web")
 	if err != nil {
 		return fmt.Errorf("file_viewers web directory: %w", err)
@@ -270,20 +319,6 @@ func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
 		return err
 	}
 
-	for _, fv := range m.Contributes.FileViewers {
-		if err := validateFileViewerContrib(fv); err != nil {
-			return err
-		}
-		clean, err := validateFileViewerEntryPath(fv.Entry)
-		if err != nil {
-			return fmt.Errorf("file_viewers %q: %w", fv.ID, err)
-		}
-		f, _, err := openPluginFile(root, clean)
-		if err != nil {
-			return fmt.Errorf("file_viewers %q entry %s: %w", fv.ID, clean, err)
-		}
-		_ = f.Close()
-	}
 	return nil
 }
 
@@ -331,11 +366,11 @@ func newFileViewerSnapshot() *fileViewerSnapshot {
 }
 
 var (
-	activeFileViewersMu     sync.Mutex
-	activeFileViewersSnap   atomic.Pointer[fileViewerSnapshot]
-	activeFileViewersGen    atomic.Uint64
-	activeFileViewerExtGen  atomic.Uint64
-	activeFileViewerExtKey  string
+	activeFileViewersMu    sync.Mutex
+	activeFileViewersSnap  atomic.Pointer[fileViewerSnapshot]
+	activeFileViewersGen   atomic.Uint64
+	activeFileViewerExtGen atomic.Uint64
+	activeFileViewerExtKey string
 )
 
 func fileViewerExtensionsKey(snap *fileViewerSnapshot) string {
@@ -394,19 +429,10 @@ func SyncActiveFileViewers(installed []InstalledApp) {
 			continue
 		}
 		for _, fv := range app.Manifest.Contributes.FileViewers {
-			if err := validateFileViewerContrib(fv); err != nil {
-				continue
-			}
-			cleanEntry, err := validateFileViewerEntryPath(fv.Entry)
+			cleanEntry, err := fv.checkedEntry(root)
 			if err != nil {
 				continue
 			}
-			f, _, err := openPluginFile(root, cleanEntry)
-			if err != nil {
-				continue
-			}
-			_ = f.Close()
-
 			exts := fv.NormalizedExtensions()
 			if len(exts) == 0 {
 				continue
@@ -457,6 +483,10 @@ func SyncActiveFileViewers(installed []InstalledApp) {
 				DefaultIcon:   defaultIcon,
 				Editable:      info.Editable,
 				Priority:      info.Priority,
+			}
+			if fv.Renderer == "table" {
+				spec.RendererKind = files.RendererSource
+				spec.TableSeparator = fv.Separator
 			}
 			toRegister = append(toRegister, regEntry{info: info, spec: spec})
 		}
@@ -536,6 +566,13 @@ func FileViewerExtensionsGeneration() uint64 {
 
 // ResolvePluginFileViewer looks up an active file viewer by pluginID and viewerID.
 func ResolvePluginFileViewer(pluginID, viewerID string) (PluginFileViewerInfo, bool) {
+	info, ok := activeViewerInfo(pluginID, viewerID)
+	// Native table registrations never provide a WebView entry, including
+	// when a previously open web viewer is replaced by a native one.
+	return info, ok && info.Entry != ""
+}
+
+func activeViewerInfo(pluginID, viewerID string) (PluginFileViewerInfo, bool) {
 	snap := activeFileViewersSnap.Load()
 	if snap == nil {
 		return PluginFileViewerInfo{}, false
@@ -560,7 +597,11 @@ func ResolvePluginFileViewerForPath(filePath string) (PluginFileViewerInfo, bool
 // ResolvePluginFileViewerIconSpec returns the optional custom DuoIconSpec
 // declared by the plugin file viewer handling filePath.
 func ResolvePluginFileViewerIconSpec(filePath string) (*DuoIconSpec, bool) {
-	info, ok := ResolvePluginFileViewerForPath(filePath)
+	spec, ok := files.MatchPath(filePath)
+	if !ok || spec.Source != files.FormatSourcePlugin || spec.ViewerID == "" {
+		return nil, false
+	}
+	info, ok := activeViewerInfo(spec.PluginID, spec.ViewerID)
 	if !ok || info.Icon == nil || info.Icon.Spec == nil {
 		return nil, false
 	}

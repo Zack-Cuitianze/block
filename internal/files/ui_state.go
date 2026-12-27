@@ -71,6 +71,7 @@ type NoteViewState struct {
 	CodeShowSource map[string]bool             `json:"code_show_source,omitempty"`
 	ScrollY        float32                     `json:"scroll_y,omitempty"`
 	SourceMode     bool                        `json:"source_mode,omitempty"`
+	CSVSeparator   string                      `json:"csv_separator,omitempty"`
 
 	// Standalone non-Markdown file tab state (image / SVG / HTML / PDF).
 	Zoom        float32 `json:"zoom,omitempty"`
@@ -203,14 +204,15 @@ func cloneMindMapViewState(m MindMapViewState) MindMapViewState {
 
 func cloneNoteViewState(st NoteViewState) NoteViewState {
 	out := NoteViewState{
-		ScrollY:     st.ScrollY,
-		SourceMode:  st.SourceMode,
-		Zoom:        st.Zoom,
-		ZoomFit:     cloneBoolPtr(st.ZoomFit),
-		PDFPage:     st.PDFPage,
-		PDFScroll:   st.PDFScroll,
-		PDFZoomMode: st.PDFZoomMode,
-		UpdatedAt:   st.UpdatedAt,
+		ScrollY:      st.ScrollY,
+		SourceMode:   st.SourceMode,
+		CSVSeparator: st.CSVSeparator,
+		Zoom:         st.Zoom,
+		ZoomFit:      cloneBoolPtr(st.ZoomFit),
+		PDFPage:      st.PDFPage,
+		PDFScroll:    st.PDFScroll,
+		PDFZoomMode:  st.PDFZoomMode,
+		UpdatedAt:    st.UpdatedAt,
 	}
 	if len(st.Embeds) > 0 {
 		out.Embeds = make(map[string]EmbedViewState, len(st.Embeds))
@@ -312,6 +314,11 @@ func sanitizeNoteViewState(st *NoteViewState) {
 	}
 	st.PDFScroll = sanitizeNonNegFloat32(st.PDFScroll)
 	st.PDFZoomMode = strings.TrimSpace(st.PDFZoomMode)
+	switch st.CSVSeparator {
+	case ",", "\t", ";", "|":
+	default:
+		st.CSVSeparator = ""
+	}
 
 	if len(st.Embeds) > 0 {
 		cleanEmbeds := make(map[string]EmbedViewState, len(st.Embeds))
@@ -416,6 +423,7 @@ func isNoteViewStateEmpty(st NoteViewState) bool {
 		len(st.CodeShowSource) == 0 &&
 		st.ScrollY == 0 &&
 		!st.SourceMode &&
+		st.CSVSeparator == "" &&
 		st.Zoom == 0 &&
 		st.ZoomFit == nil &&
 		st.PDFPage == 0 &&
@@ -438,7 +446,7 @@ func boolPtrEqual(a, b *bool) bool {
 }
 
 func noteViewStateEqual(a, b NoteViewState) bool {
-	if a.ScrollY != b.ScrollY || a.SourceMode != b.SourceMode ||
+	if a.ScrollY != b.ScrollY || a.SourceMode != b.SourceMode || a.CSVSeparator != b.CSVSeparator ||
 		a.Zoom != b.Zoom || !boolPtrEqual(a.ZoomFit, b.ZoomFit) ||
 		a.PDFPage != b.PDFPage || a.PDFScroll != b.PDFScroll || a.PDFZoomMode != b.PDFZoomMode {
 		return false

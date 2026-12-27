@@ -56,6 +56,16 @@ func (s *Supervisor) publishDisplayPreferences(p *displayPreferences) {
 		}
 	}
 	s.display.Store(p)
+	s.contributionEpoch.Add(1)
+}
+
+// ContributionRevision lets open menus detect changes without enumerating plugins
+// on each frame or rebuilding when unrelated plugin views request a redraw.
+func (s *Supervisor) ContributionRevision() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.contributionEpoch.Load()
 }
 
 func (s *Supervisor) hidden(plugin, kind, id string) bool {
@@ -127,6 +137,9 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			}
 			for _, v := range c.FileIcons {
 				add("file_icons", v.ID, v.Title.Resolve(loc))
+			}
+			for _, v := range c.BlockTypes {
+				add("block_types", v.ID, v.Title.Resolve(loc))
 			}
 			for _, v := range c.BlockDecorators {
 				add("decorators", v.ID, v.Language)
@@ -465,6 +478,7 @@ func (p *displayPreferences) visibleContributions(plugin string, src *Contribute
 	c.SettingsSections = visibleItems(p, plugin, "settings", c.SettingsSections, func(v SettingsSectionContrib) string { return v.ID })
 	c.FileBadges = visibleItems(p, plugin, "badges", c.FileBadges, func(v FileBadgeContrib) string { return v.ID })
 	c.FileIcons = visibleItems(p, plugin, "file_icons", c.FileIcons, func(v FileIconPackContrib) string { return v.ID })
+	c.BlockTypes = visibleItems(p, plugin, "block_types", c.BlockTypes, func(v BlockTypeContrib) string { return v.ID })
 	c.BlockDecorators = visibleItems(p, plugin, "decorators", c.BlockDecorators, func(v BlockDecoratorContrib) string { return v.ID })
 	c.Commands = visibleItems(p, plugin, "commands", c.Commands, func(v CommandContrib) string { return v.ID })
 	menuID := func(v MenuContrib) string { return v.ID }
@@ -501,6 +515,8 @@ func (s *Supervisor) providerContribs(kind string) []InstalledApp {
 		switch kind {
 		case "file_icons":
 			return len(c.FileIcons) > 0
+		case "block_types":
+			return len(c.BlockTypes) > 0
 		case "decorators":
 			return len(c.BlockDecorators) > 0
 		case "backdrops":

@@ -189,6 +189,7 @@ const (
 	TextEncodingUTF8 TextEncoding = iota
 	TextEncodingUTF16LE
 	TextEncodingUTF16BE
+	TextEncodingGBK
 )
 
 type SourceFile struct {
@@ -212,6 +213,8 @@ type ClassifiedFile struct {
 	PreviewBytes []byte      // Bounded regular-file preview bytes for OpenKindPreview (SVG or raster image)
 	Reason       string      // For OpenKindBlocked
 	RawSize      int64
+
+	UncertainEncoding bool // Let the user select a byte order for ambiguous text.
 }
 
 // VerifiedFileTarget records the verified filesystem identity and optional os.Root

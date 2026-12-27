@@ -251,6 +251,10 @@ func (s *Session) JumpToHeadingAnchor(anchor string) {
 	if dec, err := url.PathUnescape(anchor); err == nil {
 		anchor = dec
 	}
+	footnote := strings.HasPrefix(anchor, "fn-") || strings.HasPrefix(anchor, "fnref-")
+	if footnote && s.jumpToFootnote(anchor) {
+		return
+	}
 	want := headingAnchorKey(anchor)
 	if want == "" {
 		s.JumpToBlock(0)
@@ -263,8 +267,45 @@ func (s *Session) JumpToHeadingAnchor(anchor string) {
 		}
 	}
 	if s.onNotify != nil {
-		s.onNotify(theme.Tr("没有找到链接指向的标题", "The linked heading was not found"), "warning")
+		if footnote {
+			s.onNotify(theme.Tr("没有找到对应的脚注或引用", "Footnote or reference not found"), "warning")
+		} else {
+			s.onNotify(theme.Tr("没有找到链接指向的标题", "The linked heading was not found"), "warning")
+		}
 	}
+}
+
+func (s *Session) jumpToFootnote(anchor string) bool {
+	if s.doc == nil {
+		return false
+	}
+	find := func(block, row, col int, spans []model.Span) bool {
+		offset := 0
+		for _, sp := range spans {
+			end := offset + utf8.RuneCountInString(sp.Text)
+			if sp.Footnote && sp.FootnoteAnchor() == anchor {
+				return s.jumpToRange(block, row, col, offset, end)
+			}
+			offset = end
+		}
+		return false
+	}
+	for i := range s.doc.Blocks {
+		b := &s.doc.Blocks[i]
+		if find(i, -1, -1, b.Spans) {
+			return true
+		}
+		if b.Table != nil {
+			for r, row := range b.Table.Rows {
+				for c, cell := range row {
+					if find(i, r, c, cell.Spans) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func headingAnchorKey(text string) string {

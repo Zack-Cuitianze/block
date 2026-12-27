@@ -15,7 +15,7 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **88** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **95** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
@@ -25,6 +25,8 @@
 | `host.ai.status` | `ai:complete` | 查询宿主 AI 的启用状态、就绪状态、当前协议、模型名与多模态/流式/工具能力。 | [详情](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 按需读取系统剪贴板中的纯文本、富文本 HTML、Markdown 或图片。 | [详情](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 向系统剪贴板写入纯文本、富文本 HTML（自动配纯文本兜底）、Markdown 或图片。 | [详情](#host-clipboard-write) |
+| `host.commands.execute` | `commands:execute` + 前台用户操作 | 在用户触发的操作中执行一条允许的命令，等到命令完成。 | [详情](#host-commands-execute) |
+| `host.commands.list` | `commands:execute` | 列出可调用的内置命令和其他插件主动开放的可见命令。 | [详情](#host-commands-list) |
 | `host.crypto.decrypt` | 无需权限 | 使用 AES-256-GCM 解密并校验认证标签。 | [详情](#host-crypto-decrypt) |
 | `host.crypto.derive_key` | 无需权限 | 使用 PBKDF2-SHA256 或 HKDF-SHA256 派生对称密钥。 | [详情](#host-crypto-derive-key) |
 | `host.crypto.encrypt` | 无需权限 | 使用 AES-256-GCM 认证加密明文（随机 nonce 由宿主强制生成）。 | [详情](#host-crypto-encrypt) |
@@ -32,8 +34,8 @@
 | `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。 | [详情](#host-crypto-hmac) |
 | `host.crypto.random_bytes` | 无需权限 | 使用系统安全随机源生成指定长度的随机字节。 | [详情](#host-crypto-random-bytes) |
 | `host.crypto.random_uuid` | 无需权限 | 生成随机 RFC 4122 v4 UUID。 | [详情](#host-crypto-random-uuid) |
-| `host.editor.insert` | `editor:write` | 在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。 | [详情](#host-editor-insert) |
-| `host.editor.selection` | `editor:read` | 读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。 | [详情](#host-editor-selection) |
+| `host.editor.insert` | `editor:write` | 在笔记中插入原生块，或修改当前源码和表格选区。 | [详情](#host-editor-insert) |
+| `host.editor.selection` | `editor:read` | 读取当前 Markdown 正文、源码或表格选区。 | [详情](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + 程序须在 `manifest.exec_allowlist` | 无 Shell 运行白名单命令行程序并捕获输出。 | [详情](#host-exec-run) |
 | `host.fs.atomic_swap` | `system:fs` | 交换同一目录下两个授权文件的内容。 | [详情](#host-fs-atomic-swap) |
 | `host.fs.copy` | `system:fs` | 宿主机流式原子复制普通文件（不经过 Wasm 内存）。 | [详情](#host-fs-copy) |
@@ -51,6 +53,9 @@
 | `host.http.request` | `network`（受 `network_domains` 约束；文件流转另需 `system:fs`） | 由宿主代发 HTTP(S) 请求，支持文件流式上传与落盘。 | [详情](#host-http-request) |
 | `host.log` | 无需权限 | 追加结构化诊断日志到宿主 logs/block.log。 | [详情](#host-log) |
 | `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标的文字、提示与动态菜单项。 | [详情](#host-menubar-set) |
+| `host.mindmap.layout` | `editor:read` + `editor:write` + 前台用户操作 | 更改当前画布页的布局，记录撤销并返回新快照。 | [详情](#host-mindmap-layout) |
+| `host.mindmap.select` | `editor:read` + `editor:write` + 前台用户操作 | 更新活动导图的选区并返回新快照，不修改文件。 | [详情](#host-mindmap-select) |
+| `host.mindmap.selection` | `editor:read`（读取未选中节点文字另需 `notes:read`） | 读取当前内嵌或全屏思维导图画布的选区和布局。 | [详情](#host-mindmap-selection) |
 | `host.notebooks.data_dir` | `notes:read` | 获取或创建指定笔记本在插件 data_dir 下的专属目录。 | [详情](#host-notebooks-data-dir) |
 | `host.notebooks.list` | `notes:read` | 列举已知笔记本的 ID、路径、根身份与激活状态。 | [详情](#host-notebooks-list) |
 | `host.notes.active` | `notes:read` | 获取当前活动标签的笔记本相对路径。 | [详情](#host-notes-active) |
@@ -91,6 +96,8 @@
 | `host.system.reveal` | `system:open`（笔记本内需 `notes:read`，下载目录外需 `system:fs`）+ 窗口聚焦 | 在系统文件管理器中高亮定位笔记本、下载或已授权文件。 | [详情](#host-system-reveal) |
 | `host.system.save_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生保存位置或目录选择框。 | [详情](#host-system-save-dialog) |
 | `host.system.trash` | `system:trash` + `notes:write` + 用户交互动作且窗口聚焦 | 经系统原生确认框后将笔记本内普通文件移入回收站。 | [详情](#host-system-trash) |
+| `host.table.edit` | `table:read` + `table:write` + 前台用户操作 | 改写一个矩形区域，或插入、删除单行或单列并保存。 | [详情](#host-table-edit) |
+| `host.table.read` | `table:read` + 前台用户操作 | 读取活动表格的单元格或矩形区域。 | [详情](#host-table-read) |
 | `host.titlebar.set_button` | `ui:titlebar`（默认放行，免声明）+ `contributes.titlebar_buttons` | 更新顶栏扩展按钮的角标文字与激活高亮态。 | [详情](#host-titlebar-set-button) |
 | `host.ui.backdrop` | `ui:appearance`（默认放行，免声明） | 读取当前持久化的编辑区或全屏矢量/纸纹背景状态。 | [详情](#host-ui-backdrop) |
 | `host.ui.clear_background_error` | 无需权限 | 清除指定或全部插件后台错误告警。 | [详情](#host-ui-clear-background-error) |
@@ -342,6 +349,48 @@ const { text, html, available_formats } = callHost("host.clipboard.read", { incl
 callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p>" });
 ```
 
+### `host.commands.*`
+
+#### `host.commands.execute`
+
+在用户触发的操作中执行一条允许的命令，等到命令完成。
+
+权限与前置条件：`commands:execute` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `command_id` | `string` | ✓ | 使用 host.commands.list 返回的可用命令 ID。 |
+| `plugin_id` | `string` |  | 内置命令省略此项，调用其他插件时使用列表里的 plugin_id。 |
+
+返回：`{ ok: true }`
+
+- 跨插件调用只传 context.source = "plugin" 和 caller_plugin_id。目标不继承用户交互授权，不能继续调用命令。宿主不转交参数、路径、选区、命令结果中的消息和剪贴板操作。
+- 目标的敏感权限只能是调用方也有的 notes:read、notes:write、notes:path、editor:read、editor:write、commands:execute。拒绝自调用、隐藏或不可用命令。目标繁忙报 -32006，不排队。跨插件最多 15 秒，仍受调用方剩余时间限制。
+
+```js
+callHost("host.commands.execute", { command_id: "find" });
+callHost("host.commands.execute", { plugin_id: "my-tool", command_id: "refresh" });
+```
+
+#### `host.commands.list`
+
+列出可调用的内置命令和其他插件主动开放的可见命令。
+
+权限与前置条件：`commands:execute`
+
+参数：无（传 `{}`）
+
+返回：`{ commands: Array<{ plugin_id?: string; command_id: string; title: string; available: boolean; reason?: string }> }`
+
+- 检查 host_commands。commands:execute 需要用户授权，注册菜单的 ui:commands 不授予执行权。available 为 false 时查看 reason，执行时再次检查。
+- 内置命令没有 plugin_id，支持 toggle_sidebar、command_palette、find、zoom_in、zoom_out、zoom_reset。其他插件须在 contributes.commands 对应项声明 allow_plugin_calls: true。隐藏、禁用、未开放和自己的命令不列出。
+
+```js
+const { commands } = callHost("host.commands.list", {});
+```
+
 ### `host.crypto.*`
 
 #### `host.crypto.decrypt`
@@ -514,7 +563,7 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 
 #### `host.editor.insert`
 
-在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。
+在笔记中插入原生块，或修改当前源码和表格选区。
 
 权限与前置条件：`editor:write`
 
@@ -522,8 +571,8 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `text` | `string` | ✓ | 必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。 |
-| `expected_selection` | `string` |  | 传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串时仅 slash_menu 命令自动校验触发时的插入位置。旧宿主缺少令牌时请只展示生成结果。 |
+| `text` | `string` | ✓ | 必填字符串，上限 4 MiB。源码按原文写入，表格单格传字符串，多格传形状完全一致的 TSV。 |
+| `expected_selection` | `string` |  | 使用上次读取的 selection_token。源码和表格必须有令牌，斜杠和文件右键命令可使用触发时绑定的令牌。目标变化报 -32006。 |
 | `note` | `string` |  | 目标笔记相对路径；省略时默认指向触发当前命令的笔记。 |
 | `mode` | `"replace" \| "insert"` |  | 默认 "replace" 替换选区；"insert" 折叠到选区末尾插入。 |
 
@@ -541,14 +590,15 @@ if (sel.text && sel.selection_token) {
 
 #### `host.editor.selection`
 
-读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。
+读取当前 Markdown 正文、源码或表格选区。
 
 权限与前置条件：`editor:read`
 
 参数：无（传 `{}`）
 
-返回：`{ note: string; text: string; has_focus: boolean; selection_token: string }`
+返回：`{ kind: 'markdown' \| 'source' \| 'table'; note: string; text: string; has_focus: boolean; selection_token: string; read_only?: boolean; row?: number; column?: number; sheet?: string }`
 
+- 检查 file_editor。源码返回所选原文。表格单格直接返回显示值，多格按显示顺序组成 TSV。活动单元格的 row、column 按文件顺序从 1 起算。工作簿另有 sheet。
 - 异步改写前保存 selection_token，替换时作为 host.editor.insert 的 expected_selection 传回。没有令牌时只预览。
 - editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。
 
@@ -972,6 +1022,67 @@ callHost("host.log", { entries: [{ level: "info", event: "sync.done", detail: "3
 
 ```js
 callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title: "Recent upload", subtitle: "2m ago", command: "open_item", payload: "abc" }] });
+```
+
+### `host.mindmap.*`
+
+#### `host.mindmap.layout`
+
+更改当前画布页的布局，记录撤销并返回新快照。
+
+权限与前置条件：`editor:read` + `editor:write` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | 传回上次导图调用的 selection_token。会话、版本、活动导图、画布页或选区变化时重新读取。 |
+| `layout` | `"both" \| "right" \| "left" \| "timeline" \| "org"` | ✓ |  |
+
+返回：`{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- 写入 Markdown 导图元数据。草稿留在编辑器内，已有文件会尝试保存。只读、正在编辑或协作锁定时拒绝。选区过期或保存冲突报 -32006，请重新读取。
+
+```js
+const map = callHost("host.mindmap.selection", {});
+callHost("host.mindmap.layout", { expected_selection: map.selection_token, layout: "org" });
+```
+
+#### `host.mindmap.select`
+
+更新活动导图的选区并返回新快照，不修改文件。
+
+权限与前置条件：`editor:read` + `editor:write` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | 传回上次导图调用的 selection_token。会话、版本、活动导图、画布页或选区变化时重新读取。 |
+| `node_ids` | `number[]` | ✓ | 首项为主选。传 [] 清空。节点必须可见且不重复，否则整次拒绝。 |
+
+返回：`{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+```js
+const map = callHost("host.mindmap.selection", {});
+callHost("host.mindmap.select", { expected_selection: map.selection_token, node_ids: [map.nodes[0].id] });
+```
+
+#### `host.mindmap.selection`
+
+读取当前内嵌或全屏思维导图画布的选区和布局。
+
+权限与前置条件：`editor:read`（读取未选中节点文字另需 `notes:read`）
+
+参数：无（传 `{}`）
+
+返回：`{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- 检查 mindmap_selection。block 和 sheet 从 1 起算。nodes 按文档顺序列出未被折叠隐藏的节点，中心主题的 parent_id 为 0。只返回选中节点的 text，另有 notes:read 时可读笔记本内该画布的其他可见标题。
+- selected_ids 首项为主选，空数组表示未选。ID 只在当前画布快照内有效。无活动画布、源码或大纲视图报 -32005。
+
+```js
+const map = callHost("host.mindmap.selection", {});
 ```
 
 ### `host.notebooks.*`
@@ -1814,6 +1925,62 @@ callHost("host.system.open_url", { url: "https://example.com" });
 
 - 需要同时声明 system:trash 和 notes:write，且必须在用户交互动作中并保持窗口聚焦；用户取消报 -32007。
 - 移入回收站前会自动保存脏编辑器并在同卷暂存以保留原路径恢复信息。
+
+### `host.table.*`
+
+#### `host.table.edit`
+
+改写一个矩形区域，或插入、删除单行或单列并保存。
+
+权限与前置条件：`table:read` + `table:write` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column"` | ✓ | 插入位置在指定行或列之前。末尾追加时传总数加 1。 |
+| `expected_selection` | `string` | ✓ | 传入 host.table.read 的 selection_token。 |
+| `row` | `number` |  | 行操作和 set 必填，从 1 起算。 |
+| `column` | `number` |  | 列操作和 set 必填，从 1 起算。 |
+| `values` | `string[][]` |  | 仅 set 必填。矩形字符串数组，空串清空单元格。 |
+
+返回：`{ ok: true }`
+
+- 同时声明 table:read 和 table:write。仅前台用户操作可用，一次最多 4096 格，请求不超过 4 MiB。工作表、版本或选区变化报 -32006，请重新读取。不可编辑只读文件。
+- 增删行列适用于分隔文本和简单 XLSX。工作簿含公式、合并区域、隐藏行列或图表等结构时，增删行列返回 -32004，保留原文件。仍可用 set 修改可编辑单元格。
+
+```js
+const grid = callHost("host.table.read", {});
+if (!grid.read_only) callHost("host.table.edit", {
+  op: "set", row: grid.row, column: grid.column, values: [["42"]],
+  expected_selection: grid.selection_token
+});
+```
+
+#### `host.table.read`
+
+读取活动表格的单元格或矩形区域。
+
+权限与前置条件：`table:read` + 前台用户操作
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `row` | `number` |  | 首行。行列同时省略时从活动单元格开始。 |
+| `column` | `number` |  | 首列。行列按文件顺序从 1 起算，包含表头。 |
+| `rows` | `number` |  | 行数，默认 1。 |
+| `columns` | `number` |  | 列数，默认 1。 |
+| `expected_selection` | `string` |  | 续读时传回上次的 selection_token。 |
+
+返回：`{ sheet: string; row: number; column: number; row_count: number; column_count: number; has_header: boolean; read_only: boolean; values: string[][]; display: string[][]; selection_token: string }`
+
+- 检查 table_editor。用户触发命令后可读取 CSV、TSV、工作簿和原生插件表格。values 是编辑值，公式以 = 开头。display 是显示值。工作簿外 sheet 为空字符串。
+- row_count 和 column_count 为当前网格大小，包含空白格。一次最多 4096 格，编辑值和显示值合计不超过 4 MiB。
+
+```js
+const grid = callHost("host.table.read", {row: 1, column: 1, columns: 2});
+```
 
 ### `host.titlebar.*`
 

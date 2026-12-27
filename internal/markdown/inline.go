@@ -12,8 +12,20 @@ import (
 )
 
 type refDef struct {
+	label string
 	dest  string
 	title string
+}
+
+// A changed URL is an explicit edit. Only reuse a label while the original
+// destination and title are both still valid in the target document.
+func boundLabel(defs map[string]refDef, key, dest, title string) string {
+	if key != "" && dest != "" {
+		if d, ok := defs[key]; ok && d.dest == dest && d.title == title {
+			return d.label
+		}
+	}
+	return ""
 }
 
 type refSpanEdit struct {
@@ -50,6 +62,7 @@ type inlineStyle struct {
 	marks     model.Mark
 	link      string
 	linkTitle string
+	linkRef   string
 	fgColor   string
 	bgColor   string
 }
@@ -219,6 +232,7 @@ const (
 	tokText tokKind = iota
 	tokCode
 	tokMath
+	tokFootnote
 	tokImage
 	tokDelim
 	tokOpenStyle
@@ -700,7 +714,7 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 						text:     plainAlt,
 						tag:      title,
 						canOp:    altEmpty,
-						style:    inlineStyle{link: dest},
+						style:    inlineStyle{link: dest, linkRef: refKey},
 						srcStart: i,
 						srcEnd:   i + 1 + consumed,
 					})
@@ -717,8 +731,9 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 				if closeFn := strings.IndexByte(s[i+2:lastCB+1], ']'); closeFn > 0 {
 					fnLabel := s[i+2 : i+2+closeFn]
 					afterFn := i + 2 + closeFn + 1
-					if !strings.ContainsAny(fnLabel, " \t\r\n[]") && (afterFn >= n || s[afterFn] != '(') {
-						toks = append(toks, scratch.text(s[i:afterFn], i, afterFn))
+					if !inLink && htmlLinkDepth == 0 && !strings.ContainsAny(fnLabel, " \t\r\n[]") && (afterFn >= n || s[afterFn] != '(') {
+						definition := i == 0 && afterFn < n && s[afterFn] == ':'
+						toks = append(toks, &inlineTok{kind: tokFootnote, text: "[" + fnLabel + "]", canOp: definition, srcStart: i, srcEnd: afterFn})
 						i = afterFn
 						continue
 					}
@@ -726,7 +741,7 @@ func scanInlineInto(s string, defs map[string]refDef, inLink bool, hooks *refSca
 			}
 			if !inLink && htmlLinkDepth == 0 && i < lastCB && (st.unclosedBrackets == nil || !st.unclosedBrackets[i]) {
 				if label, dest, linkTitle, refKey, consumed, ok := tryParseLinkOrImageWithTitleRefAt(st, i, defs, false); ok {
-					toks = append(toks, &inlineTok{kind: tokLinkOpen, style: inlineStyle{link: dest, linkTitle: linkTitle}, srcStart: i, srcEnd: i + 1})
+					toks = append(toks, &inlineTok{kind: tokLinkOpen, style: inlineStyle{link: dest, linkTitle: linkTitle, linkRef: refKey}, srcStart: i, srcEnd: i + 1})
 					innerToks := scanInlineTokensWithCtx(label, defs, true, hooks.at(i+1))
 					resolveDelimiters(innerToks)
 					shiftInlineTokOffsets(innerToks, i+1)
@@ -2174,6 +2189,7 @@ func emitSpans(toks []*inlineTok) []model.Span {
 	type linkEntry struct {
 		url   string
 		title string
+		ref   string
 	}
 	var linkStack []linkEntry
 
@@ -2241,11 +2257,13 @@ func emitSpans(toks []*inlineTok) []model.Span {
 			top := linkStack[len(linkStack)-1]
 			st.link = top.url
 			st.linkTitle = top.title
+			st.linkRef = top.ref
 		}
 		for _, f := range htmlStack {
 			if f.hasLnk && f.link != "" {
 				st.link = f.link
 				st.linkTitle = f.linkTitle
+				st.linkRef = ""
 			}
 			if f.hasFG && f.fgColor != "" {
 				st.fgColor = f.fgColor
@@ -2265,7 +2283,7 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		st.marks |= extraMark
 		if len(out) > 0 {
 			last := &out[len(out)-1]
-			if last.ImageSrc == "" && last.Marks == st.marks && last.Link == st.link && last.LinkTitle == st.linkTitle && last.FGColor == st.fgColor && last.BGColor == st.bgColor {
+			if last.ImageSrc == "" && last.Marks == st.marks && last.Link == st.link && last.LinkTitle == st.linkTitle && last.LinkRef == st.linkRef && last.FGColor == st.fgColor && last.BGColor == st.bgColor {
 				if joined.Len() == 0 {
 					joined.Grow(len(last.Text) + len(txt))
 					joined.WriteString(last.Text)
@@ -2280,6 +2298,7 @@ func emitSpans(toks []*inlineTok) []model.Span {
 			Marks:     st.marks,
 			Link:      st.link,
 			LinkTitle: st.linkTitle,
+			LinkRef:   st.linkRef,
 			FGColor:   st.fgColor,
 			BGColor:   st.bgColor,
 		})
@@ -2293,6 +2312,13 @@ func emitSpans(toks []*inlineTok) []model.Span {
 			appendText(tok.text, model.MarkCode)
 		case tokMath:
 			appendText(tok.text, model.MarkMath)
+		case tokFootnote:
+			flushJoined()
+			st := currentStyle()
+			sp := model.FootnoteMarker(tok.text[1:len(tok.text)-1], tok.canOp)
+			sp.Marks |= st.marks
+			sp.FGColor, sp.BGColor = st.fgColor, st.bgColor
+			out = append(out, sp)
 		case tokImage:
 			if tok.text != "" {
 				flushJoined()
@@ -2302,6 +2328,8 @@ func emitSpans(toks []*inlineTok) []model.Span {
 					Marks:         st.marks,
 					Link:          st.link,
 					LinkTitle:     st.linkTitle,
+					LinkRef:       st.linkRef,
+					ImageRef:      tok.style.linkRef,
 					ImageSrc:      tok.style.link,
 					ImageTitle:    tok.tag,
 					ImageAltEmpty: tok.canOp,
@@ -2321,7 +2349,7 @@ func emitSpans(toks []*inlineTok) []model.Span {
 				addMark(tok.openMarks[k], 1)
 			}
 		case tokLinkOpen:
-			linkStack = append(linkStack, linkEntry{url: tok.style.link, title: tok.style.linkTitle})
+			linkStack = append(linkStack, linkEntry{url: tok.style.link, title: tok.style.linkTitle, ref: tok.style.linkRef})
 		case tokLinkClose:
 			if len(linkStack) > 0 {
 				linkStack = linkStack[:len(linkStack)-1]
@@ -2370,7 +2398,7 @@ func coalesceSpans(spans []model.Span) []model.Span {
 		}
 		if i > 0 {
 			prev, cur := &spans[i-1], &spans[i]
-			if prev.ImageSrc == "" && cur.ImageSrc == "" && prev.Marks == cur.Marks && prev.Link == cur.Link && prev.LinkTitle == cur.LinkTitle && prev.FGColor == cur.FGColor && prev.BGColor == cur.BGColor {
+			if !prev.Footnote && !cur.Footnote && prev.ImageSrc == "" && cur.ImageSrc == "" && prev.Marks == cur.Marks && prev.Link == cur.Link && prev.LinkTitle == cur.LinkTitle && prev.LinkRef == cur.LinkRef && prev.FGColor == cur.FGColor && prev.BGColor == cur.BGColor {
 				needsWork = true
 				break
 			}
@@ -2387,7 +2415,7 @@ func coalesceSpans(spans []model.Span) []model.Span {
 		}
 		if len(out) > 0 {
 			last := &out[len(out)-1]
-			if last.ImageSrc == "" && s.ImageSrc == "" && last.Marks == s.Marks && last.Link == s.Link && last.LinkTitle == s.LinkTitle && last.FGColor == s.FGColor && last.BGColor == s.BGColor {
+			if !last.Footnote && !s.Footnote && last.ImageSrc == "" && s.ImageSrc == "" && last.Marks == s.Marks && last.Link == s.Link && last.LinkTitle == s.LinkTitle && last.LinkRef == s.LinkRef && last.FGColor == s.FGColor && last.BGColor == s.BGColor {
 				if joined.Len() == 0 {
 					joined.Grow(len(last.Text) + len(s.Text))
 					joined.WriteString(last.Text)
@@ -2418,7 +2446,12 @@ func spansEqual(a, b []model.Span) bool {
 		return false
 	}
 	for i := range ca {
-		if ca[i] != cb[i] {
+		// Reference labels may differ after a collision-free paste or
+		// when serializing isolated inline text without a definition set.
+		left, right := ca[i], cb[i]
+		left.LinkRef, left.ImageRef = "", ""
+		right.LinkRef, right.ImageRef = "", ""
+		if left != right {
 			return false
 		}
 	}
@@ -2493,6 +2526,7 @@ type inlineWrapper struct {
 	kind  inlineWrapperKind
 	val1  string
 	val2  string
+	ref   string
 	useHT bool
 }
 
@@ -2613,6 +2647,8 @@ func serializeInlineWithModeDefs(spans []model.Span, forceHTML, allowBareURL boo
 		case wrapLink:
 			if w.useHT {
 				out.WriteString("</a>")
+			} else if w.ref != "" {
+				out.WriteString("][" + w.ref + "]")
 			} else {
 				out.WriteByte(']')
 				out.WriteString(formatRefDefInline(refDef{dest: w.val1, title: w.val2}, false, false))
@@ -2656,6 +2692,11 @@ func serializeInlineWithModeDefs(spans []model.Span, forceHTML, allowBareURL boo
 
 	for _, sp := range spans {
 		// Inside Markdown delimiters, spaces at boundary or empty/broken delimiters fail CommonMark.
+		footnote := sp.FootnoteLabel()
+		if sp.Footnote {
+			sp.Link = ""
+			sp.Marks &^= model.MarkSuperscript
+		}
 		useHTML := forceHTML
 		if !useHTML && sp.Marks&(model.MarkBold|model.MarkItalic|model.MarkStrike) != 0 {
 			if strings.HasPrefix(sp.Text, " ") || strings.HasSuffix(sp.Text, " ") || strings.ContainsRune(sp.Text, '\n') {
@@ -2667,7 +2708,11 @@ func serializeInlineWithModeDefs(spans []model.Span, forceHTML, allowBareURL boo
 				useHTML = true
 			}
 		}
-		target := wrappersForSpan(sp, useHTML, allowBareURL)
+		ref := boundLabel(reservedDefs, sp.LinkRef, sp.Link, sp.LinkTitle)
+		target := wrappersForSpan(sp, useHTML, allowBareURL && ref == "")
+		if ref != "" {
+			target[0].ref, target[0].useHT = ref, false
+		}
 		common := 0
 		for common < len(opened) && common < len(target) && opened[common] == target[common] {
 			common++
@@ -2680,9 +2725,12 @@ func serializeInlineWithModeDefs(spans []model.Span, forceHTML, allowBareURL boo
 		}
 		opened = target
 
-		if sp.ImageSrc != "" {
+		if footnote != "" {
+			out.WriteString("[^" + footnote + "]")
+		} else if sp.ImageSrc != "" {
 			inMarkdownLink := len(opened) > 0 && opened[0].kind == wrapLink && !opened[0].useHT
-			if useHTML || sp.Marks&(model.MarkCode|model.MarkMath) != 0 || (!sp.ImageAltEmpty && strings.ContainsAny(sp.Text, "\n\r")) {
+			imageRef := boundLabel(reservedDefs, sp.ImageRef, sp.ImageSrc, sp.ImageTitle)
+			if useHTML && imageRef == "" || sp.Marks&(model.MarkCode|model.MarkMath) != 0 || (!sp.ImageAltEmpty && strings.ContainsAny(sp.Text, "\n\r")) {
 				if sp.Marks&model.MarkCode != 0 {
 					out.WriteString("<code>")
 				}
@@ -2714,7 +2762,11 @@ func serializeInlineWithModeDefs(spans []model.Span, forceHTML, allowBareURL boo
 					writeInlineText(&out, sp.Text, true, false, true, true)
 				}
 				out.WriteByte(']')
-				out.WriteString(formatRefDefInline(refDef{dest: sp.ImageSrc, title: sp.ImageTitle}, false, inMarkdownLink))
+				if imageRef != "" {
+					out.WriteString("[" + imageRef + "]")
+				} else {
+					out.WriteString(formatRefDefInline(refDef{dest: sp.ImageSrc, title: sp.ImageTitle}, false, inMarkdownLink))
+				}
 			}
 		} else if sp.Marks&model.MarkCode != 0 && sp.Marks&model.MarkMath != 0 {
 			out.WriteString(`<code><span class="math">`)

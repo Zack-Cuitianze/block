@@ -46,9 +46,10 @@ func terminalHTMLCSS(c *htmlDecoCtx) string {
 .dk-term-dollar{color:#5fb067;font-weight:700;white-space:pre}
 .dk-term-cmd{color:#d4fcd7}
 .dk-term-code{margin:0 0 16px;padding:8px 12px 8px 0;background:#0b1a0d;border:1px dashed #3f8a47;border-radius:2px;font-family:%s;font-size:14px;line-height:1.7;color:#b5f5bb;overflow-x:auto}
-.dk-term-code-fence{padding-left:12px;color:#5fb067;font-size:13px;line-height:1.5;user-select:none}
-.dk-term-code-body{display:table;width:100%%;border-collapse:collapse}
+.dk-term-code-fence{display:block;padding-left:12px;color:#5fb067;font-size:13px;line-height:1.5;user-select:none}
+.dk-term-code-body{display:table;width:100%%;border-collapse:collapse;white-space:normal;font:inherit}
 .dk-term-code-row{display:table-row}
+.dk-term-ln::before{content:attr(data-line)}
 .dk-term-ln{display:table-cell;width:38px;min-width:38px;padding:0 6px 0 2px;text-align:right;vertical-align:top;color:#3a7a42;font-family:%s;font-size:12px;line-height:1.98;border-right:1px solid rgba(63,138,71,0.45);user-select:none}
 .dk-term-lc{display:table-cell;padding-left:10px;white-space:pre-wrap;tab-size:4;word-break:break-word}
 .dk-term-imgbox{margin:18px 0;background:#0a170c;border:1px solid #3f8a47;border-radius:2px;overflow:hidden}
@@ -109,30 +110,31 @@ func renderTerminalHTMLCodeBlock(b *model.Block) string {
 		lang = "html"
 	}
 	var sb strings.Builder
-	sb.WriteString(`<div class="dk-term-code">`)
+	sb.WriteString(`<pre class="dk-term-code">`)
 	if lang != "yaml-frontmatter" {
-		sb.WriteString(`<div class="dk-term-code-fence">`)
+		sb.WriteString(`<span class="dk-term-code-fence">`)
 		sb.WriteString("```")
 		sb.WriteString(escapeHTMLText(lang))
-		sb.WriteString(`</div>`)
+		sb.WriteString(`</span>`)
 	}
-	sb.WriteString(`<div class="dk-term-code-body">`)
-	code := strings.TrimSuffix(b.Code, "\n")
-	lines := strings.Split(code, "\n")
-	for i, ln := range lines {
-		sb.WriteString(fmt.Sprintf(`<div class="dk-term-code-row"><span class="dk-term-ln">%d</span><span class="dk-term-lc">`, i+1))
-		if ln == "" {
-			sb.WriteString("&nbsp;")
-		} else {
-			sb.WriteString(escapeHTMLText(ln))
+	// Keep the text of <code> copyable verbatim. Line numbers are
+	// decorative and empty rows contain no placeholder characters.
+	sb.WriteString(`<code class="dk-term-code-body"`)
+	if lang != "" && lang != "yaml-frontmatter" {
+		fmt.Fprintf(&sb, ` data-language="%s"`, escapeAttrValue(lang))
+	}
+	sb.WriteByte('>')
+	for i, ln := range strings.Split(b.Code, "\n") {
+		if i > 0 {
+			sb.WriteByte('\n')
 		}
-		sb.WriteString(`</span></div>`)
+		fmt.Fprintf(&sb, `<span class="dk-term-code-row"><span class="dk-term-ln" data-line="%d"></span><span class="dk-term-lc">%s</span></span>`, i+1, escapeHTMLText(ln))
 	}
-	sb.WriteString(`</div>`)
+	sb.WriteString(`</code>`)
 	if lang != "yaml-frontmatter" {
-		sb.WriteString(`<div class="dk-term-code-fence">` + "```" + `</div>`)
+		sb.WriteString(`<span class="dk-term-code-fence">` + "```" + `</span>`)
 	}
-	sb.WriteString("</div>\n")
+	sb.WriteString("</pre>\n")
 	return sb.String()
 }
 

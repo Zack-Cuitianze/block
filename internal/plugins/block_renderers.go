@@ -18,10 +18,19 @@ func reservedPreview(tag string) bool {
 }
 
 func (s *Supervisor) BlockRenderers() map[string]blockview.Renderer {
-	if s == nil || s.wasmEngine == nil {
+	if s == nil {
 		return nil
 	}
 	var out map[string]blockview.Renderer
+	for app, t := range s.activeBlockTypes {
+		if out == nil {
+			out = make(map[string]blockview.Renderer)
+		}
+		out[t.Language] = t.renderer(app, s.Locale())
+	}
+	if s.wasmEngine == nil {
+		return out
+	}
 	for _, app := range s.providerContribs("decorators") {
 		for _, d := range app.Manifest.Contributes.BlockDecorators {
 			if d.BlockKind != "code" || out[d.Language].Render != nil {

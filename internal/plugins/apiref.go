@@ -84,6 +84,8 @@ type HostMethodSpec struct {
 func allHostMethodSpecs() []HostMethodSpec {
 	out := make([]HostMethodSpec, 0, len(hostMethodSpecsCore)+len(hostMethodSpecsUI))
 	out = append(out, hostMethodSpecsCore...)
+	out = append(out, hostMethodSpecsCommandsAndMaps...)
+	out = append(out, hostMethodSpecsTable...)
 	out = append(out, hostMethodSpecsUI...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Method < out[j].Method })
 	return out

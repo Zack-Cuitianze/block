@@ -15,7 +15,7 @@ All host ↔ plugin messages are newline-delimited UTF-8 JSON-RPC 2.0 (`\n`). `e
 The table below is generated and verified automatically by `bun run docs:sync` via `scripts/extract_host_methods` against `internal/plugins/` Go source AST—eliminating method count drift permanently:
 
 <!-- host-methods-table:start -->
-> Generated from Go source by `bun run docs:sync`: **88** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
+> Generated from Go source by `bun run docs:sync`: **95** dispatched `host.*` methods. Full entries: "Per-Method Dictionary" below.
 
 | Method | Required Permission / Manifest Condition | Purpose | Details |
 | --- | --- | --- | --- |
@@ -25,6 +25,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.ai.status` | `ai:complete` | Query host AI availability, active protocol, sanitized model name, and multimodal, streaming, and tool capabilities. | [Details](#host-ai-status) |
 | `host.clipboard.read` | `system:clipboard_read` + active user action & window focus | Read plain text, rich HTML, Markdown, or images on demand from the OS clipboard. | [Details](#host-clipboard-read) |
 | `host.clipboard.write` | `system:clipboard_write` + active user action & window focus | Write plain text, rich HTML (with automatic plain-text fallback), Markdown, or an image to the OS clipboard. | [Details](#host-clipboard-write) |
+| `host.commands.execute` | `commands:execute` + foreground user action | Run one allowed command during a user action and wait for completion. | [Details](#host-commands-execute) |
+| `host.commands.list` | `commands:execute` | List supported built-ins and visible commands explicitly shared by other plugins. | [Details](#host-commands-list) |
 | `host.crypto.decrypt` | None | Decrypt and authenticate AES-256-GCM ciphertext. | [Details](#host-crypto-decrypt) |
 | `host.crypto.derive_key` | None | Derive a symmetric key with PBKDF2-SHA256 or HKDF-SHA256. | [Details](#host-crypto-derive-key) |
 | `host.crypto.encrypt` | None | Encrypt data with authenticated AES-256-GCM using a host-generated random nonce. | [Details](#host-crypto-encrypt) |
@@ -32,8 +34,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.crypto.hmac` | None | Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. | [Details](#host-crypto-hmac) |
 | `host.crypto.random_bytes` | None | Generate cryptographically secure random bytes using the host CSPRNG. | [Details](#host-crypto-random-bytes) |
 | `host.crypto.random_uuid` | None | Generate a random RFC 4122 version 4 UUID. | [Details](#host-crypto-random-uuid) |
-| `host.editor.insert` | `editor:write` | Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view. | [Details](#host-editor-insert) |
-| `host.editor.selection` | `editor:read` | Read the Markdown block selection, note path and focus state. Source view does not expose the block selection. | [Details](#host-editor-selection) |
+| `host.editor.insert` | `editor:write` | Insert native note blocks or edit the current source or table selection. | [Details](#host-editor-insert) |
+| `host.editor.selection` | `editor:read` | Read the active selection in a note, source editor or grid. | [Details](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + binary in `manifest.exec_allowlist` | Run an allowlisted executable without a shell and capture its output. | [Details](#host-exec-run) |
 | `host.fs.atomic_swap` | `system:fs` | Swap two granted files in the same directory. | [Details](#host-fs-atomic-swap) |
 | `host.fs.copy` | `system:fs` | Host-side streaming atomic copy of a regular file bypassing Wasm memory. | [Details](#host-fs-copy) |
@@ -51,6 +53,9 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.http.request` | `network` (`network_domains`; file I/O also needs `system:fs`) | Send an HTTP(S) request via the host with optional file streaming. | [Details](#host-http-request) |
 | `host.log` | None | Append structured diagnostic log entries to the host logs/block.log. | [Details](#host-log) |
 | `host.menubar.set` | `ui:menubar` (default-allowed) + `contributes.menubar_items` | Update a system menu bar item's title, tooltip, and dynamic menu entries. | [Details](#host-menubar-set) |
+| `host.mindmap.layout` | `editor:read` + `editor:write` + foreground user action | Change the active sheet layout, record an undo step and return a fresh snapshot. | [Details](#host-mindmap-layout) |
+| `host.mindmap.select` | `editor:read` + `editor:write` + foreground user action | Update the active canvas selection and return a fresh snapshot without changing the file. | [Details](#host-mindmap-select) |
+| `host.mindmap.selection` | `editor:read` (+ `notes:read` for unselected titles) | Read the selection and layout of the active inline or fullscreen mind map canvas. | [Details](#host-mindmap-selection) |
 | `host.notebooks.data_dir` | `notes:read` | Resolve or create a per-notebook data directory under plugin data_dir. | [Details](#host-notebooks-data-dir) |
 | `host.notebooks.list` | `notes:read` | List known notebooks with IDs, paths, root identities, and active state. | [Details](#host-notebooks-list) |
 | `host.notes.active` | `notes:read` | Get the active tab's notebook-relative note path. | [Details](#host-notes-active) |
@@ -91,6 +96,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.system.reveal` | `system:open` (+ `notes:read` for notebook, or `system:fs` outside `downloads_dir`) + focus | Reveal a notebook, Downloads, or authorized file in Finder or Explorer. | [Details](#host-system-reveal) |
 | `host.system.save_dialog` | `system:dialogs` + active user action & window focus | Show a native OS save-location or directory picker dialog. | [Details](#host-system-save-dialog) |
 | `host.system.trash` | `system:trash` + `notes:write` + active user action & window focus | Show a native confirmation and move a regular notebook file to Trash. | [Details](#host-system-trash) |
+| `host.table.edit` | `table:read` + `table:write` + foreground user action | Set a range or insert or delete one row or column and save. | [Details](#host-table-edit) |
+| `host.table.read` | `table:read` + foreground user action | Read a cell or rectangular range from the active table. | [Details](#host-table-read) |
 | `host.titlebar.set_button` | `ui:titlebar` (default-allowed) + `contributes.titlebar_buttons` | Update the badge text and active highlight of a titlebar button. | [Details](#host-titlebar-set-button) |
 | `host.ui.backdrop` | `ui:appearance` (default-allowed) | Read the persisted editor or window vector/paper backdrop state. | [Details](#host-ui-backdrop) |
 | `host.ui.clear_background_error` | None | Clear one or all background error indicators for this plugin. | [Details](#host-ui-clear-background-error) |
@@ -342,6 +349,48 @@ Returns: `{ ok: true; formats: Array<"text" \| "html" \| "markdown" \| "image"> 
 callHost("host.clipboard.write", { html: "<h1>Title</h1><p>Hello <b>Block</b></p>" });
 ```
 
+### `host.commands.*`
+
+#### `host.commands.execute`
+
+Run one allowed command during a user action and wait for completion.
+
+Permission / preconditions: `commands:execute` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `command_id` | `string` | ✓ | Use an available command ID from host.commands.list. |
+| `plugin_id` | `string` |  | Omit for a built-in. Use the listed plugin_id to call another plugin. |
+
+Returns: `{ ok: true }`
+
+- Cross-plugin calls receive only context.source = "plugin" and caller_plugin_id. No user gesture is delegated and the target cannot chain commands. The host does not forward arguments, paths, selections, result messages or clipboard actions.
+- Target sensitive permissions must be a subset of the caller’s notes:read, notes:write, notes:path, editor:read, editor:write and commands:execute. Self, hidden and unavailable calls are rejected. A busy target returns -32006 without queuing. The cross-plugin deadline is 15 seconds or the caller’s remaining time, whichever is shorter.
+
+```js
+callHost("host.commands.execute", { command_id: "find" });
+callHost("host.commands.execute", { plugin_id: "my-tool", command_id: "refresh" });
+```
+
+#### `host.commands.list`
+
+List supported built-ins and visible commands explicitly shared by other plugins.
+
+Permission / preconditions: `commands:execute`
+
+Params: none (`{}`)
+
+Returns: `{ commands: Array<{ plugin_id?: string; command_id: string; title: string; available: boolean; reason?: string }> }`
+
+- Check host_commands. commands:execute requires consent. Registering menus via ui:commands grants no execution rights. Check reason if available is false. The host rechecks before running.
+- Built-ins omit plugin_id. Supported IDs are toggle_sidebar, command_palette, find, zoom_in, zoom_out and zoom_reset. To share a command, set allow_plugin_calls: true on its contributes.commands entry. Hidden, disabled, private and own commands are omitted.
+
+```js
+const { commands } = callHost("host.commands.list", {});
+```
+
 ### `host.crypto.*`
 
 #### `host.crypto.decrypt`
@@ -514,7 +563,7 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 
 #### `host.editor.insert`
 
-Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view.
+Insert native note blocks or edit the current source or table selection.
 
 Permission / preconditions: `editor:write`
 
@@ -522,8 +571,8 @@ Params:
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `text` | `string` | ✓ | Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. |
-| `expected_selection` | `string` |  | Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens. |
+| `text` | `string` | ✓ | Required string up to 4 MiB. Pass literal source, one cell value or a TSV matching the selected grid. |
+| `expected_selection` | `string` |  | Pass the previous selection_token. Source and grid edits require a token. Slash and file context menus can supply the original token automatically. Stale targets return -32006. |
 | `note` | `string` |  | Target note relative path; defaults to the note targeted by the running command. |
 | `mode` | `"replace" \| "insert"` |  | "replace" (default) replaces selection; "insert" collapses to selection end and inserts. |
 
@@ -541,14 +590,15 @@ if (sel.text && sel.selection_token) {
 
 #### `host.editor.selection`
 
-Read the Markdown block selection, note path and focus state. Source view does not expose the block selection.
+Read the active selection in a note, source editor or grid.
 
 Permission / preconditions: `editor:read`
 
 Params: none (`{}`)
 
-Returns: `{ note: string; text: string; has_focus: boolean; selection_token: string }`
+Returns: `{ kind: 'markdown' \| 'source' \| 'table'; note: string; text: string; has_focus: boolean; selection_token: string; read_only?: boolean; row?: number; column?: number; sheet?: string }`
 
+- Check file_editor. Source selections are literal text. Grids return one displayed value verbatim or multiple cells as TSV in view order. Active row and column use one-based file order. Workbooks also return sheet.
 - Keep selection_token before asynchronous work and pass it as expected_selection to host.editor.insert. Preview only when missing.
 - editor:read is a sensitive permission requiring manifest declaration; returns -32005 when no editor is available.
 
@@ -972,6 +1022,67 @@ Returns: `{ ok: true }`
 
 ```js
 callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title: "Recent upload", subtitle: "2m ago", command: "open_item", payload: "abc" }] });
+```
+
+### `host.mindmap.*`
+
+#### `host.mindmap.layout`
+
+Change the active sheet layout, record an undo step and return a fresh snapshot.
+
+Permission / preconditions: `editor:read` + `editor:write` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. |
+| `layout` | `"both" \| "right" \| "left" \| "timeline" \| "org"` | ✓ |  |
+
+Returns: `{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- Updates mind map metadata in Markdown. Drafts stay in the editor. Existing files are saved on change. Read-only, editing and locked canvases reject writes. Re-read after a stale selection or save conflict (-32006).
+
+```js
+const map = callHost("host.mindmap.selection", {});
+callHost("host.mindmap.layout", { expected_selection: map.selection_token, layout: "org" });
+```
+
+#### `host.mindmap.select`
+
+Update the active canvas selection and return a fresh snapshot without changing the file.
+
+Permission / preconditions: `editor:read` + `editor:write` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `expected_selection` | `string` | ✓ | Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. |
+| `node_ids` | `number[]` | ✓ | First ID is primary. Pass [] to clear. Every ID must be visible and unique or the entire request fails. |
+
+Returns: `{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+```js
+const map = callHost("host.mindmap.selection", {});
+callHost("host.mindmap.select", { expected_selection: map.selection_token, node_ids: [map.nodes[0].id] });
+```
+
+#### `host.mindmap.selection`
+
+Read the selection and layout of the active inline or fullscreen mind map canvas.
+
+Permission / preconditions: `editor:read` (+ `notes:read` for unselected titles)
+
+Params: none (`{}`)
+
+Returns: `{ note: string; block: number; sheet: number; layout: "both" \| "right" \| "left" \| "timeline" \| "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> }`
+
+- Check mindmap_selection. block and sheet are one-based. nodes lists unfolded visible nodes in document order, with parent_id 0 for central topics. Only selected titles include text unless notes:read also allows other visible titles in a notebook.
+- The first selected_ids entry is primary. An empty array means no selection. IDs belong to this canvas snapshot only. No active canvas, source view or outline view returns -32005.
+
+```js
+const map = callHost("host.mindmap.selection", {});
 ```
 
 ### `host.notebooks.*`
@@ -1814,6 +1925,62 @@ Returns: `{ ok: true }`
 
 - Requires both system:trash and notes:write, plus an active user interaction with window focus; returns -32007 if canceled.
 - Saves dirty editors first and stages on the same volume to preserve restore metadata.
+
+### `host.table.*`
+
+#### `host.table.edit`
+
+Set a range or insert or delete one row or column and save.
+
+Permission / preconditions: `table:read` + `table:write` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `op` | `"set" \| "insert_row" \| "delete_row" \| "insert_column" \| "delete_column"` | ✓ | Insert before the given row or column. Use the current count plus one to append. |
+| `expected_selection` | `string` | ✓ | Use selection_token from host.table.read. |
+| `row` | `number` |  | One-based row for row operations and set. |
+| `column` | `number` |  | One-based column for column operations and set. |
+| `values` | `string[][]` |  | Required only for set. Rectangular string array. Empty strings clear cells. |
+
+Returns: `{ ok: true }`
+
+- Declare both table:read and table:write. Requires a foreground user action. Limit each request to 4096 cells and 4 MiB. Read again on -32006 after a sheet, revision or selection change. Read-only files cannot be modified.
+- Insert or delete rows and columns in delimited text and simple XLSX files. For workbooks with formulas, merges, hidden rows or columns, charts or other complex structures, these operations return -32004 and leave the file intact. Use set to update editable cells.
+
+```js
+const grid = callHost("host.table.read", {});
+if (!grid.read_only) callHost("host.table.edit", {
+  op: "set", row: grid.row, column: grid.column, values: [["42"]],
+  expected_selection: grid.selection_token
+});
+```
+
+#### `host.table.read`
+
+Read a cell or rectangular range from the active table.
+
+Permission / preconditions: `table:read` + foreground user action
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `row` | `number` |  | First row. Omit both coordinates to start at the active cell. |
+| `column` | `number` |  | First column. Coordinates use one-based file order, including the header. |
+| `rows` | `number` |  | Height, default 1. |
+| `columns` | `number` |  | Width, default 1. |
+| `expected_selection` | `string` |  | Pass the previous selection_token when reading more cells. |
+
+Returns: `{ sheet: string; row: number; column: number; row_count: number; column_count: number; has_header: boolean; read_only: boolean; values: string[][]; display: string[][]; selection_token: string }`
+
+- Check table_editor. A user action can read CSV, TSV, workbooks or native plugin grids. values contains edit strings including formulas starting with =. display contains formatted strings. sheet is empty outside workbooks.
+- row_count and column_count include blank grid cells. Read at most 4096 cells and 4 MiB of raw and displayed text per call.
+
+```js
+const grid = callHost("host.table.read", {row: 1, column: 1, columns: 2});
+```
 
 ### `host.titlebar.*`
 

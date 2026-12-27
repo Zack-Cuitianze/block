@@ -895,7 +895,11 @@ func renderHTMLSpans(out *strings.Builder, spans []model.Span, pal PaperThemeSpe
 	for _, sp := range spans {
 		var openTags, closeTags []string
 		fgColor, hasFG := resolveSpanColor(sp.FGColor, false, pal)
-		if href := media.WebLink(sp.Link); href != "" {
+		if anchor := sp.FootnoteAnchor(); anchor != "" {
+			link := model.FootnoteMarker(sp.FootnoteLabel(), strings.HasPrefix(sp.Link, "#fnref-")).Link
+			openTags = append(openTags, fmt.Sprintf(`<a id="%s" href="%s" style="color:%s">`, escapeAttrValue(anchor), escapeAttrValue(link), uiColorCSS(linkFG)))
+			closeTags = append(closeTags, "</a>")
+		} else if href := media.WebLink(sp.Link); href != "" {
 			linkStyle := uiColorCSS(linkFG)
 			if hasFG {
 				linkStyle = uiColorCSS(fgColor)

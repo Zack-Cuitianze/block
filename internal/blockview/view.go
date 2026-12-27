@@ -18,10 +18,18 @@ import (
 
 const MaxCode = 128 << 10
 
+// Fence is inserted by the editor in one undoable step. No plugin command
+// runs or receives note content when the user chooses this menu item.
+type Fence struct {
+	Language string
+	Code     string
+}
+
 // Renderer is supplied by the local plugin supervisor or by a guest connection.
 type Renderer struct {
-	ID     string
-	Render func(context.Context, string) *View
+	ID          string
+	NativeTitle string // nonempty only for host-built, synchronous block types
+	Render      func(context.Context, string) *View
 }
 
 type View struct {
@@ -40,6 +48,9 @@ type Row struct {
 	// A positive line binds the control to exactly one line of the fence body.
 	Line int  `json:"line,omitempty"`
 	Task bool `json:"task,omitempty"`
+	// A local native field can edit only the value after this byte offset.
+	// Scripts and remote peers cannot request a writable input.
+	ValueStart int `json:"-"`
 }
 
 type Node struct {

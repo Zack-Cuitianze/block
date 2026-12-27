@@ -65,23 +65,24 @@ const (
 // supported by Block or a plugin, driving classification, drag-and-drop,
 // sidebar icon fallback, and OS "Open With" registration.
 type FileFormatSpec struct {
-	ID            string           `json:"id"`
-	Name          string           `json:"name,omitempty"`
-	Source        FileFormatSource `json:"source"`
-	PluginID      string           `json:"plugin_id,omitempty"`
-	ViewerID      string           `json:"viewer_id,omitempty"`
-	Extensions    []string         `json:"extensions,omitempty"`
-	Filenames     []string         `json:"filenames,omitempty"`
-	MIMETypes     []string         `json:"mime_types,omitempty"`
-	Category      FileCategory     `json:"category"`
-	RendererKind  RendererKind     `json:"renderer_kind"`
-	OSAssoc       bool             `json:"os_assoc"`
-	OSRole        OSAssocRole      `json:"os_role,omitempty"`
-	OSHandlerRank OSHandlerRank    `json:"os_handler_rank,omitempty"`
-	OSUTIs        []string         `json:"os_utis,omitempty"`
-	DefaultIcon   string           `json:"default_icon,omitempty"`
-	Editable      bool             `json:"editable"`
-	Priority      int              `json:"priority"`
+	ID             string           `json:"id"`
+	Name           string           `json:"name,omitempty"`
+	Source         FileFormatSource `json:"source"`
+	PluginID       string           `json:"plugin_id,omitempty"`
+	ViewerID       string           `json:"viewer_id,omitempty"`
+	Extensions     []string         `json:"extensions,omitempty"`
+	Filenames      []string         `json:"filenames,omitempty"`
+	MIMETypes      []string         `json:"mime_types,omitempty"`
+	Category       FileCategory     `json:"category"`
+	RendererKind   RendererKind     `json:"renderer_kind"`
+	TableSeparator string           `json:"table_separator,omitempty"`
+	OSAssoc        bool             `json:"os_assoc"`
+	OSRole         OSAssocRole      `json:"os_role,omitempty"`
+	OSHandlerRank  OSHandlerRank    `json:"os_handler_rank,omitempty"`
+	OSUTIs         []string         `json:"os_utis,omitempty"`
+	DefaultIcon    string           `json:"default_icon,omitempty"`
+	Editable       bool             `json:"editable"`
+	Priority       int              `json:"priority"`
 }
 
 // FormatIconResolver resolves a built-in icon identifier for a file path given
@@ -153,6 +154,16 @@ func registerBuiltinFormats(r *FileTypeRegistry) {
 			DefaultIcon:   "note",
 			Editable:      true,
 			Priority:      100,
+		},
+		{
+			ID:           "builtin.xls",
+			Name:         "Excel 97–2003 Workbook",
+			Source:       FormatSourceBuiltin,
+			Extensions:   []string{"xls"},
+			MIMETypes:    []string{"application/vnd.ms-excel"},
+			Category:     CategoryDocument,
+			RendererKind: RendererWorkbook,
+			Priority:     -1001,
 		},
 		{
 			ID:           "builtin.xlsx",

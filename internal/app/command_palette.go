@@ -180,6 +180,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			}
 		}
 		if p.focusPending {
+			// AutoFocus would move focus before MyGo records the overlay's
+			// opener. The handle request runs after that, so closing restores it.
 			p.inputHandle.Focus()
 			p.focusPending = false
 		}
@@ -196,7 +198,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					PlaceholderColor(pal.Placeholder).
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
-					Bind(&p.inputHandle).AutoFocus()
+					Bind(&p.inputHandle)
 				bui.InputEditMenu(in)
 				bui.Probe(in, "command-palette-input")
 			})

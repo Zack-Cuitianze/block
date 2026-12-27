@@ -6,6 +6,8 @@ Start with `list_installed_plugins` and `get_plugin_status` for available comman
 
 | Need | First choice | Limits and alternatives |
 | --- | --- | --- |
+| Checklists, fields and cards | `block_types` | [Native block recipe](templates/06-contributes-recipes.md#block-types-meeting-checklist) |
+| Delimited files in the built-in grid | `file_viewers` | [Native table](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md) |
 | Make a plugin discoverable by AI | Describe purpose and side effects in `ai.capabilities` | Reference a visible `commands` ID or guide users via `entry: "settings"`. Metadata grants no authority |
 | Existing sync, tags or collaboration | Look up IDs in `catalog` | `run_plugin_command` only requests an `available_commands` entry. Wait for user approval. For settings actions like `sync_now`, use `open_plugin_settings` then click manually |
 | Settings form, persistent assistant, tree card | `settings_page` + `UIPage`, `panels`, `sidebar_sections` | Form changes trigger `plugin.render`, buttons and autosave use `plugin.action` |

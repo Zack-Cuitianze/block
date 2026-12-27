@@ -784,6 +784,7 @@ func ParseMarkdown(src string) *Node {
 		// so plain indented outlines (without "- ") also form a proper hierarchy.
 		if root == nil {
 			ensureRoot(trimmed)
+			root.Decor = decor
 		} else {
 			indent := countLeadingIndent(rawLine)
 			for len(stack) > 1 && stack[len(stack)-1].heading == 0 && stack[len(stack)-1].indent >= indent {

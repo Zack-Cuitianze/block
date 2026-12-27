@@ -578,6 +578,21 @@ declare namespace BlockPlugin {
       };
       result: { ok: true; formats: Array<"text" | "html" | "markdown" | "image"> };
     };
+    /** Run one allowed command during a user action and wait for completion. Permission: commands:execute. */
+    "host.commands.execute": {
+      params: {
+        /** Use an available command ID from host.commands.list. */
+        command_id: string;
+        /** Omit for a built-in. Use the listed plugin_id to call another plugin. */
+        plugin_id?: string;
+      };
+      result: { ok: true };
+    };
+    /** List supported built-ins and visible commands explicitly shared by other plugins. Permission: commands:execute. */
+    "host.commands.list": {
+      params: {};
+      result: { commands: Array<{ plugin_id?: string; command_id: string; title: string; available: boolean; reason?: string }> };
+    };
     /** Decrypt and authenticate AES-256-GCM ciphertext. */
     "host.crypto.decrypt": {
       params: {
@@ -691,12 +706,12 @@ declare namespace BlockPlugin {
       params: {};
       result: { uuid: string };
     };
-    /** Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view. Permission: editor:write. */
+    /** Insert native note blocks or edit the current source or table selection. Permission: editor:write. */
     "host.editor.insert": {
       params: {
-        /** Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. */
+        /** Required string up to 4 MiB. Pass literal source, one cell value or a TSV matching the selected grid. */
         text: string;
-        /** Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens. */
+        /** Pass the previous selection_token. Source and grid edits require a token. Slash and file context menus can supply the original token automatically. Stale targets return -32006. */
         expected_selection?: string;
         /** Target note relative path; defaults to the note targeted by the running command. */
         note?: string;
@@ -705,10 +720,10 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read the Markdown block selection, note path and focus state. Source view does not expose the block selection. Permission: editor:read. */
+    /** Read the active selection in a note, source editor or grid. Permission: editor:read. */
     "host.editor.selection": {
       params: {};
-      result: { note: string; text: string; has_focus: boolean; selection_token: string };
+      result: { kind: 'markdown' | 'source' | 'table'; note: string; text: string; has_focus: boolean; selection_token: string; read_only?: boolean; row?: number; column?: number; sheet?: string };
     };
     /** Run an allowlisted executable without a shell and capture its output. Permission: system:exec. */
     "host.exec.run": {
@@ -964,6 +979,30 @@ declare namespace BlockPlugin {
         clear_menu?: boolean;
       };
       result: { ok: true };
+    };
+    /** Change the active sheet layout, record an undo step and return a fresh snapshot. Permission: editor:write. */
+    "host.mindmap.layout": {
+      params: {
+        /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
+        expected_selection: string;
+        layout: "both" | "right" | "left" | "timeline" | "org";
+      };
+      result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
+    };
+    /** Update the active canvas selection and return a fresh snapshot without changing the file. Permission: editor:write. */
+    "host.mindmap.select": {
+      params: {
+        /** Pass selection_token from the last mind map call. Read again if the session, revision, map, sheet or selection changes. */
+        expected_selection: string;
+        /** First ID is primary. Pass [] to clear. Every ID must be visible and unique or the entire request fails. */
+        node_ids: number[];
+      };
+      result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
+    };
+    /** Read the selection and layout of the active inline or fullscreen mind map canvas. Permission: editor:read. */
+    "host.mindmap.selection": {
+      params: {};
+      result: { note: string; block: number; sheet: number; layout: "both" | "right" | "left" | "timeline" | "org"; selection_token: string; selected_ids: number[]; nodes: Array<{ id: number; parent_id: number; text?: string }> };
     };
     /** Resolve or create a per-notebook data directory under plugin data_dir. Permission: notes:read. */
     "host.notebooks.data_dir": {
@@ -1400,6 +1439,38 @@ declare namespace BlockPlugin {
         expected_root_identity?: string;
       };
       result: { ok: true };
+    };
+    /** Set a range or insert or delete one row or column and save. Permission: table:write. */
+    "host.table.edit": {
+      params: {
+        /** Insert before the given row or column. Use the current count plus one to append. */
+        op: "set" | "insert_row" | "delete_row" | "insert_column" | "delete_column";
+        /** Use selection_token from host.table.read. */
+        expected_selection: string;
+        /** One-based row for row operations and set. */
+        row?: number;
+        /** One-based column for column operations and set. */
+        column?: number;
+        /** Required only for set. Rectangular string array. Empty strings clear cells. */
+        values?: string[][];
+      };
+      result: { ok: true };
+    };
+    /** Read a cell or rectangular range from the active table. Permission: table:read. */
+    "host.table.read": {
+      params: {
+        /** First row. Omit both coordinates to start at the active cell. */
+        row?: number;
+        /** First column. Coordinates use one-based file order, including the header. */
+        column?: number;
+        /** Height, default 1. */
+        rows?: number;
+        /** Width, default 1. */
+        columns?: number;
+        /** Pass the previous selection_token when reading more cells. */
+        expected_selection?: string;
+      };
+      result: { sheet: string; row: number; column: number; row_count: number; column_count: number; has_header: boolean; read_only: boolean; values: string[][]; display: string[][]; selection_token: string };
     };
     /** Update the badge text and active highlight of a titlebar button. Permission: ui:titlebar. */
     "host.titlebar.set_button": {

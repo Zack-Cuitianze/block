@@ -157,11 +157,19 @@ func (s *Session) toolbarCapabilities() toolbarCaps {
 	return caps
 }
 
-func (s *Session) SelectedDoc() *model.Doc {
+func (s *Session) SelectedDoc() (selection *model.Doc) {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return nil
 	}
 	s.syncMindMapLayoutsToDoc()
+	// References is immutable. The writer emits only definitions bound
+	// to spans actually present in this slice.
+	defer func() {
+		if selection != nil {
+			selection.References = s.doc.References
+			selection.Blocks = markdown.CopyFootnotes(s.doc, selection.Blocks)
+		}
+	}()
 	a, b := s.orderedSelection()
 	if a.Block < 0 || b.Block >= len(s.doc.Blocks) {
 		return nil
@@ -233,6 +241,12 @@ func (s *Session) SelectedDoc() *model.Doc {
 		}
 		lo, hi := s.selectionSpanRange(idx, a, b)
 		if cur.Kind == model.BlockTable && cur.Table != nil && !(lo == 0 && hi == curLen) {
+			if s.doc.References != nil {
+				if sliced, ok := sliceTableSelection(cur, lo, hi); ok {
+					blocks = append(blocks, sliced)
+					continue
+				}
+			}
 			if lo < hi {
 				cellMD := serializeTableMultiCellMarkdown(cur.Table, lo, hi, s.codec, nil)
 				if strings.Trim(cellMD, "\t\n ") != "" {
@@ -260,7 +274,9 @@ func (s *Session) SelectedDoc() *model.Doc {
 		return nil
 	}
 	normalizeCopiedBlocks(blocks)
-	s.expandSelectionReferences(blocks)
+	if s.doc.References == nil {
+		s.expandSelectionReferences(blocks)
+	}
 	return &model.Doc{Blocks: blocks, TrailingLine: "\n"}
 }
 
@@ -282,6 +298,24 @@ func (s *Session) SelectedMarkdown() string {
 	return s.selectedMarkdown(nil)
 }
 
+func (s *Session) serializeSelection(blocks []model.Block) string {
+	blocks = markdown.CopyFootnotes(s.doc, blocks)
+	if s.doc.References != nil && s.codec != nil {
+		doc := &model.Doc{Blocks: blocks, References: s.doc.References, TrailingLine: "\n"}
+		return strings.TrimSuffix(s.codec.Serialize(doc), "\n")
+	}
+	return strings.TrimSuffix(s.serializeBlocks(blocks), "\n")
+}
+
+func (s *Session) selectionInline(spans []model.Span) string {
+	for _, sp := range spans {
+		if sp.Footnote || sp.LinkRef != "" || sp.ImageRef != "" {
+			return s.serializeSelection([]model.Block{{Kind: model.BlockParagraph, Spans: spans, Dirty: true}})
+		}
+	}
+	return serializeInlineBlockMarkdown(spans, s.codec)
+}
+
 func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return ""
@@ -298,12 +332,20 @@ func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 					if clipboard != nil {
 						clipboard.inline = spans
 					}
-					return serializeInlineBlockMarkdown(spans, s.codec)
+					return s.selectionInline(spans)
 				}
 			}
 			if !whole {
 				// Partial multi-cell table slice preserves cell inline formatting across tabs/newlines.
-				return serializeTableMultiCellMarkdown(blk.Table, a.Offset, b.Offset, s.codec, clipboard)
+				md := serializeTableMultiCellMarkdown(blk.Table, a.Offset, b.Offset, s.codec, clipboard)
+				if s.doc.References != nil || strings.Contains(md, "[^") {
+					if sliced, ok := sliceTableSelection(blk, a.Offset, b.Offset); ok {
+						if bound := s.serializeSelection([]model.Block{sliced}); strings.Contains(bound, "]:") {
+							return bound
+						}
+					}
+				}
+				return md
 			}
 		}
 
@@ -314,7 +356,7 @@ func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 			cp.CleanSource = ""
 			single := []model.Block{cp}
 			normalizeCopiedBlocks(single)
-			return strings.TrimSuffix(s.serializeBlocks(single), "\n")
+			return s.serializeSelection(single)
 		}
 
 		// Single-block text selections carry only inline formatting (not heading/list container).
@@ -325,7 +367,7 @@ func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 			return string(runes[lo:hi])
 		}
 		spans := sliceSpansForClipboard(blk.Spans, a.Offset, b.Offset)
-		return serializeInlineBlockMarkdown(spans, s.codec)
+		return s.selectionInline(spans)
 	}
 
 	firstLen := s.blockSelectionLen(a.Block)
@@ -337,7 +379,7 @@ func (s *Session) selectedMarkdown(clipboard *tableClipboardSelection) string {
 	if doc == nil {
 		return ""
 	}
-	return strings.TrimSuffix(s.serializeBlocks(doc.Blocks), "\n")
+	return s.serializeSelection(doc.Blocks)
 }
 
 func (s *Session) isSingleCellTableActive(blk *model.Block) bool {
@@ -377,6 +419,9 @@ func (s *Session) SelectedMarkdownForPlugin() string {
 		blk := &s.doc.Blocks[a.Block]
 		rlen := s.blockSelectionLen(a.Block)
 		whole := a.Offset == 0 && b.Offset >= rlen
+		if whole && (s.doc.References != nil || slices.ContainsFunc(blk.Spans, func(sp model.Span) bool { return sp.Footnote })) && blk.Kind != model.BlockTable && blk.Kind != model.BlockCode && blk.Kind != model.BlockRawHTML {
+			return s.serializeSelection([]model.Block{blk.Clone()})
+		}
 		if whole && blk.Kind == model.BlockParagraph && !blk.Dirty {
 			if strings.TrimSpace(blk.CleanSource) != "" {
 				one := []model.Block{blk.Clone()}
@@ -1048,19 +1093,7 @@ func (s *Session) PasteText(raw string) {
 	if len(filtered) > 1 && acceptsParagraphPaste(b.Kind) {
 		// Plain paragraphs belong to the current item. Keep the original
 		// paragraph breaks and rich spans, but let structural blocks splice.
-		var spans []model.Span
-		for i, pb := range filtered {
-			if pb.Kind != model.BlockParagraph || pb.Indent != 0 || pb.QuoteDepth != 0 {
-				spans = nil
-				break
-			}
-			if i > 0 {
-				lines := max(1, pb.SourceLine-filtered[i-1].SourceEndLine)
-				spans = append(spans, model.Span{Text: strings.Repeat("\n", lines)})
-			}
-			spans = append(spans, pb.Spans...)
-		}
-		if len(spans) > 0 {
+		if spans := paragraphPasteSpans(filtered); len(spans) > 0 {
 			s.replaceSelectionWithSpansInBlock(idx, spans)
 			return
 		}
@@ -1089,6 +1122,7 @@ func (s *Session) PasteText(raw string) {
 			s.replaceSelectionWithSpansInBlock(idx, []model.Span{{
 				Text:          label,
 				ImageSrc:      img.ImageSrc,
+				ImageRef:      img.ImageRef,
 				ImageTitle:    img.ImageTitle,
 				ImageAltEmpty: altEmpty,
 			}})
@@ -1099,16 +1133,101 @@ func (s *Session) PasteText(raw string) {
 	s.splicePastedBlocksAtSelection(idx, filtered)
 }
 
+func paragraphPasteSpans(blocks []model.Block) []model.Span {
+	var spans []model.Span
+	for i, b := range blocks {
+		if b.Kind != model.BlockParagraph || b.Indent != 0 || b.QuoteDepth != 0 {
+			return nil
+		}
+		if i > 0 {
+			lines := max(1, b.SourceLine-blocks[i-1].SourceEndLine)
+			spans = append(spans, model.Span{Text: strings.Repeat("\n", lines)})
+		}
+		spans = append(spans, b.Spans...)
+	}
+	return spans
+}
+
 // Paste self-contained source blocks before the generic clipboard cleanup
 // can flatten references, interpret code tabs as TSV or discard blank lines.
 func (s *Session) pasteMarkdownSource(raw string) bool {
-	if s.codec == nil || !s.isMarkdownNote() || s.isTablePasteTarget() || !s.canReplaceSelection() {
+	if s.readOnly || s.IsCollabReadOnly() || s.codec == nil || !s.isMarkdownNote() || !s.canReplaceSelection() {
 		return false
 	}
 	a, b := s.orderedSelection()
 	left, right := &s.doc.Blocks[a.Block], &s.doc.Blocks[b.Block]
-	whole := a.Block == 0 && a.Offset == 0 && b.Block == len(s.doc.Blocks)-1 &&
+	inTable := s.isTablePasteTarget()
+	whole := !inTable && a.Block == 0 && a.Offset == 0 && b.Block == len(s.doc.Blocks)-1 &&
 		b.Offset == s.blockSelectionLen(b.Block) && (s.hasNonEmptySelection() || left.Kind == model.BlockParagraph)
+	pasted := markdown.ParseSourcePaste(raw)
+	if pasted == nil || !whole && !markdown.MergePasteReferences(s.doc, pasted) {
+		return false
+	}
+	if !whole && pasted.References != nil {
+		// The blank line separating the body from a hidden definition is
+		// not another paragraph (or spreadsheet row) at the caret.
+		for len(pasted.Blocks) > 1 {
+			last := &pasted.Blocks[len(pasted.Blocks)-1]
+			if last.Kind != model.BlockParagraph || last.PlainText() != "" || strings.TrimSpace(last.CleanSource) != "" {
+				break
+			}
+			pasted.Blocks = pasted.Blocks[:len(pasted.Blocks)-1]
+		}
+	}
+	var footnotes []model.Block
+	if !whole {
+		footnotes = markdown.MergePasteFootnotes(s.doc, pasted)
+	}
+	beginPaste := func() {
+		s.pushUndo()
+		if len(footnotes) > 0 {
+			s.spliceBlocks(len(s.doc.Blocks), len(s.doc.Blocks), footnotes)
+		}
+		if pasted.References != nil {
+			s.doc.References = pasted.References
+		}
+		s.firstLineDeleteArmed = false
+	}
+	if inTable {
+		if len(pasted.Blocks) == 1 && pasted.Blocks[0].Table != nil {
+			return s.pasteTableCells(pasted.Blocks[0].Table.Rows, beginPaste)
+		}
+		spans := paragraphPasteSpans(pasted.Blocks)
+		if len(spans) == 0 {
+			// Fenced or mixed source belongs in a single cell. A literal tab
+			// or newline inside a code example is never a row delimiter.
+			spans = []model.Span{{Text: strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")}}
+			pasted.References = nil
+			footnotes = nil
+		}
+		if s.hasMultiCellTableSelection() || s.hasWholeAtomicSelection() {
+			return s.pasteTableCells([][]model.TableCell{{{Spans: spans}}}, beginPaste)
+		}
+		beginPaste()
+		s.spliceSpansIntoActiveTableCell(a.Block, spans)
+		return true
+	}
+	if !whole && a.Block == b.Block && (acceptsParagraphPaste(left.Kind) || left.Kind == model.BlockParagraph || left.Kind.IsHeading()) {
+		if spans := paragraphPasteSpans(pasted.Blocks); len(spans) != 0 && (len(pasted.Blocks) == 1 || acceptsParagraphPaste(left.Kind)) {
+			beginPaste()
+			s.replaceSelectionWithSpansInBlock(a.Block, spans)
+			return true
+		}
+		if acceptsParagraphPaste(left.Kind) || left.Indent != 0 || left.QuoteDepth != 0 {
+			// Keep unfinished examples from swallowing the suffix or the
+			// next list item when this document is reopened.
+			last := &pasted.Blocks[len(pasted.Blocks)-1]
+			if blockHasUnclosedCodeFence(last) || blockHasUnclosedRawHTML(last) {
+				if last.Kind == model.BlockRawHTML {
+					last.Kind, last.Language = model.BlockCode, "html"
+				}
+				last.CleanSource, last.Dirty = "", true
+			}
+			beginPaste()
+			s.splicePastedBlocksAtSelection(a.Block, pasted.Blocks)
+			return true
+		}
+	}
 	// Don't split a nested item, table cell, media item or other atomic block.
 	// At either edge of a heading we can keep the entire heading intact.
 	canSplit := func(block *model.Block, pos Position) bool {
@@ -1116,10 +1235,6 @@ func (s *Session) pasteMarkdownSource(raw string) bool {
 			block.Kind.IsHeading() && len(block.Spans) > 0 && (pos.Offset == 0 || pos.Offset == s.blockSelectionLen(pos.Block)))
 	}
 	if !whole && (!canSplit(left, a) || !canSplit(right, b)) {
-		return false
-	}
-	pasted := markdown.ParseSourcePaste(raw)
-	if pasted == nil || !whole && !markdown.MergePasteReferences(s.doc, pasted) {
 		return false
 	}
 	inserted := make([]model.Block, 0, len(pasted.Blocks)+2)
@@ -1147,19 +1262,18 @@ func (s *Session) pasteMarkdownSource(raw string) bool {
 	if !whole && s.wouldSpliceCorruptBoundaries(a.Block, b.Block+1, inserted) {
 		return false
 	}
-	s.pushUndo()
+	beginPaste()
 	s.spliceBlocks(a.Block, b.Block+1, inserted)
-	if whole || pasted.References != nil {
-		s.doc.References = pasted.References
+	if whole && pasted.References == nil {
+		s.doc.References = nil
 	}
-	if whole && s.doc.TrailingLine == "" {
+	if whole && s.doc.TrailingLine == "" && s.doc.LineEnding == "" {
 		s.doc.TrailingLine = pasted.TrailingLine
 	}
 	s.focusedBlock = focus
 	s.selAnchor = Position{Block: focus, Offset: s.blockSelectionLen(focus)}
 	s.selHead = s.selAnchor
 	s.focusPending, s.selSyncPending, s.multiSelFocusPending = true, true, false
-	s.firstLineDeleteArmed = false
 	s.markDirty()
 	return true
 }
@@ -1679,14 +1793,25 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 	isRichKind := func(k model.BlockKind) bool {
 		return k != model.BlockTable && k != model.BlockImage && k != model.BlockDivider && k != model.BlockCode && k != model.BlockRawHTML
 	}
+	parsed := s.parseMarkdownDoc(clean)
+	var incomingRefs *model.ReferenceSource
+	if parsed != nil && parsed.References != nil {
+		replacingAll := first == 0 && a.Offset == 0 && last == len(s.doc.Blocks)-1 && b.Offset == s.blockSelectionLen(last)
+		if !replacingAll && !markdown.MergePasteReferences(s.doc, parsed) {
+			return false
+		}
+		incomingRefs = parsed.References
+	}
 	beginMutation := func() {
 		s.pushUndo()
+		if incomingRefs != nil {
+			s.doc.References = incomingRefs
+		}
 		s.firstLineDeleteArmed = false
 		s.clearAutoConvertState()
 		s.closeNonAnnotationOverlays()
 	}
 
-	parsed := s.parseMarkdownDoc(clean)
 	blocks := make([]model.Block, 0)
 	if clean != "" && parsed != nil {
 		for _, blk := range parsed.Blocks {
@@ -1701,7 +1826,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 			}
 			blocks = append(blocks, blk)
 		}
-		if len(blocks) > 0 && s.codec != nil {
+		if len(blocks) > 0 && s.codec != nil && incomingRefs == nil {
 			if exp, ok := s.codec.(interface{ ExpandBlockRefCleanSources([]model.Block, string) }); ok {
 				exp.ExpandBlockRefCleanSources(blocks, clean)
 			}
@@ -2178,6 +2303,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 				return false
 			}
 		} else {
+			incomingRefs = nil // An edit inside a literal block inserts the original source.
 			runes := []rune(startBlk.Code)
 			lo := clampInt(a.Offset, 0, len(runes))
 			hi := clampInt(b.Offset, lo, len(runes))
@@ -2248,7 +2374,7 @@ func (s *Session) InsertMarkdown(source string, replaceSelection bool) bool {
 				return false
 			}
 			trimmedCell := strings.TrimSuffix(clean, "\n")
-			if strings.ContainsAny(trimmedCell, "\t\n") {
+			if incomingRefs == nil && strings.ContainsAny(trimmedCell, "\t\n") {
 				if !replaceSelection || !hadNonEmpty {
 					// Multi-cell/multi-line insert in insert-only mode would overwrite adjacent cells.
 					return false
@@ -3651,7 +3777,7 @@ func appendNormalizedSpans(out, spans []model.Span) []model.Span {
 				j++
 				continue
 			}
-			if base.ImageSrc != "" || spans[j].ImageSrc != "" || spans[j].Marks != base.Marks || spans[j].Link != base.Link || spans[j].LinkTitle != base.LinkTitle || spans[j].FGColor != base.FGColor || spans[j].BGColor != base.BGColor {
+			if base.Footnote || spans[j].Footnote || base.ImageSrc != "" || spans[j].ImageSrc != "" || spans[j].Marks != base.Marks || spans[j].Link != base.Link || spans[j].LinkTitle != base.LinkTitle || spans[j].LinkRef != base.LinkRef || spans[j].FGColor != base.FGColor || spans[j].BGColor != base.BGColor {
 				break
 			}
 			totalBytes += len(spans[j].Text)
@@ -3721,7 +3847,7 @@ func applySpanTransform(spans []model.Span, startRune, endRune int, fn func(mode
 			out = append(out, sp)
 			continue
 		}
-		if sp.ImageSrc != "" || (startRune <= s0 && s1 <= endRune && utf8.ValidString(sp.Text)) {
+		if sp.ImageSrc != "" || sp.Footnote || (startRune <= s0 && s1 <= endRune && utf8.ValidString(sp.Text)) {
 			out = append(out, fn(sp))
 			continue
 		}
@@ -4031,6 +4157,13 @@ func (s *Session) ApplyLinkOnSelection(url string) {
 	}
 	s.editSelectedSpans(func(targetSpans *[]model.Span, lo, hi, _ int) {
 		*targetSpans = applySpanTransform(*targetSpans, lo, hi, func(sp model.Span) model.Span {
+			if sp.Link != url {
+				sp.LinkRef, sp.LinkTitle = "", ""
+				if sp.Footnote {
+					sp.Footnote = false
+					sp.Marks &^= model.MarkSuperscript
+				}
+			}
 			sp.Link = url
 			return sp
 		})
@@ -4324,6 +4457,14 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 
 	// Preserve inline spans when editing text via rune diff.
 	b.Spans = edit.splice(b.Spans, oldText, newText, caretHint, codeEdge)
+	if b.Kind == model.BlockParagraph && len(b.Spans) > 0 && b.Spans[0].Footnote {
+		sp := &b.Spans[0]
+		definition := b.FootnoteDefinition() != ""
+		if definition != strings.HasPrefix(sp.Link, "#fnref-") {
+			marker := model.FootnoteMarker(sp.FootnoteLabel(), definition)
+			sp.Link, sp.Marks = marker.Link, sp.Marks&^model.MarkSuperscript|marker.Marks
+		}
+	}
 	if useRightBias {
 		b.Spans = inheritRightSpanStyleOnInsert(b.Spans, insStart, insLen)
 	}
@@ -4439,15 +4580,14 @@ func (e inlineEdit) splice(spans []model.Span, oldText, newText string, caretHin
 	}
 	oldEnd := oldLen - suf
 	inserted = strings.Clone(inserted)
-	// Editing inside a single inline-image span mutates its alt text in place instead of
-	// splitting one image into duplicate images.
+	// Keep an inline image or footnote intact while editing its label.
 	{
 		pos := 0
 		for si, sp := range spans {
 			n := utf8.RuneCountInString(sp.Text)
 			s0, s1 := pos, pos+n
 			pos = s1
-			if sp.ImageSrc != "" && pref >= s0 && oldEnd <= s1 {
+			if (sp.ImageSrc != "" || sp.Footnote) && pref >= s0 && oldEnd <= s1 {
 				isBoundaryInsert := inserted != "" && pref == oldEnd && (pref == s0 || pref == s1)
 				isFullReplace := pref == s0 && oldEnd == s1
 				if !isBoundaryInsert && !isFullReplace {
@@ -4456,10 +4596,7 @@ func (e inlineEdit) splice(spans []model.Span, oldText, newText string, caretHin
 					out := make([]model.Span, 0, len(spans))
 					out = append(out, spans[:si]...)
 					if nextText != "" {
-						cp := sp
-						cp.Text = nextText
-						cp.ImageAltEmpty = false
-						out = append(out, cp)
+						out = append(out, editInlineLabel(sp, nextText))
 					}
 					out = append(out, spans[si+1:]...)
 					return normalizeSpans(out)
@@ -4493,11 +4630,16 @@ func (e inlineEdit) splice(spans []model.Span, oldText, newText string, caretHin
 			template.Marks &^= model.MarkCode | model.MarkMath
 		}
 		// Typing at the end of a link keeps the surrounding style and exits the link.
-		if template.Link != "" && pref+suf == oldLen && (len(right) == 0 || right[0].Link != template.Link) {
-			template.Link = ""
+		if template.Footnote {
+			template.Footnote, template.Link = false, ""
+			template.Marks &^= model.MarkSuperscript
+		}
+		if template.Link != "" && pref+suf == oldLen && (len(right) == 0 || right[0].Link != template.Link || right[0].LinkRef != template.LinkRef || right[0].LinkTitle != template.LinkTitle) {
+			template.Link, template.LinkTitle, template.LinkRef = "", "", ""
 		}
 		// Never inherit inline image metadata onto newly typed text adjacent to an image.
 		template.ImageSrc = ""
+		template.ImageRef = ""
 		template.ImageTitle = ""
 		template.ImageAltEmpty = false
 		merged[at] = template
@@ -5576,6 +5718,9 @@ func allSlashItems() []blockMenuItem {
 		{Kind: cmdTurnH1, Label: theme.Tr("一级标题", "Heading 1"), Keywords: "h1 heading heading1 title biaoti 一级标题", Hint: "#"},
 		{Kind: cmdTurnH2, Label: theme.Tr("二级标题", "Heading 2"), Keywords: "h2 heading heading2 biaoti 二级标题", Hint: "##"},
 		{Kind: cmdTurnH3, Label: theme.Tr("三级标题", "Heading 3"), Keywords: "h3 heading heading3 biaoti 三级标题", Hint: "###"},
+		{Kind: cmdTurnH4, Label: theme.Tr("四级标题", "Heading 4"), Keywords: "h4 heading heading4 biaoti 四级标题", Hint: "####"},
+		{Kind: cmdTurnH5, Label: theme.Tr("五级标题", "Heading 5"), Keywords: "h5 heading heading5 biaoti 五级标题", Hint: "#####"},
+		{Kind: cmdTurnH6, Label: theme.Tr("六级标题", "Heading 6"), Keywords: "h6 heading heading6 biaoti 六级标题", Hint: "######"},
 		{Kind: cmdTable, Label: theme.Tr("表格", "Table"), Keywords: "table biaoge 表格"},
 		{Separator: true},
 		{Kind: cmdTurnBullet, Label: theme.Tr("无序列表", "Bulleted list"), Keywords: "bullet list ul wuxu liebiao 无序列表", Hint: "-"},
@@ -5598,12 +5743,8 @@ func turnCmdForKind(kind model.BlockKind) (blockCmdKind, bool) {
 	switch kind {
 	case model.BlockParagraph:
 		return cmdTurnParagraph, true
-	case model.BlockHeading1:
-		return cmdTurnH1, true
-	case model.BlockHeading2:
-		return cmdTurnH2, true
-	case model.BlockHeading3:
-		return cmdTurnH3, true
+	case model.BlockHeading1, model.BlockHeading2, model.BlockHeading3, model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
+		return cmdTurnH1 + blockCmdKind(kind-model.BlockHeading1), true
 	case model.BlockBullet:
 		return cmdTurnBullet, true
 	case model.BlockNumbered:
@@ -5703,6 +5844,9 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 		{Kind: cmdTurnH1, Label: theme.Tr("一级标题", "Heading 1"), Hint: formatShortcutDisplay("⌘⌥1", "Ctrl+Alt+1")},
 		{Kind: cmdTurnH2, Label: theme.Tr("二级标题", "Heading 2"), Hint: formatShortcutDisplay("⌘⌥2", "Ctrl+Alt+2")},
 		{Kind: cmdTurnH3, Label: theme.Tr("三级标题", "Heading 3"), Hint: formatShortcutDisplay("⌘⌥3", "Ctrl+Alt+3")},
+		{Kind: cmdTurnH4, Label: theme.Tr("四级标题", "Heading 4")},
+		{Kind: cmdTurnH5, Label: theme.Tr("五级标题", "Heading 5")},
+		{Kind: cmdTurnH6, Label: theme.Tr("六级标题", "Heading 6")},
 		{Kind: cmdTurnBullet, Label: theme.Tr("无序列表", "Bulleted list"), Hint: formatShortcutDisplay("⌘⌥5", "Ctrl+Alt+5")},
 		{Kind: cmdTurnNumbered, Label: theme.Tr("有序列表", "Numbered list"), Hint: formatShortcutDisplay("⌘⌥6", "Ctrl+Alt+6")},
 		{Kind: cmdTurnTodo, Label: theme.Tr("待办清单", "Checklist"), Hint: formatShortcutDisplay("⌘⌥4", "Ctrl+Alt+4")},
@@ -5823,8 +5967,11 @@ func (s *Session) openSlashMenu(idx int, triggerRect ui.Rect) {
 		TriggerRect: triggerRect,
 	}
 	if s.SlashExtensions != nil && s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) && !s.readOnly && !s.IsCollabReadOnly() {
-		// Keep keyboard positions stable during plugin reloads. Check the ID again on activation.
 		s.blockMenu.slashBlock = s.doc.Blocks[idx].ID
+		if s.SlashMenuRevision != nil {
+			s.blockMenu.slashRevision = s.SlashMenuRevision()
+			s.blockMenu.slashLanguage = theme.Language()
+		}
 		s.blockMenu.extensions = slices.Clone(s.SlashExtensions())
 	}
 	s.clampBlockMenuIndex()
@@ -5864,6 +6011,7 @@ func (s *Session) syncSlashMenuText(idx int, text string) {
 	if s.blockMenu.Filter != filter {
 		s.blockMenu.Filter = filter
 		s.blockMenu.ActiveIndex = 0
+		s.blockMenu.slashRestore = ""
 		s.blockMenu.PointerActive = false
 		s.blockMenu.Scroll.Y = 0
 	}
@@ -5900,7 +6048,7 @@ func (s *Session) stepSlashMenu(down bool) bool {
 	if s.blockMenu == nil {
 		return false
 	}
-	entries := s.slashMenuEntries()
+	entries := s.liveBlockMenuEntries()
 	if len(entries) == 0 {
 		return false
 	}
@@ -5933,7 +6081,13 @@ func (s *Session) activateSlashMenu(svc ui.Services) bool {
 	if s.blockMenu == nil {
 		return false
 	}
-	entries := s.slashMenuEntries()
+	entries := s.liveBlockMenuEntries()
+	// If a previously selected command disappeared, Enter must not run its
+	// replacement or split the typed query. Arrow keys can select a new row.
+	if s.blockMenu.Mode == menuSlash && !s.blockMenu.PointerActive && s.blockMenu.ActiveIndex < 0 {
+		s.blockMenu = nil
+		return true
+	}
 	if len(entries) == 0 || s.blockMenu.ActiveIndex < 0 || s.blockMenu.ActiveIndex >= len(entries) {
 		return false
 	}
@@ -6048,12 +6202,8 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 	case cmdTurnParagraph:
 		convertTextBlock(b, model.BlockParagraph)
 		b.Callout = ""
-	case cmdTurnH1:
-		convertTextBlock(b, model.BlockHeading1)
-	case cmdTurnH2:
-		convertTextBlock(b, model.BlockHeading2)
-	case cmdTurnH3:
-		convertTextBlock(b, model.BlockHeading3)
+	case cmdTurnH1, cmdTurnH2, cmdTurnH3, cmdTurnH4, cmdTurnH5, cmdTurnH6:
+		convertTextBlock(b, model.HeadingKind(int(cmd-cmdTurnH1)+1))
 	case cmdTurnBullet:
 		convertTextBlock(b, model.BlockBullet)
 	case cmdTurnNumbered:

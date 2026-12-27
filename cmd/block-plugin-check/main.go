@@ -84,7 +84,7 @@ func main() {
 			fail("file viewer validation failed: %v", err)
 		}
 		for _, fv := range m.Contributes.FileViewers {
-			if fv.Editable && !m.HasDeclaredPermission(plugins.PermNotesWrite) && !m.HasDeclaredPermission(plugins.PermSystemFS) {
+			if fv.Renderer != "table" && fv.Editable && !m.HasDeclaredPermission(plugins.PermNotesWrite) && !m.HasDeclaredPermission(plugins.PermSystemFS) {
 				fmt.Printf("[WARN] file_viewers %q declares editable=true without %q or %q permission (viewer will remain read-only)\n",
 					fv.ID, plugins.PermNotesWrite, plugins.PermSystemFS)
 			}

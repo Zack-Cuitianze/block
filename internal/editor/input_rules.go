@@ -810,6 +810,30 @@ func tryInlineConstructEndingAt(spans []model.Span, r []rune, end int, allowImag
 	}
 	last := r[end-1]
 
+	if last == ']' && end >= 4 && (end == len(r) || r[end] != '(') {
+		for start := end - 2; start >= 0; start-- {
+			if r[start] == ']' || unicode.IsSpace(r[start]) {
+				break
+			}
+			if r[start] != '[' {
+				continue
+			}
+			if r[start+1] != '^' || isEscapedAt(r, start) || start > 0 && r[start-1] == '!' || spanCodeOrMathAt(spans, start, end) || spanHasInlineImageAt(spans, start, end) {
+				break
+			}
+			code, math, url := inUnclosedLiteralContext(spans, r, start)
+			if code || math || url {
+				break
+			}
+			marker := model.FootnoteMarker(string(r[start+2:end-1]), start == 0 && end < len(r) && r[end] == ':')
+			if marker.Footnote {
+				next, caret := replaceSpanRange(spans, start, end, []model.Span{marker})
+				return inlineRuleResult{spans: next, caret: caret, changed: true}
+			}
+			break
+		}
+	}
+
 	// Standalone image `![alt](url)` or inline link `[label](url)` / `[label]（https://...）` / `［label］（https://...）`.
 	if last == ')' || last == '）' {
 		if allowImageBlock && last == ')' {
@@ -2675,7 +2699,7 @@ func sliceSpansForClipboard(spans []model.Span, startRune, endRune int) []model.
 		if hi > lo {
 			cp := sp
 			cp.Text = string(r[lo:hi])
-			if cp.ImageSrc != "" && (lo > 0 || hi < n) {
+			if (cp.ImageSrc != "" || cp.Footnote) && (lo > 0 || hi < n) {
 				cp = model.Span{Text: cp.Text}
 			}
 			out = append(out, cp)
@@ -2684,9 +2708,21 @@ func sliceSpansForClipboard(spans []model.Span, startRune, endRune int) []model.
 	return normalizeSpans(out)
 }
 
-// replaceSpanRange replaces rune range [lo, hi) in spans with insertSpans while
-// keeping any single inline-image span indivisible (editing its alt in place
-// instead of duplicating the image across both halves).
+// Editing a marker or an image label must not split one object in two.
+func editInlineLabel(sp model.Span, text string) model.Span {
+	sp.Text = text
+	sp.ImageAltEmpty = false
+	if sp.Footnote {
+		marker := model.FootnoteMarker(sp.FootnoteLabel(), strings.HasPrefix(sp.Link, "#fnref-"))
+		sp.Footnote, sp.Link = marker.Footnote, marker.Link
+		if !sp.Footnote {
+			sp.Marks &^= model.MarkSuperscript
+		}
+	}
+	return sp
+}
+
+// replaceSpanRange replaces rune range [lo, hi) in spans with insertSpans.
 func replaceSpanRange(spans []model.Span, lo, hi int, insertSpans []model.Span) ([]model.Span, int) {
 	total := len([]rune(model.PlainTextOfSpans(spans)))
 	lo = clampInt(lo, 0, total)
@@ -2698,28 +2734,25 @@ func replaceSpanRange(spans []model.Span, lo, hi int, insertSpans []model.Span) 
 		n := utf8.RuneCountInString(sp.Text)
 		s0, s1 := pos, pos+n
 		pos = s1
-		if sp.ImageSrc != "" && lo >= s0 && hi <= s1 {
+		if (sp.ImageSrc != "" || sp.Footnote) && lo >= s0 && hi <= s1 {
 			isBoundaryInsert := len(insertSpans) > 0 && lo == hi && (lo == s0 || lo == s1)
 			isFullReplace := lo == s0 && hi == s1
 			if !isBoundaryInsert && !isFullReplace {
-				hasInsertedImage := false
+				hasObject := false
 				for _, isp := range insertSpans {
-					if isp.ImageSrc != "" {
-						hasInsertedImage = true
+					if isp.ImageSrc != "" || isp.Footnote {
+						hasObject = true
 						break
 					}
 				}
 				spR := []rune(sp.Text)
 				out := make([]model.Span, 0, len(spans)+len(insertSpans))
 				out = append(out, spans[:si]...)
-				if !hasInsertedImage {
+				if !hasObject {
 					plainIns := model.PlainTextOfSpans(insertSpans)
 					nextText := string(spR[:lo-s0]) + plainIns + string(spR[hi-s0:])
 					if nextText != "" {
-						cp := sp
-						cp.Text = nextText
-						cp.ImageAltEmpty = false
-						out = append(out, cp)
+						out = append(out, editInlineLabel(sp, nextText))
 					}
 					out = append(out, spans[si+1:]...)
 					return normalizeSpans(out), lo + insLen
@@ -2727,10 +2760,7 @@ func replaceSpanRange(spans []model.Span, lo, hi int, insertSpans []model.Span) 
 				nextText := string(spR[:lo-s0]) + string(spR[hi-s0:])
 				afterImg := s0
 				if nextText != "" {
-					cp := sp
-					cp.Text = nextText
-					cp.ImageAltEmpty = false
-					out = append(out, cp)
+					out = append(out, editInlineLabel(sp, nextText))
 					afterImg = s0 + utf8.RuneCountInString(nextText)
 				}
 				out = append(out, insertSpans...)

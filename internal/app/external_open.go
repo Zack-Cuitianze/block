@@ -12,6 +12,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/model"
+	"block/internal/plugins"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
 )
@@ -464,10 +465,13 @@ func (w *Workspace) handleSidebarFileDrop(paths []string) {
 	}
 	opened := false
 	for _, f := range fallbackFiles {
-		if files.IsMarkdown(f) || files.IsRegisteredPath(f) {
-			if w.OpenExternalFile(f) == nil {
-				opened = true
+		if !files.IsMarkdown(f) && !files.IsRegisteredPath(f) {
+			if language, _ := plugins.ResolvePluginCodeLanguageForFile(f); language == nil {
+				continue
 			}
+		}
+		if w.OpenExternalFile(f) == nil {
+			opened = true
 		}
 	}
 	if !opened && len(fallbackFiles) > 0 {

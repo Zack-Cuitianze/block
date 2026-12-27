@@ -46,6 +46,9 @@ func (s *TabSurface) csvMenus(g *csvSheet, svc ui.Services) {
 		if m.Item(theme.Tr("复制", "Copy")).Chosen() {
 			g.copy(svc)
 		}
+		if s.pluginMenu != nil {
+			s.pluginMenu(m)
+		}
 		if s.Source.ReadOnly {
 			return
 		}
@@ -109,20 +112,29 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 	tools := ui.Row(c).FillWidth().Shrink(0).Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
 	tools.Children(func() {
 		if s.book != nil {
-			s.book.renderTabs(c, tools.LayoutBounds().W)
+			s.renderWorksheetTabs(c, tools.LayoutBounds().W)
 		} else if !s.Source.ReadOnly {
-			for i, tool := range csvTools() {
-				if i > 0 && i%3 == 0 {
-					bui.VDivider(c, theme.LineSmall)
+			bui.ScrollHorizontal(c).MinWidth(0).Shrink(1).FillHeight().Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+				for i, tool := range csvTools() {
+					if i > 0 && i%3 == 0 {
+						bui.VDivider(c, theme.LineSmall)
+					}
+					needsSelection := tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear
+					disabled := s.csv.edit != nil || g.headerSelected() || g.selected.Len() == 0 && needsSelection
+					if bui.IconButton(c, tool.icon, bui.IconButtonOptions{ID: "csv-" + string(tool.action), Tooltip: tool.label, Disabled: disabled, Size: theme.HeightCompact}).KeepFocus().Clicked() {
+						s.csvAction(g, tool.action, g.point(), true)
+						c.Invalidate()
+					}
 				}
-				disabled := s.csv.edit != nil || g.selected.Len() == 0 && (tool.action == csvDeleteRows || tool.action == csvDeleteCols || tool.action == csvClear)
-				if bui.IconButton(c, tool.icon, bui.IconButtonOptions{ID: "csv-" + string(tool.action), Tooltip: tool.label, Disabled: disabled, Size: theme.HeightCompact}).KeepFocus().Clicked() {
-					s.csvAction(g, tool.action, g.point(), true)
-					c.Invalidate()
-				}
-			}
+			})
 		}
 		ui.Box(c).Grow(1)
+		if s.book == nil && !s.csv.fixedSeparator {
+			if tools.LayoutBounds().W >= 520 {
+				ui.Text(c, theme.Tr("分隔符", "Delimiter")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			}
+			s.renderCSVSeparator(c)
+		}
 		if bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{ID: "csv-find", Tooltip: theme.Tr("查找单元格", "Find cells"), Active: f.open}).Clicked() {
 			if f.open {
 				f.open = false
@@ -176,6 +188,11 @@ func (s *TabSurface) renderCSVTools(c *ui.Context, g *csvSheet) {
 		}
 		if !s.Source.ReadOnly && bui.ActionButton(c, "csv-replace-toggle", theme.Tr("替换", "Replace"), nil, bui.ButtonGhost, false).Clicked() {
 			f.replace = !f.replace
+			// Only calculated values change the match set in replace mode.
+			if g.display != nil {
+				f.sheet = nil
+				f.scan(g)
+			}
 		}
 		if bui.IconButton(c, icons.Close, bui.IconButtonOptions{ID: "csv-find-close", Tooltip: theme.Tr("关闭查找", "Close find")}).Clicked() {
 			f.open = false
@@ -220,6 +237,9 @@ func (f *csvFind) scan(g *csvSheet) {
 	if f.sheet == g && f.scanned == f.query && f.generation == g.generation {
 		return
 	}
+	// Opening Replace via a shortcut invalidates the scan. Keep the header
+	// the user navigated to if it still matches the same query.
+	keepHeader := g.headerSelected() && f.scanned == f.query
 	f.sheet, f.scanned, f.generation = g, f.query, g.generation
 	f.index, f.matches = -1, f.matches[:0]
 	if f.query == "" {
@@ -230,16 +250,26 @@ func (f *csvFind) scan(g *csvSheet) {
 	if err != nil {
 		return
 	}
-	for _, i := range g.order {
+	scanRow := func(i int) {
 		for j, value := range g.rows[i] {
-			if f.pattern.MatchString(value) {
+			// A calculated result can be found but must not be replaced as literal text.
+			if f.pattern.MatchString(value) || !f.replace && g.display != nil && f.pattern.MatchString(g.displayValue(i, j)) {
+				if keepHeader && i == 0 && j+1 == g.selectedHeader {
+					f.index = len(f.matches)
+				}
 				f.matches = append(f.matches, csvPoint{i, j})
 			}
 		}
 	}
+	if g.header {
+		scanRow(0)
+	}
+	for _, i := range g.order {
+		scanRow(i)
+	}
 	if len(f.matches) > 0 {
-		f.index = 0
-		g.choose(f.matches[0])
+		f.index = max(0, f.index)
+		g.choose(f.matches[f.index])
 	}
 }
 

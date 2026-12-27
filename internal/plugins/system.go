@@ -271,6 +271,7 @@ type systemActionKey struct{}
 
 type systemAction struct {
 	insertSelection string
+	commandFile     string // Host-only target, including tabs outside the notebook.
 	background      bool
 	ctx             context.Context
 	rpcID           string
@@ -300,6 +301,14 @@ type systemParams struct {
 }
 
 func (s *Supervisor) dispatchExtensionHostMethod(rt *Runtime, method string, params json.RawMessage, action *systemAction) (any, *rpcError, bool) {
+	switch method {
+	case "host.commands.list", "host.commands.execute":
+		res, err := s.dispatchCommandMethod(rt, method, params, action)
+		return res, err, true
+	case "host.mindmap.selection", "host.mindmap.select", "host.mindmap.layout":
+		res, err := s.dispatchMindMapMethod(rt, method, params, action)
+		return res, err, true
+	}
 	if method == "host.store.changelog" {
 		res, rerr := s.dispatchStoreChangelogMethod(rt, params)
 		return res, rerr, true

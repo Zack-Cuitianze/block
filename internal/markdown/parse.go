@@ -61,6 +61,10 @@ func ParseMarkdown(src string) *model.Doc {
 	decoded := decodeRawBlockGuard(src)
 	cleaned := strings.TrimPrefix(decoded, "\uFEFF")
 	lines := splitLinesInclusive(cleaned)
+	eol := trailing
+	if eol == "" && len(lines) > 1 {
+		eol = detectTrailingLine(lines[0])
+	}
 	blocks, _, _, hidden := parseBlocksAndRefDefs(cleaned, lines, true)
 	var refs *model.ReferenceSource
 	if len(hidden) != 0 {
@@ -78,9 +82,11 @@ func ParseMarkdown(src string) *model.Doc {
 	}
 	return &model.Doc{
 		Blocks:        blocks,
+		BOM:           len(cleaned) != len(decoded),
 		References:    refs,
 		CleanRaw:      cleanRaw,
 		CleanVerified: cleanRaw != "",
+		LineEnding:    eol,
 		TrailingLine:  trailing,
 	}
 }
@@ -110,6 +116,14 @@ func splitLinesInclusive(s string) []string {
 		s = s[idx+1:]
 	}
 	return lines
+}
+
+// Strip a single structural separator, preserving intentional blank lines.
+func trimOneLineEnding(body string) string {
+	if before, ok := strings.CutSuffix(body, "\r\n"); ok {
+		return before
+	}
+	return strings.TrimSuffix(body, "\n")
 }
 
 func trimLineEnding(line string) string {
@@ -699,7 +713,7 @@ func parseRefDefLines(lines []string) (label string, def refDef, count int, ok b
 			return "", refDef{}, 0, false
 		}
 	}
-	return norm, refDef{dest: unescapeMarkdownEntities(dest), title: unescapeMarkdownEntities(unescapeLinkText(title))}, consumed, true
+	return norm, refDef{label: rawLabel, dest: unescapeMarkdownEntities(dest), title: unescapeMarkdownEntities(unescapeLinkText(title))}, consumed, true
 }
 
 func consumedRefDefLines(lines []string, used map[string]bool, consumedOut map[string]bool) int {
@@ -1156,6 +1170,7 @@ func parseImageLineWithDefs(line string, defs map[string]refDef, used map[string
 		ImageSrc:   dest,
 		ImageAlt:   plainImageAltFromMarkdown(alt),
 		ImageTitle: title,
+		ImageRef:   refKey,
 		ImageAlign: model.ImageAlignLeft,
 	}, true
 }
@@ -1798,11 +1813,18 @@ func rawHTMLBlock(src string) model.Block {
 	}
 }
 
-func htmlTableBlock(src, prefix string, meta tableMeta) model.Block {
-	td, ok := parseHTMLTableCells(src, nil)
+func htmlTableBlock(src, prefix string, meta tableMeta, defs map[string]refDef, used map[string]bool) model.Block {
+	// A merged or malformed table falls back to an opaque raw block.
+	// Mark definitions used only after accepting the complete grid.
+	var cellRefs map[string]bool
+	if used != nil {
+		cellRefs = make(map[string]bool)
+	}
+	td, ok := parseHTMLTableCells(src, defs, cellRefs, nil)
 	if !ok {
 		return rawHTMLBlock(prefix + src)
 	}
+	maps.Copy(used, cellRefs)
 	if prefix != "" {
 		applyTableMeta(&td, meta)
 	}
@@ -1818,7 +1840,7 @@ func mergedHTMLCell(attrs [][2]string) bool {
 	return false
 }
 
-func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (model.TableData, bool) {
+func parseHTMLTableCells(src string, defs map[string]refDef, used map[string]bool, visit func(row, col, start, end int)) (model.TableData, bool) {
 	var widths []float32
 	var aligns []model.ColAlign
 	var rows [][]model.TableCell
@@ -1941,7 +1963,14 @@ func parseHTMLTableCells(src string, visit func(row, col, start, end int)) (mode
 				visit(len(rows), len(curRow), bodyStart, bodyEnd)
 			}
 			inner := src[bodyStart:bodyEnd]
-			spans := ParseInline(trimTableCellSpace(inner))
+			if indexHTMLMarker(inner, "<li") >= 0 {
+				// Raw HTML pasted as Markdown needs the same list markers
+				// as rich clipboard data. Keep the table's source untouched.
+				if list, ok := ConvertClipboardHTML(inner, ""); ok {
+					inner = strings.ReplaceAll(list, "\n", "<br>")
+				}
+			}
+			spans := parseInlineWithDefsAndUsed(trimTableCellSpace(inner), defs, used)
 			cellAlign := model.ColAlignNone
 			if ta := cssProp(attrs, "text-align"); ta != "" {
 				cellAlign = parseColAlign(ta)
@@ -2252,7 +2281,7 @@ func htmlProseLineCount(lines []string) int {
 	return len(lines)
 }
 
-func parseHTMLProseBlock(orig string) model.Block {
+func parseHTMLProseBlock(orig string, defs map[string]refDef, used map[string]bool) model.Block {
 	trimmed := strings.TrimSpace(orig)
 	name, attrs, closed, empty, consumed, ok := parseTagRaw(trimmed)
 	if ok && !closed && !empty {
@@ -2276,7 +2305,7 @@ func parseHTMLProseBlock(orig string) model.Block {
 					ID:          model.NewBlockID(),
 					Kind:        kind,
 					Indent:      indent,
-					Spans:       ParseInline(inner),
+					Spans:       parseInlineWithDefsAndUsed(inner, defs, used),
 					CleanSource: orig,
 				}
 			}
@@ -2287,7 +2316,7 @@ func parseHTMLProseBlock(orig string) model.Block {
 	return model.Block{
 		ID:          model.NewBlockID(),
 		Kind:        kind,
-		Spans:       ParseInline(trimmed),
+		Spans:       parseInlineWithDefsAndUsed(trimmed, defs, used),
 		CleanSource: orig,
 	}
 }
@@ -2819,16 +2848,21 @@ func parseListItem(lines []string, defs map[string]refDef, usedOut map[string]bo
 	// 1. Same-line fenced code block (`- ```lang`).
 	if _, _, fc, fw, finfo, isFence := parseFenceAnyIndent(marker.body); isFence {
 		var body strings.Builder
+		closed := false
 		end := 1
 		for end < len(lines) {
 			nextRaw := lines[end]
 			end++
 			if closesFenceAnyIndent(trimLineEnding(nextRaw), fc, fw) {
+				closed = true
 				break
 			}
 			body.WriteString(stripColumns(nextRaw, contentCol))
 		}
-		codeText := trimLineEnding(body.String())
+		codeText := body.String()
+		if closed {
+			codeText = trimOneLineEnding(codeText)
+		}
 		parent := model.Block{
 			ID:            model.NewBlockID(),
 			Kind:          marker.kind,
@@ -3042,6 +3076,35 @@ func startsProse(lines []string, i int, line string) bool {
 	return true
 }
 
+// Indented continuation paragraphs belong to the editable definition,
+// including intermediate blank lines. Do not consume the next block.
+func parseFootnoteDefinition(lines []string, defs map[string]refDef, used map[string]bool) (model.Block, int) {
+	cols, first := leadingColumns(trimLineEnding(lines[0]))
+	if cols > 3 || !strings.HasPrefix(first, "[^") {
+		return model.Block{}, 0
+	}
+	label, _, found := strings.Cut(first[2:], "]:")
+	if !found || !model.FootnoteMarker(label, true).Footnote {
+		return model.Block{}, 0
+	}
+	end := 1
+	for i := 1; i < len(lines); i++ {
+		if isBlankLineFast(trimLineEnding(lines[i])) {
+			continue
+		}
+		if indent, _ := leadingColumns(lines[i]); indent < 4 {
+			break
+		}
+		end = i + 1
+	}
+	spans := parseInlineWithDefsAndUsed(first, defs, used)
+	for _, line := range lines[1:end] {
+		spans = append(spans, model.Span{Text: "\n"})
+		spans = append(spans, parseInlineWithDefsAndUsed(stripColumns(trimLineEnding(line), 4), defs, used)...)
+	}
+	return model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Spans: spans, CleanSource: strings.Join(lines[:end], "")}, end
+}
+
 func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels map[string]bool, usedOut map[string]bool, consumedOut map[string]bool, startLine, depth int, refLines *[]int, collapse bool) []model.Block {
 	const maxBlockDepth = 48
 	if depth >= maxBlockDepth && len(lines) > 0 {
@@ -3096,6 +3159,13 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			continue
 		}
 		trimmedLeft := trimLeftSpaceTab(line)
+		if strings.HasPrefix(trimmedLeft, "[^") {
+			if def, count := parseFootnoteDefinition(lines[i:], defs, usedOut); count > 0 {
+				appendBlock(def, count)
+				i += count
+				continue
+			}
+		}
 		startsLT := len(trimmedLeft) > 0 && trimmedLeft[0] == '<'
 		if startsLT && isEmptyBlockComment(line) {
 			appendBlock(model.Block{
@@ -3183,7 +3253,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			if hasASCIIPrefixFold(trimmedLeft, "<table") {
 				count := htmlTableLineCount(lines[i:])
 				orig := strings.Join(lines[i:i+count], "")
-				appendBlock(htmlTableBlock(orig, "", tableMeta{}), count)
+				appendBlock(htmlTableBlock(orig, "", tableMeta{}, defs, usedOut), count)
 				i += count
 				continue
 			}
@@ -3192,7 +3262,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				if hasASCIIPrefixFold(nextTrim, "<table") {
 					count := htmlTableLineCount(lines[i+1:])
 					orig := strings.Join(lines[i+1:i+1+count], "")
-					appendBlock(htmlTableBlock(orig, lines[i], meta), 1+count)
+					appendBlock(htmlTableBlock(orig, lines[i], meta, defs, usedOut), 1+count)
 					i += 1 + count
 					continue
 				} else if isPipeCandidate(lines, i+1) {
@@ -3228,7 +3298,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			if _, ok := openHTMLProseTag(line); ok {
 				count := htmlProseLineCount(lines[i:])
 				orig := strings.Join(lines[i:i+count], "")
-				appendBlock(parseHTMLProseBlock(orig), count)
+				appendBlock(parseHTMLProseBlock(orig, defs, usedOut), count)
 				i += count
 				continue
 			}
@@ -3275,7 +3345,9 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				// No indentation to strip. Reuse the original fence body.
 				code = orig[len(rawLine) : len(orig)-closing]
 			}
-			codeText := trimLineEnding(code)
+			if closing != 0 {
+				code = trimOneLineEnding(code)
+			}
 			if indentCols > 3 {
 				indentCols = 3
 			}
@@ -3284,7 +3356,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				Kind:        model.BlockCode,
 				Indent:      indentCols,
 				Language:    info,
-				Code:        codeText,
+				Code:        code,
 				CleanSource: orig,
 			}, end-i)
 			i = end
@@ -3667,7 +3739,7 @@ func parseHTMLPre(s string) (string, bool) {
 			s = inner[:end]
 		}
 	}
-	return html.UnescapeString(trimLineEnding(s)), true
+	return html.UnescapeString(s), true
 }
 
 func isBlankBlock(b *model.Block) bool {

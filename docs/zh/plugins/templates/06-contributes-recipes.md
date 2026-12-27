@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 06 · 23 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
+# 模板 06 · 24 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
 
 > [← 模板 05：语言与主题](05-language-and-theme.md) · [插件文档总览](../README.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 23 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 24 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@
 | 特定后缀/代码块语法高亮 | `languages` | 无需 host API（纯声明式） | 必须 `permissions: []`、免 `main.js` |
 | 浅色/深色护眼主题皮肤 | `themes` | `host.ui.set_theme_skin`/`theme_skin_state` | 免声明（`ui:appearance`） |
 | 写作区底层铺点阵纸/水印 | `backdrops` | `host.ui.set_backdrop`/`backdrop` | 免声明（`ui:appearance`） |
+| 自定义可编辑清单和表单 | `block_types` | 原生块与斜杠菜单 | 免声明 |
 | 自定义代码块或提示卡 | `block_decorators` | 渲染器或注释签名 | 插入需 `editor:write` |
 | 外部 `blockmd://plugin/<id>/<action>` 唤起 | `uri_handlers` | `plugin.uri` | 敏感权限 `events:uri` |
 
@@ -140,7 +141,7 @@ return{ok:true};
 <!-- recipe:start editor_menu -->
 ## `editor_menu` · 编辑器右键
 **用户会这么说**：「在正文里选中文字点右键，一键加上高亮标记」。
-**要点**：**仅挂载在 Markdown 块编辑器**右键菜单（不含源码/代码模式），上限 16，随缩放自动适配。 `editor:read` 填充 `context.selection`；`host.editor.insert` 需 `editor:write`。
+在 Markdown 正文、源码和原生表格的右键菜单中最多添加 16 项。`editor:read` 提供选区，插入需要 `editor:write`。示例仅对 Markdown 正文加高亮。
 
 File: `manifest.json`
 ```json
@@ -160,9 +161,11 @@ let en=0;const tr=(z,e)=>en?e:z;
 serve((m,p)=>{
 if(m==="plugin.initialize"){en=/^en/i.test(p?.locale||"");return{ready:true};}
 if(m==="plugin.command"&&p?.command_id==="wrap"){
-const s=p?.context?.selection||callHost("host.editor.selection",{})?.text||"";
+const sel=callHost("host.editor.selection",{});
+if(sel.kind!=="markdown")return{ok:true,tone:"warning",status:tr("请在笔记正文使用","Select text in a note")};
+const s=sel.text||"";
 if(!s.trim())return{ok:true,tone:"warning",status:tr("请先选字","Select text")};
-callHost("host.editor.insert",{text:"=="+s+"==",mode:"replace"});
+callHost("host.editor.insert",{text:"=="+s+"==",mode:"replace",expected_selection:sel.selection_token});
 return{ok:true,tone:"success",status:tr("已高亮","Highlighted")};
 }
 return{ok:true};
@@ -824,6 +827,30 @@ return{ok:true};
 });
 ```
 <!-- recipe:end backdrops -->
+
+<!-- recipe:start block_types -->
+## `block_types` 会议清单
+
+在空行输入 `/mtg`，选择「会议清单」后直接勾选。负数 `order` 可排在内置项之前。停用插件后仍能编辑 `meeting-tasks` 围栏中的文字。
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-block-types","category":"edit","version":"1.0.0","author":"Block",
+  "name":{"zh":"会议清单","en":"Meeting checklist"},
+  "summary":{"zh":"从斜杠菜单插入可勾选的清单。","en":"Insert a checklist from the slash menu."},
+  "permissions":[],
+  "contributes":{"block_types":[{
+    "id":"meeting","language":"meeting-tasks","style":"checklist","order":-100,"keywords":["mtg"],
+    "title":{"zh":"会议清单","en":"Meeting checklist"},
+    "template":{"zh":"- [ ] 归档合同\n- [ ] 通知仓库","en":"- [ ] File contract\n- [ ] Notify warehouse"}
+  }]},
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 4H20V20H4Z","M8 12L11 15L16 9"]}
+}
+```
+
+每个插件最多 8 种。必填 `id`、不与内置语言冲突的小写 `language` 和双语 `title`。可选 `template`、`icon`、`keywords`、`order`。`style` 默认为 `card`。用 `fields` 可直接编辑 `客户：远洋` 等字段。只使用这些声明时无需入口文件。
+<!-- recipe:end block_types -->
 
 <!-- recipe:start block_decorators -->
 ## `block_decorators` · 特殊块装饰

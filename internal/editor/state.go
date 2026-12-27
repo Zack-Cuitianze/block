@@ -53,6 +53,9 @@ const (
 	cmdTurnH1
 	cmdTurnH2
 	cmdTurnH3
+	cmdTurnH4
+	cmdTurnH5
+	cmdTurnH6
 	cmdTurnBullet
 	cmdTurnNumbered
 	cmdTurnTodo
@@ -101,6 +104,9 @@ type blockMenuState struct {
 	slashBlock    model.BlockID
 	slashText     string
 	extensions    []SlashExtension
+	slashRevision uint64
+	slashLanguage model.LanguageMode
+	slashRestore  string // selected extension ID while temporarily hidden
 	Mode          blockMenuMode
 	Filter        string
 	ActiveIndex   int
@@ -292,7 +298,9 @@ type Session struct {
 	// The web surface calls cut only after the browser confirms the write.
 	OnCopySelection func(token, plain, markdown, fragment string, assets []ClipboardAsset, cut func()) bool
 	clipboard       clipboardState
-	SlashExtensions func() []SlashExtension
+
+	SlashExtensions   func() []SlashExtension
+	SlashMenuRevision func() uint64
 
 	// Selection floating toolbar & format popovers
 	toolbarPop          string // "", "more", "palette", "link", "reactions", "comment"
@@ -1664,14 +1672,19 @@ func (s *Session) stepHistory(from, to *[]undoSnapshot) bool {
 	(*from)[n-1] = undoSnapshot{}
 	*from = (*from)[:n-1]
 	s.restoreSnapshot(target)
-	if m := target.mindMap; m != nil {
-		if i := s.blockIndexByID(m.block); i >= 0 && i < len(s.doc.Blocks) && isMindMapBlock(&s.doc.Blocks[i]) {
-			st := s.mindMapState(m.block)
-			st.SyncSource(s.doc.Blocks[i].Code, s.effectiveMindMapConfig())
-			st.RestoreHistorySelection(m.selection)
-		}
-	}
+	s.restoreMindMapSelection(target.mindMap)
 	return true
+}
+
+func (s *Session) restoreMindMapSelection(m *mindMapUndo) {
+	if m == nil {
+		return
+	}
+	if i := s.blockIndexByID(m.block); i >= 0 && i < len(s.doc.Blocks) && isMindMapBlock(&s.doc.Blocks[i]) {
+		st := s.mindMapState(m.block)
+		st.SyncSource(s.doc.Blocks[i].Code, s.effectiveMindMapConfig())
+		st.RestoreHistorySelection(m.selection)
+	}
 }
 
 // HostEditRollback captures pre-edit document, undo/redo history, and
@@ -1744,6 +1757,7 @@ func (s *Session) RollbackHostEdit(rb HostEditRollback) bool {
 		return false
 	}
 	s.restoreSnapshot(rb.preEditSnap)
+	s.restoreMindMapSelection(rb.preEditSnap.mindMap)
 	if rb.prevUndo != nil {
 		s.undoStack = make([]undoSnapshot, len(rb.prevUndo))
 		copy(s.undoStack, rb.prevUndo)

@@ -2,6 +2,13 @@
 
 用二级标题的首个词查 `get_plugin_guide`。下列方案说明在 Block 里能做到哪一步。括号内是参考工具，已上架和本机安装情况分别查 `catalog` 和 `list_installed_plugins`。
 
+## 操作当前文件和导图
+
+- 用 `contributes.editor_menu` 注册右键入口。先调 `host.editor.selection`，检查 `kind`、`read_only`、`selection_token`。`source` 写入原文，`table` 单格写字符串，多格写同形 TSV。调用 `host.editor.insert` 时把令牌传给 `expected_selection`。遇到 `-32006` 让用户重选。
+- 需要公式、编辑值或行列操作时，在用户命令里调 `host.table.read` 和 `host.table.edit`。坐标从 1 开始，包含表头，排序不改变文件坐标。含公式、合并区域等复杂结构的工作簿仍可修改可编辑的单元格，增删行列请用 Excel。
+- 声明 `events:workspace` 后，已运行的插件在源码或表格成功保存时收到 `plugin.event`。例如 `{"event":"file.saved","kind":"table","extension":".csv","path":"订单/报价.csv"}`。另有 `timestamp`。笔记本外不传路径，不附文件内容，插件自己发起的写入不回送。正文保存继续使用 `events:note_saved`。
+- 用 `host.mindmap.selection` 读取画布，`host.mindmap.select` 或 `host.mindmap.layout` 传回令牌。用 `host.commands.list` 查看当前可调用项。其他插件的可见命令需声明 `allow_plugin_calls: true` 才能接受 `host.commands.execute`。被调用方通过 `context.source` 为 `plugin` 和 `caller_plugin_id` 识别来源。
+
 ## lifecycle 运行与恢复
 
 1. 安装后先看 `installed`、`enabled`、`needs_update`。声明式资源可以没有运行时。带入口的插件可预热或按命令、页面和事件启动，每次新建沙盒都要重新处理 `plugin.initialize`，返回 `{ready:true}`。检查 `host_version`、`ui_capabilities`，缺能力就隐藏对应操作。
@@ -70,7 +77,7 @@ function completeTask(book, row) {
 
 ## patterns/canvas AI 整理白板画布、折叠分支与卡片跳转（Advanced Canvas、Excalidraw）
 
-> 独立白板可用舞台。操控内置思维导图的节点、选区或布局需扩展宿主。
+> 在内嵌或全屏画布中，用 `host.mindmap.selection`、`host.mindmap.select` 和 `host.mindmap.layout` 读取节点、选择节点及切换布局。独立白板可用舞台。
 
 - 只画树可生成内置 `mindmap` 代码块。自由布局用 `host.stage.open` 打开离线 `stages`。节点用稳定 ID，单独存坐标、手动锁定状态、父子关系和来源。用户点卡片时经 `window.blockView.invoke` 让插件按笔记本和路径调 `host.notes.open`。
 - 内嵌和全屏导图均可在「更多操作」导入 XMind。首张替换当前画布，后续画布按序追加。插件修改导图时保留所有 `<!-- @sheet ... -->` 分隔符及节点元数据。关系线、图片和备注等可能无法转换，应保留原件。

@@ -287,17 +287,26 @@ func (s *TabSurface) sourceFormatBadges() []string {
 			lang = "TEXT"
 		}
 	}
-	enc := "UTF-8"
+	enc := sourceEncodingLabel(s.Source.Encoding)
 	if s.Source.BinaryPlist {
 		enc = theme.Tr("二进制 Plist", "Binary plist")
-	} else if s.Source.Encoding == model.TextEncodingUTF16LE {
-		enc = "UTF-16 LE"
-	} else if s.Source.Encoding == model.TextEncodingUTF16BE {
-		enc = "UTF-16 BE"
 	} else if s.Source.BOM {
-		enc = "UTF-8 BOM"
+		enc += " BOM"
 	}
 	return []string{lang, enc}
+}
+
+func sourceEncodingLabel(enc model.TextEncoding) string {
+	switch enc {
+	case model.TextEncodingUTF16LE:
+		return "UTF-16 LE"
+	case model.TextEncodingUTF16BE:
+		return "UTF-16 BE"
+	case model.TextEncodingGBK:
+		return "GBK"
+	default:
+		return "UTF-8"
+	}
 }
 
 func countTextLines(text string) int {

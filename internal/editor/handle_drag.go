@@ -227,8 +227,10 @@ func collapsedDragBlockIcon(b *model.Block) icons.Icon {
 		return icons.Heading1
 	case model.BlockHeading2:
 		return icons.Heading2
-	case model.BlockHeading3, model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
+	case model.BlockHeading3:
 		return icons.Heading3
+	case model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
+		return icons.Heading
 	default:
 		return icons.Text
 	}

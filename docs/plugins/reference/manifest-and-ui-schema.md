@@ -12,7 +12,7 @@ Exhaustive field-by-field reference for `manifest.json`, local-dev vs public-sto
 
 ## 1. Directory Layout & Complete `manifest.json` Schema
 
-Place `manifest.json` at the plugin root alongside the entry file or static assets (pure `languages` packs, offline `file_viewers` and standalone `block_decorators` with `block_kind: "code"` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
+Place `manifest.json` at the plugin root alongside the entry file or static assets (pure `block_types`, `languages` packs, offline `file_viewers` and standalone `block_decorators` with `block_kind: "code"` may omit `entry`; **`themes` plugins require `entry`**; single-file tools may embed `/* @block-plugin {...} */` at the top of `main.js` for paste installation).
 
 ```json
 {
@@ -58,7 +58,7 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `author` | Yes | Non-empty string, zero Emoji |
 | `summary` | Yes | `LocalizedText` (`zh <= 80` runes, `en <= 140` runes, zero Emoji); plain user-facing copy, no internal implementation details or disclaimers |
 | `category` | Recommended (required for language) | 5 display tabs: `"appearance"`, `"edit"`, `"organize"`, `"ai"`, `"tools"` (default if omitted); plus `"language"` (hidden from main tabs, shown in search/installed). Retired `"sync"` / `"publish"` map to `"tools"`; official plugins must specify a current category |
-| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Pure `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
+| `entry` | Yes unless pure declarative | Exclusively `{"js": "main.js"}` (`.js`/`.mjs`, ES module in embedded `quickjs-ng` + `/runtime/block-sdk.js`) or `{"wasm": "plugin.wasm"}` (WASI Preview 1, `.wasm <= 32 MiB`). **`entry.command` is retired and rejected (including `null`)**. Relative path inside plugin dir, no whitespace, no `..` substring anywhere, no `\`/`:`/symlinks. Pure `block_types`, `languages`, offline `file_viewers` and standalone code renderers may omit it (`themes` requires `entry`) |
 | `surfaces` | No | Only `["settings_page"]` or `[]` (other surfaces derive automatically from `contributes`) |
 | `permissions` | No | Deduplicated array of **31 valid permissions** across 3 tiers (see §1.2) |
 | `network_domains` | No | `<= 64` entries (case-insensitive dedup) restricting `host.http.request` targets and redirects: exact host (`"api.example.com"`), explicit host:port (`"127.0.0.1:8080"`), or single-label wildcard (`"*.example.com"`, subdomains only). No scheme/path/whitespace. Runtime always blocks unspecified, link-local, and `0.0.0.0/8`; when set, non-literal/non-`localhost` domains resolving to private/loopback IPs are also blocked |
@@ -77,18 +77,18 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 
 Top-level `ai.capabilities` accepts 1–32 entries. Unique IDs and up to 16 optional `side_effects` labels match `^[a-z][a-z0-9_-]{0,31}$`. Use a nonblank single-line `description` of up to 240 characters. `entry` accepts `settings` with `settings_page` and no command, or `command` with `command` pointing to a declared non-hidden command. `requires_configuration` is an optional boolean. Metadata cannot register actions or grant permission. Omit `ai` for older strict hosts that reject the field.
 
-### 1.2 All 31 Permissions Across 3 Tiers
+### 1.2 All 34 Permissions Across 3 Tiers
 
-1. **5 Sensitive Groups (16 permissions — prompt user on first install or escalation)**:
-   - **Notes & Editor (5)**: `notes:read`, `notes:write`, `notes:path` (host absolute path in `plugin.command` `context.file`), `editor:read`, `editor:write`
+1. **5 Sensitive Groups (19 permissions — prompt user on first install or escalation)**:
+   - **Notes & Editor (7)**: `table:read` (read grids), `table:write` (edit cells and axes), `notes:read`, `notes:write`, `notes:path` (host absolute path in `plugin.command` `context.file`), `editor:read`, `editor:write`
    - **System Credentials (1)**: `system:secrets` (per-plugin OS keychain / credential store)
    - **Clipboard (2)**: `system:clipboard_read`, `system:clipboard_write`
-   - **System Files & External Actions (7)**: `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
+   - **System Files & External Actions (8)**: `commands:execute` (invoke built-in or shared commands), `system:trash`, `system:open` (open URLs, reveal files, or open safe allowlisted docs externally), `system:dialogs`, `system:fs` (`host.fs.*` & `create_asset_url`), `system:exec`, `ai:complete`, `events:uri` (inbound `blockmd://plugin/<id>/<action>` deep links delivered to `plugin.uri`)
    - **Network (1)**: `network` (`host.http.request`, paired with `network_domains`)
 2. **Silent Event Subscriptions (3 permissions — no consent prompt)**:
    - `events:note_saved` (`note.saved` / `note.deleted` / `note.renamed`)
    - `events:system` (`system.wake`, `network.changed`, `app.focus`, `notebook.renamed`, `notebook.removed`, and `host.scheduler.*`)
-   - `events:workspace` (`note.opened`, `theme.changed`, `locale.changed`; delivered only to already-running sandboxes)
+   - `events:workspace` (`file.saved`, `note.opened`, `theme.changed`, `locale.changed`; delivered only to already-running sandboxes)
 3. **Default-Allowed Permissions (12 permissions — uniformly exempted from explicit declaration)**:
    - `storage`, `system:notify`, `system:badge`, and all 9 `ui:*` permissions (`ui:titlebar`, `ui:settings`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `ui:menubar`).
    - **Uniform exemption**: All `ui:*` permissions (including `stages`, `themes`, `ignored_dirs`, and `block_decorators`) are uniformly auto-allowed without requiring explicit declaration in `manifest.permissions` (existing declarations remain valid; remove matching `permission_reasons` keys if removing redundant permissions). Pure language extensions require `permissions: []`.
@@ -910,9 +910,9 @@ No other fields are valid for this kind.
 
 - Surface identifiers: `"settings_page"` (from `manifest.surfaces`), `"settings_section:<id>"`, `"panel:<id>"`, `"sidebar_section:<id>"`, `"dialog:<id>"`. Isolated per `(plugin_id, notebook_root, surface)`.
 - Contribution `id` must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within its category.
-- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
+- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_types` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
 
-### 4.2 All 23 `contributes` Types
+### 4.2 All 24 `contributes` Types
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
@@ -924,9 +924,9 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | --- | --- |
 | `titlebar_buttons` | `id`, `icon`, `tooltip`, **exclusively one** of `command` or `panel`; optional `default_pinned` (default `true`), `menu` (`<= 8` items, **the tool drawer lists all visible buttons and retains extra actions when space runs out**). `host.titlebar.set_button` `badge <= 3` runes (`"."`/`"•"`/`"dot"` draws a 6px dot) |
 | `settings_sections` | `id`, `title`, `tab` (`"ai"`\|`"appearance"`\|`"folders"`\|`"shortcuts"`), optional `icon`; surface `settings_section:<id>` (prefer dedicated `settings_page` for normal settings) |
-| `commands` | `id`, `title`, optional `icon`, `shortcut` (e.g. `"cmd-alt-p"`, host-reserved wins), `hidden` (`true` forbids `shortcut` and hides from palette/shortcut settings). Visible commands auto-appear in **Settings → Shortcuts** |
+| `commands` | Set `allow_plugin_calls: true` on a visible command to opt into calls from other plugins. `id`, `title`, optional `icon`, `shortcut` (e.g. `"cmd-alt-p"`, host-reserved wins), `hidden` (`true` forbids `shortcut` and hides from palette/shortcut settings). Visible commands auto-appear in **Settings → Shortcuts** |
 | `page_menu` | Top-right `…` page menu (all page types): `id`, `title`, `command`, optional `icon` (deduped by plugin and command against visible titlebar buttons) |
-| `editor_menu` | **Markdown block editor only** right-click menu (not mounted in raw source or code editors): `id`, `title`, `command`, optional `icon` |
+| `editor_menu` | Context menu for Markdown, source editors and table cells. Supply `id`, `title`, `command` and optionally `icon`. |
 | `slash_menu` | In an empty Markdown paragraph, type `/` or `、` or click the plus button. Supply `id`, `title` and a `command` declared by the same plugin. Optional fields are `icon`, `keywords` (up to 24 nonblank single-line strings, 64 bytes each) and integer `order` (−1000 to 1000, default 0). Negative values precede built-ins. The rest follow them. Lower values come first, with ties in plugin and manifest order. Search ranks matches by relevance and preserves order for equal scores. |
 | `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`) |
 | `tab_menu` | Tab bar right-click menu (works on out-of-notebook file tabs too): `id`, `title`, `command`, optional `icon` |
@@ -939,10 +939,11 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `status_items` | Bottom status bar (`text <= 40` no Emoji, `tooltip <= 200`, empty `text` hides; no custom multi-element SVG layouts): `id`, optional `text` (`LocalizedText`), `command`, `icon`; updated via `host.status.set` |
 | `dialogs` | Modal dialog: `id`, `title`, optional `width` (`320`–`720`, default `460`), `icon`; surface `dialog:<id>`, opened via `host.ui.open_dialog` returning `dialog_token` |
 | `menubar_items` | OS menu bar icon (**renders `stroke_paths`/`accent_paths` only—`fill_paths` alone will be invisible!**): `id`, `icon`, `tooltip`, plus `command`/`menu` (mutually exclusive, `menu <= 16`, supports `separator: true` & `input: "clipboard"` needing `system:clipboard_read`; dynamic `host.menubar.set <= 20`, `title <= 16`, `payload <= 4096B`, in-memory) or `drop` (`command`, `accept`, `extensions <= 32`; **macOS only**). Shows `…` while running and `status` for **4s** (OS notification when backgrounded; bare macOS binaries cannot post notifications) |
+| `block_types` | Up to 8 native blocks. Declare `id`, `language`, `title`. Optional `style`, `template`, `icon`, `keywords` and `order`. [Checklist example](../templates/06-contributes-recipes.md#block-types-meeting-checklist) |
 | `block_decorators` | `block_kind: "code"` takes `id`, `language` and `renderer` as described below. Comment-based decorators use `id`, `signature_prefix` (`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`), `default_callout` (`note`\|`tip`\|`important`\|`warning`\|`caution`), optional `block_kind` (`quote`\|`paragraph`\|`callout`), `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder` |
 | `themes` | External JSON skin (**must pair with `entry`**, globally single-active): `id`, `title`, `file` (relative `.json <= 512 KiB`, always strict; see §4.5); switched via `host.ui.set_theme_skin` |
 | `stages` | Offline WebView stage (globally single-active, independent of `appZoom`, `Esc` closes): `id`, `title`, `entry` (relative path under `web/`), `full_window` (`true` injects `--stage-titlebar-height`, `--stage-inset-left`, `--stage-inset-right` on `:root`; style top bar with `--app-region: drag`, buttons `no-drag`) |
-| `file_viewers` | Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
+| `file_viewers` | For native tables use `renderer: "table"` and `separator` without `entry`. See [template 04](../templates/04-large-file-viewer.md). The following applies to web mode. Per-tab offline WebView viewer/editor (LRU cache of 6, independent zoom `0.25..4.0`; zero `main.js` & zero perms for read-only; the file tree respects the user's non-Markdown visibility setting): `id`, `title`, `extensions` (1–32), `entry` (inside `web/`), optional `icon`, `editable` (`true` needs `notes:write`/`system:fs` for `markDirty`/`save`), `os_assoc` (default `true`), `priority` (`-1000`..`1000`, default `85`, capped at `85` for automatic selection) |
 | `languages` | Zero-process, zero-permission syntax highlighting (`category: "language"`, `permissions: []`), `15ms`/line regex cap; see §6 |
 | `uri_handlers` | Inbound `block://plugin/<id>/<action>?...` and `blockmd://plugin/<id>/<action>?...` routes (cap: 16; requires sensitive permission `events:uri`): `action` (`^[a-z0-9][a-z0-9_-]{0,47}$`, unique per plugin), `title` (`LocalizedText`), optional `description` (`LocalizedText`). Host rejects userinfo, URLs > 32 KiB, NULs, and undeclared actions, and delivers `{action, raw_url, path, query, query_all, fragment, timestamp}` to `plugin.uri` (optional return: `message`/`status`, `body`, `tone`, `open_path`, `reveal_path`) |
 
@@ -967,7 +968,8 @@ export default function render({code, language}) {
 
 | Field | When Present | Description |
 | --- | --- | --- |
-| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` |
+| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` \| `"plugin"` |
+| `caller_plugin_id` | `source` is `plugin` | Calling plugin ID. Cross-plugin calls include only these two context fields. |
 | `note` | Active or right-clicked notebook file | Notebook-relative `/` path (empty for folders or files outside the notebook) |
 | `folder` | `sidebar_menu` on a folder row | Notebook-relative folder path (`note` is empty) |
 | `file` | Requires `"notes:path"` | Host absolute path (includes non-Markdown and out-of-notebook files; empty if no tab) |

@@ -24,6 +24,7 @@ import (
 // plus horizontal tab strip scroll, middle-click close, and drag-reorder state.
 type TabMenuState struct {
 	PluginMenuExpanded bool
+	encodingExpanded   bool
 	MenuCursor         int
 	MenuCursorID       string
 	MenuRevealCursor   bool
@@ -163,6 +164,7 @@ func (s *TabMenuState) Close() bool {
 	s.TabListOpen = false
 	s.PluginMoreHoverSince = time.Time{}
 	s.PluginMenuExpanded = false
+	s.encodingExpanded = false
 	s.MenuCursor = -1
 	s.MenuCursorID = ""
 	s.MenuRevealCursor = false
@@ -295,6 +297,7 @@ type TitlebarProps struct {
 	filePreview        bool
 	filePreviewLabel   string
 	onSelectFileSource func(bool)
+	sourceEncodingMenu func() []bui.MenuItemSpec
 
 	CanBack    bool
 	CanForward bool
@@ -2042,6 +2045,9 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		}
 	}
 
+	if p.sourceEncodingMenu != nil {
+		items = append(items, p.sourceEncodingMenu()...)
+	}
 	items = appendPluginPageItems(items)
 	items = appendSep(items)
 	if surface != SurfaceHTML && !(surface == SurfaceMediaPreview && !narrow) {

@@ -204,6 +204,10 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 			[]string{"知道笔记在硬盘上的完整位置，路径里可能带有你的系统用户名"},
 			[]string{"Learn where notes live on disk; paths may include your system username"},
 		)
+	case PermTableRead:
+		return pick([]string{"读取当前工作表的单元格与公式，包括未选中的区域"}, []string{"Read cells and formulas, including unselected ranges in the active sheet"})
+	case PermTableWrite:
+		return pick([]string{"修改当前表格中的数据，插入或删除行列"}, []string{"Change data and insert or delete rows and columns in the active table"})
 	case PermEditorRead:
 		return pick(
 			[]string{"读取你正在编辑的内容和选中的文字"},
@@ -211,8 +215,8 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 		)
 	case PermEditorEdit:
 		return pick(
-			[]string{"在光标处插入或替换文字"},
-			[]string{"Insert or replace text at the cursor"},
+			[]string{"在光标处插入或替换文字，调整导图选区和布局"},
+			[]string{"Insert or replace text at the cursor and change mind map selections and layouts"},
 		)
 	case PermSystemSecrets:
 		return pick(
@@ -269,6 +273,11 @@ func PermissionImpactExamples(p Permission, locale string) []string {
 			[]string{"外部网页、邮件或其他应用中的 blockmd:// 链接可直接唤起该插件并传入参数", "若插件对外部链接参数缺少确认，可能被诱导执行写入笔记或联网操作"},
 			[]string{"Clicking a blockmd:// link in an external website, email, or app can invoke this plugin and pass parameters to it", "If the plugin does not validate or confirm parameters, a crafted link could trigger note writes or network actions"},
 		)
+	case PermCommandsExecute:
+		return pick(
+			[]string{"切换侧栏、调整缩放或打开查找", "触发其他插件公开的操作，可能在已有权限范围内修改笔记"},
+			[]string{"Toggle the sidebar, change zoom or open Find", "Trigger another plugin’s shared action, which can change notes within existing permissions"},
+		)
 	default:
 		return nil
 	}
@@ -301,13 +310,13 @@ var PermissionCategoryOrder = []PermissionCategory{
 // OS notifications, and dock badge).
 func PermissionCategoryOf(p Permission) (PermissionCategory, bool) {
 	switch p {
-	case PermNotesRead, PermNotesWrite, PermNotesPath, PermEditorRead, PermEditorEdit:
+	case PermNotesRead, PermNotesWrite, PermNotesPath, PermEditorRead, PermEditorEdit, PermTableRead, PermTableWrite:
 		return PermCategoryNotes, true
 	case PermSystemSecrets:
 		return PermCategoryCredentials, true
 	case PermClipboardRead, PermClipboardWrite:
 		return PermCategoryClipboard, true
-	case PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete, PermEventsURI:
+	case PermSystemTrash, PermSystemOpen, PermSystemDialogs, PermSystemFS, PermSystemExec, PermAIComplete, PermEventsURI, PermCommandsExecute:
 		return PermCategorySystem, true
 	case PermNetwork:
 		return PermCategoryNetwork, true
@@ -659,9 +668,8 @@ func (m *Manifest) IsDeclarativeOnly() bool {
 		}
 		return true
 	}
-	return len(m.Permissions) == 0 &&
-		m.Category == CategoryLanguage &&
-		len(m.Contributes.Languages) > 0
+	return len(m.Permissions) == 0 && (len(c.BlockTypes) > 0 ||
+		m.Category == CategoryLanguage && len(c.Languages) > 0)
 }
 
 var (
@@ -986,16 +994,21 @@ func normalizeLocalizedField(obj map[string]any, key, field string, warnings *[]
 	if !exists || raw == nil {
 		return
 	}
+	normalize := strings.TrimSpace
+	if key == "template" {
+		// Preserve whitespace in the actual content inserted into a note.
+		normalize = func(s string) string { return s }
+	}
 	switch v := raw.(type) {
 	case string:
-		s := strings.TrimSpace(v)
+		s := normalize(v)
 		obj[key] = map[string]any{"zh": s, "en": s}
 		*warnings = append(*warnings, fmt.Sprintf("%s string auto-expanded to bilingual {zh, en}", field))
 	case map[string]any:
 		zh, _ := v["zh"].(string)
 		en, _ := v["en"].(string)
-		zh = strings.TrimSpace(zh)
-		en = strings.TrimSpace(en)
+		zh = normalize(zh)
+		en = normalize(en)
 		if zh != "" && en == "" {
 			v["en"] = zh
 			*warnings = append(*warnings, fmt.Sprintf("%s.en missing; mirrored from zh", field))
@@ -1033,7 +1046,7 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 	for _, listKey := range []string{
 		"titlebar_buttons", "settings_sections", "commands", "page_menu",
 		"editor_menu", "slash_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
-		"file_badges", "file_icons", "backdrops", "block_decorators",
+		"file_badges", "file_icons", "backdrops", "block_decorators", "block_types",
 		"status_items", "menubar_items", "dialogs", "languages", "themes",
 		"stages", "file_viewers", "uri_handlers",
 	} {
@@ -1053,6 +1066,9 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 			normalizeLocalizedField(item, "tooltip", prefix+".tooltip", warnings)
 			normalizeLocalizedField(item, "text", prefix+".text", warnings)
 			normalizeLocalizedField(item, "empty_placeholder", prefix+".empty_placeholder", warnings)
+			if listKey == "block_types" {
+				normalizeLocalizedField(item, "template", prefix+".template", warnings)
+			}
 
 			switch listKey {
 			case "titlebar_buttons", "panels", "sidebar_sections", "file_badges", "backdrops", "menubar_items":
@@ -1417,7 +1433,7 @@ func (m *Manifest) validateWithOptions(retiredEntry bool, opts ValidateOptions) 
 			return warnings, fmt.Errorf("manifest.entry.wasm: %w（请填写相对路径，例如 \"plugin.wasm\"）", err)
 		}
 	case !retiredEntry && !m.IsDeclarativeOnly():
-		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages / block_decorators(code)）")
+		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages / block_types / block_decorators(code)）")
 	}
 	seenPerm := map[Permission]bool{}
 	for _, p := range m.Permissions {
