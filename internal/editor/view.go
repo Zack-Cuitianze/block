@@ -172,7 +172,18 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	// body follows the pane it actually has so its right edge is never clipped.
 	s.viewportWidth = max(canvasWidth, 240)
 	s.updateFullBodyWidth()
+	commentAtLayout := s.commentAnchor
+	wasInMargin := s.frameAnnotations.railWidth >= annotationCardMinWidth
 	s.frameAnnotations = s.placeAnnotations(c, editorBounds.X+animEdgeL, canvasWidth)
+	if wasInMargin != (s.frameAnnotations.railWidth >= annotationCardMinWidth) && !s.externalFocus && !s.hasVisibleFindBar() {
+		// Moving between the paragraph and the margin remounts the text input.
+		if s.frameAnnotations.draft != nil && s.commentHandle.Focused(c) {
+			s.commentFocusPending = true
+		}
+		if s.editingAnnotID != "" && s.editingHandle.Focused(c) {
+			s.editingFocusPending = true
+		}
+	}
 
 	root.Draw(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
@@ -180,7 +191,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	root.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
 		bui.RecordBounds("editor", r)
-		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) {
+		if (len(s.annotations) > 0 || s.frameAnnotations.draft != nil) && !nearDocRect(r, editorBounds) {
 			c.Invalidate()
 		}
 	})
@@ -669,7 +680,9 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.renderBoxSelectMarquee(c)
 		s.renderFindBar(c)
 		s.renderImageToolbarOverlay(c)
-		s.renderSelectionToolbar(c)
+		if s.toolbarPop != "comment" {
+			s.renderSelectionToolbar(c)
+		}
 		s.renderBlockMenuOverlay(c)
 		s.renderSearchPickerOverlay(c)
 		s.renderCodeLangMenuOverlay(c)
@@ -678,9 +691,19 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.renderInlineAIPanel(c)
 		s.pollAnnotationGeneration()
 		s.renderAnnotationRail(c)
+		if s.toolbarPop == "comment" {
+			// A toolbar click occurs after this frame's slots were allocated.
+			// Only the real card should take focus, never a one-frame fallback.
+			if s.commentAnchor != commentAtLayout {
+				c.Invalidate()
+			} else {
+				s.renderSelectionToolbar(c)
+			}
+		}
 		// The outline floats above the document and annotation rail, below window popups.
 		s.renderOutlineRail(c)
 		s.renderAnnotationReactionPicker(c)
+		s.renderAnnotationReview(c)
 		if s.frameAnnotations.hovered != s.hoveredAnnotID {
 			s.hoveredAnnotID = s.frameAnnotations.hovered
 			c.Invalidate()
@@ -797,6 +820,8 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
 			s.cancelTableExtend()
+		} else if s.annotReview != nil || s.annotDeleteID != "" {
+			s.annotReview, s.annotDeleteID = nil, ""
 		} else if s.hasVisibleFindBar() {
 			s.CloseFind()
 		} else if s.inlineAI != nil {

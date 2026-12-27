@@ -118,7 +118,7 @@ func (s *Session) outlineRailBounds(vp ui.Rect) (ui.Rect, int) {
 	}
 	// The last text handle can retain its focus after a save. Let the open
 	// composer, editor or reaction picker own the pointer only while visible.
-	if s.toolbarPop == "comment" || s.toolbarPop == "reactions" || s.editingAnnotID != "" || s.reactionPickerAnnotID != "" {
+	if s.annotReview != nil || s.annotDeleteID != "" || s.toolbarPop == "comment" || s.toolbarPop == "reactions" || s.editingAnnotID != "" || s.reactionPickerAnnotID != "" {
 		return ui.Rect{}, 0
 	}
 	margin := s.outlineLeftMargin()

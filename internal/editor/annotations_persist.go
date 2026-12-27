@@ -480,24 +480,14 @@ func (s *Session) toggleReactionByID(id, emoji string) {
 	}
 }
 
-func (s *Session) dismissAnnotationRewrite(id string) {
-	for _, ann := range s.annotations {
-		if ann.ID == id {
-			if ann.RewriteResult == "" && ann.Answer == "" && ann.AIError == "" && len(ann.Thread) == 0 {
-				return
-			}
-			s.pushUndo()
-			ann.RewriteResult = ""
-			ann.Answer = ""
-			ann.AIError = ""
-			ann.Thread = nil
-			delete(s.annotVersionIdx, id)
-			delete(s.annotThreadExpanded, id)
-			delete(s.followupDrafts, id)
-			s.persistAnnotations()
-			return
-		}
+// Collapsing hides the inline preview as well as the reply. All versions stay available.
+func (s *Session) collapseAnnotationReply(id string) {
+	if s.annotCollapsed == nil {
+		s.annotCollapsed = make(map[string]bool)
 	}
+	s.annotCollapsed[id] = true
+	s.annotInlineEditBlock = 0
+	s.requestRedraw()
 }
 
 func (s *Session) ensureAnnotationsLoaded() {

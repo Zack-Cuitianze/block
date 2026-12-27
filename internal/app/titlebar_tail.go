@@ -365,7 +365,7 @@ func renderAIButton(c *ui.Context, p TitlebarProps) {
 }
 
 // renderPageMorePill is thinkly-fast titlebar_split_pill: the page more button,
-// joined with the annotation send segment when the note has annotations. Its
+// joined with the annotation review segment when the note has annotations. Its
 // sub-items follow plugins.TitlebarPillSlots(group).
 func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW float32) {
 	pal := theme.Ocean()
@@ -374,10 +374,10 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 	pillSubs := plugins.TitlebarPillSlots(group)
 	sendIdx := slices.Index(pillSubs, plugins.TitlebarSlotSendAll)
 	moreIdx := slices.Index(pillSubs, plugins.TitlebarSlotMore)
-	hasSendAction := sendIdx >= 0 && p.ActiveSurface == SurfaceNote && p.AnnotHasAny
+	hasSendAction := sendIdx >= 0 && p.ActiveSurface == SurfaceNote && p.AnnotationCount > 0
 	split := hasSendAction && !narrow
 	sendAfterMore := sendIdx >= 0 && moreIdx >= 0 && sendIdx > moreIdx
-	foldedSendAttention := hasSendAction && narrow && (p.AnnotDrafts > 0 || p.AnnotGenerating)
+	foldedSendAttention := hasSendAction && narrow
 	_, tray, _ := splitPluginTitlebarButtons(p, vpW, availW)
 	trayAttention := false
 	for _, b := range tray {
@@ -431,7 +431,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					if p.AnnotGenerating {
 						badgeText = theme.Tr("批注生成中…", "Generating annotations…")
 					} else {
-						badgeText = theme.Tr("待发送批注 ", "Pending annotations ") + strconv.Itoa(p.AnnotDrafts)
+						badgeText = theme.Tr("批注 ", "Annotations ") + strconv.Itoa(p.AnnotationCount)
 					}
 					moreLabel = moreTitle + ", " + badgeText
 				}
@@ -581,32 +581,28 @@ func renderSendGroup(c *ui.Context, p TitlebarProps, reveal float32, sendAfterMo
 		content.Children(func() {
 			if sendAfterMore {
 				bui.VDivider(c, theme.ToolbarDividerHeight)
-				renderSendAllSegment(c, p)
+				renderAnnotationSegment(c, p)
 			} else {
-				renderSendAllSegment(c, p)
+				renderAnnotationSegment(c, p)
 				bui.VDivider(c, theme.ToolbarDividerHeight)
 			}
 		})
 	})
 }
 
-// renderSendAllSegment is thinkly-fast send_all_button: `统一发送 n` / `生成中…`.
-func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
+// The legacy slot ID remains stable for customized titlebars.
+func renderAnnotationSegment(c *ui.Context, p TitlebarProps) {
 	pal := theme.Ocean()
-	enabled := p.AnnotDrafts > 0 && !p.AnnotGenerating && p.OnSendAnnotations != nil
-	active := enabled || p.AnnotGenerating
-	label := theme.Tr("统一发送", "Send all")
+	enabled := p.AnnotationCount > 0 && p.OnReviewAnnotations != nil
+	label := theme.Tr("批注", "Annotations")
 	if ctrls := plugins.TitlebarSlotControls(plugins.TitlebarSlotSendAll); len(ctrls) > 0 {
 		label = ctrls[0].UIText()
 	}
-	if p.AnnotGenerating {
-		label = theme.Tr("生成中…", "Generating…")
-	}
-	c.Key("annotations-send-all")
+	c.Key("annotations-review")
 	btn := ui.ButtonBase(c).Height(24).PaddingX(theme.Space10).Gap(theme.Space6).Shrink(0).Radius(theme.RadiusSM).Center().Label(label).Disabled(!enabled).DimDisabled(false)
 	fg := pal.TextSecondary
 	bg := ui.Transparent
-	if active {
+	if enabled {
 		fg = pal.AnnotSendFG
 		bg = pal.Selected
 	} else {
@@ -631,12 +627,12 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 			ui.Box(c).Size(7, 7).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
 		}
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-		if p.AnnotDrafts > 0 && !p.AnnotGenerating {
-			ui.Text(c, strconv.Itoa(p.AnnotDrafts)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+		if p.AnnotationCount > 0 {
+			ui.Text(c, strconv.Itoa(p.AnnotationCount)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 		}
 	})
-	bui.Probe(btn, "annotations-send-all")
+	bui.Probe(btn, "annotations-review")
 	if enabled && btn.Clicked() {
-		p.OnSendAnnotations()
+		p.OnReviewAnnotations(btn.Bounds())
 	}
 }

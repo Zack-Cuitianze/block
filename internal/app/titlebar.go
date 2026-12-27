@@ -309,11 +309,10 @@ type TitlebarProps struct {
 	ShortcutAI         string
 	ShortcutExport     string
 
-	// Annotation summary for the titlebar send segment (thinkly-fast annotation_summary).
-	AnnotDrafts       int
-	AnnotGenerating   bool
-	AnnotHasAny       bool
-	OnSendAnnotations func()
+	// Annotation review is available even when AI is disabled or busy.
+	AnnotationCount     int
+	AnnotGenerating     bool
+	OnReviewAnnotations func(ui.Rect)
 
 	// The active editor owns the query. Its controls are built on demand,
 	// including an inert copy while the page actions return.
@@ -1832,7 +1831,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	icOpen := icons.LinkOpen
 	icReveal := icons.FolderReveal
 	icWrap := icons.Wrap
-	icSend := icons.Send
+	icComment := icons.TbComment
 	icZoomIn := icons.TbPlus
 	icZoomOut := icons.TbMinus
 	icZoomReset := icons.TbReset
@@ -1908,31 +1907,18 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 
 	if surface == SurfaceNote {
 		var items []bui.MenuItemSpec
-		if narrow && p.AnnotHasAny {
-			enabled := p.AnnotDrafts > 0 && !p.AnnotGenerating && p.OnSendAnnotations != nil
-			sendLabel := theme.Tr("统一发送批注", "Send all annotations")
-			sendHint := ""
-			if p.AnnotGenerating {
-				sendLabel = theme.Tr("批注生成中…", "Generating annotations…")
-			} else if p.AnnotDrafts > 0 {
-				sendHint = strconv.Itoa(p.AnnotDrafts)
-			}
-			items = append(items,
-				bui.MenuItemSpec{
-					ID:       "page-annotations-send-all",
-					Label:    sendLabel,
-					Hint:     sendHint,
-					Icon:     &icSend,
-					Disabled: !enabled,
-					OnClick: func() {
-						p.MenuState.Close()
-						if p.OnSendAnnotations != nil {
-							p.OnSendAnnotations()
-						}
-					},
+		if narrow && p.AnnotationCount > 0 {
+			items = append(items, bui.MenuItemSpec{
+				ID: "page-annotations-review", Label: theme.Tr("本篇批注", "Annotations"), Hint: strconv.Itoa(p.AnnotationCount),
+				Icon: &icComment, Disabled: p.OnReviewAnnotations == nil,
+				OnClick: func() {
+					anchor := p.MenuState.PageMenuAnchor
+					p.MenuState.Close()
+					if p.OnReviewAnnotations != nil {
+						p.OnReviewAnnotations(anchor)
+					}
 				},
-				bui.MenuItemSpec{Separator: true},
-			)
+			}, bui.MenuItemSpec{Separator: true})
 		}
 		items = append(items,
 			item("page-history", theme.Tr("页面历史…", "Page history…"), "", &icHist, p.OnOpenHistory),

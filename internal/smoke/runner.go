@@ -1561,8 +1561,8 @@ func RunAll(parentDir string) (*Report, error) {
 		return rep, err
 	}
 
-	// Step 22: Real Local HTTP OpenAI SSE Full-Chain (multi-tool chat + BatchPlan + live Inline AI + titlebar 统一发送 annotation AI).
-	if err := runStep(22, "Real HTTP OpenAI SSE chat + Inline AI + 统一发送 annotations", func() (string, error) {
+	// Step 22: Real Local HTTP OpenAI SSE Full-Chain (multi-tool chat + BatchPlan + live Inline AI + titlebar 批注列表 annotation AI).
+	if err := runStep(22, "Real HTTP OpenAI SSE chat + Inline AI + 批注列表 annotations", func() (string, error) {
 		liveNote := filepath.Join(nbDir, "LiveAINote.md")
 		if err := ws.WriteNote(liveNote, "# Live AI Verification\n\nOriginal sentence to polish.\n"); err != nil {
 			return "", err
@@ -1740,7 +1740,7 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("expected live Inline AI output in note, got %q", sess.Markdown())
 		}
 
-		// 22c. Titlebar `统一发送` (`annotations-send-all`) -> `ann-accept-<id>`
+		// 22c. Titlebar `批注列表` (`annotations-review`) -> `ann-accept-<id>`
 		sess.FocusBlock(1)
 		sess.SelectRange(1, 0, 1, len([]rune(sess.Doc().Blocks[1].PlainText())))
 		ann := sess.AddAnnotation("翻译并精炼")
@@ -1748,25 +1748,36 @@ func RunAll(parentDir string) (*Report, error) {
 			return "", fmt.Errorf("expected AddAnnotation to create pending annotation")
 		}
 		tt.Frame()
-		if err := clickTarget(tt, "annotations-send-all"); err != nil {
-			return "", fmt.Errorf("expected titlebar annotations-send-all button: %w", err)
+		if err := clickTarget(tt, "annotations-review"); err != nil {
+			return "", fmt.Errorf("expected titlebar annotations-review button: %w", err)
 		}
-		// 统一发送 runs in the background; wait for the accept button.
+		// Opening the review is local. Only an explicit selection is sent.
+		tt.Frame()
+		if ann.RewriteBusy || ann.RewriteResult != "" {
+			return "", fmt.Errorf("annotation sent before selection")
+		}
+		if err := clickTarget(tt, "review-select-"+ann.ID); err != nil {
+			return "", err
+		}
+		tt.Frame()
+		if err := clickTarget(tt, "annotation-review-submit"); err != nil {
+			return "", err
+		}
 		if err := waitUntil(3*time.Second, func() bool {
 			tt.Frame()
 			_, ok := bui.TargetBounds("ann-accept-" + ann.ID)
 			return ok
 		}); err != nil {
-			return "", fmt.Errorf("expected ann-accept-%s after 统一发送: %w", ann.ID, err)
+			return "", fmt.Errorf("expected ann-accept-%s after 批注列表: %w", ann.ID, err)
 		}
 		if err := clickTarget(tt, "ann-accept-"+ann.ID); err != nil {
-			return "", fmt.Errorf("expected ann-accept-%s after 统一发送: %w", ann.ID, err)
+			return "", fmt.Errorf("expected ann-accept-%s after 批注列表: %w", ann.ID, err)
 		}
 		tt.Frame()
 		if !strings.Contains(sess.Markdown(), "Live SSE Annotation Rewritten Span.") {
 			return "", fmt.Errorf("expected applied annotation rewrite in note, got %q", sess.Markdown())
 		}
-		return "Live OpenAI SSE chat + Inline AI + 统一发送 annotation rewrite verified", nil
+		return "Live OpenAI SSE chat + Inline AI + 批注列表 annotation rewrite verified", nil
 	}); err != nil {
 		rep.TotalTime = time.Since(startAll)
 		return rep, err

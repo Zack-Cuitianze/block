@@ -1268,10 +1268,17 @@ func (s *Session) toggleToolbarPop(name string) {
 		s.toolbarPop = ""
 		return
 	}
+	if s.toolbarPop == "comment" {
+		s.saveCommentOnBlur()
+		if s.toolbarPop == "comment" {
+			return
+		}
+	}
 	s.toolbarPop = name
 	s.toolbarMoreIndex = -1
 	if name == "comment" {
 		s.flushAnnotationEdit()
+		s.commentAnchor = s.newAnnotationAnchor()
 		s.commentFocusPending = true
 	}
 	if s.toolbarInputOpen() {
@@ -1723,6 +1730,7 @@ func (s *Session) finishToolbarInput() {
 	restore := !s.toolbarInputHidden && !s.toolbarTargetChanged
 	s.toolbarPop = ""
 	s.linkDraft, s.commentDraft = "", ""
+	s.commentAnchor = nil
 	s.commentFocusPending, s.linkFocusPending = false, false
 	s.toolbarTargetChanged, s.toolbarInputHidden, s.linkInvalid = false, false, false
 	if restore {
@@ -1752,8 +1760,14 @@ func (s *Session) renderSelectionInput(c *ui.Context, vp ui.Rect) {
 	}
 	// A hidden draft must never migrate to a new selection or a different image.
 	if !s.toolbarTargetChanged && s.toolbarTarget != s.currentToolbarTarget() {
-		s.toolbarPop = ""
-		return
+		if s.toolbarPop != "comment" {
+			s.toolbarPop = ""
+			return
+		}
+		s.saveCommentOnBlur()
+		if s.toolbarPop == "" {
+			return
+		}
 	}
 	var spec bui.PlacementSpec
 	r, _, visible := s.selectionAnchorRect(vp)
@@ -1783,6 +1797,9 @@ func (s *Session) renderSelectionInput(c *ui.Context, vp ui.Rect) {
 		s.linkFocusPending = resume && s.toolbarPop == "link"
 		s.commentFocusPending = resume && s.toolbarPop == "comment"
 	}
+	if s.toolbarPop == "comment" && s.frameAnnotations.composerMounted {
+		return
+	}
 	ui.Overlay(c, func() {
 		if s.toolbarPop == "link" {
 			s.renderLinkCardPopover(c, vp, spec.WithViewport(vp))
@@ -1792,95 +1809,21 @@ func (s *Session) renderSelectionInput(c *ui.Context, vp ui.Rect) {
 	})
 }
 
+// A changed source or a selection spanning offscreen paragraphs needs a
+// floating editor. Ordinary drafts use the same layout as saved annotations.
 func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, spec bui.PlacementSpec) {
-	pal := theme.Ocean()
-	margin := bui.MenuPx(theme.PopoverMargin)
-	w := clampOverlayExtent(bui.MenuPx(annotationComposerWidth), vp.W, margin)
-	_, h := s.measuredOrEstSize("annotate-composer", w, bui.MenuPx(34))
-
-	space4 := bui.MenuPx(theme.Space4)
-	space6 := bui.MenuPx(theme.Space6)
-	space10 := bui.MenuPx(theme.Space10)
-	btnSize := bui.MenuPx(theme.HeightMicro)
-
+	w := clampOverlayExtent(bui.MenuPx(annotationComposerWidth), vp.W, bui.MenuPx(theme.PopoverMargin))
+	_, h := s.measuredOrEstSize("annotate-composer", w, bui.MenuPx(132))
 	bui.FloatingMenuPanel(c, bui.FloatingMenuPanelOptions{
-		ID:        "annotate-composer",
-		Spec:      spec,
-		Width:     w,
-		EstHeight: h,
-		NoPadding: true,
-		Role:      ui.RoleDialog,
-		Inline:    true,
+		ID: "annotate-composer", Spec: spec, Width: w, EstHeight: h, NoPadding: true, Role: ui.RoleDialog, Inline: true,
 	}, func(card ui.Element, _ bui.FloatingMenuLayout) {
-		if !theme.GlassShellEnabled() {
-			card.Radius(bui.MenuPx(theme.RadiusLG))
-		}
 		s.recordOverlayPanel("annotate-composer", card)
-
-		card.Children(func() {
-			ui.Row(c.Key("annotate-composer-row")).FillWidth().Padding(space4, space6, space4, space10).Gap(space6).AlignItems(ui.End).Children(func() {
-				submitted := false
-				submit := func() {
-					if submitted || s.toolbarPop != "comment" {
-						return
-					}
-					if s.toolbarTargetChanged || s.readOnly || strings.TrimSpace(s.commentDraft) == "" || s.AddAnnotation(s.commentDraft) == nil {
-						return
-					}
-					submitted = true
-					s.CollapseSelectionToEnd()
-					s.finishToolbarInput()
-					// A focused image has no insertion caret. Typing would replace it.
-					if s.hasFocusedAtomicBlock() {
-						s.ClearFocus()
-					}
-				}
-				in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
-					Padding(0).FontSize(bui.MenuPx(theme.FontBody)).FixedLineHeight(bui.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
-					Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注", "Annotation")).
-					Bind(&s.commentHandle)
-				bui.AutoHideScrollbars(c, in)
-				bui.InputEditMenu(in)
-				composing := in.Composing()
-				in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
-					if composing {
-						return false
-					}
-					switch {
-					case k.Key == ui.KeyEscape:
-						s.finishToolbarInput()
-						return true
-					case isAnnotationSubmitKey(k):
-						if submitted || s.toolbarPop != "comment" {
-							return true
-						}
-						s.commentDraft = k.Text()
-						submit()
-						return true
-					}
-					return false
-				}))
-				if s.commentFocusPending {
-					in.Focus()
-					s.commentFocusPending = false
-				}
-				hasText := !s.readOnly && !s.toolbarTargetChanged && strings.TrimSpace(s.commentDraft) != "" && !composing
-				btn := bui.SendButton(c, bui.SendButtonOptions{
-					ID:       "annotate-submit",
-					Label:    theme.Tr("保存", "Save"),
-					Enabled:  hasText,
-					Size:     btnSize,
-					IconSize: bui.MenuPx(theme.IconInline),
-				})
-				if btn.Clicked() && hasText {
-					submit()
-				}
-			})
-			if s.toolbarTargetChanged {
-				renderDraftWarning(c, draftTargetChangedMessage())
-			}
+		card.Padding(bui.MenuPx(theme.Space12)).Gap(bui.MenuPx(theme.Space6)).Children(func() {
+			s.renderCommentInput(c)
 		})
-		s.dismissToolbarPopOnOutsidePress("comment", card)
+		if s.pressedOutsidePop("comment", card) && !s.toolbarTargetChanged {
+			s.saveCommentOnBlur()
+		}
 	})
 }
 
@@ -2562,6 +2505,8 @@ type anchoredAnnotation struct {
 }
 
 type annotationFrame struct {
+	draft               *model.Annotation
+	composerMounted     bool
 	railLeft, railWidth float32
 	right               []anchoredAnnotation
 	below               map[model.BlockID][]*model.Annotation
@@ -2573,7 +2518,11 @@ type annotationFrame struct {
 
 func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float32) annotationFrame {
 	var frame annotationFrame
-	if s.minimal || len(s.annotations) == 0 {
+	if s.toolbarPop == "comment" && s.commentAnchor != nil && !s.hasVisibleFindBar() && !s.toolbarTargetChanged &&
+		s.toolbarTarget == s.currentToolbarTarget() && !s.readOnly {
+		frame.draft = s.commentAnchor
+	}
+	if s.minimal || len(s.annotations) == 0 && frame.draft == nil {
 		return frame
 	}
 	// Match the centered document flow. Leave room for the widest block's
@@ -2584,9 +2533,9 @@ func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float3
 	frame.railWidth = max(canvasLeft+canvasWidth-theme.ScrollGutter-frame.railLeft, 0)
 
 	countW, _ := c.MeasureText(0, ui.Span{Text: "1", Size: theme.FontBody, Weight: theme.WeightControl})
-	for _, ann := range s.annotations {
+	place := func(ann *model.Annotation) {
 		if !isAnnotationVisible(ann) {
-			continue
+			return
 		}
 		need := annotationCardMinWidth
 		if isReactionOnlyAnnotation(ann) {
@@ -2605,17 +2554,24 @@ func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float3
 		}
 		block = s.visibleAnnotationAnchorIndex(block)
 		if block < 0 {
-			continue
+			return
 		}
 		blockID := s.doc.Blocks[block].ID
 		if right {
 			frame.right = append(frame.right, anchoredAnnotation{ann: ann, blockID: blockID})
-			continue
+			return
 		}
 		if frame.below == nil {
 			frame.below = make(map[model.BlockID][]*model.Annotation)
 		}
 		frame.below[blockID] = append(frame.below[blockID], ann)
+	}
+	for _, ann := range s.annotations {
+		place(ann)
+	}
+	// Reserve a real slot without putting drafts in storage, counts or AI requests.
+	if frame.draft != nil {
+		place(frame.draft)
 	}
 	return frame
 }
@@ -2696,10 +2652,17 @@ func (s *Session) renderAnnotationItem(c *ui.Context, ann *model.Annotation, max
 func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation, maxW float32) {
 	pal := theme.Ocean()
 	mode := annotationLayoutForWidth(maxW)
-	editing := s.editingAnnotID == ann.ID && !s.readOnly
+	creating := ann == s.frameAnnotations.draft
+	if creating {
+		if s.toolbarPop != "comment" || ann != s.commentAnchor {
+			return
+		}
+		s.frameAnnotations.composerMounted = true
+	}
+	editing := creating || s.editingAnnotID == ann.ID && !s.readOnly
 	busy := !s.aiDisabled && !editing && ann.RewriteBusy
 	activeVer, verIdx, verTotal, hasVer := s.activeAnnotationVersion(ann)
-	isResult := !s.aiDisabled && !editing && !busy && hasVer
+	isResult := !s.aiDisabled && !editing && !busy && hasVer && !s.annotCollapsed[ann.ID] && (ann.Answer != "" || ann.RewriteResult != "")
 
 	padTop, padRight, padBottom, padLeft := theme.Space8, theme.Space8, theme.Space8, theme.Space10
 	if mode == annotLayoutBelow {
@@ -2713,13 +2676,15 @@ func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation,
 		}
 	}
 	card := ui.Column(c.Key("annotation-card-"+ann.ID)).MinWidth(0).
-		Padding(padTop, padRight, padBottom, padLeft).
-		Gap(theme.Space6).Clip().
+		Padding(padTop, padRight, padBottom, padLeft).Clip().
 		Transition(bui.GutterHandleTransition())
 	if maxW > 0 {
 		card.Width(maxW).MaxWidthPercent(100)
 	} else {
 		card.FillWidth()
+	}
+	if mode == annotLayoutBelow && (creating && s.commentFocusPending || editing && s.editingFocusPending) {
+		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest, Inline: ui.ScrollNearest})
 	}
 	cardHovered := card.Hovered()
 	if cardHovered {
@@ -2746,110 +2711,88 @@ func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation,
 			paintCollabBadgeRow(p, r.X+r.W-6, r.Y+4, r, annPeers, nil, pal, now, true)
 		})
 	}
+	// Only the card enters. Mount the contents of each state together at
+	// full opacity so switching in place never hides the text or actions.
+	contentKey := "note"
+	switch {
+	case creating:
+		contentKey = "draft"
+	case editing:
+		contentKey = "edit"
+	case busy:
+		contentKey = "busy"
+	case isResult:
+		contentKey = "reply"
+	}
 	card.Children(func() {
-		switch {
-		case editing:
-			s.renderAnnotationHeader(c, ann, false, false)
-			s.renderAnnotationEditor(c, ann)
-		case busy:
-			s.renderAnnotationBusy(c, ann, mode)
-		case isResult:
-			s.renderAnnotationResultBar(c, ann, activeVer, verIdx, verTotal, mode)
-		default:
-			if mode == annotLayoutNarrow {
-				s.renderAnnotationHeader(c, ann, false, hot && !s.readOnly)
-				s.renderAnnotationNote(c, ann)
-			} else {
-				s.renderAnnotationNoteBar(c, ann)
+		ui.Column(c.Key(contentKey)).FillWidth().MinWidth(0).Gap(theme.Space6).Opacity(1).Children(func() {
+			if creating {
+				bui.Probe(card, "annotate-composer")
+				s.renderCommentInput(c)
+				return
 			}
-		}
+			s.renderAnnotationHeader(c, ann, !editing && !busy && !s.readOnly && (hot || s.annotDeleteID == ann.ID))
+			switch {
+			case editing:
+				s.renderAnnotationEditor(c, ann)
+			case busy:
+				s.renderAnnotationBusy(c, ann, mode)
+			case isResult:
+				s.renderAnnotationResultBar(c, ann, activeVer, verIdx, verTotal, mode)
+			default:
+				s.renderAnnotationNote(c, ann)
+			}
+		})
 	})
-	if editing && card.PressedOutside() {
-		s.commitAnnotationEdit(ann.ID)
+	if card.PressedOutside() {
+		if s.annotDeleteID == ann.ID {
+			s.annotDeleteID = ""
+		}
+		if creating && s.popTriggerPressed != "comment" {
+			s.saveCommentOnBlur()
+		} else if s.editingAnnotID == ann.ID {
+			s.commitAnnotationEdit(ann.ID)
+		}
 	}
 }
 
-// renderAnnotationHeader draws the quote row: marker, quoted source text, hover actions.
-func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, isResult, showActions bool) {
+func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, showActions bool) {
 	pal := theme.Ocean()
 	ui.Row(c).FillWidth().MinWidth(0).Height(theme.HeightMicro).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Row(c).Width(theme.IconInline).Shrink(0).Center().Children(func() {
-			if isResult {
-				icons.Draw(c, icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
-			} else {
-				ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
-			}
-		})
-		head := ann.QuotedText
-		if isResult {
-			head = theme.Tr("AI 改写", "AI rewrite")
-			if ann.Answer != "" {
-				head = theme.Tr("AI 回答", "AI answer")
+		ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
+		head := annotationQuote(ann)
+		if ann == s.commentAnchor || s.editingAnnotID == ann.ID {
+			bui.FadeText(c, head).Grow(1).MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		} else {
+			title := ui.ButtonBase(c.Key("annotation-locate-" + ann.ID)).Grow(1).MinWidth(0).KeepFocus().Cursor(ui.CursorPointer).
+				Label(theme.Tr("定位原文", "Go to source") + " " + head)
+			title.Children(func() {
+				bui.FadeText(c, head).FillWidth().MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			})
+			if title.Clicked() {
+				s.locateAnnotation(ann)
 			}
 		}
-		bui.FadeText(c, head).Grow(1).Shrink(1).MinWidth(0).
-			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		if !showActions {
 			return
 		}
-		delBtn := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
-			ID: "annotation-delete-" + ann.ID, Label: theme.Tr("删除批注", "Delete annotation"), Size: theme.HeightMicro, IconSize: theme.IconInline, Danger: true,
-		})
-		if delBtn.Clicked() {
-			s.deleteAnnotationByID(ann.ID)
-		}
-	})
-}
-
-// renderAnnotationNoteBar draws the compact Scheme C full-width note bar (C1).
-func (s *Session) renderAnnotationNoteBar(c *ui.Context, ann *model.Annotation) {
-	pal := theme.Ocean()
-	noteTxt := ann.Note
-	if noteTxt == "" && !s.aiDisabled {
-		noteTxt = ann.RewritePrompt
-	}
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
-		if s.readOnly {
-			ui.Text(c, noteTxt).Grow(1).Shrink(1).MinWidth(0).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
-		} else {
-			body := ui.ButtonBase(c.Key("annotation-edit-" + ann.ID)).Grow(1).Shrink(1).MinWidth(0).
-				Cursor(ui.CursorText).Label(theme.Tr("编辑批注", "Edit annotation"))
-			body.Children(func() {
-				ui.Text(c, noteTxt).FillWidth().MinWidth(0).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+		if s.annotDeleteID == ann.ID {
+			yes, no := bui.InlineConfirm(c, bui.InlineConfirmOptions{
+				ID: "annotation-delete-" + ann.ID, ConfirmLabel: theme.Tr("确认删除", "Delete"), Danger: true,
 			})
-			if body.Clicked() {
-				s.beginAnnotationEdit(ann)
+			if yes || no {
+				s.annotDeleteID = ""
 			}
-		}
-		if s.readOnly {
+			if yes {
+				s.deleteAnnotationByID(ann.ID)
+			}
 			return
 		}
-		delBtn := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
-			ID: "annotation-delete-" + ann.ID, Label: theme.Tr("删除批注", "Delete annotation"), Size: theme.HeightCompact, IconSize: theme.IconInline, Danger: true,
+		del := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
+			ID: "annotation-delete-" + ann.ID, Label: theme.Tr("删除批注", "Delete annotation"), Size: theme.HeightMicro, IconSize: theme.IconInline, Danger: true,
 		})
-		if delBtn.Clicked() {
-			s.deleteAnnotationByID(ann.ID)
-		}
-		canRewrite := !s.aiDisabled && (ann.RewritePrompt != "" || (strings.TrimSpace(ann.Note) != "" && s.annotationAIResponder != nil))
-		if canRewrite {
-			sparkles := icons.Sparkles
-			apply := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-				ID: "annotation-accept-" + ann.ID, Label: theme.Tr("按批注改写", "Rewrite"), Leading: &sparkles,
-				Style: bui.ButtonSecondary, Height: theme.HeightCompact,
-			})
-			if apply.Clicked() {
-				if ann.RewritePrompt != "" {
-					annID, prompt := ann.ID, ann.RewritePrompt
-					s.runOrDeferFlowMutation(func() {
-						s.ApplyAnnotationRewrite(annID, prompt)
-					})
-				} else {
-					s.GenerateAnnotationByID(ann.ID)
-				}
-			}
+		if del.Clicked() {
+			s.annotDeleteID = ann.ID
 		}
 	})
 }
@@ -2860,7 +2803,7 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 	if noteTxt == "" && !s.aiDisabled {
 		noteTxt = ann.RewritePrompt
 	}
-	if n := len(ann.Thread); n > 0 && !s.aiDisabled {
+	if n := len(ann.Thread); n > 0 && !s.aiDisabled && !s.annotCollapsed[ann.ID] {
 		if prev := strings.Join(strings.Fields(ann.Thread[n-1].A), " "); prev != "" {
 			ui.Text(c, prev).FillWidth().MinWidth(0).SingleLine().
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
@@ -2882,22 +2825,44 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 			}
 		}
 	}
-	canRewrite := !s.aiDisabled && !s.readOnly && (ann.RewritePrompt != "" || (strings.TrimSpace(ann.Note) != "" && s.annotationAIResponder != nil))
-	if !canRewrite {
+	if s.aiDisabled {
 		return
 	}
-	sparkles := icons.Sparkles
-	ui.Row(c).FillWidth().Padding(theme.Space4, 0, 0, 0).Justify(ui.End).Children(func() {
-		apply := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID: "annotation-accept-" + ann.ID, Label: theme.Tr("按批注改写", "Rewrite"), Leading: &sparkles,
-			Style: bui.ButtonSecondary, Height: theme.HeightCompact,
+	if s.annotCollapsed[ann.ID] && (ann.Answer != "" || ann.RewriteResult != "") {
+		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+			label := theme.Tr("展开回答", "Show answer")
+			if ann.RewriteResult != "" {
+				label = theme.Tr("查看改写", "Show edit")
+			}
+			if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{ID: "ann-expand-" + ann.ID, Label: label, Style: bui.ButtonSecondary, Height: theme.HeightCompact}).Clicked() {
+				delete(s.annotCollapsed, ann.ID)
+				s.requestRedraw()
+			}
 		})
-		if apply.Clicked() {
+		return
+	}
+	if s.readOnly || ann.RewritePrompt == "" && !s.canSendAnnotation(ann) {
+		return
+	}
+	label := theme.Tr("交给 AI", "Send to AI")
+	if ann.RewritePrompt != "" {
+		label = theme.Tr("替换原文", "Replace")
+	} else if ann.AIError != "" {
+		label = theme.Tr("重试", "Retry")
+		ui.Text(c, ann.AIError).FillWidth().MinWidth(0).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+	}
+	sparkles := icons.Sparkles
+	ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+			ID: "annotation-accept-" + ann.ID, Label: label, Leading: &sparkles, Style: bui.ButtonSecondary, Height: theme.HeightCompact,
+		})
+		if ann.RewritePrompt == "" {
+			bui.Tooltip(c, btn, theme.Tr("发送这条批注和本篇正文", "Send this annotation and the note text"))
+		}
+		if btn.Clicked() {
 			if ann.RewritePrompt != "" {
-				annID, prompt := ann.ID, ann.RewritePrompt
-				s.runOrDeferFlowMutation(func() {
-					s.ApplyAnnotationRewrite(annID, prompt)
-				})
+				id, prompt := ann.ID, ann.RewritePrompt
+				s.runOrDeferFlowMutation(func() { s.ApplyAnnotationRewrite(id, prompt) })
 			} else {
 				s.GenerateAnnotationByID(ann.ID)
 			}
@@ -2954,26 +2919,26 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			return
 		}
 		if isAnswer {
-			checkIc := icons.Check
+			checkIc := icons.ChevronUp
 			padX := theme.Space10
 			if narrow {
 				padX = theme.Space8
 			}
 			done := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-				ID: "ann-answer-done-" + ann.ID, Label: theme.Tr("知道了", "Got it"), Leading: &checkIc,
+				ID: "ann-answer-done-" + ann.ID, Label: theme.Tr("收起回答", "Hide answer"), Leading: &checkIc,
 				Style: bui.ButtonSecondary, SecondaryShellBG: true, Height: theme.HeightCompact, PaddingX: padX,
 			})
 			if done.Clicked() {
-				s.deleteAnnotationByID(ann.ID)
+				s.collapseAnnotationReply(ann.ID)
 			}
 			return
 		}
 		dismiss := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID: "ann-dismiss-" + ann.ID, Label: theme.Tr("忽略", "Dismiss"),
+			ID: "ann-dismiss-" + ann.ID, Label: theme.Tr("保留原文", "Keep"),
 			Style: bui.ButtonGhost, Height: theme.HeightCompact,
 		})
 		if dismiss.Clicked() {
-			s.dismissAnnotationRewrite(ann.ID)
+			s.collapseAnnotationReply(ann.ID)
 		}
 		acc := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID: "ann-accept-" + ann.ID, Label: theme.Tr("替换原文", "Replace"),
@@ -2988,7 +2953,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 	}
 
 	inlinePromptInHeader := mode == annotLayoutBelow && isAnswer && verTotal == 1 && strings.TrimSpace(activeVer.Prompt) != ""
-	actionsBelow := narrow && (!isAnswer || theme.GlassShellEnabled())
+	actionsBelow := narrow
 
 	// Top row: sparkles + version switcher / title / inline prompt + right-aligned actions.
 	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
@@ -3363,6 +3328,8 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 	if in.Focused() {
 		s.frameTabChildFocused = true
 	}
+	annotationEditActions(c, "annotation-edit-"+ann.ID, s.editingAnnotText, true, composing,
+		func() { s.commitAnnotationEdit(ann.ID) }, func() { s.editingAnnotID = "" })
 	if s.editingFocusPending {
 		in.Focus()
 		s.editingFocusPending = false
@@ -3381,10 +3348,11 @@ func (s *Session) beginAnnotationEdit(ann *model.Annotation) {
 	if s.editingAnnotID == ann.ID {
 		return
 	}
+	s.FlushAnnotationDrafts()
 	if s.toolbarPop == "comment" {
-		s.toolbarPop = ""
+		return
 	}
-	s.flushAnnotationEdit()
+	s.annotDeleteID = ""
 	s.editingAnnotID = ann.ID
 	s.editingAnnotText = ann.Note
 	if s.editingAnnotText == "" {
@@ -3394,23 +3362,25 @@ func (s *Session) beginAnnotationEdit(ann *model.Annotation) {
 }
 
 // commitAnnotationEdit saves the draft into whichever field the card shows
-// (the note, or the rewrite prompt of a prompt-only card); clearing it removes the annotation.
+// (the note, or the rewrite prompt of a prompt-only card); an empty draft never deletes anything.
 func (s *Session) commitAnnotationEdit(id string) {
+	if s.editingAnnotID != id {
+		return
+	}
 	s.ensureAnnotationsLoaded()
 	text := strings.TrimSpace(s.editingAnnotText)
+	if text == "" || s.readOnly {
+		s.editingAnnotID = ""
+		return
+	}
 	for _, ann := range s.annotations {
 		if ann.ID != id {
 			continue
 		}
 		promptOnly := ann.Note == "" && ann.RewritePrompt != ""
-		if text == "" && len(ann.Reactions) == 0 && (promptOnly || ann.RewritePrompt == "") {
-			s.editingAnnotID = ""
-			s.deleteAnnotationByID(id)
-			return
-		}
 		if promptOnly {
 			s.editingAnnotID = ""
-			if text != "" && text != ann.RewritePrompt {
+			if text != ann.RewritePrompt {
 				s.pushUndo()
 				ann.RewritePrompt = text
 				s.persistAnnotations()
@@ -3430,15 +3400,15 @@ func (s *Session) estimateAnnotationRowMetrics(ann *model.Annotation, isEditing 
 	stepGap = 8
 	switch {
 	case isEditing:
-		height = 64
-	case !s.aiDisabled && ann.Answer != "":
+		height = 96
+	case !s.aiDisabled && !s.annotCollapsed[ann.ID] && ann.Answer != "":
 		lines := max((len([]rune(ann.Answer))+15)/16, 1)
-		height = 96 + float32(lines-1)*theme.LineBody
-	case !s.aiDisabled && ann.RewriteResult != "":
-		height = 154
+		height = 96 + theme.HeightMicro + theme.Space6 + float32(lines-1)*theme.LineBody
+	case !s.aiDisabled && !s.annotCollapsed[ann.ID] && ann.RewriteResult != "":
+		height = 154 + theme.HeightMicro + theme.Space6
 	default:
 		lines := max((len([]rune(ann.Note))+11)/12, 1)
-		height = 64 + float32(lines-1)*theme.LineBody
+		height = 94 + float32(lines-1)*theme.LineBody
 		if !s.aiDisabled && ann.RewritePrompt != "" {
 			height += 36
 		}
@@ -3481,7 +3451,7 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 				targetY += s.blockGap(prev, &s.doc.Blocks[idx])
 			}
 		}
-		h, g := s.estimateAnnotationRowMetrics(ann, s.editingAnnotID == ann.ID)
+		h, g := s.estimateAnnotationRowMetrics(ann, s.editingAnnotID == ann.ID || ann == frame.draft)
 		if mh := s.annotRowHeights[ann.ID]; mh > 0 {
 			h = mh
 		}
@@ -3517,6 +3487,11 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 			for _, row := range rows {
 				ann := row.ann
 				top := max(row.targetY, bottom+row.gap)
+				// Keep the whole input reachable near the bottom edge. Do not
+				// cover a previous card or follow the selection into the titlebar.
+				if ann == frame.draft && top+row.height > railHeight && top < railHeight {
+					top = max(bottom+row.gap, railHeight-row.height-theme.Space8)
+				}
 				bottom = top + row.height
 				if bottom <= 0 || top >= railHeight {
 					if ann.ID == s.editingAnnotID {

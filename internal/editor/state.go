@@ -313,6 +313,7 @@ type Session struct {
 	linkInputHandle      ui.Handle
 	linkFocusPending     bool
 	commentDraft         string
+	commentAnchor        *model.Annotation // original range before an outside press moves the caret
 	commentHandle        ui.Handle
 	commentFocusPending  bool
 	// popTriggerPressed names the toolbar popover whose trigger the pointer
@@ -429,6 +430,9 @@ type Session struct {
 	annotGenSeq           map[string]uint64
 	annotVersionIdx       map[string]int
 	annotThreadExpanded   map[string]bool
+	annotCollapsed        map[string]bool
+	annotDeleteID         string
+	annotReview           *annotationReview
 	annotInlineEditBlock  model.BlockID
 	followupDrafts        map[string]*string
 	annotExtraBottom      float32
@@ -883,7 +887,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	if s == nil {
 		return
 	}
-	s.flushAnnotationEdit()
+	s.FlushAnnotationDrafts()
 	s.flushPersistedViewState()
 	var oldBlocks []model.Block
 	if s.doc != nil && s.doc != doc {
@@ -939,6 +943,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.editingAnnotID = ""
 	s.editingFocusPending = false
 	s.commentDraft = ""
+	s.commentAnchor, s.annotReview, s.annotDeleteID = nil, nil, ""
 	s.annotFlashID = ""
 	s.annotFlashAt = time.Time{}
 	s.annotFlashAlpha = 0
@@ -976,6 +981,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	clear(s.annotGenSeq)
 	clear(s.annotVersionIdx)
 	clear(s.annotThreadExpanded)
+	clear(s.annotCollapsed)
 	s.annotInlineEditBlock = 0
 	clear(s.followupDrafts)
 	s.savedMarkdown = s.initialSavedMarkdown()
@@ -1021,6 +1027,7 @@ func (s *Session) Close() {
 	if s == nil {
 		return
 	}
+	s.FlushAnnotationDrafts()
 	s.clipboard = clipboardState{}
 	s.ClearCollabState()
 	s.flushPersistedViewState()
@@ -1448,6 +1455,7 @@ func (s *Session) cloneAnnotations(src []*model.Annotation) []*model.Annotation 
 		}
 		cp := *a
 		cp.Reactions = slices.Clone(a.Reactions)
+		cp.Thread = slices.Clone(a.Thread)
 		out[i] = &cp
 	}
 	return out
@@ -1782,6 +1790,9 @@ func (s *Session) RollbackHostEdit(rb HostEditRollback) bool {
 	s.toolbarPop = rb.toolbarPop
 	if s.toolbarInputOpen() {
 		s.toolbarTarget = s.currentToolbarTarget()
+		if s.toolbarPop == "comment" {
+			s.commentAnchor = s.newAnnotationAnchor()
+		}
 	}
 	s.reactionPickerAnnotID = rb.reactionPickerAnnotID
 	s.annotFlashID = rb.annotFlashID
@@ -1831,6 +1842,7 @@ func (s *Session) RevertLastUndo() bool {
 	if prev.ToolbarPop == "comment" {
 		s.toolbarPop = prev.ToolbarPop
 		s.toolbarTarget = s.currentToolbarTarget()
+		s.commentAnchor = s.newAnnotationAnchor()
 	}
 	if s.editingAnnotID != "" {
 		s.editingFocusPending = true
@@ -1917,6 +1929,7 @@ func (s *Session) restoreSnapshot(snap undoSnapshot) {
 	s.toolbarPop = ""
 	s.toolbarMoreIndex = 0
 	s.commentDraft = ""
+	s.commentAnchor, s.annotReview, s.annotDeleteID = nil, nil, ""
 	s.editingAnnotID = ""
 	s.editingAnnotText = ""
 	s.editingFocusPending = false
@@ -2029,7 +2042,7 @@ func (s *Session) hasAnyOverlayOpen() bool {
 }
 
 func (s *Session) hasMenuPopupOpen() bool {
-	return s.blockMenu != nil ||
+	return s.annotReview != nil || s.blockMenu != nil ||
 		(s.toolbarPop != "" && s.toolbarPop != "link") ||
 		s.codeLangMenuBlock != 0 ||
 		s.calloutMenuBlock != 0 ||
@@ -2037,7 +2050,7 @@ func (s *Session) hasMenuPopupOpen() bool {
 }
 
 func (s *Session) hasNonOutlineBlockingOverlay() bool {
-	return s.blockMenu != nil ||
+	return s.annotReview != nil || s.annotDeleteID != "" || s.blockMenu != nil ||
 		s.searchPicker != nil ||
 		s.toolbarPop != "" ||
 		s.inlineAI != nil ||
@@ -2058,10 +2071,13 @@ func (s *Session) hasBlockingOverlay() bool {
 }
 
 func (s *Session) closeTransientOverlays() {
-	s.flushAnnotationEdit()
+	s.FlushAnnotationDrafts()
+	s.annotReview, s.annotDeleteID = nil, ""
 	s.blockMenu = nil
 	s.searchPicker = nil
-	s.toolbarPop = ""
+	if s.toolbarPop != "comment" {
+		s.toolbarPop = ""
+	}
 	s.toolbarMoreIndex = 0
 	s.codeLangMenuBlock = 0
 	s.calloutMenuBlock = 0
@@ -2073,7 +2089,6 @@ func (s *Session) closeTransientOverlays() {
 	s.activeAnnotID = ""
 	s.editingAnnotID = ""
 	s.editingFocusPending = false
-	s.commentDraft = ""
 	s.annotFlashID = ""
 	s.annotFlashAt = time.Time{}
 	s.annotFlashAlpha = 0

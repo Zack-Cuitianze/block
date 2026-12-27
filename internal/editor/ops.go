@@ -7090,37 +7090,42 @@ func (s *Session) SetAnnotationsEnabled(enabled bool) {
 			s.toolbarPop = ""
 		}
 		s.commentDraft = ""
+		s.commentAnchor, s.annotReview, s.annotDeleteID = nil, nil, ""
 		s.commentFocusPending = false
 		s.reactionPickerAnnotID = ""
 	}
 }
 
-func (s *Session) AddAnnotation(note string) *model.Annotation {
-	if s.annotationsDisabled {
-		return nil
-	}
-	s.ensureAnnotationsLoaded()
-	a, b, quoted, ok := s.effectiveAnnotationRange()
+func (s *Session) newAnnotationAnchor() *model.Annotation {
+	a, b, quote, ok := s.effectiveAnnotationRange()
 	if !ok {
 		return nil
 	}
-	s.pushUndo()
-	ann := &model.Annotation{
-		ID:            nextAnnotationID(),
-		StartBlockID:  s.doc.Blocks[a.Block].ID,
-		StartOffset:   a.Offset,
-		EndBlockID:    s.doc.Blocks[b.Block].ID,
-		EndOffset:     b.Offset,
-		QuotedText:    quoted,
-		Note:          strings.TrimSpace(note),
-		CreatedAtUnix: time.Now().Unix(),
+	return &model.Annotation{
+		ID: nextAnnotationID(), StartBlockID: s.doc.Blocks[a.Block].ID, StartOffset: a.Offset,
+		EndBlockID: s.doc.Blocks[b.Block].ID, EndOffset: b.Offset, QuotedText: quote,
 	}
+}
+
+func (s *Session) AddAnnotation(note string) *model.Annotation {
+	return s.addAnchoredAnnotation(s.newAnnotationAnchor(), note)
+}
+
+func (s *Session) addAnchoredAnnotation(ann *model.Annotation, note string) *model.Annotation {
+	if ann == nil || s.annotationsDisabled || s.readOnly {
+		return nil
+	}
+	s.ensureAnnotationsLoaded()
+	s.pushUndo()
+	ann.Note = strings.TrimSpace(note)
+	ann.CreatedAtUnix = time.Now().Unix()
 	s.annotations = append(s.annotations, ann)
 	s.activeAnnotID = ""
 	s.annotFlashID = ann.ID
 	s.annotFlashAt = time.Time{}
 	s.caretHidden = true
 	s.persistAnnotations()
+	s.requestRedraw()
 	return ann
 }
 
@@ -7184,11 +7189,19 @@ func (s *Session) toggleReactionOnIndex(idx int, emoji string) {
 }
 
 func (s *Session) deleteAnnotationByID(id string) bool {
+	if s.readOnly {
+		return false
+	}
 	s.ensureAnnotationsLoaded()
 	for i, ann := range s.annotations {
 		if ann.ID == id {
 			s.pushUndo()
 			s.annotations = append(s.annotations[:i], s.annotations[i+1:]...)
+			delete(s.annotCollapsed, id)
+			delete(s.annotVersionIdx, id)
+			delete(s.followupDrafts, id)
+			delete(s.annotThreadExpanded, id)
+			delete(s.annotRowHeights, id)
 			if s.activeAnnotID == id {
 				s.activeAnnotID = ""
 			}
@@ -7210,12 +7223,17 @@ func (s *Session) updateAnnotationNote(id, note string) bool {
 	for _, ann := range s.annotations {
 		if ann.ID == id {
 			trimmed := strings.TrimSpace(note)
-			if ann.Note == trimmed {
+			if trimmed == "" || ann.Note == trimmed {
 				s.editingAnnotID = ""
 				return true
 			}
 			s.pushUndo()
+			// Changing an answered question starts a new turn. Keep the old pair together.
+			archiveAnnotationReply(ann)
 			ann.Note = trimmed
+			ann.AIError = ""
+			delete(s.annotCollapsed, id)
+			delete(s.annotVersionIdx, id)
 			s.editingAnnotID = ""
 			s.persistAnnotations()
 			return true
@@ -7302,7 +7320,7 @@ func (s *Session) setAnnotationVersion(id string, idx int) {
 
 // activeInlineRewrite reports whether ann should render an in-place revision inside the paragraph text.
 func (s *Session) activeInlineRewrite(ann *model.Annotation) (text string, busy bool, ok bool) {
-	if ann == nil || s.aiDisabled || ann.Applied || s.editingAnnotID == ann.ID {
+	if ann == nil || s.aiDisabled || ann.Applied || s.editingAnnotID == ann.ID || s.annotCollapsed[ann.ID] {
 		return "", false, false
 	}
 	if ann.RewriteBusy {
@@ -7312,6 +7330,9 @@ func (s *Session) activeInlineRewrite(ann *model.Annotation) (text string, busy 
 				return t.A, true, true
 			}
 		}
+		return "", false, false
+	}
+	if ann.Answer == "" && ann.RewriteResult == "" {
 		return "", false, false
 	}
 	ver, _, _, hasVer := s.activeAnnotationVersion(ann)
@@ -7329,42 +7350,37 @@ func isPendingAnnotation(a *model.Annotation) bool {
 	return a != nil && !a.Applied && !a.RewriteBusy && strings.TrimSpace(a.Note) != "" && a.RewriteResult == "" && a.Answer == ""
 }
 
-// GeneratePendingAnnotations sends every unanswered note to the AI in the
-// background; replies land in pollAnnotationGeneration so the UI never blocks.
-func (s *Session) GeneratePendingAnnotations() int {
-	s.ensureAnnotationsLoaded()
-	var batch []*model.Annotation
-	for _, a := range s.annotations {
-		if isPendingAnnotation(a) {
-			batch = append(batch, a)
-		}
-	}
-	return s.startAnnotationGeneration(batch)
+func (s *Session) canSendAnnotation(a *model.Annotation) bool {
+	return !s.readOnly && !s.aiDisabled && s.annotationAIResponder != nil && isPendingAnnotation(a) && a.ID != s.editingAnnotID
 }
 
 // GenerateAnnotationByID triggers AI generation for one pending annotation.
 func (s *Session) GenerateAnnotationByID(id string) bool {
-	if s.aiDisabled || s.annotationAIResponder == nil {
-		return false
-	}
 	s.ensureAnnotationsLoaded()
 	for _, a := range s.annotations {
-		if a == nil || a.ID != id || a.RewriteBusy || a.Applied {
-			continue
+		if a != nil && a.ID == id && s.canSendAnnotation(a) {
+			return s.startAnnotationGeneration([]*model.Annotation{a}) > 0
 		}
-		if strings.TrimSpace(a.Note) == "" {
-			continue
-		}
-		return s.startAnnotationGeneration([]*model.Annotation{a}) > 0
 	}
 	return false
+}
+
+func archiveAnnotationReply(a *model.Annotation) {
+	reply, kind := a.Answer, model.AnnotationReplyAnswer
+	if reply == "" {
+		reply, kind = a.RewriteResult, "edit"
+	}
+	if reply != "" {
+		a.Thread = append(a.Thread, model.AnnotationTurn{Q: a.Note, A: reply, Kind: kind})
+	}
+	a.Answer, a.RewriteResult = "", ""
 }
 
 // SendAnnotationFollowup files the card's current exchange into its thread and
 // asks the follow-up as the new note, for that card alone.
 func (s *Session) SendAnnotationFollowup(id, text string) bool {
 	text = strings.TrimSpace(text)
-	if text == "" || s.aiDisabled || s.annotationAIResponder == nil {
+	if text == "" || s.readOnly || s.aiDisabled || s.annotationAIResponder == nil {
 		return false
 	}
 	s.ensureAnnotationsLoaded()
@@ -7372,17 +7388,9 @@ func (s *Session) SendAnnotationFollowup(id, text string) bool {
 		if a == nil || a.ID != id || a.RewriteBusy || a.Applied {
 			continue
 		}
-		reply := a.Answer
-		kind := model.AnnotationReplyAnswer
-		if reply == "" {
-			reply = a.RewriteResult
-			kind = "edit"
-		}
 		s.pushUndo()
-		a.Thread = append(a.Thread, model.AnnotationTurn{Q: a.Note, A: reply, Kind: kind})
+		archiveAnnotationReply(a)
 		a.Note = text
-		a.Answer = ""
-		a.RewriteResult = ""
 		a.AIError = ""
 		delete(s.annotVersionIdx, id)
 		s.annotInlineEditBlock = 0
@@ -7434,7 +7442,7 @@ func (s *Session) CancelAnnotationGeneration(id string) bool {
 }
 
 func (s *Session) startAnnotationGeneration(batch []*model.Annotation) int {
-	if s.aiDisabled || s.annotationAIResponder == nil || len(batch) == 0 {
+	if s.readOnly || s.aiDisabled || s.annotationAIResponder == nil || len(batch) == 0 {
 		return 0
 	}
 	if s.annotGenSeq == nil {
@@ -7447,8 +7455,12 @@ func (s *Session) startAnnotationGeneration(batch []*model.Annotation) int {
 		cp.Reactions = slices.Clone(a.Reactions)
 		cp.Thread = slices.Clone(a.Thread)
 		pending = append(pending, &cp)
+		if s.annotDeleteID == a.ID {
+			s.annotDeleteID = ""
+		}
 		a.RewriteBusy = true
 		a.AIError = ""
+		delete(s.annotCollapsed, a.ID)
 		s.annotGenSeq[a.ID]++
 		seqs[a.ID] = s.annotGenSeq[a.ID]
 	}
@@ -7510,7 +7522,15 @@ func (s *Session) pollAnnotationGeneration() {
 			}
 			a.RewriteBusy = false
 			text := strings.TrimSpace(res.Text)
-			if text == "" || a.Applied || strings.TrimSpace(a.Note) == "" {
+			if a.Applied || strings.TrimSpace(a.Note) == "" {
+				continue
+			}
+			if res.Error != "" || text == "" {
+				a.AIError = res.Error
+				if a.AIError == "" {
+					a.AIError = theme.Tr("未收到回复，批注已保留。", "No reply. Annotation kept.")
+				}
+				updated++
 				continue
 			}
 			if res.Kind == model.AnnotationReplyAnswer {
@@ -7533,7 +7553,7 @@ func (s *Session) pollAnnotationGeneration() {
 }
 
 func (s *Session) ApplyAnnotationRewrite(id, replacement string) bool {
-	if s.aiDisabled {
+	if s.readOnly || s.aiDisabled {
 		return false
 	}
 	var ann *model.Annotation
@@ -7543,7 +7563,7 @@ func (s *Session) ApplyAnnotationRewrite(id, replacement string) bool {
 			break
 		}
 	}
-	if ann == nil || s.doc == nil {
+	if ann == nil || ann.Applied || ann.RewriteBusy || s.doc == nil {
 		return false
 	}
 	start, end, ok := s.annotationEndpoints(ann)
@@ -7709,6 +7729,9 @@ func (s *Session) ApplyAnnotationRewrite(id, replacement string) bool {
 		ann.EndOffset = clampInt(lastRunes-suffixLen, 0, lastRunes)
 	}
 	ann.QuotedText = replacement
+	if s.annotDeleteID == ann.ID {
+		s.annotDeleteID = ""
+	}
 	ann.Applied = true
 	ann.Note = ""
 	ann.RewritePrompt = ""

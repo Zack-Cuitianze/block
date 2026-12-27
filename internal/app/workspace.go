@@ -1067,12 +1067,12 @@ func errInlineAIEmpty() error {
 
 func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Annotation) map[string]model.AnnotationReply {
 	out := make(map[string]model.AnnotationReply, len(pending))
-	if len(pending) == 0 || !w.ai.Enabled() {
+	if len(pending) == 0 || w.ai == nil || !w.ai.Enabled() {
 		return out
 	}
 
-	failMsg := theme.Tr("AI 未就绪，请先在设置里配置可用的模型后再发送。", "AI is not ready. Set up a working model in Settings, then send again.")
-	if w.ai != nil && w.ai.IsLiveProviderReady() {
+	failMsg := theme.Tr("AI 未就绪，批注已保留。请先在设置里配置模型。", "AI is not ready. Annotation kept. Set up a model in Settings.")
+	if w.ai.IsLiveProviderReady() {
 		type reqItem struct {
 			ID         string                 `json:"id"`
 			AnchorText string                 `json:"anchor_text"`
@@ -1103,7 +1103,7 @@ When unsure, prefer "answer". Return ONLY valid JSON: [{"id":"...","kind":"edit"
 		raw, err := w.ai.CompletePrompt(context.Background(), sysPrompt, userPrompt)
 		switch {
 		case err != nil:
-			failMsg = theme.Tr("AI 请求失败：", "AI request failed: ") + err.Error()
+			failMsg = theme.Tr("AI 请求失败，批注已保留。", "AI request failed. Annotation kept.")
 		case strings.TrimSpace(raw) == "":
 			failMsg = theme.Tr("AI 返回为空，请重试。", "AI returned nothing. Try again.")
 		default:
@@ -1137,12 +1137,12 @@ When unsure, prefer "answer". Return ONLY valid JSON: [{"id":"...","kind":"edit"
 		}
 	}
 
-	// No fabricated edits: notes without a real reply get an explicit error answer.
+	// Keep transport and per-item failures out of the answer and rewrite history.
 	for _, a := range pending {
 		if a == nil || strings.TrimSpace(out[a.ID].Text) != "" {
 			continue
 		}
-		out[a.ID] = model.AnnotationReply{Kind: model.AnnotationReplyAnswer, Text: failMsg}
+		out[a.ID] = model.AnnotationReply{Error: failMsg}
 	}
 	return out
 }
@@ -7970,6 +7970,13 @@ func (w *Workspace) FlushDirtySessions() error {
 // FlushDirtySessionsForQuit writes modified sessions before app exit without dispatching
 // new async plugin note.saved events right before plugin runtimes are shut down.
 func (w *Workspace) FlushDirtySessionsForQuit() error {
+	// Quitting from the keyboard does not generate a click outside the card.
+	w.mu.RLock()
+	active := w.sessions[w.state.ActiveTab]
+	w.mu.RUnlock()
+	if active != nil {
+		active.FlushAnnotationDrafts()
+	}
 	w.flushPendingSidebarWidth()
 	err := w.flushDirtySessionsOpts(false)
 	if err != nil {
@@ -9476,18 +9483,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		displaySess = heldSess
 	}
 
-	var annDrafts int
-	var annGenerating, annHasAny bool
+	var annotationCount int
+	var annGenerating bool
 	aiEnabled := w.ai.Enabled()
-	if aiEnabled && activeSess != nil {
-		for _, a := range activeSess.Annotations() {
-			body := strings.TrimSpace(a.Note) != ""
-			if body && a.RewriteResult == "" && a.Answer == "" && !a.RewriteBusy && !a.Applied {
-				annDrafts++
-			}
-			annGenerating = annGenerating || a.RewriteBusy
-			annHasAny = annHasAny || (body && !a.Applied)
-		}
+	if activeSess != nil {
+		annotationCount, annGenerating = activeSess.AnnotationSummary()
 	}
 
 	tbSurface := SurfaceEmpty
@@ -9752,9 +9752,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				},
 				CanBack:         w.nav.CanBack() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoBack(webPreviewPath)),
 				CanForward:      w.nav.CanForward() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoForward(webPreviewPath)),
-				AnnotDrafts:     annDrafts,
+				AnnotationCount: annotationCount,
 				AnnotGenerating: annGenerating,
-				AnnotHasAny:     annHasAny,
 				ShortcutSidebar: modals.EffectiveShortcut(stSnap, "toggle_sidebar"),
 				ShortcutSearch:  modals.EffectiveShortcut(stSnap, "search"),
 				ShortcutNewNote: modals.EffectiveShortcut(stSnap, "new_note"),
@@ -9766,9 +9765,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				ShortcutNewTab:  "cmd-t",
 				ShortcutAI:      modals.EffectiveShortcut(stSnap, "toggle_ai"),
 				ShortcutExport:  modals.EffectiveShortcut(stSnap, "export_image"),
-				OnSendAnnotations: func() {
+				OnReviewAnnotations: func(anchor ui.Rect) {
 					if activeSess != nil {
-						activeSess.GeneratePendingAnnotations()
+						activeSess.OpenAnnotationReview(placeBelowTitlebarAnchor(anchor, true).WithAlignX(bui.AlignX{Kind: bui.AlignRight}))
 						w.RequestRedraw()
 					}
 				},

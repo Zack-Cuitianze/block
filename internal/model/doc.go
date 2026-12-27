@@ -543,8 +543,9 @@ type AnnotationTurn struct {
 
 // AnnotationReply is the AI's reply to one annotation: an edit proposal or an answer.
 type AnnotationReply struct {
-	Kind string // "edit" or "answer"
-	Text string
+	Kind  string // "edit" or "answer"
+	Text  string
+	Error string // request failure, never an answer or a replacement
 }
 
 const AnnotationReplyAnswer = "answer"

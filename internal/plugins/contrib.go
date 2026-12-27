@@ -1390,11 +1390,11 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 	},
 	{
 		ID:    TitlebarSlotSendAll,
-		Zh:    "统一发送批注",
-		En:    "Send all annotations",
+		Zh:    "本篇批注",
+		En:    "Annotations",
 		Group: TitlebarGroupMarkdown,
 		Controls: []TitlebarControlDef{
-			{ID: TitlebarSlotSendAll, Kind: TitlebarControlChip, Zh: "统一发送", En: "Send all", Dot: true},
+			{ID: TitlebarSlotSendAll, Kind: TitlebarControlChip, Zh: "批注", En: "Annotations", Dot: true},
 		},
 	},
 	{
