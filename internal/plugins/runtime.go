@@ -804,7 +804,7 @@ func runtimeCapabilities(contributions, system bool) []string {
 		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline", "store_changelog", "menubar",
 	}
 	if contributions {
-		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token")
+		capabilities = append(capabilities, "sidebar_ignored_dirs", "selection_token", "slash_menu")
 	}
 	if system {
 		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path", "system_open_file")

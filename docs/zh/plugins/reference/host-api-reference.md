@@ -32,8 +32,8 @@
 | `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。 | [详情](#host-crypto-hmac) |
 | `host.crypto.random_bytes` | 无需权限 | 使用系统安全随机源生成指定长度的随机字节。 | [详情](#host-crypto-random-bytes) |
 | `host.crypto.random_uuid` | 无需权限 | 生成随机 RFC 4122 v4 UUID。 | [详情](#host-crypto-random-uuid) |
-| `host.editor.insert` | `editor:write` | 把 Markdown 解析为原生块并在光标或选区处插入或替换。 | [详情](#host-editor-insert) |
-| `host.editor.selection` | `editor:read` | 读取当前编辑器的选中文本、活动笔记路径与聚焦状态。 | [详情](#host-editor-selection) |
+| `host.editor.insert` | `editor:write` | 在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。 | [详情](#host-editor-insert) |
+| `host.editor.selection` | `editor:read` | 读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。 | [详情](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + 程序须在 `manifest.exec_allowlist` | 无 Shell 运行白名单命令行程序并捕获输出。 | [详情](#host-exec-run) |
 | `host.fs.atomic_swap` | `system:fs` | 交换同一目录下两个授权文件的内容。 | [详情](#host-fs-atomic-swap) |
 | `host.fs.copy` | `system:fs` | 宿主机流式原子复制普通文件（不经过 Wasm 内存）。 | [详情](#host-fs-copy) |
@@ -514,7 +514,7 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 
 #### `host.editor.insert`
 
-把 Markdown 解析为原生块并在光标或选区处插入或替换。
+在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。
 
 权限与前置条件：`editor:write`
 
@@ -523,7 +523,7 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `text` | `string` | ✓ | 必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。 |
-| `expected_selection` | `string` |  | 传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串不检查。旧宿主缺少令牌时请只展示生成结果。 |
+| `expected_selection` | `string` |  | 传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串时仅 slash_menu 命令自动校验触发时的插入位置。旧宿主缺少令牌时请只展示生成结果。 |
 | `note` | `string` |  | 目标笔记相对路径；省略时默认指向触发当前命令的笔记。 |
 | `mode` | `"replace" \| "insert"` |  | 默认 "replace" 替换选区；"insert" 折叠到选区末尾插入。 |
 
@@ -541,7 +541,7 @@ if (sel.text && sel.selection_token) {
 
 #### `host.editor.selection`
 
-读取当前编辑器的选中文本、活动笔记路径与聚焦状态。
+读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。
 
 权限与前置条件：`editor:read`
 

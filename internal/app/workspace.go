@@ -84,7 +84,7 @@ type Workspace struct {
 	diskWriteSeq         map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
 	lastDiskMarkdown     map[string]diskMarkdownSnapshot // disk text and its block-editor representation
 	lastDiskCleanRev     map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
-	headlessMainMu       sync.Mutex                      // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
+	headlessMainMu       sync.Mutex                      // serializes headless frames, plugin UI calls and external sync
 	ghostTitle           string                          // title typed on the no-note ghost page
 	noteSource           noteSourceView                  // editable Markdown source view of the active note
 	noteSourceSyncedTab  string                          // last active tab whose saved source mode was synced
@@ -890,6 +890,34 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
+	sess.SlashExtensions = func() []editor.SlashExtension {
+		sup := w.Plugins()
+		if sup == nil || w.ActiveSession() != sess || w.noteSourceActive(w.ActiveNotePath()) {
+			return nil
+		}
+		items := sup.SlashMenuItems()
+		out := make([]editor.SlashExtension, 0, len(items))
+		for _, item := range items {
+			out = append(out, editor.SlashExtension{
+				ID:             item.PluginID + "/" + item.ID + "/" + item.Command,
+				Label:          item.Title,
+				Keywords:       item.Keywords,
+				BeforeBuiltins: item.Order < 0,
+				CustomIcon: func(c *ui.Context, size float32, colors theme.IconColors) {
+					pluginui.DrawDuoSpec(c, item.Icon, size, colors)
+				},
+				OnChoose: func(_ int, _ ui.Rect) {
+					sup.RunCommandAsync(item.PluginID, item.Command, plugins.CommandContext{
+						Note:            sup.ActiveNoteRel(),
+						File:            w.ActiveNotePath(),
+						Source:          "slash_menu",
+						InsertSelection: pluginSelectionToken(sess),
+					})
+				},
+			})
+		}
+		return out
+	}
 	sess.ExtraContextItems = func() []editor.ContextMenuExtra {
 		sup := w.Plugins()
 		if sup == nil {
@@ -915,7 +943,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 					sup.RunCommandAsync(item.PluginID, item.Command, plugins.CommandContext{
 						Note:      sup.ActiveNoteRel(),
 						File:      w.ActiveNotePath(),
-						Selection: sess.SelectedMarkdown(),
+						Selection: sess.SelectedMarkdownForPlugin(),
 						Source:    "editor_menu",
 					})
 				},
@@ -9078,6 +9106,12 @@ func (w *Workspace) isVideoTheaterOpen() bool {
 
 // Render renders the complete main window UI for one frame.
 func (w *Workspace) Render(c *ui.Context) {
+	// Without a native main loop, plugin edits must wait for the whole frame.
+	// Autosave and the window chrome also use the session outside editor.Render.
+	if !mygo.App.IsReady() {
+		w.headlessMainMu.Lock()
+		defer w.headlessMainMu.Unlock()
+	}
 	start := time.Now()
 	defer func() { mainStallWatch.observe(time.Since(start)) }()
 	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
@@ -10219,10 +10253,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												w.renderNoteSource(c, activeSess, &tbProps)
 												w.syncCollabFrame(activeSess, activeTab)
 											case activeSess != nil:
-												headlessLock := !mygo.App.IsReady()
-												if headlessLock {
-													w.headlessMainMu.Lock()
-												}
 												activeSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
 												activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 												activeSess.SetOutlineViewMode(stSnap.OutlineView)
@@ -10267,19 +10297,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if aiEligible {
 													w.syncAIEditorSelection(c, activeSess)
 												}
-												if headlessLock {
-													w.headlessMainMu.Unlock()
-												}
 												w.setLastRenderedSess(activeSess)
 											case loadingNote:
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
 												if heldSess != nil {
-													headlessLock := !mygo.App.IsReady()
-													if headlessLock {
-														w.headlessMainMu.Lock()
-													}
 													heldSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
 													heldSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
 													heldSess.SetOutlineViewMode(stSnap.OutlineView)
@@ -10288,9 +10311,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													heldSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
 													heldSess.Render(c, effMainW, true)
 													tbProps.TitleScrolledPast = heldSess.InlineTitleScrolledPast()
-													if headlessLock {
-														w.headlessMainMu.Unlock()
-													}
 												} else {
 													ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
 												}
@@ -10527,11 +10547,11 @@ func (w *Workspace) hasActivePluginModal() bool {
 }
 
 func (w *Workspace) activeSelectionText() string {
-	if w.ActiveSurface() != nil {
+	if w.noteSourceActive(w.ActiveNotePath()) || w.ActiveSurface() != nil {
 		return ""
 	}
 	if sess := w.ActiveSession(); sess != nil && sess.IsMarkdownNote() {
-		return sess.SelectedMarkdown()
+		return sess.SelectedMarkdownForPlugin()
 	}
 	return ""
 }

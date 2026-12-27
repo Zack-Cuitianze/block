@@ -2170,28 +2170,36 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 								continue
 							}
 							cmd := item.Kind
-							extIdx := item.ExtIndex
 							ic := cmdIcon(cmd)
-							if cmd == cmdExtension && item.ExtIcon != "" {
-								ic = item.ExtIcon
+							icon := &ic
+							var customIcon func(*ui.Context, float32, theme.IconColors)
+							rowID := fmt.Sprintf("block-menu-item-%d", i)
+							if ext := item.Extension; ext != nil {
+								rowID = "block-menu-extension-" + ext.ID
+								if ext.CustomIcon != nil {
+									icon, customIcon = nil, ext.CustomIcon
+								} else if ext.Icon != "" {
+									icon = &ext.Icon
+								}
 							}
 							shortcut, hint := item.Hint, ""
 							if menu.Mode == menuSlash {
 								shortcut, hint = "", item.Hint
 							}
 							row := bui.MenuRow(c, bui.MenuItemSpec{
-								ID:            fmt.Sprintf("block-menu-item-%d", i),
+								ID:            rowID,
 								Label:         item.Label,
 								Shortcut:      shortcut,
 								Hint:          hint,
-								Icon:          &ic,
+								Icon:          icon,
+								CustomIcon:    customIcon,
 								Danger:        item.Danger,
 								Disabled:      item.Disabled,
 								SuppressHover: !menu.PointerActive,
 								OnClick: func() {
 									if !item.Disabled {
 										if cmd == cmdExtension {
-											s.executeSlashExtension(menu.BlockIdx, menu.Mode, extIdx, trigger)
+											s.executeSlashExtension(menu, item.Extension.ID, trigger)
 										} else {
 											s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
 										}

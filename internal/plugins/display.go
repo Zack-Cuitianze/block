@@ -139,7 +139,7 @@ func (s *Supervisor) DisplayEntries() []DisplayEntry {
 			for _, menu := range []struct {
 				kind    string
 				entries []MenuContrib
-			}{{"page_menu", c.PageMenu}, {"editor_menu", c.EditorMenu}, {"sidebar_menu", c.SidebarMenu}, {"tab_menu", c.TabMenu}} {
+			}{{"page_menu", c.PageMenu}, {"editor_menu", c.EditorMenu}, {"slash_menu", c.SlashMenu}, {"sidebar_menu", c.SidebarMenu}, {"tab_menu", c.TabMenu}} {
 				for _, v := range menu.entries {
 					add(menu.kind, v.ID, v.Title.Resolve(loc))
 				}
@@ -470,6 +470,7 @@ func (p *displayPreferences) visibleContributions(plugin string, src *Contribute
 	menuID := func(v MenuContrib) string { return v.ID }
 	c.PageMenu = visibleItems(p, plugin, "page_menu", c.PageMenu, menuID)
 	c.EditorMenu = visibleItems(p, plugin, "editor_menu", c.EditorMenu, menuID)
+	c.SlashMenu = visibleItems(p, plugin, "slash_menu", c.SlashMenu, menuID)
 	c.SidebarMenu = visibleItems(p, plugin, "sidebar_menu", c.SidebarMenu, menuID)
 	c.TabMenu = visibleItems(p, plugin, "tab_menu", c.TabMenu, menuID)
 	c.Panels = visibleItems(p, plugin, "panels", c.Panels, func(v PanelContrib) string { return v.ID })

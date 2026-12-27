@@ -70,6 +70,7 @@ const CONTRIBUTES_GLOSSARY = {
   titlebar_buttons: { zh: "顶栏按钮", en: "titlebar button" },
   page_menu: { zh: "页面⋯菜单", en: "page ... menu" },
   editor_menu: { zh: "编辑器右键", en: "editor context menu" },
+  slash_menu: { zh: "斜杠菜单，order 为负数排在内置项前", en: "slash menu, negative order before built-ins" },
   sidebar_menu: { zh: "文件树右键", en: "file tree context menu" },
   tab_menu: { zh: "标签页右键", en: "tab context menu" },
   menubar_items: { zh: "系统菜单栏图标", en: "OS menubar icon" },

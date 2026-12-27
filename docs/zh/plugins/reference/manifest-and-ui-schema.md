@@ -63,7 +63,7 @@
 | `permissions` | 否 | 去重字符串数组，共 **31 项**合法权限（见 §1.2） |
 | `network_domains` | 否 | `<= 64` 项（大小写不敏感去重），约束 `host.http.request` 目标主机与重定向：精确主机（`"api.example.com"`）、显式端口（`"127.0.0.1:8080"`）或单前缀通配（`"*.example.com"`，不含裸域），禁协议前缀/路径/空白。运行时始终拦截未指定/链路本地/`0.0.0.0/8`；配置本字段后普通域名解析到私网/回环 IP 也会被拒（显式 IP 与 `localhost`/`*.localhost` 除外） |
 | `exec_allowlist` | 否 | `<= 8` 项（区分大小写），限制 `host.exec.run` 从宿主 `PATH` 无 Shell 启动的裸程序名（匹配 `^[a-zA-Z0-9._-]+$`，禁 `.`/`..`/路径分隔符）。硬禁解释器与 Shell（剥 `.exe`/`.cmd`/`.bat`/`.com` 按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript` 及 `^(pythonw?\|pyw?)[0-9]+(\.[0-9]+)*$` |
-| `contributes` | 否 | 宿主 UI、入站链接路由、文件查看器与语法扩展贡献对象（共 **22 类**，见 §4） |
+| `contributes` | 否 | 宿主 UI、入站链接路由、文件查看器与语法扩展贡献对象（共 **23 类**，见 §4） |
 | `icon` | 是 | `DuoIconSpec`：`view_box` 固定 `"0 0 24 24"`，`stroke_paths` 至少 1 条，可选 `fill_paths`、`accent_paths` 与 `accent_fill_paths`（**4 层合计 `<= 16` 条**、`<= 4096` 字节，每条 path `<= 256` 段且须以 `M`/`m` 开头；注：`UIIcon` 仅前 3 层无 `accent_fill_paths`） |
 | `repo` | 否 | GitHub 仓库 `"owner/repo"`（`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`），上架商店时须与实际仓库一致 |
 | `permission_reasons` | 否 | `map<Permission, LocalizedText>`，键须已声明在 `permissions` 中；每项 `zh <= 80`、`en <= 140` 字符、禁 Emoji；在权限确认卡与商店权限胶囊悬停中展示 |
@@ -910,9 +910,9 @@ Bento 空间占比分布图，支持点击图块查看明细。
 
 - 表面标识：`"settings_page"`（来自 `manifest.surfaces`）、`"settings_section:<id>"`、`"panel:<id>"`、`"sidebar_section:<id>"`、`"dialog:<id>"`。宿主按 `(plugin_id, notebook_root, surface)` 独立隔离加载态、表单值、忙碌态与定时刷新。
 - 所有贡献项 `id` 须匹配 `^[a-z][a-z0-9_-]{0,31}$` 且同类唯一。
-- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
+- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`slash_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`ignored_dirs` 32、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2、`languages` 16、`uri_handlers` 16。
 
-### 4.2 全部 22 类 `contributes` 字段速查
+### 4.2 全部 23 类 `contributes` 字段速查
 
 > 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
 
@@ -927,6 +927,7 @@ Bento 空间占比分布图，支持点击图块查看明细。
 | `commands` | `id`、`title`、可选 `icon`、`shortcut`（如 `"cmd-alt-p"`，宿主保留键优先）、`hidden`（`true` 时不可配 `shortcut`，不入命令面板/快捷键设置）。非隐藏命令自动托管到「设置 → 快捷键」与插件页底部 |
 | `page_menu` | 页面右上角 `…` 菜单（全页面可见）：`id`、`title`、`command`、可选 `icon`（与可见顶栏按钮同命令时自动去重） |
 | `editor_menu` | **仅 Markdown 块编辑器**右键菜单（源码视图与代码文件不挂载）：`id`、`title`、`command`、可选 `icon` |
+| `slash_menu` | Markdown 块编辑器空段输入 `/` 或 `、`，也可点空段旁的加号。必填 `id`、`title` 和本插件已声明的 `command`。可选 `icon`、`keywords`（最多 24 个非空单行字符串，每个最多 64 字节）、整数 `order`（−1000 至 1000，默认 0）。负数在内置项之前，其余在之后，按数值升序排列。同值保留插件和清单顺序。搜索按匹配度排序，同分保留原顺序。 |
 | `sidebar_menu` | 左侧文件树右键菜单（**仅当前激活笔记本内路径**）：`id`、`title`、`command`、可选 `icon`、`targets`（`["note"]` 默认，或 `["note", "folder"]`） |
 | `tab_menu` | 顶部标签页右键菜单（支持笔记本外文件页）：`id`、`title`、`command`、可选 `icon` |
 | `panels` | 右侧边栏面板：`id`、`title`、`icon`；表面 `panel:<id>`，经 `host.ui.open_panel`/`toggle_panel` 控开关 |
@@ -966,7 +967,7 @@ export default function render({code, language}) {
 
 | 字段 | 出现条件 | 说明 |
 | --- | --- | --- |
-| `source` | 始终存在 | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` |
+| `source` | 始终存在 | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` |
 | `note` | 活动笔记或右键笔记本内文件时 | 相对当前笔记本的 `/` 路径（笔记本外文件或文件夹时为空） |
 | `folder` | `sidebar_menu` 右键文件夹时 | 文件夹相对路径（此时 `note` 为空） |
 | `file` | 需声明 `"notes:path"` | 目标本机绝对路径（含非 Markdown 文件与笔记本外文件；无打开标签时为空） |
@@ -979,13 +980,15 @@ export default function render({code, language}) {
 
 `plugin.command` 返回 `result`（均可选）：`ok`、`tone`、`status`（非空时弹右上角 Toast，菜单栏后台态改发系统通知并在图标旁短显 4s）、`body`、`action`、`show_plugin_icon`、`copy_text`（需 `system:clipboard_write`，后台态也能安全写剪贴板）。
 
+选择斜杠命令后，Block 清除触发文字，再发送 `source: "slash_menu"`。该次命令的 `host.editor.insert` 会校验触发时的插入位置。笔记、内容或光标已变时停止写入。多块内容请合并为一次插入。
+
 ### 4.4 统一菜单、缩放托管边界与保留快捷键黑名单
 
 - **全托管菜单与缩放边界**：
-  - 原生 UI 与 5 类应用内菜单（`editor_menu`、`page_menu`、`sidebar_menu`、`tab_menu`、`titlebar_buttons[].menu`）均由宿主统一渲染，**自动随全局窗口缩放 `appZoom`（`70%–130%`）等比缩放**。
-  - 当用户在编辑器内调整正文缩放（`70%–130%`）时，**`editor_menu` 会随正文自动同步缩放**，插件无需任何适配。
+  - 原生 UI 与 6 类应用内菜单（`editor_menu`、`slash_menu`、`page_menu`、`sidebar_menu`、`tab_menu`、`titlebar_buttons[].menu`）均由宿主统一渲染，**自动随全局窗口缩放 `appZoom`（`70%–130%`）等比缩放**。
+  - 当用户在编辑器内调整正文缩放（`70%–130%`）时，**`editor_menu` 与 `slash_menu` 会随正文自动同步缩放**，插件无需任何适配。
   - **3 个不随 `appZoom` 缩放的例外**：① `stages` WebView（独立于 `appZoom`，`full_window: true` 时注入 DIP 尺寸 CSS 变量）；② `file_viewers` WebView（按标签页保存独立缩放 `0.25..4.0` + 双指捏合）；③ `menubar_items`（OS 原生系统菜单）。
-  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
+  - **应用内菜单硬性限制**：不支持多级子菜单、分组分隔线（仅 `menubar_items` 支持 `separator: true`）、禁用态或自定义材质/字号/颜色样式；`page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu` 均**不显示快捷键提示**（`titlebar_buttons[].menu` 附加菜单可以显示快捷键）。
 - **宿主保留快捷键黑名单**（命中以下组合键时插件 `commands[].shortcut` 运行期直接被忽略）：
   - 固定应用键：`cmd-,`/`o`/`q`/`s`/`w`、`cmd-shift-p`/`t`、macOS `cmd-alt-f`、非 mac `cmd-h`/`ctrl-f4`；
   - 编辑器与窗口保留键：`f2`、非 mac `f1`/`f3`/`f11`/`shift-f3`、`cmd-a/b/c/d/e/f/g/i/u/v/x/y/z/1..9/=/−/0/\ /[/]`、`cmd-shift-s/v/x/z/=/−/[/]/g`、`cmd-shift-alt-v`、`cmd-alt-c/left/right`、`ctrl-tab`、`ctrl-shift-tab`、`ctrl-pageup/pagedown`。
@@ -1065,7 +1068,7 @@ export default function render({code, language}) {
 | `readText()` | `file_viewers` | `() => Promise<string>` | 读取当前绑定文件的 UTF-8 文本（已取消 16 MiB 截断，大文件仍建议用 `getFileUrl()` 流式读） |
 | `readBase64()` | `file_viewers` | `() => Promise<string>` | 读取当前绑定文件的 Base64 编码（已取消 32 MiB 截断，大二进制仍应走 `getFileUrl()`） |
 | `markDirty(bool)` | `file_viewers` | `(dirty: boolean) => Promise<{ ok, dirty }>` | 标记标签页未保存状态（需 `editable: true` + `notes:write` 或 `system:fs`） |
-| `save(content)` | `file_viewers` | `(content: string \| { base64: string }) => Promise<{ ok, size }>` | 校验路径与非符号链接后原子写回绑定文件（需 `editable: true` + 写权限） |
+| `save(content)` | `file_viewers` | `(content: string \| { base64: string }) => Promise<{ ok, size }>` | 需 `editable: true` 和写权限。原子写回绑定的普通文件。检测到文件被替换，或与首次读取、上次保存的内容不一致时拒绝写入。请保留编辑内容，提示用户核对外部版本。 |
 | `openWithDefaultApp()` | `file_viewers` | `() => Promise<{ ok: true }>` | 窗口聚焦态下用系统默认软件打开当前绑定文件（硬禁可执行与脚本文件；Stage 中请通过 `invoke` 调用 `host.system.open_file`） |
 | `revealInFolder()` | `file_viewers` | `() => Promise<{ ok: true }>` | 窗口聚焦态下在 Finder / 资源管理器中高亮定位当前绑定文件（Stage 中请通过 `invoke` 调用 `host.system.reveal`） |
 | `reportError(detail)` | `file_viewers` / `stages` | `(detail: string) => Promise<void>` | 主动上报前端错误到宿主（返回 `Promise<void>`，单页自动捕获最多 30 条） |

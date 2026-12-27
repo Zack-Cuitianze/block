@@ -4269,9 +4269,7 @@ func (s *Session) applyBlockTextEditWithEdge(idx int, newText string, caretHint 
 	if b.Kind == model.BlockParagraph {
 		if (strings.HasPrefix(newText, "/") || strings.HasPrefix(newText, "、")) && !strings.ContainsAny(newText, " \t\n") && oldText == "" {
 			s.openSlashMenu(idx, s.blockRectValue(b.ID))
-			if newText != "/" && newText != "、" {
-				s.syncSlashMenuText(idx, newText)
-			}
+			s.syncSlashMenuText(idx, newText)
 		} else if s.blockMenu != nil && s.blockMenu.Mode == menuSlash && s.blockMenu.BlockIdx == idx {
 			s.syncSlashMenuText(idx, newText)
 		}
@@ -5691,27 +5689,8 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 		}
 		return s.aiDisabled && it.Kind == cmdAI
 	})
-	if s.SlashExtensions != nil {
-		if exts := s.SlashExtensions(); len(exts) > 0 {
-			addedSep := false
-			for i, ext := range exts {
-				if strings.TrimSpace(ext.Label) == "" {
-					continue
-				}
-				if !addedSep {
-					all = append(all, blockMenuItem{Separator: true})
-					addedSep = true
-				}
-				all = append(all, blockMenuItem{
-					Kind:     cmdExtension,
-					Label:    ext.Label,
-					Keywords: ext.Keywords,
-					Hint:     ext.Hint,
-					ExtIndex: i,
-					ExtIcon:  ext.Icon,
-				})
-			}
-		}
+	if exts := s.blockMenu.extensions; len(exts) != 0 {
+		all = mergeSlashExtensions(all, exts)
 	}
 	all = trimMenuSeparators(all)
 	q := strings.TrimSpace(s.blockMenu.Filter)
@@ -5774,6 +5753,11 @@ func (s *Session) openSlashMenu(idx int, triggerRect ui.Rect) {
 		ActiveIndex: 0,
 		TriggerRect: triggerRect,
 	}
+	if s.SlashExtensions != nil && s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) && !s.readOnly && !s.IsCollabReadOnly() {
+		// Keep keyboard positions stable during plugin reloads. Check the ID again on activation.
+		s.blockMenu.slashBlock = s.doc.Blocks[idx].ID
+		s.blockMenu.extensions = slices.Clone(s.SlashExtensions())
+	}
 	s.clampBlockMenuIndex()
 }
 
@@ -5787,7 +5771,7 @@ func (s *Session) openHandleMenu(idx int, triggerRect ui.Rect) {
 }
 
 func (s *Session) syncSlashMenuText(idx int, text string) {
-	if s.blockMenu == nil || s.blockMenu.Mode != menuSlash {
+	if s.blockMenu == nil || s.blockMenu.Mode != menuSlash || s.blockMenu.BlockIdx != idx {
 		return
 	}
 	if text == "" {
@@ -5807,8 +5791,10 @@ func (s *Session) syncSlashMenuText(idx int, text string) {
 		s.blockMenu = nil
 		return
 	}
+	s.blockMenu.slashText = text
 	if s.blockMenu.Filter != filter {
 		s.blockMenu.Filter = filter
+		s.blockMenu.ActiveIndex = 0
 		s.blockMenu.PointerActive = false
 		s.blockMenu.Scroll.Y = 0
 	}
@@ -5887,7 +5873,7 @@ func (s *Session) activateSlashMenu(svc ui.Services) bool {
 		return false
 	}
 	if entries[idx].Kind == cmdExtension {
-		s.executeSlashExtension(s.blockMenu.BlockIdx, s.blockMenu.Mode, entries[idx].ExtIndex, s.blockMenu.TriggerRect)
+		s.executeSlashExtension(s.blockMenu, entries[idx].Extension.ID, s.blockMenu.TriggerRect)
 		return true
 	}
 	s.executeBlockCmd(svc, s.blockMenu.BlockIdx, s.blockMenu.Mode, entries[idx].Kind)

@@ -9,6 +9,7 @@
 | 让 AI 找到并操作新插件 | `ai.capabilities` 描述用途与副作用 | 指向可见 `commands` 的 ID，或用 `entry: "settings"` 引导用户。声明不会授权执行 |
 | 现成的同步、标签、协作 | `catalog` 查 ID | `run_plugin_command` 仅请求 `available_commands` 中的命令，等待用户点击。设置动作如 `sync_now` 用 `open_plugin_settings` 后手动触发 |
 | 设置表单、常驻助手、树下卡片 | `settings_page` + `UIPage`、`panels`、`sidebar_sections` | 表单改动触发 `plugin.render`，按钮和自动保存走 `plugin.action` |
+| 在斜杠菜单首行插入模板 | `slash_menu` 绑定 `commands`，设 `order: -100` | 负数排在内置项之前。用 `host.editor.insert` 插入内容需 `editor:write` |
 | 笔记和选区 | `host.notes`、`host.editor` | 更新携带 `expected_revision`，异步替换传 `expected_selection` |
 | 打开文件、相册或自由布局 | 标签页 `file_viewers`、全屏 `stages` | 宿主提供文件流，插件负责解析和绘制。WebView 离线，不可加载 CDN |
 | 高亮、代码预览、换肤 | `languages`、`block_decorators`、`themes` | 语言、只读查看器、独立代码渲染器可纯声明。主题需要 `entry` |

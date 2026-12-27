@@ -15,12 +15,32 @@ import (
 
 // SlashExtension registers a host-supplied command in the "/" block menu.
 type SlashExtension struct {
-	ID       string
-	Label    string
-	Keywords string
-	Hint     string
-	Icon     icons.Icon
-	OnChoose func(blockIdx int, triggerRect ui.Rect)
+	ID             string
+	Label          string
+	Keywords       string
+	Hint           string
+	Icon           icons.Icon
+	CustomIcon     func(*ui.Context, float32, theme.IconColors)
+	BeforeBuiltins bool
+	OnChoose       func(blockIdx int, triggerRect ui.Rect)
+}
+
+func mergeSlashExtensions(builtins []blockMenuItem, extensions []SlashExtension) []blockMenuItem {
+	items := make([]blockMenuItem, 0, len(builtins)+len(extensions)+2)
+	for _, before := range []bool{true, false} {
+		if !before {
+			items = append(items, blockMenuItem{Separator: true})
+			items = append(items, builtins...)
+			items = append(items, blockMenuItem{Separator: true})
+		}
+		for i := range extensions {
+			ext := &extensions[i]
+			if ext.BeforeBuiltins == before && ext.ID != "" && strings.TrimSpace(ext.Label) != "" && ext.OnChoose != nil {
+				items = append(items, blockMenuItem{Kind: cmdExtension, Extension: ext, Label: ext.Label, Keywords: ext.Keywords, Hint: ext.Hint})
+			}
+		}
+	}
+	return items
 }
 
 // SearchPickerItem is a single selectable entry in the editor's floating search picker.
@@ -104,32 +124,33 @@ func (s *Session) cancelSearchPicker() {
 	}
 }
 
-func (s *Session) executeSlashExtension(idx int, mode blockMenuMode, extIdx int, triggerRect ui.Rect) {
+func (s *Session) executeSlashExtension(menu *blockMenuState, id string, triggerRect ui.Rect) {
+	if menu == nil || s.blockMenu != menu || menu.Mode != menuSlash {
+		return
+	}
 	s.blockMenu = nil
-	if s.SlashExtensions == nil {
+	idx := menu.BlockIdx
+	if s.SlashExtensions == nil || s.readOnly || s.IsCollabReadOnly() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
-	exts := s.SlashExtensions()
-	if extIdx < 0 || extIdx >= len(exts) {
+	b := &s.doc.Blocks[idx]
+	if b.ID != menu.slashBlock || b.Kind != model.BlockParagraph || !b.PlainTextEquals(menu.slashText) {
 		return
 	}
-	ext := exts[extIdx]
-	if s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) {
-		b := &s.doc.Blocks[idx]
-		isSlashClear := mode == menuSlash && b.Kind == model.BlockParagraph &&
-			(b.PlainText() == "" || strings.HasPrefix(b.PlainText(), "/") || strings.HasPrefix(b.PlainText(), "、"))
-		if isSlashClear && b.PlainText() != "" {
-			b.Spans = nil
-			b.Code = ""
-			b.Dirty = true
-			b.CleanSource = ""
+	for _, ext := range s.SlashExtensions() {
+		if ext.ID != id || strings.TrimSpace(ext.Label) == "" || ext.OnChoose == nil {
+			continue
+		}
+		if menu.slashText != "" {
+			s.changeBlock(idx, func(b *model.Block) {
+				b.Spans = nil
+				b.Code = ""
+			})
 			if st, ok := s.richInputs[b.ID]; ok && st != nil {
 				st.Sync("", 0, 0)
 			}
-			s.selAnchor = Position{Block: idx, Offset: 0}
-			s.selHead = s.selAnchor
-			s.markDirty()
 		}
+		s.FocusBlock(idx)
 		if triggerRect.W <= 0 {
 			if tr, ok := s.blockTextRect(b.ID); ok && tr.W > 0 {
 				triggerRect = tr
@@ -137,9 +158,8 @@ func (s *Session) executeSlashExtension(idx int, mode blockMenuMode, extIdx int,
 				triggerRect = r
 			}
 		}
-	}
-	if ext.OnChoose != nil {
 		ext.OnChoose(idx, triggerRect)
+		return
 	}
 }
 

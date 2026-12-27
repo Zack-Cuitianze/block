@@ -1258,7 +1258,7 @@ func (h *pluginHostUI) EditorSelection() (plugins.EditorSelection, error) {
 			return
 		}
 		activeTab := h.w.ActiveNotePath()
-		if activeTab == "" || h.w.SurfaceFor(activeTab) != nil {
+		if activeTab == "" || h.w.noteSourceActive(activeTab) || h.w.SurfaceFor(activeTab) != nil {
 			err = errors.New("no active note editor")
 			return
 		}
@@ -1320,7 +1320,9 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 			return
 		}
 		activeTab := h.w.ActiveNotePath()
-		if activeTab == "" {
+		// The block session still holds its old selection while the user
+		// edits Markdown source. Even a previously valid token is stale here.
+		if activeTab == "" || h.w.noteSourceActive(activeTab) {
 			out.err = errors.New("no active note editor")
 			return
 		}

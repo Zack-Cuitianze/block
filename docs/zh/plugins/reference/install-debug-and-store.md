@@ -63,7 +63,7 @@
   - **独立设置页**（声明了 `surfaces: ["settings_page"]`）：位于 **「设置」左侧导航「已安装」分组**（带运行状态指示点）。页头与设置窗口标题栏由宿主统一渲染 Ocean Paper 拨弦开关（Pluck Switch）、单行合并状态位、主操作/实时进度胶囊与 `⋯` 更多菜单（次要操作、查看说明/应用商店、重新加载与卸载），插件无需也不应自绘启停或卸载按钮。
   - **无独立设置页的插件**（纯声明式语言扩展、纯文件查看器、部分主题/命令插件）：不占侧栏位置，点击应用商店卡片进入详情页即可管理、启停或卸载。
   - **命令与快捷键**（`contributes.commands`）：按 `Cmd/Ctrl + Shift + P` 打开命令面板执行；所有非隐藏命令自动托管在 **「设置 → 快捷键」** 与插件设置页底部「快捷键」分组，用户可自定义或重置按键。
-  - **快捷菜单与工具栏**：顶栏拓展按钮（`titlebar_buttons`，可右键取消固定或拖拽排序）、文件树右键（`sidebar_menu`，且文件树原生自带「用默认应用打开」）、标签页右键（`tab_menu`）、编辑器右键（`editor_menu`）、页面右上角 `…` 菜单（`page_menu`）、右侧边栏面板（`panels`）、左侧栏分区（`sidebar_sections`）、底部状态栏（`status_items`）与系统菜单栏图标（`menubar_items`）。
+  - **快捷菜单与工具栏**：顶栏拓展按钮（`titlebar_buttons`，可右键取消固定或拖拽排序）、文件树右键（`sidebar_menu`，且文件树原生自带「用默认应用打开」）、标签页右键（`tab_menu`）、编辑器右键（`editor_menu`）、斜杠菜单（`slash_menu`）、页面右上角 `…` 菜单（`page_menu`）、右侧边栏面板（`panels`）、左侧栏分区（`sidebar_sections`）、底部状态栏（`status_items`）与系统菜单栏图标（`menubar_items`）。
   - **自定义文件查看器**（`contributes.file_viewers`）：在文件树点击对应扩展名文件（遵循「显示非 Markdown 文件」设置）、拖入窗口、或经系统「打开方式」直接在独立标签页打开。
 - **安全替换与数据目录**：
   - 安装程序目录：`<BlockAppData>/apps/<plugin-id>/`

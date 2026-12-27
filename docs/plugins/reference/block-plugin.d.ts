@@ -691,12 +691,12 @@ declare namespace BlockPlugin {
       params: {};
       result: { uuid: string };
     };
-    /** Parse Markdown into native blocks and insert or replace at the cursor/selection. Permission: editor:write. */
+    /** Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view. Permission: editor:write. */
     "host.editor.insert": {
       params: {
         /** Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. */
         text: string;
-        /** Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens. */
+        /** Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens. */
         expected_selection?: string;
         /** Target note relative path; defaults to the note targeted by the running command. */
         note?: string;
@@ -705,7 +705,7 @@ declare namespace BlockPlugin {
       };
       result: { ok: true };
     };
-    /** Read the active editor selection text, note path, and focus state. Permission: editor:read. */
+    /** Read the Markdown block selection, note path and focus state. Source view does not expose the block selection. Permission: editor:read. */
     "host.editor.selection": {
       params: {};
       result: { note: string; text: string; has_focus: boolean; selection_token: string };

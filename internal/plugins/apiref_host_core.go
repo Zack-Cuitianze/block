@@ -213,7 +213,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 	{
 		Method:     "host.editor.selection",
 		Permission: "editor:read",
-		Summary:    APIText{Zh: "读取当前编辑器的选中文本、活动笔记路径与聚焦状态。", En: "Read the active editor selection text, note path, and focus state."},
+		Summary:    APIText{Zh: "读取 Markdown 正文的选区、笔记路径和聚焦状态。源码视图不提供正文选区。", En: "Read the Markdown block selection, note path and focus state. Source view does not expose the block selection."},
 		Returns:    "{ note: string; text: string; has_focus: boolean; selection_token: string }",
 		Notes: []APIText{
 			{Zh: "异步改写前保存 selection_token，替换时作为 host.editor.insert 的 expected_selection 传回。没有令牌时只预览。", En: "Keep selection_token before asynchronous work and pass it as expected_selection to host.editor.insert. Preview only when missing."},
@@ -224,10 +224,10 @@ var hostMethodSpecsCore = []HostMethodSpec{
 	{
 		Method:     "host.editor.insert",
 		Permission: "editor:write",
-		Summary:    APIText{Zh: "把 Markdown 解析为原生块并在光标或选区处插入或替换。", En: "Parse Markdown into native blocks and insert or replace at the cursor/selection."},
+		Summary:    APIText{Zh: "在 Markdown 正文光标或选区处插入或替换原生块。源码视图中拒绝写入。", En: "Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view."},
 		Params: []APIFieldSpec{
 			{Name: "text", Type: "string", Required: true, Note: APIText{Zh: "必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。", En: "Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null."}},
-			{Name: "expected_selection", Type: "string", Note: APIText{Zh: "传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串不检查。旧宿主缺少令牌时请只展示生成结果。", En: "Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens."}},
+			{Name: "expected_selection", Type: "string", Note: APIText{Zh: "传入上次 host.editor.selection 的非空 selection_token。会话、文档版本或选区位置已变则拒绝写入（-32006），省略或空串时仅 slash_menu 命令自动校验触发时的插入位置。旧宿主缺少令牌时请只展示生成结果。", En: "Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens."}},
 			{Name: "note", Type: "string", Note: APIText{Zh: "目标笔记相对路径；省略时默认指向触发当前命令的笔记。", En: "Target note relative path; defaults to the note targeted by the running command."}},
 			{Name: "mode", Type: `"replace" | "insert"`, Note: APIText{Zh: "默认 \"replace\" 替换选区；\"insert\" 折叠到选区末尾插入。", En: "\"replace\" (default) replaces selection; \"insert\" collapses to selection end and inserts."}},
 		},

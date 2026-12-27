@@ -32,8 +32,8 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 | `host.crypto.hmac` | None | Compute a SHA-1, SHA-256, or SHA-512 HMAC signature. | [Details](#host-crypto-hmac) |
 | `host.crypto.random_bytes` | None | Generate cryptographically secure random bytes using the host CSPRNG. | [Details](#host-crypto-random-bytes) |
 | `host.crypto.random_uuid` | None | Generate a random RFC 4122 version 4 UUID. | [Details](#host-crypto-random-uuid) |
-| `host.editor.insert` | `editor:write` | Parse Markdown into native blocks and insert or replace at the cursor/selection. | [Details](#host-editor-insert) |
-| `host.editor.selection` | `editor:read` | Read the active editor selection text, note path, and focus state. | [Details](#host-editor-selection) |
+| `host.editor.insert` | `editor:write` | Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view. | [Details](#host-editor-insert) |
+| `host.editor.selection` | `editor:read` | Read the Markdown block selection, note path and focus state. Source view does not expose the block selection. | [Details](#host-editor-selection) |
 | `host.exec.run` | `system:exec` + binary in `manifest.exec_allowlist` | Run an allowlisted executable without a shell and capture its output. | [Details](#host-exec-run) |
 | `host.fs.atomic_swap` | `system:fs` | Swap two granted files in the same directory. | [Details](#host-fs-atomic-swap) |
 | `host.fs.copy` | `system:fs` | Host-side streaming atomic copy of a regular file bypassing Wasm memory. | [Details](#host-fs-copy) |
@@ -514,7 +514,7 @@ const { uuid } = callHost("host.crypto.random_uuid", {});
 
 #### `host.editor.insert`
 
-Parse Markdown into native blocks and insert or replace at the cursor/selection.
+Insert or replace native blocks at the Markdown caret or selection. Writes are rejected in source view.
 
 Permission / preconditions: `editor:write`
 
@@ -523,7 +523,7 @@ Params:
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `text` | `string` | ✓ | Required Markdown string, max 4 MiB (4194304 bytes); cannot omit or pass null. |
-| `expected_selection` | `string` |  | Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). Empty or omitted skips this guard. Preview only on older hosts without tokens. |
+| `expected_selection` | `string` |  | Pass the nonempty selection_token from host.editor.selection. A changed session, document revision or range rejects the edit (-32006). When omitted or empty, only slash_menu commands check the original insertion point automatically. Preview only on older hosts without tokens. |
 | `note` | `string` |  | Target note relative path; defaults to the note targeted by the running command. |
 | `mode` | `"replace" \| "insert"` |  | "replace" (default) replaces selection; "insert" collapses to selection end and inserts. |
 
@@ -541,7 +541,7 @@ if (sel.text && sel.selection_token) {
 
 #### `host.editor.selection`
 
-Read the active editor selection text, note path, and focus state.
+Read the Markdown block selection, note path and focus state. Source view does not expose the block selection.
 
 Permission / preconditions: `editor:read`
 

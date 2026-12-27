@@ -86,8 +86,8 @@ func contribPermissionDescription(p Permission, en bool) (string, bool) {
 			"Embed custom settings cards inside built-in settings tabs.",
 		},
 		PermUICommands: {
-			"向命令面板、默认快捷键、页面「…」菜单、编辑器右键菜单或标签页右键菜单注册操作。",
-			"Register commands, default shortcuts, page menu items, editor context menu items, or tab context menu items.",
+			"向命令面板、默认快捷键、页面「…」菜单、斜杠菜单、编辑器右键菜单或标签页右键菜单注册操作。",
+			"Register commands, default shortcuts and actions in the page, slash, editor and tab menus.",
 		},
 		PermUIPanels: {
 			"在工作区右侧打开或切换插件提供的原生侧边面板。",
@@ -166,6 +166,7 @@ type Contributes struct {
 	Commands         []CommandContrib         `json:"commands,omitempty"`
 	PageMenu         []MenuContrib            `json:"page_menu,omitempty"`
 	EditorMenu       []MenuContrib            `json:"editor_menu,omitempty"`
+	SlashMenu        []MenuContrib            `json:"slash_menu,omitempty"`
 	SidebarMenu      []MenuContrib            `json:"sidebar_menu,omitempty"`
 	TabMenu          []MenuContrib            `json:"tab_menu,omitempty"`
 	Panels           []PanelContrib           `json:"panels,omitempty"`
@@ -225,7 +226,7 @@ type CommandContrib struct {
 	Icon     *DuoIconSpec  `json:"icon,omitempty"`
 }
 
-// MenuContrib adds an item to the page "…" menu, editor context menu, or sidebar tree context menu.
+// MenuContrib exposes a declared command in a host menu.
 type MenuContrib struct {
 	ID      string        `json:"id"`
 	Title   LocalizedText `json:"title"`
@@ -234,6 +235,27 @@ type MenuContrib struct {
 	// Targets limits sidebar_menu items to "note" and/or "folder" rows.
 	// Empty means ["note"]. Other menu kinds must leave it empty.
 	Targets []string `json:"targets,omitempty"`
+	// Only slash_menu supports search aliases and placement before built-ins.
+	Order    int      `json:"order,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+}
+
+func (it MenuContrib) validateSlashOptions(kind string) error {
+	if kind != "slash_menu" && (it.Order != 0 || it.Keywords != nil) {
+		return fmt.Errorf("contributes.%s %q: order and keywords are only allowed in slash_menu", kind, it.ID)
+	}
+	if it.Order < -1000 || it.Order > 1000 {
+		return fmt.Errorf("contributes.slash_menu %q order must be between -1000 and 1000", it.ID)
+	}
+	if len(it.Keywords) > 24 {
+		return fmt.Errorf("contributes.slash_menu %q allows at most 24 keywords", it.ID)
+	}
+	for _, keyword := range it.Keywords {
+		if strings.TrimSpace(keyword) == "" || len(keyword) > 64 || strings.ContainsAny(keyword, "\r\n\x00") {
+			return fmt.Errorf("contributes.slash_menu %q needs non-blank, single-line keywords of at most 64 bytes", it.ID)
+		}
+	}
+	return nil
 }
 
 // showsOn reports whether a sidebar menu item applies to a note or folder row.
@@ -342,7 +364,7 @@ type ThemeSkinState struct {
 
 func (c *Contributes) hasRuntimeContributions() bool {
 	return c != nil && (len(c.TitlebarButtons) > 0 || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
-		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
+		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SlashMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
 		len(c.Panels) > 0 || len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 || len(c.FileIcons) > 0 ||
 		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 ||
 		len(c.StatusItems) > 0 || len(c.Dialogs) > 0 || len(c.MenubarItems) > 0 || len(c.URIHandlers) > 0)
@@ -681,6 +703,7 @@ var contribLimits = []struct {
 	{"commands", 64, func(c Contributes) int { return len(c.Commands) }},
 	{"page_menu", 16, func(c Contributes) int { return len(c.PageMenu) }},
 	{"editor_menu", 16, func(c Contributes) int { return len(c.EditorMenu) }},
+	{"slash_menu", 16, func(c Contributes) int { return len(c.SlashMenu) }},
 	{"sidebar_menu", 16, func(c Contributes) int { return len(c.SidebarMenu) }},
 	{"tab_menu", 16, func(c Contributes) int { return len(c.TabMenu) }},
 	{"panels", 8, func(c Contributes) int { return len(c.Panels) }},
@@ -781,6 +804,9 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			if len(it.Targets) > 0 {
 				return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu %q: targets is only allowed in sidebar_menu", b.ID, it.ID)
 			}
+			if err := it.validateSlashOptions("titlebar_buttons.menu"); err != nil {
+				return warnings, err
+			}
 		}
 	}
 	for _, s := range c.SettingsSections {
@@ -818,6 +844,7 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 	for kind, items := range map[string][]MenuContrib{
 		"page_menu":    c.PageMenu,
 		"editor_menu":  c.EditorMenu,
+		"slash_menu":   c.SlashMenu,
 		"sidebar_menu": c.SidebarMenu,
 		"tab_menu":     c.TabMenu,
 	} {
@@ -838,6 +865,9 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			}
 			if len(it.Targets) > 0 && kind != "sidebar_menu" {
 				return warnings, fmt.Errorf("contributes.%s %q: targets is only allowed in sidebar_menu", kind, it.ID)
+			}
+			if err := it.validateSlashOptions(kind); err != nil {
+				return warnings, err
 			}
 			seenTarget := map[string]bool{}
 			for _, t := range it.Targets {
@@ -2220,6 +2250,8 @@ type ResolvedMenuItem struct {
 	Icon       DuoIconSpec
 	OnNote     bool // sidebar_menu: shown on note rows
 	OnFolder   bool // sidebar_menu: shown on folder rows
+	Order      int
+	Keywords   string
 }
 
 type ResolvedPanel struct {
@@ -2559,6 +2591,8 @@ func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []Resolved
 				Icon:       resolveContribIcon(it.Icon, a.Manifest.Icon),
 				OnNote:     it.showsOn(false),
 				OnFolder:   it.showsOn(true),
+				Order:      it.Order,
+				Keywords:   strings.Join(it.Keywords, " "),
 			})
 		}
 	}
@@ -2573,6 +2607,13 @@ func (s *Supervisor) PageMenuItems() []ResolvedMenuItem {
 // EditorMenuItems returns plugin items for the editor context menu.
 func (s *Supervisor) EditorMenuItems() []ResolvedMenuItem {
 	return s.menuItems(func(c *Contributes) []MenuContrib { return c.EditorMenu })
+}
+
+// SlashMenuItems preserves install and manifest order for equal ranks.
+func (s *Supervisor) SlashMenuItems() []ResolvedMenuItem {
+	items := s.menuItems(func(c *Contributes) []MenuContrib { return c.SlashMenu })
+	slices.SortStableFunc(items, func(a, b ResolvedMenuItem) int { return a.Order - b.Order })
+	return items
 }
 
 // SidebarMenuItems returns plugin items for the left sidebar file-tree context menu.
@@ -2766,7 +2807,9 @@ type CommandContext struct {
 	Folder    string `json:"folder,omitempty"` // sidebar_menu on a folder row: notebook-relative folder path
 	File      string `json:"file,omitempty"`   // absolute path of the target file or folder; only sent with notes:path
 	Selection string `json:"selection,omitempty"`
-	Source    string `json:"source"` // palette | shortcut | titlebar | page_menu | editor_menu | sidebar_menu | tab_menu | status | menubar | menubar_drop
+	Source    string `json:"source"` // palette | shortcut | titlebar | page_menu | editor_menu | slash_menu | sidebar_menu | tab_menu | status | menubar | menubar_drop
+	// Pin slash insertions to the caret at activation, including in untitled drafts.
+	InsertSelection string `json:"-"`
 	// Menu bar sources: the item, a dynamic entry's payload, and what was
 	// dropped or pasted (Kind is files | image | text; images arrive as files).
 	MenubarItem string   `json:"menubar_item,omitempty"`
@@ -2907,7 +2950,7 @@ func (s *Supervisor) runCommandAsync(pluginID, commandID string, cc CommandConte
 				}
 				s.mu.Unlock()
 			}()
-			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch}
+			scope := systemAction{notebookRoot: nbRoot, epoch: notebookEpoch, insertSelection: cc.InsertSelection}
 			cmdCtx := context.WithValue(ctx, systemActionKey{}, scope)
 			return rt.Command(cmdCtx, commandID, cc)
 		}()
@@ -3155,7 +3198,7 @@ func missingPerm(p Permission) *rpcError {
 
 // dispatchContribHostMethod handles host.titlebar.*, host.status.*, host.ui.*,
 // host.sidebar.* and host.editor.*. ok=false means the method is not a contrib method.
-func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, params json.RawMessage) (res any, rerr *rpcError, ok bool) {
+func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, params json.RawMessage, action *systemAction) (res any, rerr *rpcError, ok bool) {
 	if !strings.HasPrefix(method, "host.titlebar.") && !strings.HasPrefix(method, "host.status.") &&
 		!strings.HasPrefix(method, "host.ui.") && !strings.HasPrefix(method, "host.editor.") &&
 		!strings.HasPrefix(method, "host.sidebar.") && !strings.HasPrefix(method, "host.stage.") &&
@@ -3813,7 +3856,7 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 				}
 			}
 		}
-		return s.dispatchContribHostMethod(rt, "host.ui.theme_skin_state", nil)
+		return s.dispatchContribHostMethod(rt, "host.ui.theme_skin_state", nil, action)
 
 	case "host.stage.open", "host.stage.close", "host.stage.state", "host.stage.emit":
 		return s.dispatchStageHostMethod(rt, method, params)
@@ -4018,6 +4061,12 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		}
 		if mode != "replace" && mode != "insert" {
 			return nil, rpcErr(-32602, "invalid editor insert mode: "+p.Mode), true
+		}
+		if action != nil && action.insertSelection != "" {
+			if p.ExpectedSelection != "" && p.ExpectedSelection != action.insertSelection {
+				return nil, rpcErr(-32006, "slash command selection changed"), true
+			}
+			p.ExpectedSelection = action.insertSelection
 		}
 		expected := p.Note
 		if expected == "" {

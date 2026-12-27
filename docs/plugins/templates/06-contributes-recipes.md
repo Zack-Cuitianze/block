@@ -6,7 +6,7 @@
 ---
 <!-- ai-guide:skip-end -->
 
-Match what the user asks for below, then copy that section as a minimal runnable plugin. All 22 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
+Match what the user asks for below, then copy that section as a minimal runnable plugin. All 23 `manifest.contributes` keys are covered one-to-one. Exempt permissions (`ui:*`, `storage`, `system:notify`, `system:badge`) are omitted for zero-warning validation. Read-only `file_viewers`, `languages` and standalone code renderers may omit `main.js`.
 
 | What Users Say | Mount Point | Host API to Push Data / Control | Required Permissions |
 | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ Match what the user asks for below, then copy that section as a minimal runnable
 | Top-right button & badge | `titlebar_buttons` | `host.titlebar.set_button` | Exempt (`ui:titlebar`) |
 | Page top-right ⋯ menu | `page_menu` | `plugin.command` (`note`) | Reading notes requires `notes:read` |
 | Right-click selected text | `editor_menu` | `editor.selection`/`insert` | `editor:read`, `editor:write` |
+| Place a template before built-in slash commands | `slash_menu` | `plugin.command`, `host.editor.insert` | Inserting text requires `editor:write` |
 | Right-click note/folder | `sidebar_menu` | `plugin.command` (`note`/`folder`) | Copy requires `system:clipboard_write` |
 | Right-click tab (incl. external) | `tab_menu` | `plugin.command` (`file`) | `notes:path`, `system:clipboard_write` |
 | OS menu bar icon & drop | `menubar_items` | `host.menubar.set` | Clipboard example requires `system:clipboard_read`, `system:clipboard_write` |
@@ -168,6 +169,44 @@ return{ok:true};
 });
 ```
 <!-- recipe:end editor_menu -->
+
+<!-- recipe:start slash_menu -->
+## `slash_menu` Slash menu
+
+Type `/` in an empty Markdown paragraph to see this action above the built-ins. You can also type `、mtg` and press Enter or click Meeting Task to insert a task. Omit `order` to place it after built-ins. The command's `hidden: true` hides it from the palette and shortcut settings only.
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-slash-menu","category":"edit","version":"1.0.0","author":"Block",
+  "name":{"zh":"会议待办","en":"Meeting Task"},
+  "summary":{"zh":"在斜杠菜单中插入会议待办。","en":"Insert a meeting task from the slash menu."},
+  "entry":{"js":"main.js"},"permissions":["editor:write"],
+  "permission_reasons":{"editor:write":{"zh":"在光标处插入待办。","en":"Insert a task at the cursor."}},
+  "contributes":{
+    "commands":[{"id":"insert","title":{"zh":"插入会议待办","en":"Insert Meeting Task"},"hidden":true}],
+    "slash_menu":[{"id":"meeting","title":{"zh":"会议待办","en":"Meeting Task"},"command":"insert","order":-100,"keywords":["mtg","huiyi","会议","meeting"]}]
+  },
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 4H20V20H4Z","M8 12L11 15L16 9"]}
+}
+```
+
+File: `main.js`
+```js
+import { serve, callHost } from "/runtime/block-sdk.js";
+let en = false;
+serve((method, params) => {
+  if (method === "plugin.initialize") {
+    en = /^en/i.test(params.locale || "");
+    return { ready: true };
+  }
+  if (method === "plugin.command" && params.command_id === "insert" && params.context.source === "slash_menu") {
+    callHost("host.editor.insert", { text: en ? "- [ ] Send meeting notes" : "- [ ] 发送会议纪要" });
+  }
+  return { ok: true };
+});
+```
+<!-- recipe:end slash_menu -->
 
 <!-- recipe:start sidebar_menu -->
 ## `sidebar_menu` · Sidebar Context Menu

@@ -11,7 +11,6 @@ import (
 
 	"block/internal/codepreview"
 	"block/internal/files"
-	"block/internal/icons"
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
@@ -93,13 +92,15 @@ type blockMenuItem struct {
 	Danger    bool
 	Separator bool
 	// Disabled greys the item out and skips it in keyboard navigation (e.g. the block's own type).
-	Disabled bool
-	ExtIndex int
-	ExtIcon  icons.Icon
+	Disabled  bool
+	Extension *SlashExtension
 }
 
 type blockMenuState struct {
 	BlockIdx      int
+	slashBlock    model.BlockID
+	slashText     string
+	extensions    []SlashExtension
 	Mode          blockMenuMode
 	Filter        string
 	ActiveIndex   int

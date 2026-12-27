@@ -1032,7 +1032,7 @@ func normalizePathField(obj map[string]any, key, field string, warnings *[]strin
 func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 	for _, listKey := range []string{
 		"titlebar_buttons", "settings_sections", "commands", "page_menu",
-		"editor_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
+		"editor_menu", "slash_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
 		"file_badges", "file_icons", "backdrops", "block_decorators",
 		"status_items", "menubar_items", "dialogs", "languages", "themes",
 		"stages", "file_viewers", "uri_handlers",

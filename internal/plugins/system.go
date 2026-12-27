@@ -270,11 +270,12 @@ type systemEventQueue struct {
 type systemActionKey struct{}
 
 type systemAction struct {
-	background   bool
-	ctx          context.Context
-	rpcID        string
-	notebookRoot string
-	epoch        uint64
+	insertSelection string
+	background      bool
+	ctx             context.Context
+	rpcID           string
+	notebookRoot    string
+	epoch           uint64
 }
 
 type systemParams struct {
@@ -308,7 +309,7 @@ func (s *Supervisor) dispatchExtensionHostMethod(rt *Runtime, method string, par
 		return res, rerr, true
 	}
 	if method != "host.system.capabilities" && systemMethods[method] == "" {
-		return s.dispatchContribHostMethod(rt, method, params)
+		return s.dispatchContribHostMethod(rt, method, params, action)
 	}
 	res, rerr := s.dispatchSystemMethod(rt, method, params, action)
 	return res, rerr, true

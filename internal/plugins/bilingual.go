@@ -108,6 +108,11 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for i, item := range m.Contributes.SlashMenu {
+		if err := check(fmt.Sprintf("manifest.contributes.slash_menu[%d].title.en", i), item.Title.En); err != nil {
+			return err
+		}
+	}
 	for i, p := range m.Contributes.Panels {
 		if err := check(fmt.Sprintf("manifest.contributes.panels[%d].title.en", i), p.Title.En); err != nil {
 			return err

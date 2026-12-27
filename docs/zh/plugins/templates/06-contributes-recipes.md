@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 06 · 22 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
+# 模板 06 · 23 种挂载点最小菜谱（每种 `contributes` 一个可直接运行的插件）
 
 > [← 模板 05：语言与主题](05-language-and-theme.md) · [插件文档总览](../README.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 22 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
+按大白话在下表选挂载点，照抄对应小节即可运行。覆盖全部 23 种 `manifest.contributes`；免声明权限（`ui:*`/`storage`/`system:notify`/`system:badge`）已省。只读 `file_viewers`、`languages`、独立代码块渲染器可省 `main.js`。
 
 | 用户会怎么说 | 挂载点 | 推数据/控制用的 host API | 需声明的权限 |
 | --- | --- | --- | --- |
@@ -14,6 +14,7 @@
 | 右上角顶栏按钮与角标 | `titlebar_buttons` | `host.titlebar.set_button` | 免声明（`ui:titlebar`） |
 | 笔记右上角「⋯」菜单 | `page_menu` | `plugin.command`（`note`） | 读文需 `notes:read` |
 | 选中正文右键改写 | `editor_menu` | `host.editor.selection`/`insert` | `editor:read`、`editor:write` |
+| 把模板放到斜杠菜单首行 | `slash_menu` | `plugin.command`、`host.editor.insert` | 插入正文需 `editor:write` |
 | 右键文件树笔记/目录 | `sidebar_menu` | `plugin.command`（`note`/`folder`） | 复制需 `system:clipboard_write` |
 | 右键标签页（含外部文件） | `tab_menu` | `plugin.command`（`file`） | `notes:path`、`system:clipboard_write` |
 | 系统菜单栏常驻图标/拖放 | `menubar_items` | `host.menubar.set` | 示例需 `system:clipboard_read`、`system:clipboard_write` |
@@ -168,6 +169,44 @@ return{ok:true};
 });
 ```
 <!-- recipe:end editor_menu -->
+
+<!-- recipe:start slash_menu -->
+## `slash_menu` 斜杠菜单
+
+在 Markdown 空段输入 `/`，这条命令排在内置项之前。也可以输入 `、mtg`，按回车或点击「会议待办」插入一条待办。省略 `order` 就排在内置项之后。`hidden: true` 仅隐藏命令面板和快捷键设置中的命令。
+
+File: `manifest.json`
+```json
+{
+  "app":"blockmd","schema_version":1,"id":"recipe-slash-menu","category":"edit","version":"1.0.0","author":"Block",
+  "name":{"zh":"会议待办","en":"Meeting Task"},
+  "summary":{"zh":"在斜杠菜单中插入会议待办。","en":"Insert a meeting task from the slash menu."},
+  "entry":{"js":"main.js"},"permissions":["editor:write"],
+  "permission_reasons":{"editor:write":{"zh":"在光标处插入待办。","en":"Insert a task at the cursor."}},
+  "contributes":{
+    "commands":[{"id":"insert","title":{"zh":"插入会议待办","en":"Insert Meeting Task"},"hidden":true}],
+    "slash_menu":[{"id":"meeting","title":{"zh":"会议待办","en":"Meeting Task"},"command":"insert","order":-100,"keywords":["mtg","huiyi","会议","meeting"]}]
+  },
+  "icon":{"view_box":"0 0 24 24","stroke_paths":["M4 4H20V20H4Z","M8 12L11 15L16 9"]}
+}
+```
+
+File: `main.js`
+```js
+import { serve, callHost } from "/runtime/block-sdk.js";
+let en = false;
+serve((method, params) => {
+  if (method === "plugin.initialize") {
+    en = /^en/i.test(params.locale || "");
+    return { ready: true };
+  }
+  if (method === "plugin.command" && params.command_id === "insert" && params.context.source === "slash_menu") {
+    callHost("host.editor.insert", { text: en ? "- [ ] Send meeting notes" : "- [ ] 发送会议纪要" });
+  }
+  return { ok: true };
+});
+```
+<!-- recipe:end slash_menu -->
 
 <!-- recipe:start sidebar_menu -->
 ## `sidebar_menu` · 文件树右键

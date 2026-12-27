@@ -63,7 +63,7 @@ Place `manifest.json` at the plugin root alongside the entry file or static asse
 | `permissions` | No | Deduplicated array of **31 valid permissions** across 3 tiers (see §1.2) |
 | `network_domains` | No | `<= 64` entries (case-insensitive dedup) restricting `host.http.request` targets and redirects: exact host (`"api.example.com"`), explicit host:port (`"127.0.0.1:8080"`), or single-label wildcard (`"*.example.com"`, subdomains only). No scheme/path/whitespace. Runtime always blocks unspecified, link-local, and `0.0.0.0/8`; when set, non-literal/non-`localhost` domains resolving to private/loopback IPs are also blocked |
 | `exec_allowlist` | No | `<= 8` case-sensitive bare binary names from host `PATH` (`^[a-zA-Z0-9._-]+$`, no `.`/`..`/separators). Forbidden shells/interpreters (checked lowercase after stripping `.exe`/`.cmd`/`.bat`/`.com`): `sh`, `bash`, `zsh`, `dash`, `fish`, `cmd`, `powershell`, `pwsh`, `python`, `pythonw`, `py`, `pyw`, `node`, `perl`, `ruby`, `osascript`, and `^(pythonw?\|pyw?)[0-9]+(\.[0-9]+)*$` |
-| `contributes` | No | Host UI, URI route, file viewer, and language contributions (**22 types**, see §4) |
+| `contributes` | No | Host UI, URI route, file viewer, and language contributions (**23 types**, see §4) |
 | `icon` | Yes | `DuoIconSpec`: `view_box` fixed `"0 0 24 24"`, `>= 1` `stroke_paths`, optional `fill_paths`, `accent_paths` & `accent_fill_paths` (**4 layers `<= 16` paths combined**, `<= 4096` bytes total, `<= 256` commands/path starting with `M`/`m`; note `UIIcon` uses the first 3 layers only) |
 | `repo` | No | GitHub slug `"owner/repo"` (`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`), must match actual repo on Store |
 | `permission_reasons` | No | `map<Permission, LocalizedText>`, keys must be in `permissions`; `zh <= 80`, `en <= 140` runes, zero Emoji; shown in permission dialogs and Store pills |
@@ -910,9 +910,9 @@ No other fields are valid for this kind.
 
 - Surface identifiers: `"settings_page"` (from `manifest.surfaces`), `"settings_section:<id>"`, `"panel:<id>"`, `"sidebar_section:<id>"`, `"dialog:<id>"`. Isolated per `(plugin_id, notebook_root, surface)`.
 - Contribution `id` must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within its category.
-- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
+- Category caps: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `slash_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `ignored_dirs` 32, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2, `languages` 16, `uri_handlers` 16.
 
-### 4.2 All 22 `contributes` Types
+### 4.2 All 23 `contributes` Types
 
 > Every kind has a minimal installable plugin: see [Template 06 · Mount-Point Recipes](../templates/06-contributes-recipes.md), or fetch just one kind with MCP `get_plugin_guide("<key>")`.
 
@@ -927,6 +927,7 @@ The page, editor, file tree and tab menus each show three plugin actions inline 
 | `commands` | `id`, `title`, optional `icon`, `shortcut` (e.g. `"cmd-alt-p"`, host-reserved wins), `hidden` (`true` forbids `shortcut` and hides from palette/shortcut settings). Visible commands auto-appear in **Settings → Shortcuts** |
 | `page_menu` | Top-right `…` page menu (all page types): `id`, `title`, `command`, optional `icon` (deduped by plugin and command against visible titlebar buttons) |
 | `editor_menu` | **Markdown block editor only** right-click menu (not mounted in raw source or code editors): `id`, `title`, `command`, optional `icon` |
+| `slash_menu` | In an empty Markdown paragraph, type `/` or `、` or click the plus button. Supply `id`, `title` and a `command` declared by the same plugin. Optional fields are `icon`, `keywords` (up to 24 nonblank single-line strings, 64 bytes each) and integer `order` (−1000 to 1000, default 0). Negative values precede built-ins. The rest follow them. Lower values come first, with ties in plugin and manifest order. Search ranks matches by relevance and preserves order for equal scores. |
 | `sidebar_menu` | File tree context menu (**active notebook paths only**): `id`, `title`, `command`, optional `icon`, `targets` (subset of `["note", "folder"]`, default `["note"]`) |
 | `tab_menu` | Tab bar right-click menu (works on out-of-notebook file tabs too): `id`, `title`, `command`, optional `icon` |
 | `panels` | Right sidebar panel: `id`, `title`, `icon`; surface `panel:<id>` toggled via `host.ui.open_panel`/`toggle_panel` |
@@ -966,7 +967,7 @@ export default function render({code, language}) {
 
 | Field | When Present | Description |
 | --- | --- | --- |
-| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` |
+| `source` | Always | `"palette"` \| `"shortcut"` \| `"titlebar"` \| `"page_menu"` \| `"editor_menu"` \| `"slash_menu"` \| `"sidebar_menu"` \| `"tab_menu"` \| `"status"` \| `"menubar"` \| `"menubar_drop"` |
 | `note` | Active or right-clicked notebook file | Notebook-relative `/` path (empty for folders or files outside the notebook) |
 | `folder` | `sidebar_menu` on a folder row | Notebook-relative folder path (`note` is empty) |
 | `file` | Requires `"notes:path"` | Host absolute path (includes non-Markdown and out-of-notebook files; empty if no tab) |
@@ -979,13 +980,15 @@ export default function render({code, language}) {
 
 `plugin.command` optional result fields: `ok`, `tone`, `status` (shows Toast or OS notification when backgrounded, plus 4s menubar label), `body`, `action`, `show_plugin_icon`, `copy_text` (requires `system:clipboard_write`; works even when Block is in the background).
 
+Choosing a slash command clears the trigger text and sends `source: "slash_menu"`. During this command `host.editor.insert` checks the original insertion point and refuses to write if the note, content or caret has changed. Send multiple blocks in one insert.
+
 ### 4.4 Unified Menus, Zoom Host Boundaries & Reserved Shortcuts
 
 - **Host-managed menus & zoom scaling**:
-  - Native UI and all 5 in-app menus (`editor_menu`, `page_menu`, `sidebar_menu`, `tab_menu`, `titlebar_buttons[].menu`) are rendered by the host and **scale automatically with `appZoom` (`70%–130%`)**.
-  - When editor zoom (`70%–130%`) changes, **`editor_menu` scales automatically with the editor**, requiring zero plugin adaptation.
+  - Native UI and all 6 in-app menus (`editor_menu`, `slash_menu`, `page_menu`, `sidebar_menu`, `tab_menu`, `titlebar_buttons[].menu`) are rendered by the host and **scale automatically with `appZoom` (`70%–130%`)**.
+  - When editor zoom (`70%–130%`) changes, **`editor_menu` and `slash_menu` scale automatically with the editor**, requiring zero plugin adaptation.
   - **3 Zoom Exceptions**: (1) `stages` WebView (independent of `appZoom`; `full_window: true` injects DIP CSS variables); (2) `file_viewers` WebView (per-tab `0.25..4.0` zoom + `PinchZoom`); (3) `menubar_items` (OS native menu).
-  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`sidebar_menu`/`tab_menu` **hide command shortcuts** (`titlebar_buttons[].menu` actions can display shortcuts).
+  - **In-app menu limits**: No submenus, dividers (only `menubar_items` supports `separator: true`), disabled states, or custom styles/colors/fonts; `page_menu`/`editor_menu`/`slash_menu`/`sidebar_menu`/`tab_menu` **hide command shortcuts** (`titlebar_buttons[].menu` actions can display shortcuts).
 - **Host-reserved shortcut blacklist** (`commands[].shortcut` matching these is silently ignored at runtime):
   - App-wide: `cmd-,`/`o`/`q`/`s`/`w`, `cmd-shift-p`/`t`, macOS `cmd-alt-f`, non-mac `cmd-h`/`ctrl-f4`;
   - Editor & window: `f2`, non-mac `f1`/`f3`/`f11`/`shift-f3`, `cmd-a/b/c/d/e/f/g/i/u/v/x/y/z/1..9/=/−/0/\ /[/]`, `cmd-shift-s/v/x/z/=/−/[/]/g`, `cmd-shift-alt-v`, `cmd-alt-c/left/right`, `ctrl-tab`, `ctrl-shift-tab`, `ctrl-pageup/pagedown`.
@@ -1065,7 +1068,7 @@ Both `file_viewers` (isolated per tab, LRU cache of 6, **also supports `/__asset
 | `readText()` | `file_viewers` | `() => Promise<string>` | Reads bound file as UTF-8 text (artificial 16 MiB cap removed; still prefer `getFileUrl()` for huge files) |
 | `readBase64()` | `file_viewers` | `() => Promise<string>` | Reads bound file as Base64 (artificial 32 MiB cap removed; still prefer `getFileUrl()` for large binaries) |
 | `markDirty(bool)` | `file_viewers` | `(dirty: boolean) => Promise<{ ok, dirty }>` | Marks tab dirty/clean (requires `editable: true` + `notes:write` or `system:fs`) |
-| `save(content)` | `file_viewers` | `(content: string \| { base64: string }) => Promise<{ ok, size }>` | Atomically writes back after path & symlink verification (requires `editable: true` + write perm) |
+| `save(content)` | `file_viewers` | `(content: string \| { base64: string }) => Promise<{ ok, size }>` | Requires `editable: true` and write permission. Saves the bound regular file atomically. If the file was replaced or its contents changed since the first read or last save, the write is rejected. Keep the local edits and ask the user to compare versions. |
 | `openWithDefaultApp()` | `file_viewers` | `() => Promise<{ ok: true }>` | Opens the bound file in OS default app while focused (blocks executables/scripts; in `stages`, call `host.system.open_file` via `invoke`) |
 | `revealInFolder()` | `file_viewers` | `() => Promise<{ ok: true }>` | Highlights the bound file in Finder / Explorer while focused (in `stages`, call `host.system.reveal` via `invoke`) |
 | `reportError(detail)` | `file_viewers` / `stages` | `(detail: string) => Promise<void>` | Reports a frontend error string to the host (returns `Promise<void>`; preload auto-captures up to 30/page) |
