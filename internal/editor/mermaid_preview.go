@@ -612,15 +612,11 @@ func (s *Session) renderNativeMermaid(c *ui.Context, prev cachedCodePreview, bid
 		ui.Text(c, prev.mmdErr).FontSize(s.scale(theme.FontSmall)).TextColor(pal.TextSecondary)
 		return
 	}
-	font, zoom := c.Theme().Font, s.zoom()
 	cache := prev.mmdPreview
 	if cache == nil {
 		return
 	}
-	if cache.layout == nil || cache.layout.font != font || cache.layout.zoom != zoom || cache.layout.epoch != theme.FontEpoch() {
-		cache.layout = buildNativeMermaid(g, font, zoom)
-	}
-	d := cache.layout
+	d := cache.layoutFor(g, c.Theme().Font, s.zoom())
 	edgePeers := map[int][]CollabPeerOverlay{}
 	nodePeers := map[string][]CollabPeerOverlay{}
 	for _, pp := range peers {
@@ -648,19 +644,34 @@ func (s *Session) renderNativeMermaid(c *ui.Context, prev cachedCodePreview, bid
 	sc.Children(func() {
 		row := ui.Row(c.Key("mmd-graph-row")).Width(max(d.width, cache.viewportW)).Height(d.height).AlignItems(ui.Center).Justify(ui.Center)
 		row.Children(func() {
-			canvas := ui.Box(c.Key("mmd-graph")).Size(d.width, d.height).Shrink(0).Label(theme.Tr("Mermaid 流程图", "Mermaid flowchart") + "; " + d.accessibleDetail)
+			canvas := d.canvas(c)
 			if bui.IsProbeEnabled() {
 				bui.Probe(canvas, fmt.Sprintf("mermaid-native-graph-%d", bidx))
 			}
 			canvas.Draw(func(p *ui.Painter, r ui.Rect) { d.draw(p, r, pal, edgePeers, nodePeers, now) })
 		})
 	})
+	mermaidWarnings(c, g, pal, s.zoom())
+}
+
+func (cache *nativeMermaidCache) layoutFor(g codepreview.MermaidGraph, font string, zoom float32) *nativeMermaidLayout {
+	if cache.layout == nil || cache.layout.font != font || cache.layout.zoom != zoom || cache.layout.epoch != theme.FontEpoch() {
+		cache.layout = buildNativeMermaid(g, font, zoom)
+	}
+	return cache.layout
+}
+
+func (d *nativeMermaidLayout) canvas(c *ui.Context) ui.Element {
+	return ui.Box(c.Key("mmd-graph")).Size(d.width, d.height).Shrink(0).Label(theme.Tr("Mermaid 流程图", "Mermaid flowchart") + "; " + d.accessibleDetail)
+}
+
+func mermaidWarnings(c *ui.Context, g codepreview.MermaidGraph, pal theme.Palette, zoom float32) {
 	for _, warning := range g.Warnings {
-		ui.Text(c, warning).FontSize(s.scale(theme.FontSmall)).TextColor(pal.TextSecondary)
+		ui.Text(c, warning).FontSize(theme.FontSmall * zoom).TextColor(pal.TextSecondary)
 	}
 	for _, gr := range g.Groups {
 		if gr.Direction != "" && gr.Direction != g.Direction {
-			ui.Text(c, theme.Tr("子图方向暂沿用主流程方向", "Subgraph direction follows the main flow direction")).FontSize(s.scale(theme.FontSmall)).TextColor(pal.TextSecondary)
+			ui.Text(c, theme.Tr("子图方向暂沿用主流程方向", "Subgraph direction follows the main flow direction")).FontSize(theme.FontSmall * zoom).TextColor(pal.TextSecondary)
 			break
 		}
 	}
@@ -670,4 +681,31 @@ type nativeMermaidCache struct {
 	layout    *nativeMermaidLayout
 	scroll    ui.ScrollState
 	viewportW float32
+}
+
+// MermaidPreview renders one immutable source revision outside a Markdown block.
+type MermaidPreview struct {
+	graph codepreview.MermaidGraph
+	cache nativeMermaidCache
+}
+
+func NewMermaidPreview(src string) (*MermaidPreview, string) {
+	g, msg := codepreview.ParseMermaidGraph(src)
+	if msg != "" {
+		return nil, msg
+	}
+	return &MermaidPreview{graph: g}, ""
+}
+
+func (v *MermaidPreview) Render(c *ui.Context) {
+	pal, zoom := theme.Ocean(), theme.Zoom()
+	d := v.cache.layoutFor(v.graph, c.Theme().Font, zoom)
+	sc := bui.ScrollBoth(c.Key("mermaid-file"), &v.cache.scroll).Fill().Background(pal.Paper)
+	sc.Children(func() {
+		bounds := sc.LayoutBounds()
+		ui.Column(c).MinWidth(bounds.W).MinHeight(bounds.H).Center().Padding(theme.Space24).Gap(theme.Space8).Children(func() {
+			d.canvas(c).Draw(func(p *ui.Painter, r ui.Rect) { d.draw(p, r, pal, nil, nil, time.Time{}) })
+			mermaidWarnings(c, v.graph, pal, zoom)
+		})
+	})
 }

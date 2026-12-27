@@ -20,7 +20,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 )
 
@@ -238,7 +237,7 @@ func (s *TabSurface) HasCopyableText() bool {
 
 // CanFormatJSON reports whether this surface edits a JSON file.
 func (s *TabSurface) CanFormatJSON() bool {
-	if !s.IsEditableSource() {
+	if !s.IsEditableSource() || !s.ShowsSource() {
 		return false
 	}
 	return strings.EqualFold(filepath.Ext(s.Path), ".json")
@@ -338,9 +337,14 @@ func copyImageFileToClipboard(path string, svc ui.Services) error {
 	}
 	pngBytes := raw
 	if !bytes.HasPrefix(raw, pngSignature) {
-		img, _, decErr := image.Decode(bytes.NewReader(raw))
-		if decErr != nil {
-			return decErr
+		var img image.Image
+		if isICO(raw) {
+			img, err = decodeICO(raw)
+		} else {
+			img, _, err = image.Decode(bytes.NewReader(raw))
+		}
+		if err != nil {
+			return err
 		}
 		var out bytes.Buffer
 		if encErr := png.Encode(&out, img); encErr != nil {

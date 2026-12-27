@@ -120,7 +120,7 @@ func (g *csvSheet) replacement(snap codeed.Snapshot, e *csvCellEdit) codeed.Edit
 			end += 2 + strings.Count(field, "\"")
 		}
 		if i == e.col {
-			return codeed.Edit{Start: start, End: end, Text: encodeCSVField(e.value, quoted || len(fields) == 1 && e.value == "")}
+			return codeed.Edit{Start: start, End: end, Text: g.encodeField(e.value, quoted || len(fields) == 1 && e.value == "")}
 		}
 		start = end + 1
 	}
@@ -129,12 +129,12 @@ func (g *csvSheet) replacement(snap codeed.Snapshot, e *csvCellEdit) codeed.Edit
 	if len(fields) > 0 {
 		start--
 	}
-	padding := strings.Repeat(",", e.col-max(0, len(fields)-1))
-	return codeed.Edit{Start: start, End: start, Text: padding + encodeCSVField(e.value, false)}
+	padding := strings.Repeat(string(g.separator), e.col-max(0, len(fields)-1))
+	return codeed.Edit{Start: start, End: start, Text: padding + g.encodeField(e.value, false)}
 }
 
-func encodeCSVField(value string, quoted bool) string {
-	if quoted || strings.ContainsAny(value, ",\"\r\n") || strings.TrimSpace(value) != value {
+func (g *csvSheet) encodeField(value string, quoted bool) string {
+	if quoted || strings.IndexByte(value, g.separator) >= 0 || strings.ContainsAny(value, "\"\r\n") || strings.TrimSpace(value) != value {
 		return "\"" + strings.ReplaceAll(value, "\"", "\"\"") + "\""
 	}
 	return value

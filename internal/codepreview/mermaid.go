@@ -15,7 +15,7 @@ import (
 const (
 	MaxMermaidNodes       = 256
 	MaxMermaidEdges       = 512
-	maxMermaidSourceBytes = 256 * 1024
+	MaxMermaidSourceBytes = 256 * 1024
 	maxMermaidLabelRunes  = 2048
 	maxMermaidGroups      = 64
 )
@@ -534,7 +534,7 @@ func ParseMermaidGraph(src string) (MermaidGraph, string) {
 	fail := func(line int) (MermaidGraph, string) {
 		return MermaidGraph{}, fmt.Sprintf(theme.Tr("Mermaid 第 %d 行暂无法解析，请查看源码", "Mermaid syntax on line %d is not supported; see source"), line)
 	}
-	if len(src) > maxMermaidSourceBytes {
+	if len(src) > MaxMermaidSourceBytes {
 		return MermaidGraph{}, theme.Tr("Mermaid 内容过大，请查看源码", "Mermaid source is too large; see source")
 	}
 	statements := mermaidStatements(src)

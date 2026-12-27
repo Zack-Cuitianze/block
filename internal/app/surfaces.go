@@ -121,8 +121,12 @@ type TabSurface struct {
 	videoOpenPos time.Duration
 	videoMoved   bool
 
-	pdf pdfViewerState
-	csv *csvView
+	pdf            pdfViewerState
+	csv            *csvView
+	structureView  *structureView
+	mermaid        *mermaidView
+	changes        *patchView
+	showFileSource bool
 
 	code             *codeed.State
 	onSaveStatus     func(string)
@@ -242,8 +246,15 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		ZoomFitMode:          true,
 		PreviewBytes:         previewBytes,
 	}
-	if hasSource && cf.Kind == model.OpenKindSource && !isHTML && !isSVG && pluginViewerID == "" && strings.EqualFold(filepath.Ext(path), ".csv") {
-		s.csv = &csvView{}
+	if hasSource && cf.Kind == model.OpenKindSource && !isHTML && !isSVG && pluginViewerID == "" {
+		s.csv = newCSVView(path)
+		s.structureView = newStructureView(path)
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".mmd", ".mermaid":
+			s.mermaid = &mermaidView{}
+		case ".diff", ".patch":
+			s.changes = &patchView{}
+		}
 	}
 	s.restoreViewState()
 	if isSVG {
@@ -330,7 +341,7 @@ func (s *TabSurface) ensureImageLoaded() {
 				return nil, theme.Tr("文件超过预览大小上限", "File exceeds preview size limit")
 			}
 		}
-		decoded, decErr := ui.DecodeImage(raw)
+		decoded, decErr := decodePreviewImage(raw)
 		if decErr != nil {
 			return nil, decErr.Error()
 		}
@@ -445,8 +456,8 @@ func (s *TabSurface) ShowsSource() bool {
 		return false
 	case s.IsSVG:
 		return s.SVGShowSource
-	case s.csv != nil:
-		return s.csv.source
+	case s.hasFilePreview():
+		return s.showFileSource
 	case s.IsHTML:
 		return s.HTMLShowSource
 	default:
@@ -646,8 +657,8 @@ func (s *TabSurface) restoreViewState() {
 		return
 	}
 	nv := files.GetNoteViewState(s.Path)
-	if s.csv != nil {
-		s.csv.source = nv.SourceMode
+	if s.hasFilePreview() {
+		s.showFileSource = nv.SourceMode
 	}
 	if s.IsHTML && s.HasSource {
 		s.HTMLShowSource = nv.SourceMode
@@ -744,7 +755,7 @@ func (s *TabSurface) persistViewState() {
 	path := s.Path
 	isHTML, hasSource, htmlSrc := s.IsHTML, s.HasSource, s.HTMLShowSource
 	isSVG, svgSrc := s.IsSVG, s.SVGShowSource
-	isCSV, csvSrc := s.csv != nil, s.csv != nil && s.csv.source
+	hasPreview, fileSrc := s.hasFilePreview(), s.showFileSource
 	isPDF := s.IsPDF
 	zoom, zoomFit := s.Zoom, s.ZoomFitMode
 	pdfPage := s.pdf.currentPage
@@ -762,8 +773,8 @@ func (s *TabSurface) persistViewState() {
 			nv.SourceMode = htmlSrc
 		} else if isSVG && hasSource {
 			nv.SourceMode = svgSrc
-		} else if isCSV {
-			nv.SourceMode = csvSrc
+		} else if hasPreview {
+			nv.SourceMode = fileSrc
 		}
 		if isPDF {
 			if pdfZoomModeStr == "fit_width" {
@@ -1031,32 +1042,73 @@ func (s *TabSurface) Render(
 			})
 		})
 
-	case s.csv != nil:
+	case s.hasFilePreview():
 		if findHost != nil {
-			findHost.csvTable = !s.csv.source
-			findHost.onSelectCSVSource = func(source bool) {
-				if !source && s.findOpen && s.code != nil {
-					s.code.Run(codeed.Cancel)
-					s.findOpen = false
-				}
-				if source && !s.finishCSVEdit() {
-					return
-				}
-				s.csv.source = source
-				s.persistViewState()
-				s.RequestFocus()
-				c.Invalidate()
-			}
+			findHost.filePreview = !s.showFileSource
+			findHost.filePreviewLabel = s.filePreviewLabel()
+			findHost.onSelectFileSource = func(source bool) { s.selectFileSource(c, source) }
 		}
-		if s.csv.source {
+		switch {
+		case s.showFileSource:
 			s.renderSourceEditor(c, findHost)
-		} else {
+		case s.csv != nil:
 			s.renderCSV(c)
+		case s.structureView != nil:
+			s.renderStructure(c)
+		case s.mermaid != nil:
+			s.renderMermaid(c)
+		case s.changes != nil:
+			s.renderChanges(c)
 		}
 
 	default: // OpenKindSource (HTML, JSON, code, plain text)
 		s.renderSourceEditor(c, findHost)
 	}
+}
+
+func (s *TabSurface) hasFilePreview() bool {
+	return s.csv != nil || s.structureView != nil || s.mermaid != nil || s.changes != nil
+}
+
+func filePreviewCopy(ev ui.InputEvent) bool {
+	copyKey := ev.Mods == ui.Cmd && ev.Key == ui.KeyC || ev.Mods == ui.Ctrl && ev.Key == ui.KeyInsert
+	return ev.Kind == ui.InputCommand && ev.Text == "copy" || ev.Kind == ui.InputKeyDown && copyKey
+}
+
+func (s *TabSurface) filePreviewLabel() string {
+	switch {
+	case s.csv != nil:
+		return theme.Tr("表格", "Table")
+	case s.structureView != nil:
+		return theme.Tr("结构", "Tree")
+	case s.mermaid != nil:
+		return theme.Tr("图表", "Diagram")
+	default:
+		return theme.Tr("差异", "Changes")
+	}
+}
+
+func (s *TabSurface) selectFileSource(c *ui.Context, source bool) {
+	if source && s.csv != nil && !s.finishCSVEdit() {
+		return
+	}
+	if !source && s.findOpen && s.code != nil {
+		s.code.Run(codeed.Cancel)
+		s.findOpen = false
+	}
+	s.showFileSource = source
+	s.persistViewState()
+	s.RequestFocus()
+	c.Invalidate()
+}
+
+func (s *TabSurface) renderFilePreviewError(c *ui.Context, msg string) {
+	bui.EmptyStage(c, theme.Ocean().Paper, theme.EmptyActionWidth, func() {
+		bui.EmptyLead(c, msg)
+		if bui.ActionButton(c, "file-view-source", theme.Tr("查看原文", "Open source"), nil, bui.ButtonSecondary, false).Clicked() {
+			s.selectFileSource(c, true)
+		}
+	})
 }
 
 func formatSnapshotTime(ts int64, format string) string {

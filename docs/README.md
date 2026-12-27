@@ -13,17 +13,29 @@ This directory is the single source of truth for **Block** documentation, servin
 - **[Project Overview (README.md)](../README.md)** · **[中文 README](../README.zh-CN.md)**: Features, cross-platform downloads, and Apache 2.0 license notice.
 - **[Privacy Policy](https://block.cooool.top/en/privacy/)**
 
-### CSV files
+### CSV and TSV files
 
-Standalone `.csv` files open as tables. Double-click or press Enter to edit a cell, or type to overwrite it. Enter saves, Shift+Enter inserts a line break, and Esc cancels. Insert or delete rows and columns from the toolbar or context menu. Drag to select a range to copy, cut, paste or clear. Right-click a column heading to edit its name.
+Standalone `.csv` and `.tsv` files open as tables. Double-click or press Enter to edit a cell, or type to overwrite it. Enter saves, Shift+Enter inserts a line break, and Esc cancels. Insert or delete rows and columns from the toolbar or context menu. Drag to select a range to copy, cut, paste or clear. Right-click a column heading to edit its name.
 
 Drag a row handle or column heading to reorder the file. Clicking a heading sorts the view only. Restore the original order to drag rows again. Press ⌘F or Ctrl+F to find and replace cells. Turn off **First row as header** to include the first row. Table and Source share undo and redo.
 
-Fields use comma separators. Quotes can enclose commas, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 commas. CSV code blocks and plugin viewers retain their own preview rules.
+CSV uses commas and TSV uses tabs. Quoted fields can contain separators, line breaks and doubled quotes. For example, `001,"A,B"` contains two fields. Use Source for files over 16 MiB, 250,000 rows, 256 columns or 1,000,000 fields, or with at least 1,000,000 separators. CSV code blocks and plugin viewers retain their own preview rules.
+
+### Trees and changes
+
+Open `.json`, `.jsonl`, `.ndjson` or `.xml` in Tree view. Expand a branch with its arrow. Select a node to copy the whole fragment or reveal it in Source. JSON Lines retains physical line numbers and skips blank lines. JSON preserves key order and duplicate keys. XML shows attributes, comments and text. Use Source for files over 16 MiB, 250,000 nodes or 512 levels of nesting. JSONC and JSON5 open as code.
+
+Changes shows unified diffs in `.diff` and `.patch` files with old and new line numbers and signed additions and deletions. Double-click a row or press Enter to jump to the corresponding source line. Use Source for unsupported patches or files over 5 MiB, 200,000 lines or 200 KiB per line. Opening a patch never applies it.
+
+Switch from Tree, Changes or Diagram to Source in the title bar to edit. Press ⌘F or Ctrl+F to search the full text, including collapsed branches. If a preview exceeds a limit or the file cannot be parsed, choose **Open source**.
 
 ### Mermaid flowcharts
 
-A `mermaid` fenced code block previews as a native flowchart, keeping one shape per node, branch labels and return connections. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.
+Standalone `.mmd` and `.mermaid` files and fenced `mermaid` blocks in notes use the native flowchart preview, keeping one shape per node, branch labels and return connections. Pan horizontally to inspect wide charts at the editor's normal text size. Switch to Source to edit or inspect the unchanged Markdown. Native preview supports common flowchart directions, node shapes, subgraphs and link styles; click actions are not executed. Unsupported diagram types or graphs beyond 256 KiB, 256 nodes or 512 edges remain available as source. Export formats fall back to source when they cannot faithfully represent diagram semantics.
+
+### Icons and web pages
+
+ICO preview and copy use the largest decodable image and support common PNG and DIB frames. XHTML previews retain the XHTML media type while editing. HTML, XHTML and SVG previews recognize UTF-16 files with a byte order mark.
 
 ### Built-in AI and local agents
 

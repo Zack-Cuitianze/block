@@ -438,11 +438,11 @@ func (s *TabSurface) jumpToSourceLine(line, col int, searchHit bool) {
 	if s.IsHTML && !s.HTMLShowSource {
 		s.HTMLShowSource = true
 	}
-	if s.csv != nil {
-		if !s.finishCSVEdit() {
+	if s.hasFilePreview() {
+		if s.csv != nil && !s.finishCSVEdit() {
 			return
 		}
-		s.csv.source = true
+		s.showFileSource = true
 	}
 	st := s.ensureCodeState()
 	if st == nil || st.Buffer == nil {
@@ -635,14 +635,16 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 		if !s.finishCSVEdit() {
 			return false
 		}
-		if !s.csv.source && s.csv.sheet != nil && len(s.csv.sheet.rows) > 0 {
+		if !s.showFileSource && s.csv.sheet != nil && len(s.csv.sheet.rows) > 0 {
 			f := &s.csv.find
 			f.open, f.focus, f.replace = true, true, replace && !s.Source.ReadOnly
 			f.sheet = nil
 			s.focusPending = false
 			return true
 		}
-		s.csv.source = true
+	}
+	if s.hasFilePreview() {
+		s.showFileSource = true
 	}
 	if s.IsSVG && !s.SVGShowSource {
 		s.SVGShowSource = true

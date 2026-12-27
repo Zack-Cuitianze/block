@@ -292,8 +292,9 @@ type TitlebarProps struct {
 	HasCopyableText bool
 	CanFormatJSON   bool
 
-	csvTable          bool
-	onSelectCSVSource func(bool)
+	filePreview        bool
+	filePreviewLabel   string
+	onSelectFileSource func(bool)
 
 	CanBack    bool
 	CanForward bool
@@ -1245,8 +1246,8 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 			rendered = true
 		}
 	case SurfaceCode:
-		if p.onSelectCSVSource != nil {
-			renderFileMode(c, p, "csv-mode", !p.csvTable, p.onSelectCSVSource, theme.Tr("表格", "Table"), theme.Tr("原文", "Source"))
+		if p.onSelectFileSource != nil {
+			renderFileMode(c, p, "file-view-mode", !p.filePreview, p.onSelectFileSource, p.filePreviewLabel, theme.Tr("原文", "Source"))
 			rendered = true
 		}
 		if showStatus {
@@ -1319,7 +1320,7 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) b
 }
 
 func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) bool {
-	if p.csvTable {
+	if p.filePreview {
 		return false
 	}
 	vpW, _ := c.Size()
@@ -2003,7 +2004,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if surface == SurfaceSVG && !p.SVGShowSource {
 			appendZoomItems()
 		}
-		if narrow && !p.csvTable && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
+		if narrow && !p.filePreview && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
 			items = append(items, bui.MenuItemSpec{
 				ID:      "page-source-wrap",
 				Label:   theme.Tr("自动换行", "Word wrap"),

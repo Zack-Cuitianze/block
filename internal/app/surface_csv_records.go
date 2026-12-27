@@ -15,14 +15,14 @@ type csvPoint struct{ row, col int }
 
 // Only split validated original records. Retain quotes, whitespace, blank
 // lines and ragged records. In a quoted field, doubled quotes toggle twice.
-func csvTokens(line string) []string {
+func (g *csvSheet) tokens(line string) []string {
 	var fields []string
 	start, quoted := 0, false
 	for i := 0; i < len(line); i++ {
 		switch line[i] {
 		case '"':
 			quoted = !quoted
-		case ',':
+		case g.separator:
 			if !quoted {
 				fields = append(fields, line[start:i])
 				start = i + 1
@@ -118,7 +118,7 @@ func (s *TabSurface) changeCSV(g *csvSheet, target csvPoint, resetSort bool, cha
 	if next != text {
 		// Validate the complete projection before committing. Reuse it on the
 		// next frame so no input can act on a partially updated selection.
-		sheet := parseCSVSheet(next)
+		sheet := parseDelimitedSheet(next, g.separator)
 		if sheet.tooLarge || sheet.badLine != 0 {
 			s.csvLimit()
 			return
@@ -192,7 +192,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		if action == csvBelow {
 			p.row++
 		}
-		line := strings.Repeat(",", len(g.columns)-2)
+		line := strings.Repeat(string(g.separator), len(g.columns)-2)
 		if line == "" {
 			line = `""`
 		}
@@ -220,7 +220,7 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 		}
 		s.changeCSV(g, p, true, func(lines []string) []string {
 			for i, line := range lines {
-				fields := csvTokens(line)
+				fields := g.tokens(line)
 				if action == csvDeleteCols {
 					for _, j := range slices.Backward(cols) {
 						if j < len(fields) {
@@ -232,20 +232,20 @@ func (s *TabSurface) csvAction(g *csvSheet, action csvAction, p csvPoint, select
 				} else {
 					continue
 				}
-				lines[i] = strings.Join(fields, ",")
+				lines[i] = strings.Join(fields, string(g.separator))
 			}
 			return lines
 		})
 	case csvClear:
 		s.changeCSV(g, p, false, func(lines []string) []string {
 			for _, i := range rows {
-				fields := csvTokens(lines[i])
+				fields := g.tokens(lines[i])
 				for _, j := range cols {
 					if j < len(fields) {
 						fields[j] = ""
 					}
 				}
-				lines[i] = strings.Join(fields, ",")
+				lines[i] = strings.Join(fields, string(g.separator))
 			}
 			return lines
 		})
@@ -288,7 +288,7 @@ func (s *TabSurface) csvMoveColumns(g *csvSheet) {
 	s.changeCSV(g, p, true, func(lines []string) []string {
 		dest := make([]string, len(indices))
 		for i, line := range lines {
-			fields := csvTokens(line)
+			fields := g.tokens(line)
 			clear(dest)
 			n := 0
 			for j, src := range indices {
@@ -297,7 +297,7 @@ func (s *TabSurface) csvMoveColumns(g *csvSheet) {
 					n = j + 1
 				}
 			}
-			lines[i] = strings.Join(dest[:n], ",")
+			lines[i] = strings.Join(dest[:n], string(g.separator))
 		}
 		return lines
 	})
@@ -354,14 +354,14 @@ func (s *TabSurface) pasteCSV(g *csvSheet, text string) {
 			} else {
 				lines = append(lines, "")
 			}
-			fields := csvTokens(lines[row])
+			fields := g.tokens(lines[row])
 			for len(fields) < p.col+len(record) {
 				fields = append(fields, "")
 			}
 			for j, value := range record {
-				fields[p.col+j] = encodeCSVField(value, false)
+				fields[p.col+j] = g.encodeField(value, false)
 			}
-			lines[row] = strings.Join(fields, ",")
+			lines[row] = strings.Join(fields, string(g.separator))
 		}
 		return lines
 	})

@@ -247,10 +247,10 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 		for _, hit := range hits {
 			if last != hit.row {
 				if last >= 0 {
-					lines[last] = strings.Join(fields, ",")
+					lines[last] = strings.Join(fields, string(g.separator))
 				}
 				last = hit.row
-				fields = csvTokens(lines[last])
+				fields = g.tokens(lines[last])
 			}
 			value := g.value(last, hit.col)
 			var b strings.Builder
@@ -269,9 +269,9 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 				value = value[loc[1]:]
 			}
 			b.WriteString(value)
-			fields[hit.col] = encodeCSVField(b.String(), strings.HasPrefix(fields[hit.col], "\""))
+			fields[hit.col] = g.encodeField(b.String(), strings.HasPrefix(fields[hit.col], "\""))
 		}
-		lines[last] = strings.Join(fields, ",")
+		lines[last] = strings.Join(fields, string(g.separator))
 		return lines
 	})
 }

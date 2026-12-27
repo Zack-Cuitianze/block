@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,19 +23,34 @@ import (
 // The editor owns the bytes. The sheet only holds a projection of one
 // immutable snapshot, including edits that have not finished saving.
 type csvView struct {
-	ready            *csvSheet
-	target           *csvPoint
-	find             csvFind
-	source, noHeader bool
-	version          uint64
-	buffer           *codeed.Buffer
-	pending          <-chan *csvSheet
-	sheet            *csvSheet
-	edit             *csvCellEdit
-	dirty            atomic.Bool
+	separator byte
+	ready     *csvSheet
+	target    *csvPoint
+	find      csvFind
+	noHeader  bool
+	version   uint64
+	buffer    *codeed.Buffer
+	pending   <-chan *csvSheet
+	sheet     *csvSheet
+	edit      *csvCellEdit
+	dirty     atomic.Bool
+}
+
+// The extension fixes the delimiter for both reading and writing. Guessing
+// from punctuation in cell values could shift columns after an edit.
+func newCSVView(path string) *csvView {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".csv":
+		return &csvView{separator: ','}
+	case ".tsv":
+		return &csvView{separator: '\t'}
+	default:
+		return nil
+	}
 }
 
 type csvSheet struct {
+	separator        byte
 	reveal           bool
 	generation       int
 	dragTarget       int
@@ -70,14 +86,14 @@ func (s *TabSurface) csvSnapshot() *csvSheet {
 			next = &csvSheet{tooLarge: true}
 		case snap.Len() > files.HighlightLimit && s.OnRedraw != nil:
 			// Each job owns its channel. A new version drops any stale result.
-			done, redraw := make(chan *csvSheet, 1), s.OnRedraw
+			done, redraw, sep := make(chan *csvSheet, 1), s.OnRedraw, v.separator
 			v.pending = done
 			go func() {
-				done <- parseCSVSheet(snap.Slice(0, snap.Len()))
+				done <- parseDelimitedSheet(snap.Slice(0, snap.Len()), sep)
 				redraw()
 			}()
 		default:
-			next = parseCSVSheet(snap.Slice(0, snap.Len()))
+			next = parseDelimitedSheet(snap.Slice(0, snap.Len()), v.separator)
 		}
 	}
 	if v.pending != nil {
@@ -120,23 +136,19 @@ const (
 
 // MyGo virtualizes rows, but creates every column of each visible row.
 // Reject an oversized projection as a whole, never show a partial file.
-func parseCSVSheet(text string) *csvSheet {
-	return parseDelimitedSheet(text, ',')
-}
-
-func parseDelimitedSheet(text string, separator rune) *csvSheet {
+func parseDelimitedSheet(text string, separator byte) *csvSheet {
 	base := len(text)
 	text = strings.TrimPrefix(text, "\ufeff")
 	base -= len(text)
 	// An extremely wide record allocates field offsets before Read returns.
-	// Bound that allocation even for a file consisting entirely of commas.
+	// Bound that allocation even for a file consisting entirely of delimiters.
 	if strings.Count(text, string(separator)) >= csvMaxFields {
 		return &csvSheet{tooLarge: true}
 	}
 	r := csv.NewReader(strings.NewReader(text))
-	r.Comma = separator
+	r.Comma = rune(separator)
 	r.FieldsPerRecord = -1
-	g := &csvSheet{cursor: -1}
+	g := &csvSheet{cursor: -1, separator: separator}
 	cols, fields := 0, 0
 	for {
 		offset := r.InputOffset()
@@ -359,14 +371,14 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		return
 	}
 	if len(g.rows) == 0 {
-		msg := theme.Tr("CSV 内容为空", "Empty CSV")
+		msg := theme.Tr("表格内容为空", "Empty table")
 		if g.tooLarge {
 			msg = theme.Tr("超出表格预览范围，请切换到原文查看完整内容。", "This file exceeds the table preview limits. Switch to Source for the full text.")
 		}
 		if g.badLine > 0 {
 			msg = fmt.Sprintf(theme.Tr("第 %d 行引号格式有误，请切换到原文检查。", "Check the quotes on line %d in Source."), g.badLine)
 		}
-		bui.EmptyStage(c, pal.Paper, theme.EmptyActionWidth, func() { bui.EmptyLead(c, msg) })
+		s.renderFilePreviewError(c, msg)
 		return
 	}
 	if g.editHeader > 0 {
@@ -402,6 +414,10 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		hoverRow := -1
 		canDrag := !s.Source.ReadOnly && s.csv.edit == nil && g.sort.Column == ""
 
+		label := theme.Tr("CSV 表格", "CSV table")
+		if g.separator == '\t' {
+			label = theme.Tr("TSV 表格", "TSV table")
+		}
 		table := ui.Table(c.Key("csv-grid"), &g.list, g.columns, len(g.order), func(row, col int) {
 			rec := g.order[row]
 			box := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).BorderWidth(0, 1, 1, 0).BorderColor(pal.Hairline).IgnoreInput(true)
@@ -434,7 +450,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 				return
 			}
 			ui.Text(c, csvLine(g.value(rec, col-1))).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).SingleLine().Ellipsis("…").MinWidth(0)
-		}).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Label(theme.Tr("CSV 表格", "CSV table"))
+		}).FillWidth().Grow(1).MinHeight(0).MinWidth(0).Label(label)
 		if canDrag {
 			old := g.dragTarget
 			g.dragTarget = -1
@@ -465,8 +481,7 @@ func (s *TabSurface) renderCSV(c *ui.Context) {
 		bui.Probe(table, "csv-grid")
 		svc := c.Services()
 		table.HandleInput(func(ev ui.InputEvent) bool {
-			copyKey := ev.Mods == ui.Cmd && ev.Key == ui.KeyC || ev.Mods == ui.Ctrl && ev.Key == ui.KeyInsert
-			if ev.Kind == ui.InputCommand && ev.Text == "copy" || ev.Kind == ui.InputKeyDown && copyKey {
+			if filePreviewCopy(ev) {
 				g.copy(svc)
 				return true
 			}

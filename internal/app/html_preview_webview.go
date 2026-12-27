@@ -148,7 +148,7 @@ type htmlPreviewSession struct {
 	filePath     string
 	kind         previewShellKind
 	isSVG        bool
-	getLiveHTML  func() (string, bool)
+	getDocument  func() (text string, live bool, encoding model.TextEncoding)
 	getTheme     func() previewThemeColors
 }
 
@@ -237,21 +237,31 @@ func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
 	return clean, nil
 }
 
-func htmlPreviewContentTypeForFile(relPath string, f *os.File) string {
+func previewDocumentContentType(ext string, isSVG bool, encoding model.TextEncoding) string {
+	mediaType := "text/html"
+	if isSVG {
+		mediaType = "image/svg+xml"
+	} else if strings.EqualFold(ext, ".xhtml") {
+		mediaType = "application/xhtml+xml"
+	}
+	// On disk the original UTF-16 BOM specifies the byte order.
+	if encoding == model.TextEncodingUTF16LE || encoding == model.TextEncodingUTF16BE {
+		return mediaType + "; charset=utf-16"
+	}
+	return mediaType + "; charset=utf-8"
+}
+
+func htmlPreviewContentTypeForFile(relPath string, f *os.File, encoding model.TextEncoding) string {
 	ext := strings.ToLower(path.Ext(relPath))
 	switch ext {
-	case ".html", ".htm":
-		return "text/html; charset=utf-8"
-	case ".xhtml":
-		return "application/xhtml+xml; charset=utf-8"
+	case ".html", ".htm", ".xhtml", ".svg":
+		return previewDocumentContentType(ext, ext == ".svg", encoding)
 	case ".js", ".mjs", ".cjs":
 		return "application/javascript; charset=utf-8"
 	case ".css":
 		return "text/css; charset=utf-8"
 	case ".json":
 		return "application/json; charset=utf-8"
-	case ".svg":
-		return "image/svg+xml; charset=utf-8"
 	case ".png":
 		return "image/png"
 	case ".jpg", ".jpeg":
@@ -842,15 +852,13 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if relPath == sess.entryName && sess.getLiveHTML != nil {
-		if live, hasLive := sess.getLiveHTML(); hasLive {
-			data := []byte(live)
+	diskEncoding := model.TextEncodingUTF8
+	if relPath == sess.entryName && sess.getDocument != nil {
+		text, live, encoding := sess.getDocument()
+		if live {
+			data := []byte(text)
 			w.Header().Set("Cache-Control", "no-cache")
-			if sess.isSVG {
-				w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-			} else {
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			}
+			w.Header().Set("Content-Type", previewDocumentContentType(path.Ext(relPath), sess.isSVG, encoding))
 			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
@@ -858,6 +866,7 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		diskEncoding = encoding
 	}
 
 	var f *os.File
@@ -900,7 +909,7 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", htmlPreviewContentTypeForFile(relPath, f))
+	w.Header().Set("Content-Type", htmlPreviewContentTypeForFile(relPath, f, diskEncoding))
 	http.ServeContent(w, r, filepath.Base(relPath), info.ModTime(), f)
 }
 
@@ -987,6 +996,17 @@ type htmlPreviewEntry struct {
 	extraMu     sync.Mutex
 	extraTokens map[string]string
 	destroyed   bool
+}
+
+func (e *htmlPreviewEntry) previewDocument() (string, bool, model.TextEncoding) {
+	s := e.surf.Load()
+	if s == nil || !s.HasSource {
+		return "", false, model.TextEncodingUTF8
+	}
+	if s.IsDirty() {
+		return s.CurrentText(), true, model.TextEncodingUTF8
+	}
+	return "", false, s.Source.Encoding
 }
 
 func (e *htmlPreviewEntry) ensureVolumeToken(volumeRoot string, getTheme func() previewThemeColors) (string, bool) {
@@ -1223,20 +1243,14 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	entry.surf.Store(surf)
 
 	registerHTMLPreviewSession(token, &htmlPreviewSession{
-		page:      page,
-		dir:       baseDir,
-		entryName: entryName,
-		filePath:  cleanPath,
-		kind:      kind,
-		isSVG:     surf.IsSVG,
-		getLiveHTML: func() (string, bool) {
-			s := entry.surf.Load()
-			if s == nil || !s.HasSource || !s.IsDirty() {
-				return "", false
-			}
-			return s.CurrentText(), true
-		},
-		getTheme: c.currentTheme,
+		page:        page,
+		dir:         baseDir,
+		entryName:   entryName,
+		filePath:    cleanPath,
+		kind:        kind,
+		isSVG:       surf.IsSVG,
+		getDocument: entry.previewDocument,
+		getTheme:    c.currentTheme,
 	})
 
 	// 像浏览器一样：链接（含 target=_blank / window.open）都在预览区原地打开，
