@@ -23,6 +23,9 @@ func (p *Package) paragraph(n *Node) *paragraph {
 		a.locked = true
 		return a
 	}
+	if p.ComplexFieldCrossing(n) {
+		a.locked = true
+	}
 	for parent := n.parent; parent != nil; parent = parent.parent {
 		if parent.Local == "sdt" || parent.Local == "del" || parent.Local == "fldSimple" {
 			a.locked = true

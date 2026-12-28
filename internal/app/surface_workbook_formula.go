@@ -25,6 +25,9 @@ func (g *csvSheet) displayValue(row, col int) string {
 }
 
 func (g *csvSheet) editValue(row, col int) string {
+	if v := g.value(row, col); g.display != nil && strings.HasPrefix(v, "'") {
+		return v // preserve the explicit text escape while editing
+	}
 	if v := g.value(row, col); strings.HasPrefix(v, "=") {
 		if g.display != nil {
 			return prettySpillFormula(v)

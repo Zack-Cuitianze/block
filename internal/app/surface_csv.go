@@ -363,6 +363,7 @@ func (g *csvSheet) copy(svc ui.Services) string {
 		return ""
 	}
 	text := g.selectionText(rows, cols)
+	worksheetLatestTextClipboard.Store(nil)
 	svc.WriteClipboard(text)
 	return text
 }
@@ -431,8 +432,20 @@ func (s *TabSurface) cutCSV(g *csvSheet, svc ui.Services) {
 			}
 		}
 	}
-	if s.book != nil && s.cutFormula(g, svc) {
-		return
+	if s.book != nil {
+		if s.cutFormula(g, svc) {
+			return
+		}
+		rows, cols := g.selectedCells()
+		if needsClipboardTextEscape(g, rows, cols) {
+			s.copyCSV(g, svc)
+			if s.book.clipboard == nil || s.book.clipboard.key == "" {
+				s.setSourceSaveStatus(theme.Tr("剪贴板无法保留文本类型，原单元格已保留。", "The clipboard cannot preserve the text type. Cells were kept."))
+				return
+			}
+			s.csvAction(g, csvClear, g.point(), true)
+			return
+		}
 	}
 	text := g.copy(svc)
 	if text == "" {

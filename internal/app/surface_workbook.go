@@ -123,7 +123,8 @@ func (part *workbookSheet) checkEdit(p csvPoint, value string) (any, error) {
 	if err := part.canEditCell(p); err != nil {
 		return nil, err
 	}
-	if len(value) > 32767 && len(utf16.Encode([]rune(value))) > 32767 {
+	plain := strings.TrimPrefix(value, "'")
+	if len(plain) > 32767 && len(utf16.Encode([]rune(plain))) > 32767 {
 		return nil, errors.New(theme.Tr("单元格内容超过 Excel 的长度限制。", "The value exceeds Excel’s cell length limit."))
 	}
 	return part.input(p).parse(value)
@@ -338,10 +339,22 @@ func readWorksheet(data []byte, f *excelize.File, name string) (*workbookSheet, 
 				part.inputs[r][c] = worksheetInput{kind: excelize.CellTypeFormula, sample: row[c]}
 				part.formulas[csvPoint{r, c}] = true
 			} else if row[c] != "" {
-				part.inputs[r][c], err = readWorksheetInput(f, name, address, row[c])
+				in, err := readWorksheetInput(f, name, address, row[c])
 				if err != nil {
 					return nil, err
 				}
+				// A t="str" cell without an expression is a string, not a
+				// formula. Literal equal signs and apostrophes must round-trip.
+				if in.kind == excelize.CellTypeFormula {
+					in.kind = excelize.CellTypeInlineString
+				}
+				if in.kind == excelize.CellTypeInlineString || in.kind == excelize.CellTypeSharedString {
+					if encoded := worksheetTextInput(row[c]); encoded != row[c] {
+						part.display[csvPoint{r, c}] = row[c]
+						row[c], in.sample = encoded, encoded
+					}
+				}
+				part.inputs[r][c] = in
 			}
 		}
 		// Leave room to type on a new sheet. No empty cells are written.
@@ -515,7 +528,7 @@ func (part *workbookSheet) changes(prev, next *csvSheet, f *excelize.File) error
 						return err
 					}
 				}
-				if _, formula := value.(worksheetFormula); !formula && v != "" && (part.input(p).kind == excelize.CellTypeUnset || part.input(p).kind == excelize.CellTypeFormula) {
+				if _, formula := value.(worksheetFormula); !formula && v != "" && !strings.HasPrefix(v, "'") && (part.input(p).kind == excelize.CellTypeUnset || part.input(p).kind == excelize.CellTypeFormula) {
 					value, err = part.emptyWorksheetValue(f, name, cell, p, v)
 				}
 				if err == nil {

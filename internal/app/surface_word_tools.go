@@ -91,7 +91,7 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 			separator()
 		}
 	}
-	if selected && block.Local == "tbl" && block.Parent() == w.body && w.rows[idx].first {
+	if selected && block.Local == "tbl" && block.Parent() == w.body && w.rows[idx].first && !s.office.pkg.ComplexFieldCrossing(block) {
 		if first := block.Child("tr"); first != nil {
 			enabled := wordOn(first.Child("trPr").Child("tblHeader"))
 			add(theme.Tr("跨页重复表头", "Repeat header row"), enabled, func() {
@@ -103,7 +103,7 @@ func (w *wordDocument) tools(c *ui.Context, s *TabSurface, width float32) {
 			separator()
 		}
 	}
-	if block == nil || block.Parent() == w.body {
+	if (block == nil || block.Parent() == w.body) && w.canInsertParagraph(s, block) {
 		add(theme.Tr("插入段落", "Insert paragraph"), false, func() { w.addParagraph(s, block) })
 	}
 	if p != nil && s.office.pkg.Editable(p) {
@@ -288,7 +288,22 @@ func (w *wordDocument) canDelete(s *TabSurface, p *office.Node) bool {
 	return true
 }
 
+func (w *wordDocument) canInsertParagraph(s *TabSurface, block *office.Node) bool {
+	before := w.body.Child("sectPr")
+	if block != nil {
+		before = wordNext(block)
+	}
+	pkg := s.office.pkg
+	if before == nil {
+		return !pkg.ComplexFieldAfter(w.body)
+	}
+	return !pkg.ComplexFieldBefore(before)
+}
+
 func (w *wordDocument) addParagraph(s *TabSurface, block *office.Node) {
+	if !w.canInsertParagraph(s, block) {
+		return
+	}
 	before := w.body.Child("sectPr")
 	if block != nil {
 		before = wordNext(block)

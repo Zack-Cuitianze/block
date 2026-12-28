@@ -32,7 +32,7 @@ func (w *wordDocument) blockGrip(c *ui.Context, s *TabSurface, sheet ui.Element,
 	if part.offset > 0 || (row.para == nil && !row.first) || row.block.Parent() != w.body || row.block.Child("pPr").Child("sectPr") != nil {
 		return
 	}
-	if row.para != nil && !s.office.pkg.Editable(row.para) {
+	if s.office.pkg.ComplexFieldCrossing(row.block) || row.para != nil && !s.office.pkg.Editable(row.para) {
 		return
 	}
 	size := min(part.height, theme.Space24)
@@ -130,7 +130,8 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		}
 		before, line = wordNext(block), part.top+part.height
 	}
-	if !found || src.block == before || before == wordNext(src.block) {
+	if !found || src.block == before || before == wordNext(src.block) ||
+		s.office.pkg.ComplexFieldBefore(before) || before == nil && s.office.pkg.ComplexFieldAfter(w.body) {
 		return
 	}
 	if dropped {
@@ -140,7 +141,7 @@ func (w *wordDocument) drop(c *ui.Context, s *TabSurface, sheet ui.Element, page
 		}
 		s.office.selected = p
 		s.queueOfficeLayout(func(e *office.Editor) {
-			if wordCrossesRange(src.block) {
+			if wordCrossesRange(src.block) || s.office.pkg.ComplexFieldCrossing(src.block) {
 				e.Fail(errors.New(theme.Tr("此处有跨段书签、批注或域，无法单独移动。", "This block belongs to a bookmark, comment or field spanning multiple blocks.")))
 				return
 			}
@@ -200,7 +201,7 @@ func wordCrossesRange(block *office.Node) bool {
 func (w *wordDocument) tableHandles(c *ui.Context, s *TabSurface, page *wordPage, part wordPiece) {
 	row := &w.rows[part.row]
 	table := row.block
-	if table.Parent() != w.body || len(row.cells) < 2 {
+	if table.Parent() != w.body || len(row.cells) < 2 || s.office.pkg.ComplexFieldCrossing(table) {
 		return
 	}
 	height := part.height
@@ -216,6 +217,9 @@ func (w *wordDocument) tableHandles(c *ui.Context, s *TabSurface, page *wordPage
 
 func (w *wordDocument) gridHandles(c *ui.Context, s *TabSurface, row *wordRow, frame ui.Rect) {
 	table := row.block
+	if s.office.pkg.ComplexFieldCrossing(table) {
+		return
+	}
 	x, width := frame.X, frame.W
 	grid := table.Child("tblGrid").All("gridCol")
 	if len(grid) != len(row.cells) {

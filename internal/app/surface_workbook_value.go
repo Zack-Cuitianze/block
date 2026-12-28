@@ -246,9 +246,22 @@ func readWorksheetInput(f *excelize.File, sheet, cell, shown string) (worksheetI
 	return in, nil
 }
 
+// Use Excel's leading apostrophe as a text escape in the editable
+// projection. In particular, a literal "=1+1" must be distinguishable
+// from the formula =1+1 in the buffer and its undo history.
+func worksheetTextInput(value string) string {
+	if strings.HasPrefix(value, "=") || strings.HasPrefix(value, "'") {
+		return "'" + value
+	}
+	return value
+}
+
 func (in worksheetInput) parse(value string) (any, error) {
 	if value == "" {
 		return nil, nil
+	}
+	if strings.HasPrefix(value, "'") {
+		return value[1:], nil
 	}
 	if strings.HasPrefix(value, "=") {
 		// Undo must restore the original type and expression, including

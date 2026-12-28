@@ -279,6 +279,7 @@ func (c *worksheetCalculation) evaluateAt(ref worksheetRef, expr string, offset 
 
 func (v worksheetValidation) accepts(c *worksheetCalculation, ref worksheetRef, p csvPoint, text string) (bool, bool) {
 	rule := v.rule
+	text = strings.TrimPrefix(text, "'")
 	if text == "" {
 		return rule.AllowBlank, true
 	}
@@ -456,10 +457,10 @@ func (s *TabSurface) renderWorksheetList(c *ui.Context, g *csvSheet, p csvPoint)
 		}
 		if list.menu.Open {
 			list.menu.TriggerRect = btn.LayoutBounds()
-			if i := bui.SelectMenu(c, "worksheet-list", list.items, &list.menu, g.value(p.row, p.col)); i >= 0 {
+			if i := bui.SelectMenu(c, "worksheet-list", list.items, &list.menu, strings.TrimPrefix(g.value(p.row, p.col), "'")); i >= 0 {
 				// Use the same commit path as typing, including Stop rules and undo.
 				if edit := s.startCSVEdit(g); edit != nil {
-					edit.value, edit.submit, edit.refocus = list.items[i].Value, true, true
+					edit.value, edit.submit, edit.refocus = worksheetTextInput(list.items[i].Value), true, true
 				}
 			}
 		}

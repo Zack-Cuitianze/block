@@ -5,7 +5,7 @@
 ## 操作当前文件和导图
 
 - 用 `contributes.editor_menu` 注册右键入口。先调 `host.editor.selection`，检查 `kind`、`read_only`、`selection_token`。`source` 写入原文，`table` 单格写字符串，多格写同形 TSV。调用 `host.editor.insert` 时把令牌传给 `expected_selection`。遇到 `-32006` 让用户重选。
-- 需要公式、编辑值或行列操作时，在用户命令里调 `host.table.read` 和 `host.table.edit`。坐标从 1 开始，包含表头，排序不改变文件坐标。含公式、合并区域等复杂结构的工作簿仍可修改可编辑的单元格，增删行列请用 Excel。
+- 需要公式、编辑值或行列操作时，在用户命令里调 `host.table.read` 和 `host.table.edit`。坐标从 1 开始，包含表头，排序不改变文件坐标。XLSX 的 `values` 用前置单引号标记以等号或单引号开头的纯文本，`display` 显示原文。写回时保留前置单引号以维持文本类型。含公式、合并区域等复杂结构的工作簿仍可修改可编辑的单元格，增删行列请用 Excel。
 - 声明 `events:workspace` 后，已运行的插件在源码或表格成功保存时收到 `plugin.event`。例如 `{"event":"file.saved","kind":"table","extension":".csv","path":"订单/报价.csv"}`。另有 `timestamp`。笔记本外不传路径，不附文件内容，插件自己发起的写入不回送。正文保存继续使用 `events:note_saved`。
 - 用 `host.mindmap.selection` 读取画布，`host.mindmap.select` 或 `host.mindmap.layout` 传回令牌。用 `host.commands.list` 查看当前可调用项。其他插件的可见命令需声明 `allow_plugin_calls: true` 才能接受 `host.commands.execute`。被调用方通过 `context.source` 为 `plugin` 和 `caller_plugin_id` 识别来源。
 

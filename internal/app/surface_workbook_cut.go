@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"block/internal/theme"
 	"github.com/egoist/mygo/transfer"
@@ -14,12 +15,14 @@ import (
 	"github.com/xuri/efp"
 )
 
-// Other apps get ordinary text. Only the originating workbook can use the
-// opaque marker to recover a formula or finish a cut.
+// Other apps get ordinary text. The opaque marker identifies the current
+// copy: formulas and deferred moves stay local to the originating workbook,
+// while other Block workbooks can retain the types of visible text.
 const worksheetFormulaFormat transfer.Format = "application/x-block-cell-formula"
 
 type worksheetClipboard struct {
 	key     string
+	plain   string // exact visible system text, normalized only for CRLF
 	sheet   string
 	version uint64
 	src     csvPoint
@@ -30,6 +33,21 @@ type worksheetClipboardCell struct {
 	text    string
 	source  csvPoint
 	formula bool
+}
+
+// Keep only the latest literal copy across workbook tabs/windows. It carries
+// visible values, never hidden expressions, source paths, or deferred writes.
+// The custom system marker and matching text must identify that same copy.
+type worksheetTextClipboard struct {
+	key   string
+	plain string
+	cells [][]string
+}
+
+var worksheetLatestTextClipboard atomic.Pointer[worksheetTextClipboard]
+
+func sameWorksheetClipboardText(a, b string) bool {
+	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
 }
 
 func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
@@ -43,11 +61,25 @@ func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
 		s.setSourceSaveStatus(protectedEditError().Error())
 		return
 	}
-	if len(rows) == 0 || len(cols) == 0 || len(rows)*len(cols) > csvMaxFields || !s.book.current().hasFormula(rows, cols) {
-		g.copy(svc)
+	if len(rows) == 0 || len(cols) == 0 {
 		return
 	}
 	part := s.book.current()
+	literal := needsClipboardTextEscape(g, rows, cols)
+	if len(rows)*len(cols) > csvMaxFields {
+		// A plain-text fallback would silently interpret escaped
+		// literals as formulas or drop their leading apostrophes.
+		if literal {
+			s.setSourceSaveStatus(worksheetClipboardTextError())
+			return
+		}
+		g.copy(svc)
+		return
+	}
+	if !literal && !part.hasFormula(rows, cols) {
+		g.copy(svc)
+		return
+	}
 	// The system clipboard always gets the visible values. Within this
 	// workbook, include each spill source only once and leave its results
 	// to the copied formula. A child copied without its source is a value.
@@ -62,15 +94,25 @@ func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
 		}
 	}
 	clip := &worksheetClipboard{cells: make([][]worksheetClipboardCell, len(rows))}
+	var visible [][]string
+	if literal {
+		visible = make([][]string, len(rows))
+	}
 	for i, r := range rows {
 		clip.cells[i] = make([]worksheetClipboardCell, len(cols))
+		if literal {
+			visible[i] = make([]string, len(cols))
+		}
 		for j, c := range cols {
+			if literal {
+				visible[i][j] = worksheetTextInput(g.displayValue(r, c))
+			}
 			p := csvPoint{r, c}
 			if src, spill := part.spills[p]; part.hiddenInput(p) || spill && src != p {
 				if spill && src != p && selectedRows[src.row] && selectedCols[src.col] && !part.hiddenInput(src) && part.formulas[src] {
 					continue
 				}
-				clip.cells[i][j] = worksheetClipboardCell{g.displayValue(r, c), p, false}
+				clip.cells[i][j] = worksheetClipboardCell{worksheetTextInput(g.displayValue(r, c)), p, false}
 			} else {
 				clip.cells[i][j] = worksheetClipboardCell{g.value(r, c), p, part.formulas[p]}
 			}
@@ -79,7 +121,56 @@ func (s *TabSurface) copyCSV(g *csvSheet, svc ui.Services) {
 	text := g.selectionText(rows, cols)
 	if !s.markFormula(svc, clip, text) {
 		svc.WriteClipboard(text)
+		if literal {
+			// Other apps can still receive ordinary text; any workbook
+			// refuses to reinterpret it if the structured type was lost.
+			worksheetLatestTextClipboard.Store(&worksheetTextClipboard{plain: text})
+			s.setSourceSaveStatus(worksheetClipboardTextError())
+		}
+		return
 	}
+	if literal {
+		worksheetLatestTextClipboard.Store(&worksheetTextClipboard{key: clip.key, plain: text, cells: visible})
+	}
+}
+
+func worksheetClipboardTextError() string {
+	return theme.Tr("无法确认剪贴板中的文本类型，请在目标格重新输入；纯文本请以单引号开头。", "Cannot identify the clipboard’s text type. Enter it again in the destination cell, using a leading apostrophe for literal text.")
+}
+
+// An opaque Block marker may survive process restart or loss of the source
+// workbook. Match pasteCSV's parsing before allowing untyped visible values.
+func clipboardTextNeedsEscape(text string) bool {
+	if worksheetTextInput(text) != text {
+		return true
+	}
+	if !strings.ContainsAny(text, "\n\t") {
+		return false
+	}
+	tsv := parseDelimitedSheet(text, '\t')
+	if tsv.tooLarge || tsv.badLine != 0 {
+		return false // plain paste already rejects over-limit or keeps one value
+	}
+	for _, row := range tsv.rows {
+		for _, value := range row {
+			if worksheetTextInput(value) != value {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func needsClipboardTextEscape(g *csvSheet, rows, cols []int) bool {
+	for _, r := range rows {
+		for _, c := range cols {
+			value := g.displayValue(r, c)
+			if worksheetTextInput(value) != value {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (part *workbookSheet) hasFormula(rows, cols []int) bool {
@@ -95,11 +186,13 @@ func (part *workbookSheet) hasFormula(rows, cols []int) bool {
 
 func (s *TabSurface) markFormula(svc ui.Services, clip *worksheetClipboard, text string) bool {
 	clip.key = rand.Text()
+	clip.plain = text
+	worksheetLatestTextClipboard.Store(nil)
 	svc.WriteClipboardData(transfer.New(transfer.NewItem(
 		transfer.Bytes(transfer.Text, []byte(text)), transfer.Bytes(worksheetFormulaFormat, []byte(clip.key)),
 	)))
 	marker, err := svc.ReadClipboardData(worksheetFormulaFormat).Read(worksheetFormulaFormat)
-	if err != nil || string(marker) != clip.key {
+	if err != nil || string(marker) != clip.key || !sameWorksheetClipboardText(svc.ReadClipboard(), text) {
 		return false
 	}
 	s.book.clipboard = clip
@@ -134,13 +227,43 @@ func (s *TabSurface) cutFormula(g *csvSheet, svc ui.Services) bool {
 
 func (s *TabSurface) pasteFormula(g *csvSheet, svc ui.Services) bool {
 	clip := s.book.clipboard
-	if clip == nil {
+	latest := worksheetLatestTextClipboard.Load()
+	marker, err := svc.ReadClipboardData(worksheetFormulaFormat).Read(worksheetFormulaFormat)
+	if clip == nil && latest == nil && (err != nil || len(marker) == 0) {
 		return false
 	}
-	marker, err := svc.ReadClipboardData(worksheetFormulaFormat).Read(worksheetFormulaFormat)
-	if err != nil || string(marker) != clip.key {
-		s.book.clipboard = nil
+	text := svc.ReadClipboard()
+	unknownText := func() bool {
+		if err == nil && len(marker) != 0 && clipboardTextNeedsEscape(text) {
+			s.setSourceSaveStatus(worksheetClipboardTextError())
+			return true
+		}
 		return false
+	}
+	valid := func(key, plain string) bool {
+		return key != "" && err == nil && string(marker) == key && sameWorksheetClipboardText(text, plain)
+	}
+	if clip == nil || !valid(clip.key, clip.plain) {
+		s.book.clipboard = nil
+		if latest == nil {
+			return unknownText()
+		}
+		if valid(latest.key, latest.plain) {
+			if g.selected.Len() > 0 {
+				p, first := g.pasteOrigin()
+				s.pasteCells(g, p, first, latest.cells)
+			}
+			return true
+		}
+		if sameWorksheetClipboardText(text, latest.plain) {
+			// The platform may strip a custom type. Without a matching
+			// marker identical external text is indistinguishable: do
+			// not guess a formula or consume a real leading apostrophe.
+			s.setSourceSaveStatus(worksheetClipboardTextError())
+			return true
+		}
+		worksheetLatestTextClipboard.CompareAndSwap(latest, nil)
+		return unknownText()
 	}
 	if clip.cells != nil {
 		if g.selected.Len() > 0 {
@@ -148,6 +271,7 @@ func (s *TabSurface) pasteFormula(g *csvSheet, svc ui.Services) bool {
 		}
 		return true
 	}
+
 	if !g.singleCell() {
 		s.setSourceSaveStatus(theme.Tr("请选择一个目标单元格。", "Select one destination cell."))
 		return true
@@ -211,8 +335,7 @@ func (s *TabSurface) pasteWorksheetCells(g *csvSheet, cells [][]worksheetClipboa
 					return
 				}
 			} else if strings.HasPrefix(value, "=") {
-				s.setSourceSaveStatus(theme.Tr("选区含以等号开头的纯文本，无法安全粘贴。", "The selection contains literal text starting with =. Paste canceled."))
-				return
+				value = worksheetTextInput(value)
 			}
 			data[i][j] = value
 		}

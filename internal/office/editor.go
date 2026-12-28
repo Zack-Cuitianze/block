@@ -23,6 +23,7 @@ type nodeChange struct {
 	filled  bool
 	name    string
 	attrs   map[string]*string
+	scope   map[string]string // inherited namespaces preserved on reparenting
 	text    *string
 	inserts map[*Node][]insertion
 }
@@ -147,6 +148,14 @@ func (e *Editor) Move(n, parent, before *Node) {
 		}
 	}
 	if n != before {
+		if n.parent != parent {
+			// A moved section member or timing subtree may use vendor
+			// prefixes inherited from its original parent. Reparenting
+			// bytes without those bindings can silently change unknown XML.
+			if scope := movedScope(n, parent); len(scope) > 0 {
+				e.change(n).scope = scope
+			}
+		}
 		e.Delete(n)
 		e.insert(parent, before, insertion{node: n})
 	}
@@ -241,6 +250,47 @@ func binding(n *Node, prefix string) string {
 	return ""
 }
 
+// Resolve declarations by nearest scope, including an empty default namespace.
+func namespaceScope(n *Node, parents bool) map[string]string {
+	scope := make(map[string]string)
+	for ; n != nil; n = n.parent {
+		for _, a := range n.attrs {
+			prefix := a.Name.Local
+			switch {
+			case a.Name.Space == "xmlns":
+			case a.Name.Space == "" && prefix == "xmlns":
+				prefix = ""
+			default:
+				continue
+			}
+			if _, ok := scope[prefix]; !ok {
+				scope[prefix] = a.Value
+			}
+		}
+		if !parents {
+			break
+		}
+	}
+	return scope
+}
+
+func movedScope(n, parent *Node) map[string]string {
+	origin, target := namespaceScope(n.parent, true), namespaceScope(parent, true)
+	local := namespaceScope(n, false)
+	needed := make(map[string]string)
+	// The old parent can have no default namespace while the new one
+	// supplies one. Explicitly reset it rather than requalifying children.
+	if _, ok := origin[""]; !ok {
+		origin[""] = ""
+	}
+	for prefix, uri := range origin {
+		if _, ok := local[prefix]; !ok && uri != target[prefix] {
+			needed[prefix] = uri
+		}
+	}
+	return needed
+}
+
 // Keep the spelling, escaping and whitespace of untouched attributes, even
 // when the document uses custom prefixes or the strict OOXML namespace.
 func (e *Editor) start(n *Node, raw []byte, c *nodeChange) (string, string) {
@@ -297,6 +347,19 @@ func (e *Editor) start(n *Node, raw []byte, c *nodeChange) (string, string) {
 	}
 	b.WriteString(tail)
 	declared := map[string]bool{}
+	var prefixes []string
+	for prefix := range c.scope {
+		prefixes = append(prefixes, prefix)
+	}
+	slices.Sort(prefixes)
+	for _, prefix := range prefixes {
+		declared[prefix] = true
+		b.WriteString(" xmlns")
+		if prefix != "" {
+			b.WriteString(":" + prefix)
+		}
+		b.WriteString("=\"" + escaped(c.scope[prefix]) + "\"")
+	}
 	declare := func(key string) {
 		pref, _ := splitName(key)
 		if pref == "" || pref == "xml" || declared[pref] {
@@ -369,7 +432,7 @@ func (e *Editor) write(b *bytes.Buffer, n *Node, depth int) {
 	a := e.pkg.changed[n]
 	empty := !c.filled && a != nil && len(a.runs) == 0
 	if n.content == n.end && c.text == nil && len(c.inserts) == 0 && !empty {
-		if c.name == "" && len(c.attrs) == 0 {
+		if c.name == "" && len(c.attrs) == 0 && len(c.scope) == 0 {
 			b.Write(raw[n.start:n.end])
 			return
 		}
@@ -378,7 +441,7 @@ func (e *Editor) write(b *bytes.Buffer, n *Node, depth int) {
 		return
 	}
 	var closeTag string
-	if c.name != "" || len(c.attrs) != 0 || n.content == n.end {
+	if c.name != "" || len(c.attrs) != 0 || len(c.scope) != 0 || n.content == n.end {
 		open, name := e.start(n, raw, c)
 		b.WriteString(open + ">")
 		closeTag = "</" + name + ">"

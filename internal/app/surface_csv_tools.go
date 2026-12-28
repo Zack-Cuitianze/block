@@ -276,6 +276,9 @@ func (f *csvFind) scan(g *csvSheet) {
 				continue
 			}
 			value := g.value(i, j)
+			if g.display != nil {
+				value = strings.TrimPrefix(value, "'")
+			}
 			// A calculated result can be found but must not be replaced as literal text.
 			if f.pattern.MatchString(value) || !f.replace && g.display != nil && f.pattern.MatchString(g.displayValue(i, j)) {
 				if keep && i == row && j == col {
@@ -326,6 +329,13 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 			if quoted {
 				value = strings.ReplaceAll(value[1:len(value)-1], `""`, `"`)
 			}
+			// The spreadsheet's quote escape is not part of the
+			// visible text. A Find/Replace must not strip it and
+			// accidentally promote a literal into a formula.
+			literal := s.book != nil && strings.HasPrefix(value, "'")
+			if literal {
+				value = value[1:]
+			}
 			var b strings.Builder
 			for {
 				loc := f.pattern.FindStringIndex(value)
@@ -342,7 +352,11 @@ func (s *TabSurface) replaceCSV(g *csvSheet, all bool) {
 				value = value[loc[1]:]
 			}
 			b.WriteString(value)
-			fields[hit.col] = g.encodeField(b.String(), quoted)
+			replaced := b.String()
+			if literal && replaced != "" {
+				replaced = "'" + replaced
+			}
+			fields[hit.col] = g.encodeField(replaced, quoted)
 		}
 		lines[last] = strings.Join(fields, string(g.separator))
 		return lines

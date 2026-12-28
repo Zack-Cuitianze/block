@@ -35,6 +35,7 @@ type Package struct {
 	nodes               int
 	paragraphs, changed map[*Node]*paragraph
 	runs                map[*Node]string
+	fieldRanges         map[string]map[*Node]uint8
 }
 
 type part struct {
