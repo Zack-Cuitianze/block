@@ -2269,6 +2269,8 @@ func cmdIcon(cmd blockCmdKind) icons.Icon {
 		return icons.Code
 	case cmdCodeMermaid, cmdCodeMindMap:
 		return icons.Diagram
+	case cmdCodeWeb:
+		return icons.LinkOpen
 	case cmdCodeMath:
 		return icons.Math
 	case cmdTable:

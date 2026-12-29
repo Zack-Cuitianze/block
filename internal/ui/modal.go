@@ -149,12 +149,14 @@ func ModalField(c *ui.Context, label, help string, control func()) ui.Element {
 }
 
 // ModalFooter renders the right-aligned pill button bar at the bottom of a
-// modal with Space24 top spacing and Space10 button gap. Buttons placed inside
-// automatically use HeightCompact (28), ModalButtonPadX (14), and RadiusPill.
+// modal with Space24 top spacing, ModalPad side/bottom insets, and Space10
+// button gap. Buttons placed inside automatically use HeightCompact (28),
+// ModalButtonPadX (14), and RadiusPill.
 func ModalFooter(c *ui.Context, children func()) ui.Element {
 	modalFooterDepth++
 	defer func() { modalFooterDepth-- }()
 	return ui.Row(c).FillWidth().MinWidth(0).Margin(theme.ModalFooterTopGap, 0, 0, 0).
+		Padding(0, theme.ModalPad, theme.ModalPad, theme.ModalPad).
 		AlignItems(ui.Center).Justify(ui.End).Gap(theme.ModalButtonGap).Children(children)
 }
 
@@ -206,31 +208,31 @@ func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confir
 					}
 				})
 			})
-			ModalFooter(c, func() {
-				cancelBtn := ActionButtonWithOptions(c, ActionButtonOptions{
-					ID:    opts.ID + "-cancel",
-					Label: cancelLbl,
-					Style: ButtonModalCancel,
-				})
-				if cancelBtn.Clicked() {
-					cancelled = true
-					*open = false
-				}
-				confirmStyle := ButtonPrimary
-				if opts.Danger {
-					confirmStyle = ButtonModalDanger
-				}
-				confirmBtn := ActionButtonWithOptions(c, ActionButtonOptions{
-					ID:       opts.ID + "-confirm",
-					Label:    confirmLbl,
-					Style:    confirmStyle,
-					Disabled: opts.ConfirmDisabled,
-				})
-				if confirmBtn.Clicked() {
-					confirmed = true
-					*open = false
-				}
-			}).Shrink(0)
+		})
+		ModalFooter(c, func() {
+			cancelBtn := ActionButtonWithOptions(c, ActionButtonOptions{
+				ID:    opts.ID + "-cancel",
+				Label: cancelLbl,
+				Style: ButtonModalCancel,
+			})
+			if cancelBtn.Clicked() {
+				cancelled = true
+				*open = false
+			}
+			confirmStyle := ButtonPrimary
+			if opts.Danger {
+				confirmStyle = ButtonModalDanger
+			}
+			confirmBtn := ActionButtonWithOptions(c, ActionButtonOptions{
+				ID:       opts.ID + "-confirm",
+				Label:    confirmLbl,
+				Style:    confirmStyle,
+				Disabled: opts.ConfirmDisabled,
+			})
+			if confirmBtn.Clicked() {
+				confirmed = true
+				*open = false
+			}
 		})
 	})
 	if wasOpen && !*open && !confirmed {

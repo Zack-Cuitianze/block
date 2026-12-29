@@ -5636,6 +5636,7 @@ func allSlashItems() []blockMenuItem {
 		{Kind: cmdCodeMindMap, Label: theme.Tr("思维导图", "Mind map"), Keywords: "mindmap mind map siweidaotu naotu daotu 思维导图 脑图 导图", Hint: "```mindmap"},
 		{Kind: cmdCodeMermaid, Label: theme.Tr("Mermaid 图表", "Mermaid diagram"), Keywords: "mermaid diagram flow chart tubiao liuchengtu 图表 流程图", Hint: "```mermaid"},
 		{Kind: cmdCodeMath, Label: theme.Tr("数学公式", "Math formula"), Keywords: "math latex formula shuxue gongshi 数学公式", Hint: "$$"},
+		{Kind: cmdCodeWeb, Label: theme.Tr("网页块", "Web Page"), Keywords: "web page url wangye wangzhi 网页 网页块 网址", Hint: "```web"},
 	}
 }
 
@@ -5729,6 +5730,15 @@ func allHandleMenuItems(idx, count int, hasFrontmatter bool, b *model.Block) []b
 			return appendCommonHandleItems(nil, idx, count, hasFrontmatter)
 		case model.BlockCode:
 			canon := codepreview.CanonicalLanguage(b.Language)
+			fields := strings.Fields(b.Language)
+			if len(fields) > 0 && strings.EqualFold(strings.TrimSpace(fields[0]), "web") {
+				items := []blockMenuItem{
+					{Kind: cmdWebEditURL, Label: theme.Tr("编辑网址", "Edit URL")},
+					{Kind: cmdWebRename, Label: theme.Tr("重命名", "Rename")},
+					{Separator: true},
+				}
+				return appendCommonHandleItems(items, idx, count, hasFrontmatter)
+			}
 			if canon == "mindmap" {
 				items := []blockMenuItem{
 					{Kind: cmdMindMapToggleLayout, Label: theme.Tr("切换布局（右展/平衡）", "Toggle layout")},
@@ -6077,6 +6087,24 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 			s.mindMapState(b.ID).OpenExportMenu()
 		}
 		return
+	case cmdWebRename:
+		if b.Kind == model.BlockCode {
+			if _, ok := ParseWebSpec(b); ok {
+				s.BeginWebRename(b.ID)
+				s.FocusBlock(idx)
+			}
+		}
+		return
+	case cmdWebEditURL:
+		if b.Kind == model.BlockCode {
+			if spec, ok := ParseWebSpec(b); ok && s.OnWebBlockEditor != nil {
+				s.OnWebBlockEditor(idx, spec)
+				return
+			}
+			s.webEditing[b.ID] = true
+			s.FocusBlock(idx)
+		}
+		return
 	case cmdDuplicate:
 		s.duplicateBlock(idx)
 		return
@@ -6147,6 +6175,18 @@ func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, 
 		b.ShowSource = true
 		b.Code = `E = mc^2`
 		b.Spans = nil
+	case cmdCodeWeb:
+		if s.OnWebBlockPicker != nil {
+			s.OnWebBlockPicker(idx)
+			return
+		}
+		b.Kind = model.BlockCode
+		b.Language = "web"
+		b.ShowSource = false
+		b.Code = ""
+		b.Spans = nil
+		s.webEditing[b.ID] = true
+		s.FocusBlock(idx)
 	case cmdTable:
 		tbl := &model.TableData{
 			Aligns: []model.ColAlign{model.ColAlignNone, model.ColAlignNone, model.ColAlignNone},

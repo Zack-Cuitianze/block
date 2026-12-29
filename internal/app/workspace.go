@@ -889,6 +889,44 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
+	w.installWebBlocks(sess)
+	sess.OnWebBlockPicker = func(idx int) {
+		w.modals.OpenWebBlockPicker(w.pickHTMLFile, func(res modals.WebBlockResult) {
+			draft := editor.WebBlockDraft{Name: res.Name}
+			switch res.Kind {
+			case modals.WebBlockLocalFile:
+				draft.URL = fileURLForPath(res.Path)
+			default:
+				draft.URL = res.URL
+			}
+			sess.InsertWebBlock(idx, draft)
+			w.RequestRedraw()
+		})
+		w.RequestRedraw()
+	}
+	sess.OnWebBlockEditor = func(idx int, spec editor.WebSpec) {
+		current := webBlockResultFromSpec(spec)
+		w.modals.OpenWebBlockEditor(current, w.pickHTMLFile, func(res modals.WebBlockResult) {
+			draft := editor.WebBlockDraft{Name: res.Name, Height: res.Height}
+			switch res.Kind {
+			case modals.WebBlockLocalFile:
+				draft.URL = fileURLForPath(res.Path)
+			default:
+				draft.URL = res.URL
+			}
+			sess.UpdateWebBlock(idx, draft)
+			w.RequestRedraw()
+		})
+		w.RequestRedraw()
+	}
+	sess.OnWebExpand = func(blockID model.BlockID) {
+		if host := w.webBlocksFor(sess); host != nil {
+			host.openViewer(blockID)
+		}
+	}
+	sess.WebViewsCovered = func() bool {
+		return w.modals != nil && w.modals.HasActiveModal()
+	}
 	sess.ExtraContextItems = func() []editor.ContextMenuExtra {
 		sup := w.Plugins()
 		if sup == nil {
@@ -955,6 +993,38 @@ func (w *Workspace) pickImagesForSession(sess *editor.Session, blockID model.Blo
 			}
 		})
 	}()
+}
+
+// pickHTMLFile asks for a local .html file and hands its path back.
+func (w *Workspace) pickHTMLFile(onPicked func(string)) {
+	if !mygo.App.IsReady() || onPicked == nil {
+		return
+	}
+	win := w.Window()
+	go func() {
+		paths, err := files.OpenDialog(win, mygo.OpenDialogOptions{
+			Title: theme.Tr("选择 HTML 文件", "Choose an HTML File"),
+			Filters: []mygo.FileFilter{
+				{Name: theme.Tr("网页", "Web Pages"), Extensions: []string{"html", "htm"}},
+			},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		mygo.RunOnMain(func() {
+			onPicked(paths[0])
+			w.RequestRedraw()
+		})
+	}()
+}
+
+// fileURLForPath turns an absolute path into the file:// URL a web block
+// stores in its fence.
+func fileURLForPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	return "file://" + strings.ReplaceAll(path, " ", "%20")
 }
 
 func (w *Workspace) pickAIAttachments() {
@@ -1710,10 +1780,12 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 		win.OnUnmaximize(func() { w.scheduleSaveMainBounds() })
 		win.OnEnterFullScreen(func() {
 			w.scheduleSaveMainBounds()
+			w.resetWebBlocks()
 			w.RequestRedraw()
 		})
 		win.OnLeaveFullScreen(func() {
 			w.scheduleSaveMainBounds()
+			w.resetWebBlocks()
 			w.RequestRedraw()
 		})
 		win.OnHide(func() {
@@ -6623,6 +6695,7 @@ func (w *Workspace) CloseTab(path string) {
 	w.mu.Unlock()
 
 	if closedSess != nil {
+		w.releaseWebBlocks(closedSess)
 		if !isVirtual {
 			w.parkOrCacheCleanSession(clean, closedSess, closedBind)
 		} else {

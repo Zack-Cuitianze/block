@@ -39,3 +39,7 @@ __pycache__/
 /.ai-map.md
 
 !/assets/skills/to-block/SKILL.md
+
+# local Go build caches (sandboxed builds)
+/.gocache/
+/.gopath/
