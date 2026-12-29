@@ -1,10 +1,43 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-22T14:52:50.807Z",
-  "latest_version": "1.0.1494",
-  "latest_tag": "v1.0.1494",
+  "updated_at": "2026-12-29T08:15:28.481Z",
+  "latest_version": "1.0.1600",
+  "latest_tag": "v1.0.1600",
   "releases": [
+    {
+      "version": "1.0.1600",
+      "tag": "v1.0.1600",
+      "published_at": "2026-12-29T08:15:21Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1600",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Web Block: live web pages, local files / local sites and internet URLs rendered inside notes; expand in-note or in a separate window.",
+          "Ported the Web Block editor, workspace, settings, and release integrations onto the upstream v1.0.1599 codebase.",
+          "Full Go test suite passing, including the Web Block regression suite.",
+          "Updates for this build are published on this fork. macOS arm64 only."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1600/block-macos-arm64.dmg",
+          "size": 32327228,
+          "sha256": "c16357b5db96306b6156eab2669522362e69abbecbc770c54827e29e02114d20"
+        }
+      ]
+    },
     {
       "version": "1.0.1494",
       "tag": "v1.0.1494",
@@ -28,14 +61,7 @@
           "Feed: https://raw.githubusercontent.com/Zack-Cuitianze/block/main/updates/feed.json"
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1494/block-macos-arm64.dmg",
-          "size": 32232507,
-          "sha256": "875d843d796b9e44a33942990b81f7312e9793c0c01e771479cfe668f12690dc"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1493",
