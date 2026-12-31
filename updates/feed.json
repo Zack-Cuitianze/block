@@ -1,10 +1,43 @@
 {
   "schema_version": 1,
   "repo": "Zack-Cuitianze/block",
-  "updated_at": "2026-12-29T08:15:28.481Z",
-  "latest_version": "1.0.1600",
-  "latest_tag": "v1.0.1600",
+  "updated_at": "2026-12-31T13:55:00.781Z",
+  "latest_version": "1.0.1645",
+  "latest_tag": "v1.0.1645",
   "releases": [
+    {
+      "version": "1.0.1645",
+      "tag": "v1.0.1645",
+      "published_at": "2026-12-31T13:54:51Z",
+      "html_url": "https://github.com/Zack-Cuitianze/block/releases/tag/v1.0.1645",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Rebased Web Block onto official Block v1.0.1644.",
+          "Keeps live web pages, local HTML files / local sites, and internet URLs rendered inside notes, with in-note and separate-window expansion.",
+          "Compatible with the new v1.0.1644 workspace/plugin hooks and adopts the upgraded upstream ICO decoder.",
+          "Full Go build, vet, and test suite passing."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1645/block-macos-arm64.dmg",
+          "size": 35200215,
+          "sha256": "f3255fd415ca869db25691a565b3164acc64fe5322f3dda43b4903c1e34889fa"
+        }
+      ]
+    },
     {
       "version": "1.0.1600",
       "tag": "v1.0.1600",
@@ -29,14 +62,7 @@
           "Updates for this build are published on this fork. macOS arm64 only."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/Zack-Cuitianze/block/releases/download/v1.0.1600/block-macos-arm64.dmg",
-          "size": 32327228,
-          "sha256": "c16357b5db96306b6156eab2669522362e69abbecbc770c54827e29e02114d20"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1494",
