@@ -258,6 +258,19 @@ type Manager struct {
 	searchDialogResizing bool
 	searchDialogDirty    bool
 
+	// Web block insert dialog state.
+	webBlockOpen    bool
+	webBlockKind    WebBlockKind
+	webBlockPath    string
+	webBlockHost    string
+	webBlockURL     string
+	webBlockName    string
+	webBlockEditing bool
+	webBlockHeight  float32
+	webBlockErr     string
+	webBlockSubmit  func(WebBlockResult)
+	webBlockPick    func(func(string))
+
 	// About modal state.
 	aboutOpen     bool
 	aboutCopiedAt time.Time
@@ -1936,7 +1949,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block")
+						c.OpenURL("https://github.com/Zack-Cuitianze/block")
 					}
 					fbIc := icons.MessageSquare
 					if bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
@@ -1947,7 +1960,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						Height:   theme.HeightChrome,
 						PaddingX: theme.Space10,
 					}).Clicked() {
-						c.OpenURL("https://github.com/eachann1024/block/issues")
+						c.OpenURL("https://github.com/Zack-Cuitianze/block/issues")
 					}
 				})
 			})

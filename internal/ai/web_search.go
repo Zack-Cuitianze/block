@@ -31,7 +31,7 @@ const (
 	webMaxCharsCap       = 24000
 	webMaxFetchBytes     = 2 << 20 // 2 MiB
 	webBrowserUA         = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-	webWikiUA            = "BlockNotes/1.0 (+https://github.com/eachann1024/block)"
+	webWikiUA            = "BlockNotes/1.0 (+https://github.com/Zack-Cuitianze/block)"
 )
 
 const webSearchPromptHint = "本轮已开启联网：需要实时或外部信息、或用户给了链接时，直接用 `webSearch` 和 `webFetch` 获取。"

@@ -85,12 +85,15 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.doc = model.NewEmptyDoc()
 		s.bumpDocRev()
 	}
+	s.frame++
 	s.pruneOrphanVideoPlayers()
 	s.pruneEmbeds()
 	s.imageMu.Lock()
 	s.imageFrameGen++
 	s.trimImageCacheLocked("")
 	s.imageMu.Unlock()
+	s.pruneOrphanWebViews()
+	s.SpendWebScroll()
 	s.readOnly = readOnly
 	if readOnly && (s.notePreview || s.embedded) {
 		s.SetRenderMarkdownCodeBlocks(DefaultRenderMarkdownCodeBlocks())
@@ -2907,6 +2910,15 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	if canon == "mindmap" {
 		s.renderMindMapCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 		return
+	}
+	if spec, isWeb := ParseWebSpec(b); isWeb {
+		if s.webEditing[b.ID] && !isFocused {
+			delete(s.webEditing, b.ID)
+		}
+		if !s.webEditing[b.ID] {
+			s.renderWebBlock(c, idx, b, spec, isFocused, isHovered, readOnly)
+			return
+		}
 	}
 	custom := s.pluginPreview(canon, b.Code)
 	nativeTitle := s.blockViews.renderers[canon].NativeTitle

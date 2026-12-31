@@ -100,8 +100,10 @@ func NormalizeSourceMode(raw string) SourceMode {
 }
 
 const (
-	PublicRepo           = "eachann1024/block"
-	PublicReleasesWebURL = "https://github.com/eachann1024/block/releases"
+	// Web Block fork: updates are built, released and served from our own fork
+	// so the custom Web Block changes survive official releases.
+	PublicRepo           = "Zack-Cuitianze/block"
+	PublicReleasesWebURL = "https://github.com/Zack-Cuitianze/block/releases"
 	maxFeedBytes         = 4 * 1024 * 1024
 	headerTimeout        = 12 * time.Second
 	probeTimeout         = 6 * time.Second
