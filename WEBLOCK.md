@@ -25,7 +25,7 @@ pointed at this fork, and every push to `main` publishes a new build + `updates/
 - `internal/editor/webblock_helper_test.go`, `internal/modals/webblock_helper_test.go`: local test
   helpers replacing upstream test utilities that were deleted before `v1.0.1490`.
 - Web Block remains a core integration rather than a plugin: upstream's plugin API has no way to render a
-  live web page inline in a note. See the plugin API assessment for the current boundary.
+  live web page inline in a note. See [the plugin API assessment](WEBLOCK-PLUGIN.md) for the current boundary.
 
 ## How updates work
 
